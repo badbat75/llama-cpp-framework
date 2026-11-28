@@ -5,7 +5,8 @@
 # xtask's configure phase (xtask/src/{linux,macos}/configure.rs); this script
 # only runs it.
 #
-# Usage: scripts/01-configure.sh [--llama-cpp-dir <path>] [--dist-root <path>]
+# Usage: scripts/01-configure.sh [--llama-cpp-dir <path>] [--dist-root <path>] [--build-dir <path>]
+#        (--build-dir is recorded on Linux; macOS keeps the repo's build/macos)
 # The same as: cargo run -p xtask -- configure [options]
 set -euo pipefail
 repo="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"

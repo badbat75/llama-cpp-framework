@@ -1382,9 +1382,9 @@ business: agents get `CARGO_TARGET_DIR` from the gitignored `.claude/settings.lo
 - BD4 built 2026-11-28: `xtask test` runs `cargo test --workspace` with the target under the build root,
   then `npm ci` and `npm test` in fe/, stopping at the first failure; on Windows it refuses without the
   generated `.cargo/config.toml`, naming `xtask configure`.
-- BD3 built 2026-11-28 (docs/build-compiling.md, build-pipeline.md, build-packaging.md, AGENTS.md); left for
-  BD4's docs: AGENTS.md "Commands" full-suite lines, README.md (about lines 180 and 226) and the
-  configure wrappers' usage headers in scripts/.
+- BD3 built 2026-11-28 with BD4's docs; left: README's per-OS quick-start blocks, its line about
+  `build/linux/` (about line 144) and the `build-pipeline.svg` diagram, which list the five phases
+  without `test` and predate `--build-dir`.
 - Left on the checkout's disk: `fe/node_modules` and `fe/dist`, which `npm ci` and the Vite build
   write inside `fe/` (small; moving them is not planned).
 

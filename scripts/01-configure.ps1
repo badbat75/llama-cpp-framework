@@ -4,8 +4,8 @@
 # again whenever a dist or the toolchain changes. The logic is xtask's
 # configure phase (xtask\src\windows\configure.rs); this script only runs it.
 #
-# Usage: .\scripts\01-configure.ps1 [--llama-cpp-dir <path>] [--dist-root <path>]
-# The same as: cargo run -p xtask -- configure [--llama-cpp-dir <path>] [--dist-root <path>]
+# Usage: .\scripts\01-configure.ps1 [--llama-cpp-dir <path>] [--dist-root <path>] [--build-dir <path>]
+# The same as: cargo run -p xtask -- configure [--llama-cpp-dir <path>] [--dist-root <path>] [--build-dir <path>]
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $env:CARGO_TARGET_DIR = Join-Path $repo 'build\windows\cargo-target'

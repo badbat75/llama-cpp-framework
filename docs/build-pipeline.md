@@ -15,7 +15,8 @@ own versions). It also runs on macOS (Apple Silicon, five `.pkg`: llama.cpp and 
 three), where only the minimal Metal build has run, in CI.
 
 **In short.** Run the bootstrap script once, which also runs `xtask prereq` on Linux and macOS. Then
-run `xtask configure`, `build`, `package` and `install` in that order. `xtask <phase>` is short for
+run `xtask configure`, `build`, `package` and `install` in that order; on main, `xtask test` runs the
+full suite before installing. `xtask <phase>` is short for
 `cargo run -p xtask -- <phase>`. The GPU SDKs come from the dist layout, in their newest stable
 version, and everything generated stays under the build root, `<root>`: the repo's `build/<os>`, or
 the dir `xtask configure --build-dir` recorded ([the build dir](build-compiling.md#configure-phase)).
@@ -44,6 +45,7 @@ CI, with a minimal engine and no GPU backend.
 | `xtask configure` | Detects paths and tools, derives the GPU targets, records the dist root and the build dir. | `build/<os>/config-build.*`; on Windows also `.cargo/config.toml` |
 | `xtask build` | Checks out the newest llama.cpp release, applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai-config`, `pai`, `pai-manager` and `pai-bff`. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/` |
 | `xtask package` | Stages the binaries and GPU runtimes, then builds the packages. | `dist/` |
+| `xtask test` | The full suite, on main before installing: `cargo test --workspace` in the debug profile with the target under the build root, then `npm ci` and `npm test` in `fe/`, stopping at the first failure. On Windows it refuses without the generated `.cargo/config.toml`, naming `xtask configure`. | `<root>/cargo-target/`, `fe/node_modules/` |
 | `xtask install` | Installs the newest package in `dist/`, on Linux and macOS the newest of each (on macOS the engine's first), on Windows llama.cpp's MSI then the framework's: first install, upgrade, reinstall or downgrade. | The machine |
 
 | Phase | Options |
@@ -53,6 +55,7 @@ CI, with a minimal engine and no GPU backend.
 | `build` | `llama` (llama.cpp) or `framework` (the web UI and the four cargo binaries) for one product (default: both, in that order) |
 | `package` | `--keep-staging`; `llama` or `framework` for one product's packages (default: both; the other product's files in `dist/` are left as they are); Linux `--deb`, `--rpm`; Windows `--wix <wix.exe>` |
 | `install` | `--dry-run`, a package file (Linux and macOS: any number, and only those install; Windows: at most one of each product, llama.cpp's first); Linux `--deb`, `--rpm`; Linux and macOS `--force` |
+| `test` | None |
 
 **After a change, re-run the phases below.** The bootstrap report names the same steps.
 
@@ -75,6 +78,7 @@ terminal after it, because it changes the machine environment.
 cargo run -p xtask -- configure           # --dist-root <path> only if the script's root is not recorded
 cargo run -p xtask -- build
 cargo run -p xtask -- package
+cargo run -p xtask -- test      # the full suite, on main before installing
 cargo run -p xtask -- install
 ```
 
@@ -86,6 +90,7 @@ scripts/00-install-prerequisites.sh       # --dist-root <path>, --skip <steps>
 cargo run -p xtask -- configure
 cargo run -p xtask -- build
 cargo run -p xtask -- package
+cargo run -p xtask -- test      # the full suite, on main before installing
 cargo run -p xtask -- install
 ```
 
@@ -131,7 +136,7 @@ the release build too.
 | `build/<os>/config-build.psd1` or `.toml` | The machine-derived half of the build, written by `xtask configure`; stays in the repo's `build/<os>`, and is what names `<root>` |
 | `<root>/llama.cpp/` | The llama.cpp clone, detached on a release tag |
 | `<root>/llama.cpp-cmake/` | The CMake build directory; the binaries are in `bin/` |
-| `<root>/cargo-target/` | The cargo output of the configurator, `pai-manager` and `pai-bff` |
+| `<root>/cargo-target/` | The cargo output of the configurator, `pai-manager` and `pai-bff`, and the target dir of `xtask test` |
 | `<root>/.sccache/` | The compiler cache |
 | `<root>/staging/` | The package tree (on Windows one per product, `llama/` and `framework/`); deleted after packaging unless `--keep-staging` |
 | `<root>/package/` | Linux, macOS: one tree per package, and on Linux the control files, specs and rpmbuild tree; transient |
