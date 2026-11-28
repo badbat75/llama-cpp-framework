@@ -13,6 +13,9 @@
 //! - `package`: the `.deb` and the `.rpm` (Linux, of one product or both),
 //!   an MSI of each (Windows), the `.pkg` (macOS)
 //! - `install`: installs the newest package on this machine
+//! - `test`: the full suite, the run on main before installing: the
+//!   workspace's cargo tests in the debug profile, then the web UI's npm
+//!   steps in `fe/`, stopping at the first failing one
 //!
 //! `common/` is what the operating systems share (the dist layout, the
 //! llama.cpp checkout and its patches, the CMake options of xtask/cmake/,
@@ -129,6 +132,10 @@ enum Phase {
         /// macOS, leave out the runtime of a GPU this machine does not have.
         files: Vec<PathBuf>,
     },
+    /// Run the full suite on this machine: the workspace's cargo tests in the
+    /// debug profile, then the web UI's `npm ci` and `npm test` in fe/. It
+    /// stops at the first failing step.
+    Test,
 }
 
 /// The two products, built and packaged apart (`xtask build|package
@@ -204,6 +211,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             };
             linux::install::run(format, force, dry_run, files)
         }
+        Phase::Test => common::test_phase::run(),
     }
 }
 
@@ -256,6 +264,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             windows::install::run(dry_run, files)
         }
+        Phase::Test => common::test_phase::run(),
     }
 }
 
@@ -311,6 +320,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             }
             macos::install::run(force, dry_run, files)
         }
+        Phase::Test => common::test_phase::run(),
     }
 }
 
@@ -469,6 +479,52 @@ mod cli_tests {
             assert!(
                 matches!(cli.phase, Phase::Configure { .. }),
                 "{args:?} is not a configure run"
+            );
+        }
+    }
+
+    /// main.rs without this module's tests, which spell the names they
+    /// look for (the pattern in common/util.rs's tests).
+    fn main_production() -> String {
+        let text = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"),
+        )
+        .unwrap();
+        text.split("#[cfg(test)]\nmod cli_tests")
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    /// One OS's `run()`, from its `#[cfg(...)] fn run(` to the next
+    /// `#[cfg(`.
+    fn run_of(cfg: &str) -> String {
+        main_production()
+            .split(format!("#[cfg({cfg})]\nfn run(").as_str())
+            .nth(1)
+            .unwrap_or_else(|| panic!("no run() under #[cfg({cfg})] in main.rs"))
+            .split("\n#[cfg(")
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    /// BD4: `xtask test` is a phase: the full suite the user runs on main
+    /// before installing.
+    #[test]
+    fn bd4_test_is_a_phase() {
+        parse(&["test"]).unwrap_or_else(|e| panic!("`xtask test` is not a phase: {e}"));
+    }
+
+    /// BD4: every OS's run() dispatches the phase, so the build host's
+    /// suite runs on every system (the phase itself is common code).
+    #[test]
+    fn bd4_every_os_dispatches_the_test_phase() {
+        for cfg in ["target_os = \"linux\"", "windows", "target_os = \"macos\""] {
+            let arm = run_of(cfg);
+            assert!(
+                arm.contains("Phase::Test"),
+                "no Phase::Test arm for #[cfg({cfg})]'s run()"
             );
         }
     }

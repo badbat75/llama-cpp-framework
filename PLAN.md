@@ -1379,11 +1379,9 @@ business: agents get `CARGO_TARGET_DIR` from the gitignored `.claude/settings.lo
   machine the coordinator configures `~/.cache/private-ai/build-linux` at the next framework deploy (the
   migrating one) and moves the clone and `.sccache` there; the CMake tree records its source path, so
   llama.cpp's first build there reconfigures.
-- **BD4** (xtask; user, 2026-11-28): `xtask test`, the full suite the user runs on main before
-  installing: `cargo test --workspace` with `CARGO_TARGET_DIR=<root>/cargo-target` (debug profile, never
-  `--release`), then the web UI's `npm ci` and `npm test` in `fe/`; it stops at the first failing step
-  and exits non-zero. Done when unit tests pin the commands, their order, the target dir from a
-  configured and a default root, and the stop on failure (the commands built and checked, not run).
+- BD4 built 2026-11-28: `xtask test` runs `cargo test --workspace` with the target under the build root,
+  then `npm ci` and `npm test` in fe/, stopping at the first failure; on Windows it refuses without the
+  generated `.cargo/config.toml`, naming `xtask configure`.
 - BD3 built 2026-11-28 (docs/build-compiling.md, build-pipeline.md, build-packaging.md, AGENTS.md); left for
   BD4's docs: AGENTS.md "Commands" full-suite lines, README.md (about lines 180 and 226) and the
   configure wrappers' usage headers in scripts/.

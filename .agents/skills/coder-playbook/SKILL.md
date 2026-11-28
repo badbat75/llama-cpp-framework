@@ -99,9 +99,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   believing the red.
 - On Linux check `echo $CARGO_TARGET_DIR` first and never override a set value, not even in a one-off command line; keep the `CARGO_TARGET_DIR` your environment already has (the coordinator exports an ext4 path,
   `~/.cache/private-ai/cargo-target`: `/mnt/data` is ntfs3, whose bulk writes stall at 1 s and more); only when it
-  is unset export `CARGO_TARGET_DIR=$PWD/build/linux/cargo-target` for every cargo command: the checked-in
-  `.cargo/config.toml` pins `target-dir = "build/windows/cargo-target"`, so a bare `cargo test` rebuilds the
-  whole workspace there.
+  is unset export `CARGO_TARGET_DIR=$PWD/build/linux/cargo-target` for every cargo command: since
+  BD2 the generated `.cargo/config.toml` names no target dir (and is generated on Windows only), so an
+  unset one on Linux rebuilds the whole workspace into `target/` at the workspace root.
 - The configurator's e2e phases (`gui::server_tab_e2e`, `settings_tab_e2e`, `log_window_e2e`) run inside the
   ONE `#[test] editable_widgets_track_model_after_edit` of `src/tests/ui_bindings.rs`: a filter of `e2e`
   matches 0 tests, filter by that name.
@@ -115,6 +115,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   hunk's tail, not the numbers. In a Rust `match` arm the vacuous check is the prose block riding on a
   bare `Ok(())` that restates the item's own doc comment: drop the prose, keep every check that runs.
   The test-side shape is a `for` over a list an assert above proved empty.
+- A design that removes a branch a tester's test still passes an argument to (`resolve_cargo_target_dir`
+  and BD1's exported `CARGO_TARGET_DIR`): the test's call pins the signature, so keep the parameter,
+  name it `_exported`, and the doc comment says the value is ignored and why, so the next reader does not
+  restore the branch. A caller of it passes `None`.
 - Before adding a public field, enumerate the crates that write a full struct literal of that type;
   report those sites as the tester's, and prove production with clippy without `--all-targets`. To
   script the sweep, anchor on the LAST field line of each literal and insert after it at THAT line's
@@ -206,6 +210,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   line's indent are stripped), and count the RENDERED line widths, not the source's, when the file is a
   wrapped text (the `readme()` of `xtask/src/common/licenses.rs`, a staged README.txt at ~79 columns).
   Case matters: a pin of an ALL-CAPS licence title is not met by the mixed-case name in prose.
+- A body pin that COUNTS `run_cmd(` occurrences (`bd4_the_phase_stops_at_the_first_failing_step`
+  of `xtask/src/common/test_phase.rs`: `>= 2`, each statement up to its `;` must carry `?`) is not
+  met by one call inside a loop over a pure `steps()` list: keep a literal call per step group
+  (cargo, then the npm loop). Its `run_body()` ends at the first `\n}` in column 0.
 - Moving a test block out of its production file (PLAN.md TS1): the file keeps `#[cfg(test)]`,
   `#[path = "<name>_tests.rs"]`, `mod tests;`; the sibling starts with `use super::*;` and the
   `mod tests { ... }` wrapper is UNWRAPPED with its 4 spaces taken off, so every test keeps its name (a
@@ -228,6 +236,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A strings-file VALUE is pinned by its callers' tests (and is a region's accessible name in the web UI).
   A refusal a client decodes must be a key of `checks::KEYS` with a `text()` arm; a `checks` refusal text
   is pinned by core tests over BOTH strings files. Prose in a constant whose bytes are DATA is data.
+- A source-text pin that counts a literal passes on a COMMENT naming it: `cli_tests.rs`'s
+  `the_cli_resolves_models_dir_for_the_backend_and_os` counts `server_cfg::models_dir()` in `cli.rs` at
+  `>= 2` and reads no `strip_comments` (unlike `the_cli_saves_snapshots_only_on_the_local_backend`), so a
+  slice replacing both calls with `effective_models_dir(&cfg, ..)` stays green on its two comments. Report
+  the pin as the tester's to retarget, keep the comment (it carries the reason), strip nothing.
 
 ### INI, config, the manager, packaging
 
@@ -365,6 +378,17 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   write by the render it produces (the startup count only when the render starts MORE than the one on
   disk; a profile switch changes no model profile). The model-file check is a DELTA. A probe cache keeps
   the parsed rows; a serial probe answers queued readers with the probe they waited for.
+- A pool write that must render nothing is `write_pool_quiet` (the served-file write with no
+  `render_pass`): the copy's rule is pinned in `manager_cp1_copy_profile_e2e` as
+  `the copy renders nothing` (`models@default.ini` keeps its fixture bytes) and as
+  `and reaches no unit` (`calls(&c) == vec![]`).
+- `hang_up` of `tests/pipe_client.rs` ("the server ends with its connection", 10 s) reds
+  `the server did not end with its connection` when the phase holds a second handle to the
+  connection: `PipeClient::acting_for` SHARES the one stream (`Arc::strong_count` is 3 with a bound
+  `member` and `outsider`, proven by a probe in a copy), so `drop(client)` closes nothing and
+  `serve_stream` never sees EOF. The fix is the phase's: drop the acting handles (refs 1 → green).
+  Production has no lever: the client is generic over `S: Read + Write` (no shutdown) and the
+  transports' existing phases all use `acting_for(..)` temporaries.
 - A manager rule is pinned a second time by the refusals of the transports' test regions: the
   `manager_dbus_e2e` phase lists `(args, kind, needle)` rows (`manager/dbus_tests.rs`), and
   `manager/pipe_tests.rs` pins its refusals as plain `#[test]`s (no `paths::`, no phase). Change the
@@ -428,11 +452,23 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   first); `windows/package.rs`'s `bundled` map is keyed by the dist label; the engine revision is
   `components::LLAMA_CPP_REVISION` and a bump moves the packages' Depends. Pin a file that must land in
   one package by reusing the test module's helpers.
+- `CreateModelProfile` takes ONE source key: the manager's `create_source_shape` refuses `model` beside
+  `hf-repo` (`model-profile-bad-source`) and any `PLACEMENT_KEYS` key in `values`
+  (`model-profile-placement-key`), and `check_entry_values` refuses a STAY key inside an entry
+  (`model-profile-stay-key`). A download's profile carries `model`, `hf-repo`, `hf-file` AND the fit's
+  placement, so it enters the pool as the pick with `model` dropped, and the placement goes to
+  `SetInstanceProfileModel` as the entry's keys alone, with the pool text `GetInstanceProfile` just
+  answered as the revision.
 - Linux system files: `system_files::files()` is the list of PLAIN TEXT files and `stage()` writes each
   as 0644, so a symlink (a target's `multi-user.target.wants/` link) is linked OUTSIDE that loop, is not
   in `files()`, and needs its own named line in rpm's `%files` (a bare system directory line is refused).
   The engine's unit runs the framework's binary, so the engine's `.deb`/`.rpm` carry the version bound on
   the core, from `version::framework()` (the same read `run` does before staging).
+- xtask: `util::build_root()` answers the dir the build config RECORDS, so the config file itself
+  (`linux/config.rs path()`, `windows/mod.rs config_path()`) and `dist/` resolve from
+  `util::default_build_dir()`, the repo's `build/<os>`: the recorder cannot live inside what it names.
+  `common/util.rs` reaches the recorded value through `#[cfg]` arms on `crate::linux::config` and
+  `crate::windows::WinConfig` (macOS records none), each `.ok().flatten()` so a broken config falls back.
 
 ### The bff (Rust)
 
@@ -448,7 +484,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A save's post-write state read never `ok().flatten()`s the record read; the calls list of a save ends
   `list, status <id>` (ask `status` on a FRESH `connect(None)`); a page-load route asks the manager no
   `devices`; a polled read that acts as the signed-in user ends the session by the session's id and
-  leaves its idle deadline alone.
+  leaves its idle deadline alone. The MODEL profile save asks nothing after its write (IP4e review): the
+  manager's `Affected` IS its answer, so its calls end at `write-if`, and the save's tests pin that as a
+  calls list (4 sites of `tests/model_profile_save.rs` name every call, 3 of them `sorted_calls`), the
+  switch route's `served` read of `assignments.ini` is a different route and stays.
 - A route's BODY-SHAPE gate outranks a record-resolution pin. A list item's extra fields come from rows
   found once per id above the loop. Fakes implement only the trait methods their routes call, the rest
   are defaults.
@@ -508,6 +547,22 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `Refused::save_response` (nothing was handed over to write, so no 504).
 - A test reads one function's body as text (`fn_body`): the caller of a builder seam names no
   `Command::new` and no `.args(`, so the seam builds the command and the caller only spawns it (hf.rs G2).
+- A slice with several red integration targets is measured with `cargo test -p <crate> --no-fail-fast`
+  (and `--lib` alone for a unit red): a bare `-p` stops at the first failing target, so the other green
+  targets never run and the count of what is left is invisible (IP4e 2026-12-02: `--lib` 49 plus
+  `--no-fail-fast` = 835 of 836).
+- `cargo test -p <crate>` compiles the integration tests too, so the E0003 list it prints is the complete
+  list of the fakes a new trait method needs answering in: each bff fake that OWNS a pool file must answer
+  the source of truth (`model_profile_save` and `model_profiles_switch` implement `instance_profiles` from
+  the `instance-profiles.ini` text they hold, so the `used_by` default asks the pool and needs nothing).
+- A bff answer whose key ORDER a test pins (`["revision","running","notConverged"]`) needs serde_json's
+  `preserve_order`: `crates/app/Cargo.toml` already carries the feature and a feature of one workspace crate
+  is global in the lock's single unit, so adding it to `crates/bff/Cargo.toml` costs no build of its own.
+- Run `cargo fmt -p <crate> --check` and READ its diff before applying `cargo fmt`: in a file a preceding
+  slice is also editing, fmt rewraps its doc-comment lists. IP4e applied it to
+  `crates/bff/src/model_profiles.rs`, a file this slice touched by 60 lines, and the file grew 254 and lost
+  345 lines of the other slice's uncommitted work; restore each untouched region's wrapping by editing it
+  back and show a `git diff` that is only yours.
 
 ### The web UI (fe/): running and CSS
 
@@ -852,12 +907,14 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   Playwright strict-mode violation, in every browser, at every width.
 
 ## Pitfalls
+- In fe tests, `quiet()` waits for the fake bff's calls to stop, not for React renders: a page that fetches in steps across renders can mount half-read. Read everything the page needs in one promise chain before it mounts (IP6c, 2026-11-28).
 - A `fe/ux/stub.py` started by hand for a probe outlives the run when it is launched detached (`&`, `nohup`, `setsid`): three were found orphaned under systemd on 2026-11-28, holding ports. Start it in the foreground of a `timeout 120` script with a `trap` that kills it, or note its PID and kill it before you report.
 
 ### The shared tree
 
 - `pkill -f PATTERN` and `pgrep -af PATTERN` also match the shell running them.
 - A screenshot that comes out blank proves nothing about a GUI.
+- An assert `section_text(after, "new") == section_text(before, "old")` is unsatisfiable: `section_text` returns the text from the section's own header line, so the two sides differ in the header word in any file, and a sibling `ids_of` pin demands the header renamed. CP1 shipped with three such asserts: the copy body was right (only the header word differed), the test needed the header line stripped. Report the defect, verify the rest of the phase with a scratch replay of the fixtures.
 - The tree moves mid-task (other roles, a history rewrite, files erased, a "landed" test file that is not
   there). A failure quoting an identifier your own edit removed is the tree moving: re-read the whole
   file and apply what is left in one scripted pass. A tester's file can also go back to HEAD under you
@@ -911,6 +968,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   target: the second target's `test result` line is missing, not green.
 - `cargo clippy -p <crate> --all-targets -- -D warnings` builds the lib WITHOUT tests: an item only
   `#[cfg(test)]` code calls is dead there.
+- clippy runs the rustdoc list lint too: a `//! - <item>` bullet in a module doc whose continuation
+  lines sit at the left margin is `doc_list_item_without_indentation`, and `-D warnings` reddens the
+  crate (xtask's phase list, BD4): indent the continuation like the item's text.
 - `cargo test -p <crate>` compiles the test modules of path dependencies, so a new public field reddens
   every crate that writes a full struct literal (E0063). Those literals sit in OTHER crates' test
   targets (`crates/bff/tests/*.rs`), which `cargo test -p pai-core` never compiles: after a field of a
@@ -937,6 +997,14 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   tree's `cargo test`: the run names probe tests that exist in no real file (and the fixture the sandbox
   patched). The check is that the run names only tests you can open; the fix is `touch` a source file of
   the crate in the real tree, or give the sandbox its own target dir.
+- The same trap answers a red: a phase that turns GREEN in the repo right after a sandbox run that
+  PATCHED that test, in the shared `CARGO_TARGET_DIR`, is the sandbox's binary (the greens are the
+  patch, not your fix). Rerun solo with the sandbox gone, and prove a production fix with the real
+  tree only.
+- Four `manager::tests::*` strings pins (`a_failed_instance_service_names_the_instance` and three
+  siblings) red ONCE with the BARE KEY as the text and are green on the rerun: `pai_core::strings::
+  table()` is process-global, so the table a run has switched decides them. Judge by a rerun, and
+  prove a red is not yours by reverting your own edits in a SECOND fresh copy (with its own target dir).
 - A libtest summary parse keys on the PAIR in libtest's own order and adjacent (`N passed; M failed;`):
   a token walk that finds each word with its number before it passes `0 failed; 1 passed;` as `(1, 0)`.
 - `( time { for p in "${runs[@]}"; do wait "$p"; done; } )` prints `real 0m0.000s`: a subshell cannot
@@ -975,6 +1043,10 @@ written multi-line; a `return Err(format!(..))` at deep indent is written broken
 
 ### Source lints and strings
 
+- A text pin `!body.contains("name()")` reads the TEXT, not the call: a new helper named
+  `default_build_root()` matches it and reddens the pin, so name a fallback helper so its name does
+  not END in the pinned text (`default_build_dir()`).
+
 - `binding_lint`'s `rust_fns` and `shown_literals` end their scan of a source at its test module: the
   declaration `mod tests;` of a module moved out must cut like the inline `mod tests {`, else the
   `#[cfg(test)]` phases left in the parent read as production and
@@ -1001,6 +1073,10 @@ written multi-line; a `return Err(format!(..))` at deep indent is written broken
   and `OLD_NAMES` holds `join("llama.cpp")`, so a manager test fixture that writes the engine's version
   file reddens `cargo test -p pai-config`, naming a `crates/manager` line in a crate you did not touch.
   Prove it is pre-existing with `git show HEAD:<file> | sed -n '<n>p'` plus `git diff --name-only -- crates/manager`.
+- A CLI leg reworded so its last `strings::fill("<key>", …)` goes away reddens
+  `cargo test -p pai-config binding_lint`'s `strings_t_keys_and_the_language_file_match` ("in cli.toml
+  but used by no source the CLI reaches"): delete the key in the same slice. Keys of a source the GUI
+  cannot reach (`crates/cli`) live in `cli.toml` ALONE, so a new printed line needs no `en_US.toml` twin.
 - A new `pai-manager` verb reddens `pai-core`'s `strings::tests::the_manager_usage_names_pai_manager`:
   it pins `manager-usage` by EXACT equality with the old verb list, so it and a manager test that
   requires the new verb in the same key are a witness pair no strings value satisfies. The core pin is
