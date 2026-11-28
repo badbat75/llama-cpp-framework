@@ -1384,8 +1384,9 @@ business: agents get `CARGO_TARGET_DIR` from the gitignored `.claude/settings.lo
   `--release`), then the web UI's `npm ci` and `npm test` in `fe/`; it stops at the first failing step
   and exits non-zero. Done when unit tests pin the commands, their order, the target dir from a
   configured and a default root, and the stop on failure (the commands built and checked, not run).
-- **BD3** (docs): docs/build-compiling.md and docs/build-pipeline.md (where things land) and AGENTS.md's
-  build-artifacts convention; with BD4, AGENTS.md's "Commands" full-suite lines become `xtask test`.
+- BD3 built 2026-11-28 (docs/build-compiling.md, build-pipeline.md, build-packaging.md, AGENTS.md); left for
+  BD4's docs: AGENTS.md "Commands" full-suite lines, README.md (about lines 180 and 226) and the
+  configure wrappers' usage headers in scripts/.
 - Left on the checkout's disk: `fe/node_modules` and `fe/dist`, which `npm ci` and the Vite build
   write inside `fe/` (small; moving them is not planned).
 

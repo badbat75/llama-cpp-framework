@@ -1,7 +1,7 @@
 ---
 title: Compiling llama.cpp and the configurator
 type: reference
-updated: 2026-11-15
+updated: 2026-11-28
 ---
 
 # Compiling llama.cpp and the configurator
@@ -20,6 +20,7 @@ missing.** The config is still written, so you can fix the gaps one at a time.
 | Recorded | Windows | Linux | macOS |
 | --- | --- | --- | --- |
 | Dist root | `DistRoot` | `dist_root` | `dist_root` |
+| Build dir | `BuildDir` | `build_dir` | n/a |
 | Clone | `LlamaCppDir` | `llama_cpp_dir` | `llama_cpp_dir` |
 | ROCm dist | `HipPath` | `hip_path` | n/a |
 | GPU targets | `GpuTargets` | `gpu_targets` | n/a |
@@ -32,6 +33,15 @@ missing.** The config is still written, so you can fix the gaps one at a time.
 
 **The CUDA Toolkit, NCCL and the Vulkan SDK are shown, not recorded.** The build finds the newest of
 each on every run. Hand edits to the config survive until the next configure.
+
+**`xtask configure --build-dir <path>` moves the whole build out of `build/<os>`**, for a checkout on a
+disk too slow for it. The order is the flag, then what the config recorded, then blank, and blank is
+the repo's `build/<os>`; a relative path counts from the repo root. Blank is recorded blank, never the
+resolved default, so the record keeps naming `build/<os>` after the checkout moves. The clone, its
+CMake tree, the sccache dir, the cargo target dir and the staging follow the root; the config file
+stays in `build/<os>`, since it is what names the root, and `dist/` stays in the repo. macOS refuses
+the flag: its build stays in `build/macos`. The paths are in
+[Where things land](build-pipeline.md#where-things-land).
 
 **The compiler is stored by full path.** On Windows, the dist's `lib\llvm\bin\clang.exe` comes
 before PATH, because PATH may name another dist. A bare `clang` fails at cmake time in consoles
@@ -398,16 +408,20 @@ gitignored, so a `cargo build` or `cargo test` from a shell or IDE obeys it too.
 | Key | Effect |
 | --- | --- |
 | `[build] jobs` | rustc and codegen |
-| `[build] target-dir` | `build/windows/cargo-target`; `CARGO_TARGET_DIR` still wins |
 | `[env] RUST_TEST_THREADS` | The libtest harness. An existing value wins, so `RUST_TEST_THREADS=1 cargo test` works for serial debugging |
 | `[env] RUST_MIN_STACK` | 8 MiB: the e2e tests build `AppWindow` on a test thread, and the 2 MiB default leaves under 1 MiB of headroom |
 
+**The file names no target dir.** It is one per checkout, and cargo reads it from every OS on a shared
+one, so a value there would be the Windows dir seen from Linux. The target dir follows the build root
+instead: `xtask build` sets `CARGO_TARGET_DIR` to `cargo-target` under it (`resolve_cargo_target_dir`
+in `xtask/src/common/util.rs`) and ignores what the environment exports, so `xtask package` always
+finds the binaries the build wrote. A bare cargo is outside that and uses its own environment, which
+is what keeps an agent's build apart from the packaged one: it lands in `target/` at the workspace
+root, or where its `CARGO_TARGET_DIR` points.
+
 **Linux and macOS write no such file, so bare cargo there is not capped.** On a repo shared with
-Windows, cargo reads the Windows file on Linux too. Its linker settings are scoped to the msvc
-target and do nothing there. Its `target-dir`, jobs and test threads do apply, so a bare `cargo`
-lands in `build/windows/cargo-target`. Set `CARGO_TARGET_DIR=build/linux/cargo-target` to avoid
-that. The wrappers already do. Any other `CARGO_TARGET_DIR` already set, an ext4 path when the
-repo sits on a slow disk for instance, works the same for cargo's tests.
+Windows, cargo reads the Windows file on Linux too: its jobs and test threads do apply, its linker
+settings are scoped to the msvc target and do nothing there.
 
 **Never reconfigure or run ninja in the build directory while a build runs there.** Ninja holds
 `.ninja_deps` open, so on Windows the generate step fails with
@@ -425,7 +439,8 @@ tensor-split deny lists to `OUT_DIR`, from `llm_arch_is_recurrent`, `llm_arch_is
 - There is no fallback list, since a wrong one would be silent. No clone, or a source of another
   shape, stops the build. A new shape means updating `arch_tables.rs` for that release.
 - `xtask` passes the recorded clone through `PRIVATE_AI_LLAMA_CPP_DIR`. A bare cargo command reads the
-  default clone of the target OS, `build/<os>/llama.cpp`, unless that variable is set. The Windows
+  default clone of the target OS, `build/<os>/llama.cpp`, unless that variable is set. The build script
+  hardcodes that default, so a build under `--build-dir` needs it at `<root>/llama.cpp`. The Windows
   type check on Linux (`--target x86_64-pc-windows-gnu`) therefore looks for `build/windows/llama.cpp`
   and stops; point it at the Linux clone with an absolute path, since the build script runs in
   `crates/app`:
@@ -498,8 +513,8 @@ recorded as `VsDevShell`, and `xtask build` and `xtask package` copy its result 
 `CMakeCache.txt`. CMake would otherwise reuse them without checking them. The search runs again with
 no build directory wipe.
 
-**The configurator** builds with `CARGO_TARGET_DIR=build\windows\cargo-target`, and the binary stays
-in `release\`. `xtask package` stages it from there.
+**The configurator** builds with `CARGO_TARGET_DIR` at `cargo-target` under the build root, and the
+binary stays in `release\`. `xtask package` stages it from there.
 
 **PowerShell libraries.**
 

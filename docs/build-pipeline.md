@@ -1,7 +1,7 @@
 ---
 title: Build pipeline
 type: reference
-updated: 2026-11-15
+updated: 2026-11-28
 ---
 
 # Build pipeline
@@ -17,10 +17,12 @@ three), where only the minimal Metal build has run, in CI.
 **In short.** Run the bootstrap script once, which also runs `xtask prereq` on Linux and macOS. Then
 run `xtask configure`, `build`, `package` and `install` in that order. `xtask <phase>` is short for
 `cargo run -p xtask -- <phase>`. The GPU SDKs come from the dist layout, in their newest stable
-version, and everything generated stays under `build/<os>/`. Before changing the build, read this
-page and the [topic page](#topics) of what you change. [Footguns](#footguns) lists what breaks. The
-MSIs themselves are in [installer\AGENTS.md](../installer/AGENTS.md); both build, install, repair and uninstall
-silently in CI, with a minimal engine and no GPU backend.
+version, and everything generated stays under the build root, `<root>`: the repo's `build/<os>`, or
+the dir `xtask configure --build-dir` recorded ([the build dir](build-compiling.md#configure-phase)).
+Before changing the build, read this page and the [topic page](#topics) of what you change.
+[Footguns](#footguns) lists what breaks. The MSIs themselves are in
+[installer\AGENTS.md](../installer/AGENTS.md); both build, install, repair and uninstall silently in
+CI, with a minimal engine and no GPU backend.
 
 ![The bootstrap script, then the xtask phases prereq, configure, build, package and install, with what each writes](assets/diagrams/build-pipeline.svg)
 
@@ -39,15 +41,15 @@ silently in CI, with a minimal engine and no GPU backend.
 | --- | --- | --- |
 | Bootstrap script | Installs Rust and the system packages. On Windows, also the GPU dists, sccache and WiX. | System packages; Windows dists under the dist root |
 | `xtask prereq` | Linux, macOS: installs sccache and the newest GPU dists. On Windows it refuses: the script does this. | Dists under the dist root |
-| `xtask configure` | Detects paths and tools, derives the GPU targets, records the dist root. | `build/<os>/config-build.*`; on Windows also `.cargo/config.toml` |
-| `xtask build` | Checks out the newest llama.cpp release, applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai-config`, `pai`, `pai-manager` and `pai-bff`. | `build/<os>/llama.cpp-cmake/`, `build/<os>/cargo-target/`, `fe/dist/` |
+| `xtask configure` | Detects paths and tools, derives the GPU targets, records the dist root and the build dir. | `build/<os>/config-build.*`; on Windows also `.cargo/config.toml` |
+| `xtask build` | Checks out the newest llama.cpp release, applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai-config`, `pai`, `pai-manager` and `pai-bff`. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/` |
 | `xtask package` | Stages the binaries and GPU runtimes, then builds the packages. | `dist/` |
 | `xtask install` | Installs the newest package in `dist/`, on Linux and macOS the newest of each (on macOS the engine's first), on Windows llama.cpp's MSI then the framework's: first install, upgrade, reinstall or downgrade. | The machine |
 
 | Phase | Options |
 | --- | --- |
 | `prereq` | `--dist-root <path>`, `--skip <steps>` |
-| `configure` | `--dist-root <path>`, `--llama-cpp-dir <path>` (default `build/<os>/llama.cpp`); Windows and macOS `--minimal`, a build without the GPU SDKs for CI, never a release ([the minimal build](build-compiling.md#the-minimal-build)) |
+| `configure` | `--dist-root <path>`, `--llama-cpp-dir <path>` (default `llama.cpp` under the build root), `--build-dir <path>` (Linux, Windows: records the dir the whole build lives in, default `build/<os>`; macOS refuses it, [the build dir](build-compiling.md#configure-phase)); Windows and macOS `--minimal`, a build without the GPU SDKs for CI, never a release ([the minimal build](build-compiling.md#the-minimal-build)) |
 | `build` | `llama` (llama.cpp) or `framework` (the web UI and the four cargo binaries) for one product (default: both, in that order) |
 | `package` | `--keep-staging`; `llama` or `framework` for one product's packages (default: both; the other product's files in `dist/` are left as they are); Linux `--deb`, `--rpm`; Windows `--wix <wix.exe>` |
 | `install` | `--dry-run`, a package file (Linux and macOS: any number, and only those install; Windows: at most one of each product, llama.cpp's first); Linux `--deb`, `--rpm`; Linux and macOS `--force` |
@@ -89,10 +91,12 @@ cargo run -p xtask -- install
 
 **The wrappers are optional.** `scripts/01-configure`, `02-build`, `03-package` and `04-install`
 exist as `.ps1` (PowerShell 7) and `.sh`. They only run the cargo phase with `CARGO_TARGET_DIR` set
-to `build/<os>/cargo-target`. They do not change directory, so relative arguments keep working.
+to `build/<os>/cargo-target`, which is where they compile xtask itself: the build phase sets its own,
+under the build root. They do not change directory, so relative arguments keep working.
 
-A bare `cargo run -p xtask` builds xtask into `target/`, or where the generated `.cargo/config.toml`
-says. The configurator always goes to `build/<os>/cargo-target`.
+A bare `cargo run -p xtask` builds xtask into `target/` at the repo root, or wherever an exported
+`CARGO_TARGET_DIR` points. The configurator's binaries always go to `cargo-target/` under the build
+root.
 
 ## How the operating systems differ
 
@@ -115,24 +119,28 @@ says. The configurator always goes to `build/<os>/cargo-target`.
 
 ## Where things land
 
-**Everything an OS generates stays under `build/<os>/`, apart from the web UI's files in `fe/`, and
-the whole `build/` is gitignored.** A clone shared between systems would mix line endings, patch state and the UI's platform-specific
-`node_modules`. `rm -rf build` removes the cache and the release build too.
+**Everything an OS generates stays under the build root `<root>`, apart from the web UI's files in
+`fe/`:** the repo's `build/<os>/` when nothing is recorded, else the dir
+[`configure --build-dir`](build-compiling.md#configure-phase) named. `build/` is gitignored, and a
+root outside the repo is outside git. A clone shared between systems would mix line endings, patch
+state and the UI's platform-specific `node_modules`. `rm -rf` of the build root removes the cache and
+the release build too.
 
 | Path | What it holds |
 | --- | --- |
-| `build/<os>/config-build.psd1` or `.toml` | The machine-derived half of the build, written by `xtask configure` |
-| `build/<os>/llama.cpp/` | The llama.cpp clone, detached on a release tag |
-| `build/<os>/llama.cpp-cmake/` | The CMake build directory; the binaries are in `bin/` |
-| `build/<os>/cargo-target/` | The cargo output of the configurator, `pai-manager` and `pai-bff` |
-| `build/<os>/.sccache/` | The compiler cache |
-| `build/<os>/staging/` | The package tree (on Windows one per product, `llama/` and `framework/`); deleted after packaging unless `--keep-staging` |
-| `build/<os>/package/` | Linux, macOS: one tree per package, and on Linux the control files, specs and rpmbuild tree; transient |
-| `build/windows/staging/<product>.wix-obj/`, `<product>.license.rtf` | WiX intermediates, deleted after packaging; the licence page each MSI shows |
-| `build/windows/msi-install-<product>.log`, `msi-uninstall-<product>.log` | The logs of `xtask install` (`llama.cpp`, `private-ai-framework`) |
+| `build/<os>/config-build.psd1` or `.toml` | The machine-derived half of the build, written by `xtask configure`; stays in the repo's `build/<os>`, and is what names `<root>` |
+| `<root>/llama.cpp/` | The llama.cpp clone, detached on a release tag |
+| `<root>/llama.cpp-cmake/` | The CMake build directory; the binaries are in `bin/` |
+| `<root>/cargo-target/` | The cargo output of the configurator, `pai-manager` and `pai-bff` |
+| `<root>/.sccache/` | The compiler cache |
+| `<root>/staging/` | The package tree (on Windows one per product, `llama/` and `framework/`); deleted after packaging unless `--keep-staging` |
+| `<root>/package/` | Linux, macOS: one tree per package, and on Linux the control files, specs and rpmbuild tree; transient |
+| `<root>/staging/<product>.wix-obj/`, `<product>.license.rtf` | WiX intermediates, deleted after packaging; the licence page each MSI shows |
+| `<root>/msi-install-<product>.log`, `msi-uninstall-<product>.log` | The logs of `xtask install` (`llama.cpp`, `private-ai-framework`) |
 | `dist/` | The finished packages (gitignored) |
 | `fe/node_modules/`, `fe/dist/` | The web UI's npm packages and its build, which `pai-bff` embeds: not per OS, since every `xtask build` remakes both (`npm ci`, `npm run build`); gitignored |
-| `.cargo/config.toml` | Windows only: generated and gitignored, at the repo root because cargo discovers it by walking up from the current directory |
+| `.cargo/config.toml` | Windows only: generated and gitignored, at the repo root because cargo discovers it by walking up from the current directory; it names no target dir |
+| `target/` | The output of a bare `cargo build` / `cargo test` outside xtask, at the workspace root, unless its own `CARGO_TARGET_DIR` points elsewhere |
 
 On Windows, `$buildRoot` in `scripts\common.ps1` names `build\windows`.
 
@@ -157,7 +165,7 @@ On Windows, `$buildRoot` in `scripts\common.ps1` names `build\windows`.
 | Leave two ROCm directories on PATH (Windows) | `amdhip64_*.dll` gets an ambiguous load order. [Windows prerequisites](build-prerequisites.md#windows-prerequisites) |
 | Move or delete a dist a Linux build tree linked | The backend that used it stops loading. [Linux](build-compiling.md#linux) |
 | Export `HIP_PATH` or `ROCM_PATH` before `xtask configure` on Linux | A usable one wins over the layout. [Dist layout and root](build-prerequisites.md#dist-layout-and-root) |
-| Run bare `cargo` on Linux with the Windows `.cargo/config.toml` present | It lands in `build/windows/cargo-target`. [Build parallelism](build-compiling.md#build-parallelism) |
+| Run bare `cargo` on Linux with the Windows `.cargo/config.toml` present | Its jobs and test threads cap the Linux build too; its linker settings are scoped to the msvc target. [Build parallelism](build-compiling.md#build-parallelism) |
 | Share a clone or build directory between systems | Line endings, patch state and `node_modules` mix. [Where things land](#where-things-land) |
 | Test a tree-built `llama-server` on Linux while the `llama.cpp` package is installed | It loads the installed backends from `GGML_BACKEND_DIR`, `/usr/lib/private-ai`, before its own. [The `.deb` and `.rpm`](build-packaging.md#the-deb-and-rpm-linux) |
 | Upgrade the Linux packages under a llama-server started by hand | It would load new kernels with old libraries; `xtask install` refuses (the services' instances are stopped and started again by `llama.cpp`'s scripts). [Install](build-packaging.md#install) |

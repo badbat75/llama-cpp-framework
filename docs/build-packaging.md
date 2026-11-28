@@ -1,7 +1,7 @@
 ---
 title: Packaging and install
 type: reference
-updated: 2026-11-22
+updated: 2026-11-28
 ---
 
 # Packaging and install
@@ -14,8 +14,8 @@ the packages down. The `.pkg` files are on [the macOS page](build-macos.md). The
 ## Packaging
 
 **What a machine installs is self-contained: the target needs the GPU drivers and little else.** On
-Windows that also means the VC++ runtime. Each OS stages into `build/<os>/staging/`, and the staged
-tree is the installed tree.
+Windows that also means the VC++ runtime. Each OS stages into `staging/` under the build root
+([the build dir](build-compiling.md#configure-phase)), and the staged tree is the installed tree.
 
 **Windows ships two MSIs, Linux eight packages per format and macOS five, so a machine can leave out
 the runtime of a GPU it does not have (Linux), and a headless server the GUI.** On Linux and Windows
