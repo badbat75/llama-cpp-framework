@@ -30,6 +30,9 @@ pub enum Command {
     /// The instance profiles of the manager's pool (instance-profiles.ini).
     #[command(name = "instance-profile", subcommand)]
     InstanceProfile(InstanceProfileCmd),
+    /// The instances of the manager's record (instances.ini).
+    #[command(name = "instance", subcommand)]
+    Instance(InstanceCmd),
     /// Control the llama-server process.
     #[command(subcommand)]
     Control(ControlCmd),
@@ -649,6 +652,44 @@ pub enum InstanceProfileCmd {
     },
 }
 
+/// The instances of the manager's record (`instances.ini`), one section per
+/// instance. The record is the manager's, so every verb asks it: `Direct` has
+/// no record and answers there that no manager is there. A verb that writes
+/// answers which instances the new record re-renders, and every one of those
+/// is printed.
+#[derive(Subcommand, Debug)]
+pub enum InstanceCmd {
+    /// Every instance: its label, the instance profile it runs, its address,
+    /// and the record's states.
+    List,
+    /// Point an instance at another instance profile.
+    Profile { id: String, profile: String },
+    /// Set an instance's address. The halves left out stay as the record has
+    /// them.
+    // The args struct, so clap can require one of the flags and refuse a host
+    // given and cleared at once (IP7e).
+    Address(InstanceAddress),
+}
+
+#[derive(Args, Debug)]
+#[command(group(
+    clap::ArgGroup::new("what").required(true).multiple(true).args(["host", "clear_host", "port"])
+))]
+pub struct InstanceAddress {
+    /// The instance.
+    pub id: String,
+    /// Address(es) to listen on: one, or several comma-separated. 0.0.0.0 =
+    /// all interfaces.
+    #[arg(long, conflicts_with = "clear_host")]
+    pub host: Option<String>,
+    /// Take the address's host away, leaving the port.
+    #[arg(long)]
+    pub clear_host: bool,
+    /// The port to listen on.
+    #[arg(long)]
+    pub port: Option<u16>,
+}
+
 // ── Dispatch & rendering ─────────────────────────────────────────────────
 
 pub fn run(cli: Cli) -> Result<()> {
@@ -656,6 +697,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Server(c) => run_server(c),
         Command::ModelProfile(c) => run_model_profile(c),
         Command::InstanceProfile(c) => run_instance_profile(c),
+        Command::Instance(c) => run_instance(c),
         Command::Control(c) => run_control(c),
         Command::Bench(c) => run_bench(c),
         Command::Config(c) => run_config(c),
@@ -906,11 +948,16 @@ fn show_lines_for(
     let mut row = |label: &str, value: String| {
         out.push_str(&format!("  {label:<21} {value}\n"));
     };
-    row("Port:", cfg.port.map_or("-".into(), |v| v.to_string()));
-    row(
-        "Hostname:",
-        cfg.hostname.clone().unwrap_or_else(|| "-".into()),
-    );
+    // The address is the instance's record since IP7e: under the manager these
+    // two keys of the profile print nothing, the record's address does (the
+    // `Show` leg shows it). `Direct` keeps the profile's own two rows.
+    if !server_control::address_in_record(kind) {
+        row("Port:", cfg.port.map_or("-".into(), |v| v.to_string()));
+        row(
+            "Hostname:",
+            cfg.hostname.clone().unwrap_or_else(|| "-".into()),
+        );
+    }
     row(
         "Threads:",
         cfg.threads.map_or_else(|| "auto".into(), |v| v.to_string()),
@@ -1043,6 +1090,21 @@ fn run_server(c: ServerCmd) -> Result<()> {
         ServerCmd::Show => {
             let cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
             println!("server.ini: {}", config_path(ConfigFile::Server).display());
+            let b = server_control::backend();
+            // The address is the instance's record under the manager (IP7e):
+            // its row rides above the profile's, which carries neither key.
+            if server_control::address_in_record(b.kind()) {
+                let addr = b
+                    .instances()
+                    .ok()
+                    .and_then(|rows| {
+                        rows.into_iter()
+                            .find(|i| i.id == server_control::INSTANCE)
+                            .map(|i| address_text(i.hostname.as_deref(), i.port))
+                    })
+                    .unwrap_or_else(|| "-".into());
+                println!("  {:<21} {}", strings::t("show-label-address"), addr);
+            }
             // The StateDir shown as the default is the folder of the instance
             // this command drives: the engine's state root joined with its id,
             // as the launch passes it.
@@ -1051,16 +1113,25 @@ fn run_server(c: ServerCmd) -> Result<()> {
                 "{}",
                 show_lines_for(
                     &cfg,
-                    server_control::backend().kind(),
+                    b.kind(),
                     server_control::Os::current(),
                     &crate::paths::instance_models_dir(),
                     &instance_state,
-                    server_control::backend().api_key_withheld(),
+                    b.api_key_withheld(),
                 )
             );
             Ok(())
         }
         ServerCmd::Set(s) => {
+            // The address of an instance is its record's, not a key of the
+            // server profile (IP7e): the two flags are retired under the
+            // manager, said before anything is read or written. macOS keeps
+            // the per-user file, where they stay keys of the profile.
+            if server_control::address_in_record(server_control::backend().kind())
+                && (s.port.is_some() || s.hostname.is_some())
+            {
+                bail!("{}", strings::t("server-set-address-retired"));
+            }
             let mut cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
             s.apply(&mut cfg);
             server_cfg::save(&cfg).with_context(|| strings::t("save-server-settings-failed"))?;
@@ -1835,6 +1906,87 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
     }
 }
 
+/// The `instance` verbs (ARCHITECTURE.md "Commands and their manager methods",
+/// IP7e). The record of the instances is the manager's, shared with the web
+/// UI, so nothing is read from a file and nothing is written to one: each verb
+/// asks the manager, and `Direct` answers there that no manager is there. The
+/// two writes send the text they have just read as the revision, so a record
+/// that moved under the command is the manager's `Changed`, reported and never
+/// retried.
+fn run_instance(c: InstanceCmd) -> Result<()> {
+    let b = server_control::backend();
+    match c {
+        InstanceCmd::List => {
+            for i in b.instances().map_err(refused)? {
+                let cell = |v: Option<String>| v.unwrap_or_else(|| "-".into());
+                let mut cells = vec![
+                    i.id,
+                    cell(i.label),
+                    cell(i.instance_profile),
+                    address_text(i.hostname.as_deref(), i.port),
+                ];
+                if i.pending_restart {
+                    cells.push(strings::t("instance-list-restart"));
+                }
+                if let Some(r) = &i.reason {
+                    cells.push(reason_text(&r.key, &r.args));
+                }
+                println!("{}", cells.join("  "));
+            }
+            Ok(())
+        }
+        InstanceCmd::Profile { id, profile } => {
+            // The pool's text, read for its revision: the switch points the
+            // instance at a profile the pool has, and a pool that moved under
+            // this command is refused.
+            let pool = b
+                .instance_profile_detail(&profile)
+                .map_err(refused)?
+                .revision;
+            let a = b
+                .set_instance_profile(&id, &profile, &pool)
+                .map_err(refused)?;
+            print_affected(&a);
+            Ok(())
+        }
+        InstanceCmd::Address(a) => {
+            // The record, read once: its text is the revision, and the host
+            // the caller left out is the one the record holds (an empty host
+            // is what takes the record's key away).
+            let record = b.instances_record().map_err(refused)?;
+            let held = |key: &str| {
+                pai_core::ini::section_keys(&record, &a.id)
+                    .into_iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, v)| v)
+                    .unwrap_or_default()
+            };
+            let host = match (a.host, a.clear_host) {
+                (_, true) => String::new(),
+                (host, false) => host.unwrap_or_else(|| held("Hostname")),
+            };
+            let port = a
+                .port
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| held("Port"));
+            let aff = b
+                .set_instance_address(&a.id, &host, &port, &record)
+                .map_err(refused)?;
+            print_affected(&aff);
+            Ok(())
+        }
+    }
+}
+
+/// An instance's address as one cell: `host:port`, the port alone where no
+/// host is named (IP7e).
+fn address_text(host: Option<&str>, port: u16) -> String {
+    match host {
+        Some(h) if !h.is_empty() => format!("{h}:{port}"),
+        _ => port.to_string(),
+    }
+}
+
 /// A refusal of the manager, in the words the manager and the client agree on
 /// (`ClientError::text`): the pool's checks answer keyed refusals, the
 /// transport answers `Unavailable`, and both reach the terminal as one line.
@@ -1875,19 +2027,23 @@ fn print_affected(a: &pai_core::client::Affected) {
         println!("{}", strings::fill("instance-profile-running", &[id]));
     }
     for row in &a.not_converged {
-        // The row's key is one of the checks' keys, with the values the check
-        // passed: the strings file this command reads gives the text.
-        let args: Vec<&dyn std::fmt::Display> = row
-            .args
-            .iter()
-            .map(|a| a as &dyn std::fmt::Display)
-            .collect();
-        let reason = strings::fill(&row.key, &args);
         println!(
             "{}",
-            strings::fill("instance-profile-not-converged", &[&row.instance, &reason])
+            strings::fill(
+                "instance-profile-not-converged",
+                &[&row.instance, &reason_text(&row.key, &row.args)]
+            )
         );
     }
+}
+
+/// The text of a keyed check that stopped an instance's pair: the row's key is
+/// one of the checks' keys, with the values the check passed, and the strings
+/// file this command reads gives the text.
+fn reason_text(key: &str, args: &[String]) -> String {
+    let args: Vec<&dyn std::fmt::Display> =
+        args.iter().map(|a| a as &dyn std::fmt::Display).collect();
+    strings::fill(key, &args)
 }
 
 // ── Control commands ────────────────────────────────────────────────────
@@ -2234,11 +2390,13 @@ pub(crate) fn cli_config_e2e() {
     let file = |name: &str| files.lock().unwrap().get(name).cloned().unwrap_or_default();
     fake::scoped(fake::backend(c), || {
         log.lock().unwrap().clear();
-        run(cli(&["x", "server", "set", "--port", "8099"])).expect("server set");
+        // A key the server profile still owns: the address is the instance's
+        // since IP7e, so the save is carried by a plain key.
+        run(cli(&["x", "server", "set", "--log-verbosity", "3"])).expect("server set");
         assert_eq!(fake::writes(&log), ["write_file server@default.ini"]);
         assert_eq!(
-            crate::server_cfg::from_text(&file("server@default.ini")).port,
-            Some(8099)
+            crate::server_cfg::from_text(&file("server@default.ini")).log_verbosity,
+            Some(3)
         );
         nothing_per_user("server set");
 
@@ -2278,7 +2436,7 @@ pub(crate) fn cli_config_e2e() {
         };
         fake::scoped(fake::backend(c), || {
             log.lock().unwrap().clear();
-            run(cli(&["x", "server", "set", "--port", "8099"])).expect("server set");
+            run(cli(&["x", "server", "set", "--log-verbosity", "3"])).expect("server set");
             assert_eq!(
                 fake::writes(&log),
                 [format!(
@@ -2286,7 +2444,7 @@ pub(crate) fn cli_config_e2e() {
                     fake::KEEP_API_KEY
                 )]
             );
-            assert_eq!(crate::server_cfg::from_text(&file()).port, Some(8099));
+            assert_eq!(crate::server_cfg::from_text(&file()).log_verbosity, Some(3));
 
             log.lock().unwrap().clear();
             run(cli(&[
@@ -2312,7 +2470,7 @@ pub(crate) fn cli_config_e2e() {
     };
     for e in [ClientError::Invalid(refusal), ClientError::NotAuthorized] {
         for args in [
-            &["x", "server", "set", "--port", "8099"][..],
+            &["x", "server", "set", "--log-verbosity", "3"][..],
             &["x", "model-profile", "enable", "Qwen3.8-Flash-Next"][..],
         ] {
             let mut c = seeded();
@@ -2367,17 +2525,9 @@ pub(crate) fn cli_server_checks_e2e() {
             vec!["--models-max", "-1"],
             not_int("ModelsMax", "-1", "0", &max),
         ),
-        (vec!["--port", "0"], not_int("Port", "0", "1", "65535")),
         (
             vec!["--log-verbosity", "7"],
             not_int("LogVerbosity", "7", "0", "5"),
-        ),
-        (
-            vec!["--hostname", "0.0.0.0,127.0.0.1"],
-            Refusal {
-                key: "bind-all-with-others",
-                values: vec![],
-            },
         ),
         (
             vec!["--threads", &over],
@@ -2386,6 +2536,21 @@ pub(crate) fn cli_server_checks_e2e() {
         (
             vec!["--threads-batch", &over],
             not_int("ThreadsBatch", &over, "1", &all),
+        ),
+    ];
+    // The address: a key of the instance's record since IP7e, so under the
+    // manager `server set` refuses it outright (pinned by
+    // `ip7e_server_set_the_address_flags_under_the_manager_name_instance_address`)
+    // and these checks of the profile are reached only where the CLI owns the
+    // file (macOS).
+    let address_refused: Vec<(Vec<&str>, Refusal)> = vec![
+        (vec!["--port", "0"], not_int("Port", "0", "1", "65535")),
+        (
+            vec!["--hostname", "0.0.0.0,127.0.0.1"],
+            Refusal {
+                key: "bind-all-with-others",
+                values: vec![],
+            },
         ),
     ];
     let urls = [
@@ -2480,7 +2645,7 @@ pub(crate) fn cli_server_checks_e2e() {
     // ── The direct backend (macOS): the per-user server.ini ─────────────
     let ini = crate::paths::server_ini();
     std::fs::create_dir_all(ini.parent().expect("a parent")).expect("config dir");
-    for (flags, want) in &refused {
+    for (flags, want) in refused.iter().chain(address_refused.iter()) {
         std::fs::write(&ini, seed).expect("seed server.ini");
         let args: Vec<&str> = ["x", "server", "set"]
             .iter()
@@ -2652,7 +2817,7 @@ pub(crate) fn cli_server_profile_e2e() {
     let files = c.files.clone();
     fake::scoped(fake::backend(c), || {
         log.lock().unwrap().clear();
-        run(cli(&["x", "server", "set", "--port", "8642"])).expect("server set");
+        run(cli(&["x", "server", "set", "--log-verbosity", "3"])).expect("server set");
         assert_eq!(
             // The save reads the model profile pool to check the startup count,
             // so its read sits between the file read and the write.
@@ -2671,7 +2836,11 @@ pub(crate) fn cli_server_profile_e2e() {
             .get("server@big.ini")
             .cloned()
             .unwrap_or_default();
-        assert_eq!(crate::server_cfg::from_text(&big).port, Some(8642), "{big}");
+        assert_eq!(
+            crate::server_cfg::from_text(&big).log_verbosity,
+            Some(3),
+            "{big}"
+        );
         assert_eq!(
             crate::server_cfg::from_text(
                 &files
@@ -2716,7 +2885,7 @@ pub(crate) fn cli_server_profile_e2e() {
     let files = c.files.clone();
     let before = files.lock().unwrap().clone();
     match fake::scoped(fake::backend(c), || {
-        run(cli(&["x", "server", "set", "--port", "8642"]))
+        run(cli(&["x", "server", "set", "--log-verbosity", "3"]))
     }) {
         Ok(()) => panic!("a record that cannot be read: succeeded"),
         Err(err) => assert!(
@@ -2754,7 +2923,7 @@ pub(crate) fn cli_server_profile_e2e() {
     }];
     let _files = c.files.clone();
     match fake::scoped(fake::backend(c), || {
-        run(cli(&["x", "server", "set", "--port", "8642"]))
+        run(cli(&["x", "server", "set", "--log-verbosity", "3"]))
     }) {
         Ok(()) => panic!("a section naming no profile: succeeded"),
         Err(err) => assert!(

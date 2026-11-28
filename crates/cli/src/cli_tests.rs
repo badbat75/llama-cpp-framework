@@ -933,8 +933,11 @@ fn show_lines_prints_every_field() {
     // bind the new field AND add its needle, or its Show row goes
     // unguarded (binding alone, or `field: _`, compiles fine).
     let ServerConfig {
-        port,
-        hostname,
+        // The address is the instance's record since IP7e: under the manager
+        // these two keys of the profile print nothing (the record's address
+        // does), so `needles` names neither.
+        port: _,
+        hostname: _,
         threads,
         threads_batch,
         models_max,
@@ -957,8 +960,6 @@ fn show_lines_prints_every_field() {
         tags,
     } = cfg.clone();
     let needles = [
-        ("Port:", port.unwrap().to_string()),
-        ("Hostname:", hostname.unwrap()),
         ("Threads:", threads.unwrap().to_string()),
         ("ThreadsBatch:", threads_batch.unwrap().to_string()),
         ("ModelsMax:", models_max.unwrap().to_string()),
@@ -1794,17 +1795,46 @@ struct Ip7dEntry {
     revision: String,
 }
 
+/// One `set_instance_profile` call, as the fake recorded it: the whole text
+/// of the pool it was sent as the revision (IP7e).
+#[derive(Clone)]
+struct Ip7eProfile {
+    instance: String,
+    profile: String,
+    revision: String,
+}
+
+/// One `set_instance_address` call, as the fake recorded it: the host and port
+/// it sent, and the whole text of the record it sent as the revision (IP7e).
+/// The instance is in the recorded call, not here.
+#[derive(Clone)]
+struct Ip7eAddress {
+    host: String,
+    port: String,
+    revision: String,
+}
+
 /// A manager that answers the instance profile pool and records every verb
 /// it is asked for, in order. `fail` refuses every verb with one key;
 /// `fail_entry` refuses the entry save alone, so a placement's stale
-/// revision is seen on its own.
+/// revision is seen on its own. `fail_profile` and `fail_address` do the same
+/// for the two instance writes of IP7e.
 struct Ip7dManager {
     calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     entries: std::sync::Arc<std::sync::Mutex<Vec<Ip7dEntry>>>,
+    /// IP7e: the two instance writes, recorded with the text they sent.
+    profiles: std::sync::Arc<std::sync::Mutex<Vec<Ip7eProfile>>>,
+    addresses: std::sync::Arc<std::sync::Mutex<Vec<Ip7eAddress>>>,
+    /// IP7e: the rows `instances()` answers.
+    instances: Vec<pai_core::client::InstanceInfo>,
+    /// IP7e: the files `read_file` answers, `instances.ini` aside.
+    files: std::collections::HashMap<String, String>,
     /// What every write that re-renders answers.
     affected: pai_core::client::Affected,
     fail: Option<pai_core::client::ClientError>,
     fail_entry: Option<pai_core::client::ClientError>,
+    fail_profile: Option<pai_core::client::ClientError>,
+    fail_address: Option<pai_core::client::ClientError>,
 }
 
 impl Ip7dManager {
@@ -1812,14 +1842,30 @@ impl Ip7dManager {
         Self {
             calls: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             entries: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            profiles: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            addresses: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            instances: Vec::new(),
+            files: std::collections::HashMap::new(),
             affected: pai_core::client::Affected::default(),
             fail: None,
             fail_entry: None,
+            fail_profile: None,
+            fail_address: None,
         }
     }
     /// Answers `affected` to every write that re-renders.
     fn with_affected(mut self, affected: pai_core::client::Affected) -> Self {
         self.affected = affected;
+        self
+    }
+    /// Answers `instances()` with `rows` (IP7e).
+    fn with_instances(mut self, rows: Vec<pai_core::client::InstanceInfo>) -> Self {
+        self.instances = rows;
+        self
+    }
+    /// Answers `read_file` of `name` with `text` (IP7e).
+    fn with_file(mut self, name: &str, text: &str) -> Self {
+        self.files.insert(name.to_string(), text.to_string());
         self
     }
     /// Refuses every verb, the way the manager refuses a caller without
@@ -1831,6 +1877,16 @@ impl Ip7dManager {
     /// Refuses the entry save alone.
     fn refusing_entry(mut self, e: pai_core::client::ClientError) -> Self {
         self.fail_entry = Some(e);
+        self
+    }
+    /// Refuses the instance's profile switch alone (IP7e).
+    fn refusing_profile(mut self, e: pai_core::client::ClientError) -> Self {
+        self.fail_profile = Some(e);
+        self
+    }
+    /// Refuses the instance's address write alone (IP7e).
+    fn refusing_address(mut self, e: pai_core::client::ClientError) -> Self {
+        self.fail_address = Some(e);
         self
     }
     fn call(&self, what: &str) {
@@ -1862,9 +1918,23 @@ impl pai_core::client::ManagerClient for Ip7dManager {
     }
     fn read_file(
         &self,
-        _name: &str,
+        name: &str,
     ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
-        Ok(None)
+        self.call(&format!("read_file {name}"));
+        self.refused()?;
+        if name == "instances.ini" {
+            return Ok(Some(pai_core::client::ManagerFile {
+                text: IP7E_RECORD.into(),
+                withheld: false,
+            }));
+        }
+        Ok(self
+            .files
+            .get(name)
+            .map(|text| pai_core::client::ManagerFile {
+                text: text.clone(),
+                withheld: false,
+            }))
     }
     fn write_file(
         &self,
@@ -1982,6 +2052,64 @@ impl pai_core::client::ManagerClient for Ip7dManager {
             revision: revision.to_string(),
         });
         if let Some(e) = &self.fail_entry {
+            return Err(e.clone());
+        }
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    // ── IP7e: the instances' record, and the two writes of a row ──────
+    fn instances(
+        &self,
+    ) -> Result<Vec<pai_core::client::InstanceInfo>, pai_core::client::ClientError> {
+        self.refused()?;
+        Ok(self.instances.clone())
+    }
+    fn set_instance_profile(
+        &self,
+        instance: &str,
+        profile: &str,
+        revision: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "set_instance_profile {instance} {profile} {}",
+            if revision.is_empty() {
+                "no-revision"
+            } else {
+                "revision"
+            }
+        ));
+        self.profiles.lock().unwrap().push(Ip7eProfile {
+            instance: instance.to_string(),
+            profile: profile.to_string(),
+            revision: revision.to_string(),
+        });
+        if let Some(e) = &self.fail_profile {
+            return Err(e.clone());
+        }
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    fn set_instance_address(
+        &self,
+        instance: &str,
+        host: &str,
+        port: &str,
+        revision: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "set_instance_address {instance} {host} {port} {}",
+            if revision.is_empty() {
+                "no-revision"
+            } else {
+                "revision"
+            }
+        ));
+        self.addresses.lock().unwrap().push(Ip7eAddress {
+            host: host.to_string(),
+            port: port.to_string(),
+            revision: revision.to_string(),
+        });
+        if let Some(e) = &self.fail_address {
             return Err(e.clone());
         }
         self.refused()?;
@@ -2448,6 +2576,495 @@ fn ip7d_every_verb_with_no_manager_says_so() {
         &["instance-profile", "server", IP7D_PROFILE, IP7D_SERVER],
         &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL],
         &["instance-profile", "remove", IP7D_PROFILE, IP7D_MODEL],
+    ];
+    for verb in verbs {
+        let c = Ip7dManager::new().refusing(ClientError::Unavailable);
+        let e = ip7d_run(c, verb).expect_err("no manager");
+        assert!(
+            format!("{e:#}").contains(&ClientError::Unavailable.text()),
+            "{verb:?}: {e:#}"
+        );
+    }
+}
+
+// ── IP7e: `pai instance list|profile|address` ───────────────────────
+//
+// The three verbs over the manager's record of the instances, against the same
+// fake: the row the list prints, the text each write sends as the revision (the
+// one it has just read, as the bff does), the refusal keys each answers with,
+// and the `running` and `notConverged` lines the two writes print. The
+// re-rendering writes print the same two lines IP7d pinned, so those pins reuse
+// `ip7d_affected_lines`. `server set --port|--hostname` and the `server show`
+// lines for them are retired under the manager: the address is the instance's.
+
+/// The record the fake answers for `instances.ini`: `ip7einst` runs `ip7ep` at
+/// `127.0.0.1:8595`, `default` sits at `localhost:9931`. The address verb reads
+/// this text, sends it back as the revision, and takes from it the host or the
+/// port the caller did not name.
+const IP7E_RECORD: &str = "[default]\nInstanceProfile = default\nHostname = localhost\nPort = 9931\n\n[ip7einst]\nInstanceProfile = ip7ep\nHostname = 127.0.0.1\nPort = 8595\n";
+
+const IP7E_INSTANCE: &str = "ip7einst";
+const IP7E_PROFILE: &str = "ip7ep";
+/// The address the record holds for `ip7einst`.
+const IP7E_HOST: &str = "127.0.0.1";
+const IP7E_PORT: &str = "8595";
+
+/// One row of the record, every field the list prints set: each test moves the
+/// one its criterion is about. `label` carries the id, so a row's own label is
+/// never the text of another row's.
+fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
+    pai_core::client::InstanceInfo {
+        id: id.into(),
+        engine: "llama.cpp".into(),
+        server_profile: Some("default".into()),
+        port: 8595,
+        profile_tags: vec![],
+        instance_tags: vec![],
+        label: Some(format!("{id}-label")),
+        converged: true,
+        reason: None,
+        pending_restart: false,
+        instance_profile: Some(IP7E_PROFILE.into()),
+        hostname: Some(IP7E_HOST.into()),
+    }
+}
+
+/// The line the list printed for `id`: one line per instance is the shape the
+/// criteria give, so every field of a row is pinned on its own line.
+fn ip7e_line(out: &str, id: &str) -> String {
+    out.lines()
+        .find(|l| l.contains(id))
+        .unwrap_or_else(|| panic!("no line names {id}:\n{out}"))
+        .to_string()
+}
+
+/// `pai instance address ip7einst <flags>` on `c`, answering the calls it made
+/// and the address rows it sent.
+type Ip7eCalls = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+type Ip7eAddressRows = std::sync::Arc<std::sync::Mutex<Vec<Ip7eAddress>>>;
+
+fn ip7e_address(c: Ip7dManager, flags: &[&str]) -> (Ip7eCalls, Ip7eAddressRows) {
+    let (calls, rows) = (c.calls.clone(), c.addresses.clone());
+    let mut args = vec!["instance", "address", IP7E_INSTANCE];
+    args.extend_from_slice(flags);
+    ip7d_run(c, &args).expect("address");
+    (calls, rows)
+}
+
+/// The address call the fake recorded, named with the host and port it sent.
+fn ip7e_address_call(host: &str, port: &str) -> String {
+    format!("set_instance_address {IP7E_INSTANCE} {host} {port} revision")
+}
+
+// ── list ────────────────────────────────────────────────────────────
+
+#[test]
+fn ip7e_list_prints_the_record_of_every_instance() {
+    let mut plain = ip7e_row("ip7eplain");
+    plain.label = None;
+    plain.instance_profile = None;
+    plain.hostname = None;
+    plain.port = 8596;
+    plain.converged = false;
+    plain.reason = Some(pai_core::client::NotConverged {
+        key: "instance-no-model-profiles".into(),
+        args: vec!["ip7eplain".into()],
+    });
+    let out = ip7d_out(
+        "cli::tests::ip7e_list_prints_the_record_of_every_instance",
+        move || Ip7dManager::new().with_instances(vec![ip7e_row("ip7elist"), plain]),
+        &["instance", "list"],
+    );
+    let Some(out) = out else { return };
+    let id = "ip7eplain".to_string();
+    let reason = strings::fill("instance-no-model-profiles", &[&id]);
+    assert!(
+        !reason.starts_with("instance-no-model-profiles"),
+        "cli.toml has no instance-no-model-profiles: {reason:?}"
+    );
+    // The full row: the id, its label, the instance profile it runs, and its
+    // address, each on the line naming that instance.
+    let full = ip7e_line(&out, "ip7elist");
+    for word in ["ip7elist-label", IP7E_PROFILE, IP7E_HOST, IP7E_PORT] {
+        assert!(full.contains(word), "{word} is not in {full:?}");
+    }
+    // A row whose label, profile and host the record names none of: the fields
+    // it does answer, the reason as its text, and no `None` leaking through.
+    let row = ip7e_line(&out, "ip7eplain");
+    assert!(row.contains("8596"), "the port is not in {row:?}");
+    assert!(
+        row.contains(&reason),
+        "the reason of the row is not its text:\n{out}"
+    );
+    assert!(
+        !row.contains("None"),
+        "an unset field prints as `None`: {row:?}"
+    );
+}
+
+#[test]
+fn ip7e_list_marks_the_instance_that_needs_a_restart() {
+    let mut drift = ip7e_row("ip7eb");
+    drift.pending_restart = true;
+    let out = ip7d_out(
+        "cli::tests::ip7e_list_marks_the_instance_that_needs_a_restart",
+        move || Ip7dManager::new().with_instances(vec![ip7e_row("ip7ea"), drift]),
+        &["instance", "list"],
+    );
+    let Some(out) = out else { return };
+    // The two rows answer every other field the same, so the only thing that
+    // can tell their lines apart is the mark of the restart that is owed. The
+    // id is stripped: every row names itself.
+    let a = ip7e_line(&out, "ip7ea").replace("ip7ea", "");
+    let b = ip7e_line(&out, "ip7eb").replace("ip7eb", "");
+    assert_ne!(
+        a, b,
+        "the row of the instance that owes a restart reads as the one that does not:\n{out}"
+    );
+}
+
+// ── profile ─────────────────────────────────────────────────────────
+
+#[test]
+fn ip7e_profile_points_the_instance_at_the_profile() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    let sent = c.profiles.clone();
+    ip7d_run(c, &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE]).expect("profile");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            format!("instance_profile {IP7E_PROFILE}"),
+            format!("set_instance_profile {IP7E_INSTANCE} {IP7E_PROFILE} revision")
+        ],
+        "the pool is read for its text, then the switch is sent"
+    );
+    let rows = sent.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one switch");
+    assert_eq!(rows[0].instance, IP7E_INSTANCE);
+    assert_eq!(rows[0].profile, IP7E_PROFILE);
+    assert_eq!(
+        rows[0].revision, IP7D_POOL,
+        "the pool text just read, as the revision"
+    );
+}
+
+#[test]
+fn ip7e_profile_of_a_profile_the_pool_has_not_says_so() {
+    use pai_core::client::ClientError;
+    let missing = ClientError::NoInstanceProfile(IP7E_PROFILE.into());
+    let c = Ip7dManager::new().refusing(missing.clone());
+    let calls = c.calls.clone();
+    let e =
+        ip7d_run(c, &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE]).expect_err("refused");
+    assert!(format!("{e:#}").contains(&missing.text()), "{e:#}");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!("instance_profile {IP7E_PROFILE}")],
+        "a pool with no such section stops there: no write"
+    );
+}
+
+#[test]
+fn ip7e_profile_a_stale_pool_text_is_reported_never_retried() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing_profile(ClientError::Changed);
+    let calls = c.calls.clone();
+    let e = ip7d_run(c, &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE]).expect_err("stale");
+    assert!(
+        format!("{e:#}").contains(&ClientError::Changed.text()),
+        "{e:#}"
+    );
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            format!("instance_profile {IP7E_PROFILE}"),
+            format!("set_instance_profile {IP7E_INSTANCE} {IP7E_PROFILE} revision")
+        ],
+        "the pool is read once and the switch sent once: no re-read, no retry"
+    );
+}
+
+#[test]
+fn ip7e_profile_prints_the_running_and_the_not_converged() {
+    let out = ip7d_out(
+        "cli::tests::ip7e_profile_prints_the_running_and_the_not_converged",
+        || Ip7dManager::new().with_affected(ip7d_affected()),
+        &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE],
+    );
+    let Some(out) = out else { return };
+    for line in &ip7d_affected_lines(&ip7d_affected()) {
+        assert!(out.contains(line), "{line:?} is not printed:\n{out}");
+    }
+}
+
+// ── address ─────────────────────────────────────────────────────────
+
+#[test]
+fn ip7e_address_sends_the_host_with_the_port_the_record_has() {
+    let (calls, rows) = ip7e_address(Ip7dManager::new(), &["--host", "10.20.30.40"]);
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            "read_file instances.ini".to_string(),
+            ip7e_address_call("10.20.30.40", IP7E_PORT)
+        ],
+        "the record is read for its text, then the address is sent"
+    );
+    let rows = rows.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one write");
+    assert_eq!(rows[0].host, "10.20.30.40");
+    assert_eq!(rows[0].port, IP7E_PORT, "no --port: the record's port");
+    assert_eq!(
+        rows[0].revision, IP7E_RECORD,
+        "the record text just read, as the revision"
+    );
+}
+
+#[test]
+fn ip7e_address_sends_the_port_with_the_host_the_record_has() {
+    let (calls, rows) = ip7e_address(Ip7dManager::new(), &["--port", "8600"]);
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            "read_file instances.ini".to_string(),
+            ip7e_address_call(IP7E_HOST, "8600")
+        ],
+        "the record is read for its text, then the address is sent"
+    );
+    assert_eq!(
+        rows.lock().unwrap()[0].host,
+        IP7E_HOST,
+        "no --host: the record's host"
+    );
+}
+
+#[test]
+fn ip7e_clear_host_sends_the_empty_host() {
+    let (calls, rows) = ip7e_address(Ip7dManager::new(), &["--clear-host"]);
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            "read_file instances.ini".to_string(),
+            ip7e_address_call("", IP7E_PORT)
+        ],
+        "the empty host is what takes the record's key away"
+    );
+    assert_eq!(rows.lock().unwrap()[0].port, IP7E_PORT, "the port stays");
+}
+
+#[test]
+fn ip7e_address_of_an_instance_that_is_not_there_says_so() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing_address(ClientError::NoInstance);
+    let e =
+        ip7d_run(c, &["instance", "address", "ip7eghost", "--port", "8600"]).expect_err("refused");
+    assert!(
+        format!("{e:#}").contains(&ClientError::NoInstance.text()),
+        "{e:#}"
+    );
+}
+
+#[test]
+fn ip7e_address_an_address_another_instance_holds_says_so() {
+    use pai_core::client::ClientError;
+    let taken = ClientError::AddressInUse("ip7eother".into());
+    let c = Ip7dManager::new().refusing_address(taken.clone());
+    let e = ip7d_run(
+        c,
+        &[
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--host",
+            "10.20.30.40",
+        ],
+    )
+    .expect_err("refused");
+    assert!(format!("{e:#}").contains(&taken.text()), "{e:#}");
+}
+
+#[test]
+fn ip7e_address_a_stale_record_is_reported_never_retried() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing_address(ClientError::Changed);
+    let calls = c.calls.clone();
+    let e =
+        ip7d_run(c, &["instance", "address", IP7E_INSTANCE, "--port", "8600"]).expect_err("stale");
+    assert!(
+        format!("{e:#}").contains(&ClientError::Changed.text()),
+        "{e:#}"
+    );
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            "read_file instances.ini".to_string(),
+            ip7e_address_call(IP7E_HOST, "8600")
+        ],
+        "the record is read once and the address sent once: no re-read, no retry"
+    );
+}
+
+#[test]
+fn ip7e_address_prints_the_running_and_the_not_converged() {
+    let out = ip7d_out(
+        "cli::tests::ip7e_address_prints_the_running_and_the_not_converged",
+        || Ip7dManager::new().with_affected(ip7d_affected()),
+        &["instance", "address", IP7E_INSTANCE, "--port", "8600"],
+    );
+    let Some(out) = out else { return };
+    for line in &ip7d_affected_lines(&ip7d_affected()) {
+        assert!(out.contains(line), "{line:?} is not printed:\n{out}");
+    }
+}
+
+#[test]
+fn ip7e_address_host_and_clear_host_are_one_choice() {
+    use clap::Parser;
+    let good = Cli::try_parse_from([
+        "pai",
+        "instance",
+        "address",
+        IP7E_INSTANCE,
+        "--host",
+        "10.20.30.40",
+    ]);
+    assert!(good.is_ok(), "the whole address does not parse");
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--host",
+            "10.20.30.40",
+            "--clear-host"
+        ])
+        .is_err(),
+        "a host given and cleared at once is a usage error"
+    );
+}
+
+#[test]
+fn ip7e_address_needs_one_of_its_flags() {
+    use clap::Parser;
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance",
+            "address",
+            IP7E_INSTANCE,
+            "--port",
+            "8600"
+        ])
+        .is_ok(),
+        "a port alone parses"
+    );
+    assert!(
+        Cli::try_parse_from(["pai", "instance", "address", IP7E_INSTANCE]).is_err(),
+        "an address naming nothing to change is a usage error"
+    );
+}
+
+// ── retired: `server set --port|--hostname`, `server show`'s lines ───
+
+#[test]
+fn ip7e_server_set_the_address_flags_under_the_manager_name_instance_address() {
+    let log = crate::server_control::fake::log();
+    for flags in [
+        vec!["--port", "8642"],
+        vec!["--hostname", "0.0.0.0"],
+        vec!["--port", "8642", "--hostname", "0.0.0.0"],
+    ] {
+        let c = crate::server_control::fake::FakeClient::new(
+            &log,
+            pai_core::client::InstanceState::Inactive,
+        )
+        .with_file("server@default.ini", "[Server]\nPort = 8080\n");
+        let files = c.files.clone();
+        let before = files.lock().unwrap().clone();
+        let mut args = vec!["x", "server", "set"];
+        args.extend(flags.iter().copied());
+        let cli = Cli::try_parse_from(args.clone()).expect("parses");
+        let e =
+            crate::server_control::fake::scoped(crate::server_control::fake::backend(c), || {
+                crate::cli::run(cli)
+            })
+            .expect_err("the address of an instance is not a server profile key");
+        let msg = format!("{e:#}");
+        assert!(
+            msg.contains("pai instance address"),
+            "{args:?}: {msg} names where the address lives"
+        );
+        assert_eq!(*files.lock().unwrap(), before, "{args:?}: nothing written");
+    }
+}
+
+#[test]
+fn ip7e_server_show_prints_the_address_the_record_holds() {
+    let out = ip7d_out(
+        "cli::tests::ip7e_server_show_prints_the_address_the_record_holds",
+        || {
+            let mut row = ip7e_row("default");
+            row.hostname = Some("localhost".into());
+            row.port = 9931;
+            Ip7dManager::new().with_instances(vec![row]).with_file(
+                "server@default.ini",
+                "[Server]\nPort = 8080\nHostname = 0.0.0.0\n",
+            )
+        },
+        &["server", "show"],
+    );
+    let Some(out) = out else { return };
+    for word in ["localhost", "9931"] {
+        assert!(
+            out.contains(word),
+            "the record's address word {word} is not shown:\n{out}"
+        );
+    }
+    for word in ["8080", "0.0.0.0"] {
+        assert!(
+            !out.contains(word),
+            "the server profile's own {word} is still shown:\n{out}"
+        );
+    }
+}
+
+/// Where the CLI owns the file (macOS, no manager), the address stays a key of
+/// the server profile: `server show` prints the profile's own Port and
+/// Hostname. The manager's shape is the e2e pin above.
+#[test]
+fn ip7e_direct_show_keeps_the_profile_address() {
+    let cfg = ServerConfig {
+        port: Some(9000),
+        hostname: Some("0.0.0.0".into()),
+        ..ServerConfig::default()
+    };
+    let out = show_lines_for(
+        &cfg,
+        server_control::Kind::Direct,
+        server_control::Os::MacOs,
+        Path::new(LINUX_INSTANCE_MODELS),
+        Path::new(LINUX_INSTANCE_STATE),
+        false,
+    );
+    for (label, value) in [("Port:", "9000"), ("Hostname:", "0.0.0.0")] {
+        assert!(
+            out.lines().any(|l| l.contains(label) && l.contains(value)),
+            "no line pairs {label:?} with {value:?} in:\n{out}"
+        );
+    }
+}
+
+// ── every verb, with no manager ─────────────────────────────────────
+
+#[test]
+fn ip7e_every_verb_with_no_manager_says_so() {
+    use pai_core::client::ClientError;
+    let verbs: [&[&str]; 3] = [
+        &["instance", "list"],
+        &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE],
+        &["instance", "address", IP7E_INSTANCE, "--port", "8600"],
     ];
     for verb in verbs {
         let c = Ip7dManager::new().refusing(ClientError::Unavailable);

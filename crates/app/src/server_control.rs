@@ -6,7 +6,8 @@
 use crate::server_cfg::ServerConfig;
 use crate::strings;
 use pai_core::client::{
-    Affected, ClientError, InstanceProfileInfo, InstanceState, ManagerClient, ModelProfileSource,
+    Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
+    ModelProfileSource,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -450,6 +451,67 @@ impl Backend {
                 .set_instance_profile_model(profile, model, values, pool),
         }
     }
+
+    /// The instances of the manager's record, each with its label, the instance
+    /// profile it runs, its address and its convergence states (IP7e). `Direct`
+    /// has no record: its one instance is the per-user server profile.
+    pub fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.instances(),
+        }
+    }
+
+    /// The whole text of `instances.ini`, as the manager answers it: the
+    /// revision [`Self::set_instance_address`] of this moment sends, and the
+    /// text the address verb takes the host or the port the caller left out
+    /// from (IP7e).
+    pub fn instances_record(&self) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => Ok(m
+                .client()?
+                .read_file("instances.ini")?
+                .map_or_else(String::new, |f| f.text)),
+        }
+    }
+
+    /// Point the instance `instance` at the instance profile `profile`:
+    /// `profile` is a name the pool has, its text read first and sent back as
+    /// `pool`, so a pool that moved under the caller is the manager's
+    /// `Changed`, never an overwrite (IP7e). Answers what the switch
+    /// re-rendered.
+    pub fn set_instance_profile(
+        &self,
+        instance: &str,
+        profile: &str,
+        pool: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.set_instance_profile(instance, profile, pool),
+        }
+    }
+
+    /// Set the address of the instance `instance`: `host` and `port` are the
+    /// text to send (the empty host takes the record's `Hostname` away), and
+    /// `record` is the text [`Self::instances_record`] just read, so a record
+    /// that moved under the caller is the manager's `Changed` (IP7e). Answers
+    /// what the write re-rendered.
+    pub fn set_instance_address(
+        &self,
+        instance: &str,
+        host: &str,
+        port: &str,
+        record: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m
+                .client()?
+                .set_instance_address(instance, host, port, record),
+        }
+    }
 }
 
 /// What the Settings tab shows after a click on "start llama-server when
@@ -503,6 +565,16 @@ pub fn start_at_launch(kind: Kind, setting: bool) -> bool {
 /// as before.
 pub fn dirs_left_unset(kind: Kind, os: Os) -> bool {
     kind == Kind::Manager && matches!(os, Os::Windows | Os::Linux)
+}
+
+/// Whether the address is the instance's record's, not a key of the server
+/// profile (IP7e, ARCHITECTURE.md "Commands and their manager methods"): under
+/// the manager `Hostname` and `Port` of a server profile are retired, the
+/// address is `pai instance address` writing the instance's section, and
+/// `server show` shows the record's. `Direct` (macOS) keeps the per-user file
+/// and its two keys as today.
+pub fn address_in_record(kind: Kind) -> bool {
+    kind == Kind::Manager
 }
 
 /// Where the instance's log is read from.

@@ -431,3 +431,11 @@ instance-profile-created = "The instance profile {0} reads the server profile {1
 instance-profile-deleted = "The instance profile {0} is gone."
 placement-needs-equals = "{0}: a placement change is key=value"
 no-free-port = "No free port at or above {0}: the node holds every port up to {1}."
+
+# What the instance verbs print and refuse (slice IP7e, ARCHITECTURE.md
+# "Commands and their manager methods"): the mark of an instance that runs a
+# pair that is not the one on disk, the row `server show` takes from the
+# record, and the retirement of the server profile's two address keys.
+instance-list-restart = "(needs a restart)"
+show-label-address = "Address:"
+server-set-address-retired = "The address is the instance's, not the server profile's: run pai instance address <id> [--host <h> | --clear-host] [--port <n>], and pai instance list shows every instance's address."
