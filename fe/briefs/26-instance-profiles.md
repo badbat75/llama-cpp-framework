@@ -94,6 +94,25 @@ Measured on the IP6b build (`build/ux-review/ip6b/shots.js`), Chromium 1280 and 
 - **R11** (strings) `en_US.json` holds `api-no-model-profile-named` twice (lines 211 and 450); keep
   the existing entry (line 450, there before IP6b) and drop the new one at 211. Apply section 3's "Texts the first draft left out".
 
+## IP6c review: fixes for the next round (designer, 2026-11-28)
+
+Measured on the IP6c build (`build/ux-review/ip6c/shots.js`), Chromium 1280 and 320 px, both themes.
+
+- **R12** (26.10) The GPU card's intro on the entry page cannot say "saved to models.ini": the entry
+  is saved to the instance profile. New key `instance-profile-entry-gpu-intro`: "Which GPUs run this
+  model in this instance profile, and how much each holds." (no capitals for stress); the
+  `instance-profile-entry-devices-of` sentence follows it.
+- **R13** (26.10) A card's group label is drawn only when a field of its group is drawn: the
+  Speculative decoding card shows "Draft model (draft-mtp, ...)" with no field under it (that key
+  stays on the model profile).
+- **R14** (26.17, brief 15 of the acceptance list) `fe/ux/check.js` gains `instance-profile-entry`
+  (the entry page settled) and moves `model-profile-blocks` and `model-profile-placement` to it; the
+  stub serves `GET /api/profiles/instance/{p}/models/{m}`.
+- **R15** (26.17) Briefs 14, 19 and 21 apply on the entry page as written: the GPU weights check,
+  the tensor rule checks at Save and the Move announcement come back with their keys and texts as
+  they were before IP5 removed them (git history), named for the entry. They close IP6, as slice
+  IP6d if IP6c is committed without them.
+
 ## 1. The nav and the map
 
 **26.1** The Profiles group lists, in this order:
