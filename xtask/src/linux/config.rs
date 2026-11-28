@@ -19,14 +19,20 @@ pub struct BuildConfig {
     pub linker_type: String,
     pub cuda_host_compiler: String,
     pub build_jobs: u32,
+    /// `xtask configure --build-dir`: the dir this build lives in; blank is
+    /// unset, the repo's `build/<os>`.
+    #[serde(default)]
+    pub build_dir: String,
 }
 
 pub fn path() -> PathBuf {
-    util::build_root().join("config-build.toml")
+    util::default_build_dir().join("config-build.toml")
 }
 
 /// The config, or None before the configure phase has run.
 pub fn load_optional() -> Result<Option<BuildConfig>> {
+    // build_dir rides serde's default, so a config written before the key
+    // parses with it blank, as a configure with no --build-dir writes it.
     let p = path();
     if !p.exists() {
         return Ok(None);
@@ -63,6 +69,12 @@ impl BuildConfig {
 dist_root = {dist_root}
 llama_cpp_dir = {llama}
 hip_path = {hip}
+# build_dir: the dir the whole build lives in, from
+# cargo run -p xtask -- configure --build-dir <path> (a relative path counts
+# from the repo root); blank is build/{os} here. The clone, the CMake tree,
+# the cargo target dir and the staging all move with it. This file stays in
+# build/{os}, whatever it names.
+build_dir = {build_dir}
 
 # Build settings
 # gpu_targets: DERIVED from the installed ROCm dist (the archs it ships BLAS
@@ -86,6 +98,7 @@ build_jobs = {jobs}
             dist_root = q(&self.dist_root),
             llama = q(&self.llama_cpp_dir),
             hip = q(&self.hip_path),
+            build_dir = q(&self.build_dir),
             targets = q(&self.gpu_targets),
             build_type = q(&self.build_type),
             cc = q(&self.c_compiler),

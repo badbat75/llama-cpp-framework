@@ -53,10 +53,13 @@ pub struct WinConfig {
     /// `xtask configure --minimal`: llama.cpp without the backends that
     /// need an SDK (CI only).
     pub minimal: bool,
+    /// `xtask configure --build-dir`: the dir this build lives in; blank is
+    /// unset, the repo's `build\windows`.
+    pub build_dir: String,
 }
 
 pub fn config_path() -> PathBuf {
-    util::build_root().join("config-build.psd1")
+    util::default_build_dir().join("config-build.psd1")
 }
 
 /// A single-quoted PowerShell string: the quotes inside it doubled.
@@ -156,6 +159,7 @@ impl WinConfig {
             linker: get("Linker"),
             build_jobs: get("BuildJobs").parse().unwrap_or(0),
             minimal: get("Minimal") == "1",
+            build_dir: get("BuildDir"),
         }))
     }
 
@@ -182,6 +186,12 @@ impl WinConfig {
     # WixExe: the WiX Toolset the package phase builds the MSI with (version pinned
     # in installer\wix-toolset.psd1); empty when not installed yet.
     WixExe       = {wix}
+    # BuildDir: the dir the whole build lives in, from
+    # cargo run -p xtask -- configure --build-dir <path> (a relative path counts
+    # from the repo root); empty is build\windows here. The clone, the CMake
+    # tree, the cargo target dir and the MSI staging all move with it. This
+    # file stays in build\windows, whatever it names.
+    BuildDir     = {build_dir}
 
     # Build settings
     # GpuTargets: DERIVED from the installed ROCm dist by the configure phase,
@@ -213,6 +223,7 @@ impl WinConfig {
             hip = psq(&self.hip_path),
             vs = psq(&self.vs_dev_shell),
             wix = psq(&self.wix_exe),
+            build_dir = psq(&self.build_dir),
             targets = psq(&self.gpu_targets),
             build_type = psq(&self.build_type),
             cc = psq(&self.c_compiler),

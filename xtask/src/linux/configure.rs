@@ -3,7 +3,9 @@
 //! whenever the ROCm dist changes (the compiler path and the GPU targets are
 //! derived from it). CUDA, NCCL and Vulkan are not recorded: the build finds
 //! the newest of each on every run. The dist root in use is RECORDED, so
-//! build, package and the next configure use it without being told again.
+//! build, package and the next configure use it without being told again. The
+//! build dir is recorded the same way: `configure --build-dir <path>` moves
+//! the whole build there, this file staying in build/linux/.
 
 use super::config::{self, BuildConfig};
 use crate::common::dists::Dists;
@@ -14,14 +16,28 @@ use crate::common::util::{self, which};
 use anyhow::{bail, Result};
 use std::path::PathBuf;
 
-pub fn run(llama_cpp_dir: Option<PathBuf>, dist_root: Option<PathBuf>) -> Result<()> {
+pub fn run(
+    llama_cpp_dir: Option<PathBuf>,
+    dist_root: Option<PathBuf>,
+    build_dir: Option<PathBuf>,
+) -> Result<()> {
     let recorded = config::load_optional().ok().flatten();
     let dists = Dists::resolve(
         dist_root.as_deref(),
         recorded.as_ref().map(|c| c.dist_root.as_str()),
     )?;
-    let llama_dir =
-        util::absolute(&llama_cpp_dir.unwrap_or_else(|| util::build_root().join("llama.cpp")));
+    // The dir the build lives in, reused as dist_root is: --build-dir wins,
+    // else what the config recorded, else blank, which every phase resolves
+    // to build/<os>. Blank is recorded blank, never the resolved default: a
+    // recorded absolute default is a stale path the moment the checkout
+    // moves, while blank keeps resolving to build/<os> wherever the repo
+    // sits. The clone default follows the root, so a new root starts its own
+    // clone.
+    let build_dir = build_dir
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|| recorded.map(|c| c.build_dir).unwrap_or_default());
+    let root = util::resolve_build_root(&util::repo_root(), &build_dir);
+    let llama_dir = util::absolute(&llama_cpp_dir.unwrap_or_else(|| root.join("llama.cpp")));
     let mut rows = Rows { gaps: Vec::new() };
 
     ui::say("");
@@ -69,6 +85,7 @@ pub fn run(llama_cpp_dir: Option<PathBuf>, dist_root: Option<PathBuf>) -> Result
         );
     }
 
+    rows.ok("BuildDir", root.display().to_string());
     rows.ok("LlamaCppDir", llama_dir.display().to_string());
     rows.ok(
         "DistRoot",
@@ -191,6 +208,7 @@ pub fn run(llama_cpp_dir: Option<PathBuf>, dist_root: Option<PathBuf>) -> Result
         linker_type: linker_type.into(),
         cuda_host_compiler: cuda_host,
         build_jobs: util::default_build_jobs(),
+        build_dir,
     }
     .save()?;
     ui::ok(format!(

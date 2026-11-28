@@ -5,7 +5,9 @@
 //! derived from it). The CUDA Toolkit and the Vulkan SDK are not recorded:
 //! the build resolves the newest of each on every run, so an upgrade of either
 //! needs no reconfigure. The dist root in use IS recorded, so build, package
-//! and the next configure use it without being told again.
+//! and the next configure use it without being told again. The build dir is
+//! recorded the same way: `configure --build-dir <path>` moves the whole build
+//! there, this file staying in build\windows\.
 
 use super::WinConfig;
 use crate::common::dists::Dists;
@@ -111,6 +113,7 @@ pub fn run(
     llama_cpp_dir: Option<PathBuf>,
     dist_root: Option<PathBuf>,
     minimal: bool,
+    build_dir: Option<PathBuf>,
 ) -> Result<()> {
     let recorded = WinConfig::load_optional().ok().flatten();
     let dists = Dists::resolve(
@@ -203,8 +206,19 @@ pub fn run(
         );
     }
 
-    let llama_dir =
-        util::absolute(&llama_cpp_dir.unwrap_or_else(|| util::build_root().join("llama.cpp")));
+    // The dir the build lives in, reused as dist_root is: --build-dir wins,
+    // else what the config recorded, else blank, which every phase resolves
+    // to build\windows. Blank is recorded blank, never the resolved default:
+    // a recorded absolute default is a stale path the moment the checkout
+    // moves, while blank keeps resolving to build\windows wherever the repo
+    // sits. The clone default follows the root, so a new root starts its own
+    // clone.
+    let build_dir = build_dir
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|| recorded.map(|c| c.build_dir).unwrap_or_default());
+    let root = util::resolve_build_root(&util::repo_root(), &build_dir);
+    let llama_dir = util::absolute(&llama_cpp_dir.unwrap_or_else(|| root.join("llama.cpp")));
+    rows.ok("BuildDir", root.display().to_string());
     rows.ok("LlamaCppDir", llama_dir.display().to_string());
 
     // ── Tools (detected AFTER the VS environment) ──────────────────────
@@ -303,6 +317,7 @@ pub fn run(
         linker,
         build_jobs: jobs,
         minimal,
+        build_dir,
     }
     .save()?;
     ui::ok("  build\\windows\\config-build.psd1 written.");
@@ -312,7 +327,7 @@ pub fn run(
         .map(|n| n.get())
         .unwrap_or(1);
     ui::ok(format!(
-        "  .cargo\\config.toml written (cargo jobs + test threads = {jobs} of {cores} cores; linker = rust-lld; target-dir = build\\windows\\cargo-target)."
+        "  .cargo\\config.toml written (cargo jobs + test threads = {jobs} of {cores} cores; linker = rust-lld)."
     ));
     ui::dim("  Runtime / per-model settings are written on first launch (or by the installer).");
     ui::say("");
@@ -328,6 +343,14 @@ pub fn run(
 /// The same job count for CARGO, as a config file rather than a flag, so a
 /// bare `cargo build` / `cargo test` typed by hand or fired by an IDE obeys
 /// the policy too. Machine-specific, hence generated and gitignored.
+///
+/// It names no target dir: this file is shared, one per checkout, and its
+/// value would be the Windows one read from the other OSes, spilling a bare
+/// Linux build into the Windows tree. The target dir is per build root
+/// instead, set by the build phase through `CARGO_TARGET_DIR`
+/// (util::resolve_cargo_target_dir), so a bare build lands in `target\` at
+/// the workspace root, which is what keeps an agent's build apart from the
+/// packaged one.
 fn write_cargo_config(jobs: u32) -> Result<()> {
     let dir = util::repo_root().join(".cargo");
     std::fs::create_dir_all(&dir)?;
@@ -338,11 +361,6 @@ fn write_cargo_config(jobs: u32) -> Result<()> {
 
 [build]
 jobs = {jobs}
-# The target dir the build sets through CARGO_TARGET_DIR, so a bare
-# `cargo build` / `cargo test` reuses the same artifacts instead of filling
-# target\ at the workspace root. Relative to the repo root (the parent of this
-# .cargo\); the environment variable still wins where it is set.
-target-dir = "build/windows/cargo-target"
 
 # Exported to test binaries: the libtest harness would otherwise open one
 # thread per logical core, independently of [build] jobs above.

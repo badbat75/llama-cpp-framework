@@ -71,6 +71,10 @@ enum Phase {
         /// Where the dists live; recorded in the config.
         #[arg(long)]
         dist_root: Option<PathBuf>,
+        /// The dir the whole build lives in; recorded in the config
+        /// (default: build/<os>, and the config file stays there).
+        #[arg(long)]
+        build_dir: Option<PathBuf>,
         /// llama.cpp without the GPU backends that need an SDK (Windows,
         /// macOS): for CI only, never a release.
         #[arg(long)]
@@ -158,11 +162,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             llama_cpp_dir,
             dist_root,
             minimal,
+            build_dir,
         } => {
             if minimal {
                 anyhow::bail!("--minimal is for the Windows and macOS CI builds; Linux packages its GPU runtimes apart");
             }
-            linux::configure::run(llama_cpp_dir, dist_root)
+            linux::configure::run(llama_cpp_dir, dist_root, build_dir)
         }
         Phase::Build { module } => {
             if module != Some(Module::Framework) {
@@ -212,7 +217,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             llama_cpp_dir,
             dist_root,
             minimal,
-        } => windows::configure::run(llama_cpp_dir, dist_root, minimal),
+            build_dir,
+        } => windows::configure::run(llama_cpp_dir, dist_root, minimal, build_dir),
         Phase::Build { module } => {
             if module != Some(Module::Framework) {
                 windows::build_llama::run()?;
@@ -261,7 +267,15 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             llama_cpp_dir,
             dist_root,
             minimal,
-        } => macos::configure::run(llama_cpp_dir, dist_root, minimal),
+            build_dir,
+        } => {
+            // Only Linux and Windows record a build dir, and a flag that is
+            // accepted and does nothing would be a lie.
+            if build_dir.is_some() {
+                anyhow::bail!("--build-dir is recorded on Linux and Windows; macOS keeps the repo's build/macos");
+            }
+            macos::configure::run(llama_cpp_dir, dist_root, minimal)
+        }
         Phase::Build { module } => {
             if module != Some(Module::Framework) {
                 macos::build_llama::run()?;
@@ -433,6 +447,28 @@ mod cli_tests {
             assert!(
                 help.contains(&format!("{tree}/bin")),
                 "--force does not name {tree}/bin: {help}"
+            );
+        }
+    }
+
+    /// BD1: `xtask configure --build-dir <path>` names the dir to record,
+    /// alone or with the other configure options.
+    #[test]
+    fn bd1_configure_takes_a_build_dir() {
+        for args in [
+            &["configure", "--build-dir", "/fast/build"][..],
+            &[
+                "configure",
+                "--build-dir",
+                "work/build",
+                "--dist-root",
+                "/d",
+            ],
+        ] {
+            let cli = parse(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+            assert!(
+                matches!(cli.phase, Phase::Configure { .. }),
+                "{args:?} is not a configure run"
             );
         }
     }

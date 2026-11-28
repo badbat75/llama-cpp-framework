@@ -1373,19 +1373,12 @@ checkout, so Linux's bare cargo builds spilled 36 GB there (the file was removed
 Windows regenerates it with `xtask configure`); Cargo cannot vary `target-dir` per OS in a shared
 config file (https://doc.rust-lang.org/cargo/reference/config.html). Bare cargo is not xtask's
 business: agents get `CARGO_TARGET_DIR` from the gitignored `.claude/settings.local.json` env.
-- **BD1** (xtask): `xtask configure --build-dir <path>`, recorded as `build_dir` in
-  `build/linux/config-build.toml` and `BuildDir` in `build\windows\config-build.psd1` (the one
-  file that stays in the repo's `build/<os>`; blank: unset; relative: from the repo root);
-  `util::build_root()` answers it, else `build/<os>`, so the llama.cpp clone, its CMake tree, the
-  sccache dir, the cargo target dir and the package staging all move with it; the cargo target is always
-  `<root>/cargo-target`, an exported `CARGO_TARGET_DIR` ignored as today (the coder found that letting it win
-  sends `xtask build`'s binaries where `xtask package` does not look, and the coordinator's own env
-  carries the agents' debug target); `dist/` stays in the repo. Done when unit
-  tests pin the configured and default roots and a package test takes the binaries from a configured
-  root. On this machine the coordinator then configures `~/.cache/private-ai/build-linux` and moves
-  the existing clone, CMake tree and release build there rather than rebuilding them.
-- **BD2** (xtask, Windows): the generated `.cargo/config.toml` no longer carries `target-dir`. Done
-  when a test of the generated text shows none.
+- BD1 and BD2 built 2026-11-28: `xtask configure --build-dir <path>` (flag, else the recorded value, else
+  blank: the repo's `build/<os>`), every build dir under the root, the cargo target always
+  `<root>/cargo-target`, Windows' generated `.cargo/config.toml` with no `target-dir`. Left: on this
+  machine the coordinator configures `~/.cache/private-ai/build-linux` at the next framework deploy (the
+  migrating one) and moves the clone and `.sccache` there; the CMake tree records its source path, so
+  llama.cpp's first build there reconfigures.
 - **BD3** (docs): docs/build-compiling.md and docs/build-pipeline.md (where things land) and AGENTS.md's
   build-artifacts convention.
 - Left on the checkout's disk: `fe/node_modules` and `fe/dist`, which `npm ci` and the Vite build

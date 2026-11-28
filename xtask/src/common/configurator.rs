@@ -91,9 +91,12 @@ pub fn build(llama_cpp_dir: &str, build_jobs: u32) -> Result<PathBuf> {
         run_cmd(cmd(&npm).current_dir(&fe).args(*step))?;
     }
 
-    // Its own target dir under build/<os>, never the other OS's. Cap cargo
-    // at the C++ build's job count (0 = cargo's default, all cores).
-    let target = util::build_root().join("cargo-target");
+    // Its own target dir under the build root, never the other OS's, and
+    // never where an exported CARGO_TARGET_DIR points: that is how a bare
+    // agent build is kept apart from the packaged one, whose binaries the
+    // package phases read from under the build root. Cap cargo at the C++
+    // build's job count (0 = cargo's default, all cores).
+    let target = util::resolve_cargo_target_dir(&util::build_root());
     std::env::set_var("CARGO_TARGET_DIR", &target);
     let mut c = cmd(&cargo);
     c.current_dir(&repo).args([

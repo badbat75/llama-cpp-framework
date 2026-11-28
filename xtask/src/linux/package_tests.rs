@@ -2409,3 +2409,19 @@ fn rp_a_symlink_that_does_not_reach_the_file_is_not_the_loader_path() {
     );
     std::fs::remove_dir_all(&dist).unwrap();
 }
+
+/// BD1: a package run takes the binaries from the recorded build dir, not
+/// from the repo's `build/<os>`: the root the config names is the one its
+/// inputs are looked up under.
+#[test]
+fn bd1_the_package_takes_the_binaries_from_the_recorded_root() {
+    let root = build_root_with("bd1-configured", &CARGO_OUTPUTS, true);
+    let resolved = util::resolve_build_root(&util::repo_root(), &root.display().to_string());
+    assert_eq!(resolved, root, "the recorded dir is not the build root");
+    assert_eq!(
+        missing_input(&resolved, Some(Product::Framework)),
+        None,
+        "the framework's executables are all under the recorded root"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
