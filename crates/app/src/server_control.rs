@@ -5,7 +5,9 @@
 
 use crate::server_cfg::ServerConfig;
 use crate::strings;
-use pai_core::client::{Affected, ClientError, InstanceState, ManagerClient, ModelProfileSource};
+use pai_core::client::{
+    Affected, ClientError, InstanceProfileInfo, InstanceState, ManagerClient, ModelProfileSource,
+};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -350,6 +352,74 @@ impl Backend {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
             Backend::Manager(m) => m.client()?.add_instance_profile_model(profile, model),
+        }
+    }
+
+    /// Take the model profile `model` out of the instance profile `profile`,
+    /// its entry with it, answering what the removal re-rendered (IP7d).
+    pub fn remove_instance_profile_model(
+        &self,
+        profile: &str,
+        model: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.remove_instance_profile_model(profile, model),
+        }
+    }
+
+    /// The pool's instance profiles, in the pool's order (IP7d). The list
+    /// answers no revision: the pool has one text, and only
+    /// [`Self::instance_profile_detail`] reads it.
+    pub fn instance_profile_list(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.instance_profiles(),
+        }
+    }
+
+    /// One instance profile of the pool: its server profile, the model
+    /// profiles its entry sections name, and the pool's text as the revision
+    /// [`Self::set_instance_profile_model`] of this moment sends (IP7d).
+    pub fn instance_profile_detail(
+        &self,
+        profile: &str,
+    ) -> Result<InstanceProfileInfo, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.instance_profile(profile),
+        }
+    }
+
+    /// Add the instance profile `profile` to the pool, reading the engine's
+    /// server profile `server` (IP7d). The pool's record answers nothing else:
+    /// an instance that starts uses the new pair at its next start.
+    pub fn create_instance_profile(&self, profile: &str, server: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.create_instance_profile(profile, server),
+        }
+    }
+
+    /// Remove the instance profile `profile` from the pool: the manager
+    /// refuses one an instance runs, no client checks it here (IP7d).
+    pub fn delete_instance_profile(&self, profile: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.delete_instance_profile(profile),
+        }
+    }
+
+    /// Point the instance profile `profile` at the engine's server profile
+    /// `server`, answering what the switch re-rendered (IP7d).
+    pub fn set_instance_profile_server(
+        &self,
+        profile: &str,
+        server: &str,
+    ) -> Result<Affected, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.set_instance_profile_server(profile, server),
         }
     }
 

@@ -73,6 +73,7 @@ fn help_lists_the_commands_and_no_gui() {
         [
             "server",
             "model-profile",
+            "instance-profile",
             "control",
             "bench",
             "config",

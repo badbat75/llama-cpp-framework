@@ -1,6 +1,6 @@
 //! The command line of the Private AI Framework (`pai`).
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 
 use crate::server_control::{self, ConfigFile};
@@ -27,6 +27,9 @@ pub enum Command {
     /// Per-model profiles (models.ini).
     #[command(name = "model-profile", subcommand)]
     ModelProfile(ModelProfileCmd),
+    /// The instance profiles of the manager's pool (instance-profiles.ini).
+    #[command(name = "instance-profile", subcommand)]
+    InstanceProfile(InstanceProfileCmd),
     /// Control the llama-server process.
     #[command(subcommand)]
     Control(ControlCmd),
@@ -602,12 +605,57 @@ pub struct ModelProfileDownload {
     pub instance_profile: Option<String>,
 }
 
+/// The instance profiles of the manager's pool (`instance-profiles.ini`), the
+/// file the configurator and the web UI share. Every verb asks the manager:
+/// `Direct` has no manager and no pool, so each one answers there that no
+/// manager is there. A verb that writes the pool answers which instances the
+/// new text re-renders, and every one of those is printed.
+#[derive(Subcommand, Debug)]
+pub enum InstanceProfileCmd {
+    /// The pool: each profile, the server profile it reads and the model
+    /// profiles it lists.
+    List,
+    /// One profile as the pool has it: its section and its entry sections.
+    Show { id: String },
+    /// Add a profile, reading the server profile --server names.
+    Create {
+        id: String,
+        /// The engine's server profile the instance reads.
+        #[arg(long, value_name = "PROFILE")]
+        server: String,
+    },
+    /// Remove a profile. The manager refuses one an instance runs.
+    Delete { id: String },
+    /// Point a profile at another server profile.
+    Server {
+        id: String,
+        /// The engine's server profile to read.
+        server: String,
+    },
+    /// Give a profile a model profile, with an entry naming it and no key.
+    Add { profile: String, model: String },
+    /// Take a model profile out of a profile, its entry with it.
+    Remove { profile: String, model: String },
+    /// Edit the keys of a profile's entry for one model profile. The entry is
+    /// read, changed and sent whole, so a pool that moved under the command is
+    /// refused rather than overwritten.
+    Placement {
+        profile: String,
+        model: String,
+        /// A key of the entry and its value: `n-gpu-layers=20` writes it,
+        /// `tensor-split=` takes it out.
+        #[arg(value_name = "KEY=VALUE")]
+        changes: Vec<String>,
+    },
+}
+
 // ── Dispatch & rendering ─────────────────────────────────────────────────
 
 pub fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Server(c) => run_server(c),
         Command::ModelProfile(c) => run_model_profile(c),
+        Command::InstanceProfile(c) => run_instance_profile(c),
         Command::Control(c) => run_control(c),
         Command::Bench(c) => run_bench(c),
         Command::Config(c) => run_config(c),
@@ -1691,6 +1739,155 @@ fn set_model_profile_enabled(id: &str, enabled: bool) -> Result<()> {
         println!("{}", strings::t("restart-to-apply"));
     }
     Ok(())
+}
+
+// ── Instance profile commands ─────────────────────────────────────────────
+
+/// The `instance-profile` verbs (ARCHITECTURE.md "Instance profiles", IP7d).
+/// The pool is the manager's, shared with the configurator and the web UI, so
+/// nothing is read from a file and nothing is written to one: each verb asks
+/// the manager, and `Direct` answers that no manager is there.
+fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
+    let b = server_control::backend();
+    match c {
+        InstanceProfileCmd::List => {
+            for p in b.instance_profile_list().map_err(refused)? {
+                let models = if p.entries.is_empty() {
+                    String::from("-")
+                } else {
+                    p.entries.join(",")
+                };
+                let cells = [p.id, p.server_profile, models];
+                println!("{}", cells.join("  "));
+            }
+            Ok(())
+        }
+        InstanceProfileCmd::Show { id } => {
+            // The pool's text, kept to this profile: its own section, and the
+            // entry section of every model profile it lists.
+            let pool = b.instance_profile_detail(&id).map_err(refused)?.revision;
+            for s in pai_core::ini::parse_sections(&pool) {
+                if s.id != id && !s.id.starts_with(&format!("{id}/")) {
+                    continue;
+                }
+                println!("[{}]", s.id);
+                for (k, v) in s.keys {
+                    println!("{} = {}", k, v);
+                }
+            }
+            Ok(())
+        }
+        InstanceProfileCmd::Create { id, server } => {
+            b.create_instance_profile(&id, &server).map_err(refused)?;
+            println!(
+                "{}",
+                strings::fill("instance-profile-created", &[&id, &server])
+            );
+            Ok(())
+        }
+        InstanceProfileCmd::Delete { id } => {
+            b.delete_instance_profile(&id).map_err(refused)?;
+            println!("{}", strings::fill("instance-profile-deleted", &[&id]));
+            Ok(())
+        }
+        InstanceProfileCmd::Server { id, server } => {
+            let a = b
+                .set_instance_profile_server(&id, &server)
+                .map_err(refused)?;
+            print_affected(&a);
+            Ok(())
+        }
+        InstanceProfileCmd::Add { profile, model } => {
+            let a = b
+                .add_instance_profile_model(&profile, &model)
+                .map_err(refused)?;
+            print_affected(&a);
+            Ok(())
+        }
+        InstanceProfileCmd::Remove { profile, model } => {
+            let a = b
+                .remove_instance_profile_model(&profile, &model)
+                .map_err(refused)?;
+            print_affected(&a);
+            Ok(())
+        }
+        InstanceProfileCmd::Placement {
+            profile,
+            model,
+            changes,
+        } => {
+            // The entry as the pool has it, edited, sent whole with that text
+            // as the revision: a pool that moved under this command is the
+            // manager's `Changed`, reported and never retried.
+            let info = b.instance_profile_detail(&profile).map_err(refused)?;
+            let mut entry =
+                pai_core::ini::section_keys(&info.revision, &format!("{profile}/{model}"));
+            for change in &changes {
+                let (key, value) = split_placement(change)?;
+                set_entry_key(&mut entry, key, value);
+            }
+            let a = b
+                .set_instance_profile_model(&profile, &model, &entry, &info.revision)
+                .map_err(refused)?;
+            print_affected(&a);
+            Ok(())
+        }
+    }
+}
+
+/// A refusal of the manager, in the words the manager and the client agree on
+/// (`ClientError::text`): the pool's checks answer keyed refusals, the
+/// transport answers `Unavailable`, and both reach the terminal as one line.
+fn refused(e: pai_core::client::ClientError) -> anyhow::Error {
+    anyhow::anyhow!("{}", e.text())
+}
+
+/// One `placement` argument as its key and its value: `key=value` writes the
+/// key, `key=` removes it. Text with no `=` is refused, naming the form.
+fn split_placement(change: &str) -> Result<(String, String)> {
+    match change.split_once('=') {
+        Some((key, value)) => Ok((key.trim().to_string(), value.trim().to_string())),
+        None => bail!("{}", strings::fill("placement-needs-equals", &[&change])),
+    }
+}
+
+/// Apply one `placement` change to an entry's keys, as the pool file has them:
+/// a key that is there keeps its place, a new one with a value goes last, and
+/// a key whose value is empty goes away (that is how `key=` reads).
+fn set_entry_key(entry: &mut Vec<(String, String)>, key: String, value: String) {
+    match entry.iter().position(|(k, _)| *k == key) {
+        Some(at) if value.is_empty() => {
+            entry.remove(at);
+        }
+        Some(at) => entry[at].1 = value,
+        None if !value.is_empty() => entry.push((key, value)),
+        None => {}
+    }
+}
+
+/// What a write of the pool re-rendered: a running instance reads the text the
+/// entry had when it started, so it has to restart for the change to reach it;
+/// a row of the not-converged list is an instance the new text does not fit,
+/// with the manager's reason. The manager answers which instances it rewrote:
+/// every one is shown, the terminal naming the command to run.
+fn print_affected(a: &pai_core::client::Affected) {
+    for id in &a.running {
+        println!("{}", strings::fill("instance-profile-running", &[id]));
+    }
+    for row in &a.not_converged {
+        // The row's key is one of the checks' keys, with the values the check
+        // passed: the strings file this command reads gives the text.
+        let args: Vec<&dyn std::fmt::Display> = row
+            .args
+            .iter()
+            .map(|a| a as &dyn std::fmt::Display)
+            .collect();
+        let reason = strings::fill(&row.key, &args);
+        println!(
+            "{}",
+            strings::fill("instance-profile-not-converged", &[&row.instance, &reason])
+        );
+    }
 }
 
 // ── Control commands ────────────────────────────────────────────────────

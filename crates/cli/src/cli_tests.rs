@@ -1760,3 +1760,701 @@ fn ip7a2_a_run_error_exits_the_command_nonzero() {
         "a failed run must exit non-zero: {main}"
     );
 }
+
+// ── IP7d: `pai instance-profile` ────────────────────────────────────
+//
+// The seven verbs over the manager's instance profile methods, against a
+// fake manager: the call each verb makes, the refusal keys each answers
+// with, and the `running` and `notConverged` lines a write that re-renders
+// prints. Every run here is red today: the command does not exist, so it
+// stops at the parse, and `cli.toml` has no line for the two rows.
+
+/// The pool text the fake answers, `instance-profiles.ini` verbatim: `ip7dp`
+/// running `ip7dsrv`, with the entry `[ip7dp/ip7dmodel]` holding two
+/// placement keys. The placement sends this text back as the revision it
+/// read.
+const IP7D_POOL: &str = "[default]\nServerProfile = default\n\n[ip7dp]\nServerProfile = ip7dsrv\n\n[ip7dp/ip7dmodel]\nn-gpu-layers = 20\ntensor-split = 1,1\n";
+
+/// The entry `[ip7dp/ip7dmodel]` of [`IP7D_POOL`], as the pairs of a
+/// `set_instance_profile_model` call.
+const IP7D_ENTRY: [(&str, &str); 2] = [("n-gpu-layers", "20"), ("tensor-split", "1,1")];
+
+/// The whole pool's words, for the verbs' arguments.
+const IP7D_PROFILE: &str = "ip7dp";
+const IP7D_SERVER: &str = "ip7dsrv";
+const IP7D_MODEL: &str = "ip7dmodel";
+
+/// One `set_instance_profile_model` call, as the fake recorded it: the
+/// command's whole entry and the text it sent as the revision.
+#[derive(Clone)]
+struct Ip7dEntry {
+    profile: String,
+    model: String,
+    values: Vec<(String, String)>,
+    revision: String,
+}
+
+/// A manager that answers the instance profile pool and records every verb
+/// it is asked for, in order. `fail` refuses every verb with one key;
+/// `fail_entry` refuses the entry save alone, so a placement's stale
+/// revision is seen on its own.
+struct Ip7dManager {
+    calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    entries: std::sync::Arc<std::sync::Mutex<Vec<Ip7dEntry>>>,
+    /// What every write that re-renders answers.
+    affected: pai_core::client::Affected,
+    fail: Option<pai_core::client::ClientError>,
+    fail_entry: Option<pai_core::client::ClientError>,
+}
+
+impl Ip7dManager {
+    fn new() -> Self {
+        Self {
+            calls: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            entries: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            affected: pai_core::client::Affected::default(),
+            fail: None,
+            fail_entry: None,
+        }
+    }
+    /// Answers `affected` to every write that re-renders.
+    fn with_affected(mut self, affected: pai_core::client::Affected) -> Self {
+        self.affected = affected;
+        self
+    }
+    /// Refuses every verb, the way the manager refuses a caller without
+    /// `configure`, a name that is not there, a compare that lost.
+    fn refusing(mut self, e: pai_core::client::ClientError) -> Self {
+        self.fail = Some(e);
+        self
+    }
+    /// Refuses the entry save alone.
+    fn refusing_entry(mut self, e: pai_core::client::ClientError) -> Self {
+        self.fail_entry = Some(e);
+        self
+    }
+    fn call(&self, what: &str) {
+        self.calls.lock().unwrap().push(what.to_string());
+    }
+    fn refused(&self) -> Result<(), pai_core::client::ClientError> {
+        self.fail.as_ref().map_or(Ok(()), |e| Err(e.clone()))
+    }
+}
+
+impl pai_core::client::ManagerClient for Ip7dManager {
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Ok(vec!["default".into()])
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Ok(pai_core::client::InstanceState::Inactive)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Ok(())
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Ok(())
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Ok(())
+    }
+    fn read_file(
+        &self,
+        _name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Ok(None)
+    }
+    fn write_file(
+        &self,
+        _name: &str,
+        _contents: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Ok(())
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Ok(false)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Ok(())
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn instance_profiles(
+        &self,
+    ) -> Result<Vec<pai_core::client::InstanceProfileInfo>, pai_core::client::ClientError> {
+        self.call("instance_profiles");
+        self.refused()?;
+        Ok(vec![
+            pai_core::client::InstanceProfileInfo {
+                id: "default".into(),
+                server_profile: "default".into(),
+                entries: vec![],
+                revision: String::new(),
+            },
+            pai_core::client::InstanceProfileInfo {
+                id: IP7D_PROFILE.into(),
+                server_profile: IP7D_SERVER.into(),
+                entries: vec![IP7D_MODEL.into()],
+                revision: String::new(),
+            },
+        ])
+    }
+    fn instance_profile(
+        &self,
+        profile: &str,
+    ) -> Result<pai_core::client::InstanceProfileInfo, pai_core::client::ClientError> {
+        self.call(&format!("instance_profile {profile}"));
+        self.refused()?;
+        Ok(pai_core::client::InstanceProfileInfo {
+            id: profile.to_string(),
+            server_profile: IP7D_SERVER.into(),
+            entries: vec![IP7D_MODEL.into()],
+            revision: IP7D_POOL.into(),
+        })
+    }
+    fn create_instance_profile(
+        &self,
+        profile: &str,
+        server_profile: &str,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.call(&format!(
+            "create_instance_profile {profile} {server_profile}"
+        ));
+        self.refused()
+    }
+    fn delete_instance_profile(&self, profile: &str) -> Result<(), pai_core::client::ClientError> {
+        self.call(&format!("delete_instance_profile {profile}"));
+        self.refused()
+    }
+    fn set_instance_profile_server(
+        &self,
+        profile: &str,
+        server_profile: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!(
+            "set_instance_profile_server {profile} {server_profile}"
+        ));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    fn add_instance_profile_model(
+        &self,
+        profile: &str,
+        model: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!("add_instance_profile_model {profile} {model}"));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    fn remove_instance_profile_model(
+        &self,
+        profile: &str,
+        model: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!("remove_instance_profile_model {profile} {model}"));
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+    fn set_instance_profile_model(
+        &self,
+        profile: &str,
+        model: &str,
+        values: &[(String, String)],
+        revision: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call("set_instance_profile_model");
+        self.entries.lock().unwrap().push(Ip7dEntry {
+            profile: profile.to_string(),
+            model: model.to_string(),
+            values: values.to_vec(),
+            revision: revision.to_string(),
+        });
+        if let Some(e) = &self.fail_entry {
+            return Err(e.clone());
+        }
+        self.refused()?;
+        Ok(self.affected.clone())
+    }
+}
+
+/// Run `args` (the words after `pai`) on `client`, on this thread's backend.
+fn ip7d_run(client: Ip7dManager, args: &[&str]) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let client = std::sync::Mutex::new(Some(client));
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        let c = client.lock().unwrap().take().expect("connected twice");
+        Ok(Box::new(c) as Client)
+    })));
+    crate::server_control::fake::scoped(b, || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        let cli = Cli::try_parse_from(argv).expect("IP7d: `pai instance-profile` parses");
+        crate::cli::run(cli)
+    })
+}
+
+/// The words `args` print, run on `client` in a child process of this test
+/// binary: the CLI prints to the process's stdout, and taking that over in a
+/// test process is the unstable `std::io::set_output_capture`, so the
+/// printing is seen from outside. The child runs `body` and answers `None`
+/// (the parent asserts); the parent spawns the child and answers what it
+/// printed.
+fn ip7d_out(
+    test_path: &str,
+    client: impl Send + FnOnce() -> Ip7dManager,
+    args: &[&str],
+) -> Option<String> {
+    const MARKER: &str = "PAI_IP7D_CHILD";
+    if std::env::var(MARKER).is_ok_and(|m| m == test_path) {
+        ip7d_run(client(), args).expect("the child runs the verb");
+        return None;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", test_path, "--nocapture"])
+        .env(MARKER, test_path)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child for {test_path} did not run exactly one passing test (exit {:?}):\n{stdout}{stderr}",
+        run.status.code()
+    );
+    Some(stdout)
+}
+
+/// The lines a write that re-renders prints for `affected`: one per running
+/// instance, with the restart command, and one per instance whose render the
+/// write did not leave, with the text of the check that stopped it. Pinned to
+/// keys of `cli.toml`: `strings::fill` gives back a missing key, so this
+/// fails while the strings are not there.
+fn ip7d_affected_lines(affected: &pai_core::client::Affected) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in &affected.running {
+        let key = "instance-profile-running";
+        let line = strings::fill(key, &[id]);
+        assert!(!line.starts_with(key), "cli.toml has no {key}: {line:?}");
+        out.push(line);
+    }
+    for row in &affected.not_converged {
+        let args: Vec<&dyn std::fmt::Display> = row
+            .args
+            .iter()
+            .map(|a| a as &dyn std::fmt::Display)
+            .collect();
+        let reason = strings::fill(&row.key, &args);
+        let key = "instance-profile-not-converged";
+        let line = strings::fill(key, &[&row.instance, &reason]);
+        assert!(!line.starts_with(key), "cli.toml has no {key}: {line:?}");
+        out.push(line);
+    }
+    out
+}
+
+/// A write whose render left `default` running on the old pair and one
+/// instance refused: the answer every re-rendering verb prints.
+fn ip7d_affected() -> pai_core::client::Affected {
+    pai_core::client::Affected {
+        running: vec!["default".into()],
+        not_converged: vec![pai_core::client::NotConvergedRow {
+            instance: "ip7dother".into(),
+            key: "instance-no-model-profiles".into(),
+            args: vec!["ip7dother".into()],
+        }],
+    }
+}
+
+// ── list, show ──────────────────────────────────────────────────────
+
+#[test]
+fn ip7d_list_prints_the_pool_of_profiles() {
+    let out = ip7d_out(
+        "cli::tests::ip7d_list_prints_the_pool_of_profiles",
+        Ip7dManager::new,
+        &["instance-profile", "list"],
+    );
+    let Some(out) = out else { return };
+    for word in [IP7D_PROFILE, IP7D_SERVER, IP7D_MODEL] {
+        assert!(out.contains(word), "{word} is not in the list:\n{out}");
+    }
+}
+
+#[test]
+fn ip7d_show_prints_the_sections_as_ini() {
+    let out = ip7d_out(
+        "cli::tests::ip7d_show_prints_the_sections_as_ini",
+        Ip7dManager::new,
+        &["instance-profile", "show", IP7D_PROFILE],
+    );
+    let Some(out) = out else { return };
+    for line in [
+        &format!("[{IP7D_PROFILE}]"),
+        &format!("ServerProfile = {IP7D_SERVER}"),
+        &format!("[{IP7D_PROFILE}/{IP7D_MODEL}]"),
+        "n-gpu-layers = 20",
+    ] {
+        assert!(out.contains(line), "{line:?} is not in the show:\n{out}");
+    }
+}
+
+#[test]
+fn ip7d_show_of_a_profile_that_is_not_there_says_so() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing(ClientError::NoInstanceProfile(IP7D_PROFILE.into()));
+    let e = ip7d_run(c, &["instance-profile", "show", IP7D_PROFILE]).expect_err("refused");
+    assert!(
+        format!("{e:#}").contains(&ClientError::NoInstanceProfile(IP7D_PROFILE.into()).text()),
+        "{e:#}"
+    );
+}
+
+// ── create, delete ──────────────────────────────────────────────────
+
+#[test]
+fn ip7d_create_sends_the_profile_and_the_server_profile() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--server",
+            IP7D_SERVER,
+        ],
+    )
+    .expect("create");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "create_instance_profile {IP7D_PROFILE} {IP7D_SERVER}"
+        )]
+    );
+}
+
+#[test]
+fn ip7d_create_needs_the_server_profile() {
+    use clap::Parser;
+    let good = Cli::try_parse_from([
+        "pai",
+        "instance-profile",
+        "create",
+        IP7D_PROFILE,
+        "--server",
+        IP7D_SERVER,
+    ]);
+    assert!(good.is_ok(), "the whole create does not parse");
+    assert!(
+        Cli::try_parse_from(["pai", "instance-profile", "create", IP7D_PROFILE]).is_err(),
+        "a create with no server profile is a usage error"
+    );
+}
+
+#[test]
+fn ip7d_create_over_an_existing_profile_names_it() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing(ClientError::InstanceProfileExists(IP7D_PROFILE.into()));
+    let e = ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--server",
+            IP7D_SERVER,
+        ],
+    )
+    .expect_err("refused");
+    assert!(
+        format!("{e:#}").contains(&ClientError::InstanceProfileExists(IP7D_PROFILE.into()).text()),
+        "{e:#}"
+    );
+}
+
+#[test]
+fn ip7d_delete_removes_the_profile() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "delete", IP7D_PROFILE]).expect("delete");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!("delete_instance_profile {IP7D_PROFILE}")]
+    );
+}
+
+#[test]
+fn ip7d_delete_of_the_profile_an_instance_runs_names_the_instance() {
+    use pai_core::client::ClientError;
+    let in_use = ClientError::InstanceProfileInUse(IP7D_PROFILE.into(), "default".into());
+    let c = Ip7dManager::new().refusing(in_use.clone());
+    let e = ip7d_run(c, &["instance-profile", "delete", IP7D_PROFILE]).expect_err("refused");
+    assert!(format!("{e:#}").contains(&in_use.text()), "{e:#}");
+}
+
+// ── server, add, remove ─────────────────────────────────────────────
+
+#[test]
+fn ip7d_server_switches_the_server_profile() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &["instance-profile", "server", IP7D_PROFILE, IP7D_SERVER],
+    )
+    .expect("server");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "set_instance_profile_server {IP7D_PROFILE} {IP7D_SERVER}"
+        )]
+    );
+}
+
+#[test]
+fn ip7d_server_of_a_server_profile_that_is_not_there_says_so() {
+    use pai_core::client::ClientError;
+    let missing = ClientError::NoServerProfile(IP7D_SERVER.into());
+    let c = Ip7dManager::new().refusing(missing.clone());
+    let e = ip7d_run(
+        c,
+        &["instance-profile", "server", IP7D_PROFILE, IP7D_SERVER],
+    )
+    .expect_err("refused");
+    assert!(format!("{e:#}").contains(&missing.text()), "{e:#}");
+}
+
+#[test]
+fn ip7d_add_gives_the_profile_the_model() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL]).expect("add");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "add_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"
+        )]
+    );
+}
+
+#[test]
+fn ip7d_add_of_a_model_the_profile_lists_says_so() {
+    use pai_core::checks::Refusal;
+    use pai_core::client::ClientError;
+    let listed = ClientError::Invalid(Refusal {
+        key: "instance-profile-model-listed",
+        values: vec![IP7D_PROFILE.into(), IP7D_MODEL.into()],
+    });
+    let c = Ip7dManager::new().refusing(listed.clone());
+    let e =
+        ip7d_run(c, &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL]).expect_err("refused");
+    assert!(format!("{e:#}").contains(&listed.text()), "{e:#}");
+}
+
+#[test]
+fn ip7d_remove_takes_the_model_away() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "remove", IP7D_PROFILE, IP7D_MODEL]).expect("remove");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "remove_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"
+        )]
+    );
+}
+
+#[test]
+fn ip7d_add_prints_the_running_and_the_not_converged() {
+    let out = ip7d_out(
+        "cli::tests::ip7d_add_prints_the_running_and_the_not_converged",
+        || Ip7dManager::new().with_affected(ip7d_affected()),
+        &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL],
+    );
+    let Some(out) = out else { return };
+    for line in &ip7d_affected_lines(&ip7d_affected()) {
+        assert!(out.contains(line), "{line:?} is not printed:\n{out}");
+    }
+}
+
+// ── placement ───────────────────────────────────────────────────────
+
+/// The entry `[ip7dp/ip7dmodel]` with `changes` applied: the pairs of the
+/// text in the text's order, a key of `changes` carrying the new value, a
+/// key the entry has and `changes` names with an empty value gone, and every
+/// key of `changes` the text has not appended last.
+fn ip7d_entry_with(changes: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (k, v) in IP7D_ENTRY {
+        match changes.iter().find(|(ck, _)| *ck == k) {
+            Some((_, "")) => continue,
+            Some((_, nv)) => out.push((k.to_string(), nv.to_string())),
+            None => out.push((k.to_string(), v.to_string())),
+        }
+    }
+    out.extend(
+        changes
+            .iter()
+            .filter(|(k, v)| !IP7D_ENTRY.iter().any(|(ek, _)| *ek == *k) && !v.is_empty())
+            .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
+    out
+}
+
+/// `pai instance-profile placement ip7dp ip7dmodel <changes>`.
+fn ip7d_placement(c: Ip7dManager, changes: &[&str]) -> anyhow::Result<()> {
+    let mut args = vec!["instance-profile", "placement", IP7D_PROFILE, IP7D_MODEL];
+    args.extend_from_slice(changes);
+    ip7d_run(c, &args)
+}
+
+#[test]
+fn ip7d_placement_sends_the_entry_with_the_change_applied() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    let saved = c.entries.clone();
+    ip7d_placement(c, &["n-gpu-layers=35"]).expect("placement");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            format!("instance_profile {IP7D_PROFILE}"),
+            "set_instance_profile_model".to_string()
+        ],
+        "the entry is read from the pool text, then saved"
+    );
+    let rows = saved.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one save");
+    let row = &rows[0];
+    assert_eq!(row.profile, IP7D_PROFILE);
+    assert_eq!(row.model, IP7D_MODEL);
+    assert_eq!(
+        row.values,
+        ip7d_entry_with(&[("n-gpu-layers", "35")]),
+        "the whole entry, the changed key carrying the new value"
+    );
+    assert_eq!(
+        row.revision, IP7D_POOL,
+        "the text just read, as the revision"
+    );
+}
+
+#[test]
+fn ip7d_placement_appends_a_key_the_entry_has_not() {
+    let c = Ip7dManager::new();
+    let saved = c.entries.clone();
+    ip7d_placement(c, &["moe-cache-mib=2048"]).expect("placement");
+    let rows = saved.lock().unwrap();
+    assert_eq!(
+        rows[0].values,
+        ip7d_entry_with(&[("moe-cache-mib", "2048")]),
+        "the new key joins the entry, the keys it has stay"
+    );
+}
+
+#[test]
+fn ip7d_placement_removes_the_key_named_with_no_value() {
+    let c = Ip7dManager::new();
+    let saved = c.entries.clone();
+    ip7d_placement(c, &["tensor-split="]).expect("placement");
+    let rows = saved.lock().unwrap();
+    assert_eq!(
+        rows[0].values,
+        ip7d_entry_with(&[("tensor-split", "")]),
+        "the key named with no value leaves the entry"
+    );
+}
+
+#[test]
+fn ip7d_placement_of_an_entry_that_is_not_there_says_so() {
+    use pai_core::checks::Refusal;
+    use pai_core::client::ClientError;
+    let missing = ClientError::Invalid(Refusal {
+        key: "no-instance-profile-model",
+        values: vec![IP7D_PROFILE.into(), IP7D_MODEL.into()],
+    });
+    let c = Ip7dManager::new().refusing_entry(missing.clone());
+    let e = ip7d_placement(c, &["n-gpu-layers=35"]).expect_err("refused");
+    assert!(format!("{e:#}").contains(&missing.text()), "{e:#}");
+}
+
+#[test]
+fn ip7d_placement_a_stale_revision_is_reported_never_retried() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing_entry(ClientError::Changed);
+    let calls = c.calls.clone();
+    let e = ip7d_placement(c, &["n-gpu-layers=35"]).expect_err("stale");
+    assert!(
+        format!("{e:#}").contains(&ClientError::Changed.text()),
+        "{e:#}"
+    );
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [
+            format!("instance_profile {IP7D_PROFILE}"),
+            "set_instance_profile_model".to_string()
+        ],
+        "the pool is read once and the save is sent once: no re-read, no retry"
+    );
+}
+
+#[test]
+fn ip7d_placement_prints_the_running_and_the_not_converged() {
+    let out = ip7d_out(
+        "cli::tests::ip7d_placement_prints_the_running_and_the_not_converged",
+        || Ip7dManager::new().with_affected(ip7d_affected()),
+        &[
+            "instance-profile",
+            "placement",
+            IP7D_PROFILE,
+            IP7D_MODEL,
+            "n-gpu-layers=35",
+        ],
+    );
+    let Some(out) = out else { return };
+    for line in &ip7d_affected_lines(&ip7d_affected()) {
+        assert!(out.contains(line), "{line:?} is not printed:\n{out}");
+    }
+}
+
+// ── every verb, with no manager ─────────────────────────────────────
+
+#[test]
+fn ip7d_every_verb_with_no_manager_says_so() {
+    use pai_core::client::ClientError;
+    let verbs: [&[&str]; 7] = [
+        &["instance-profile", "list"],
+        &["instance-profile", "show", IP7D_PROFILE],
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--server",
+            IP7D_SERVER,
+        ],
+        &["instance-profile", "delete", IP7D_PROFILE],
+        &["instance-profile", "server", IP7D_PROFILE, IP7D_SERVER],
+        &["instance-profile", "add", IP7D_PROFILE, IP7D_MODEL],
+        &["instance-profile", "remove", IP7D_PROFILE, IP7D_MODEL],
+    ];
+    for verb in verbs {
+        let c = Ip7dManager::new().refusing(ClientError::Unavailable);
+        let e = ip7d_run(c, verb).expect_err("no manager");
+        assert!(
+            format!("{e:#}").contains(&ClientError::Unavailable.text()),
+            "{verb:?}: {e:#}"
+        );
+    }
+}
