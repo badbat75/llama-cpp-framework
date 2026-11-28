@@ -1,0 +1,1439 @@
+// One model's placement entry of one instance profile: `#/profiles/instance/<p>/
+// models/<m>`, brief 26, 26.9 to 26.12 (fe/briefs/26-instance-profiles.md). The
+// entry is the per-model section of `instance-profiles.ini`: its own read, its
+// own save to the entry's route with the revision of the read (the contract's
+// IP4), and no Delete (the entry is removed on the profile's page). The cards
+// are the model profile page's cards narrowed to the placement keys that moved
+// here (`EntryCards.tsx` draws them): the GPUs and Tensor cards read the node's
+// device list and the model file's facts, the model profile behind the entry
+// lends its `mmproj` and its draft model file to the rules that follow them,
+// and the server profile the instance profile names says which GPUs the entry
+// may use. This file reads, edits, saves and moves the focus; the mechanics of
+// the number, select, checkbox and device fields are the cards' own.
+// Every text is in strings/en_US.json.
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import {
+  apiError,
+  call,
+  isRecord,
+  readModelInfo,
+  sessionEnded,
+  sessionRevoked,
+  type ModelInfoRead,
+} from './api.ts'
+import { boxText, tickBox, type Boxed } from './boxed.ts'
+import { DiscardDialog } from './Dialog.tsx'
+import EntryCards, {
+  cardJumps,
+  checkRows,
+  checkboxDirty,
+  checkboxError,
+  checkboxSend,
+  checkboxState,
+  deviceSend,
+  deviceState,
+  fieldId,
+  fieldPlace,
+  numberError,
+  numberSend,
+  numberStates,
+  pageCheckboxRows,
+  pageDeviceRows,
+  pageEditableRows,
+  pageNumberRows,
+  pageTextRows,
+  ruleLocked,
+  selectSend,
+  selectState,
+  textError,
+  textSend,
+  unlockControl,
+} from './EntryCards.tsx'
+import {
+  factsRead,
+  gpuComposeDevice,
+  gpuComposeSplit,
+  gpuFileIds,
+  gpuFileWeights,
+  gpuHas,
+  gpuIndexOf,
+  gpuLayout,
+  gpuNewWeight,
+  gpuSplitLoaded,
+  readGpuProbe,
+  type GpuCardProps,
+  type GpuDirection,
+  type GpuProbe,
+} from './GpuSplit.tsx'
+import { setBlocks, type Layout } from './gpuBlocks.ts'
+import { Icon } from './Icon.tsx'
+import PageHeading from './PageHeading.tsx'
+import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
+import { RestartOffer } from './RestartOffer.tsx'
+import { sendFailure } from './save.ts'
+import {
+  SaveBar,
+  useAsk,
+  useDirtyReport,
+  useSaveAlert,
+  useSaveBarPadding,
+  useWarnOnLeave,
+} from './SaveBar.tsx'
+import {
+  instanceProfileHref,
+  modelProfileHref,
+  serverProfileHref,
+} from './route.ts'
+import { SignInDialog, useSignInDialog } from './SignIn.tsx'
+import type { Session, SignedOut } from './session.ts'
+import { CardBox, Loading } from './Skeleton.tsx'
+import {
+  ADD_ID,
+  OT_TEXT,
+  otControlElementId,
+  otControlId,
+  otNewDevice,
+  otNewRule,
+  otSetLayersText,
+  otTensorId,
+  rowRule,
+  rowsValue,
+  tensorRows,
+  type TensorCardProps,
+  type TensorRow,
+} from './TensorPlacement.tsx'
+import { CUSTOM as OT_CUSTOM } from './tensorRules.ts'
+import { t } from './strings.ts'
+
+/** The routes of the reads behind one screen: the entry, the model profile
+ * that lends two file paths, and the server profile that names the GPUs. */
+const entryPath = (profile: string, model: string): string =>
+  `/api/profiles/instance/${encodeURIComponent(profile)}/models/${encodeURIComponent(model)}`
+const modelPath = (model: string): string =>
+  `/api/profiles/model/${encodeURIComponent(model)}`
+const serverPath = (server: string): string =>
+  `/api/profiles/server/${encodeURIComponent(server)}`
+
+/** The entry as the read gives it: the server profile it runs and the
+ * placement keys it holds (a key with no value is absent), and the revision a
+ * save sends back. */
+type EntryDoc = {
+  server: string
+  revision: string
+  values: Record<string, string>
+}
+
+/** What the read gave: the entry with what is read beside it, the 404, a
+ * failure, the session's answers. */
+type Answer =
+  | { doc: EntryDoc; beside: Beside }
+  | 'missing'
+  | 'failed'
+  | 'signed-out'
+  | 'revoked'
+
+async function readEntry(
+  profile: string,
+  model: string,
+): Promise<
+  { doc: EntryDoc } | 'missing' | 'failed' | 'signed-out' | 'revoked'
+> {
+  try {
+    const reply = await call(entryPath(profile, model))
+    if (sessionEnded(reply)) return 'signed-out'
+    if (sessionRevoked(reply)) return 'revoked'
+    if (reply.status === 404) return 'missing'
+    const body = reply.body
+    if (
+      !reply.ok ||
+      !isRecord(body) ||
+      typeof body.server !== 'string' ||
+      typeof body.revision !== 'string' ||
+      !isRecord(body.values)
+    )
+      return 'failed'
+    const values: Record<string, string> = {}
+    for (const [key, value] of Object.entries(body.values))
+      if (value !== null) values[key] = String(value)
+    return { doc: { server: body.server, revision: body.revision, values } }
+  } catch {
+    return 'failed'
+  }
+}
+
+/** The reads beside the entry, made once per arrival and in one batch so the
+ * form is drawn once, with all of them in: the node's GPUs, the model file's
+ * layer facts, the model profile's two file paths and the server profile's GPUs.
+ * `null` is a read that answered nothing. */
+type Beside = {
+  probe: GpuProbe | null
+  modelInfo: ModelInfoRead
+  fromModel: Record<string, string>
+  devices: string[] | null
+}
+
+/** The keys of the model profile that the entry's rules follow: its model
+ * file's companions. Read, shown to those rules and never sent. */
+const FROM_MODEL = ['mmproj', 'model-draft']
+
+/** The two keys of the model profile document, `{}` when it cannot be read: the
+ * rules that follow them then read the file as without them. */
+async function readFromModel(model: string): Promise<Record<string, string>> {
+  try {
+    const reply = await call(modelPath(model))
+    const body = reply.body
+    if (!reply.ok || !isRecord(body) || !isRecord(body.values)) return {}
+    const values: Record<string, string> = {}
+    for (const key of FROM_MODEL) {
+      const value = body.values[key]
+      if (typeof value === 'string') values[key] = value
+    }
+    return values
+  } catch {
+    return {}
+  }
+}
+
+/** The GPUs the server profile names (`Devices`: a list of ids, or the
+ * comma-separated value of the profile's file): `null` when it cannot be read,
+ * `[]` when the profile names none and so limits nothing. */
+async function readServerDevices(server: string): Promise<string[] | null> {
+  try {
+    const reply = await call(serverPath(server))
+    const body = reply.body
+    if (!reply.ok || !isRecord(body) || !isRecord(body.values)) return null
+    const devices = body.values.Devices
+    if (Array.isArray(devices)) return devices.map(String)
+    return typeof devices === 'string' ? gpuFileIds(devices) : []
+  } catch {
+    return null
+  }
+}
+
+/** The probe the page's GPU list and device selects read (26.10): the node's
+ * GPUs the server profile names, in the probe's order. A probe that answered
+ * nothing is the profile's own list, with no name and no moment, so the page
+ * still offers the GPUs the instance may use. A profile that names none limits
+ * nothing. */
+function limitedProbe(
+  probe: GpuProbe | null | undefined,
+  devices: string[] | null | undefined,
+): GpuProbe | null | undefined {
+  if (probe === undefined) return probe
+  if (devices === null || devices === undefined || devices.length === 0)
+    return probe
+  if (probe === null)
+    return {
+      devices: devices.map((id) => ({
+        id,
+        name: null,
+        totalMib: null,
+        freeMib: null,
+      })),
+      probedAt: null,
+      probeAnswered: false,
+      asOfShown: false,
+    }
+  return {
+    ...probe,
+    devices: probe.devices.filter((one) => gpuHas(devices, one.id)),
+  }
+}
+
+/** The entry, then everything the form reads beside it. A read that is not the
+ * entry itself leaves nothing else to ask. */
+async function readAll(profile: string, model: string): Promise<Answer> {
+  const entry = await readEntry(profile, model)
+  if (typeof entry === 'string') return entry
+  const [probe, modelInfo, fromModel, devices] = await Promise.all([
+    readGpuProbe(),
+    readModelInfo(model),
+    readFromModel(model),
+    readServerDevices(entry.doc.server),
+  ])
+  return { doc: entry.doc, beside: { probe, modelInfo, fromModel, devices } }
+}
+
+export default function InstanceProfileModelEntry({
+  id,
+  model,
+  nameOf,
+  onSignedOut,
+  onRenewed,
+  onDirty,
+  onInstances,
+}: {
+  /** The instance profile and the model profile of the address. */
+  id: string
+  model: string
+  /** The name of an instance by its id, for the restart offer (16 17d.1a). */
+  nameOf: (id: string) => string
+  onSignedOut: (reason: SignedOut) => void
+  /** A sign-in in the bar's dialog: true when the edits belong to it and stay. */
+  onRenewed: (session: Session) => boolean
+  /** Told whether the form holds unsaved changes; false when it goes. */
+  onDirty: (dirty: boolean) => void
+  /** The app's instance list read again (16 17d.2a). */
+  onInstances: () => void
+}) {
+  // undefined while the reply is awaited.
+  const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  // Raised by the bar's Reload (145): the read starts again.
+  const [reads, setReads] = useState(0)
+  // The sign-ins in the bar's dialog (152): `rereads` remounts the form for
+  // the new session, `dropped` says the edits went with it, `kept` counts the
+  // sign-ins that kept the page (ends the alert).
+  const [signIns, setSignIns] = useState({
+    rereads: 0,
+    dropped: false,
+    kept: 0,
+  })
+  // Whether the form on screen has edits to lose (152).
+  const dirty = useRef(false)
+
+  useEffect(() => {
+    let live = true
+    void readAll(id, model).then((a) => {
+      if (!live) return
+      if (a === 'signed-out' || a === 'revoked') {
+        onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+        return
+      }
+      setAnswer(a)
+    })
+    return () => {
+      live = false
+    }
+  }, [id, model, onSignedOut, reads])
+
+  function trackDirty(d: boolean) {
+    dirty.current = d
+    onDirty(d)
+  }
+
+  /** Reads the entry again, the edits discarded: the form gives place to the
+   * page's loading status until the read lands (145). */
+  function reload() {
+    setAnswer(undefined)
+    setReads((n) => n + 1)
+  }
+
+  /** A sign-in in the bar's dialog (152): the form stays for the same user; for
+   * another one its edits are dropped and the entry is read again. */
+  function renewed(session: Session) {
+    const dropped = dirty.current
+    const kept = onRenewed(session)
+    setSignIns((s) =>
+      kept
+        ? { ...s, kept: s.kept + 1 }
+        : { ...s, rereads: s.rereads + 1, dropped: s.dropped || dropped },
+    )
+    if (!kept) {
+      setAnswer(undefined)
+      setReads((n) => n + 1)
+    }
+    return kept
+  }
+
+  return (
+    <>
+      <p className="model-profile-back">
+        <a href={instanceProfileHref(id)}>
+          <Icon name="chevron-left" />
+          {t('instance-profile-entry-back', id)}
+        </a>
+      </p>
+      <PageHeading text={model} />
+      {answer === undefined ||
+      answer === 'signed-out' ||
+      answer === 'revoked' ? (
+        <Loading
+          text={t('model-profile-loading')}
+          shape={
+            <>
+              <CardBox />
+              <CardBox />
+            </>
+          }
+        />
+      ) : answer === 'missing' ? (
+        <p>{t('instance-profile-entry-missing', model, id)}</p>
+      ) : answer === 'failed' ? (
+        <p>{t('request-failed')}</p>
+      ) : (
+        <Content
+          key={signIns.rereads}
+          profile={id}
+          model={model}
+          doc={answer.doc}
+          beside={answer.beside}
+          dropped={signIns.dropped}
+          renewals={signIns.kept}
+          nameOf={nameOf}
+          onDirty={trackDirty}
+          onReload={reload}
+          onRenewed={renewed}
+          onInstances={onInstances}
+        />
+      )}
+    </>
+  )
+}
+
+/** The summary line of 26.9: the sentence with its two ids as links. */
+function Summary({ profile, server }: { profile: string; server: string }) {
+  // `t` leaves a placeholder it has no value for, so the sentence splits on them.
+  const parts = t('instance-profile-entry-summary').split(/(\{0\}|\{1\})/)
+  return (
+    <p id="instance-profile-entry-summary">
+      {parts.map((part, n) => (
+        <Fragment key={n}>
+          {part === '{0}' ? (
+            <a href={instanceProfileHref(profile)}>{profile}</a>
+          ) : part === '{1}' ? (
+            <a href={serverProfileHref(server)}>{server}</a>
+          ) : (
+            part
+          )}
+        </Fragment>
+      ))}
+    </p>
+  )
+}
+
+/** What a save answered, read by this page. */
+type EntryAnswer =
+  | { kind: 'saved'; revision: string; restart: string[] }
+  | { kind: 'signed-out' }
+  | { kind: 'revoked' }
+  | { kind: 'stale' }
+  | {
+      kind: 'refused'
+      text: string
+      field?: string
+      key: string
+      args: string[]
+    }
+  | { kind: 'failed'; text: string }
+
+/** The check keys an entry save answers: the model profile save's keys and
+ * texts for the settings that live here, and the device rule of an instance
+ * profile (26.11). One literal t() call per key. */
+const REFUSALS: RefusalTable = {
+  text: (key, args) => {
+    switch (key) {
+      case 'not-whole-number-in-range':
+        return t('api-not-whole-number-in-range', ...args)
+      case 'comment-markers':
+        return t('api-comment-markers', ...args)
+      case 'not-a-number':
+        return t('api-not-a-number', ...args)
+      case 'not-one-of':
+        return t('api-not-one-of', ...args)
+      case 'not-json-object':
+        return t('api-not-json-object', ...args)
+      case 'min-above-max':
+        return t('api-min-above-max', ...args)
+      case 'fit-target-format':
+        return t('api-fit-target-format', ...args)
+      case 'moe-cache-with-tensor-split':
+        return t('api-moe-cache-with-tensor-split', ...args)
+      case 'load-on-startup-over-max':
+        return t('api-load-on-startup-over-max', ...args)
+      case 'load-on-startup-unlimited':
+        return t('api-load-on-startup-unlimited', ...args)
+      case 'override-no-pattern':
+        return t('api-override-no-pattern', ...args)
+      case 'override-no-device':
+        return t('api-override-no-device', ...args)
+      case 'override-tensor-space':
+        return t('api-override-tensor-space', ...args)
+      case 'override-bad-device':
+        return t('api-override-bad-device', ...args)
+      case 'device-bad-name':
+        return t('api-device-bad-name', ...args)
+      case 'tensor-split-format':
+        return t('api-tensor-split-format', ...args)
+      // The device rule of an instance profile entry: its args are [model,
+      // key, device], and the reply's `field` is the key.
+      case 'instance-profile-device-outside':
+        return t('api-instance-profile-device-outside', ...args)
+      default:
+        return undefined
+    }
+  },
+  field: (key, args) => {
+    switch (key) {
+      case 'not-whole-number-in-range':
+      case 'comment-markers':
+      case 'not-a-number':
+      case 'not-one-of':
+      case 'not-json-object':
+      case 'min-above-max':
+      case 'device-bad-name':
+        return args[0]
+      case 'fit-target-format':
+        return 'fit-target'
+      case 'moe-cache-with-tensor-split':
+        return 'moe-cache-mib'
+      case 'load-on-startup-over-max':
+      case 'load-on-startup-unlimited':
+        return 'load-on-startup'
+      case 'tensor-split-format':
+        return 'tensor-split'
+      case 'instance-profile-device-outside':
+        return args[1]
+      // The card owns the key, and the page answers on the rule the args point
+      // at (brief 21, 21 T.12).
+      case 'override-no-pattern':
+      case 'override-no-device':
+      case 'override-tensor-space':
+      case 'override-bad-device':
+        return 'override-tensor'
+      default:
+        return undefined
+    }
+  },
+}
+
+/** Writes the entry (26.11) and reads the answer by key. */
+async function sendEntrySave(
+  profile: string,
+  model: string,
+  revision: string,
+  values: Record<string, string | null>,
+): Promise<EntryAnswer> {
+  let reply
+  try {
+    reply = await call(entryPath(profile, model), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, values }),
+    })
+  } catch (e) {
+    // The fe's own 120 s limit of a PUT: the file may have been written.
+    return { kind: 'failed', text: sendFailure(e) }
+  }
+  if (sessionEnded(reply)) return { kind: 'signed-out' }
+  if (sessionRevoked(reply)) return { kind: 'revoked' }
+  const body = reply.body
+  const failed = { kind: 'failed', text: t('request-failed') } as const
+  if (reply.ok) {
+    if (
+      !isRecord(body) ||
+      typeof body.revision !== 'string' ||
+      !Array.isArray(body.running)
+    )
+      return failed
+    return {
+      kind: 'saved',
+      revision: body.revision,
+      restart: body.running.filter(
+        (id): id is string => typeof id === 'string',
+      ),
+    }
+  }
+  const error = apiError(body)
+  if (error === null) return failed
+  switch (error.key) {
+    case 'stale-revision':
+      return { kind: 'stale' }
+    case 'client-not-authorized':
+      return { kind: 'failed', text: t('api-client-not-authorized') }
+    case 'client-unavailable':
+      return { kind: 'failed', text: t('api-client-unavailable') }
+    case 'client-timeout':
+      return { kind: 'failed', text: t('save-timeout') }
+    case 'no-instance-profile-model':
+      return {
+        kind: 'failed',
+        text: t('api-no-instance-profile-model', ...error.args),
+      }
+    case 'no-model-profile-named':
+      return {
+        kind: 'failed',
+        text: t('api-no-model-profile-named', error.args[0] ?? model),
+      }
+  }
+  const refusal = refusalOf(body, REFUSALS)
+  if (refusal !== undefined) return { kind: 'refused', ...refusal }
+  return reply.status === 422
+    ? {
+        kind: 'refused',
+        text: t('api-other', error.key),
+        key: error.key,
+        args: [],
+      }
+    : failed
+}
+
+/** The values of the read with the sent keys applied: a key sent as `null` is
+ * gone, and the rest stay as the read gave them. */
+function applied(
+  values: Record<string, string>,
+  sent: Record<string, string | null>,
+): Record<string, string> {
+  const next = { ...values }
+  for (const [key, value] of Object.entries(sent)) {
+    if (value === null) delete next[key]
+    else next[key] = value
+  }
+  return next
+}
+
+/** The control with the given id, when this page renders it. */
+function controlWithId(
+  id: string,
+): HTMLInputElement | HTMLSelectElement | null {
+  const control = document.getElementById(id)
+  return control instanceof HTMLInputElement ||
+    control instanceof HTMLSelectElement
+    ? control
+    : null
+}
+
+/** The GPUs fieldset's checkboxes, in the order they are on screen. */
+function gpuBoxes(onlyChecked: boolean): HTMLInputElement[] {
+  return [
+    ...document.querySelectorAll<HTMLInputElement>('input[data-gpu-box]'),
+  ].filter((box) => !onlyChecked || box.checked)
+}
+
+/** The weight fields that show, in the order they are on screen. */
+function gpuWeightFields(): HTMLInputElement[] {
+  return [
+    ...document.querySelectorAll<HTMLInputElement>('input[data-gpu-weight]'),
+  ]
+}
+
+/** The controls the field of a GPU key answers to, in the order the focus is
+ * put on them: a checked checkbox for `device`; a marked weight field, then any
+ * one, then a checked checkbox, then the split mode select, for `tensor-split`.
+ * The fieldset has no control of the cards' kind, so the keys name it. */
+function gpuFieldControls(
+  key: string,
+): (HTMLInputElement | HTMLSelectElement)[] {
+  if (key === 'device')
+    return [...gpuBoxes(true), ...gpuBoxes(false)].slice(0, 1)
+  if (key !== 'tensor-split') return []
+  const marked = gpuWeightFields().filter(
+    (input) => input.getAttribute('aria-invalid') === 'true',
+  )
+  const mode = controlWithId(`${fieldId('split-mode')}-control`)
+  return [
+    ...marked,
+    ...gpuWeightFields(),
+    ...gpuBoxes(true),
+    ...(mode === null ? [] : [mode]),
+  ]
+}
+
+/** The controls of the field a refusal names, in the order the focus is put on
+ * them: the control, the box that ticks it on, and for the GPUs fieldset's two
+ * keys, its checkboxes and weight fields. */
+function fieldControls(key: string): (HTMLInputElement | HTMLSelectElement)[] {
+  const id = fieldId(key)
+  const found = [
+    controlWithId(`${id}-control`),
+    controlWithId(`${id}-box`),
+  ].filter((control) => control !== null)
+  return found.length === 0 ? gpuFieldControls(key) : found
+}
+
+/** The control of the field a refusal names, when this page renders it. */
+function fieldControl(
+  key: string,
+): HTMLInputElement | HTMLSelectElement | null {
+  return fieldControls(key)[0] ?? null
+}
+
+/** Puts the focus on the marked field's first enabled control: a disabled one
+ * takes no focus, so with none the focus stays where it is. */
+function focusField(key: string) {
+  for (const control of fieldControls(key)) {
+    if (!control.disabled) {
+      control.focus()
+      return
+    }
+  }
+}
+
+/** Whether the field of a key can be worked on: its control is enabled, or the
+ * box that ticks it on is. */
+function fieldTakesFocus(key: string): boolean {
+  return fieldControls(key).some((control) => !control.disabled)
+}
+
+/** Puts the focus on the first control the page marked, in the order the
+ * controls are on screen (21 T.11, 21 T.12). */
+function focusMarked(marks: Partial<Record<string, string>>) {
+  const ids = new Set(Object.keys(marks).map(otControlElementId))
+  for (const control of document.querySelectorAll<HTMLElement>(
+    'input, select, textarea',
+  ))
+    if (ids.has(control.id)) {
+      control.focus()
+      return
+    }
+}
+
+/** The rows the save checks: the kind `checkRows` answers. */
+type CheckedRow = ReturnType<typeof checkRows>[number]
+
+/** Puts the focus where a check of the save sends the user: the marked field's
+ * control, and for a field a rule locks the control that rule follows. */
+function focusFailure(row: CheckedRow, locked: boolean) {
+  if (locked) {
+    const id = unlockControl(row)
+    const control = id === undefined ? null : controlWithId(id)
+    if (control !== null && !control.disabled) {
+      control.focus()
+      return
+    }
+  }
+  focusField(row.key)
+}
+
+/** A number field left blank is the key cleared (26.11: null for a cleared key),
+ * the same as its Default box ticked. */
+function blankIsDefault(b: Boxed | undefined): Boxed | undefined {
+  return b !== undefined && !b.ticked && b.text.trim() === ''
+    ? { ...b, ticked: true }
+    : b
+}
+
+/** A block count as the number a blocks control applies (brief 19, 19 G.6 and
+ * 19 G.7): a whole number, trimmed; anything else applies nothing. */
+function gpuBlockNumber(raw: string): number | null {
+  const text = raw.trim()
+  return /^\d+$/.test(text) ? Number(text) : null
+}
+
+/** The loaded entry as a form: the placement cards, editable, and the bar that
+ * writes the entry (26.10, 26.11). */
+function Content({
+  profile,
+  model,
+  doc,
+  beside,
+  dropped,
+  renewals,
+  nameOf,
+  onDirty,
+  onReload,
+  onRenewed,
+  onInstances,
+}: {
+  profile: string
+  model: string
+  doc: EntryDoc
+  beside: Beside
+  /** The edits were dropped by a sign-in as another session (152). */
+  dropped: boolean
+  /** Raised by every sign-in that kept the page: a session-ended alert goes. */
+  renewals: number
+  nameOf: (id: string) => string
+  onDirty: (dirty: boolean) => void
+  onReload: () => void
+  onRenewed: (session: Session) => boolean
+  onInstances: () => void
+}) {
+  const fid = useId()
+  const [loaded, setLoaded] = useState({
+    revision: doc.revision,
+    values: doc.values,
+  })
+  const [draft, setDraft] = useState<Record<string, string>>(doc.values)
+  // The box state of the number fields the form edits (156).
+  const [boxed, setBoxed] = useState<Record<string, Boxed>>(() =>
+    numberStates(doc.values),
+  )
+  const [phase, setPhase] = useState<
+    'idle' | 'saving' | 'saved' | 'saved-restart-ids'
+  >('idle')
+  // The instances the last save left needing a restart (26.12).
+  const [restart, setRestart] = useState<string[]>([])
+  // The jump list is closed every time the form mounts (H10.2).
+  const [jumpOpen, setJumpOpen] = useState(false)
+  const fields = useFieldErrors<string>()
+  const { probe, modelInfo, fromModel, devices } = beside
+  const gpus = limitedProbe(probe, devices)
+  // The GPUs fieldset's rows: the weights, and the ids a refusal marked (`null`
+  // is every one that shows).
+  const [weights, setWeights] = useState<Record<string, string>>(() =>
+    gpuFileWeights(
+      doc.values['tensor-split'] ?? null,
+      gpuFileIds(doc.values['device'] ?? null),
+    ),
+  )
+  const [marks, setMarks] = useState<string[] | null>(null)
+  // The Tensor placement card: the rules of `override-tensor`, one row each,
+  // and the text typed into Rules as text (`null` is nothing typed).
+  const [otRows, setOtRows] = useState<TensorRow[]>(() =>
+    tensorRows(doc.values['override-tensor'] ?? null),
+  )
+  const [otText, setOtText] = useState<string | null>(null)
+  // A second Save while one runs sends nothing (137).
+  const saving = useRef(false)
+  const bar = useSaveBarPadding()
+  const saveId = 'instance-profile-entry-save'
+  const signInId = `${fid}-sign-in`
+  const askSignIn = useSignInDialog(signInId)
+  // The restart offer's button that asked for the sign-in: the dialog gives the
+  // focus back to it, not to Save changes.
+  const offerControl = useRef<string | null>(null)
+
+  const changes = changed()
+  const dirty = Object.keys(changes).length > 0
+  useDirtyReport(dirty, onDirty)
+  useWarnOnLeave(dirty)
+  const alerts = useSaveAlert(renewals, dirty, phase === 'saving')
+
+  // The bar's Reload asks before dropping the edits, and the focus goes back to
+  // the button when the answer is kept (145).
+  const reloadId = `${fid}-reload`
+  const askReload = useAsk(dirty, onReload, () =>
+    document.getElementById(reloadId)?.focus(),
+  )
+
+  const status = phase === 'saving' ? 'saving' : dirty ? 'unsaved' : phase
+
+  /** A jump button goes to the card whose title it carries: the list it was
+   * picked from closes first (H10.4), then the card's heading takes the focus.
+   * No hash is written. */
+  function jump(id: string) {
+    const h3 = document.getElementById(id)
+    if (h3 === null) return
+    flushSync(() => setJumpOpen(false))
+    h3.focus()
+    h3.scrollIntoView?.()
+  }
+
+  /** One control picked: the value it now holds, in the draft. The edit answers
+   * the refusal that named this field, its own error only. */
+  function edit(key: string, value: string) {
+    setDraft((d) => ({ ...d, [key]: value }))
+    fields.clear(key)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** A number field's box (156): the tick keeps the text the input held. */
+  function tickBoxed(key: string, ticked: boolean) {
+    const b = boxed[key]
+    if (b === undefined) return
+    tickBox(
+      b,
+      ticked,
+      (next) => setBoxed((p) => ({ ...p, [key]: next })),
+      fieldControl(key),
+      'when-empty',
+    )
+    fields.clear(key)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** What the user typed in a number field. */
+  function textBoxed(key: string, text: string) {
+    setBoxed((p) => ({ ...p, [key]: { ticked: false, text } }))
+    fields.clear(key)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** The rows the GPUs fieldset shows checked, in the split order: the ids the
+   * draft's `device` names (GD1.10). */
+  function gpuChecked(): string[] {
+    return gpuFileIds(draft['device'] ?? null)
+  }
+
+  /** Checking or unchecking a row (GD1.8): a checked row joins at the end of
+   * the checked rows at the weight GD2.3 gives it, an unchecked row takes its
+   * weight with it. */
+  function gpuToggle(id: string) {
+    const checked = gpuChecked()
+    const on = gpuHas(checked, id)
+    edit(
+      'device',
+      (on
+        ? checked.filter((one) => !gpuHas([one], id))
+        : [...checked, id]
+      ).join(','),
+    )
+    setWeights((w) => {
+      const next = { ...w }
+      if (on) delete next[id]
+      else next[id] = gpuNewWeight(checked, w)
+      return next
+    })
+    fields.clear('tensor-split')
+    setMarks(null)
+  }
+
+  /** Move up or Move down (GD1.9): the row swaps with its neighbour among the
+   * checked rows, its weight going with it. */
+  function gpuMove(id: string, dir: GpuDirection) {
+    const checked = gpuChecked()
+    const at = gpuIndexOf(checked, id)
+    const to = dir === 'up' ? at - 1 : at + 1
+    if (at < 0 || to < 0 || to >= checked.length) return
+    const next = [...checked]
+    next[at] = next[to]!
+    next[to] = checked[at]!
+    edit('device', next.join(','))
+    fields.clear('tensor-split')
+    setMarks(null)
+  }
+
+  /** What the user typed in a row's weight (GD2.1). */
+  function gpuWeight(id: string, value: string) {
+    setWeights((w) => ({ ...w, [id]: value }))
+    fields.clear('tensor-split')
+    setMarks(null)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** Auto and Even (GD2.4): every checked row's weight emptied, or set to 1. */
+  function gpuWeightsAll(value: string) {
+    setWeights(Object.fromEntries(gpuChecked().map((id) => [id, value])))
+    fields.clear('tensor-split')
+    setMarks(null)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** The GPU layers the blocks are cut over (19 G.11): what the field holds,
+   * and nothing while its box is ticked. */
+  function gpuLayers(): string {
+    const b = boxed['n-gpu-layers']
+    return b === undefined ? '' : boxText(b)
+  }
+
+  /** The layout the blocks are cut over (19 G.4). */
+  function gpuBlocksLayout(): Layout | null {
+    return gpuLayout(
+      modelInfo,
+      gpuLayers(),
+      draft['split-mode'] ?? null,
+      gpuChecked().length,
+    )
+  }
+
+  /** The weights a slider's drag started from (19 G.6). */
+  const blockBase = useRef<Record<string, string> | null>(null)
+
+  /** A row's block count applied (19 G.6 and 19 G.7): the counts of `base` with
+   * that row asking `blocks`, written back as the weights of GD2.5. */
+  function gpuBlocksSet(
+    id: string,
+    blocks: number | null,
+    base: Record<string, string>,
+  ) {
+    const lay = gpuBlocksLayout()
+    const checked = gpuChecked()
+    const at = gpuIndexOf(checked, id)
+    if (lay === null || at < 0 || blocks === null) return
+    setWeights(
+      Object.fromEntries(
+        checked.map((one, i) => [
+          one,
+          `${
+            setBlocks(
+              checked.map((each) => (base[each] ?? '').trim()),
+              at,
+              blocks,
+              lay,
+            )[i]
+          }`,
+        ]),
+      ),
+    )
+    fields.clear('tensor-split')
+    setMarks(null)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** The two keys the GPUs fieldset composes (GD1.10, GD2.5): the checked rows
+   * and their weights say both, so neither is ever typed. */
+  function gpuChanges(): Record<string, string | null> {
+    const checked = gpuChecked()
+    const loadedIds = gpuFileIds(loaded.values['device'] ?? null)
+    const device = gpuComposeDevice(checked)
+    const deviceWas = gpuComposeDevice(loadedIds)
+    const values: Record<string, string | null> = {}
+    if (device !== deviceWas) values['device'] = device
+    const split = gpuComposeSplit(checked, weights)
+    const splitWas = gpuSplitLoaded(loaded.values['tensor-split'] ?? null)
+    const loadedWeights = gpuFileWeights(
+      loaded.values['tensor-split'] ?? null,
+      loadedIds,
+    )
+    const typed =
+      checked.map((id) => (weights[id] ?? '').trim()).join(',') !==
+      loadedIds.map((id) => (loadedWeights[id] ?? '').trim()).join(',')
+    if ((device !== deviceWas || typed) && split !== splitWas)
+      values['tensor-split'] = split
+    return values
+  }
+
+  /** The Tensor card's controls (21 T.6): each one rewrites its own row. The
+   * edit clears the field error of the control it was made on. */
+  function otEdit(
+    id: number,
+    field: string,
+    change: (row: TensorRow) => TensorRow,
+  ) {
+    setOtRows((rows) => rows.map((row) => (row.id === id ? change(row) : row)))
+    fields.clear(otControlId(field, id))
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
+  /** Add rule (21 T.7): appended after the rules, the focus on its Tensor. The
+   * rows are committed before the focus: the Tensor of a row that mounts in this
+   * commit exists only after it. */
+  function otAdd() {
+    const id = otRows.reduce((max, row) => Math.max(max, row.id), 0) + 1
+    flushSync(() => {
+      setOtRows([...otRows, otNewRule(id, otNewDevice(gpus))])
+    })
+    document.getElementById(otTensorId(id))?.focus()
+  }
+
+  /** Remove (21 T.7): the focus goes to the rule that moved up, else to the one
+   * before it, else to Add rule. */
+  function otRemove(id: number) {
+    const at = otRows.findIndex((row) => row.id === id)
+    const rows = otRows.filter((row) => row.id !== id)
+    flushSync(() => {
+      setOtRows(rows)
+    })
+    const next = rows[at] ?? rows[at - 1]
+    document
+      .getElementById(next === undefined ? ADD_ID : otTensorId(next.id))
+      ?.focus()
+  }
+
+  /** The rules as the file wrote them, read and rendered again: the text 21 T.8
+   * compares with the rows' `render`. */
+  function otLoadedRender(): string | null {
+    return rowsValue(tensorRows(loaded.values['override-tensor'] ?? null))
+  }
+
+  /** Whether the rules on screen are an edit of the loaded ones (21 T.8). */
+  function otChanged() {
+    return rowsValue(otRows) !== otLoadedRender()
+  }
+
+  /** The Rules as text field's text (21 T.10): what is typed in; while nothing
+   * is, the value as the file writes it, and `render` of the rows once they are
+   * an edit. */
+  function otTextShown(): string {
+    if (otText !== null) return otText
+    const shown = otChanged()
+      ? rowsValue(otRows)
+      : (loaded.values['override-tensor'] ?? null)
+    return shown ?? ''
+  }
+
+  /** Enter, or the focus leaving the Rules as text field (21 T.10): the text
+   * becomes the rows, with ids no control of the page carries yet. */
+  function otApplyText() {
+    if (otText === null) return
+    const rows = tensorRows(otText)
+    setOtText(null)
+    const value = (one: TensorRow[]) => rowsValue(one) ?? ''
+    if (value(rows) === value(otRows)) return
+    let id = otRows.reduce((max, row) => Math.max(max, row.id), 0)
+    setOtRows(rows.map((row) => ({ ...row, id: (id += 1) })))
+  }
+
+  /** Where a refusal naming `override-tensor` goes on the card (21 T.12): the
+   * pattern and device keys carry the rule's 1-based position in `args[0]`; a
+   * position with no row answers on Rules as text. */
+  function otRefusal(
+    key: string,
+    args: string[],
+    text: string,
+  ): Partial<Record<string, string>> {
+    const row = otRows[Number(args[0]) - 1]
+    if (row === undefined) return { [OT_TEXT]: text }
+    return {
+      [key === 'override-bad-device'
+        ? otControlId('goes-on', row.id)
+        : row.kind === OT_CUSTOM
+          ? otControlId('pattern', row.id)
+          : otTensorId(row.id)]: text,
+    }
+  }
+
+  const tensor: TensorCardProps = {
+    rows: otRows,
+    probe: gpus,
+    modelInfo,
+    onKind: (id, kind) =>
+      otEdit(id, 'tensor', (row) => ({
+        ...row,
+        kind,
+        ...(kind === OT_CUSTOM
+          ? { customText: row.customText ?? rowRule(row).pattern }
+          : {}),
+      })),
+    onLayersText: (id, text) =>
+      otEdit(id, 'layers', (row) => otSetLayersText(row, text)),
+    onPatternText: (id, text) =>
+      otEdit(id, 'pattern', (row) => ({ ...row, customText: text })),
+    onDevice: (id, device) =>
+      otEdit(id, 'goes-on', (row) => ({ ...row, device })),
+    onAdd: otAdd,
+    onRemove: otRemove,
+    text: otTextShown(),
+    onText: (text) => {
+      setOtText(text)
+      fields.clear(OT_TEXT)
+      setPhase((p) => (p === 'saving' ? p : 'idle'))
+    },
+    onApply: otApplyText,
+    errors: fields.errors,
+  }
+
+  /** The GPU distribution card's state, as the cards' table passes it to the
+   * GPUs fieldset. */
+  const gpu: GpuCardProps = {
+    probe: gpus,
+    modelInfo,
+    weights,
+    weightIds: marks,
+    loadedDevice: loaded.values['device'] ?? null,
+    onToggle: gpuToggle,
+    onMove: gpuMove,
+    layers: gpuLayers(),
+    onWeight: gpuWeight,
+    onBlock: (id, raw) =>
+      gpuBlocksSet(id, gpuBlockNumber(raw), blockBase.current ?? weights),
+    onBlockCommit: (id, raw) => gpuBlocksSet(id, gpuBlockNumber(raw), weights),
+    onBlockBase: () => {
+      blockBase.current = weights
+    },
+    onBlockRelease: () => {
+      blockBase.current = null
+    },
+    onAuto: () => gpuWeightsAll(''),
+    onEven: () => gpuWeightsAll('1'),
+    moved: '',
+  }
+
+  /** The changed keys as the body of the save spells them (132, 133, 155 to
+   * 157, 166): a number field with its box ticked is a key to remove, and a key
+   * the file never had is sent as nothing. */
+  function changed(): Record<string, string | null> {
+    const values: Record<string, string | null> = {}
+    for (const row of pageEditableRows()) {
+      const state = selectState(row, draft)
+      if (state === selectState(row, loaded.values)) continue
+      values[row.key] = selectSend(row, state)
+    }
+    for (const row of pageCheckboxRows()) {
+      // An invalid `fit` is a state of its own (2h.8's 185).
+      const state = checkboxDirty(row, draft)
+      if (state === checkboxDirty(row, loaded.values)) continue
+      values[row.key] = checkboxSend(row, checkboxState(row, draft))
+    }
+    // 2h.7's 179: a device select at the empty option is the key's removal.
+    for (const row of pageDeviceRows()) {
+      const state = deviceState(row, draft)
+      if (state === deviceState(row, loaded.values)) continue
+      values[row.key] = deviceSend(state)
+    }
+    const was = numberStates(loaded.values)
+    for (const row of pageNumberRows()) {
+      const b = blankIsDefault(boxed[row.key])
+      if (b === undefined) continue
+      if (b.ticked) {
+        if (loaded.values[row.key] !== undefined) values[row.key] = null
+      } else if (b.text !== was[row.key]?.text) {
+        values[row.key] = numberSend(row, b)
+      }
+    }
+    for (const row of pageTextRows()) {
+      const send = textSend(draft[row.key] ?? '')
+      if (send === (loaded.values[row.key] ?? null)) continue
+      values[row.key] = send
+    }
+    Object.assign(values, gpuChanges())
+    // 21 T.8: the rules of `override-tensor`, sent when the rows no longer render
+    // the loaded ones; no rule left is the key's removal.
+    if (otChanged()) values['override-tensor'] = rowsValue(otRows)
+    return values
+  }
+
+  /** What the cards read as the model file's companions (26.10): the entry's
+   * draft, and the model profile's two paths beside it. */
+  const shownValues = { ...draft, ...fromModel }
+  const loadedValues = { ...loaded.values, ...fromModel }
+
+  /** Save changes (26.11). */
+  async function save() {
+    if (saving.current) return
+    // 157, 166, 185: every enabled number field whose box is unticked, every
+    // text field with a text that is not empty, and every editable checkbox
+    // holding a value the engine refuses, is checked, changed or not. A field a
+    // rule locks right now is checked only when its draft differs from the
+    // loaded value. A failure marks its field, tells the bar, and puts the focus
+    // on the first failing control. Nothing is sent.
+    const locked = (row: CheckedRow) =>
+      ruleLocked(row, draft, loadedValues, boxed, factsRead(modelInfo))
+    const failures = checkRows()
+      .filter((row) => !locked(row) || row.key in changes)
+      .map(
+        (row) =>
+          [
+            row,
+            row.kind === 'number'
+              ? numberError(row, blankIsDefault(boxed[row.key]))
+              : row.kind === 'text'
+                ? textError(row, draft[row.key] ?? '')
+                : checkboxError(row, draft),
+          ] as const,
+      )
+      .filter((one): one is [CheckedRow, string] => one[1] !== undefined)
+    if (failures.length > 0) {
+      const marked: Record<string, string> = Object.fromEntries(
+        failures.map(([row, error]) => [row.key, error]),
+      )
+      // Rendered first, so the focused control is announced with its error.
+      flushSync(() => {
+        alerts.setAlert({ text: t('save-invalid') })
+        fields.set(marked)
+      })
+      const first = failures[0]!
+      focusFailure(first[0], locked(first[0]))
+      return
+    }
+    if (!dirty) return
+    const sent = draft
+    const sentBoxed = boxed
+    // The entry's whole value set: what the read held, with the changes on it.
+    const values: Record<string, string | null> = {
+      ...loaded.values,
+      ...changes,
+    }
+    saving.current = true
+    setPhase('saving')
+    alerts.setAlert(null)
+    fields.set({})
+    const answer = await sendEntrySave(profile, model, loaded.revision, values)
+    saving.current = false
+    if (answer.kind === 'saved') {
+      const next = {
+        revision: answer.revision,
+        values: applied(loaded.values, values),
+      }
+      setLoaded(next)
+      // What was sent is the clean state now. An edit made during the PUT stays
+      // on screen, dirty against the new loaded values (01's 33b).
+      setDraft((d) => (d === sent ? next.values : d))
+      setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
+      setRestart(answer.restart)
+      setPhase(answer.restart.length > 0 ? 'saved-restart-ids' : 'saved')
+      return
+    }
+    setPhase('idle')
+    switch (answer.kind) {
+      // The session's answers: the bar's alert with Sign in after it, the edits
+      // kept (151, 153).
+      case 'signed-out':
+      case 'revoked':
+        alerts.setAlert({
+          text: t(
+            answer.kind === 'revoked'
+              ? 'session-revoked'
+              : 'session-ended-retry',
+          ),
+          action: 'sign-in',
+          at: renewals,
+        })
+        return
+      case 'stale':
+        alerts.setAlert({
+          text: t('api-stale-revision-reread'),
+          action: 'reload',
+        })
+        return
+      case 'refused': {
+        // 21 T.12: `override-tensor` is the Tensor card's key, and the refusal
+        // marks the control of the rule it names.
+        if (answer.field === 'override-tensor') {
+          const marked = otRefusal(answer.key, answer.args, answer.text)
+          flushSync(() => fields.set(marked))
+          focusMarked(marked)
+          return
+        }
+        // 26.11: a refusal with a field this page renders goes under that
+        // field and the bar says nothing; a field whose controls are all
+        // disabled is told in the bar with the card it sits on (198a).
+        const field =
+          answer.field !== undefined && fieldControl(answer.field) !== null
+            ? answer.field
+            : undefined
+        const place = field === undefined ? null : fieldPlace(field)
+        const at =
+          place === null || field === undefined || fieldTakesFocus(field)
+            ? null
+            : t('save-refused-at', answer.text, place.label, place.card)
+        // Rendered first, so the focused control is announced with its error.
+        flushSync(() => {
+          alerts.setAlert(
+            field === undefined
+              ? { text: t('save-refused', answer.text) }
+              : at === null
+                ? null
+                : { text: at },
+          )
+          if (field !== undefined) fields.set({ [field]: answer.text })
+        })
+        if (field !== undefined) focusField(field)
+        return
+      }
+      case 'failed':
+        alerts.setAlert({ text: answer.text })
+    }
+  }
+
+  /** A sign-in in the bar's dialog (152): the dialog closes, the alert goes,
+   * focus on Save changes, the edits stay. The restart offer's Sign in is the
+   * exception: the focus goes back to the button whose restart was refused. */
+  function signedIn(session: Session) {
+    if (!onRenewed(session)) return
+    alerts.setAlert(null)
+    const offer = offerControl.current
+    offerControl.current = null
+    askSignIn.close(offer ?? saveId)
+  }
+
+  /** Discard: the controls back to the loaded state, the field marks and the
+   * status cleared, focus untouched (136). */
+  function discard() {
+    if (saving.current || !dirty) return
+    setDraft(loaded.values)
+    setBoxed(numberStates(loaded.values))
+    setWeights(
+      gpuFileWeights(
+        loaded.values['tensor-split'] ?? null,
+        gpuFileIds(loaded.values['device'] ?? null),
+      ),
+    )
+    setMarks(null)
+    setOtRows(tensorRows(loaded.values['override-tensor'] ?? null))
+    setOtText(null)
+    fields.set({})
+    setPhase('idle')
+  }
+
+  return (
+    <>
+      {/* 26.9: the summary line names the instance profile and the server
+          profile, then the link to the model profile's own page. */}
+      <Summary profile={profile} server={doc.server} />
+      <p>
+        <a href={modelProfileHref(model)}>
+          {t('instance-profile-entry-model-link', model)}
+        </a>
+      </p>
+      <section>
+        <h2 className="visually-hidden">{t('model-profile-settings-title')}</h2>
+        {dropped && (
+          <p role="alert" className="alert">
+            {t('server-edits-dropped')}
+          </p>
+        )}
+        {/* The jump list of the cards the page draws: a list of buttons that
+            move the focus to a card's heading, opened below 1280 px by its
+            disclosure (H10). */}
+        <nav
+          className="jump"
+          aria-labelledby="instance-profile-entry-jump-label"
+        >
+          <p id="instance-profile-entry-jump-label" className="jump-label">
+            {t('model-profile-jump-label')}
+          </p>
+          <button
+            type="button"
+            id="instance-profile-entry-jump-toggle"
+            className="jump-toggle secondary"
+            aria-controls="instance-profile-entry-jump-list"
+            aria-expanded={jumpOpen}
+            onClick={(e) => {
+              e.currentTarget.focus()
+              setJumpOpen((open) => !open)
+            }}
+          >
+            {t('model-profile-jump-label')}
+            <Icon name="chevron-down" />
+          </button>
+          <ul
+            id="instance-profile-entry-jump-list"
+            className={jumpOpen ? undefined : 'collapsed'}
+          >
+            {cardJumps().map(({ id, title }) => (
+              <li key={title}>
+                <button type="button" onClick={() => jump(id)}>
+                  {title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <EntryCards
+          values={shownValues}
+          loaded={loadedValues}
+          onEdit={edit}
+          boxed={boxed}
+          onTick={tickBoxed}
+          onBoxText={textBoxed}
+          errors={fields.errors}
+          gpu={gpu}
+          tensor={tensor}
+          devicesOf={doc.server}
+        />
+        <SaveBar
+          bar={bar}
+          status={status}
+          alert={alerts.alert}
+          dirty={dirty}
+          saving={phase === 'saving'}
+          reloadId={reloadId}
+          onReload={
+            alerts.alert?.action === 'reload' ? askReload.press : undefined
+          }
+          signInId={signInId}
+          onSignIn={
+            alerts.alert?.action === 'sign-in' ? askSignIn.open : undefined
+          }
+          saveId={saveId}
+          onDiscard={discard}
+          onSave={save}
+          restartNames={restart.map((id) => nameOf(id)).join(', ')}
+        >
+          {/* 26.12: the restart the save left to make, a row of the bar under
+              its buttons. An edit answers it, as it answers the status line. */}
+          {phase === 'saved-restart-ids' && !dirty && (
+            <RestartOffer
+              ids={restart}
+              nameOf={nameOf}
+              renewals={renewals}
+              onChanged={onInstances}
+              onSignIn={(control) => {
+                offerControl.current = control
+                askSignIn.open()
+              }}
+            />
+          )}
+        </SaveBar>
+      </section>
+      {askReload.asking && (
+        <DiscardDialog onKeep={askReload.keep} onDiscard={askReload.confirm} />
+      )}
+      {askSignIn.asking && (
+        <SignInDialog onSignedIn={signedIn} onClose={() => askSignIn.close()} />
+      )}
+    </>
+  )
+}

@@ -12,6 +12,7 @@ export type Route =
   | { page: 'server-profile'; id: string }
   | { page: 'instance-profiles' }
   | { page: 'instance-profile'; id: string }
+  | { page: 'instance-profile-model'; id: string; model: string }
   | { page: 'instance'; id: string }
   | { page: 'not-found' }
 
@@ -23,6 +24,20 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/profiles/model') return { page: 'model-profiles' }
   if (hash === '#/profiles/server') return { page: 'server-profiles' }
   if (hash === '#/profiles/instance') return { page: 'instance-profiles' }
+  const instanceProfileModel =
+    /^#\/profiles\/instance\/([^/]+)\/models\/([^/]+)$/.exec(hash)
+  if (instanceProfileModel) {
+    try {
+      return {
+        page: 'instance-profile-model',
+        id: decodeURIComponent(instanceProfileModel[1]!),
+        model: decodeURIComponent(instanceProfileModel[2]!),
+      }
+    } catch {
+      // A bad escape (`%zz`) is no entry: the not-found page, and nothing read.
+      return { page: 'not-found' }
+    }
+  }
   const instanceProfile = /^#\/profiles\/instance\/([^/]+)$/.exec(hash)
   if (instanceProfile) {
     try {

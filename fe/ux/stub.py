@@ -347,6 +347,34 @@ MODEL_PROFILE_DOC = {
     },
 }
 
+# GET /api/profiles/instance/<p>/models/<m> (brief 26, 26.10, the states
+# `instance-profile-entry`, `model-profile-blocks` and `model-profile-placement`
+# of check.js): one model of one instance profile, the placement keys of
+# `crates/core/src/checks.rs`. The model profile's values above with the keys
+# that stayed (IP5) taken out: the same shapes the two moved states read,
+# `split=layer` for the block controls and `ot=1` for the Tensor placement card's
+# three rules.
+ENTRY_VALUES = {
+    "device": "CUDA0,ROCm0",
+    "split-mode": "tensor",
+    "tensor-split": "0.6,0.4",
+    "n-gpu-layers": "999",
+    "n-cpu-moe": "8",
+    "ctx-size": "4096",
+    "batch-size": "2048",
+    "ubatch-size": "512",
+    "cache-type-k": "f16",
+    "cache-type-v": "f16",
+    "flash-attn": "on",
+    "mmproj-device": "CUDA0",
+    "mmproj-offload": "true",
+    "device-draft": "CUDA0",
+    "spec-draft-n-ubatch": "4",
+    "spec-draft-type-k": "f16",
+    "spec-draft-type-v": "f16",
+    "load-on-startup": "true",
+}
+
 # Brief 21 (fe/briefs/21-tensor-placement.md section 7): the rules of the
 # `model-profile-placement` state, `ot=1`: the experts of a run of layers on the
 # CPU, the embedding table on a GPU, and a hand-written pattern no kind owns, so
@@ -641,6 +669,46 @@ class Handler(SimpleHTTPRequestHandler):
                     ],
                     "usedBy": row["usedBy"],
                     "revision": "rev-" + row["id"],
+                },
+            )
+        # Brief 26 slice IP6c (26.10, the states `instance-profile-entry`,
+        # `model-profile-blocks` and `model-profile-placement` of check.js): one
+        # model of one instance profile, the page the placement keys moved to.
+        # `/api/profiles/instance/<p>/models/<m>` has six slashes, as the DELETE
+        # of the entry does; the body is `{profile, server, model, values,
+        # revision}` (fe/briefs/api-contract.md IP4), the `values` the placement
+        # keys of `crates/core/src/checks.rs`, in the two shapes the moved states
+        # read (`split=layer` and `ot=1`, as for the model profile above).
+        if (
+            p.startswith("/api/profiles/instance/")
+            and p.count("/") == 6
+            and p.split("/")[5] == "models"
+        ):
+            pid = unquote(p.split("/")[4])
+            model = unquote(p.split("/")[6])
+            row = next((r for r in INSTANCE_PROFILES if r["id"] == pid), None)
+            if row is None or model not in row["models"]:
+                return self.json(
+                    404, {"key": "no-instance-profile-model", "args": [model]}
+                )
+            values = dict(ENTRY_VALUES)
+            if STATE["split"] == "layer":
+                # The file's mode, where the GPU card's block controls show
+                # (brief 19, 19 G.4): `split-mode` absent, the ratio the facts
+                # read projects to blocks.
+                values.pop("split-mode", None)
+                values["tensor-split"] = "40,25"
+            if STATE["ot"] == "1":
+                # Brief 21: the Tensor placement card's three rules.
+                values["override-tensor"] = OT_RULES
+            return self.json(
+                200,
+                {
+                    "profile": pid,
+                    "server": row["server"],
+                    "model": model,
+                    "values": values,
+                    "revision": "rev-entry",
                 },
             )
         # Brief 16 slice 17a: a server profile's own page. The document is

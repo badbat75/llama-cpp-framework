@@ -100,6 +100,16 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   - the CI-only minimal build (`configure --minimal`): "The minimal build" of `build-compiling.md`;
     `build-pipeline.md` (Options), `build-packaging.md` (file names), `build-macos.md` and the `release`
     skill (step 8) carry a line each and link there;
+  - the build root (`configure --build-dir`) and the cargo target dir: `build-compiling.md`'s Configure
+    phase (the flag, then the recorded value, then blank, and the clone default) and its Build
+    parallelism (the target dir, the generated config naming none) state them; `build-pipeline.md`
+    (In short, Options, the wrappers, Where things land), `build-packaging.md`'s staging line,
+    `build-macos.md`'s `build/macos/` sentence (macOS refuses the flag) and `AGENTS.md` (the
+    build-artifacts convention, the Commands `CARGO_TARGET_DIR` bullet) carry a line each and link
+    there. Three lookups ignore the root, so their docs keep a literal `build/<os>`:
+    `crates/app/build.rs`'s default clone, `scripts\common.ps1`'s `$buildRoot`
+    (`tools\pcie-bench\build.ps1` only), and the `scripts/0N-*` export of `CARGO_TARGET_DIR`, which
+    decides only where xtask itself compiles;
   - the installer CI workflows (`.github/workflows/installers-*.yml`, started by hand):
     `docs/build-macos.md` ("CI.") and `installer/AGENTS.md`'s Status paragraph;
   - a sign-in reply's shape, status keys and lockout: `crates/bff/README.md`.
@@ -332,7 +342,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - When an xtask phase's arguments change, they are named in: `build-pipeline.md` (Options and "re-run"
   tables), the README command table, `build-compiling.md` (node/npm line, web UI section, Linux "built
   last"), `build-packaging.md` (MSI and `.deb`/`.rpm` intros), `build-macos.md` ("Package."), and the
-  `scripts/0N-*` usage headers (not ours: report them).
+  `scripts/0N-*` usage headers (comment lines: the coordinator's brief assigns them, else report).
 - When an OS gap closes (macOS's release-tag refusal, its build dir), grep `does not yet`,
   `Unlike Linux`, `macOS does not` and the "Open, by the code" list: the `release` skill's steps,
   `build-packaging.md`'s file-name bullets and `build-macos.md` each repeat the gap.
@@ -449,7 +459,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   file's 2-space indent reads as 3 and an `oldString` that starts with that leading whitespace never
   matches.
 - Re-read the file after a scripted write: a `python3 - <<PY` write of a whole file can land silently
-  unwritten (`>>` and `sed -i` landed). Prefer the edit tool for a line edit.
+  unwritten (`>>` and `sed -i` landed). Prefer the edit tool for a line edit, and re-read after it too:
+  an `updated: <date>` front-matter bump answered "applied successfully" and left the old date.
 - Use a raw string for a Windows-style path in a Python script, and `grep -c $'\x08'` the files after
   such an edit.
 - Check the em-dash glyph in `git diff`, not in the whole file, and keep a `—` only inside a code span

@@ -227,6 +227,14 @@ export const EN: Record<string, string> = {
   // DELETE runs is this, not `confirm-deleting` ("Deleting…").
   'instance-profile-model-removing': 'Removing…',
   'instance-profile-model-removed': '{0} removed.',
+  // 26.9 and 26.10: the model entry page. Every English is the brief's section 4
+  // word; `1a strings` in App.test.tsx pins these against strings/en_US.json.
+  'instance-profile-entry-back': 'Instance profile {0}',
+  'instance-profile-entry-summary':
+    'In the instance profile {0}, on the server profile {1}.',
+  'instance-profile-entry-model-link': 'Model profile {0}',
+  'instance-profile-entry-missing': '{0} is not in the instance profile {1}.',
+  'instance-profile-entry-devices-of': 'The devices of the server profile {0}.',
   // The refusal reasons of 26.8 whose sentence section 3 does not give stay out
   // of this mirror: their words are the coder's to write, and
   // InstanceProfiles2.test.tsx reads them from strings/en_US.json with `words`
@@ -499,6 +507,10 @@ export const EN: Record<string, string> = {
   // verbatim.
   'api-model-profile-changed-elsewhere':
     'This model profile changed elsewhere (edited, or switched on or off), or the web service restarted, after you opened it. Reload to see it as it is now; your edits here will be lost.',
+  // Brief 26, section 3: the entry page's save is the one IP4 write that carries
+  // a revision, so its 409 `stale-revision` reads the page again and says this.
+  'api-stale-revision-reread':
+    'This instance profile changed elsewhere; it has been read again.',
   'api-other': 'The request was refused ({0}).',
   // Sub-slice 2h.2 (fe/briefs/02h-model-profile-save.md, the table of criterion 150):
   // the bff's 422 keys for a model profile. Each English is the en_US.toml line the
@@ -1896,6 +1908,48 @@ export function modelProfileDoc(
 }
 
 /**
+ * One GET /api/profiles/instance/{p}/models/{m} answer (brief 26, 26.9; the
+ * wire shape of fe/briefs/api-contract.md "IP4: the instance profile routes"):
+ * the instance profile, the server profile it runs, the model profile, the
+ * pair's placement keys and the revision the save sends back. `values` carries
+ * only keys of `PLACEMENT_KEYS`: a key of `MODEL_PROFILE_STAY_KEYS` is the
+ * model profile's, which the entry reads by itself and never edits.
+ */
+export type InstanceProfileModelEntryDoc = {
+  profile: string
+  server: string
+  model: string
+  values: Record<string, string | null>
+  revision: string
+}
+
+export function instanceProfileModelEntryDoc(
+  values: Record<string, string | null> = {},
+  extra: Record<string, unknown> = {},
+): InstanceProfileModelEntryDoc {
+  return {
+    profile: 'default',
+    server: 'default',
+    model: MODEL_PROFILE_ID,
+    values: {
+      'split-mode': 'layer',
+      device: 'CUDA0,ROCm0',
+      'n-gpu-layers': '999',
+      'n-cpu-moe': null,
+      'ctx-size': '8192',
+      'cache-type-k': 'f16',
+      'cache-type-v': 'f16',
+      'mmproj-device': 'CUDA0',
+      'device-draft': 'CUDA0',
+      'load-on-startup': 'false',
+      ...values,
+    },
+    revision: 'r-1731628800-42',
+    ...extra,
+  }
+}
+
+/**
  * One row of GET /api/node/model-files (fe/briefs/api-contract.md 226-245, as
  * the 22P check reads it): the full `path` the manager's walk spells, the bytes
  * of a split model's first shard and its shard count, and the first subfolder
@@ -2489,6 +2543,30 @@ export type BffOptions = {
     init?: RequestInit,
   ) => Response | Promise<Response>
   /**
+   * GET /api/profiles/instance/{p}/models/{m} (brief 26, 26.9; IP4): the reply
+   * to the n-th read (from 1) of the decoded profile and model. Default 200
+   * with `instanceProfileModelEntryDoc()`.
+   */
+  instanceProfileModelEntry?: (
+    profile: string,
+    model: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * PUT /api/profiles/instance/{p}/models/{m} (brief 26, 26.11; IP4): the reply
+   * to the n-th save (from 1) of the decoded profile and model, given the
+   * parsed body `{"values","revision"}`. Default 200 with a new revision and
+   * nothing running.
+   */
+  instanceProfileModelSave?: (
+    body: unknown,
+    profile: string,
+    model: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
    * POST /api/instances (brief 16, 16 17c.4): the reply to the n-th create
    * (from 1), given the parsed body `{"engine","id","serverProfile"}`.
    * Default 201 `{"id": <the body's id>}`, the reply the app lands on.
@@ -2767,6 +2845,36 @@ export function fakeBff(options: BffOptions = {}) {
         options.instanceProfileModelRemove
           ? options.instanceProfileModelRemove(profile, model, n, init)
           : reply(200, { running: [], notConverged: [] }),
+      )
+    }
+    // The model entry of a profile (brief 26, 26.9 to 26.11): its read answers
+    // the placement keys of the pair, its save carries a revision (IP4: the
+    // one write of the instance profile routes that does).
+    const instanceProfileModelEntry =
+      /^(GET|PUT) \/api\/profiles\/instance\/([^/]+)\/models\/(.+)$/.exec(route)
+    if (instanceProfileModelEntry) {
+      const method = instanceProfileModelEntry[1]!
+      const profile = decodeURIComponent(instanceProfileModelEntry[2]!)
+      const model = decodeURIComponent(instanceProfileModelEntry[3]!)
+      const n = calls.filter(
+        (c) => c.method === method && c.path === path,
+      ).length
+      if (method === 'GET') {
+        return answer(
+          options.instanceProfileModelEntry
+            ? () => options.instanceProfileModelEntry!(profile, model, n, init)
+            : () => reply(200, instanceProfileModelEntryDoc()),
+          init,
+        )
+      }
+      return Promise.resolve(
+        options.instanceProfileModelSave
+          ? options.instanceProfileModelSave(body, profile, model, n, init)
+          : reply(200, {
+              revision: `r-entry-${n}`,
+              running: [],
+              notConverged: [],
+            }),
       )
     }
     // The profile's own page (brief 26 section 3) is a later slice: the

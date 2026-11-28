@@ -91,6 +91,14 @@ const OWNED_LABEL = 'Coding assistant'
 // port 9931, no label): `instance-name-auto` with the engine and the port,
 // which 16 17f.1 puts in the page's heading, the nav and the tile.
 const DEFAULT_NAME = 'llama.cpp :9931'
+// The instance profile of brief 26 whose model `Qwen3-27B` is the entry
+// (stub.py's `INSTANCE_PROFILES`: `default` lists it, on the server profile
+// `default`), and the entry page's route: the page the placement cards moved to
+// (brief 26, 26.10, the states `instance-profile-entry`,
+// `model-profile-blocks` and `model-profile-placement` of this check).
+const ENTRY_PROFILE = 'default'
+const ENTRY_SERVER = 'default'
+const ENTRY = `#/profiles/instance/${ENTRY_PROFILE}/models/${MODEL_PROFILE_ID}`
 // The id line of 16 17f.3 and 17f.4, as the strings file spells it. Absent
 // from the strings file until 17f.11 adds the key, where the marker's text is
 // the key's own placeholder, so the state fails, as it asks.
@@ -110,6 +118,21 @@ const NAME_EDIT = `main button:has-text("${S['instance-name-edit']}")`
 // 17d.11 adds: absent from the strings file it names a button of the text
 // "undefined", so the state fails until the slice lands, as it asks.
 const SWITCH_BUTTON = `main button:has-text("${S['instance-server-switch']}")`
+// The start of the GPU card's as-of line (brief 14 GD1.7): the sentence of
+// `model-profile-gpu-probed-at` up to its `{0}`, which the page fills with the
+// probe's moment in the browser's own locale, so no state can name the whole
+// sentence. The stub's probe answers, so the line lands. Brief 26 IP6c (R14)
+// moves this back for the entry page, where the GPU card now sits.
+const AS_OF = S['model-profile-gpu-probed-at'].split('{0}')[0]
+// The start of the GPU card's budget line (brief 19, 19 G.5): the sentence of
+// `model-profile-gpu-blocks-budget` up to its `{0}`, which the page fills with
+// the places the facts read gives. Read on the entry page since brief 26
+// IP6c (R14).
+const BUDGET = S['model-profile-gpu-blocks-budget']?.split('{0}')[0]
+// The legend of the third rule of brief 21's placement state (section 7): the
+// string `model-profile-ot-rule` with the rule's position. Read on the entry
+// page since brief 26 IP6c (R14).
+const RULE3 = S['model-profile-ot-rule']?.replace('{0}', '3')
 // The start of the delete's question (brief 22, 22 D.2): the string
 // `model-profile-delete-question` up to its `{0}`, which the page fills with the
 // profile's name. It names the Confirm group, whose selector alone is not the
@@ -890,7 +913,8 @@ const STATES = [
     // model-profiles-restart-offer and 24 A2's model-profile-switch, whose
     // switch the slice removes, and 19 19 G.4's model-profile-blocks and 21
     // section 7's model-profile-placement, whose cards brief 26 gives to the
-    // instance profile's entry page.
+    // instance profile's entry page: IP6c (R14) moved those two below, beside
+    // the entry page's own state.
     name: 'model-profile',
     set: 'session=admin',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
@@ -984,6 +1008,72 @@ const STATES = [
         selector: 'p',
         text: S['model-profile-not-found'].replace('{0}', MISSING_ID),
       },
+    ],
+  },
+  {
+    // Brief 26, slice IP6c (26.9, 26.10, 26.11, and the IP6c review's R14): the
+    // entry page of one model of one instance profile, at rest. The head is the
+    // h1 of the model id; the cards are the placement cards IP5 took off the
+    // model page (26.10); the Save bar of 26.11 ends the form. The GPU card's
+    // intro is the entry's own sentence, then the sentence naming the server
+    // profile its devices come from (26.10, R12):
+    // `instance-profile-entry-gpu-intro` is R12's new key, so the state reads
+    // the text "undefined" and fails until the slice lands, as the check asks.
+    name: 'instance-profile-entry',
+    set: 'session=admin',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'h3', text: S['model-profile-gpu-distribution'] },
+      {
+        selector: 'main p.intro',
+        text: `${S['instance-profile-entry-gpu-intro']} ${S['instance-profile-entry-devices-of'].replace(
+          '{0}',
+          ENTRY_SERVER,
+        )}`,
+        message:
+          'the GPU card intro of the entry, then the sentence naming its' +
+          ' server profile: the first key is R12\'s new one, so the state' +
+          ' reads "undefined" and fails until the slice lands.',
+      },
+      {
+        selector: 'main .save-bar button',
+        text: S['save-button'],
+        message: "the Save bar's Save changes of 26.11",
+      },
+    ],
+  },
+  {
+    // Brief 19, 19 G.4 and 19 G.5, on the entry page since brief 26 IP6c (R14):
+    // the same page with the split in the file's mode and a ratio the facts read
+    // projects to block counts (stub.py `split=layer`, and the model-info read
+    // with 64 blocks), so the GPU rows carry a block number field, a range
+    // slider, and the range and share text beside them, under the budget line.
+    // The text is the budget's sentence up to its `{0}`, whose places come from
+    // the facts read.
+    name: 'model-profile-blocks',
+    set: 'session=admin&split=layer',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'p', text: BUDGET },
+      { selector: 'input[type="range"]' },
+    ],
+  },
+  {
+    // Brief 21, section 7, on the entry page since brief 26 IP6c (R14): the
+    // Tensor placement card with three rules (the stub answers `ot=1`): the
+    // experts of a run of layers on the CPU, the embedding table on a GPU, and a
+    // hand-written pattern no kind owns, so a Custom row with its Pattern input
+    // shows. The marker is the legend of the last rule; the device read's as-of
+    // line is waited for, the rule selects list the probe's GPUs.
+    name: 'model-profile-placement',
+    set: 'session=admin&ot=1',
+    hash: ENTRY,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'p', text: AS_OF },
+      { selector: 'legend', text: RULE3 },
     ],
   },
   {

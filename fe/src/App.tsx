@@ -15,6 +15,7 @@ import About from './About.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
 import InstancePage from './InstancePage.tsx'
+import InstanceProfileModelEntry from './InstanceProfileModelEntry.tsx'
 import InstanceProfilePage from './InstanceProfilePage.tsx'
 import InstanceProfiles from './InstanceProfiles.tsx'
 import {
@@ -839,6 +840,21 @@ function Page({
         nameOf={nameOf}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
+      />
+    )
+  }
+  if (route.page === 'instance-profile-model') {
+    // One model's placement entry of 26.9 to 26.12: the cards of the entry,
+    // saved to the entry's own route.
+    return (
+      <InstanceProfileModelEntry
+        id={route.id}
+        model={route.model}
+        nameOf={nameOf}
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+        onDirty={onDirty}
+        onInstances={onInstances}
       />
     )
   }

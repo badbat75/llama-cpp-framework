@@ -105,7 +105,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   so it covers the defect's shape and not its fix.
 - Read an existing pin of the same rule for teeth before trusting it as a base: a GUI label compared with
   `Strings.t("key")` is a TAUTOLOGY (both sides read the same language file), so the amended words need a
-  literal in the assert.
+  literal in the assert. The same for the xtask text pins: `function(code, "run")` starts at
+  `pub fn run(`, so its body includes the PARAMETER list, and a `lines().find(starts_with("name:"))`
+  hits a parameter declaration and passes vacuously; filter the parameter shape out, or take the LAST
+  match, and prove the red's teeth by printing the matched line.
 - Assert an observable (a suffix, a pattern) where a name's shape is free (a generated temp name, an
   ephemeral id): a red is a contract, and the coder is free to pick the literal.
 - Pin an ORDER rule ("the record is written last") with a call that fails on the LAST step (make the
@@ -152,6 +155,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Keep the connection a bus-serving thread hands back (`let _server = served.join()..`, never `let _ =`):
   dropping it closes the socket, and every raw call of the phase dies `I/O error: Broken pipe (os error 32)`,
   which reads as "the bus carries no such verb".
+- `acting_for(..)` CLONES the client's stream (`core/src/client/pipe.rs`), so a bound `let member =
+  client.acting_for(..)` keeps the socket pair open: `drop(member)` (and every other binding) before
+  `hang_up(server, client)`, or the server thread never sees EOF and `hang_up`'s bound dies with
+  "the server did not end with its connection" (CP1 pipe phase, 2026-11-28). A temporary
+  `client.acting_for(..).verb(..)` needs nothing, it dies at the end of the statement.
 - Seed an instance profile through its verbs (`create_instance_profile`, `add_instance_profile_model`,
   `set_instance_profile_model`), never `write_file_if` of `instance-profiles.ini`: the served write has no
   arm for a file the manager writes itself, so a hand-written second profile never arrives.
@@ -170,6 +178,31 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   pins went green over the defect until the fake was given the manager's shape.
 - Prove a test exists with `-- --list | grep -c "^<name>:"`, never by running it.
 - Judge red from the OUTPUT (`FAILED`, `panicked at`), never the exit code.
+- A CLI test cannot take the process's stdout: `std::io::set_output_capture` is the unstable
+  `internal_output_capture` feature. Spawn `current_exe --exact <path> --nocapture` with a marker env var, run
+  the verb in the child, read the child's stdout in the parent, and assert the child's summary carries
+  `1 passed` (a name of your own making runs 0 tests, which reads as "the words are missing": the child's name
+  carries NO crate prefix, `cli::tests::x`, while `module_path!()` answers `pai_cli::cli::tests`).
+- Pin a printed CLI line by its KEY: `strings::fill(key, args)` echoes a key `cli.toml` lacks, so assert
+  `!line.starts_with(key)` (the red names the key, no text lands in the test, the strings rule holds).
+- A CLI verb that does not exist yet reds at the parse `.expect` of the run helper (clap
+  `InvalidSubcommand`), and a printing pin's day-one red is its child's `did not run exactly one passing
+  test` (the child runs the verb): both are the expected red of a new command, say so, do not "fix" the
+  pin (IP7e, `ip7d_run` / `ip7d_out`).
+- Extending a shared CLI fake for a new slice: make every recorded verb log its call (the exact-call-list
+  pins read the log, a silent `read_file` makes them pass vacuously), keep a recorded-call struct free of
+  fields no pin reads (clippy `field_is_never_read`: the call string carries the id), and alias a helper's
+  `Arc<Mutex<Vec<Row>>>` returns (clippy `type_complexity`).
+- Retiring a CLI flag: its pins are NOT only in `cli_tests.rs`. `cli.rs`'s own `#[cfg(test)]` e2e phases
+  (`cli_config_e2e`, `cli_server_checks_e2e`, `cli_server_profile_e2e`) use `server set --port` as the
+  vehicle for a save and its refusal table, and `show_lines_prints_every_field` pairs every `ServerConfig`
+  field with a `server show` row. Retarget the vehicle to a key the slice leaves (`--log-verbosity 3`),
+  split the retired key's checks into a direct-backend-only list, and bind the retired field `_` in the
+  destructure (IP7e).
+- A hand-written `ManagerClient` fake must implement `write_file` too: the trait's bodyless set is
+  `list_instances`, `status`, `start`, `stop`, `restart`, `read_file`, `write_file`, `boot_enabled`,
+  `set_boot_enabled`, `authenticate` (missing one is a COMPILE red). `Refusal` is `pai_core::checks::Refusal`,
+  not re-exported under `client`.
 
 ### Enumerating EVERY red of a sequential e2e in one pass
 
@@ -661,6 +694,18 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   (`fe/src/strings/en_US.json`), so `args` is not empty, and the contract's row names a `field`.
 - Write a list criterion that keeps an item with defaulted fields, and an expected-rows array that omits
   it, as one fixture with opposite rows.
+- A JSON object's key order is no behaviour: a pin reading a parsed `Value`'s `keys()` must sort first and
+  compare the key SET (`Vec<&String>` against a sorted `[&str; N]`); serde_json's Map is a BTreeMap (no
+  `preserve_order`), so an insertion-order expectation is a test-side red on a correct answer.
+- A write test driven by a helper that first GETs the document (the form's load) carries the load's calls in
+  `calls()`: a "the write asked no X" pin slices `calls()[base..]` at a `calls().len()` taken as the write
+  starts (have the helper return that base). The load also needs the route's preconditions: a fixture
+  failing a read the document makes (it reads the record via `instances`) 503s the helper's own status
+  assert, so split load and write across two apps over the same fixture data (the shared revision key and
+  file text make the write's compare-and-swap match) and the write app's log holds only the write.
+- A fixture row that reads a resource id must hold that resource in the file of the route's OWN kind: a pool
+  (instance profile) id is not a model profile, and the read 404s on its own gate before the new field is
+  built (that 404 is pinned by a test of its own), so the row panics on the 200 assert.
 - A new suite whose routes do not exist yet: every verb of the new fake is overridable (the trait gives
   them default bodies), so the file compiles and each test reddens on the router's BARE 404 with an EMPTY
   body. A test that expects 404 must therefore assert the keyed BODY, else it is green on the unrouted 404
@@ -677,6 +722,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 - Write a source lint knowing it reads production code with whole-line comments dropped and that a name it
   matches is the lint's data; over the files of a package split, pin only the OWNERSHIP rule it names.
+- A source lint counting `f()` occurrences over RAW text is satisfied by comments naming the call: when a
+  fix retires the call, retarget the pin to the comment-stripped code AND the call's dataflow (the first
+  argument bound by `let x = load(`), never a bare count; prove the teeth with a mutant that keeps the
+  call but re-binds the argument.
 - A script that strips comments to find which identifiers a file uses (a source lint, a file split's
   helper closure) strips STRINGS FIRST, in ONE pass with the strings listed before the comment patterns:
   `re.sub(r'//[^\n]*')` run before the string pass reads the `//` of a `https://` inside a string as a
@@ -805,6 +854,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `diff` it after.
 - Probe a harness fact with a deliberately failing assert carrying the value, in a `.test.tsx` you delete
   afterwards (prove with `ls | grep -c`).
+- Dumping a page's markup: take `.card` elements, not `section` (a card page of brief 26 draws 9 sections
+  for 8 cards: the Save bar is a `section` too), and wait for a marker DEEPER than the h1 (a card's `h3`
+  and the Save bar's button): the cards arrive after the page's read, so a probe that settles on the h1
+  alone dumps a 430 byte skeleton and prints nothing, which reads as "the page has no cards".
 - Group fe reds by cause: strip ANSI and
   `grep -oE "(TestingLibraryElementError|AssertionError|TypeError): .{0,60}" | sort | uniq -c`.
 - Census many files' reds with per-file JSON reports: `cd fe && npx vitest run src/<f>
@@ -997,6 +1050,17 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   cards" that asserts only the `h2` and the card is a loosened pin (the 22D4 review). The Server page's
   intro is `getByText(en('server-profile-intro', `server@${id}.ini`))` (as 17a.5 reads it), never a
   class: pin `h2 → intro → bar → card` as three `before(..)`.
+- Pin "this label, then these rows under it in this order" with
+  `before.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING` over the resolved rows (a field
+  by its `<id>-control`, a note by its key's text among the box's `p`, so no class is assumed), each also
+  `box.contains(el)` where the box is `[role="group"][aria-labelledby="<h4 id>"]` (the group shape of
+  `ModelProfileCards.tsx`: `<h4 id="model-profile-group-<key>">` then the box). Proved with three scratch
+  mutants: the label not drawn, the note dropped from the page's note list, one row sorted last.
+- A review note a later review WITHDRAWS leaves its test red while the production code is right (the test
+  pinned an absence the withdrawal cancelled): the replacement is a presence pin of the same thing, its
+  text asserted as a LITERAL (the page and `words(key)` read the same JSON), plus the rows that stayed
+  away, and it is a day-one green. Update the file's header comment and the strings KEYS comment too, and
+  say the withdrawal in the title.
 - Pin an absence with `queryAllByRole(..)` and `toHaveLength(0)` (greens both the no-list and the
   empty-list shape); never `.value` on a `queryByRole(..)!`; index options from `options.length - 1`,
   never a literal; pin a LATER sub-slice's key absence structurally (`nextElementSibling` is null), not
@@ -1367,6 +1431,15 @@ frozen list.
   "undefined" and fails the state today, pinning it the moment the key lands; a `?.`-guarded one degrades
   to a selector-only marker that passes loosely today.
 - Verify the LENGTH of a repeated-character fixture literal with `python3`, not by eye.
+- `python3 -m py_compile fe/ux/stub.py` writes `fe/ux/__pycache__/stub.cpython-*.pyc` (gitignored):
+  `rm -rf fe/ux/__pycache__` after the proof, it is your own mess (IP6c, 2026-11-28).
+- A review item that says a group label sits "with no field under it" is NOT already green because the
+  page draws fields under it: the entry page's Speculative decoding card draws `spec-draft-n-ubatch`,
+  `spec-draft-type-k` and `spec-draft-type-v` (all three ARE in `checks::PLACEMENT_KEYS`) under the
+  "Draft model (draft-mtp, …)" label, and the label's OWN key (`draft-model`) stayed with the model
+  profile. Pin the measurable reading, `#model-profile-group-<group-key>` absent plus the fields kept,
+  and report the reading you chose. The markup: `.subgroup > h4#model-profile-group-<key>` and the
+  `div[role="group"][aria-labelledby=<that id>]` that holds its rows and its off note.
 - A `STATES` entry that clicks a control the new slice replaces is a pin in the tester's scope: retarget it
   on the new key (the raw `S['new-key']` marker names the text "undefined", so the state fails today and
   passes when the key lands) and retarget its text expectations on the new key too. `node --check
@@ -1515,6 +1588,10 @@ frozen list.
   22 D4.31 review A2), so every `section.card > h3` selector in the older tests finds NOTHING
   (`HearthAssets` H11a.11's ten-card order): grep `card > h3` when a heading gains a neighbour. A role
   query (`getByRole('heading', { name })`) is unaffected, which hides the break in the DOM-shape pins only.
+- A number field's Default box is `<id>-box`, its input `<id>-control` with `disabled = locked || ticked`:
+  a key the read lacks sits ticked, so the INPUT is disabled by design and pins of an `enabledWhen` lock
+  on it are vacuous off / red on. Read the `-box`, which a rule lock alone disables (a checkbox row IS
+  `-control`, so a `boxOf` that reads `-control` is right there and wrong for a boxed number: two names).
 
 - `redirect_for_tests` sets `PRIVATE_AI_DATA_ROOT` for the WHOLE process and never restores it, so a
   `TempDir` bound in a nested block is the leak: the block drops it, the redirect still points there, and
@@ -1544,6 +1621,13 @@ frozen list.
   and a record row naming no profile) go stale together once a failed read is an error, never the
   defaults: the save is never reached, so its `read_file models.ini` disappears from BOTH, and the
   right pin is `reads(&log).is_empty()`.
+- `ini::text::section_text` starts AT the header line and runs to the next header, so a section COPY's
+  whole text can never equal the source's (CP1 pinned `[team] == [lab]`): pin the copy as two asserts,
+  `header_of` (the new id's `[id]`) and `body_of` (the text after the header, both sides
+  `trim_end_matches(['\r','\n'])`, because the copy's last section ends the file where the source's ends
+  at a blank line). The same tail gap reddits a "the neighbour sections stay" whole-section pin for the
+  section that used to END the file: compare its body, and keep the strict byte pin as the whole-file
+  `starts_with(before)`.
 - A helper that trims a line's end (`str::trim_end`) erases a trailing non-breaking space: pin a
   Unicode-whitespace value with the raw line, never with the file's `keys_of`-style helper.
 - `pai_core::strings`' `READER` is a process-wide `OnceLock`: the FIRST test that calls `manager::run()`
@@ -1676,6 +1760,12 @@ frozen list.
   new test: `the_rpm_field_names_every_text_a_linux_package_can_carry` walks TABLE and reds a row whose
   staged file has no `spdx` arm. `stem` strips `lib` and cuts at the first `.`, so
   `libtensilelite-host.so.1` maps under the prefix `tensilelite-host`.
+- A new xtask PHASE: the parse test needs no stub (clap's `unrecognized subcommand` is today's red);
+  stub the phase in `common/<phase>.rs` with EMPTY step constants (a filled stub is green-by-stub) and
+  a no-op `run()`, registered in `common/mod.rs` under `#[allow(dead_code)]`. Pin dispatch over all three
+  OSes on main.rs text (split production at `#[cfg(test)]\nmod cli_tests`, each `run()` from
+  `#[cfg(...)]\nfn run(` to `\n#[cfg(`, util.rs's `main_run`), and "stops at the first failure" by
+  walking every `run_cmd(` in the body: its statement up to the next `;` carries `?`, no `succeeds(`.
 - A stub seam in a binary crate needs `#[allow(dead_code)]` (a `pub fn` of a bin is dead until wired)
   AND `let _ = arg;` for each unused argument, else `cargo clippy -p xtask --all-targets -- -D warnings`
   reds the stub, not the tests.
@@ -1686,6 +1776,20 @@ frozen list.
   phases compile on their OS only; prove the Windows phase still compiles with
   `cargo check -p xtask --all-targets --target x86_64-pc-windows-gnu` (the target and mingw gcc are
   installed here), and say a macOS-only edit cannot be compiled on this box.
+- For a configure/build key (BD1), the house text-pin kit is `common/cmake_options/tests/minimal_wiring.rs`:
+  `code_of(rel)` (strips at `#[cfg(test)]\nmod tests` AND `mod cli_tests`, so read the file
+  `Path::new(env!("CARGO_MANIFEST_DIR")).join("src")`, no `include_str!` of a file that has no test marker),
+  `function(code, name)` (split `pub fn name(`, cut at `\n}`: reaches a `save()` raw-string template, and a
+  `run()`'s `XConfig {` literal, whose LAST `Config {` split part is the record), `main_run(cfg)` +
+  `configure_arm` (the CLI plumbing). A `#[cfg(test)] mod tests` in `common/util.rs` carries these for
+  `windows/`, so the pin runs on Linux for every OS; gate a Linux-only type import (`crate::linux::config::…`)
+  with `#[cfg(target_os = "linux")]` inside it, since `util.rs` compiles on all three.
+- "A file must stay where it is, not move with the dir it names" (the build config inside `build/<os>` once
+  `build_root()` answers a configured dir) pins as: that accessor's body must NOT contain the moved
+  accessor's call (`!body.contains("build_root()")`). A stub that wires an existing caller
+  (`build_root() { resolve_build_root(&repo_root(), "") }`) makes the wiring pin green-by-stub: name it.
+- A stub FIELD reds clippy too, not just a stub fn: `field is never read` fires in the non-test build even
+  when a test reads it, so the field carries its own `#[allow(dead_code)]` beside the fn's.
 - A package's `README.txt` is `licenses::stage_in`'s output, and the Linux copyright files embed that
   file, so a rule about a copyright's words is pinned by staging the product into a temp dir and feeding
   `README.txt` to `runtime_copyright`, never by rewriting the composition (`run()` builds it inline).
@@ -1707,6 +1811,20 @@ frozen list.
   staged path on `LIB_DIR`. `components::of` answers the owning package for a staged path
   (`lib/llvm/lib/libomp.so` is the engine's, its deep twin under a `x86_64-unknown-linux-gnu/` dir is the
   ROCm package's), so a placement rule pins the owner beside the path.
+- The postinst/posttrans tests in `linux/system_files_tests.rs` run the GENERATED script against the
+  file's `Sandbox`, whose share dir is seeded from the test file's own `SHIPPED_*` constants, NOT the
+  checked-in `crates/core/defaults/` files: a new shipped default must be seeded (and its constant
+  defined) in the same edit, else the script dies `cp: cannot stat '<sandbox>/share-engine/<name>': No
+  such file or directory`, which reads as a broken script. That same cp failure IS the right red when
+  production copies a file the new shipped set retires (IP8).
+- A unit test in `crates/core/src/launch_tests.rs` must not reach `launch::` machinery that resolves
+  paths (`with_record_address` reads the record through `paths::`): it races the e2e phase children's
+  process-wide `PRIVATE_AI_DATA_ROOT` redirect. To pin the shipped defaults there, read them with
+  `include_str!("../defaults/<file>")` and apply the record's keys by hand (`ini::parse_sections`),
+  which walks the same chain `launch_render` does (`server_cfg::from_text` → the record's `Hostname`/
+  `Port` → `with_instance_defaults` → `render_for`) with no path access. `render_for` always writes the
+  `Port = ` and `Hostname = ` lines (a hint when unset), so an address pin must come from the shipped
+  files, never from "the render carries no such line".
 
 ### The web UI (fe/)
 
@@ -1841,3 +1959,12 @@ frozen list.
   duplicate-key guard must read the RAW text (`/^ {2}"([^"]+)":/gm`) and assert its match count equals
   `Object.keys(import).length`: without that second line a file shape the regex cannot read goes green.
 - A labelling element that also carries a decorative muted line names the control with it: the Models row's switch read `Qwen3-27Bllama.cpp` once 22 D4.35 put the engine inside the `aria-labelledby` target, so 77 `getByRole('switch', {name: id})` and tab-name pins went red across ten files from ONE markup defect. Report the fan-out as one defect, sweep the test-side id readers to `rowName`, and pin the rule (the labelling element holds the id alone, the line sits beside it) in the slice's own file.
+- A CLI `model-profile download` test cannot observe its ModelsDir: `hf::DownloadJob::new` asks
+  `paths::llama_server_exe()`, which on Linux searches only beside `current_exe()` (the shared
+  `deps/` dir, where writing a stub `llama-server` would be found by every other crate's tests),
+  so the folder is touched only after that gate and no test here spawns the download child
+  (`DownloadJob::for_server` exists for the app's unit tests). Pin the download in-process up to
+  the listing fetch (endpoint via `HF_ENDPOINT` in an `isolated` child, its data root is the
+  child's own, `paths::instance_models_dir()` = `<root>/engine-models`), and pin the folder
+  target where files really move: `model-profile delete --delete-files`, whose empty-folder
+  pruning is bounded by the ModelsDir it is handed.

@@ -123,7 +123,7 @@ type RowBase = {
 
 /** A number: the default box and a text input showing the string as it is. The
  * unit, when the table gives one, sits after the input (criterion 89). */
-type NumberRow = RowBase & {
+export type NumberRow = RowBase & {
   kind: 'number'
   integer: boolean
   unit?: string
@@ -142,7 +142,7 @@ type NumberRow = RowBase & {
 
 /** A select: its options in the table's order, and the option an absent key
  * shows. */
-type SelectRow = RowBase & {
+export type SelectRow = RowBase & {
   kind: 'select'
   options: Option[]
   absent: string
@@ -165,12 +165,12 @@ type SelectRow = RowBase & {
 
 /** A text: one monospace input showing the string as it is. The unit, when the
  * table gives one, sits after the input (criterion 89). */
-type TextRow = RowBase & { kind: 'text'; unit?: string }
+export type TextRow = RowBase & { kind: 'text'; unit?: string }
 
 /** A checkbox: one checkbox whose text is the toggle. `absent` is the state an
  * absent key shows and, as the configurator keeps the default it has for a key
  * for a value it cannot parse, the state of such a value. */
-type CheckboxRow = RowBase & {
+export type CheckboxRow = RowBase & {
   kind: 'checkbox'
   toggle: string
   absent: boolean
@@ -201,7 +201,7 @@ type CheckboxRow = RowBase & {
  * device when no GPU names it. `empty` is the text of the empty option, which
  * each field words for its own device (110). `none` is the text of the `none`
  * option a device key takes for not being on a GPU: only Vision GPU has one. */
-type DeviceRow = RowBase & {
+export type DeviceRow = RowBase & {
   kind: 'device'
   empty: string
   none?: string
@@ -286,7 +286,7 @@ type Row =
 export type FieldRow = Exclude<Row, GroupRow>
 
 /** A card: its h3 and its fields, in the order of the GUI's page. */
-type CardFields = {
+export type CardFields = {
   /** 2h.10's 196: the card's place in the page's jump list, as a slug. The
    * heading's id (`cardHeadingId`) is what the jump button reaches the card by,
    * so the jump list does not count the headings of the page. */
@@ -396,7 +396,7 @@ const LOAD_MODES: Option[] = [
  * 97, and Advanced, 98), and the two of 2e.3 (Chat / reasoning, 101, after KV
  * cache, and Vision, 102, after Advanced), and the one of 2e.5 (Speculative
  * decoding, 112, after Vision, in the five groups of 90). */
-const CARDS: CardFields[] = [
+export const CARDS: CardFields[] = [
   {
     // Brief 14 (fe/briefs/14-gpu-distribution.md), in the place 02e's 83
     // reserves: after the page's Assets card, before the Hardware card. Its one
@@ -1476,7 +1476,7 @@ export function deviceSend(state: string): string | null {
 
 /** The rows of a card list, in the cards' order, a group's rows in place of the
  *  group: the table nests them, so a caller asks a list which keys it owns. */
-function rowsOf(cards: CardFields[]): FieldRow[] {
+export function rowsOf(cards: CardFields[]): FieldRow[] {
   const rows: FieldRow[] = []
   for (const card of cards)
     for (const row of card.rows)
@@ -1799,10 +1799,10 @@ export function textSend(text: string): string | null {
  * (156): a key the file lacks has its box ticked, with nothing to show. */
 export function numberStates(
   values: Record<string, string>,
+  rows: NumberRow[] = pageNumberRows(),
 ): Record<string, Boxed> {
   const states: Record<string, Boxed> = {}
-  for (const row of pageNumberRows())
-    states[row.key] = boxedFrom(held(values, row.key))
+  for (const row of rows) states[row.key] = boxedFrom(held(values, row.key))
   return states
 }
 
@@ -2028,7 +2028,12 @@ export function ruleLocked(
   return (row.enabledWhen ?? []).some((one) => {
     if (one.rule === 'unticked') return boxed[one.key]?.ticked === true
     if (one.rule === 'file') return held(loaded, one.key) === undefined
-    const box = pageCheckboxRows().find((r) => r.key === one.key)
+    // Among every card, not the page's: the entry page of brief 26 draws the
+    // cards whose boxes a rule follows (Fit to VRAM, Vision on GPU).
+    const box = rowsOf(CARDS).find(
+      (r): r is CheckboxRow =>
+        r.kind === 'checkbox' && r.editable === true && r.key === one.key,
+    )
     return box === undefined || !checkboxState(box, draft)
   })
 }
@@ -2641,7 +2646,7 @@ function CardIntro({
 /** What a page gives the card list: the form it edits (`values`, the draft, and
  * `loaded`, the read's values), the writes, and the two cards that read the
  * page's own state (`gpu`, `tensor`). */
-type CardsProps = {
+export type CardsProps = {
   values: Record<string, string>
   loaded: Record<string, string>
   onEdit: (key: string, value: string) => void
@@ -2661,7 +2666,13 @@ type CardsProps = {
 /** One card of the list, with its own About open state: the toggle sits in the
  * row of the card's h3 (22 D4.31 review A2) and the panel in the card's body,
  * so the state is the card's, and one component holds both. */
-function ProfileCard({ card, page }: { card: CardFields; page: CardsProps }) {
+export function ProfileCard({
+  card,
+  page,
+}: {
+  card: CardFields
+  page: CardsProps
+}) {
   const [open, setOpen] = useState(false)
   const headingId = cardHeadingId(card.id)
   const hintId = `${headingId}-about`

@@ -1077,6 +1077,10 @@ written multi-line; a `return Err(format!(..))` at deep indent is written broken
   `cargo test -p pai-config binding_lint`'s `strings_t_keys_and_the_language_file_match` ("in cli.toml
   but used by no source the CLI reaches"): delete the key in the same slice. Keys of a source the GUI
   cannot reach (`crates/cli`) live in `cli.toml` ALONE, so a new printed line needs no `en_US.toml` twin.
+- A new top-level `pai` command reddens `crates/cli/tests/pai_binary.rs::help_lists_the_commands_and_no_gui`:
+  it pins `--help`'s command list by EXACT equality, so the coder adds the name in the same slice (the
+  list is a shape pin, not a behaviour, and `cargo test -p pai-cli` shows it in the `--test pai_binary`
+  target, after the lib's).
 - A new `pai-manager` verb reddens `pai-core`'s `strings::tests::the_manager_usage_names_pai_manager`:
   it pins `manager-usage` by EXACT equality with the old verb list, so it and a manager test that
   requires the new verb in the same key are a witness pair no strings value satisfies. The core pin is

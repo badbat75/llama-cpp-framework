@@ -102,9 +102,10 @@ Measured on the IP6c build (`build/ux-review/ip6c/shots.js`), Chromium 1280 and 
   is saved to the instance profile. New key `instance-profile-entry-gpu-intro`: "Which GPUs run this
   model in this instance profile, and how much each holds." (no capitals for stress); the
   `instance-profile-entry-devices-of` sentence follows it.
-- **R13** (26.10) A card's group label is drawn only when a field of its group is drawn: the
-  Speculative decoding card shows "Draft model (draft-mtp, ...)" with no field under it (that key
-  stays on the model profile).
+- **R13** withdrawn (2026-11-28): the "Draft model (...)" group title is the group of
+  `spec-draft-n-ubatch`, `draft-cache-note`, `spec-draft-type-k` and `spec-draft-type-v`, all drawn
+  on the entry page, and it names the draft kinds those fields apply to, which stays true here. The
+  title stays with its key `model-profile-draft-model-group` and text unchanged.
 - **R14** (26.17, brief 15 of the acceptance list) `fe/ux/check.js` gains `instance-profile-entry`
   (the entry page settled) and moves `model-profile-blocks` and `model-profile-placement` to it; the
   stub serves `GET /api/profiles/instance/{p}/models/{m}`.

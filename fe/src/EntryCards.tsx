@@ -1,0 +1,234 @@
+// The cards of one model of one instance profile: the entry page of brief 26
+// (fe/briefs/26-instance-profiles.md, 26.9 and 26.10), at
+// `#/profiles/instance/<p>/models/<m>`. The cards, their renderer and the field
+// mechanics are `ModelProfileCards.tsx`'s; this file narrows the table to the
+// keys of `PLACEMENT_KEYS` in `crates/core/src/checks.rs`, which are the keys of
+// the entry (keep the two lists in step), and gives the entry page the lists of
+// rows its save reads. The keys that stayed with the model profile have no row
+// here, and the three cards left with no field are not drawn.
+//
+// Two keys of the model profile document reach the cards for their rules alone,
+// the files the entry cannot name: `mmproj` gates the Vision card, `model-draft`
+// the draft group of the Speculative decoding card. The page shows them and
+// never sends them.
+//
+// No user-visible text is here: every text is a key of
+// `fe/src/strings/en_US.json`, read by `t`.
+import {
+  CARDS,
+  ProfileCard,
+  cardHeadingId,
+  numberStates as numberStatesOf,
+  rowsOf,
+  type CardFields,
+  type CardsProps,
+  type CheckboxRow,
+  type DeviceRow,
+  type FieldRow,
+  type NumberRow,
+  type SelectRow,
+  type TextRow,
+} from './ModelProfileCards.tsx'
+import { t } from './strings.ts'
+
+export {
+  checkboxDirty,
+  checkboxError,
+  checkboxSend,
+  checkboxState,
+  deviceSend,
+  deviceState,
+  fieldId,
+  fieldPlace,
+  numberError,
+  numberSend,
+  ruleLocked,
+  selectSend,
+  selectState,
+  textError,
+  textSend,
+  unlockControl,
+} from './ModelProfileCards.tsx'
+
+/** The keys of the entry (brief 26): the mirror of `PLACEMENT_KEYS` in
+ * `crates/core/src/checks.rs`, which says why each key moves and lists the keys
+ * that stayed. */
+const ENTRY_KEYS = [
+  'device',
+  'split-mode',
+  'tensor-split',
+  'override-tensor',
+  'n-gpu-layers',
+  'n-cpu-moe',
+  'n-cpu-ffn',
+  'moe-cache-mib',
+  'op-offload',
+  'repack',
+  'no-host',
+  'lazy-mode',
+  'load-mode',
+  'fit',
+  'fit-ctx',
+  'fit-target',
+  'device-draft',
+  'n-gpu-layers-draft',
+  'mmproj-device',
+  'mmproj-offload',
+  'ctx-size',
+  'parallel',
+  'kv-unified',
+  'kv-unified-per-slot',
+  'batch-size',
+  'ubatch-size',
+  'cache-type-k',
+  'cache-type-v',
+  'flash-attn',
+  'cache-ram',
+  'ctx-checkpoints',
+  'checkpoint-min-step',
+  'spec-draft-n-ubatch',
+  'spec-draft-type-k',
+  'spec-draft-type-v',
+  'load-on-startup',
+]
+
+/** The notes this page keeps: a note reads no key, so the rule above cannot
+ * keep it. Each speaks for fields that are here: the three that read the model
+ * file with the MoE keys, and the one of the draft cache types. */
+const ENTRY_NOTES = [
+  'moe-reading-note',
+  'moe-dense-note',
+  'moe-later-note',
+  'draft-cache-note',
+]
+
+type Row = CardFields['rows'][number]
+
+/** The row this page draws (26.10's one rule): a field whose key is in
+ * `ENTRY_KEYS`, a note whose key is in `ENTRY_NOTES`, the model file's facts
+ * line of the GPU distribution card. A group is kept while a field of its key is
+ * left in it. */
+function onEntry(row: Row): boolean {
+  if (row.kind === 'group')
+    return row.rows.some((one) => onEntry(one) && one.kind !== 'note')
+  if (row.kind === 'note') return ENTRY_NOTES.includes(row.key)
+  if (row.kind === 'facts') return true
+  return ENTRY_KEYS.includes(row.key)
+}
+
+/** The rows of one card as this page draws them: the rows of `onEntry`, a group
+ * with its own rows filtered the same way. */
+function entryRows(rows: Row[]): Row[] {
+  return rows
+    .map((row) =>
+      row.kind === 'group' ? { ...row, rows: row.rows.filter(onEntry) } : row,
+    )
+    .filter(onEntry)
+}
+
+/** The cards of the entry page (26.10): `CARDS` filtered by `ENTRY_KEYS`, in
+ * the model page's order, with a card left with no field dropped. The three
+ * cards the entry leaves no field on (Embeddings, Chat / reasoning and Sampling
+ * overrides) are not drawn; every card keeps its own intro and About. */
+function entryCards(): CardFields[] {
+  return CARDS.map((card) => ({ ...card, rows: entryRows(card.rows) })).filter(
+    (card) => card.rows.some((row) => onEntry(row) && row.kind !== 'note'),
+  )
+}
+
+/** The jump list of 196, in card order: each card's heading id and the title
+ * its jump button is named by. */
+export function cardJumps(): { id: string; title: string }[] {
+  return entryCards().map((card) => ({
+    id: cardHeadingId(card.id),
+    title: card.title,
+  }))
+}
+
+/** The rows of the cards this page draws: a key that stayed with the model
+ * profile has no field and no row here. */
+function entryFieldRows(): FieldRow[] {
+  return rowsOf(entryCards())
+}
+
+/** The select rows the form edits, in the page's order. */
+export function pageEditableRows(): SelectRow[] {
+  return entryFieldRows().filter(
+    (one): one is SelectRow => one.kind === 'select' && one.editable === true,
+  )
+}
+
+/** The checkbox rows the form edits, in the page's order. */
+export function pageCheckboxRows(): CheckboxRow[] {
+  return entryFieldRows().filter(
+    (one): one is CheckboxRow =>
+      one.kind === 'checkbox' && one.editable === true,
+  )
+}
+
+/** The device rows the form edits, in the page's order. */
+export function pageDeviceRows(): DeviceRow[] {
+  return entryFieldRows().filter(
+    (one): one is DeviceRow => one.kind === 'device' && one.editable === true,
+  )
+}
+
+/** The number rows the form edits, in the order their fields sit in. */
+export function pageNumberRows(): NumberRow[] {
+  return entryFieldRows().filter(
+    (one): one is NumberRow => one.kind === 'number' && one.editable === true,
+  )
+}
+
+/** The text rows the form edits, in the page's order. */
+export function pageTextRows(): TextRow[] {
+  return entryFieldRows().filter(
+    (one): one is TextRow => one.kind === 'text' && one.editable === true,
+  )
+}
+
+/** The rows the save checks, in the order the fields sit on screen. */
+export function checkRows(): (NumberRow | TextRow | CheckboxRow)[] {
+  return entryFieldRows().filter(
+    (one): one is NumberRow | TextRow | CheckboxRow =>
+      (one.kind === 'number' ||
+        one.kind === 'text' ||
+        one.kind === 'checkbox') &&
+      one.editable === true,
+  )
+}
+
+/** The box state of every number field the entry edits, as `values` leaves it. */
+export function numberStates(values: Record<string, string>) {
+  return numberStatesOf(values, pageNumberRows())
+}
+
+/** What the entry page gives the card list: the model page's props, and the
+ * server profile whose `Devices` limit the GPU list and every device select. */
+type EntryCardsProps = CardsProps & { devicesOf: string }
+
+/** The cards, in the order of the table, each with the fields of its rows. The
+ * GPU distribution card says which server profile its devices come from (26.10),
+ * in its intro's second sentence; the intro itself speaks for the entry (R12). */
+export default function EntryCards({ devicesOf, ...page }: EntryCardsProps) {
+  return (
+    <>
+      {entryCards().map((card) => (
+        <ProfileCard
+          key={card.title}
+          card={
+            card.id === 'gpu' && card.introLines !== undefined
+              ? {
+                  ...card,
+                  introLines: [
+                    `${t('instance-profile-entry-gpu-intro')} ${t('instance-profile-entry-devices-of', devicesOf)}`,
+                  ],
+                }
+              : card
+          }
+          page={page}
+        />
+      ))}
+    </>
+  )
+}
