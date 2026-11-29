@@ -563,6 +563,44 @@ const STATES = [
     ],
   },
   {
+    // Brief 24 (24 A9.1): the Instance profiles list with no row, so the check
+    // reads the empty sentence that names the next step, then the list's +.
+    name: 'list-empty',
+    set: 'session=admin&listread=empty',
+    hash: '#/profiles/instance',
+    expect: [
+      { selector: '#page-heading', text: S['instance-profiles-title'] },
+      {
+        selector: 'main p',
+        text: S['instance-profiles-empty'],
+        message: 'the empty text names the next step',
+      },
+      {
+        selector: 'main button:has(svg path[d="M12 5v14"])',
+        message: 'the + of the list stays after it',
+      },
+    ],
+  },
+  {
+    // Brief 24 (24 A9.2): the Model profiles list whose read answers 500, so
+    // the check reads the failure and the Read again button after it.
+    name: 'list-read-failed',
+    set: 'session=admin&listread=failed',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main p',
+        text: S['model-profiles-load-failed'],
+        message: 'the failure of the read',
+      },
+      {
+        selector: `main button:has-text("${S['read-again']}")`,
+        message: 'Read again follows the failure',
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6a (26.2, the brief's item 15): the instance profile
     // list at its widest row, so the check reads the table box, the count
     // cells and the Used by cell at 320 px and at 200 % text. stub.py answers
@@ -1759,7 +1797,7 @@ async function probed(page, state, width) {
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

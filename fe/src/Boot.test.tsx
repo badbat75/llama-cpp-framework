@@ -1068,6 +1068,8 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   const pencil = within(main).getByRole('button', {
     name: en('instance-name-edit'),
   })
+  // 23 A7.1: the back link to the Overview is the first stop of the page.
+  const back = within(main).getByRole('link', { name: en('instance-back') })
   const names = (expected: [string, HTMLElement][]) => {
     const map = new Map(expected.map(([n, el]) => [el as Element, n]))
     return tabbable(main)
@@ -1075,6 +1077,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
       .map((el) => map.get(el) ?? el.outerHTML)
   }
   let expected: [string, HTMLElement][] = [
+    ['Overview back link', back],
     ['Edit display name', pencil],
     ['Start', button(main, 'run-start')],
     ['Stop', button(main, 'run-stop')],
@@ -1094,6 +1097,7 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
   press(bootBox(main))
   await flush()
   expected = [
+    ['Overview back link', back],
     ['Edit display name', pencil],
     ['Start', button(main, 'run-start')],
     ['Stop', button(main, 'run-stop')],

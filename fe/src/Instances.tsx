@@ -38,6 +38,7 @@ import {
   settledText,
   type Action,
 } from './run.ts'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Loading, Lines } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
 import { t } from './strings.ts'
@@ -487,10 +488,27 @@ export default function Instances({
     [store],
   )
 
+  /** Read again, after a failed read (23 A9.2): the answer on screen, then the
+   * focus on the h1. */
+  const readAgain = async () => {
+    const a = await store.fresh()
+    if (!Array.isArray(a) && a.error === 'session-required')
+      onSignedOut('ended')
+    else {
+      flushSync(() => setAnswer(a))
+      focusHeading()
+    }
+  }
+
   return (
     <section>
       <h2>{host ?? t('instances-title')}</h2>
-      <Body answer={answer} store={store} onRenewed={onRenewed} />
+      <Body
+        answer={answer}
+        store={store}
+        onRenewed={onRenewed}
+        onReadAgain={readAgain}
+      />
     </section>
   )
 }
@@ -506,10 +524,12 @@ function Body({
   answer,
   store,
   onRenewed,
+  onReadAgain,
 }: {
   answer: Answer | undefined
   /** The app's list, so a tile's write settles on its fresh read (23 A1.2). */
   store: InstancesStore
+  onReadAgain: () => Promise<void>
   /** A sign-in in the create form's dialog (16 17c.5). */
   onRenewed: (session: Session) => boolean
 }) {
@@ -536,7 +556,12 @@ function Body({
     )
   }
   if (!Array.isArray(answer)) {
-    return <p>{errorText(answer.error)}</p>
+    return (
+      <>
+        <p>{errorText(answer.error)}</p>
+        <ReadAgain onRead={onReadAgain} />
+      </>
+    )
   }
   const engines = manyEngines(answer)
   return (

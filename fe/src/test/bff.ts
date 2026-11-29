@@ -113,7 +113,9 @@ export const EN: Record<string, string> = {
     'Each server profile holds the llama-server settings an instance profile runs with: its devices, its tags and the rest. Several instance profiles may use the same one.',
   'server-profiles-loading': 'Loading the server profiles…',
   'server-profiles-failed': 'The server profiles could not be read.',
-  'server-profiles-empty': 'There are no server profiles yet.',
+  // Brief 24 (24 A9.1): the empty texts name their next step.
+  'server-profiles-empty':
+    'There are no server profiles yet: add one with the + below.',
   'server-profiles-column-name': 'Server profile',
   'server-profiles-column-tags': 'Tags',
   'server-profiles-column-used-by': 'Used by',
@@ -146,7 +148,8 @@ export const EN: Record<string, string> = {
     'An instance profile is one server profile and the model profiles it serves, with where each model runs on this machine. Every instance runs one instance profile; several instances may run the same one.',
   'instance-profiles-loading': 'Loading the instance profiles…',
   'instance-profiles-failed': 'The instance profiles could not be read.',
-  'instance-profiles-empty': 'There are no instance profiles yet.',
+  'instance-profiles-empty':
+    'There are no instance profiles yet: add one with the + below.',
   'instance-profiles-column-name': 'Instance profile',
   'instance-profiles-column-server': 'Server profile',
   'instance-profiles-column-models': 'Model profiles',
@@ -430,7 +433,10 @@ export const EN: Record<string, string> = {
   // Brief 17, U17a.1: the Overview has a loading text of its own, its status
   // while GET /api/instances is pending.
   'instances-loading': 'Loading the instances…',
-  'instances-empty': 'No instances are configured.',
+  'instances-empty': 'No instances are configured: add one with the + below.',
+  // Brief 24 (24 A7.1, A9.2).
+  'instance-back': 'Overview',
+  'read-again': 'Read again',
   'instances-failed': 'The instances could not be read.',
   'instances-manager-unavailable':
     'The manager is not running or does not answer.',
@@ -653,7 +659,8 @@ export const EN: Record<string, string> = {
   'model-profiles-deleted': 'The model profile {0} was deleted.',
   'model-profiles-engine-not-available': '{0} (not available)',
   'model-profiles-loading': 'Loading the model profiles…',
-  'model-profiles-empty': 'No model profiles yet.',
+  'model-profiles-empty':
+    'There are no model profiles yet: add one with the + below.',
   'model-profiles-load-failed': 'The model profiles could not be read.',
   // Brief 22 slice 22C1 (fe/briefs/22-model-sources.md, section 2 22C): the New
   // model profile form on the Models list, and the file half of its picker
@@ -744,7 +751,9 @@ export const EN: Record<string, string> = {
   'model-profiles-filter-label': 'Filter model profiles',
   // Brief 22, 22 D4.33: the hint is one short line, so it stays on one line at
   // 1280 px. The English lands in strings/en_US.json with the code.
-  'model-profiles-filter-hint': 'Name or model file; case does not matter.',
+  // Brief 24 (24 A3.2, designer's R1): the filter also matches usedBy ids.
+  'model-profiles-filter-hint':
+    'Name, model file or instance profile; case does not matter.',
   'model-profiles-filter-clear': 'Clear filter',
   'model-profiles-filter-count': 'Model profiles shown: {0} of {1}.',
   'model-profiles-no-match': 'No model profiles match the filter.',

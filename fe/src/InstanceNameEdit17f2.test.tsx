@@ -995,7 +995,7 @@ test('16 17f2.7: a 403 session-not-administrator shows session-revoked in the fo
 
 // ── 17f2.8: the keyboard ──────────────────────────────────────────────────
 
-test('16 17f2.8: the tab order in main starts with the pencil, before Start, and with the form open the box, Save and Cancel follow the pencil', async () => {
+test('16 17f2.8: the tab order in main starts with the back link (23 A7.1), then the pencil, before Start, and with the form open the box, Save and Cancel follow the pencil', async () => {
   const { main } = await openPage()
   // The boot checkbox renders once its read lands: settle it before the
   // snapshot, and name it by the element (an input carries no aria-label and
@@ -1012,10 +1012,11 @@ test('16 17f2.8: the tab order in main starts with the pencil, before Start, and
     (el.getAttribute('aria-label') ?? el.textContent ?? '').trim()
   const closed = tabbable(main).map(nameOf)
   expect(
-    closed[0],
-    'the pencil is the first stop of main, before Start (17f2.8)',
-  ).toBe(en('instance-name-edit'))
+    closed.slice(0, 2),
+    'the back link, then the pencil, open main, before Start (23 A7.1, 17f2.8)',
+  ).toEqual([en('instance-back'), en('instance-name-edit')])
   const order = [
+    en('instance-back'),
     en('instance-name-edit'),
     en('run-start'),
     en('run-stop'),
@@ -1033,9 +1034,10 @@ test('16 17f2.8: the tab order in main starts with the pencil, before Start, and
   named.set(nameBox(main), en('instance-name-label'))
   const open = tabbable(main).map(nameOf)
   expect(
-    open.slice(0, 4),
-    'open, the pencil, the box, Save and Cancel are the first four stops',
+    open.slice(0, 5),
+    'open, the back link, the pencil, the box, Save and Cancel are the first five stops',
   ).toEqual([
+    en('instance-back'),
     en('instance-name-edit'),
     en('instance-name-label'),
     en('instance-name-save'),

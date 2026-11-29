@@ -68,6 +68,10 @@ STATE = {
     # of `coder`, the profile the list says no instance runs, with the bff's 409
     # `instance-profile-in-use`: the page raced an instance taking it.
     "instuse": "free",
+    # Brief 24 (24 A9, the states `list-empty` and `list-read-failed` of
+    # check.js): `listread=empty` answers the instance profile list with no row,
+    # `listread=failed` answers the model profile list's read with a 500.
+    "listread": "ok",
 }
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -654,6 +658,8 @@ class Handler(SimpleHTTPRequestHandler):
         # file order. The check opens the create form and reads it; it never
         # presses Create, so the pool never changes.
         if p == "/api/profiles/instance":
+            if STATE["listread"] == "empty":
+                return self.json(200, {"rows": []})
             return self.json(200, {"rows": INSTANCE_PROFILES})
         # Brief 26 slice IP6b (fe/briefs/api-contract.md IP4, the states
         # `instance-profile`, `instance-profile-add` and `instance-profile-remove`
@@ -748,6 +754,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, doc)
             return self.json(404, {"key": "client-no-server-profile", "args": [pid]})
         if p == "/api/profiles/model":
+            if STATE["listread"] == "failed":
+                return self.json(500, {"key": "client-other", "args": []})
             return self.json(
                 200,
                 MODEL_PROFILES_USED_BY_LONG

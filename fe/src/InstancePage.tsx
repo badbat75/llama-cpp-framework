@@ -404,6 +404,14 @@ export default function InstancePage({
 
   return (
     <>
+      {/* The way back to the Overview, before the title row (23 A7.1): the
+          profile pages have theirs, and the menu is not the only way home. */}
+      <p className="model-profile-back">
+        <a href="#/">
+          <Icon name="chevron-left" />
+          {t('instance-back')}
+        </a>
+      </p>
       {/* The name, the pencil that sets it in the same row, and the id as the
           stable key under them (16 17f.4, 17f2.1 and 17f2.2): the title
           follows the name, the route stays the id. */}

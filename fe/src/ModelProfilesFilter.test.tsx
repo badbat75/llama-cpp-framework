@@ -250,6 +250,10 @@ test('2b.23: a visible <label for> above the field, the hint below tied by aria-
   const hint = within(main).getByText(en('model-profiles-filter-hint'))
   expect(isHidden(hint)).toBe(false)
   expect(description(input)).toBe(en('model-profiles-filter-hint'))
+  // 24 A3.2 (R1): the words, as a literal, since the filter matches usedBy too.
+  expect(hint.textContent).toBe(
+    'Name, model file or instance profile; case does not matter.',
+  )
   expect(input.hasAttribute('placeholder')).toBe(false)
   const intro = within(main).getByText(en('model-profiles-intro'))
   const t = await table(main)

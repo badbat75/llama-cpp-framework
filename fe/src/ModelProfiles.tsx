@@ -39,6 +39,7 @@ import {
 } from './route.ts'
 import type { Session, SignedOut } from './session.ts'
 import SignIn from './SignIn.tsx'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Lines, Loading, LoadingText } from './Skeleton.tsx'
 import { t } from './strings.ts'
 
@@ -192,6 +193,18 @@ export default function ModelProfiles({
     })
   }
 
+  /** Read again, after a failed read (23 A9.2): the answer on screen, then the
+   * focus on the h1. */
+  const readAgain = async () => {
+    const a = await readModelProfiles()
+    if (a === 'signed-out' || a === 'revoked')
+      onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+    else {
+      flushSync(() => setAnswer(a))
+      focusHeading()
+    }
+  }
+
   return (
     <>
       <PageHeading text={t('model-profiles-title')} />
@@ -205,6 +218,7 @@ export default function ModelProfiles({
           onSort={onSort}
           onRenewed={onRenewed}
           onReread={reread}
+          onReadAgain={readAgain}
         />
         {Array.isArray(answer) && (
           <NewProfile rows={answer} onRenewed={onRenewed} onRefresh={refresh} />
@@ -223,6 +237,7 @@ function Body({
   onSort,
   onRenewed,
   onReread,
+  onReadAgain,
 }: {
   answer: Answer | undefined
   filter: string
@@ -231,6 +246,7 @@ function Body({
   onSort: (sort: Sort | null) => void
   onRenewed: (session: Session) => boolean
   onReread: () => void
+  onReadAgain: () => Promise<void>
 }) {
   if (answer === undefined) {
     // The rows' skeleton (17a.4): three lines in the table's place.
@@ -242,13 +258,18 @@ function Body({
     return <LoadingText text={t('model-profiles-loading')} />
   }
   if (!Array.isArray(answer)) {
-    if (answer.error === 'client-not-authorized') {
-      return <p>{t('api-client-not-authorized')}</p>
-    }
-    if (answer.error === 'client-unavailable') {
-      return <p>{t('api-client-unavailable')}</p>
-    }
-    return <p>{t('model-profiles-load-failed')}</p>
+    return (
+      <>
+        <p>
+          {answer.error === 'client-not-authorized'
+            ? t('api-client-not-authorized')
+            : answer.error === 'client-unavailable'
+              ? t('api-client-unavailable')
+              : t('model-profiles-load-failed')}
+        </p>
+        <ReadAgain onRead={onReadAgain} />
+      </>
+    )
   }
   if (answer.length === 0) {
     return <p>{t('model-profiles-empty')}</p>
@@ -266,11 +287,14 @@ function Body({
   )
 }
 
-/** The GUI's rule: the whole text, lowercased, in the id or the model. */
+/** The GUI's rule: the whole text, lowercased, in the id or the model; and
+ * (23 A3.2) in the id of an instance profile that lists the row. */
 function matches(p: ModelProfile, filter: string): boolean {
   const text = filter.toLowerCase()
   return (
-    p.id.toLowerCase().includes(text) || p.model.toLowerCase().includes(text)
+    p.id.toLowerCase().includes(text) ||
+    p.model.toLowerCase().includes(text) ||
+    (p.usedBy ?? []).some((id) => id.toLowerCase().includes(text))
   )
 }
 

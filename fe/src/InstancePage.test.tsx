@@ -1130,8 +1130,10 @@ const SHELL = [
  *  with 17d.6a's switch under it). */
 const TAB_PATH_INSTANCE = [
   ...SHELL,
-  // 17f2.8: the display name pencil is the first stop of the page, before the
-  // run buttons. The form it opens adds its stops only while it is open.
+  // 23 A7.1: the back link to the Overview is the page's first stop.
+  en('instance-back'),
+  // 17f2.8: the display name pencil follows it, before the run buttons. The
+  // form it opens adds its stops only while it is open.
   en('instance-name-edit'),
   // The header's run buttons, inactive ones included, then Start at boot's
   // About toggle and its box (1c.45b, 46a: the box is enabled for every session).

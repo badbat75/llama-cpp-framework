@@ -162,9 +162,10 @@ test('22 L2 D4.33: the filter describes itself with the one short hint, standing
     field.getAttribute('aria-describedby'),
     'the field names it',
   ).toContain('model-profiles-filter-hint')
-  expect(en('model-profiles-filter-hint'), 'the words D4.33 gives').toBe(
-    'Name or model file; case does not matter.',
-  )
+  expect(
+    en('model-profiles-filter-hint'),
+    'the words D4.33 gives, as 24 A3.2 (R1) widens them',
+  ).toBe('Name, model file or instance profile; case does not matter.')
 })
 
 // ── Item 8's D2 review: the filter's status line reserves no room ─────────

@@ -29,6 +29,7 @@ import { FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
 import {
@@ -190,6 +191,18 @@ export default function InstanceProfiles({
     return Array.isArray(a) ? a.map((p) => p.id) : null
   }, [onSignedOut])
 
+  /** Read again, after a failed read (23 A9.2): the answer on screen, then the
+   *  focus on the h1. */
+  const readAgain = useCallback(async () => {
+    const a = await readInstancePool()
+    if (a === 'signed-out' || a === 'revoked')
+      onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+    else {
+      flushSync(() => setAnswer(a))
+      focusHeading()
+    }
+  }, [onSignedOut])
+
   return (
     <>
       <PageHeading text={t('instance-profiles-title')} />
@@ -201,6 +214,7 @@ export default function InstanceProfiles({
           onRenewed={onRenewed}
           onReload={reload}
           onReread={reread}
+          onReadAgain={readAgain}
           nameOf={nameOf}
         />
       </section>
@@ -218,6 +232,7 @@ function Body({
   onRenewed,
   onReload,
   onReread,
+  onReadAgain,
   nameOf,
 }: {
   answer: Answer | undefined
@@ -226,6 +241,7 @@ function Body({
   onRenewed: (session: Session) => boolean
   onReload: () => void
   onReread: () => Promise<string[] | null>
+  onReadAgain: () => Promise<void>
   nameOf: NameOf
 }) {
   const uid = useId()
@@ -269,11 +285,14 @@ function Body({
   }
   if (!Array.isArray(answer)) {
     return (
-      <p>
-        {answer.error === 'client-unavailable'
-          ? t('api-client-unavailable')
-          : t('instance-profiles-failed')}
-      </p>
+      <>
+        <p>
+          {answer.error === 'client-unavailable'
+            ? t('api-client-unavailable')
+            : t('instance-profiles-failed')}
+        </p>
+        <ReadAgain onRead={onReadAgain} />
+      </>
     )
   }
   /** The pool the read gave empty: the message in the table's place (17a.3). A
