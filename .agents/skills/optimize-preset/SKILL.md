@@ -87,6 +87,19 @@ apply.
    `n-cpu-moe` that fits, then fine balance with partial `override-tensor` moves
    (`^output\.weight$=<dev>`, single `blk\.N\.ffn_*_exps` tensors). Keep the device order
    explicit; dropping `device` can reorder the cards.
+   A **looped** model (`*.loop.end` < `block_count`: Inkling-2-Mini, 24 blocks, `loop 6..18` × 3
+   = 48 logical layers) cannot be balanced by a layer split: the split cuts the LOGICAL range, so
+   every looped block lands on one card (measured 2026-11-29, v1.1.0 b12774, `tensor-split 1,1`
+   `n-gpu-layers 999`: 48/48 blocks = 25 581 MiB on ROCm0, ROCm1 got only the 469 MiB output
+   layer, 469 MiB stayed on `ROCm_Host`). `n-gpu-layers` > `n_layer_all` then turns pipeline
+   parallelism on (`src/llama-context.cpp:590`) and that quadruples the compute pp reserve
+   (52 050 MiB asked vs 26 641 MiB without, 32 624 MiB usable): the load dies in
+   `failed to allocate compute pp buffers` after the weights fit. `n-cpu-moe` is the lever that
+   both moves expert weights to RAM and counts as a tensor override, which turns pipeline
+   parallelism off. `fit = on` only adjusts keys the profile leaves unset (batch/ubatch). Budget
+   the global layers' KV first (8 704 MiB for 2 slots at 262 144 tokens, q8_0). The manager's
+   fit check models a layer split over `n_layer_all + 1` positions, so it passes a looped entry
+   that does not fit (`PLAN.md` step 16, IK2): for a looped model trust the load log, not the check.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.
