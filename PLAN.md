@@ -762,10 +762,7 @@ From the Windows work of 2026-10-21, `docs/qwen3.8_27b.md` section 9.
 
 Covers: R11. Started once the steps the coordinator can do alone are done (user, 2026-11-14).
 
-**When the release's goal below is met (user, 2026-11-25; was: when step 10 is done, 2026-11-21):** cut the first pre-release, 2.99.1 (W14), with the `release`
-skill: every OS's packages, the release commit, the tag `v2.99.1` and a GitHub pre-release (the tag and
-the release still get the user's go-ahead at that moment, "Actions with real effects"); then bump the
-framework to 2.99.2 and carry on toward it.
+**2.99.1 released on 2026-11-29** (tag `2.99.1`, release commit 3084bc54, GitHub pre-release "v2.99.1 (llama.cpp v1.1.0)"): Linux only, the user's choice that day (seven .deb and seven .rpm; no Windows or macOS assets, their installers having run only in CI with a minimal engine). Next: bump the framework to 2.99.2 and carry on toward it.
 
 **The release's goal (user, 2026-11-25):** every profile, model and server, assignable and editable from
 the web UI. Order: GT5b and 17e (an instance's model profiles) built 2026-11-25, 17c (create and remove an
