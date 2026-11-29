@@ -76,6 +76,18 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `git apply --cached --unidiff-zero`, then a plain `git commit` of the index.
 - The real service on 8590 is read-only for agents (user): never submit the real sign-in form; a save,
   switch or run verb on it needs the user's go-ahead.
+- To check that the installed engine can load an architecture, read its libraries, never a run:
+  `strings /usr/lib/private-ai/libllama.so.1 | grep -o 'inkling[a-z0-9_]*' | sort -u` (the arch key, e.g.
+  `inkling2_loop`) and the same in `libmtmd.so.1` for a vision projector (`inkling2v`); `llama-server`
+  itself carries no arch names.
+- `~/.config/opencode/opencode.json` has no writer today (`pai` only keeps `OpencodeBaseUrl` and
+  `OpencodeApiKey` in `server@<id>.ini`, and llama-server runs with no `--api-key`): a new model needs a
+  hand-added entry whose key is the model profile's section name, with `limit.context` the per-slot
+  context (`ctx-size` / `parallel`).
+- `server@<id>.ini` and `launch@<id>.ini` are `0640 root:private-ai`: read them with `sudo` and grep out
+  `Key|Token|Secret`. `strata.service` (enabled) is the twin of instance `inkling`: both want :8580 and
+  both R9700s, and OpenCode's own provider URL `https://ai.badbat75.com/llm/v1` is that :8580, so
+  stopping strata stops the model this session and every `opencode run` are built on.
 - After a review, `ps -eo pid,etime,cmd | grep stub.py` and stop the orphan stubs by pid; `TaskStop` an
   agent whose task is still "waiting on its own background work".
 - After a crash, a resume or a compaction, run `ListAgents` for a second copy of your own session before
