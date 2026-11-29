@@ -18,8 +18,8 @@ director), accepted by the user (2026-11-15, revised 2026-11-21 and 2026-11-22),
 ```text
   browser ──HTTP (plain)─────> pai-bff ─┐                     ┌─> llama.cpp@<id>  (Linux unit)
                                 (fe/)   │  D-Bus + polkit     │   llama.cpp_<id>  (Windows service)
-  pai-config (GUI) ─────────────────────┼─────────────────> pai-manager ──systemd / SCM──┘
-  pai (CLI) ────────────────────────────┘  named pipe + ACL   (root / LocalSystem)
+  pai (CLI) ────────────────────────────┴─────────────────> pai-manager ──systemd / SCM──┘
+                                           named pipe + ACL   (root / LocalSystem)
                                                                   │ reads, writes
                                                                   v
                                                       the engine's instance files
@@ -30,8 +30,7 @@ director), accepted by the user (2026-11-15, revised 2026-11-21 and 2026-11-22),
 | `pai-manager` (`crates/manager`) | The `private-ai-manager` service: lists, starts, stops the engine instances, reads and writes their files, runs every content check, decides who may do what. Keeps no state of its own: the service manager's state is the truth | root (Linux), LocalSystem (Windows); not on macOS | [crates/config/README.md](crates/README.md#through-the-manager-linux-windows) "Through the manager" |
 | Engine instances | One OS service per instance id: `llama.cpp@<id>.service` (template unit shipped by the `llama.cpp` package), `llama.cpp_<id>` on Windows (created by the manager). Each runs `pai-manager run-instance <id>`, which reads `server@<id>.ini` and execs llama-server | `private-ai` (Linux, in `render`, `video`), `NT SERVICE\llama.cpp_<id>` (Windows) | `PLAN.md` step 1, [installer/AGENTS.md](installer/AGENTS.md) |
 | `pai-bff` (`crates/bff`) + `fe/` | The web service: the API and the embedded React web UI. Plain HTTP on the address `[Bff] Listen`, any ip:port (the administrator's choice, 2026-11-17), every request under a `Host` guard, sign-in checked by the manager | `private-ai-bff` (static system user, sandboxed), `NT SERVICE\private-ai-bff` | [crates/bff/README.md](crates/bff/README.md), `PLAN.md` step 10 |
-| `pai-config` (`crates/config`) | The Slint GUI; a thin client of the manager on Linux and Windows, spawns llama-server itself on macOS | the desktop user | [crates/config/AGENTS.md](crates/config/AGENTS.md) |
-| `pai` (`crates/cli`) | The same operations headless | the user | [crates/README.md](crates/README.md) |
+| `pai` (`crates/cli`) | The command line: a client of the manager on Linux and Windows, spawns llama-server itself on macOS; `pai web` opens the web UI (the GUI `pai-config` was removed in 2.99.1: "Removing pai-config") | the user | [crates/README.md](crates/README.md) |
 | `pai-core`, `pai-app` | Shared libraries: paths, INI, checks (`checks.rs`), the manager client (`client.rs`); the configurator's logic without a GUI | (linked) | [crates/README.md](crates/README.md) |
 
 Packages (R12, `PLAN.md` step 11): the engine is its own package at its own version (`llama.cpp`
@@ -88,8 +87,8 @@ is for administrators only: a sign-in succeeds only for a `pai` member.
 
 Boundaries a call crosses: the browser to the bff (plain HTTP, a session cookie, on the address the
 administrator set: the loopback by default, a LAN address and the wildcard served when chosen, with
-every request under a `Host` guard that answers only this bff's names); the bff,
-`pai-config` and `pai` to the manager (the bus or the pipe, the caller identified by the OS, never by
+every request under a `Host` guard that answers only this bff's names); the bff
+and `pai` to the manager (the bus or the pipe, the caller identified by the OS, never by
 anything it sends); the manager to systemd or the SCM; the instance to its files and GPUs. A browser
 on another machine is the one way a request can come from outside this one, and it is chosen, not
 default: the sign-in password and the cookie cross that wire in clear (no TLS in the bff, no
@@ -299,7 +298,7 @@ leftovers); a size cap or rotation for the Windows log file.
 Designed 2026-11-16, accepted by the user the same day (before the MVP's run; the 5-minute budget
 below; the restore at start as slice 9d); built the same day (commits 05a315f to 17a66a0, "As built"
 below). Requirement: with `SaveStateOnShutdown` on, a stop or restart saves the
-slot snapshots first, whoever asks (the web UI, `pai`, `pai-config`, `systemctl`, the SCM, a reboot).
+slot snapshots first, whoever asks (the web UI, `pai`, `systemctl`, the SCM, a reboot).
 
 **Before 9b** (read in the code): only the client saved. `pai-app` `slot_state::save_all` asks the router's
 `GET /models` on `127.0.0.1:<Port>` for the loaded models and posts `/slots/0?action=save` per model
@@ -5125,7 +5124,7 @@ chose:
     a save's `running` (it already reads `pendingRestart`, once after the deploy).
 - **IP6** (briefs 26, 16 and the Overview): the two marks and the status lists.
 
-## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27)
+## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27); built 2026-11-29, GR4 and GR5 waiting for the user's Windows and macOS CI runs
 
 The requirement (user, relayed 2026-11-26, narrowed 2026-11-27): the native GUI `pai-config` is
 deprecated and removed from every OS in 2.99.1. The release follows Linux first and Windows second.
@@ -5133,28 +5132,24 @@ macOS is an advanced placeholder: after the removal it keeps only `pai`, which s
 itself there over per-user files, until the manager and bff port lands. The port is sketched at the
 end of this section and blocks no release.
 
-### What exists (checked 2026-11-27)
+### What exists (checked 2026-11-29, after GR1 to GR5)
 
-- **Workspace**: `crates/config` (`pai-config`, Slint, the tray, the e2e tests that need Slint debug
-  info) is a member in `Cargo.toml`, and only it links Slint. Every crate's source map and conventions
-  moved to `crates/README.md` (GR1, 2026-11-29), which now holds the config files, the manager contract and
-  the `pai` command line; `crates/config/README.md` keeps the GUI's own; `crates/config/AGENTS.md` the GUI's
-  checklists.
-- **Shared code**: `pai-app` holds the configurator's logic for the GUI and the CLI. `pai-core`'s
-  `crates/core/strings/en_US.toml` is the GUI's strings file, shipped as
-  `share/strings/en_US.toml` with the GUI component (`components.rs` 401); `cli.toml` is the CLI's.
-- **The icon**: `resources/llama.ico` is generated by `crates/config`'s `build.rs` (README "The build
-  script"), and both MSIs use it.
-- **xtask**: `Component::Config` (`components.rs`), `common/configurator.rs` (builds the four
-  binaries), the Linux, Windows and macOS package and install code, `licenses.rs`, `names_lint.rs`,
-  `ci_macos.rs` and the MSI tests all name it.
-- **Windows**: the framework MSI ships `pai-config.exe`, a Start Menu shortcut feature
-  (`private-ai-framework.wxs` 300-327), and dialog text naming the configurator (462).
-- **Per-user state the GUI made**: the start-at-login entries (HKCU Run `org.privateai.Config`,
-  `~/.config/autostart/org.privateai.Config.desktop`), `settings.ini` (which `pai` also reads:
-  `BenchDb`, `BenchPromptFile`), and `bench/`.
-- **macOS CI** (`installers-macos.yml`, `ci_macos.rs`) checks four `.pkg` receipts and that a
-  reinstall restores a removed `pai-config`.
+- **Workspace**: `crates/config` is deleted and Slint is out of the workspace (GR3). Every crate's
+  source map and conventions live in `crates/README.md` (GR1).
+- **Strings**: `en_US.toml` and `Reader::Gui` are gone; every remaining reader fills `cli.toml`
+  (GR2, after GR3).
+- **`pai`**: removes the stale start-at-login entries that name `pai-config` and opens the web UI
+  with `pai web` (GR2b).
+- **Packages**: no `-config` package on any OS. Linux `-core` carries `Conflicts` and `Replaces`
+  (deb) and `Obsoletes` (rpm) on `private-ai-framework-config` (GR3). The framework MSI carries no
+  `pai-config.exe`, and its Start Menu shortcut runs `pai.exe web` minimized (GR4). The macOS `.pkg`
+  set has no `-config` receipt (GR5). GR4 and GR5 pass their text checks on Linux; their CI runs
+  (Windows install, repair, uninstall; macOS reinstall) wait for the user.
+- **The icon**: `resources/llama.ico` is generated by xtask for both MSIs.
+- **What was there before** (2026-11-27): the crate with the tray and the Slint e2e tests,
+  `en_US.toml` shipped with the GUI component, four binaries in `configurator.rs`, the MSI's
+  `pai-config.exe` and shortcut feature, and a macOS CI that restored a removed `pai-config`.
+- **Leftovers** (docs agent, 2026-11-29): GR7 below.
 
 ### Decisions (user, 2026-11-27)
 
@@ -5243,8 +5238,25 @@ starts the Windows and macOS CI runs for GR4 and GR5.
    skill's package list, the playbooks' GUI notes, and the release notes line about the
    start-at-login entries.
 
-GR1 and GR2 can run beside the instance profile slices; GR3 should follow IP7, so the CLI holds the
-instance profile commands before the GUI goes.
+7. **GR7** (architect, 2026-11-29: the leftovers the docs agent found).
+   - **GR7a** (L, `pai-core`, `pai-app`, `pai-cli`, test first): no code names `pai-config` any
+     more. The `models.ini` section headers name `pai` (the pin
+     `the_written_headers_name_pai_config` rewritten; a header is a comment, so no render changes);
+     `ControlCmd::StopAndClose`, `gui_close.rs` and `server-stopped-gui-closed` go (nothing to
+     close); `hf_fit.rs`'s user agent becomes `pai/<version>`; `cli.rs`'s help says `pai`;
+     `checks.rs`'s comments stop citing `server_form`. The dead code goes with them:
+     `server_control::toggle_boot`, `migration::import_offered`, `startup::set_enabled` and
+     `repair_entry`, and the hwmon sampler, each once a search shows no caller. Done when: a test
+     pins that no source file under `crates/` names `pai-config` outside the stale-entry removal and
+     its tests, and every crate's tests pass.
+   - **GR7b** (L then W, xtask Windows): `rustflags = ["-Clink-arg=/force:multiple"]` and its comment
+     leave the generated `.cargo/config.toml`: the duplicate ICU came from Slint's Skia, now gone.
+     Done when: the generated-text test shows no `/force:multiple`, and the Windows CI build and
+     tests pass without it (the user starts the run).
+   - **GR7c** (docs agent): the five unreferenced screenshots under `docs/assets/screenshots/` go.
+
+GR1 and GR2 could run beside the instance profile slices; GR3 followed IP7, so the CLI held the
+instance profile commands before the GUI went.
 
 ### Sketch: the manager and the bff on macOS (Proposed, not accepted; no slices in the release order)
 
@@ -5885,7 +5897,7 @@ them) and it cannot impersonate the director to other nodes.
 | --- | --- |
 | A node down or unreachable | The director's per-node timeout (shorter than the bff's) answers `node-unavailable` for it; the others answer as usual (fan-out in parallel) |
 | A write whose reply is lost | The node's write is atomic (rename); the UI says the outcome is unknown and reloads; the revision check (409) makes a retry safe |
-| The director down | Nodes run on: systemd and the SCM own the instances and the boot settings, local `pai-config`, `pai` and a local bff work; the hub's web UI shows `director-unavailable` |
+| The director down | Nodes run on: systemd and the SCM own the instances and the boot settings, local `pai` and a local bff work; the hub's web UI shows `director-unavailable` |
 | The director gone for good | Each node's administrator runs `pai node leave`; nothing else on the node changes |
 | A node reinstalled, or its certificate expired or denied | Read as `untrusted`, `expired` or `removed`; it joins again |
 | The director's CA key lost | Every node joins again, unless the optional manual export restores it |

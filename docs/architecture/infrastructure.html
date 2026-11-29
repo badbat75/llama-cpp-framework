@@ -108,8 +108,8 @@ they win.</p>
 
   <rect class="usr" x="20" y="300" width="190" height="84" rx="5"/>
   <text x="32" y="320" class="t-title">Desktop user</text>
-  <text x="32" y="338">pai-config (GUI)</text>
-  <text x="32" y="354">pai (CLI)</text>
+  <text x="32" y="338">pai (CLI)</text>
+  <text x="32" y="354">pai web: opens the web UI</text>
   <text x="32" y="372" class="t-small">~/.config/private-ai/</text>
   <text x="32" y="402" class="t-small">D-Bus to the manager,</text>
   <text x="32" y="416" class="t-small">polkit decides per call</text>
@@ -199,7 +199,7 @@ they win.</p>
   <rect class="file" x="590" y="460" width="350" height="268"/>
   <text x="602" y="480" class="t-title">Files</text>
   <text x="602" y="498" class="t-mono">/etc/llama.cpp/</text>
-  <text x="602" y="512" class="t-small">profiles; instances, assignments, model-tags</text>
+  <text x="602" y="512" class="t-small">profiles; instances, instance profiles, model-tags</text>
   <text x="602" y="526" class="t-small">owner private-ai-manager, group private-ai, 0755</text>
   <text x="602" y="544" class="t-mono">/etc/private-ai/</text>
   <text x="720" y="544" class="t-small">bff.ini; node/ key 0600</text>
@@ -255,7 +255,7 @@ metrics store, <code>/var/lib/private-ai/models</code> (instances use <code>/var
 
   <rect class="usr" x="20" y="250" width="190" height="70" rx="5"/>
   <text x="32" y="270" class="t-title">Desktop user</text>
-  <text x="32" y="288">pai-config, pai</text>
+  <text x="32" y="288">pai; Start Menu: pai web</text>
   <text x="32" y="306" class="t-small">%LOCALAPPDATA%\private-ai</text>
   <text x="32" y="338" class="t-small">pipe, at identification level</text>
 
@@ -346,13 +346,13 @@ manager's SID, <code>node\</code>, <code>models</code> and the metrics store.</p
 <h2>Packages and what each installs</h2>
 <table>
 <tr><th>Package</th><th>Installs</th><th>Built today</th></tr>
-<tr><td><code>llama.cpp</code> (own version)</td><td>llama-server and tools, the template unit <code>llama.cpp@.service</code> (<code>ExecStartPost=</code> <code>pai-manager wait-ready</code>), <code>llama.cpp.target</code> ordered after every instance (what another unit puts in <code>After=</code>), the default <code>server@default.ini</code>, <code>models.ini</code>, <code>instances.ini</code>, <code>assignments.ini</code> in <code>/etc/llama.cpp/</code></td><td>yes</td></tr>
+<tr><td><code>llama.cpp</code> (own version)</td><td>llama-server and tools, the template unit <code>llama.cpp@.service</code> (<code>ExecStartPost=</code> <code>pai-manager wait-ready</code>), <code>llama.cpp.target</code> ordered after every instance (what another unit puts in <code>After=</code>), the default <code>server@default.ini</code> and <code>models.ini</code> in <code>/etc/llama.cpp/</code>, and <code>instances.ini</code> with <code>instance-profiles.ini</code> only together, on a fresh install</td><td>yes</td></tr>
 <tr><td><code>llama.cpp-rocm</code>, <code>-cuda</code>, <code>-vulkan</code></td><td>the GPU runtimes, at the SDK's version</td><td>yes</td></tr>
 <tr><td><code>private-ai-framework-core</code></td><td><code>pai-manager</code> and its unit (user <code>private-ai-manager</code>), the helper's socket and unit, the D-Bus and polkit policies, the rules files (<code>pai</code>, and the manager's <code>manage-units</code> rule), tmpfiles and sysusers (<code>private-ai</code>, <code>private-ai-manager</code>, <code>private-ai-director</code>, group <code>pai</code>), the director's unit, disabled</td><td>the manager (as root), its policies and <code>private-ai</code>, <code>pai</code>; not the helper, the director or their accounts</td></tr>
-<tr><td><code>-bff</code>, <code>-cli</code>, <code>-config</code></td><td><code>pai-bff</code> and its unit and user; <code>pai</code>; <code>pai-config</code></td><td>yes</td></tr>
+<tr><td><code>-bff</code>, <code>-cli</code></td><td><code>pai-bff</code> and its unit and user; <code>pai</code> (no <code>-config</code> since 2.99.1: <code>-core</code> replaces it)</td><td>yes</td></tr>
 <tr><td>Windows: llama.cpp MSI</td><td>the engine with its runtimes, <code>%ProgramData%\llama.cpp\</code> (the manager's SID modify on <code>config\</code>), removes the instance services at uninstall</td><td>yes, without the manager's grant</td></tr>
-<tr><td>Windows: private-ai-framework MSI</td><td>the manager (virtual account), helper and bff services, the four binaries, <code>%ProgramData%\private-ai\config\</code>, the group <code>pai</code> (never removed)</td><td>yes, the manager as LocalSystem, no helper</td></tr>
-<tr><td>macOS: split <code>.pkg</code></td><td>no manager, no bff: <code>pai-config</code> runs llama-server itself</td><td>yes</td></tr>
+<tr><td>Windows: private-ai-framework MSI</td><td>the manager (virtual account), helper and bff services, the three binaries, a Start Menu shortcut running <code>pai web</code>, <code>%ProgramData%\private-ai\config\</code>, the group <code>pai</code> (never removed)</td><td>yes, the manager as LocalSystem, no helper</td></tr>
+<tr><td>macOS: split <code>.pkg</code></td><td>no manager, no bff: <code>pai</code> runs llama-server itself</td><td>yes</td></tr>
 </table>
 
 <h2>The director</h2>

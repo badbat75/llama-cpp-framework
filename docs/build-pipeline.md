@@ -7,12 +7,13 @@ updated: 2026-11-28
 # Build pipeline
 
 The pipeline turns a llama.cpp release into an installable package with the CUDA, Vulkan and ROCm
-backends, the `pai-config` configurator and its command line `pai`. It runs on Windows (two MSIs: the
+backends, and the framework: the command line `pai`, the manager and the web service `pai-bff` with
+its UI. It runs on Windows (two MSIs: the
 framework's, and llama.cpp's own with its GPU runtimes, which the framework's requires) and
-Linux (eight `.deb` and eight `.rpm` packages: the framework's GUI, command line, web service and
+Linux (seven `.deb` and seven `.rpm` packages: the framework's command line, web service and
 core, at the framework's version, and the engine `llama.cpp` with one package per GPU runtime, at their
-own versions). It also runs on macOS (Apple Silicon, five `.pkg`: llama.cpp and its Vulkan runtime, the framework's
-three), where only the minimal Metal build has run, in CI.
+own versions). It also runs on macOS (Apple Silicon, four `.pkg`: llama.cpp and its Vulkan runtime, the framework's
+two), where only the minimal Metal build has run, in CI.
 
 **In short.** Run the bootstrap script once, which also runs `xtask prereq` on Linux and macOS. Then
 run `xtask configure`, `build`, `package` and `install` in that order; on main, `xtask test` runs the
@@ -43,7 +44,7 @@ CI, with a minimal engine and no GPU backend.
 | Bootstrap script | Installs Rust and the system packages. On Windows, also the GPU dists, sccache and WiX. | System packages; Windows dists under the dist root |
 | `xtask prereq` | Linux, macOS: installs sccache and the newest GPU dists. On Windows it refuses: the script does this. | Dists under the dist root |
 | `xtask configure` | Detects paths and tools, derives the GPU targets, records the dist root and the build dir. | `build/<os>/config-build.*`; on Windows also `.cargo/config.toml` |
-| `xtask build` | Checks out the newest llama.cpp release, applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai-config`, `pai`, `pai-manager` and `pai-bff`. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/` |
+| `xtask build` | Checks out the newest llama.cpp release, applies the patches, builds llama.cpp, then the web UI in `fe/` with npm, then `pai`, `pai-manager` and `pai-bff`. | `<root>/llama.cpp-cmake/`, `<root>/cargo-target/`, `fe/dist/` |
 | `xtask package` | Stages the binaries and GPU runtimes, then builds the packages. | `dist/` |
 | `xtask test` | The full suite, on main before installing: `cargo test --workspace` in the debug profile with the target under the build root, then `npm ci` and `npm test` in `fe/`, stopping at the first failure. On Windows it refuses without the generated `.cargo/config.toml`, naming `xtask configure`. | `<root>/cargo-target/`, `fe/node_modules/` |
 | `xtask install` | Installs the newest package in `dist/`, on Linux and macOS the newest of each (on macOS the engine's first), on Windows llama.cpp's MSI then the framework's: first install, upgrade, reinstall or downgrade. | The machine |
@@ -100,7 +101,7 @@ to `build/<os>/cargo-target`, which is where they compile xtask itself: the buil
 under the build root. They do not change directory, so relative arguments keep working.
 
 A bare `cargo run -p xtask` builds xtask into `target/` at the repo root, or wherever an exported
-`CARGO_TARGET_DIR` points. The configurator's binaries always go to `cargo-target/` under the build
+`CARGO_TARGET_DIR` points. The framework's binaries always go to `cargo-target/` under the build
 root.
 
 ## How the operating systems differ
@@ -119,7 +120,7 @@ root.
 | Dists | `TheRock`, `CUDA`, `VulkanSDK` | The same, with `NCCL` | `VulkanSDK` |
 | Machine environment | `HIP_PATH` and PATH of the active ROCm dist | None | None |
 | sccache binary | `%LOCALAPPDATA%\Programs\sccache\sccache.exe` | `~/.local/bin/sccache` | `~/.local/bin/sccache` |
-| Packages | Two MSIs | Eight `.deb`, eight `.rpm` | Five `.pkg` (the minimal build's four run in CI) |
+| Packages | Two MSIs | Seven `.deb`, seven `.rpm` | Four `.pkg` (the minimal build's three run in CI) |
 | Installs to | `Program Files\private-ai` and `Program Files\llama.cpp` (each choosable) | `/usr` (`/usr/bin`, `/usr/lib/private-ai`, `/usr/libexec/private-ai`, `/usr/share/private-ai`) | `/opt/llama.cpp` and `/opt/private-ai`, links in `/usr/local/bin` |
 
 ## Where things land
@@ -136,7 +137,7 @@ the release build too.
 | `build/<os>/config-build.psd1` or `.toml` | The machine-derived half of the build, written by `xtask configure`; stays in the repo's `build/<os>`, and is what names `<root>` |
 | `<root>/llama.cpp/` | The llama.cpp clone, detached on a release tag |
 | `<root>/llama.cpp-cmake/` | The CMake build directory; the binaries are in `bin/` |
-| `<root>/cargo-target/` | The cargo output of the configurator, `pai-manager` and `pai-bff`, and the target dir of `xtask test` |
+| `<root>/cargo-target/` | The cargo output of `pai`, `pai-manager` and `pai-bff`, and the target dir of `xtask test` |
 | `<root>/.sccache/` | The compiler cache |
 | `<root>/staging/` | The package tree (on Windows one per product, `llama/` and `framework/`); deleted after packaging unless `--keep-staging` |
 | `<root>/package/` | Linux, macOS: one tree per package, and on Linux the control files, specs and rpmbuild tree; transient |

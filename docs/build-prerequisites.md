@@ -262,7 +262,7 @@ missing, and without a terminal `sudo -n` fails in one line instead of hanging. 
 | `libssl-dev` | HTTPS in llama-server |
 | `nodejs npm` | The web UI in `fe/` and the chat UI llama-server embeds |
 | `unzip` | The NCCL wheel |
-| `libfontconfig-dev` | The configurator's Skia renderer |
+| `libfontconfig-dev` | Left by the desktop tool whose Skia renderer linked fontconfig: the script still installs it (`scripts/00-install-prerequisites.sh` names Slint in its comment), nothing in the workspace links Skia (`Cargo.lock`), and no package asks for the font libraries |
 | `patchelf dpkg-dev rpm` | `xtask package`: the RUNPATH rewrite, the `Depends` computation and `rpmbuild` |
 
 The rest runs in user scope, and `--skip apt,brew,rust,sccache,rocm,cuda,nccl,vulkan` skips steps.

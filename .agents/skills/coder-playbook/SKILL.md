@@ -129,9 +129,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   is unset export `CARGO_TARGET_DIR=$PWD/build/linux/cargo-target` for every cargo command: since
   BD2 the generated `.cargo/config.toml` names no target dir (and is generated on Windows only), so an
   unset one on Linux rebuilds the whole workspace into `target/` at the workspace root.
-- The configurator's e2e phases (`gui::server_tab_e2e`, `settings_tab_e2e`, `log_window_e2e`) run inside the
-  ONE `#[test] editable_widgets_track_model_after_edit` of `src/tests/ui_bindings.rs`: a filter of `e2e`
-  matches 0 tests, filter by that name.
 - Gate a test-only wrapper `#[cfg(test)]` (never `allow(dead_code)`), avoid a `#[cfg(test)]` variant that
   a production `match` names, and gate a `#[cfg(unix)]`-only helper too.
 - A lint red sitting in the tester's test code: the mechanical fix is yours, the assertion is not. A
@@ -245,12 +242,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ### Source lints and renames
 
-- Before renaming anything the GUI binds, check the `.slint` files. A source-text pin reads code without
+- A source-text pin reads code without
   whole-line comments and ends a method at its first brace; the production region of a file ends at the
   first `#[cfg(test)]` line; a name a lint matches is the lint's data (`control_lint.rs`).
 - Renaming a word: the ARCHITECTURE.md names table is the authority; enumerate every site by grepping the
   literal first. Apply the map to comment text only, not to code tokens, and fix pointers to a renamed
-  identifier in the same slice. `.slint` comments cap at 80 columns. Prove a comment-only pass: every
+  identifier in the same slice. Prove a comment-only pass: every
   added diff line trimmed of `&*-` starts with `//`.
 - A test that pins a phrase written inside a multi-line string literal reads the RENDERED text: keep the
   phrase contiguous and rewrap around it (a trailing space before `\` is kept, the newline and the next
@@ -312,13 +309,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   key moved between the two `checks` lists reddens two pins no bff test names: `pai-app`'s
   `web_key_lists_are_exactly_what_render_section_writes` (the union of the two lists is what
   `render_section` writes: a key `pai-app` never writes cannot join either list without the tester's
-  change, and a key it starts writing needs a NON-EMPTY value in `full_model_profile` and in the
-  `form.rs` rich fixture (both full struct literals; an empty value makes the round trips vacuous) and
-  the bff's `save_key_outside_the_web_list_is_400_and_reaches_no_manager` (it lists `model`).
-  `ServerForm` is a Slint struct: a `ServerConfig` field needs its mirror. So is `ModelProfileForm`: a
-  model profile field the GUI has NO widget for (`hf-repo`, `hf-file`) still rides it in BOTH
-  conversions, or a GUI save of a profile the web wrote drops the key, and `form.rs`'s
-  `rich_model_profile_round_trips` reddens. One shipped engine default file lives in several
+  change, and a key it starts writing needs a NON-EMPTY value in `full_model_profile`
+  (a full struct literal; an empty value makes the round trips vacuous) and the bff's `save_key_outside_the_web_list_is_400_and_reaches_no_manager` (it lists `model`).
+  One shipped engine default file lives in several
   places (`crates/core/defaults/` and the package tables), pinned a third way by the bff's server test.
 - A model profile key `render_section` makes OPTIONAL (written only when its value is not blank, M3b's
   `model`) keeps its own comment line INSIDE the same guard, and the reader treats the key's absence as
@@ -369,9 +362,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   splices its own lines, and re-applies the file's `detect_eol` to the spliced text (its `normalize` +
   `append_section` pair), the way every `ini.rs` writer carries a "preserves lfs-only files" test.
 - `assign::render` is a FILTER: an assignment naming a section the pool lacks is `Err(NotFound)`, which
-  the public `render()` answers as the EMPTY text, which the GUI's `rows_of` reads as "every on-profile
-  model". So a per-instance model list derived from a render's sections cannot exclude a model the pool
-  holds: the empty render spreads it over every instance.
+  the public `render()` answers as the EMPTY text, read as "every on-profile model". So a per-instance
+  model list derived from a render's sections cannot exclude a model the pool holds: the empty render
+  spreads it over every instance.
 - A call to the running engine is `pai_core::http::request(port, method, path, body, timeout)`: the
   hand-rolled loopback HTTP/1.1 client (`Connection: close`, the timeout is the WHOLE request's
   deadline), so a poll needs no new dependency; `request_host(host, ..)` dials the address the caller
@@ -431,8 +424,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   test that pins entry verbs BEFORE the `models.ini` write passes on the fake and is
   refused by the real manager. Report the pair, change no test.
 - Manager verbs, refusals and records: e2e phases are `pub(crate) fn`, each run by its own isolated
-  `#[test]` of `src/tests/mod.rs` (TS2b); the configurator's are still called in sequence by ONE
-  `#[test]` (`ui_bindings.rs`, whose `save_flow::run` is one of them). Create/remove verbs have no test
+  `#[test]` of `src/tests/mod.rs` (TS2b). Create/remove verbs have no test
   of their own. A value check the
   manager answers needs an arm in the bff's 422 field map. A shard-count bound is name math
   (`gguf_shape::split_shard_suffix` gives `(base, index)`, NEVER the total: read it from
@@ -995,7 +987,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 ### The shared tree
 
 - `pkill -f PATTERN` and `pgrep -af PATTERN` also match the shell running them.
-- A screenshot that comes out blank proves nothing about a GUI.
 - An assert `section_text(after, "new") == section_text(before, "old")` is unsatisfiable: `section_text` returns the text from the section's own header line, so the two sides differ in the header word in any file, and a sibling `ids_of` pin demands the header renamed. CP1 shipped with three such asserts: the copy body was right (only the header word differed), the test needed the header line stripped. Report the defect, verify the rest of the phase with a scratch replay of the fixtures.
 - The tree moves mid-task (other roles, a history rewrite, files erased, a "landed" test file that is not
   there). A failure quoting an identifier your own edit removed is the tree moving: re-read the whole
@@ -1129,36 +1120,12 @@ written multi-line; a `return Err(format!(..))` at deep indent is written broken
   `default_build_root()` matches it and reddens the pin, so name a fallback helper so its name does
   not END in the pinned text (`default_build_dir()`).
 
-- `binding_lint`'s `rust_fns` and `shown_literals` end their scan of a source at its test module: the
-  declaration `mod tests;` of a module moved out must cut like the inline `mod tests {`, else the
-  `#[cfg(test)]` phases left in the parent read as production and
-  `cli_print_paths_hold_no_language` reddens on their test data (`cli.rs: "write_file server@default.ini {}"`).
 - A word-internal rename map breaks `mod` file names, multi-item `use` lists, names interpolated in
   format strings, raw or multi-line strings and WiX component Ids (MSI identity, not prose); rewrapped
   prose defeats exact pairs.
-- `binding_lint` reddens the whole `-p pai-config` run when `strings::t` keys and the language file
-  differ. A new refusal key needs its arm in `checks::Refusal::text`, its keys in `en_US.toml` AND
-  `cli.toml`, and passes `binding_lint`'s `cli_print_paths_hold_no_language` only when the strings
-  carry no path: reuse an existing key (`not-one-of` names the offending key as its first value). It
-  also needs the key in `checks::KEYS` (core's `every_refusal_key_is_known_and_in_both_strings_files`).
-  `binding_lint` is a `pai-config` test, so a `-p pai-core` run never shows it.
-- TS1 moved each module's tests to `<module>_tests.rs` beside it, a path the `pai-config` source lints
-  did not know: `names_lint`'s whitelists are path keys (the list gains the sibling, as
-  `ENGINE_KEY_MODULES` already does) and `binding_lint`'s `rust_sources` must skip the `*_tests.rs`
-  suffix as it skips the `tests/` dir and `rust_fns` cuts at `mod tests;`. So a key spelled only in a
-  moved test file reads as text the window shows: `manager-invalid-id` and `manager-service-sync-failed`
-  came in as "used in ui/ or src/ but not in en_US.toml", while their only production calls sit in the
-  `CLI_ONLY_FNS` functions `run` and `sync_failure_message`, and the test's own `alone` assertion keeps
-  such a cli.toml-alone key OUT of the language file. Fix the lint's path key, never add the key to
-  en_US.toml.
-- `pai-config`'s `names_lint::no_code_names_the_old_project` scans `crates/{app,bff,cli,config,core,manager}`
-  and `OLD_NAMES` holds `join("llama.cpp")`, so a manager test fixture that writes the engine's version
-  file reddens `cargo test -p pai-config`, naming a `crates/manager` line in a crate you did not touch.
-  Prove it is pre-existing with `git show HEAD:<file> | sed -n '<n>p'` plus `git diff --name-only -- crates/manager`.
-- A CLI leg reworded so its last `strings::fill("<key>", …)` goes away reddens
-  `cargo test -p pai-config binding_lint`'s `strings_t_keys_and_the_language_file_match` ("in cli.toml
-  but used by no source the CLI reaches"): delete the key in the same slice. Keys of a source the GUI
-  cannot reach (`crates/cli`) live in `cli.toml` ALONE, so a new printed line needs no `en_US.toml` twin.
+- A new refusal key needs its arm in `checks::Refusal::text`, its key in `cli.toml` and in `checks::KEYS`
+  (core's `every_refusal_key_is_known_and_in_both_strings_files`). Reuse an existing key when the
+  strings must carry no path (`not-one-of` names the offending key as its first value).
 - A new top-level `pai` command reddens `crates/cli/tests/pai_binary.rs::help_lists_the_commands_and_no_gui`:
   it pins `--help`'s command list by EXACT equality, so the coder adds the name in the same slice (the
   list is a shape pin, not a behaviour, and `cargo test -p pai-cli` shows it in the `--test pai_binary`
@@ -1167,10 +1134,6 @@ written multi-line; a `return Err(format!(..))` at deep indent is written broken
   it pins `manager-usage` by EXACT equality with the old verb list, so it and a manager test that
   requires the new verb in the same key are a witness pair no strings value satisfies. The core pin is
   the tester's to amend, and `cargo test -p pai-core` is the run that shows it.
-- A new field in the Slint `ServerForm` struct reddens every EXHAUSTIVE `ServerForm {…}` literal in
-  `server_form.rs`'s tests (they carry no `..Default::default()`), and `rich_server_config_round_trips`
-  fails unless `config_to_form` and `form_to_config` both carry it: the tri-state pair
-  (`form::tri_state` / `form::tri_bool`) carries an `Option<bool>` with no widget, like `tags`.
 - A D-Bus signature pin is zbus's own rendering (a struct has no commas); a wire change with new REQUIRED
   fields reddens a sibling test in the same file whose fixture omits them. A signature a COMMENT states is
   provable in a copy: `panic!("{}", <Row as zbus::zvariant::Type>::SIGNATURE)` in a scratch test (core's

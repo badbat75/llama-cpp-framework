@@ -547,7 +547,7 @@ guide).
 | 502 | `{"key": "client-other", "args": []}` | Any other failure, never with the manager's detail: a manager built before the `As` methods, which refuses `ReadFileAs`, lands here |
 
 - **`values`**: the 22 `[Server]` keys of `pai_core::server_cfg::ServerConfig` by INI name, read as
-  the configurator reads the file (`server_cfg::from_text`): a number, `true`/`false` or a string,
+  `pai` reads the file (`server_cfg::from_text`): a number, `true`/`false` or a string,
   `null` when unset or unreadable (`Port = abc`). `CudaAllreduce` is normalized to lowercase;
   `CudaDisableGraphs`, `AttnRotDisable` and `RocprofAttach` are `false` when absent;
   `RocblasUseHipblaslt` is `"on"`, `"off"` or `null`. `RocmHostMemoryGtt` (GT1, 074b1a5) is `true`,
@@ -563,7 +563,7 @@ guide).
   absent: the manager never withholds a principal's read. The bff never withholds on its own: every
   session is a `pai` member, it keeps no role per session.
 - **`defaults`**: `Port` `server_cfg::DEFAULT_PORT`, `ModelsMax` and `ModelsMemoryMargin`
-  `server_cfg::DEFAULT_MODELS_MAX` and `DEFAULT_MODELS_MEMORY_MARGIN` (the configurator's form uses
+  `server_cfg::DEFAULT_MODELS_MAX` and `DEFAULT_MODELS_MEMORY_MARGIN` (the server page uses
   the same), `OpencodeBaseUrl` the URL derived from the saved `Hostname` and `Port` even when the file
   overrides it, `ModelsDir` the instance's (`paths::instance_models_dir`), `StateDir` the instance's own folder
   (`paths::instance_state_dir()` joined with the id), never the bff account's.
@@ -605,15 +605,7 @@ field `Devices`, the shape rule never seeing a marker (its `ROCm0;x` is one entr
 shape) while the INI reader cuts the value at the marker, so the file would reload as `ROCm0`, GPUs
 nobody typed. A `null` `Devices`, like a blank, is no key in the file: every GPU. The body's `values` is
 read by key and the whole file is re-rendered (`server.rs` `body_to_file`), so a key the body does not
-list is written as the file's commented hint. `RocmHostMemoryGtt` has a control on both forms now: the
-web's **Host memory as GTT** checkbox in the SDK tuning card's ROCm subgroup (GT2, edb7882) and the
-configurator's checkbox beside hipBLASLt (`crates/config/ui/server_page.slint`, GT3, c400fbc), each
-reading checked when the file names no key, so a save from either writes the bool it shows and a file
-that named no key lands `RocmHostMemoryGtt = true`: the CLI's `server set --rocm-host-memory-gtt
-default` is the only way back to no line (`crates/config/README.md`). A key neither form shows, `Tags`
-among them, is carried through untouched, the page because its body is the values the read returned
-with the form's edits over them (`fe/src/ServerForm.tsx` `merged`), the GUI because its form reads the
-field into its draft (`crates/config/src/server_form.rs`).
+list is written as the file's commented hint. `RocmHostMemoryGtt` has a control on the page: the **Host memory as GTT** checkbox in the SDK tuning card's ROCm subgroup (GT2, edb7882), reading checked when the file names no key (`fe/src/ServerForm.tsx`), so a save writes the bool it shows and a file that named no key lands `RocmHostMemoryGtt = true`: the CLI's `server set --rocm-host-memory-gtt default` is the only way back to no line. A key the page does not show, `Tags` among them, is carried through untouched, the body being the values the read returned with the form's edits over them (`fe/src/ServerForm.tsx` `merged`).
 
 The file is then read as the session's user (the record's file, as the read resolves it), its text hashed with the run's secret and compared
 with the sent revision, and written through the manager's `WriteFileIfAs`, which accepts only while
@@ -775,7 +767,7 @@ its write, the instances left running and the ones left unfitted.
 
 What they read is the manager's model profile pool `models.ini` in the engine's config directory
 (`paths::engine_config_dir`: `/etc/llama.cpp/` on Linux, `%ProgramData%\llama.cpp\config\` on Windows),
-the same file the configurator's Models tab and `pai model-profile` read, and the one the engine reads
+the same file `pai model-profile` and the web UI's model profile routes read, and the one the engine reads
 the sections of. The manager's start folds the switched-off pool of an earlier install into it and
 removes `models.ini.disabled`, and a write of that name is refused as a name it does not serve (IP7f,
 1724495d): the bff's list still reads the file, whose sections land after the others as switched-off
@@ -798,7 +790,7 @@ One read of each file, and one row per section except llama-server's global `[*]
   A model profile no instance profile lists carries `[]`. The pool is read as the signed-in user, so a
   refusal of that user is the 403 below, and a pool that cannot be read fails the list, never answering
   rows with an empty `usedBy`, which would tell the page that nothing serves the model.
-- The order is the GUI's: the switched-on sections, then the switched-off ones, each group in file
+- The order the list answers: the switched-on sections, then the switched-off ones, each group in file
   order; an id in both files is listed once, as on. The web UI does not sort.
 - llama-server's global `[*]` is not a model profile, it is the defaults every model profile starts from, so it is
   never a row, in either file, and the sections beside it keep their place.
@@ -823,14 +815,14 @@ it ([below](#the-instance-profile-pool)), so no route moves a profile between fi
 start folds an earlier install's switched-off pool into `models.ini` and refuses a write of
 `models.ini.disabled` as a name it does not serve (IP7f, 1724495d). `pai model-profile enable` and
 `disable` refuse under the manager with `model-profile-switch-retired`, which points at taking the
-model out of the instance profile; macOS, where the configurator runs the engine itself, keeps the
+model out of the instance profile; macOS, where `pai` runs the engine itself, keeps the
 per-user pair of files and the switch.
 
 ### The create and the delete
 
 `POST /api/profiles/model` and `DELETE /api/profiles/model/{id}` (`model_profiles.rs` `create` and
 `remove`, 76163d1, slice MP2; the design "(3) The bff routes" in `ARCHITECTURE.md`) call the manager's
-`CreateModelProfileAs` and `DeleteModelProfileAs` (823a7c3: [crates/config/README.md](../config/README.md))
+`CreateModelProfileAs` and `DeleteModelProfileAs` (823a7c3: [crates/README.md](../README.md#through-the-manager-linux-windows))
 on one connect as the signed-in user, under the write's 15 s (`WRITE_TIMEOUT`). The create is the Models
 list's **New model profile** form (22C1, 22C2, `fe/src/NewModelProfile.tsx`); the delete is the minus on
 the profile's row in the Models list and the
@@ -897,8 +889,8 @@ does the same id. The answer is exactly eight fields:
   line, and two keys differing only in case being two entries. Verbatim on purpose: a model profile the
   manager would refuse at a save is one the page can still show.
 - `projectUrl`: the section's `; url = ` comment, `""` when it has none. It is a whole-line comment
-  of the section, read by the configurator's reader, now in `pai-core` (`ini::project_url_of` over
-  `ini::comment_value`, 36a892d), so the GUI and the page answer one URL: `;` or `#`, any spacing
+  of the section, read by the reader that moved to `pai-core` (`ini::project_url_of` over
+  `ini::comment_value`, 36a892d), so `pai` and the page answer one URL: `;` or `#`, any spacing
   around the `=`, the first such comment, the word whole (`; urls are below` is prose).
 - `revision`: the server read's keyed SipHash-2-4 of a text, printed as 16 hex digits
   ([above](#the-server-file-of-an-instance)), the text being the file's name, a newline, and the
@@ -1015,7 +1007,7 @@ the file holding the source it had.
   `model-profile-file-not-listed` `[repo, file]`, `field` `hf-file`. A file the body left alone counts as
   changed when the repo changed, that file having been listed in the repo the section named.
 - **A value the body leaves alone beside a source it leaves alone is never checked**, so a source the
-  configurator or `pai` wrote outside the lists stays saveable, and no listing is asked for at all.
+  `pai` wrote outside the lists stays saveable, and no listing is asked for at all.
 - A listing that never reached Hugging Face answers that route's key at 503 instead (
   `hf-unreachable`, `hf-tool-missing`: [above](#the-hugging-face-file-listing)), the file untouched.
 
@@ -1041,7 +1033,7 @@ naming it in the section's alert (`fe/src/InstanceProfilePage.tsx`).
 tensor list 6570557 slice J1; the design "Layers, MoE and tensor placement on the web model profile
 page" in `ARCHITECTURE.md`) relays the manager's `ModelInfoAs` asked as the signed-in user on one
 connect: the layer facts of the GGUF file the model profile names
-([crates/config/README.md](../config/README.md), the `ModelInfo` bullet, says how the manager finds and
+([crates/README.md](../README.md#through-the-manager-linux-windows), the `ModelInfo` bullet, says how the manager finds and
 reads it). The model profile page stopped reading it with IP5 (0d855368), whose save took the
 placement cards away, and the instance profile's entry page reads it today (IP6c b6080ec3,
 `fe/src/InstanceProfileModelEntry.tsx`, [below](#the-web-ui-fe)): the GPU and Tensor cards need the
@@ -1078,12 +1070,12 @@ An id in both files is listed once, as on, with the copy `models.ini` holds. Und
 state is a leftover of an earlier install: the manager's start merges the switched-off pool into
 `models.ini` (its sections appended after the switched-on ones) and removes `models.ini.disabled`,
 and a write of that name is refused, so nothing moves a section into it (IP7f, 1724495d). Where the
-configurator runs the engine itself, on macOS, the per-user pair stays and its switch keeps the rule:
+`pai` runs the engine itself, on macOS, the per-user pair stays and its switch keeps the rule:
 an id in both reads as on, and switching off writes the disabled file first, whose check accepts the
 section that is already there, mending the state. The global `*` is the one name that can never reach
 that state through these routes: it is not a model profile, the list has no row for it in either file
-and the page read and the save answer 404 for it, so only the configurator, which still lists `[*]` as a model profile
-and switches it off (`PLAN.md` 11b), can put it in the disabled file, from which the model-profile-id
+and the page read and the save answer 404 for it, so only `pai model-profile disable`, which lists `[*]` as a model profile,
+(`PLAN.md` 11b), can put it in the disabled file, from which the model-profile-id
 check then refuses to move it back. Read from the code on 2026-11-17, not tested: `PLAN.md` 11b lists
 the missing tests,
 and the plain write that creates a new disabled file (racing a file that appeared in between) is its
@@ -1312,7 +1304,7 @@ same-named instance removed before the manager existed; a removal takes the inst
 pair it renders (`models@<id>.ini` beside `launch@<id>.ini`) with the record of the pair its launch
 left, and its record section, the record last, the pool and the server profile it named staying
 (IP3c: the pair is one state). (`CreateInstance` / `RemoveInstance`, their checks
-and their order: `crates/config/README.md` "Through the manager (Linux, Windows)".)
+and their order: [crates/README.md](../README.md#through-the-manager-linux-windows).)
 
 | Route | Answers |
 | --- | --- |

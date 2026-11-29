@@ -18,10 +18,12 @@ bench.db. Never claim a number you did not measure; never apply a value that onl
   tables are the open questions. Start from these, do not re-derive them.
 - The memory notes (VRAM headroom, per-model tuning, workload): they hold the last
   measured state of each preset and the levers still untested.
-- `crates/config/AGENTS.md` "Footguns": semantics of `tensor-split` (normalized over
-  blocks + output layer), `override-tensor` (regex matched anywhere, first rule wins,
-  anchor with `^` and `$`), `load-mode`, `parallel` (divides the context; absent means
-  auto 4 slots), the embedding table left in pinned host RAM, `spec-type` vs MTP heads.
+- Module headers of `crates/app/src/gpu_split.rs` (`tensor-split` is normalized over the
+  blocks plus the output layer) and `crates/app/src/tensor_override.rs` (`override-tensor`: a
+  regex searched anywhere in the tensor name, anchor with `^` and `$`). The old "Footguns" page
+  went with the GUI: `load-mode`, `parallel` (divides the context; absent means auto 4 slots),
+  the embedding table left in pinned host RAM and `spec-type` vs MTP heads are the model
+  guides' and llama.cpp's own docs.
 
 ## 1. Establish the baseline
 
@@ -71,7 +73,7 @@ plus the memory readout of section 3. Without a baseline there is no "faster".
 
 ## 2. Levers, in the order they usually pay
 
-Use the model's facts (Model info in the Models tab, or the GGUF header: layers,
+Use the model's facts (the model profile page's model info, or the GGUF header: layers,
 experts, attention interval, MTP heads, `token_embd` quant) to skip levers that cannot
 apply.
 
@@ -167,9 +169,9 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   their labels look alike. Launch-line levers are not preset keys at all: `Threads` and
   `ThreadsBatch` go through `server set --threads-batch N` (server-wide, every preset: ask
   first), then the same one-leg sweep records them (`ThreadsBatch` is a run parameter);
-  `--poll`, `--cpu-strict`, `--prio-batch` have no configurator setting, so they can only
+  `--poll`, `--cpu-strict`, `--prio-batch` have no server profile key, so they can only
   be screened by hand on a standalone llama-server (the "where a prefill step goes" launch
-  below, plus the flag), unrecorded, and only a winner is worth adding to the configurator.
+  below, plus the flag), unrecorded, and only a winner is worth adding as a key.
 - Before a leg that moves experts to RAM, size the RAM: `CPU model buffer size` (plus
   `CPU_REPACK`) from a previous load, or the layer count times the per-layer size, against
   the machine's free RAM; a leg that pages (free RAM near zero, single-digit t/s on the
@@ -337,7 +339,7 @@ Update it when the run:
   numbers in the guide; here only the rule and where the evidence lives);
 - hit a new failure mode or safety trap (an OOM pattern, a hang, a key combination that
   fails to load);
-- changed with a new llama.cpp release or configurator version (a renamed key, a removed
+- changed with a new llama.cpp release or `pai` version (a renamed key, a removed
   flag, a new default).
 
 What goes where:

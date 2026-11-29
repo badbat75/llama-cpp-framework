@@ -80,15 +80,13 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - The section rule requires a non-blank `model` (`checks::model_profile_section`), so an `hf-repo`-only
   section is refused unless the rule is loosened; `FETCH_KEYS` is in `pai_core::checks`.
 - A key list that is a permission rule must be pinned against code, not against a brief: the model
-  profile keys the configurator writes are reachable as `render_section(&full_preset())` in `pai-app`'s
+  profile keys `pai-app` writes are reachable as `render_section(&full_preset())` in `pai-app`'s
   tests (`full_preset` has no `..Default`, so it sets every field); `pai-bff` cannot link `pai-app`, so a
   shared list goes in `pai-core` `checks.rs`. A brief's field tables name the keys, its criteria only the
   kinds of controls.
-- The GUI's model profile save rewrites the whole section from `ModelProfile`, and every server save
+- A model profile save rewrites the whole section from `ModelProfile`, and every server save
   renders the WHOLE file from `ServerConfig` (`server_cfg::render_for`): any key a client writes needs
   a field in the struct that renders it, or a save drops it.
-- The GUI's delete leaves orphan assignment keys, which bind to a later profile of the same id: a
-  create must clear them.
 
 ### Config files as llama.cpp v1.0.0 reads them
 
@@ -144,10 +142,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `mmproj-device` can escape a server profile's `Devices`. The user chose a hard bound (2026-11-21):
   `model-profile-device-outside` at R3's judging points, so any new device-naming model key must join
   `devices_outside`.
-- The GUI's per-GPU layer sliders are `tensor-split` weights stored as block counts (`gpu_split.rs`
-  `Layout`, `set_blocks`), not a key of their own.
 - Model profile tags are designed to live in the manager's record `model-tags.ini` (ARCHITECTURE.md),
-  not built: the manager has no create/rename/delete of model profiles (the GUI writes the pool whole),
+  not built: the manager has no create/rename/delete of model profiles,
   so a record keyed by profile id needs a prune after every pool write and the renamer carrying the
   tags; review both when a slice adds a new way to write the pool.
 - The server document is served at `/api/instances/{id}/server` and at `/api/profiles/server/{id}`

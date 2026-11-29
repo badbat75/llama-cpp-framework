@@ -103,12 +103,9 @@ those disagree, they win.</p>
   <text x="32" y="88" class="t-small">profiles, Node info, About,</text>
   <text x="32" y="102" class="t-small">model pickers, monitoring</text>
 
-  <rect class="usr" x="20" y="220" width="180" height="50" rx="5"/>
-  <text x="32" y="242" class="t-title">pai-config</text>
-  <text x="32" y="260" class="t-small">Slint GUI, HW Monitor</text>
   <rect class="usr" x="20" y="290" width="180" height="50" rx="5"/>
   <text x="32" y="312" class="t-title">pai (pai-cli)</text>
-  <text x="32" y="330" class="t-small">headless, node promote</text>
+  <text x="32" y="330" class="t-small">headless, pai web, node promote</text>
 
   <!-- bff -->
   <rect class="svc" x="260" y="20" width="250" height="140" rx="5"/>
@@ -154,7 +151,6 @@ those disagree, they win.</p>
   <text x="272" y="330" class="t-small">listener :8592, store pull client</text>
   <line class="edge" x1="385" y1="160" x2="385" y2="198"/>
   <text x="393" y="184" class="t-small">Authenticate, &lt;Method&gt;As</text>
-  <line class="edge" x1="200" y1="245" x2="258" y2="255"/>
   <line class="edge" x1="200" y1="315" x2="258" y2="300"/>
   <line class="edge" x1="640" y1="145" x2="512" y2="235"/>
   <text x="625" y="180" class="t-small">mutual TLS, :8592</text>
@@ -184,9 +180,9 @@ those disagree, they win.</p>
   <!-- libraries -->
   <rect class="lib" x="20" y="530" width="220" height="80"/>
   <text x="32" y="550" class="t-title">pai-app</text>
-  <text x="32" y="568" class="t-small">configurator logic, no GUI;</text>
+  <text x="32" y="568" class="t-small">the command line's logic;</text>
   <text x="32" y="582" class="t-small">bench, hf_fit, migration</text>
-  <text x="32" y="596" class="t-small">linked by pai-config and pai</text>
+  <text x="32" y="596" class="t-small">linked by pai</text>
 
   <rect class="lib" x="260" y="530" width="300" height="80"/>
   <text x="272" y="550" class="t-title">pai-core</text>
@@ -212,12 +208,12 @@ those disagree, they win.</p>
 <figcaption>One <code>pai-manager</code> binary, roles chosen by the unit's command line: <code>serve</code>
 (the node's manager, unprivileged), <code>director</code> (its own account, refuses root),
 <code>helper</code> (the only privileged code) and <code>run-instance</code>, <code>save-slots</code>, <code>wait-ready</code>,
-<code>vulkan-probe</code>. Only <code>pai-config</code> links Slint. <code>xtask</code> and
+<code>vulkan-probe</code>. No binary links a GUI toolkit: <code>pai-config</code> was removed in 2.99.1. <code>xtask</code> and
 <code>docs-site</code> are build tools, not shipped. macOS has no manager and no bff: there
-<code>pai-config</code> spawns llama-server itself.</figcaption>
+<code>pai</code> spawns llama-server itself.</figcaption>
 <p class="built"><b>Built today:</b> the web UI, the bff, <code>pai-manager serve</code> (as root or
 LocalSystem, doing the helper's verbs itself), <code>run-instance</code>, <code>save-slots</code>, <code>wait-ready</code>,
-<code>pai-config</code>, <code>pai</code>, <code>pai-app</code> and <code>pai-core</code>. Not built: the
+<code>pai</code>, <code>pai-app</code> and <code>pai-core</code>. Not built: the
 director and helper roles, <code>pai-hwmon</code>, the metrics, <code>ModelFiles</code>, the Hugging Face listing and the Nodes page.</p>
 </figure>
 

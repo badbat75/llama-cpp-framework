@@ -17,13 +17,15 @@ everything generated goes to `build/macos/`.
 
 **CI.** `.github/workflows/installers-macos.yml` runs on GitHub's `macos-15` (arm64) runner, started
 by hand only (`workflow_dispatch`). It ran green on its first run, 43645311957 (36 min, 2026-11-14,
-as commit `2439e72` records). It covers the prerequisites with `--skip vulkan`, `configure --minimal`,
-`build`, `package` (exactly the four `.pkg` of a minimal build), `xtask install`,
+as commit `2439e72` records, when the framework also shipped a GUI package. It covers the
+prerequisites with `--skip vulkan`, `configure --minimal`,
+`build`, `package` (exactly the three `.pkg` of a minimal build), `xtask install`,
 `llama-server --version` and `pai --version` from `/opt` (`pai`'s against `Cargo.toml`), the `/usr/local/bin`
-symlinks, the four `pkgutil` receipts, and a reinstall of the same version that must restore a removed
-`pai-config`; the `.pkg` files are uploaded. It does not cover the Vulkan SDK, MoltenVK or the
-`llama.cpp-vulkan` package, a model run, a launch of the GUI, an upgrade from an older version or an
-uninstall (the project documents none for a `.pkg`).
+symlinks, the three `pkgutil` receipts, and a reinstall of the same version that must restore the
+removed `/usr/local/bin/pai` link; the `.pkg` files are uploaded. It does not cover the Vulkan SDK,
+MoltenVK or the `llama.cpp-vulkan` package, a model run, an upgrade from an older version or an
+uninstall (the project documents none for a `.pkg`). The green run above predates the removal of the
+GUI package, so the counts here are read from the workflow today, not from that run.
 
 **Backends.** Metal is part of the system, and Vulkan runs through MoltenVK. No CUDA or ROCm exists
 there. The CPU backend keeps `GGML_CPU_ALL_VARIANTS`, which upstream implements on Apple as
@@ -78,25 +80,24 @@ minimal build; the rest, the Vulkan package first, is read from the code (`xtask
 `install.rs` and the pure `xtask/src/common/macos_pkg.rs`, whose tests run on Linux). As
 [on Linux](build-packaging.md#packaging), the engine is packaged apart from the framework, each in its
 own prefix: llama.cpp in `/opt/llama.cpp` with its Vulkan runtime, the framework in `/opt/private-ai`.
-`pkgbuild` writes five `.pkg` files into `dist/`, split by path by `components.rs`:
+`pkgbuild` writes four `.pkg` files into `dist/`, split by path by `components.rs`:
 
 | Package | File | Identifier | Version |
 | --- | --- | --- | --- |
 | The engine | `llama.cpp-v<release>-arm64.pkg` | `org.privateai.llama.cpp` | The llama.cpp release |
 | Its Vulkan runtime | `llama.cpp-vulkan-v<sdk>-arm64.pkg` | `org.privateai.llama.cpp.vulkan` | The SDK's, or the framework's for an SDK outside the layout |
-| `config` (the GUI) | `private-ai-framework-config-v<framework>-arm64.pkg` | `org.privateai.framework.config` | The framework's |
 | `cli` (`pai`) | `private-ai-framework-cli-v<framework>-arm64.pkg` | `org.privateai.framework.cli` | The framework's |
 | `core` | `private-ai-framework-core-v<framework>-arm64.pkg` | `org.privateai.framework.core` | The framework's |
 
 For example `llama.cpp-v1.0.0-arm64.pkg` and `private-ai-framework-cli-v2.99.1-arm64.pkg` (the
 `macos_pkg` tests). The engine's file has no `+pai<N>`: no system package shares its name. macOS has no
 manager and no web service, so no `bff` package, and `core` holds only `cli.toml`. A minimal build
-packages four: no `llama.cpp-vulkan`, and the engine is `llama.cpp-v<release>-minimal-arm64.pkg`.
+packages three: no `llama.cpp-vulkan`, and the engine is `llama.cpp-v<release>-minimal-arm64.pkg`.
 
 `xtask package llama` or `framework` builds one product's packages and leaves the other's files in
 `dist/`, as `xtask build llama` and `build framework` build one. The engine needs `llama-server` in the
-build's `bin/`; the framework needs `pai-config` and `pai` there (`xtask build framework` copies them)
-and refuses a built `pai-config` whose version differs from the root `Cargo.toml`'s. For either product
+build's `bin/`; the framework needs `pai` there (`xtask build framework` copies it)
+and refuses a built `pai` whose version differs from the root `Cargo.toml`'s. For either product
 it refuses, as on Linux and Windows, a llama.cpp clone not on a `vX.Y.Z` release tag.
 
 | Path | Package | Holds |
@@ -105,13 +106,13 @@ it refuses, as on Linux and Windows, a llama.cpp clone not on a `vX.Y.Z` release
 | `/opt/llama.cpp/lib/` | Vulkan | The Vulkan loader and MoltenVK (`libMoltenVK.dylib`) |
 | `/opt/llama.cpp/share/licenses/llama/`, `vulkan/` | Each its own | The licence texts, with the MoltenVK and Vulkan loader ones in `vulkan/`; see [Packaging](build-packaging.md#packaging) |
 | `/usr/local/share/vulkan/icd.d/llama.cpp-MoltenVK_icd.json` | Vulkan | The driver manifest, with an absolute `library_path` to `/opt/llama.cpp/lib/libMoltenVK.dylib` |
-| `/opt/private-ai/bin/` | `pai-config` in `config`, `pai` in `cli` | The framework's two executables |
+| `/opt/private-ai/bin/` | `cli` | `pai`, the framework's only executable |
 | `/opt/private-ai/share/benchmarks/` | `cli` | The benchmark method |
-| `/opt/private-ai/share/strings/` | `config`; `cli.toml` in `core` | The GUI's `en_US.toml`, and `cli.toml`, the text `pai` prints (so `pai` needs `core`) |
+| `/opt/private-ai/share/strings/` | `core` | `cli.toml`, the text `pai` prints (so `pai` needs `core`) |
 | `/opt/private-ai/share/licenses/<suffix>/` | Each its own | The licence texts |
 | `/usr/local/bin/` | Each its own executables' | A symlink per executable, into its own prefix |
 
-- `pai-config` and `pai` look for llama-server beside themselves and in the build trees (under
+- `pai` looks for llama-server beside itself and in the build trees (under
   `build/macos/`, `paths::build_os_dir`) first, then in `/opt/llama.cpp/bin/` when that holds
   `llama-server` (`paths::engine_install_dir`, pinned on Linux over a temporary root).
 - The manifest goes to `icd.d` because the loader does not look next to itself. A system-wide Vulkan
@@ -126,11 +127,11 @@ it refuses, as on Linux and Windows, a llama.cpp clone not on a `vX.Y.Z` release
 - The packages are unsigned and not notarized, so Gatekeeper blocks them when downloaded through a
   browser.
 
-**A `.pkg` has no dependency mechanism, so nothing ties the five together.** `xtask install` takes the
+**A `.pkg` has no dependency mechanism, so nothing ties the four together.** `xtask install` takes the
 newest of each in `dist/` with `installer`, or only the files given; it takes no product. It lays the
 engine's down first, then the framework's. It refuses while a program runs from `/opt/llama.cpp/bin/`
-or `/opt/private-ai/bin/` (`--force` goes ahead), and checks `pai-config --version` when `config` is
-among the files. Without the Vulkan package ggml skips that backend and Metal runs.
+or `/opt/private-ai/bin/` (`--force` goes ahead), and checks `/opt/private-ai/bin/pai --version`
+against the `cli` package's version when a `cli` package is among the files. Without the Vulkan package ggml skips that backend and Metal runs.
 
 **Open, by the code** (`PLAN.md` step 11):
 
@@ -139,6 +140,7 @@ among the files. Without the Vulkan package ggml skips that backend and Metal ru
   manifest `llama-cpp-framework-MoltenVK_icd.json`; the engine's `.pkg` lays down over that tree and
   leaves 2.4's own files, receipts and manifest in place.
 
-**The configurator** builds with its existing non-Linux, non-Windows fallbacks: start at login, GPU
-monitoring and similar are not ported. Its paths follow the Linux ones (`~/.local/share/private-ai`,
+**`pai`** builds with its existing non-Linux, non-Windows fallbacks: it runs llama-server itself
+(`Backend::Direct`), and the pieces with no macOS implementation (the start-at-login entry, the
+manager's GPU probe) are not ported. Its paths follow the Linux ones (`~/.local/share/private-ai`,
 `~/.config/private-ai`) per `paths.rs`, and so does the move of release 2.4's trees at its start.

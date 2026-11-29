@@ -26,7 +26,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   names cite `16 17a.n`, brief 20's `20 N.n`).
 - Destructive actions use Confirm in place, not a dialog (coordinator, 2026-11-21); creates use the
   Create form in place; a write that needs a restart shows the Restart offer (`fe/DESIGN.md` 5.2).
-  `pai-config` and `pai` have no server profile pool, instance create or assignment: the web is first.
+  `pai` has no server profile pool, instance create or assignment: the web is first.
 - Long labels in a chip: one line with an ellipsis, wrapping only as the last resort (user,
   2026-11-21).
 - A link whose visible words need a word of context to be heard right (`default · qwen-27b`) keeps the
@@ -38,13 +38,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   the manager applies its rules to them. Errors follow the contract: `{key, args}` with a strings key
   (`fe/briefs/api-contract.md`).
 - Model profiles are shared by every instance of an engine, the manager reads the model profile files
-  without asking for a right, and the GUI lists switched-on profiles before switched-off ones, each in
-  file order. A profile's engine is the file that holds it.
-- `pai-config` (Slint, `crates/config/`) is the reference for what each task looks like today; its texts
-  are in `crates/core/strings/en_US.toml`. Its hints sometimes name a slider or a number the GUI parks a
-  ticked default box on (`crates/config/src/form.rs` `HINT_*`, e.g. 32768 for Context size, invented):
-  the web shows no such number, so cut those lines from the web's hint. The GUI reads unparseable values
-  as unset (`ini::parse_bool` takes only `true` / `false`); the web shows the file as written.
+  without asking for a right. A profile's engine is the file that holds it.
 - Before proposing a bff reply, check what it links: `pai-bff` links `pai-core` only (`ReadFile`,
   `ini::parse_sections`; the `; url =` reader is `pai_core::ini::project_url_of`), while the model
   profile logic (`listed_in`, the spec-type helpers) is private to `pai-app`. Say which helper the bff
@@ -176,16 +170,14 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   and `cache-type-k`/`-v` only, all layers on GPU (`service.rs` `estimated_of`): advice that names GPU
   layers or MoE CPU layers would not clear it, so read the check before writing a fix.
 - `-ot` devices match exactly (llama.cpp looks buffer types up by exact name), unlike `device`,
-  `device-draft` and `mmproj-device` (case-insensitive); the GUI's per-row `,`/`=` stripping is a
+  `device-draft` and `mmproj-device` (case-insensitive); a `,` or `=` inside a rule is a
   refusal at Save on the web.
 - The browser's `RegExp` is a newer ECMAScript than `std::regex` (ES3: no lookbehind, no named groups,
   cppreference), so counts made in the page are advice.
-- The GUI's block sliders (`pai-app` `gpu_split.rs` `set_blocks`) write the counts as the `tensor-split`
-  weights and show blocks only under `layer`, a model read and an explicit vector (Auto keeps disabled
-  fields; Even is the way in), and the `n-gpu-layers` slider is 0..block_count while the Layout's places
-  block_count + 1 (the output layer): a web editor whose kind depends on its own typing (a weight field
-  becoming a slider once the vector is explicit) loses the focus, so keep the kind tied to controls
-  elsewhere and hide editors while the facts read is pending.
+- A web editor whose kind depends on its own typing (a weight field becoming a slider once the
+  `tensor-split` vector is explicit) loses the focus, so keep the kind tied to controls elsewhere and
+  hide editors while the facts read is pending (the `n-gpu-layers` range is 0..block_count while the
+  layout's places are block_count + 1, the output layer: `pai-app` `gpu_split.rs`).
 - The labels in use across the node are `GET /api/instances` items' `tags`/`instanceTags` plus
   `GET /api/profiles/server` rows' `tags`; an icon-only button keeps its words in a visually hidden span.
 - A tile's chips take no Tab stop because its link leads to a page showing every tag whole: chips

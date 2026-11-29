@@ -1,14 +1,14 @@
 ---
-title: Compiling llama.cpp and the configurator
+title: Compiling llama.cpp and the framework
 type: reference
 updated: 2026-11-28
 ---
 
-# Compiling llama.cpp and the configurator
+# Compiling llama.cpp and the framework
 
 What `xtask configure` and `xtask build` do and why: the recorded config, the release tag and the
 patches, the CMake line, the compiler cache, LTO and the linker, the GPU targets, the job count, and
-the configurator's generated tables, the web UI `pai-bff` embeds, and what is specific to Windows and Linux. The [source map](#source-map) closes the page. The phases and
+the generated architecture tables, the web UI `pai-bff` embeds, and what is specific to Windows and Linux. The [source map](#source-map) closes the page. The phases and
 what breaks are in [Build pipeline](build-pipeline.md); macOS has
 [its own page](build-macos.md) for what differs there.
 
@@ -135,7 +135,7 @@ and each entry's full reason sits beside it in the file. `linux.toml` holds one 
 | `GGML_CUDA`, `GGML_VULKAN`, `GGML_HIP` `=ON` | The three GPU backends |
 | `GGML_CUDA_FA_QUANTS=q4_0-q4_0,q8_0-q8_0,q5_0-q5_0,q5_1-q5_1,bf16-bf16,f8_e4m3-f8_e4m3` | Adds the q5 pairs to the native FlashAttention kernels; upstream's set carries f8_e4m3, see below |
 | `GGML_LTO=ON` | See [LTO and `-march`](#lto-and--march) |
-| `LLAMA_BUILD_IS_DEV=OFF` | Only release tags are checked out, so a `-dev` suffix in `--version` and the configurator's badge would be false |
+| `LLAMA_BUILD_IS_DEV=OFF` | Only release tags are checked out, so a `-dev` suffix in `--version` would be false |
 | `LLAMA_BUILD_UI=ON` | Builds the UI from the same tag as the server, see below |
 | `LLAMA_USE_PREBUILT_UI=ON` | If the npm build fails, fetches the prebuilt UI of this build number. `OFF` makes the guard fail the build |
 | `CMAKE_C_FLAGS=-w -Wno-error=incompatible-pointer-types` | See [LTO and `-march`](#lto-and--march) for the flag; `-w` because upstream's warnings bury the output that matters |
@@ -316,16 +316,17 @@ happen silently.
 (`<sysroot>\lib\rustlib\<target>\bin`, not on PATH), always present and version-matched to rustc. An
 external `lld-link.exe` would borrow whatever LLVM is installed.
 
-**`rustflags = ["-Clink-arg=/force:multiple"]` is load-bearing.** Skia links ICU statically
-(`skunicode_icu.lib`) while the `windows` crate imports the system one (`icuuc.dll`), so every
-`uloc_*` is defined twice. `link.exe` swallows that (LNK4006), and the flag makes lld do the same.
+**`rustflags = ["-Clink-arg=/force:multiple"]`** tells the Windows linker to accept a symbol defined
+twice (what `link.exe` reports as LNK4006 and dies on under lld).
 
-- It bites only the test binary. The second ICU arrives through the dev-dependency
-  `i-slint-backend-testing`, then `i-slint-common`, `fontique` and `windows`. Without the flag,
-  `cargo test` does not link.
-- The accepted cost: rustflags are not per-profile, so a real duplicate symbol in the shipped binary
-  would go uncaught.
-- Re-test and drop it if the two ICUs stop colliding.
+- The reason it was added is gone: it was there because Skia linked ICU statically while the
+  `windows` crate imported the system `icuuc.dll`. `Cargo.lock` now names no Slint, Skia, fontique or
+  winit, so nothing pulls a second ICU in.
+- `xtask/src/windows/configure.rs` still writes the flag and its comment still names Skia. Treat
+  "does the Windows build and its tests link without it" as an open check, not as permission to
+  remove it: this machine builds no Windows binaries, so nobody has re-tested it here.
+- The accepted cost while it stays: rustflags are not per-profile, so a real duplicate symbol in the
+  shipped binary goes uncaught.
 
 **Linux keeps `GGML_LTO` alive through lld.** ThinLTO objects are bitcode, GNU ld cannot link them,
 and llama.cpp then drops LTO on a failed `check_ipo_supported` without failing the build.
@@ -430,8 +431,8 @@ disagree until the next configure.
 
 ## Generated architecture tables
 
-**The configurator's per-architecture lists are generated from the clone, so a bare `cargo build` or
-`cargo test` of `pai-app`, and of `pai-config` and `pai-cli` over it, needs the clone: run `xtask build` first.**
+**The per-architecture lists are generated from the clone, so a bare `cargo build` or `cargo test` of
+`pai-app`, and of `pai-cli` over it, needs the clone: run `xtask build` first.**
 `crates/app/build.rs`, with `crates/app/arch_tables.rs`, reads `src/llama-arch.cpp` and writes the recurrent, hybrid and
 tensor-split deny lists to `OUT_DIR`, from `llm_arch_is_recurrent`, `llm_arch_is_hybrid` and
 `llm_arch_supports_sm_tensor`. llama.cpp compiles them in and exposes them through no public API by name.
@@ -513,8 +514,8 @@ recorded as `VsDevShell`, and `xtask build` and `xtask package` copy its result 
 `CMakeCache.txt`. CMake would otherwise reuse them without checking them. The search runs again with
 no build directory wipe.
 
-**The configurator** builds with `CARGO_TARGET_DIR` at `cargo-target` under the build root, and the
-binary stays in `release\`. `xtask package` stages it from there.
+**The framework's three programs** build with `CARGO_TARGET_DIR` at `cargo-target` under the build
+root, and the binaries stay in `release\`. `xtask package` stages them from there.
 
 **PowerShell libraries.**
 
@@ -550,8 +551,8 @@ workaround does not exist here.
   measure, not a guarantee.
 
 **`GGML_CUDA_ALLREDUCE` picks the path at run time, with no rebuild.** The values are `internal`,
-`nccl` and `none`. The configurator exports it from Server tab, SDK tuning, Tensor-split AllReduce
-(`server.ini` `CudaAllreduce`).
+`nccl` and `none`. The web UI's server page exports it as "Tensor-split AllReduce"
+(`server-allreduce`), into `server.ini` `CudaAllreduce`.
 
 **NCCL, the CUDA counterpart, is linked when its dist is installed.** `GGML_CUDA_NCCL` is `ON` by
 upstream default and only needs ggml's `FindNCCL` to find the library. So the build pins
@@ -572,19 +573,21 @@ which CMake leaves out of the computed RPATH. Without it, `libggml-cuda.so` cann
 linked against. Moving or deleting a dist breaks the backend that used it. The build ends by running
 `llama-server --version`.
 
-**The framework is built last (`xtask build framework`), and `pai-config` and `pai` are copied beside
-the server**, into `build/linux/llama.cpp-cmake/bin/`, where a build tree runs them. The packages do not
-use the copies: `xtask package` stages the framework's executables from `cargo-target/release/`.
+**The framework is built last (`xtask build framework`): the web UI first (`npm ci`, `npm run build`),
+then `pai`, `pai-manager` and `pai-bff`, and `pai` is copied beside the server**, into
+`build/linux/llama.cpp-cmake/bin/` (`configurator.rs` `NEXT_TO_SERVER`), where a build tree runs it.
+The packages do not use the copy: `xtask package` stages the framework's executables from
+`cargo-target/release/`.
 
-- It is staged and renamed over the old file, so a running configurator keeps its file.
+- It is staged as `.<name>.new` and renamed over the old file, as `install(1)` does, so a running
+  program keeps its file.
 - `paths::llama_bin` looks in the exe's own directory first, so the copy is the one to launch. The
   exe left in `cargo-target/release` finds the same tree through its `../../llama.cpp-cmake`
   fallback.
 - The cargo is the one running xtask, else PATH, else `~/.cargo/bin`.
-- A missing `resources/llama.ico` is generated before cargo runs, on every OS, and
-  `crates/config/build.rs` generates it the same way for a bare cargo command. Neither reads the clone.
-- The file-dialog backend is a target-scoped `rfd` feature set in `crates/config/Cargo.toml` (`xdg-portal`,
-  `wayland`), because rfd refuses to build on Linux with none.
+- A missing `resources/llama.ico` is generated before cargo runs, on every OS (`configurator.rs`,
+  node + npm, network), and `xtask package` on Windows regenerates it too if the build skipped it.
+  Nothing generates it for a bare cargo command any more, and neither path reads the clone.
 
 **`cargo test` on Linux has 6 expected failures.** Their fixtures are Windows paths (`C:\m\x.gguf`),
 which `std::path` does not split on Linux. The code under test is not at fault.
@@ -593,7 +596,7 @@ which `std::path` does not split on Linux. The code under test is not at fault.
 
 | Path | What it is |
 | --- | --- |
-| `Cargo.toml` | The workspace: `crates/core` (package `pai-core`, the shared library), `crates/app` (`pai-app`, the configurator's logic without a GUI), `crates/manager` (`pai-manager`, the binary of the `private-ai-manager` service), `crates/config` (`pai-config`, the configurator's GUI), `crates/cli` (`pai-cli`, binary `pai`, the configurator's command line), `crates/bff` (`pai-bff`, the backend-for-frontend service), `xtask` and `tools/site`. The profiles live here because cargo reads them only at the root, and so does the framework version, `[workspace.package] version`, one for the six `pai-*` crates. |
+| `Cargo.toml` | The workspace: `crates/core` (package `pai-core`, the shared library), `crates/app` (`pai-app`, the logic behind the command line), `crates/manager` (`pai-manager`, the binary of the `private-ai-manager` service), `crates/cli` (`pai-cli`, binary `pai`, the command line), `crates/bff` (`pai-bff`, the backend-for-frontend service), `xtask` and `tools/site`. The profiles live here because cargo reads them only at the root, and so does the framework version, `[workspace.package] version`, one for the five `pai-*` crates. |
 | `xtask/src/main.rs` | The phases and their options |
 | `xtask/src/common/` | Shared: `dists.rs`, `llama.rs`, `cmake_options.rs`, `configurator.rs`, `prereq.rs`, `rocm.rs`, `version.rs`, `bench_share.rs`, `components.rs` (Linux and macOS: which package owns each staged file, and which product, `llama` or `framework`, each package is), `macos_pkg.rs` (the macOS `.pkg` names, identifiers, versions, prefixes and install order, pure so Linux tests them) |
 | `xtask/src/<os>/` | One OS's phases: `configure.rs`, `build_llama.rs`, `package.rs`, `install.rs`, `dists.rs` (the finders) |

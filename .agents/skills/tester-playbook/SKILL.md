@@ -80,7 +80,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
    unregistered, its tests are not compiled and not run, and the filter reports green with no test named.
    Register it first, then read the test names in the output.
 - Before reporting a new field on a struct, grep `<Struct> {` and run
-  `cargo check --workspace --all-targets --exclude pai-config`: a field on a struct other crates build as
+  `cargo check --workspace --all-targets`: a field on a struct other crates build as
   a literal is a COMPILE red there. Fill each literal with the value its own fixture implies. A new field
   on a wire struct reds every target that reads it: prove the field-independent rules with the one file
   put back at HEAD and report both lists.
@@ -109,7 +109,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - For a defect a review found in a closed slice, pin the WORDS the review proposes: an existing test that
   compares two places (the tile's alert with the page's) is green when both carry the same wrong fallback,
   so it covers the defect's shape and not its fix.
-- Read an existing pin of the same rule for teeth before trusting it as a base: a GUI label compared with
+- Read an existing pin of the same rule for teeth before trusting it as a base: a label compared with
   `Strings.t("key")` is a TAUTOLOGY (both sides read the same language file), so the amended words need a
   literal in the assert. The same for the xtask text pins: `function(code, "run")` starts at
   `pub fn run(`, so its body includes the PARAMETER list, and a `lines().find(starts_with("name:"))`
@@ -231,10 +231,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ### Enumerating EVERY red of a sequential e2e in one pass
 
-- This harness is for a SEQUENTIAL e2e, and the only one left is the configurator's: all of `ui_bindings.rs`'s
-  one `#[test]`, whose phases include `save_flow::run` (the Slint testing backend is a process-global,
-  single-threaded platform, so they share the window). The data-root crates need no harness: each phase is
-  its own isolated `#[test]` (TS2b, TS2c), so a suite run prints one `panicked at` per phase.
+- A data-root phase is its own isolated `#[test]` (TS2b, TS2c), so a suite run prints one `panicked at`
+  per phase; the harness below is for a phase whose several reds hide behind its first panic.
 - In a scratch copy (own `CARGO_TARGET_DIR`, never the repo's), rewrite every check into a NON-FATAL mark
   with a python script, run the one `#[test]` once, and `grep IP3C-RED`: a sequential test prints
   one panic, this prints every site. The marks: `assert!(c, msg)` →
@@ -318,8 +316,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   OLDER files the shared fake touches there too: that sweep finds the order lists and h1 lookups the brief
   did not list.
 - Isolate one phase or pin with: running the phase's own `#[test]` (`--lib -- --exact tests::<name>`,
-  the shape of every data-root phase since TS2b; the configurator's sequential e2e needs a temporary
-  `#[test]` calling just that phase); `#[cfg(any())]` over the blocked phases; a gate on an env var
+  the shape of every data-root phase since TS2b); `#[cfg(any())]` over the blocked phases; a gate on an env var
   (`is_none()` wrapping the red pins' braces; an early `return`
   skips the whole phase); `// <SLICE>-PIN-<n> BEGIN/END` markers a script deletes. Restore byte for byte
   and prove it (`grep -c`, `cmp`, `git diff --stat`). Keep a delete-script's pin blocks self-contained
@@ -418,12 +415,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   The guard of the class is `crates/core/src/tests/redirect_lint.rs` (scans every crate: a redirect with
   no guard bound in the four lines above, `into_path()`, `keep()`, a `TempDir` in a static).
 
-### The e2e phases (data root, the configurator)
+### The e2e phases (data root)
 
 - Register a new phase in the same edit that writes it: `pai-core`, `pai-app`, `pai-cli` and
   `pai-manager` each have one `#[test]` per phase in `src/tests/mod.rs` (TS2b, TS2c), the body run
-  through `isolated("tests::<name>", <mod>::<phase>)` with the path naming the TEST, and the GUI's e2e is
-  the one `#[test]` of `crates/config/src/tests/ui_bindings.rs`, whose phases are called in sequence.
+  through `isolated("tests::<name>", <mod>::<phase>)` with the path naming the TEST.
 - Judge a manager D-Bus red by its DURATION: a phase child runs about a second and the whole
   `pai-manager --lib` suite 4 s (2026-11-28), and a red whose panic is the
   `call` helper's `not a method error reply: InputOutput(Custom { kind: TimedOut, .. })` in
@@ -563,20 +559,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   the slice's red is only the line the render ADDS.
 - Drive a real save through `config_seam_e2e` (redirect, save through the seam, reload, assert): a unit
   test over a temp dir passes with no seam at all and is not a data-root e2e.
-- The GUI's Server tab has its own e2e home, `crates/config/src/gui/server_tab.rs`'s `#[cfg(test)] fn
-  e2e()` (already called by ui_bindings' one `#[test]` through `gui::server_tab_e2e`), so a new phase
-  there needs no registration. Take `let files = c.files.clone()` BEFORE `fake::scoped` moves the
-  client: the test then reads the bytes the Save handed the manager and parses them with
-  `server_cfg::from_text`.
 - A widget's accessible name is what `find_by_accessible_label` answers: a std `CheckBox`'s is its own
   `text`, NOT the `LabeledField` label beside it, so a checkbox pin looks up the toggle's key and the
   label is a separate presence pin. Read both through `strings::t(key)`: a key missing from
   `en_US.toml` echoes itself, so the red names the key it needs.
-- For an `Option<bool>` server key whose ABSENCE is the on state, the widget is a bool toggle (the
-  `webui` shape), which means a GUI save of an unset key STARTS writing the line: pin that as
-  `form_to_config(config_to_form(unset)) == Some(true)` so the red is a runtime assertion, and leave
-  the form field's spelling (string tri-state vs bool) to the coder, pinning the checked state on the
-  widget instead.
 - Pin the env of `launch::launch_command` (and `instance_command`, which calls it) inside the
   `instance_launch_e2e` phase (`core/src/launch.rs`, run through `isolated` by `tests/mod.rs`):
   `launch_command` calls `paths::data_root()`, and a unit test of it races the phase child's
@@ -822,10 +808,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `cli/src/lib.rs` is a real reader through `pub use pai_app::{..}`. A path form needs the char after the
   name (`:` `,` `;` `}` space): a bare `use crate::integrations;` has no `::`, and a design line "X uses
   Y" that survives only as a doc-comment mention is NO reader, so report the orphan, do not fix the lint.
-- `paths::strings_dir()` in a tree build is `crates/core/strings/` (the test binary has no `share/strings`
-  beside it), so a strings pin needs no data-root phase, and the test build merges `cli.toml` with the
-  reader's table (the reader wins): the default-reader pin is `t(<gui-only key>) == <key>`, and the key
-  chosen must be one NO surviving reader fills, so the coder's move cannot turn the pin into a tautology.
 - Deleting a strings file is a COMPILE red at every `include_str!("../strings/<file>")` in tests (core
   `strings.rs`/`checks_tests.rs`/`client_tests.rs`, `app/src/hf_tests.rs`, `manager/src/manager_tests.rs`)
   plus a runtime red where a lint READS it by path (`cli/src/tests/split_lint.rs`): list them, patch none.
@@ -874,12 +856,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   legend move to the filled call (one `removeName(n)` helper per file), and the visible-text pins of the
   old shape are deleted, not amended. `App.test.tsx` `1a strings` stays red until the coder edits
   `en_US.json`: that red is the strings contract.
-- A strings parity test between the web JSON and the GUI TOML reads the TOML line `key = "…"` and
-  unescapes `\n` (one basic string, no escaped quotes in these hints). The two files do NOT share key
-  names for the same word (`option-default` is `default` in `en_US.toml`), so parity is per key PAIR the
-  brief names, never by name equality: a probe proved the helper red on the web-only key before the real
-  test shipped. The parity pin sits after the page's own paragraph pin, so it is a day-one guard that
-  reds when one file is left behind.
 - Never add keys to `src/strings/en_US.json` and never weaken the strings guard: `App.test.tsx`'s
   `1a strings` compares the test mirror `EN` (`fe/src/test/bff.ts`) with `en_US.json` key by key, so a key
   you add to `EN` is the coder's signal and that one red is the intended one, not collateral damage from
@@ -1770,14 +1746,6 @@ frozen list.
 - `slot_save::slot_target` answers `None` for an argv with no `--slot-save-path` (snapshots off): a
   cross-check pin "the readiness and the save ask the same port" needs the flag IN the fixture, else the
   red is the fixture, not the rule.
-- The configurator's ONE sequential e2e (`crates/config/src/tests/ui_bindings.rs`) masks its own later
-  reds: its phases (`save_flow::run`, the `gui::*_e2e` calls) are calls of ONE test, so a run prints only
-  the first panic. To show a LATER phase's day-one state, comment out the earlier phase's one CALL LINE
-  (a `// GATE` prefix), run, restore with `cp` + `cmp -s` and `grep -c "// GATE"` answering 0: one line
-  per phase, no block surgery. A script that gates every call up to a marker must gate the `#[cfg(..)]`
-  attribute ABOVE each call too (an orphan attribute is a compile red, not a red), and the run works from
-  one saved un-gated copy of the file (`cp` it right after registering the phases, gate from the copy,
-  restore from it). The data-root crates need none of this: TS2b and TS2c made every phase its own test.
 - A fake verb that no-ops where the real manager refuses hides a data loss: `server_control::fake`'s
   `add_instance_profile_model` and `set_instance_profile_model` used to accept a profile its `profiles`
   list has not, so `migration.rs`'s `let _ =` on both calls stayed green while every moved key of the

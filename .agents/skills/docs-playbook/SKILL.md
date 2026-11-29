@@ -48,8 +48,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   nothing about a full-UI install, an upgrade, the full-UI uninstall, a `configure` as a member, or the
   token's next-logon rule.
 - Say "type-checked only, not run on Windows" beside each Windows fact until the user's Windows run (the
-  GNU target checks `pai-core`, `pai-app`, `pai-cli`, `pai-manager`, `pai-bff` and `xtask`, and not
-  `pai-config`'s Windows arms), and put what only that run can settle in `installer/AGENTS.md`'s test
+  GNU target checks `pai-core`, `pai-app`, `pai-cli`, `pai-manager`, `pai-bff` and `xtask`), and put what only that run can settle in `installer/AGENTS.md`'s test
   plan, not in the prose as fact.
 - Mark planned work as planned: the accepted `/var/lib/private-ai/models` (`ARCHITECTURE.md` "One models
   folder for every engine") is never named as the current folder.
@@ -84,8 +83,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
     `hf::save_model_profile`), the value rules (`checks::model_profile_values`: float, enum,
     `spec-type`, JSON, min <= max) and the MoE cache floor (`model_profiles::validate_moe_cache_floor`,
     save only, needs the GGUF): all in the "manager runs every content check" bullet of
-    `crates/README.md`. The `pai server set` paragraph under its command block, the Models tab's
-    "Ids are unique across both files" bullet and the root README's headless line point there; `limits`
+    `crates/README.md`. The `pai server set` paragraph under its command block and the root README's
+    headless line point there; `limits`
     in `crates/bff/README.md` follows `checks::server_int_range` (no `LogVerbosity` in it).
   - the save-time address check, in that same bullet: host must resolve or run; the port is judged only
     for a profile in use, against the other instances' profiles and the web service's `[Bff] Listen`
@@ -122,8 +121,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - "The README" for a manager fact is `crates/README.md` (its "Through the manager" bullets per
   method, its source map per file): there is no `crates/manager/README.md`. It also holds the config
   files table, the `pai` command line, the conventions and the test topology shared by the crates (GR1,
-  2026-11-29); `crates/config/README.md` keeps what draws the window (the tabs, the Slint rows, the GUI's
-  conventions and e2e tests), so a cross-crate fact never goes back there. A manager piece no method
+  2026-11-29). The native configurator and its `crates/config/README.md` are gone (GR6, 2026-11-29):
+  what the user sees on screen belongs to `fe/DESIGN.md` and the briefs in `fe/briefs/`, so a
+  cross-crate fact never goes back to a window guide. A manager piece no method
   calls yet goes in the source map row, saying which slice will call it.
 - The bff's rows say what a route answers and link to `crates/README.md` for what the manager
   does: keep that split. The server profile pool's five routes are `crates/bff/README.md`'s
@@ -219,7 +219,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   end-of-phase restore is its own tidying and hands nothing to a later phase. Grep `data_root_e2e`,
   `phases after it`, `phases that follow` and `one #[test]` in `crates/*/src/tests/*.rs` and
   `crates/manager/src/manager/service_tests.rs`; inside one phase, what follows is a `// ──` section, not
-  a phase. `pai-config`'s GUI phases stay the one shared `#[test]` (`src/tests/save_flow.rs`'s header), so
+  a phase. The GUI's phases were the one shared `#[test]` (`crates/config/src/tests/save_flow.rs`, gone
+  with the GUI on 2026-11-29), so a window flow has no scenario test to follow.
   do not sweep those.
 - When a rule about who does what changes, grep it in: `AGENTS.md` ("Commands", "Roles", the "Cycle:"
   line, and the coordinator's "done only on" sentence in the Roles bullet), the role bodies and the
@@ -277,7 +278,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   names it retired must never read as live, and each is repeated in six files: the four association
   routes, `PUT /api/profiles/model/{id}/enabled`, `pai model-profile enable|disable` (it answers
   `model-profile-switch-retired`), the record `assignments.ini`, `models.ini.disabled` under the manager
-  (live only where the configurator runs the engine itself, macOS), and the row fields `assignments` and
+  (live only where `pai` runs the engine itself, macOS), and the row fields `assignments` and
   `enabled` as a switch. Grep them in `crates/bff/README.md` (intro, route table, `### The switch`,
   `## The association routes`, "A model profile in both files", "What has run"), `AGENTS.md` (the
   overview and BOTH machine-tree bullets), `fe/briefs/api-contract.md`, `installer/AGENTS.md` and its
@@ -287,29 +288,37 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   "Closed at <sha>:", because a line above cites it as "open point 4 below".
 - A `[Server]` key is listed in five places: `crates/bff/README.md` (the read's `values` bullet, the save
   paragraph, "What has run"), `fe/briefs/api-contract.md` (the GET's `values`, the PUT's `values`, the
-  `server_cfg::check` bullet, the 422 row's `field` rule), `crates/config/README.md` (the Server tab's
-  field list) and `crates/README.md` (the checks bullet). Count the keys from `FIELDS` in `crates/bff/src/server.rs` and
+  `server_cfg::check` bullet, the 422 row's `field` rule) and `crates/README.md` (the checks bullet). Count the keys from `FIELDS` in `crates/bff/src/server.rs` and
   grep the contract's count in words.
 - The save-time address check repeats in six places: the checks bullet of `crates/README.md`, the
   bff README's "Running it" bullet, its 422 row, its "server file of an instance" lead, the `paths.rs`
   and `bff_cfg.rs` source-map rows, and the `AGENTS.md` machine-tree sentence.
 - The memory rule's wording repeats in four files: `crates/README.md` (the checks bullet, the
   `SetModelProfile` and `SetServerProfile` bullets, the `..\core\src\devices.rs` source-map row),
-  `crates/config/README.md` (the Server tab's `Devices` bullet), `crates/bff/README.md` (the switch's paragraph, the two save
+  `crates/bff/README.md` (the switch's paragraph, the two save
   422 rows, the association-routes 422 row) and `fe/briefs/api-contract.md` (the `Devices` value bullet,
   the 422 `field` rule, the switch route, the server-profile save's bullet, the resource-checks bullet).
   Grep `pool_usable`, `the node's GPU` and `the MiB the node has`.
+- A component added or removed changes the package list in five places: `docs/build-packaging.md` (the
+  lead sentence, the `xtask package` paragraph with its per-product split, the dependency bullets'
+  "all of the N"), `docs/build-pipeline.md`'s comparison table row, the root `README.md`'s `xtask package`
+  comments (`.deb`, `.rpm`, `.pkg` counts), the `release` skill (step 1's crate list, the Linux and macOS
+  asset lines) and the crate's own component table. Take the count from `Component::ALL`
+  (`xtask/src/common/components.rs`) and from `macos_pkg::COMPONENTS`, and read the macOS full/minimal
+  counts apart: a `--minimal` build drops the Vulkan package.
+- The front matter's `updated:` is the last change to a MEASURED value (`docs/AGENTS.md`): a structural
+  rewrite (a package count, a component removed, a tool retired) does not bump it.
 - The instance's snapshot folder (`instance_state_dir()/<id>`, `launch::with_instance_defaults`) is in
   five sentences: `AGENTS.md` (the Windows and the Linux machine-tree bullets), `build-packaging.md`
   (the Windows folder paragraph, the shipped `server@default.ini` paragraph) and
-  `crates/README.md` (the models-dir bullet) and `crates/config/README.md` (the snapshots card, the
-  "Models and snapshots by default" row).
-- After any models-folder change, grep `/var/lib/private-ai/.llama.cpp` (root `AGENTS.md`, cells of
-  `crates/README.md` and `crates/config/README.md`, `fe/briefs/configurator-inventory.md`; the dated
-  `fe/briefs/02-models.md` Q&A and the example model paths in `02-models.md` and `api-contract.md` still
-  carry the old one).
-  Today's Linux models default is `/var/lib/llama.cpp/models` (`paths::instance_models_dir`, the
-  engine's tmpfiles.d entry, filled by `launch::with_instance_defaults`).
+  `crates/README.md` (the models-dir bullet).
+- After any models-folder change, grep the prefixes a past layout used (`/var/lib/private-ai/.llama.cpp`,
+  `/opt/private-ai`) in every `.md`: the dated `fe/briefs/02-models.md` Q&A and the example model paths in
+  `02-models.md` and `api-contract.md` still carry the first. Today's Linux models default is
+  `/var/lib/llama.cpp/models` (`paths::instance_models_dir`, the engine's tmpfiles.d entry, filled by
+  `launch::with_instance_defaults`); the shipped `crates/core/defaults/server@default.ini` names
+  `ModelsDir` and no `StateDir`, and the state root has the instance's id joined at launch
+  (`paths::instance_state_dir`), so a `StateDir` naming the root is the parent of the instance's folder.
 - The Windows installer's facts repeat in: `installer/AGENTS.md` (all, with the test plan),
   `build-packaging.md` (intro and file table, "The MSIs (Windows)", the Install table and bullets),
   `build-pipeline.md` (intro, Options, re-run table, OS table, "Where things land", footguns), the
@@ -559,17 +568,19 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   paths.
 - After modules move between crates, the crate docs name files bare (`model_profiles.rs`) or
   crate-relative (`src\model_profiles.rs`): fix the crate-relative ones, say once at the top which crate
-  holds the bare ones, and recheck claims tied to the old crate (`pai-config` not GNU-checked,
-  `system_connect`'s Windows arm, which `build.rs` emits what, the test crate a command needs:
-  `cargo test -p <new>`).
+  holds the bare ones, and recheck claims tied to the old crate (which `build.rs` emits what, the test
+  crate a command needs: `cargo test -p <new>`, the GNU target's reach).
 - After a product rename, grep the scripts the names lints do not scan (`tools/*.ps1`) for the old data
   paths, and describe what the script does today rather than the new name.
 - After an install-layout change, grep the old prefix (`/opt/private-ai`) in the root `README.md`,
   `docs/build-*.md`, `AGENTS.md` and `crates/*/README.md`: the root README repeats the paths.
 - After the command line moved to `pai` (package `pai-cli`), grep
   `pai-config (server|model-profile|control|bench|config)` in every `.md` and in skill `description:`
-  lines; `pai-config` stays where it is the GUI, the executable a script runs (`--version`,
-  `sdk-devices`) or what xtask builds and packages.
+  lines. Since the GUI was removed (GR1 to GR5, 2026-11-29) `pai-config` names nothing xtask builds or
+  packages: it survives as the executable an older install leaves behind, the fallback of the MSI's
+  stopper (`installer/msi-stop-processes.ps1`), the command a start-at-login entry can carry that `pai`
+  removes (`crates/cli/src/login.rs`) and the name in a pre-2.99 file; every other mention is past tense.
+  A script's comment naming it as a build target is a code comment, not a doc: report it.
 - A repo-wide word rename (`preset` to `model profile`): grep the word and mark what stays BEFORE
   editing. What stays: llama.cpp's own words (`--models-preset`, `base_preset`, `common/preset.cpp`,
   `common_preset::to_args`), what is stored as data (bench.db's `run_param.scope` is `preset`, so a
@@ -656,8 +667,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   across the three build machines (`common/llama.rs` takes the newest release at build time).
 - A build script that reads `build/<os>/...` of the TARGET OS (pai-app's clone lookup) fails the GNU
   check on Linux: the docs give the override with an absolute path (the script runs in its crate dir).
-- A command run on a GUI-only `pai-config.exe` gets exit 2; the MSI's stopper tries `pai.exe` first for
-  that reason.
+- A command run on an older install's `pai-config.exe` gets exit 2 (it is a GUI, not a command line):
+  that is why the MSI's stopper tries `pai.exe` first and takes `pai-config.exe` only when there is no
+  `pai.exe` beside it (`installer/msi-stop-processes.ps1`).
 - A check done by hand on an old layout (an `strace`, a run) is not true of the new one: say it was not
   repeated. Sizes measured on an old package split are not the new packages'.
 - Absolute sentences ("No config file is shipped", "overwritten on every upgrade") break when a package
@@ -672,10 +684,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `/etc/llama.cpp` holds `presets.ini` beside `models.ini`).
 - "Text-checked" in `installer/AGENTS.md` means xtask's tests read the `.wxs` and evaluate its conditions
   (`msi_tests/engine_lifecycle.rs`), never a WiX compile.
-- The GUI's state placeholder is the ROOT, id not joined (`gui.rs`'s `InstanceDirs`), while the launch and
-  the readers join the id (`launch::instance_command`, `slot_state::restore_newest`, `cli.rs` with
-  `default`): "the placeholder names the instance's folder" is wrong, and the shipped Linux file names
-  `ModelsDir` and no `StateDir`.
 - The bff's 504 means only a write's **unknown** outcome: a write that landed is a 200 with
   `running: true` even when the limit ran out on the read back.
 - The retired association routes were the only writes that never answered 504: their answer needed the

@@ -17,8 +17,8 @@ the packages down. The `.pkg` files are on [the macOS page](build-macos.md). The
 Windows that also means the VC++ runtime. Each OS stages into `staging/` under the build root
 ([the build dir](build-compiling.md#configure-phase)), and the staged tree is the installed tree.
 
-**Windows ships two MSIs, Linux eight packages per format and macOS five, so a machine can leave out
-the runtime of a GPU it does not have (Linux), and a headless server the GUI.** On Linux and Windows
+**Windows ships two MSIs, Linux seven packages per format and macOS four, so a machine can leave out
+the runtime of a GPU it does not have (Linux).** On Linux and Windows
 the engine, llama.cpp, is packaged apart from the framework, under its own name and version
 (`PLAN.md` step 11, R12): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
 and the framework's MSI requires it. On macOS too (only the minimal build has run, in CI: [Building on macOS](build-macos.md)) the engine and
@@ -44,7 +44,7 @@ A [minimal build](build-compiling.md#the-minimal-build) (Windows and macOS, CI o
 file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release asset.
 
 - `<framework>` is the `[workspace.package]` version of the root `Cargo.toml`, one for the
-  `pai-*` crates: the configurator and the framework are versioned together.
+  `pai-*` crates: every framework binary is versioned together.
 - `<release>` is `git describe --tags` of the clone, which prefers the annotated release tag over
   the nightly on the same commit. On every OS `xtask package` refuses a clone that is not on an
   exact `vX.Y.Z` release (on Windows also one beyond an MSI ProductVersion, 255.255.65535).
@@ -58,11 +58,10 @@ file `llama.cpp-v<release>-minimal-<arch>.msi` or `.pkg` and is never a release 
 `standard.versions`, and the prompts with their images. `bench_share.rs` stages it, and on Linux and
 macOS it is in the `cli` package.
 
-**Every OS ships the configurator's text read-only** in `share/strings/`: `en_US.toml`, the GUI's
-language file, and `cli.toml`, the text every program prints (`pai`, `pai-manager`, `pai-bff`).
-`strings_share.rs` stages every `*.toml` of `crates/core/strings/`; on Linux and macOS `cli.toml` is in
-the `core` package (on Linux every other framework package requires it; a `.pkg` requires nothing),
-and the GUI's language files are in `config`.
+**Every OS ships the framework's text read-only** in `share/strings/`: `cli.toml`, the text every
+program prints (`pai`, `pai-manager`, `pai-bff`); it is the only file in `crates/core/strings/`.
+`strings_share.rs` stages every `*.toml` of that folder; on Linux and macOS `cli.toml` is in the
+`core` package (on Linux every other framework package requires it; a `.pkg` requires nothing).
 
 **llama.cpp's test harnesses are pruned on every OS.** On Linux every staged executable lands in
 `/usr/bin`, and on macOS each gets a command link, so shipping them would drop generically named
@@ -77,8 +76,8 @@ each package holds its own `/usr/share/private-ai/licenses/<package>/`, and on m
 `share/licenses/<package>/` in its prefix (`/opt/llama.cpp` or `/opt/private-ai`), since no two packages can own one file (the directory is
 named by the component: `llama/` for the `llama.cpp` package). `licenses.rs` (`xtask/src/common/`) stages them:
 
-- This project's licence, llama.cpp's and what llama.cpp's own `licenses/` holds, the configurator's
-  icon font, and a text for every bundled library.
+- This project's licence, llama.cpp's and what llama.cpp's own `licenses/` holds, and a text for
+  every bundled library.
 - **The web UI's four own texts** (its two Atkinson Hyperlegible fonts, its Lucide icon set, the React
   it is built on) are staged **only in the package that ships the web UI**: the `bff` package on Linux
   (`component_ships_web_ui`) and the framework's MSI on Windows (`product_ships_web_ui`, the product that
@@ -103,7 +102,7 @@ named by the component: `llama/` for the `llama.cpp` package). `licenses.rs` (`x
 **Windows ships two installers: llama.cpp's own MSI and the framework's, which requires it.** Both
 went green in CI run 43651545466 (2026-11-14): built with the minimal engine, installed by `xtask
 install`, their services and web service checked, repaired and uninstalled, every msiexec silent. CI
-does not cover the GPU runtimes and backends, a desktop session or any dialog, the GUI, a model run or
+does not cover the GPU runtimes and backends, a desktop session or any dialog, a model run or
 an upgrade from an older version. Beyond that run, the `.wxs` files are checked as XML by xtask's tests,
 their custom-action conditions evaluated over install, repair, upgrade, uninstall and downgrade, and
 the Rust is type-checked only. The authoring, the services, the
@@ -111,7 +110,7 @@ ACLs and the test plan are in [installer\AGENTS.md](../installer/AGENTS.md).
 
 | | llama.cpp's MSI | The framework's MSI |
 | --- | --- | --- |
-| Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes and OpenSSL, the read-only defaults, the installed versions in `share\versions\` | `pai-config.exe`, `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, the benchmark method, the strings |
+| Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes and OpenSSL, the read-only defaults, the installed versions in `share\versions\` | `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, the benchmark method, the strings |
 | Version | The llama.cpp release | The framework version |
 | Installs to | `%ProgramFiles%\llama.cpp\` (choosable), registered in `HKLM\Software\llama.cpp` | `%ProgramFiles%\private-ai\` (choosable), registered in `HKLM\Software\private-ai` |
 | Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`) |
@@ -141,7 +140,7 @@ release: the framework's MSI records that release as the oldest engine it instal
 staging took a library from, each holding its version on one line, empty for an SDK outside the dist
 layout; the web service reads that folder,
 [crates/bff/README.md](../crates/bff/README.md#the-node)). The framework's gets
-`pai-config.exe`, `pai.exe`, `pai-manager.exe` and `pai-bff.exe` from cargo's release output
+`pai.exe`, `pai-manager.exe` and `pai-bff.exe` from cargo's release output
 (`msi::CARGO_EXES`) and `share\benchmarks\` and `share\strings\`. Both get `llama.ico` in `bin\`, and
 a missing icon is regenerated here. Filtering happens in staging and not in the `.wxs`, which harvests
 each tree whole, but for `pai-manager.exe` and `pai-bff.exe`, each the key path of the component that
@@ -199,17 +198,17 @@ defaults for every other key and rewrites it in pai's template at its first writ
 **The framework's MSI installs the `private-ai-manager` service.** It is `pai-manager.exe serve` as
 LocalSystem, started at boot and restarted after a failure; it runs each instance as its own
 service, `llama.cpp_<id>`, under the virtual account `NT SERVICE\llama.cpp_<id>` (created with the
-manual start type; automatic once the configurator's "start llama-server when the system starts" is
-on, and the SCM then starts it at boot: the manager starts none itself), and serves the configurator
-over `\\.\pipe\private-ai-manager`. The instance runs the llama-server of llama.cpp's install, found
+manual start type; automatic once "start llama-server when the system starts" is on (the web UI's
+switch, `pai server boot on`), and the SCM then starts it at boot: the manager starts none itself), and
+serves `pai` and the web service over `\\.\pipe\private-ai-manager`. The instance runs the llama-server of llama.cpp's install, found
 through `HKLM\Software\llama.cpp` `InstallDir` (a tree build's own wins). `%ProgramData%\llama.cpp\`
 holds `config\` (the instances' server and model profile files, which users reach only through the
 manager), `logs\` (each instance's `llama-server@<id>.log`), `models\` and `state\`, each folder with a
 protected DACL. An instance whose server profile (`server@<profile>.ini`, the one its record names) leaves `ModelsDir` or `StateDir` unset uses
 `models\` or `state\<id>` there (the state root with the instance's id, `launch::instance_command`),
-not the profile of the account it runs under, and runs in `state\`; `pai` and the configurator's
-Server tab leave both unset at a save, and neither a model profile save nor a Hugging Face download
-writes
+not the profile of the account it runs under, and runs in `state\`; no save leaves both set: a server
+save, a model profile save and a Hugging Face download write neither
+
 `ModelsDir` (`server_cfg::seeds_models_dir`; the same on Linux). A removal, a repair or the old half of an upgrade of the framework runs `pai-manager
 uninstall-services` to delete the instances' services, which the manager creates at run time and
 Windows Installer does not know; the new manager recreates them.
@@ -265,27 +264,27 @@ The app directory wins the DLL search order, so they go in `bin\`.
 
 ### The `.deb` and `.rpm` (Linux)
 
-**`xtask package` builds eight packages per format from one staged tree, about 3.8 GiB installed with all
+**`xtask package` builds seven packages per format from one staged tree, about 3.8 GiB installed with all
 of them.** `--deb` or `--rpm` builds one format. `xtask package llama` packages the engine and its three
-runtimes alone, `xtask package framework` the framework's four alone; the other product's files in
-`dist/` are left as they are (run on this machine on 2026-11-14: `package llama --deb` rewrote only the
-four engine `.deb`, `package framework --deb` only the four framework ones, `package` all sixteen). It
+runtimes alone, `xtask package framework` the framework's three alone; the other product's files in
+`dist/` are left as they are (three framework and four engine packages per format, fourteen in all; the
+same split ran on this machine on 2026-11-14, when the framework had a fourth, `config`, and the
+totals were four, four and sixteen). It
 checks first what the product needs and refuses without it: the engine `llama-server` in
-`llama.cpp-cmake/bin/`, the framework `pai-config`, `pai`, `pai-manager` and `pai-bff` in
-`cargo-target/release/`. It also refuses, for the framework, a built `pai-config --version` that
+`llama.cpp-cmake/bin/`, the framework `pai`, `pai-manager` and `pai-bff` in
+`cargo-target/release/`. It also refuses, for the framework, a built `pai --version` that
 differs from the root `Cargo.toml`'s (a bump without a rebuild), and, for either, a llama.cpp clone not
 on a `vX.Y.Z` release tag: the framework needs the clone only for that tag, the minimum engine version
 it requires.
 
 **The framework's executables are staged from `cargo-target/release/`, only stripped.** They link
-nothing of llama.cpp, so they get no RUNPATH and no library closure; the copies of `pai-config` and `pai`
-beside `llama-server` are the build tree's, not the packages'. Checked on 2026-11-14: the `-cli`
+nothing of llama.cpp, so they get no RUNPATH and no library closure; the copy of `pai`
+beside `llama-server` is the build tree's, not the package's. Checked on 2026-11-14: the `-cli`
 `.deb`'s `pai` runs with no RUNPATH and no missing library. llama.cpp's own files are stripped and get the
 RUNPATH described below.
 
 | Package | Holds | Version | `.deb` / `.rpm` |
 | --- | --- | --- | --- |
-| `private-ai-framework-config` | `pai-config` (the GUI), its language files, the desktop entry and its icon | `<framework>` | not measured |
 | `private-ai-framework-cli` | `pai` (the command line), the benchmark method; no graphics library | `<framework>` | not measured |
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user | `<framework>` | not measured |
 | `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
@@ -340,8 +339,8 @@ the old files, so those stay unversioned. Against the 2.4 component packages, `<
 under the old name, so its own version bounds the old package.
 
 **Checked on a real install** (Ubuntu 26.04, 2026-11-14, the `.deb` files of 2.99.1 with llama.cpp
-`1:1.0.0+pai1`, reported by the user): the eight packages installed over 2.4.0 and removed its five
-packages; the users `private-ai` and `private-ai-bff` were created, `private-ai-manager` and
+`1:1.0.0+pai1`, reported by the user): the eight packages of that build (the framework's four, `config`
+among them) installed over 2.4.0 and removed its five packages; the users `private-ai` and `private-ai-bff` were created, `private-ai-manager` and
 `private-ai-bff` were active and no `llama-server` was started; `pai --version` printed `2.99.1`; polkit
 refused `nobody` the manager's `Stop`, `WriteFile` and `ReadFile` of `server@default.ini` with
 `NotAuthorized` (under the earlier `auth_admin_keep` policy, with no rules file and no group `pai`: not repeated since); the bff answered `/api/version`, `/api/instances` with `[]` and 200, and 503
@@ -363,29 +362,29 @@ been run for real.
 
 | Path | Package | Holds |
 | --- | --- | --- |
-| `/usr/bin/` | `llama.cpp`; `pai-config` in `config`, `pai` in `cli` | llama.cpp's executables, `pai-config` and `pai`, the real files |
+| `/usr/bin/` | `llama.cpp`; `pai` in `cli` | llama.cpp's executables and `pai`, the real files |
 | `/usr/libexec/private-ai/` | `core`; `pai-bff` in `bff` | `pai-manager` and `pai-bff`, which the units call by full path |
 | `/usr/lib/private-ai/` | `llama.cpp` | llama.cpp's libraries (`libllama`, `libmtmd`) and the ggml backends, a private directory, never a system library directory |
 | `/usr/lib/private-ai/lib/` | The runtimes; `llvm/lib/libomp.so` in `llama.cpp` | The bundled runtimes |
 | `/usr/lib/private-ai/.kpack/` | `llama.cpp-rocm` | hipBLASLt's `blas_lib_*` and RCCL's `rccl_lib_*` archives; ROCm looks in `<libdir>/../.kpack`, so they cannot sit at the top |
 | `/usr/share/private-ai/benchmarks/` | `cli` | The benchmark method |
-| `/usr/share/private-ai/strings/` | `config`; `cli.toml` in `core` | The GUI's `en_US.toml`, and `cli.toml`, the text every program prints |
+| `/usr/share/private-ai/strings/` | `core` | `cli.toml`, the text every program prints |
 | `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, the instance profile pool `instance-profiles.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing (the pool only with a missing record) |
 | `/usr/share/private-ai/llama.cpp/versions/` | Each its own: `llama.cpp`, `llama.cpp-cuda`, `llama.cpp-rocm`, `llama.cpp-vulkan` | `versions/<package>`: one file per package, named after it, holding that package's version on one line (empty for an SDK outside the dist layout, which is no version). The web service reads the folder for `GET /api/node` ([crates/bff/README.md](../crates/bff/README.md#the-node)) |
 | `/usr/share/private-ai/licenses/<component>/` | Each its own (`llama/` for `llama.cpp`) | The licence texts and their `README.txt` |
-| `/usr/share/` | `config`; `doc/<package>/copyright` in each | The desktop entry `org.privateai.Config.desktop` ("Private AI Framework" in the menu), its icon, the copyright file |
+| `/usr/share/` | each package | `doc/<package>/copyright`, the copyright file |
 | `/usr/lib/systemd/system/`, `/usr/lib/sysusers.d/`, `/usr/share/dbus-1/system.d/`, `/usr/share/polkit-1/actions/`, `/usr/share/polkit-1/rules.d/`, `/etc/pam.d/` | `core`; `llama.cpp@.service`, `llama.cpp.target` and its `multi-user.target.wants/` symlink in `llama.cpp`; `private-ai-bff.service` and `private-ai-bff.conf` in `bff` | The services' system files, below |
 
 **Each package's `copyright` and `Homepage` (rpm `URL`) name its own source.** The framework's
 packages carry this project's GNU AGPL v3 or later and repository, their `copyright` holding the AGPL
-text with llama.cpp's MIT and the icon font's following; `llama.cpp` carries llama.cpp's own MIT licence
+text with llama.cpp's MIT following; `llama.cpp` carries llama.cpp's own MIT licence
 and its upstream, `https://github.com/ggml-org/llama.cpp`; a runtime's describes the SDK libraries it
 redistributes, each under its own licence, with the same upstream.
 
 **Staging skips `cmake --install` and places each file of the build's `bin/` by name** (`place` in
 `xtask/src/linux/package.rs`): a `lib*.so*` in `/usr/lib/private-ai`, every other executable in
 `/usr/bin`, library symlinks kept as symlinks. `pai-manager` and `pai-bff` come from cargo's target dir.
-`paths::llama_bin` finds `llama-server` beside `pai-config` and `pai` in `/usr/bin`, and from `pai-manager` in
+`paths::llama_bin` finds `llama-server` beside `pai` in `/usr/bin`, and from `pai-manager` in
 `/usr/libexec/private-ai` through `../../bin`; `paths::installed_share_dir` finds the data in
 `/usr/share/private-ai` from `/usr/bin` and from `/usr/libexec/private-ai` alike
 (`paths::installed_share_candidates`), so the services print texts, not bare string keys. The rpm `%files` owns no system directory, and the private libraries stay out
@@ -464,7 +463,7 @@ keeps a profile already written while it strips the moved keys out of `models.in
 placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are
 copied under `$DPKG_ROOT`, the server file 0644 there, the host's groups not asked for. The
 instance `default` therefore exists from the first install, named by the record. No file is moved
-from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai-config` keeps `settings.ini` per
+from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
 `~/.config/llama.cpp/` and `~/.local/share/llama.cpp/` there at its first start
 ([Migration from 2.4](../crates/README.md#migration-from-24)).
@@ -475,7 +474,7 @@ installed 0644, overwritten on every upgrade, the PAM service apart; local chang
 | File | What it does |
 | --- | --- |
 | `/usr/lib/systemd/system/private-ai-manager.service` | `pai-manager serve` as root, `Type=dbus` on `org.privateai.Manager1`, `HOME=/var/lib/private-ai` so a blank `ModelsDir` means the same as for the instances, `ConfigurationDirectory=private-ai llama.cpp` (mode 0755), `Restart=on-failure`, enabled for `multi-user.target` |
-| `/usr/lib/systemd/system/llama.cpp@.service` | `pai-manager run-instance %i` as user `private-ai` (supplementary groups `render`, `video`), `StateDirectory=` for its home `/var/lib/private-ai` and the data root under it, `Restart=on-abnormal`, `ConditionFileIsExecutable=/usr/libexec/private-ai/pai-manager` (without the framework it does not run: the engine does not require it), `Before=llama.cpp.target` (below), `ExecStartPost=/usr/libexec/private-ai/pai-manager wait-ready %i`: the start job ends only when that command exits, and systemd counts it for the `Before=`/`After=` ordering (systemd.service(5)), so the instance goes `active`, and a unit ordered after it starts, only once its router answers `GET /health` with 200. The command re-reads `$MAINPID`'s command line every 2 s, asks nothing while the main process is still `run-instance` (the unit is `Type=exec`), then polls that launch's `--host` (loopback for a `0.0.0.0` or `::` bind) and `--port` (llama-server's default when the launch left it out); it exits 0 on the first 200 and non-zero at its 10-minute deadline, which fails the start, `TimeoutStartSec=11min` being the backstop behind it (a systemd start timeout is abnormal, and `Restart=on-abnormal` would restart a load that is only slow). `systemctl status` reads `activating (start-post)` while the router loads. Ready is the router listening, not its models loaded: the router answers before its children hold their VRAM, the trade-off accepted (`ARCHITECTURE.md` "An instance is started once its router answers"). The command has no `-` prefix, so a core with no `wait-ready` is kept out by the package's `Breaks:`/`Conflicts:` (above); `[Install] WantedBy=multi-user.target`, so an instance starts at boot once enabled, which no package does (the configurator's "start llama-server when the system starts", through the manager's `SetBootEnabled`); its output goes to journald |
+| `/usr/lib/systemd/system/llama.cpp@.service` | `pai-manager run-instance %i` as user `private-ai` (supplementary groups `render`, `video`), `StateDirectory=` for its home `/var/lib/private-ai` and the data root under it, `Restart=on-abnormal`, `ConditionFileIsExecutable=/usr/libexec/private-ai/pai-manager` (without the framework it does not run: the engine does not require it), `Before=llama.cpp.target` (below), `ExecStartPost=/usr/libexec/private-ai/pai-manager wait-ready %i`: the start job ends only when that command exits, and systemd counts it for the `Before=`/`After=` ordering (systemd.service(5)), so the instance goes `active`, and a unit ordered after it starts, only once its router answers `GET /health` with 200. The command re-reads `$MAINPID`'s command line every 2 s, asks nothing while the main process is still `run-instance` (the unit is `Type=exec`), then polls that launch's `--host` (loopback for a `0.0.0.0` or `::` bind) and `--port` (llama-server's default when the launch left it out); it exits 0 on the first 200 and non-zero at its 10-minute deadline, which fails the start, `TimeoutStartSec=11min` being the backstop behind it (a systemd start timeout is abnormal, and `Restart=on-abnormal` would restart a load that is only slow). `systemctl status` reads `activating (start-post)` while the router loads. Ready is the router listening, not its models loaded: the router answers before its children hold their VRAM, the trade-off accepted (`ARCHITECTURE.md` "An instance is started once its router answers"). The command has no `-` prefix, so a core with no `wait-ready` is kept out by the package's `Breaks:`/`Conflicts:` (above); `[Install] WantedBy=multi-user.target`, so an instance starts at boot once enabled, which no package does (the web UI's "start llama-server when the system starts" switch and `pai server boot on`, through the manager's `SetBootEnabled`); its output goes to journald |
 | `/usr/lib/systemd/system/llama.cpp.target` (`llama.cpp`) | The one name every instance is ordered `Before=`, for another unit to order itself after the servers (`After=` takes no globs). Static: no `[Install]`, it is pulled into the boot transaction by the `usr/lib/systemd/system/multi-user.target.wants/llama.cpp.target` symlink the package ships, the way systemd's own static units are, so nothing enables it and it starts nothing; no `PartOf=`, so stopping or restarting the target leaves the instances, which the manager starts and stops one by one |
 | `/usr/share/dbus-1/system.d/org.privateai.Manager1.conf` | Only root owns the name; anyone may call it, and polkit decides in each call |
 | `/usr/share/polkit-1/actions/org.privateai.manager.policy` | `org.privateai.manager.control` (start, stop, restart): `yes` in the active session, `auth_admin` otherwise; `org.privateai.manager.configure` (writing a file, start at boot): `no` everywhere, so a polkit that reads no rules refuses it |
@@ -498,8 +497,8 @@ and its target are pinned by xtask's tests only (`rs2_*` in `xtask/src/linux/pac
 `system_files.rs`).
 
 **An administrator is a member of `pai`** (the user's decision of 2026-11-15, `PLAN.md` step 10): only
-a member saves the server and model profile files or changes start at boot, from the configurator, `pai` or
-(once the bff calls the manager) the web UI. The packages create the group empty; add a user with
+a member saves the server and model profile files or changes start at boot, from `pai` or
+the web UI (the bff calls the manager as the signed-in user). The packages create the group empty; add a user with
 
     sudo usermod -aG pai <user>
 
@@ -551,19 +550,26 @@ create when missing.
 <summary>Dependencies, payload and metadata</summary>
 
 **`.deb` `Depends`** come from `dpkg-shlibdeps` over each package's staged ELF files, with the library
-directories of all eight given as private paths, so a library another package carries asks for nothing.
+directories of all seven given as private paths, so a library another package carries asks for nothing.
 `libvulkan1` is dropped because the loader is bundled.
 
 - `libggml-cuda.so` and the `libcu*` files are left out of the scan. They link the driver's
   `libcuda.so.1`, which no Debian package provides, and `dpkg-shlibdeps` fails on a library it
   cannot find.
-- A fixed list is the fallback of every package but the runtimes (font libraries for `config` alone). A runtime asks for nothing it does not bring along.
-- What the configurator only `dlopen`s (xkbcommon, Wayland, X11, EGL) is `Recommends` of `config` alone:
-  neither the Vulkan loader nor the Vulkan backend names those libraries.
+- A fixed list is the fallback when `dpkg-shlibdeps` answers nothing: `libc6, libstdc++6, libgcc-s1,
+  libssl3t64 | libssl3`, for every package but the runtimes. It names no font, X or Wayland library:
+  the desktop tool that needed them is packaged by nothing, and a test pins that none of
+  `libfontconfig1`, `libfreetype6` and `libxkbcommon` appears in a framework package's `Depends`
+  (`no_fixed_deb_depends_names_the_gui_libraries`). A runtime asks for nothing it does not bring along.
+- `Recommends`, `Breaks` and `Conflicts` name only packages: the runtimes of the engine (with the
+  `Breaks` that bounds an older one), `core` for the command line and the web service, the engine's
+  `Breaks` of a `core` older than the framework, and `core`'s `Conflicts` with
+  `private-ai-framework-config`, the desktop tool's package of releases up to 2.99.0. Nothing
+  Recommends a graphics library any more.
 
 **`.rpm`** keeps rpm's automatic scan.
 
-- `__requires_exclude` covers every library of the eight, and `libcuda`.
+- `__requires_exclude` covers every library of the seven, and `libcuda`.
 - Those libraries are excluded from `Provides` too.
 - `rpmbuild` runs against a throwaway `_dbpath`, since a Debian host has no rpm database.
 
@@ -598,8 +604,8 @@ leave out the runtime of a GPU the machine does not have. `--dry-run` prints the
 | --- | --- | --- | --- |
 | Command | `msiexec /i <msi> /qb /norestart /l*v <log>`, per MSI, llama.cpp's first | Package manager, see below | `sudo installer -pkg <pkg> -target /`, per package, the engine's first |
 | Downgrade | Removes the installed version first: `msiexec /x {ProductCode} /qb`, llama.cpp's with `KEEPINSTANCES=1` | Package manager's own | Laid down over it |
-| Running programs | The framework's `StopProcesses` action stops `pai` and `pai-config`; llama.cpp's MSI stops and restarts its running instances, and leaves a hand-started llama-server to the files-in-use dialog | A llama-server outside the services is refused (`--force` overrides) | A program from `/opt/llama.cpp/bin` or `/opt/private-ai/bin` is refused (`--force` overrides) |
-| Success check | `DisplayVersion` matches the package | `pai-config --version`, when `config` is among the files | `pai-config --version`, when `config` is among the files |
+| Running programs | The framework's `StopProcesses` action stops `pai` and the `pai-config` an older install left; llama.cpp's MSI stops and restarts its running instances, and leaves a hand-started llama-server to the files-in-use dialog | A llama-server outside the services is refused (`--force` overrides) | A program from `/opt/llama.cpp/bin` or `/opt/private-ai/bin` is refused (`--force` overrides) |
+| Success check | `DisplayVersion` matches the package | `/usr/bin/pai --version`, when `cli` is among the files | `/opt/private-ai/bin/pai --version`, when `cli` is among the files |
 
 **Windows.**
 
@@ -636,10 +642,9 @@ leave out the runtime of a GPU the machine does not have. `--dry-run` prints the
   of `/usr/lib/private-ai` (`/proc/<pid>/cmdline`, `/proc/<pid>/maps`). A process in the cgroup of a
   system unit `llama.cpp@*.service` or `private-ai-*.service` under `/system.slice/`
   (`/proc/<pid>/cgroup`) is a service, which its package's scripts stop and start again. Any other
-  program (an open `pai-config`, a `pai bench run`, a `llama-bench`) is ignored without a message.
+  program (a `pai bench run`, a `llama-bench`) is ignored without a message.
 - It warns when a package is older than what its own product built: each framework package than its
-  executable in `cargo-target/release/` (`config` `pai-config`, `cli` `pai`, `bff` `pai-bff`, `core`
-  `pai-manager`), the engine than `llama.cpp-cmake/bin/llama-server` (`is_stale` in
+  executable in `cargo-target/release/` (`cli` `pai`, `bff` `pai-bff`, `core` `pai-manager`), the engine than `llama.cpp-cmake/bin/llama-server` (`is_stale` in
   `xtask/src/linux/install.rs`). A runtime gets none: it comes out of an SDK, which the build does not
   change.
 - `sudo` is added when not root, here and on macOS.
