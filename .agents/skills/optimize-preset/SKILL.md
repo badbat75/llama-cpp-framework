@@ -46,7 +46,7 @@ rights; `settings.ini` is the per-user file, `instances.ini` is written only thr
 **A model profile has no switch under the manager** (IP7f, 1724495d): it is on for an instance when
 the instance profile lists it. `pai model-profile enable|disable` answers its retirement text; keep
 a model out of a run with `pai instance-profile remove <p> <m>` and give it back with `add`.
-The `models.ini.disabled` pair is a per-user tree's only (macOS, where the configurator runs the
+The `models.ini.disabled` pair is a per-user tree's only (macOS, where `pai` runs the
 engine itself).
 **A sweep of a placement or memory key writes the entry of the instance profile the instance
 `default` runs, not `models.ini`** (IP7b, `crates/app/src/bench/sweep.rs` `write_entry`): back up
@@ -134,7 +134,7 @@ nvidia-smi --query-gpu=index,name,memory.used,memory.free --format=csv   # use m
 for d in /sys/class/drm/card*/device; do [ -r $d/mem_info_vram_used ] && \
   echo "$d used=$(( $(cat $d/mem_info_vram_used)>>20 ))MiB total=$(( $(cat $d/mem_info_vram_total)>>20 ))MiB gtt=$(( $(cat $d/mem_info_gtt_used)>>20 ))MiB"; done
 grep -E 'model buffer size|KV buffer size|RS buffer size|compute buffer size' \
-  <(sudo journalctl -u llama.cpp@default --no-pager) | tail -30   # the instance's log is the journal (sudo, or the groups systemd-journal, adm, wheel); a plain file only where the configurator spawns llama-server itself (macOS: ~/.local/share/private-ai/logs/llama-server.log)
+  <(sudo journalctl -u llama.cpp@default --no-pager) | tail -30   # the instance's log is the journal (sudo, or the groups systemd-journal, adm, wheel); a plain file only where `pai` spawns llama-server itself (macOS: ~/.local/share/private-ai/logs/llama-server.log)
 ```
 
 Windows: `tools\report-memory.ps1` (requested vs actual, spill into shared memory). For

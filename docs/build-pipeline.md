@@ -165,7 +165,6 @@ On Windows, `$buildRoot` in `scripts\common.ps1` names `build\windows`.
 | Set `CMAKE_*_LINKER_FLAGS` on Windows | They reach the CUDA link and outlive the experiment in the cache. [lld](build-compiling.md#lld) |
 | Use `CMAKE_LINKER_TYPE=LLD` on Linux | The configure dies in the HIP compiler check. [lld](build-compiling.md#lld) |
 | Link Linux clang objects without lld | llama.cpp drops LTO silently. [lld](build-compiling.md#lld) |
-| Remove `/force:multiple` from the generated cargo config | `cargo test` stops linking on Windows. [lld](build-compiling.md#lld) |
 | Prune the iGPU targets | A visible iGPU breaks the dGPU: "device kernel image is invalid". [HIP targets](build-compiling.md#hip-targets) |
 | Delete `bin\rocblas` from a ROCm dist | The first matmul dies with `Could not initialize Tensile host`. [ROCm kernel stores](build-compiling.md#rocm-kernel-stores) |
 | Leave two ROCm directories on PATH (Windows) | `amdhip64_*.dll` gets an ambiguous load order. [Windows prerequisites](build-prerequisites.md#windows-prerequisites) |

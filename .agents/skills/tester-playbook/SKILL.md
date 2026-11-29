@@ -170,7 +170,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `set_instance_profile_model`), never `write_file_if` of `instance-profiles.ini`: the served write has no
   arm for a file the manager writes itself, so a hand-written second profile never arrives.
 - A revision-checked manager write takes the text of the file IT rewrites: `set_instance_profile`'s revision
-  is `instance-profiles.ini` (the profile's own pool), not `instances.ini` (the record) — handing it the
+  is `instance-profiles.ini` (the profile's own pool), not `instances.ini` (the record); handing it the
   record answers `Changed` before touching anything (IP4a probe 2026-11-28). `set_instance_address` is the
   one that takes the record.
 - A served manager verb's ONLY authorization is its `self.authorize_as(&who, Action::…)?` line: with no
@@ -384,6 +384,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `test result:` at all. The map: every `test result:` line, and
   `awk '/^---- /{name=$2} /panicked at/{print name" | "$0}'` for one line per red; then run the untouched
   binaries in a second invocation to show them green.
+- `xtask` has NO lib target: `cargo test -p xtask --lib` dies with `no library targets found in package
+  `xtask``, and its unit tests, the MSI text tests included, run with `--bins` (the path is
+  `common::msi::tests::<name>`). Those tests read the `.wxs` with `fs::read_to_string` at run time, so a
+  `.wxs` mutant needs no rebuild: a prove loop is seconds per mutant.
 - Filter test names with `cargo test -p <crate> <word>` (never target names); reach a file with
   `--test <name>`, and filter inside a target with `-- <filter>` after `--test`/`--lib`. Repeat `--test`
   to run several integration binaries at once (`--test server_profiles --test instance_profile_routes`

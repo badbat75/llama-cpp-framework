@@ -314,19 +314,10 @@ happen silently.
 
 **Windows Rust.** The bare name is deliberate. `rust-lld` ships inside the toolchain
 (`<sysroot>\lib\rustlib\<target>\bin`, not on PATH), always present and version-matched to rustc. An
-external `lld-link.exe` would borrow whatever LLVM is installed.
-
-**`rustflags = ["-Clink-arg=/force:multiple"]`** tells the Windows linker to accept a symbol defined
-twice (what `link.exe` reports as LNK4006 and dies on under lld).
-
-- The reason it was added is gone: it was there because Skia linked ICU statically while the
-  `windows` crate imported the system `icuuc.dll`. `Cargo.lock` now names no Slint, Skia, fontique or
-  winit, so nothing pulls a second ICU in.
-- `xtask/src/windows/configure.rs` still writes the flag and its comment still names Skia. Treat
-  "does the Windows build and its tests link without it" as an open check, not as permission to
-  remove it: this machine builds no Windows binaries, so nobody has re-tested it here.
-- The accepted cost while it stays: rustflags are not per-profile, so a real duplicate symbol in the
-  shipped binary goes uncaught.
+external `lld-link.exe` would borrow whatever LLVM is installed. The generated config sets no
+`rustflags`: the one flag it carried, `/force:multiple`, was there because Skia linked ICU
+statically beside the `windows` crate's system `icuuc.dll`, and the GUI that pulled Skia in is gone
+(`xtask/src/ci_windows.rs` pins the generated text carries neither).
 
 **Linux keeps `GGML_LTO` alive through lld.** ThinLTO objects are bitcode, GNU ld cannot link them,
 and llama.cpp then drops LTO on a failed `check_ipo_supported` without failing the build.

@@ -4,14 +4,16 @@ The design guide of the web UI served by `pai-bff` (`fe/`). Kept by the `designe
 and the tester apply it, and every slice brief (`fe/briefs/`) builds on it. Rules marked
 **(preference)** are design choices, not facts; everything else names its source.
 
-The reference for what each task does is the local configurator `pai-config` (`crates/config/`, its
-texts in `crates/core/strings/en_US.toml`). The web UI does the same tasks with the same names,
-order, defaults and checks, and says where it differs on purpose.
+The web UI is the framework's only graphical configurator: the native `pai-config` was removed in
+2.99.1, and on Windows a desktop icon and a Start Menu shortcut, on Linux an app-menu launcher, open
+it through `pai web`. The headless reference for each task is the command line `pai` (its texts in
+`crates/core/strings/cli.toml`); the web UI keeps the names, order, defaults and checks the
+configurator had, recorded in the briefs, and says where it differs on purpose.
 
 ## 1. Principles
 
-1. **Same task, same words as `pai-config`.** A field the GUI calls "Max models" is "Max models"
-   here, in the same card, in the same order, with the same default.
+1. **Same task, same words.** A field keeps the name, card, order and default it had in the removed
+   configurator (recorded in the briefs) and uses the words `pai` prints: "Max models" stays "Max models".
 2. **The server decides.** The fe checks a value only to answer fast (a whole number in the range the
    API gave, no `;` or `#` in a path). Every rule is enforced again by the bff and the manager; a
    refusal comes back as a strings key plus args, and the fe shows it in its own text.
@@ -64,32 +66,32 @@ is not in the nav yet. "Who": "anyone" includes the signed out; "administrator" 
 only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-only.md`, user
 2026-11-19) no page is "anyone": a visitor who has not signed in sees only the sign-in page.
 
-| Nav entry | Route | What it holds | `pai-config` equivalent | Who | Slice |
-|---|---|---|---|---|---|
-| Overview | `#/` | Framework version; the instances as tiles under the host name (id as a link, state badge, engine when two or more; Port, Tags, Start at boot); New instance (create form in place, 17c) | (none; the footer status) | administrator (since S1a) | 1a (moves today's page); H6a, H6b (`fe/briefs/08-hearth-h6-overview.md`); S1 (`fe/briefs/09-signin-only.md`); T1 (`fe/briefs/12-instance-tags.md`); 13 (`fe/briefs/13-node-about.md`) |
-| Nodes > *host* > *instance* (shown by its name, label or `engine :port`, the id small: brief 16 17f; before it `<id> · <server profile>`, brief 20) | `#/instances/<id>` | Header: the display name (label, else engine and port) with a pencil button after it that edits it in place, "ID <id>, does not change" small under it (17f2), engine, port, state badge, Start / Stop / Restart, start at boot, Instance tags. Then **Instance profile** (the one it runs, a link, and the picker) and **Address** (host and port: brief 26, IP6, replacing 17d's Server profile and 17e's Model profiles), **Remove instance** (not for `default`, only when stopped). The Server form is no longer here (slice 17a). **Logs** later | Server tab's target, run controls, Settings' "start at boot", View logs | administrator | 1a, 1b, 1c; T1 (port, tags); 17a to 17e (`fe/briefs/16-server-profiles-and-instances.md`); Logs later |
-| Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: id, server profile, model count, used by; New instance profile (create form in place). A profile's page: its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | (none) | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
-| Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: id, tags, used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: Used by, Delete while unused, the whole Server form and save | Server tab (of `default` only) | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
-| Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its engine and the instance profiles that use it (IP5: no on/off any more); the model profile editor, hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | Models tab | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
-| Nodes > *host* > Node info (after the host's instances, brief 20) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node: host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`) | (none) | administrator | AN5 (`fe/briefs/18-about-node-info.md`) |
-| About (last entry, alone in its list) | `#/about` | The web service's machine: the framework's version and the operating system with its version (`GET /api/version`) | (none; the window title's version) | administrator | 13; AN5 (`fe/briefs/18-about-node-info.md`) |
-| Downloads | `#/downloads` | Hugging Face search, candidates, running downloads | HF dialog, Downloads window | administrator | later, **open** (below) |
-| Benchmarks | `#/benchmarks` | Run a benchmark, saved runs, reports | Benchmark tab | administrator | later, **open** (below) |
-| Results | `#/results` | The benchmark portal: published campaigns from `bench.db`, read-only | (none) | anyone (to decide) | later |
-| Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | HW Monitor | administrator | later |
-| Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | Integrations tab | administrator | later, **open** (below) |
-| Gateway | `#/gateway` | The OpenAI-compatible endpoint in front of the instances: keys, routing | (none) | administrator | later |
-| Settings | `#/settings` | The web user's own preferences | Settings tab | administrator | later, **open** (below) |
+| Nav entry | Route | What it holds | Who | Slice |
+|---|---|---|---|---|
+| Overview | `#/` | Framework version; the instances as tiles under the host name (id as a link, state badge, engine when two or more; Port, Tags, Start at boot); New instance (create form in place, 17c) | administrator (since S1a) | 1a (moves today's page); H6a, H6b (`fe/briefs/08-hearth-h6-overview.md`); S1 (`fe/briefs/09-signin-only.md`); T1 (`fe/briefs/12-instance-tags.md`); 13 (`fe/briefs/13-node-about.md`) |
+| Nodes > *host* > *instance* (shown by its name, label or `engine :port`, the id small: brief 16 17f; before it `<id> · <server profile>`, brief 20) | `#/instances/<id>` | Header: the display name (label, else engine and port) with a pencil button after it that edits it in place, "ID <id>, does not change" small under it (17f2), engine, port, state badge, Start / Stop / Restart, start at boot, Instance tags. Then **Instance profile** (the one it runs, a link, and the picker) and **Address** (host and port: brief 26, IP6, replacing 17d's Server profile and 17e's Model profiles), **Remove instance** (not for `default`, only when stopped). The Server form is no longer here (slice 17a). **Logs** later | administrator | 1a, 1b, 1c; T1 (port, tags); 17a to 17e (`fe/briefs/16-server-profiles-and-instances.md`); Logs later |
+| Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: id, server profile, model count, used by; New instance profile (create form in place). A profile's page: its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
+| Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: id, tags, used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: Used by, Delete while unused, the whole Server form and save | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
+| Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its engine and the instance profiles that use it (IP5: no on/off any more); the model profile editor, hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
+| Nodes > *host* > Node info (after the host's instances, brief 20) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node: host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`) | administrator | AN5 (`fe/briefs/18-about-node-info.md`) |
+| About (last entry, alone in its list) | `#/about` | The web service's machine: the framework's version and the operating system with its version (`GET /api/version`) | administrator | 13; AN5 (`fe/briefs/18-about-node-info.md`) |
+| Downloads | `#/downloads` | Hugging Face search, candidates, running downloads | administrator | later, **open** (below) |
+| Benchmarks | `#/benchmarks` | Run a benchmark, saved runs, reports | administrator | later, **open** (below) |
+| Results | `#/results` | The benchmark portal: published campaigns from `bench.db`, read-only | anyone (to decide) | later |
+| Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
+| Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
+| Gateway | `#/gateway` | The OpenAI-compatible endpoint in front of the instances: keys, routing | administrator | later |
+| Settings | `#/settings` | The web user's own preferences | administrator | later, **open** (below) |
 
 Deliberate moves from the GUI:
 
 - **Start at boot is on the instance header, not in Settings.** It is the instance service's state
   (manager `BootEnabled` / `SetBootEnabled`), not a preference of the user, and each instance has its
   own.
-- **Settings keeps only per-user things.** Start at login, start minimized, window sizes and the
-  "start llama-server when pai-config launches" switch have no meaning on the web and are dropped.
-  Log rotation applies only where the configurator spawns llama-server itself (macOS), and the bff
-  does not run on macOS: dropped.
+- **No Settings page.** The removed configurator's per-user settings (start at login, start
+  minimized, window sizes, "start llama-server when pai-config launches") have no meaning on the
+  web. Log rotation applies only where `pai` spawns llama-server itself (macOS), and the bff does not
+  run on macOS: dropped.
 - **Restart exists** (the GUI has none; `pai control restart` does).
 
 **Open: per-user state with no home yet.** `settings.ini`, `bench.db` (and the benchmark's prompt

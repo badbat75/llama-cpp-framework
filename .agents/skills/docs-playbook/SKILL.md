@@ -320,6 +320,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `ModelsDir` and no `StateDir`, and the state root has the instance's id joined at launch
   (`paths::instance_state_dir`), so a `StateDir` naming the root is the parent of the instance's folder.
 - The Windows installer's facts repeat in: `installer/AGENTS.md` (all, with the test plan),
+  `installer/TEST-PLAN.md` (its own numbered steps: the `bin\` file list, the shortcut's target, the
+  stopper's argv, the login-entry steps 17 and 23, the footnotes). Nothing checks it (the site builds
+  `docs/` alone), so after a program ships or retires grep its exe name and the old program's word in
+  that file: a step that tells the tester to "start the configurator" survives every lint.
   `build-packaging.md` (intro and file table, "The MSIs (Windows)", the Install table and bullets),
   `build-pipeline.md` (intro, Options, re-run table, OS table, "Where things land", footguns), the
   README (intro, features, steps, tree, config table, command table, Packaging), `AGENTS.md` (overview,
@@ -457,6 +461,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A new web UI check goes in `AGENTS.md` Commands, `coder.md` and the bff README's web UI section.
 - A Windows manager message key is named only in `installer/AGENTS.md`'s manager bullet: grep `cli.toml`'s
   old key in every `.md` after a rename.
+- The login-entry rule is in TWO modules and the docs must name both: `crates/app/src/startup.rs`
+  removes 2.4's entry (`migrate::OLD_LOGIN_ENTRY`, the HKCU Run value with its `StartupApproved\Run`
+  twin, the XDG `.desktop`), `crates/cli/src/login.rs` removes this app id's (`org.privateai.Config`)
+  when its command runs the retired GUI (`command_runs_gui`: the configurator's exe with any command,
+  or a `pai` exe with `gui`); any other command is the user's. Both run at every `pai` start
+  (`main.rs`), nothing is written.
 - A renamed heading renames its anchor: grep `#<old-slug>` in every `.md` (the root README links into
   `crates/README.md`) before and after.
 - When a `PLAN.md` step closes, grep `step <N>` (not only `PLAN.md step <N>`) in every `.md` and in
@@ -670,6 +680,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A command run on an older install's `pai-config.exe` gets exit 2 (it is a GUI, not a command line):
   that is why the MSI's stopper tries `pai.exe` first and takes `pai-config.exe` only when there is no
   `pai.exe` beside it (`installer/msi-stop-processes.ps1`).
+- Docs that say the code carries no `pai-config`, no GUI package, or no `/force:multiple` cite the pins,
+  not a grep: `crates/core/src/tests/gui_gone_lint.rs` (no source under `crates/` names the retired GUI,
+  the functions only it called (`repair_entry`, `signal_close`, ...) or the HW Monitor's `Sampler`,
+  outside its whitelist) and `xtask/src/ci_windows.rs` (the generated `.cargo/config.toml` sets no
+  `rustflags`). The docs' "graceful stop" wording follows `installer/msi-stop-processes.ps1`'s arguments,
+  which `xtask/src/common/msi_tests.rs` pins, so read the script before rewording it (GR7a/GR7b, 2026-11-29).
 - A check done by hand on an old layout (an `strace`, a run) is not true of the new one: say it was not
   repeated. Sizes measured on an old package split are not the new packages'.
 - Absolute sentences ("No config file is shipped", "overwritten on every upgrade") break when a package

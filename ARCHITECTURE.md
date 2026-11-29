@@ -427,7 +427,8 @@ type-checked only, never run on Windows, and the save never run against a real l
    call was already recorded). The thread dies with the manager process: a manager stop (an
    upgrade, `Stop-Service`) during the wait leaves the instance stopped, with no record.
 6. **Clients**: `server_control::client_saves_snapshots` is true only for `Backend::Direct`; the
-   GUI's stop worker and `pai server stop|restart|stop-and-close` save only then. The restore after a
+   `pai control stop|restart` save only then (the GUI's stop worker and `stop-and-close` went in
+   2.99.1, GR3 and GR7a; the MSI's graceful stop runs `pai control stop`). The restore after a
    start is unchanged (slice 9d).
 
 Departures, all accepted: the timeout set again at start (harmless redundancy for services an

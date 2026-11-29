@@ -528,6 +528,14 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   first); `windows/package.rs`'s `bundled` map is keyed by the dist label; the engine revision is
   `components::LLAMA_CPP_REVISION` and a bump moves the packages' Depends. Pin a file that must land in
   one package by reusing the test module's helpers.
+- An MSI icon in the framework's `.wxs`: its own `Component` under `<StandardDirectory Id="DesktopFolder" />`
+  (WiX v4 wants the element, not a `Directory Id="DesktopFolder"`: WIX5437), a `Shortcut` with
+  `Target="[BINFOLDER]pai.exe" Arguments="web" Show="minimized"`, a `RemoveFolder On="uninstall"`, and an
+  HKCU `Software\private-ai` `RegistryValue` with a `Name` no other component uses, as its `KeyPath`
+  (ICE38/ICE43: one shared value makes the second icon a component Windows Installer already counts as
+  installed for the next user). `DesktopFolder` is in no ICE91 per-user-only list, so a per-machine
+  package lands the icon on the public desktop (Microsoft: the DesktopFolder property page, and
+  Installation Context's folder table). `wix msi validate` is the only real check, in CI.
 - `CreateModelProfile` takes ONE source key: the manager's `create_source_shape` refuses `model` beside
   `hf-repo` (`model-profile-bad-source`) and any `PLACEMENT_KEYS` key in `values`
   (`model-profile-placement-key`), and `check_entry_values` refuses a STAY key inside an entry
