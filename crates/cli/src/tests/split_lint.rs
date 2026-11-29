@@ -92,7 +92,7 @@ fn stop_and_close_still_closes_the_gui() {
 
     let name = concat!("org.privateai.Config", ".close");
     let mut files = Vec::new();
-    for c in ["app", "cli", "config"] {
+    for c in ["app", "cli"] {
         rust_files(&crates().join(c).join("src"), &mut files);
     }
     let spelling: Vec<_> = files

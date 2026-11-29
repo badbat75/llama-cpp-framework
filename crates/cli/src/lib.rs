@@ -11,6 +11,8 @@ pub use pai_app::{migration, strings};
 use pai_core::paths;
 
 pub mod cli;
+pub mod login;
+pub mod web;
 // Cross-cutting tests (the data-root e2e, the source and lock lints) live
 // under src/tests/; per-module unit tests stay inline in their own files.
 #[cfg(test)]

@@ -27,6 +27,16 @@ anyhow = "1"
 # `bench run --image` reads an image prompt's kind. Already in the lock.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
+# The Win32 calls of `login.rs` (the per-user Run key) and `web.rs` (the
+# shell's open), same version as pai-app's. Each module is a feature.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 pai-core = { path = "../core", features = ["test-support"] }
 # pai-app's test doubles (the fake manager backend a test build picks), so

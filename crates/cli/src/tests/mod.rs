@@ -79,3 +79,21 @@ fn model_profile_delete_files_e2e() {
         model_profile::model_profile_delete_files_e2e,
     );
 }
+
+/// The stale start-at-login entry, in the autostart directory of the running
+/// user (login.rs). Isolated: the phase names the entry with `XDG_CONFIG_HOME`,
+/// and that variable is process-wide, as the data root is. The Windows Run
+/// value needs no phase: it is a registry value, and its decision is unit
+/// tested through the seam.
+#[cfg(target_os = "linux")]
+#[test]
+fn login_entries_e2e() {
+    // ── The autostart entry naming the configurator goes at each start ────
+    isolated("tests::login_entries_e2e", crate::login::login_entries_e2e);
+}
+
+#[test]
+fn web_open_e2e() {
+    // ── `pai web` opens `[Bff] Listen` of the framework's bff.ini (web.rs) ─
+    isolated("tests::web_open_e2e", crate::web::web_open_e2e);
+}

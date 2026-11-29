@@ -1,7 +1,9 @@
 //! The `pai` executable as a user runs it. Every run gets its own data root
-//! (`PRIVATE_AI_DATA_ROOT`, set on the child only, so no other test races it)
-//! and a system bus that does not exist: nothing here reaches the real tree
-//! or the real manager. Only commands that read neither are run.
+//! (`PRIVATE_AI_DATA_ROOT`, set on the child only, so no other test races it),
+//! its own config home (`XDG_CONFIG_HOME`, so a start-at-login entry resolves
+//! inside the temp tree) and a system bus that does not exist: nothing here
+//! reaches the real tree, the real autostart directory or the real manager.
+//! Only commands that read neither are run.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -18,6 +20,7 @@ fn pai(root: &Path, args: &[&str]) -> Run {
     let mut child = Command::new(env!("CARGO_BIN_EXE_pai"))
         .args(args)
         .env("PRIVATE_AI_DATA_ROOT", root)
+        .env("XDG_CONFIG_HOME", root.join(".config"))
         .env(
             "DBUS_SYSTEM_BUS_ADDRESS",
             format!("unix:path={}", root.join("no-bus").display()),
@@ -72,6 +75,7 @@ fn help_lists_the_commands_and_no_gui() {
         commands,
         [
             "server",
+            "web",
             "model-profile",
             "instance-profile",
             "instance",
@@ -160,6 +164,40 @@ fn bench_run_help_names_the_model_profile_flag() {
         !r.stdout.contains("--preset"),
         "the retired flag must not appear: {}",
         r.stdout
+    );
+}
+
+/// The configurator no longer ships, so an autostart entry that starts it
+/// starts nothing: every start of `pai` removes the entry naming it, and keeps
+/// one naming `pai web`, which is this release's own shortcut. The entry is the
+/// XDG autostart file, and `pai` resolves it in the run's own config home
+/// (`XDG_CONFIG_HOME`, which `pai` sets on the child), never the real one.
+#[cfg(target_os = "linux")]
+#[test]
+fn every_start_removes_a_stale_autostart_entry() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let autostart = dir.path().join(".config").join("autostart");
+    std::fs::create_dir_all(&autostart).expect("autostart dir");
+    let gui = "[Desktop Entry]\nType=Application\nName=Private AI Framework\n\
+               Exec=\"/usr/bin/pai-config\" gui --minimized\n";
+    let web = "[Desktop Entry]\nType=Application\nName=Private AI web UI\n\
+               Exec=\"/usr/bin/pai\" web\n";
+    std::fs::write(autostart.join("org.privateai.Config.desktop"), gui).expect("gui entry");
+    std::fs::write(autostart.join("org.privateai.Web.desktop"), web).expect("web entry");
+    let r = pai(dir.path(), &["--version"]);
+    assert_eq!(r.code, Some(0), "stderr: {}", r.stderr);
+    assert!(
+        !autostart.join("org.privateai.Config.desktop").exists(),
+        "the entry that starts the configurator goes: {}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert_eq!(
+        std::fs::read_to_string(autostart.join("org.privateai.Web.desktop"))
+            .ok()
+            .as_deref(),
+        Some(web),
+        "the entry naming `pai web` stays"
     );
 }
 

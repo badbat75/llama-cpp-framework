@@ -64,6 +64,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   phase's COMMENT about its fixture ("the node holds 8581 and 8692") is not the fixture, read the seed's
   bytes, and add up every phase that pins the same rule before reporting: five pins agreed with the rule
   and two did not, and the two sat in the one phase whose comment was stale.
+- A single red unsatisfiable by construction: a test that makes its temp dir read-only (0o555), PROVES
+  it by removing the file, then chmods the dir back to 0o755 and asserts the removal FAILED (GR2b1
+  `gr2b1_a_failed_removal_is_silent`): the dir is writable at the call, so any correct removal succeeds
+  and the assert reddens for a non-root user, while under root the same test skips itself. The chmod
+  back belongs after the asserts (tempdir needs a writable dir to clean up). Report the line, do not
+  make production refuse in a writable directory.
 - Flakes: reproduce solo, state it, move on. The manager's D-Bus and gpu-probe tests under load, the
   colliding-writes gate of the `manager_dbus_waits_e2e` phase (`the first write returns`, a 5 s
   `GATE_WAIT`) when a cargo build runs beside the suite (since TS2b each phase runs solo in a child of
@@ -157,6 +163,13 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   the report says so. A lib-root `use` needed only in `cfg(target_os = "linux")` code is `unused_imports`
   elsewhere: gate it, and put a windows-sys feature a crate calls in that crate's own manifest. Say when a file the check does not
   compile is involved (`crates/core/src/client/dbus.rs` is Linux-only).
+- The Win32 calls of a seam (`login.rs`'s Run key, `web.rs`'s opener) are windows-sys 0.61, the lock's
+  version, already in the registry cache so the Windows check resolves offline. Its declarations sit
+  under `src/Windows/Win32/…`; `ShellExecuteW` is gated on `Win32_UI_WindowsAndMessaging` as well as
+  `Win32_UI_Shell` (its parameter is a `SHOW_WINDOW_CMD`), answers an `HINSTANCE` where success is
+  `ret as isize > 32`, and a `REG_SZ` is read by calling `RegGetValueW` twice (a null buffer for the
+  size, then the buffer). `RegDeleteKeyValueW` answers `ERROR_FILE_NOT_FOUND` for an absent value: that
+  is the goal state, not a failure.
 - Every phase of the manager's data-root e2e is its own `#[test]` in
   `crates/manager/src/tests/mod.rs` (TS2b): run one solo with
   `cargo test -p pai-manager --lib tests::<phase> -- --exact`. A new phase joins that file as

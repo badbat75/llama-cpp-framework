@@ -24,6 +24,9 @@ pub enum Command {
     /// Server-wide settings (server.ini).
     #[command(subcommand)]
     Server(ServerCmd),
+    /// Open the framework's web UI in the browser, at the address its service
+    /// listens at.
+    Web,
     /// Per-model profiles (models.ini).
     #[command(name = "model-profile", subcommand)]
     ModelProfile(ModelProfileCmd),
@@ -722,6 +725,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Control(c) => run_control(c),
         Command::Bench(c) => run_bench(c),
         Command::Config(c) => run_config(c),
+        Command::Web => crate::web::run_web(),
     }
 }
 
