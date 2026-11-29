@@ -10,9 +10,15 @@
 //!   that ended, the answer is 401 `{"key": "session-required", "args": []}`
 //!   and the manager is never even connected to.
 //! - `GET /api/profiles/server` is `[{"id", "engine", "port", "tags",
-//!   "instance"}]` in the manager's order, `instance` the id using the profile
-//!   or `null`. The bff's own account asks (no principal), as the instances
-//!   list does.
+//!   "instance", "usedBy"}]` in the manager's order, `instance` the id using the
+//!   profile or `null`, and `usedBy` (IP4g) the ids of the instance profiles
+//!   that name it, in the instance profile pool's order, `[]` when none does.
+//!   That list is one of the manager's `As` methods, so the read names the
+//!   signed-in user as its principal; `ServerProfiles()` answers to any caller.
+//!   A pool the manager cannot read is no failure of the server profile read:
+//!   the rows answer `usedBy: []`. The exception (IP4g round 2): a pool read
+//!   the manager refuses for the signed-in user is the read's own failure, 403
+//!   `session-not-administrator` with the session ended.
 //! - `POST /api/profiles/server` `{"engine", "id", "port"?}` answers 201
 //!   `{"id"}`. The bff checks the body first and the manager checks again: 422
 //!   `{"key","args","field"}` with `field` `engine`, `id` or `port`, 400
@@ -24,7 +30,10 @@
 //! - `GET`/`PUT /api/profiles/server/{id}` are today's server document and
 //!   save keyed by the profile's own file (`server@<id>.ini`), the document
 //!   gaining `instance`, read from `Instances()` (whose failure is its own
-//!   answer, never `null`, which would offer Delete), and `defaults.StateDir`
+//!   answer, never `null`, which would offer Delete), `usedBy` (IP4g, the
+//!   instance profiles naming it, read from `InstanceProfiles()`, a pool that
+//!   cannot be read answering `[]` and one refusing the user answering 403),
+//!   and `defaults.StateDir`
 //!   the using instance's folder, `null` when unused; the save answers
 //!   `{"revision", "running"}` with the state of the instance using it,
 //!   `false` when unused, and `true` when the state is unknown: a record read
@@ -53,8 +62,8 @@ use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::{
-    Affected, ClientError, InstanceInfo, InstanceState, ManagerClient, ManagerFile,
-    NotConvergedRow, ServerProfileInfo,
+    Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
+    ManagerFile, NotConvergedRow, ServerProfileInfo,
 };
 use pai_core::{checks, paths, server_cfg};
 use serde_json::{json, Value};
@@ -99,6 +108,10 @@ type Written = Arc<Mutex<Vec<(String, String)>>>;
 
 /// The principal each connect was asked for.
 type Principals = Arc<Mutex<Vec<Option<String>>>>;
+
+/// The principal of every recorded call, in the call log's own order: the fake
+/// leaves one entry per call, so `calls()[i]` was asked of `actors_of(actors)[i]`.
+type Actors = Arc<Mutex<Vec<Option<String>>>>;
 
 /// The text of one profile's file, as a create writes it: the defaults with
 /// that port, the directories left unset.
@@ -147,11 +160,26 @@ fn row(id: &str, profile: &str, port: u16) -> InstanceInfo {
     }
 }
 
+/// One row of `instance_profiles`: the instance profile `id`, running the
+/// server profile `server`.
+fn iprof(id: &str, server: &str) -> InstanceProfileInfo {
+    InstanceProfileInfo {
+        id: id.to_string(),
+        server_profile: server.to_string(),
+        entries: Vec::new(),
+        revision: String::new(),
+    }
+}
+
 /// What the fake manager answers. A manager that knows the pool, has one file
 /// per profile of the pool, and the record of `used`.
 struct Fixture {
     /// What `server_profiles` answers.
     profiles: Result<Vec<ServerProfileInfo>, ClientError>,
+    /// What `instance_profiles` answers: the instance profile pool, in the
+    /// pool's own order (IP4g: the source of a row's and the document's
+    /// `usedBy`).
+    ipool: Result<Vec<InstanceProfileInfo>, ClientError>,
     /// What `create_server_profile` answers.
     create: Result<(), ClientError>,
     /// What `copy_server_profile` answers (CP2: `POST` with `from`).
@@ -184,6 +212,7 @@ impl Default for Fixture {
     fn default() -> Fixture {
         Fixture {
             profiles: Ok(Vec::new()),
+            ipool: Ok(Vec::new()),
             create: Ok(()),
             copy: Ok(()),
             delete: Ok(()),
@@ -240,6 +269,23 @@ impl Fixture {
         self
     }
 
+    /// The instance profile pool gains one section per `(id, server profile)`
+    /// entry, in that order: the pool a row's and the document's `usedBy` is
+    /// read from (IP4g).
+    fn ipool(mut self, entries: &[(&str, &str)]) -> Fixture {
+        let mut rows = self.ipool.expect("the instance profile pool answers");
+        rows.extend(entries.iter().map(|(id, server)| iprof(id, server)));
+        self.ipool = Ok(rows);
+        self
+    }
+
+    /// `instance_profiles` answers `fail`: the instance profile pool cannot be
+    /// read.
+    fn ipool_fails(mut self, fail: ClientError) -> Fixture {
+        self.ipool = Err(fail);
+        self
+    }
+
     /// What every verb that answers affected instances answers: `running` the
     /// ids, `not_converged` rows of `(instance, key, args)`.
     fn affected(mut self, running: &[&str], not_converged: &[(&str, &str, &[&str])]) -> Fixture {
@@ -279,17 +325,23 @@ impl Fixture {
 /// A manager that answers from a [`Fixture`] and logs every call (`profiles`,
 /// `create <engine> <id> <port>`, `copy <engine> <from> <id>`,
 /// `delete <engine> <id>`, `read <name>`,
-/// `write-if <name>`, `status <id>`, `instances`).
+/// `write-if <name>`, `status <id>`, `instances`, `instance-profiles`), leaving
+/// each call's principal beside it in `actors`.
 struct FakeManager {
     fixture: Fixture,
     log: Log,
+    /// The principal this connect was handed: `None` is the bff's own account.
+    principal: Option<String>,
+    /// Where every call leaves its principal, in the log's own order.
+    actors: Actors,
 }
 
 impl FakeManager {
-    fn new(log: &Log, fixture: &Fixture) -> FakeManager {
+    fn new(log: &Log, fixture: &Fixture, principal: Option<&str>, actors: &Actors) -> FakeManager {
         FakeManager {
             fixture: Fixture {
                 profiles: fixture.profiles.clone(),
+                ipool: fixture.ipool.clone(),
                 create: fixture.create.clone(),
                 copy: fixture.copy.clone(),
                 delete: fixture.delete.clone(),
@@ -304,10 +356,17 @@ impl FakeManager {
                 written: fixture.written.clone(),
             },
             log: log.clone(),
+            principal: principal.map(str::to_string),
+            actors: actors.clone(),
         }
     }
 
     fn record(&self, call: String) {
+        let principal = self.principal.clone();
+        self.actors
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(principal);
         self.log
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -438,10 +497,18 @@ impl ManagerClient for FakeManager {
         std::thread::sleep(self.fixture.delay);
         self.fixture.profiles.clone()
     }
+    fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+        self.record("instance-profiles".into());
+        self.fixture.ipool.clone()
+    }
 }
 
 fn principals_of(p: &Principals) -> Vec<Option<String>> {
     p.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn actors_of(a: &Actors) -> Vec<Option<String>> {
+    a.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn written_of(w: &Written) -> Vec<(String, String)> {
@@ -449,11 +516,11 @@ fn written_of(w: &Written) -> Vec<(String, String)> {
 }
 
 /// A connect that counts the calls and records the principal each was asked
-/// for, handing out `make()` every time.
+/// for, handing out `make(principal)` every time.
 fn connect_logging(
     count: &Arc<AtomicUsize>,
     principals: &Principals,
-    make: impl Fn() -> Result<Client, ClientError> + Send + Sync + 'static,
+    make: impl Fn(Option<&str>) -> Result<Client, ClientError> + Send + Sync + 'static,
 ) -> Connect {
     let (count, principals) = (count.clone(), principals.clone());
     Arc::new(move |principal: Option<&str>| {
@@ -462,7 +529,7 @@ fn connect_logging(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(principal.map(str::to_string));
-        make()
+        make(principal)
     })
 }
 
@@ -561,24 +628,31 @@ struct App {
     log: Log,
     connects: Arc<AtomicUsize>,
     principals: Principals,
+    actors: Actors,
 }
 
 /// The app whose manager answers from `fixture`; the fake is built again at
 /// every connect.
 fn app_for(fixture: Fixture) -> App {
-    app_connecting(move |log| Ok(Box::new(FakeManager::new(log, &fixture)) as Client))
+    app_connecting(move |principal, log, actors| {
+        Ok(Box::new(FakeManager::new(log, &fixture, principal, actors)) as Client)
+    })
 }
 
 /// The app whose connect hands out what `make` answers, so a connect that
-/// fails, hangs, or answers differently each time is testable.
+/// fails, hangs, or answers differently each time is testable. `make` is handed
+/// the principal the connect was asked for, the call log and the cell where each
+/// call leaves its principal.
 fn app_connecting(
-    make: impl Fn(&Log) -> Result<Client, ClientError> + Send + Sync + 'static,
+    make: impl Fn(Option<&str>, &Log, &Actors) -> Result<Client, ClientError> + Send + Sync + 'static,
 ) -> App {
     let log = Log::default();
     let connects = Arc::new(AtomicUsize::new(0));
     let principals = Principals::default();
+    let actors = Actors::default();
     let l = log.clone();
-    let connect = connect_logging(&connects, &principals, move || make(&l));
+    let a = actors.clone();
+    let connect = connect_logging(&connects, &principals, move |p| make(p, &l, &a));
     let clock = FakeClock::new();
     let router = pai_bff::router_with_session(
         connect,
@@ -593,6 +667,7 @@ fn app_connecting(
         log,
         connects,
         principals,
+        actors,
     }
 }
 
@@ -620,6 +695,25 @@ impl App {
             !calls.iter().any(|c| c.starts_with("create")),
             "{what}: {calls:?}"
         );
+    }
+
+    /// The principal of the one call named `call`: `None` for the bff's own
+    /// account. Panics when `call` was asked no times, or more than once: a
+    /// read of the instance profile pool asked twice per request is two reads.
+    fn actor_of(&self, call: &str) -> Option<String> {
+        let log = self.calls();
+        let found: Vec<Option<String>> = log
+            .iter()
+            .zip(actors_of(&self.actors))
+            .filter(|(line, _)| line.as_str() == call)
+            .map(|(_, actor)| actor)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "expected exactly one call {call:?}: {log:?}"
+        );
+        found.into_iter().next().expect("one call")
     }
 
     /// Sign `alice` in and return the cookie the browser sends back.
@@ -955,9 +1049,11 @@ async fn any_other_failure_is_failed_without_the_detail() {
 // ── The list ─────────────────────────────────────────────────────────────
 
 /// `GET /api/profiles/server` is the manager's rows, in its order, each as
-/// `{id, engine, port, tags, instance}`, `instance` the id using it or `null`.
-/// The bff's own account asks: the connect is handed no principal, because
-/// `ServerProfiles()` answers to any caller.
+/// `{id, engine, port, tags, instance, usedBy}`, `instance` the id using it or
+/// `null`. `ServerProfiles()` answers to any caller. IP4g added `usedBy`, read
+/// from the instance profile pool as the signed-in user, which retires this
+/// test's old "the connect is handed no principal" pin: the principal of the
+/// pool read is pinned below, where the read now sits.
 #[tokio::test]
 async fn the_list_is_the_manager_s_rows_in_its_order() {
     let fixture = Fixture {
@@ -973,21 +1069,25 @@ async fn the_list_is_the_manager_s_rows_in_its_order() {
     assert_eq!(
         reply.json(),
         json!([
-            {"id": "big", "engine": ENGINE, "port": 8123, "tags": ["gpu", "edge"], "instance": "default"},
-            {"id": "small", "engine": ENGINE, "port": 0, "tags": [], "instance": null},
+            {"id": "big", "engine": ENGINE, "port": 8123, "tags": ["gpu", "edge"], "instance": "default", "usedBy": []},
+            {"id": "small", "engine": ENGINE, "port": 0, "tags": [], "instance": null, "usedBy": []},
         ]),
         "{}",
         reply.body
     );
+    let mut calls = app.calls();
+    calls.sort();
     assert_eq!(
-        app.calls(),
-        vec!["profiles"],
-        "the list asks the pool, nothing else"
+        calls,
+        vec!["instance-profiles", "profiles"],
+        "the list asks the server pool and the instance profile pool, once each, \
+         nothing else: which of the two it asks first is the bff's"
     );
     assert_eq!(
-        principals_of(&app.principals),
-        vec![None],
-        "the pool list is the bff's own account"
+        app.actor_of("instance-profiles"),
+        Some("alice".to_string()),
+        "the instance profile pool is one of the manager's As methods, so its \
+         read is asked as the signed-in user (IP4g 3)"
     );
 }
 
@@ -1034,6 +1134,226 @@ async fn every_server_profile_route_moves_the_idle_deadline() {
             reply.body
         );
     }
+}
+
+// ── IP4g: usedBy, the instance profiles that name the profile ────────────
+//
+// The rows and the document read the instance profile pool (the manager's
+// `InstanceProfiles()`, the same read `instance_pool.rs` answers a profile's
+// `usedBy` from) and list, in that pool's order, the instance profiles whose
+// `server` names the profile.
+
+/// IP4g 1: a row's `usedBy` is the instance profiles naming the profile, in the
+/// pool's order: the pool is `alpha` on `big`, `beta` on `default`, `gamma` on
+/// `big`, so `big` answers `["alpha", "gamma"]` and not the other way round.
+/// IP4g 2: a profile no instance profile names answers `[]`.
+#[tokio::test]
+async fn a_row_lists_the_instance_profiles_that_name_it_in_pool_order() {
+    let app = app_for(Fixture::pool(&[("big", 8123), ("spare", 8124)]).ipool(&[
+        ("alpha", "big"),
+        ("beta", "default"),
+        ("gamma", "big"),
+    ]));
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let rows = reply.json();
+    assert_eq!(rows[0]["id"], json!("big"), "{}", reply.body);
+    assert_eq!(
+        rows[0]["usedBy"],
+        json!(["alpha", "gamma"]),
+        "the profiles naming it, in the pool's order: {}",
+        reply.body
+    );
+    assert_eq!(
+        rows[1]["usedBy"],
+        json!([]),
+        "no instance profile names the spare: {}",
+        reply.body
+    );
+}
+
+/// IP4g 1: the document's `usedBy` is the row's list: the instance profiles
+/// whose `server` names the profile, in the pool's order.
+#[tokio::test]
+async fn the_document_lists_the_instance_profiles_that_name_it_in_pool_order() {
+    let app = app_for(Fixture::pool(&[("big", 8123), ("spare", 8124)]).ipool(&[
+        ("alpha", "big"),
+        ("beta", "default"),
+        ("gamma", "big"),
+    ]));
+    let (reply, _) = app.document("big").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["usedBy"],
+        json!(["alpha", "gamma"]),
+        "the profiles naming it, in the pool's order: {}",
+        reply.body
+    );
+}
+
+/// IP4g 2: the document of a profile no instance profile names answers
+/// `usedBy: []`: the page reads that list to decide whether its Delete may act.
+#[tokio::test]
+async fn the_document_of_an_unnamed_profile_answers_no_used_by() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123), ("spare", 8124)])
+            .ipool(&[("alpha", "big"), ("beta", "default")]),
+    );
+    let (reply, _) = app.document("spare").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["usedBy"],
+        json!([]),
+        "no instance profile names the spare: {}",
+        reply.body
+    );
+}
+
+/// IP4g 3: the list reads the instance profile pool exactly ONCE per request
+/// (`actor_of` answers for one call and no other), as the signed-in user: the
+/// pool's verbs are the manager's `As` methods, asked as the session's user like
+/// the other reads of these routes.
+#[tokio::test]
+async fn the_list_reads_the_instance_profile_pool_once_as_the_signed_in_user() {
+    let app =
+        app_for(Fixture::pool(&[("big", 8123)]).ipool(&[("alpha", "big"), ("beta", "default")]));
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        app.actor_of("instance-profiles"),
+        Some("alice".to_string()),
+        "the pool read is asked as the signed-in user, once"
+    );
+}
+
+/// IP4g 3: the document reads the instance profile pool exactly once per
+/// request, as the signed-in user, beside the record read `instance` comes from.
+#[tokio::test]
+async fn the_document_reads_the_instance_profile_pool_once_as_the_signed_in_user() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123)])
+            .used(&[("default", "big")])
+            .ipool(&[("alpha", "big")]),
+    );
+    let (reply, _) = app.document("big").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        app.actor_of("instance-profiles"),
+        Some("alice".to_string()),
+        "the pool read is asked as the signed-in user, once"
+    );
+}
+
+/// IP4g 4, as the tester decided: a pool the manager cannot read does not fail
+/// the server profile read, it answers `usedBy: []`. Chosen over the route's
+/// existing error because the brief rules the read stands, because the client's
+/// own `used_by` rule says a machine with no pool answers no owner
+/// (`crates/core/src/client.rs`), and because a transport of a manager of an
+/// older protocol answers `InstanceProfiles` with `ClientError::Other`: an error
+/// answer would take the list and every profile's page down for a line the page
+/// can live without. The list answers 200, every row named with its `instance`,
+/// each with `usedBy: []`.
+#[tokio::test]
+async fn a_pool_that_cannot_be_read_leaves_the_list_answered_with_no_used_by() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123), ("spare", 8124)])
+            .used(&[("default", "big")])
+            .ipool_fails(ClientError::Io("the pool file went away".into())),
+    );
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let rows = reply.json();
+    assert_eq!(rows[0]["id"], json!("big"), "{}", reply.body);
+    assert_eq!(
+        rows[0]["instance"],
+        json!("default"),
+        "the row keeps what the server pool answered: {}",
+        reply.body
+    );
+    assert_eq!(
+        rows[0]["usedBy"],
+        json!([]),
+        "a pool that cannot be read names no owner: {}",
+        reply.body
+    );
+    assert_eq!(
+        rows[1]["usedBy"],
+        json!([]),
+        "the same for every row: {}",
+        reply.body
+    );
+}
+
+/// IP4g 4: the document of a pool that cannot be read is answered as it is
+/// today, with `usedBy: []`. The record's own failure stays the record's
+/// failure (`the_document_of_an_unreadable_record_is_the_record_s_failure`):
+/// only the pool read degrades.
+#[tokio::test]
+async fn a_pool_that_cannot_be_read_leaves_the_document_answered_with_no_used_by() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123)])
+            .used(&[("default", "big")])
+            .ipool_fails(ClientError::Io("the pool file went away".into())),
+    );
+    let (reply, _) = app.document("big").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let doc = reply.json();
+    assert_eq!(
+        doc["usedBy"],
+        json!([]),
+        "a pool that cannot be read names no owner: {}",
+        reply.body
+    );
+    assert_eq!(
+        doc["instance"],
+        json!("default"),
+        "the record read still names the instance: {}",
+        reply.body
+    );
+    assert_eq!(
+        doc["values"]["Port"],
+        json!(8123),
+        "the form is read as it is today: {}",
+        reply.body
+    );
+}
+
+/// IP4g round 2: the pool read that REFUSES the signed-in user (a member
+/// removed from `pai`, the manager re-checking membership at every call) is not
+/// a line the page can live without: it is the read's own failure, so the list
+/// answers 403 `session-not-administrator` and ends the session that acted, as
+/// every other route does through `read_failure`: the next request with the
+/// same cookie is 401 `session-required`. Only a pool that cannot be read
+/// degrades to `usedBy: []` (the Io pins above).
+#[tokio::test]
+async fn a_pool_refusing_the_user_is_403_and_ends_the_session_on_the_list() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123)])
+            .used(&[("default", "big")])
+            .ipool_fails(ClientError::NotAuthorized),
+    );
+    let (reply, cookie) = app.list().await;
+    reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
+    app.get("/api/profiles/server", Some(&cookie))
+        .await
+        .assert_session_required();
+}
+
+/// IP4g round 2: the same refusal on the document route: 403
+/// `session-not-administrator` with the session ended, not the 200 with
+/// `usedBy: []` the degraded read answers.
+#[tokio::test]
+async fn a_pool_refusing_the_user_is_403_and_ends_the_session_on_the_document() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123)])
+            .used(&[("default", "big")])
+            .ipool_fails(ClientError::NotAuthorized),
+    );
+    let (reply, cookie) = app.document("big").await;
+    reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
+    app.get("/api/profiles/server/big", Some(&cookie))
+        .await
+        .assert_session_required();
 }
 
 // ── Creating a profile ───────────────────────────────────────────────────
@@ -1434,6 +1754,7 @@ async fn the_document_of_a_used_profile_names_its_instance() {
             "interfaces",
             "limits",
             "revision",
+            "usedBy",
             "values"
         ],
         "the document's members: {}",

@@ -5,12 +5,13 @@
 //! the file an instance reads, named by the profile and not by the instance
 //! (`server.rs` reads it through the record, here the pool lists and edits the
 //! files themselves). The list is the manager's `ServerProfiles()`, which
-//! answers to any caller, so the connect is handed no principal: the session
-//! gates the read, it does not choose who it acts for. Create, delete, the
-//! document and the save act for the signed-in user, the session's user being
-//! the principal of the connect, and the manager re-checks their membership of
-//! `pai` at every call: a refusal is 403 `session-not-administrator` and ends
-//! the session that acted, as on the instance's Server read (`server.rs`).
+//! answers to any caller, beside the `usedBy` of its rows, which is one of the
+//! manager's `As` methods: every route here acts for the signed-in user, the
+//! session's user being the principal of the connect, and the manager
+//! re-checks their membership of `pai` at every call: a refusal is 403
+//! `session-not-administrator` and ends the session that acted, as on the
+//! instance's Server read (`server.rs`). The session gates every read, so a
+//! visitor who has not signed in asks the manager nothing.
 //! Every route reads the session with `Sessions::current`, so a page read or a
 //! write moves the idle deadline.
 //!
@@ -45,7 +46,9 @@ use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::checks;
-use pai_core::client::{Affected, ClientError, ManagerClient, ManagerFile, ServerProfileInfo};
+use pai_core::client::{
+    Affected, ClientError, InstanceProfileInfo, ManagerClient, ManagerFile, ServerProfileInfo,
+};
 use pai_core::paths;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -124,32 +127,41 @@ pub(crate) fn routes(
 }
 
 /// `GET /api/profiles/server`: the pool, the manager's rows in its order, each
-/// `{id, engine, port, tags, instance}`, `instance` the id of the instance
-/// using the profile, `null` when none does.
+/// `{id, engine, port, tags, instance, usedBy}`, `instance` the id of the
+/// instance using the profile, `null` when none does, and `usedBy` the instance
+/// profiles naming it ([`used_by`]). The two reads are one connect, asked as
+/// the session's user: the server pool answers to any caller, the instance
+/// profile pool is an `As` method.
 async fn list(
     connect: Connect,
     timeout: Duration,
     sessions: Arc<Sessions>,
     headers: HeaderMap,
 ) -> Response {
-    let Some((session, _)) = sessions.current(&headers) else {
+    let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    let ask =
-        tokio::task::spawn_blocking(move || -> Result<Vec<ServerProfileInfo>, ClientError> {
-            connect(None)?.server_profiles()
-        });
+    let user = identity.user;
+    let ask = tokio::task::spawn_blocking(move || -> Result<Value, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        let rows = client.server_profiles()?;
+        rows_json(&*client, &rows)
+    });
     match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok(rows))) => axum::Json(rows_json(&rows)).into_response(),
+        Ok(Ok(Ok(rows))) => axum::Json(rows).into_response(),
         Ok(Ok(Err(failure))) => read_failure(&sessions, &session, failure),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
     }
 }
 
-/// The pool's rows as the web UI's list.
-fn rows_json(rows: &[ServerProfileInfo]) -> Value {
-    rows.iter()
+/// The pool's rows as the web UI's list, `usedBy` read from the instance
+/// profile pool on the same connect. A pool that refuses the user is the read's
+/// own failure ([`instance_pool`]).
+fn rows_json(client: &dyn ManagerClient, rows: &[ServerProfileInfo]) -> Result<Value, ClientError> {
+    let pool = instance_pool(client)?;
+    Ok(rows
+        .iter()
         .map(|row| {
             json!({
                 "id": row.id,
@@ -157,8 +169,35 @@ fn rows_json(rows: &[ServerProfileInfo]) -> Value {
                 "port": row.port,
                 "tags": row.tags,
                 "instance": row.instance,
+                "usedBy": used_by(&pool, &row.id),
             })
         })
+        .collect())
+}
+
+/// The instance profile pool. The pool read is the manager's `As` method, so a
+/// refusal of the signed-in user is the read's own failure, answering 403 and
+/// ending the session like every other read here ([`read_failure`]). A pool
+/// that cannot be read is no failure of the server profile read: a row's
+/// `usedBy` is a line the pages can live without, so a pool file that is not
+/// there, and a manager of an older protocol that answers the verb with a
+/// failure, leave every row answering `[]` rather than taking the list and the
+/// pages down (IP4g 4).
+fn instance_pool(client: &dyn ManagerClient) -> Result<Vec<InstanceProfileInfo>, ClientError> {
+    client.instance_profiles().or_else(|failure| match failure {
+        ClientError::NotAuthorized => Err(failure),
+        _ => Ok(Vec::new()),
+    })
+}
+
+/// The instance profiles whose section names the server profile `id`, in the
+/// pool's own order. No verb answers this: the bff reads the pool and pairs the
+/// two (IP4g), as `instance_pool.rs` computes an instance profile's `usedBy`
+/// from the record.
+fn used_by(pool: &[InstanceProfileInfo], id: &str) -> Vec<String> {
+    pool.iter()
+        .filter(|profile| profile.server_profile == id)
+        .map(|profile| profile.id.clone())
         .collect()
 }
 
@@ -341,10 +380,11 @@ async fn remove(
 
 /// `GET /api/profiles/server/{id}`: the profile's document, today's Server form
 /// keyed by the profile's own file, with `instance` naming the instance whose
-/// record names it. The file and the record are two calls of one connect made
-/// for the session's user; a record the manager cannot read is the record's
-/// own failure, never `instance: null`, which would offer a delete of a
-/// profile that is in use.
+/// record names it, and `usedBy` the instance profiles naming it ([`used_by`]).
+/// The file, the record and the instance profile pool are three calls of one
+/// connect made for the session's user; a record the manager cannot read is the
+/// record's own failure, never `instance: null`, which would offer a delete of
+/// a profile that is in use.
 async fn document(
     connect: Connect,
     timeout: Duration,
@@ -361,15 +401,15 @@ async fn document(
         let client = connect(Some(user.as_str()))?;
         let file = profile_file(&*client, &id)?;
         let instance = user_of(&*client, &id)?;
-        Ok((file, instance))
+        let owners = used_by(&instance_pool(&*client)?, &id);
+        Ok((file, instance, owners))
     });
     match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok((file, instance)))) => axum::Json(server::document(
-            &file,
-            key,
-            Owner::Profile(instance.as_deref()),
-        ))
-        .into_response(),
+        Ok(Ok(Ok((file, instance, owners)))) => {
+            let mut doc = server::document(&file, key, Owner::Profile(instance.as_deref()));
+            doc["usedBy"] = json!(owners);
+            axum::Json(doc).into_response()
+        }
         Ok(Ok(Err(failure))) => read_failure(&sessions, &session, failure),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
