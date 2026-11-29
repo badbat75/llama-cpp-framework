@@ -136,6 +136,21 @@ apply.
    With `parallel 2` a second concurrent request starves the first: 457 tokens of prefill at 36 t/s
    and 483 at 20.5 t/s while a 28k prompt held the batch, against ~180 for the long one alone. For a
    single client stream `parallel 1` is the honest setting.
+   **Sizing that reserve** (Inkling-2-Mini-Q8_0, `-sm layer`, experts of blocks 0..17 overridden to
+   ROCm1, `no-host`, 2026-11-29): `ubatch 128 = 2 314 MiB`, `256 = 6 984`, `512 = 13 407` on the card
+   running the graph (99 MiB on the other, 397 on the host), so about **26 MiB per ubatch token**,
+   which is the per-expert buffers: 128 experts x 24 blocks x ubatch x `n_embd` 2304 x 2 B. A bigger
+   batch is paid there, in full, even though only 8 experts are used per token. The same model with
+   the experts of 0..11 overridden instead wants only 7 472 MiB at 512, so the split depth moves the
+   reserve too: measure each shape, do not carry a number across shapes.
+   **The prefill is dispatch bound, not bandwidth bound** (measured 2026-11-29 with `rocm-smi
+   --showuse` sampled during a prefill): both cards read 99% busy while the weight traffic is
+   `3.05 GiB/token x 199 t/s` = 650 GB/s, 25% of the 2 660 GB/s the two cards offer. The graph has
+   `nodes = 13667` per batch because this arch builds one node per expert (128 per block, not one
+   fused `MUL_MAT_ID`), and the scheduler reallocates it every batch (`sched_graph_realloc ... n_same`
+   climbing). So prefill gains come from tokens per expert (bigger `ubatch-size`), not from a smaller
+   quantization, which halves the bytes but keeps the 13 667 kernels. Measured: 178.95 t/s at 128,
+   197.96 at 256, 218-224 at 512 on a ~10-20k prompt.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.
