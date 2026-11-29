@@ -94,12 +94,20 @@ apply.
    layer, 469 MiB stayed on `ROCm_Host`). `n-gpu-layers` > `n_layer_all` then turns pipeline
    parallelism on (`src/llama-context.cpp:590`) and that quadruples the compute pp reserve
    (52 050 MiB asked vs 26 641 MiB without, 32 624 MiB usable): the load dies in
-   `failed to allocate compute pp buffers` after the weights fit. `n-cpu-moe` is the lever that
-   both moves expert weights to RAM and counts as a tensor override, which turns pipeline
-   parallelism off. `fit = on` only adjusts keys the profile leaves unset (batch/ubatch). Budget
-   the global layers' KV first (8 704 MiB for 2 slots at 262 144 tokens, q8_0). The manager's
-   fit check models a layer split over `n_layer_all + 1` positions, so it passes a looped entry
-   that does not fit (`PLAN.md` step 16, IK2): for a looped model trust the load log, not the check.
+   `failed to allocate compute pp buffers` after the weights fit. Budget the global layers' KV
+   first (8 704 MiB for 2 slots at 262 144 tokens, q8_0). The manager's fit check models a layer
+   split over `n_layer_all + 1` positions, so it passes a looped entry that does not fit
+   (`PLAN.md` step 16, IK2): for a looped model trust the load log, not the check.
+   The `compute pp` reserve scales with **`ubatch-size`** (the reserve graph is
+   `min(n_ctx, n_ubatch)` tokens, `src/llama-context.cpp:812`) and with the FULL-context layers:
+   for Inkling `global layers x heads x per-slot ctx x ubatch x 2 B` = 4 x 24 x 262144 x 512 x 2
+   = 23.4 GiB, the log asked 26.6 GiB (computed, same order). So `ubatch-size 128` divides it by
+   4, and `ctx-size` (per slot) by 2 each step. `--fit on` is NO help when `n-gpu-layers` is set:
+   the tracker aborts (`common_fit_params: n_gpu_layers already set by user to 999, abort`).
+   An all-GPU shape (no `n-cpu-moe`) needs `split-mode = tensor` with an even `tensor-split`,
+   which puts ~half of every tensor on each card and, per `src/llama-context.cpp:590`, turns
+   pipeline parallelism off by itself: in layer mode a looped model has all its looped weights on
+   one card, so pipeline parallelism has no second stage and only doubles the buffers.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.

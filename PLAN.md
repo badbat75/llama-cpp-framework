@@ -1419,11 +1419,16 @@ in the compute buffers, not in the weights:
 
 Slices:
 
-- IK1, the placement campaign for the `inkling` entry, with the `optimize-preset` procedure: `n-cpu-moe`
-  moves whole blocks' experts to RAM and, being a tensor override, also switches pipeline parallelism
-  off (the reserve halves: 52 050 to 26 641 MiB measured), and `batch-size` / `ubatch-size` set the
-  reserve's size. Find a shape that starts on the two cards, measure prefill and decode, record the
-  campaign in `benchmarks/bench.db`. The entry's placement is still the 2026-11-27 estimate.
+- IK1, the placement campaign for the `inkling` entry, with the `optimize-preset` procedure, all on
+  the GPUs (the user, 2026-11-29: keep the two cards working together, no expert weights in RAM). The
+  shape to start from is `split-mode = tensor` with `tensor-split = 1,1` (half of every tensor per
+  card, ~13.0 GiB, and pipeline parallelism off by the code, so the reserve is the 26.6 GiB shape and
+  not the 52.1 GiB one) with `ubatch-size = 128` (the reserve graph is `min(n_ctx, n_ubatch)` tokens,
+  so the reserve divides by 4: ~6.6 GiB). Budget per card, from the log's own numbers: 13.0 GiB weights
+  + 4.35 GiB KV + 6.6 GiB reserve (+0.33 GiB mmproj on ROCm1) = 24 GiB of 32.6 GiB. Then sweep
+  `ubatch-size` and `ctx-size` for speed, and record the campaign in `benchmarks/bench.db`.
+  `n-cpu-moe` (experts in RAM) stays as the fallback if the tensor split does not hold, and the entry's
+  placement is still the 2026-11-27 estimate.
 - IK2, the estimator: the full-GPU memory estimate the manager checks before applying a profile models
   a layer split over `n_layer_all + 1` positions (`crates/app/src/gpu_split.rs`), which is not what
   llama.cpp does for a looped architecture, so the manager accepted this entry as fitting. Read the
