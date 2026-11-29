@@ -144,7 +144,7 @@ pub fn run(product: Option<Product>, keep_staging: bool) -> Result<()> {
         needed.push("llama-server");
     }
     if framework {
-        needed.extend(["pai-config", "pai"]);
+        needed.push("pai");
     }
     for exe in needed {
         if !util::is_executable(&bin.join(exe)) {
@@ -155,11 +155,11 @@ pub fn run(product: Option<Product>, keep_staging: bool) -> Result<()> {
         }
     }
     if framework {
-        let built = output(cmd(bin.join("pai-config")).arg("--version"))
+        let built = output(cmd(bin.join("pai")).arg("--version"))
             .and_then(|s| s.split_whitespace().last().map(str::to_string))
             .unwrap_or_default();
         if built != fw_version {
-            bail!("the built pai-config is {built}, Cargo.toml says {fw_version}. Run cargo run -p xtask -- build first.");
+            bail!("the built pai is {built}, Cargo.toml says {fw_version}. Run cargo run -p xtask -- build first.");
         }
     }
     for tool in ["pkgbuild", "otool", "install_name_tool", "codesign"] {

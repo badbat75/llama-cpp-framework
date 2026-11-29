@@ -276,15 +276,6 @@ pub fn stage_in(
     if product == Product::Framework {
         copy(&repo.join("LICENSE"), &dir.join("private-ai-framework.txt"))?;
     }
-    copy(
-        &repo
-            .join("crates")
-            .join("config")
-            .join("ui")
-            .join("fonts")
-            .join("LICENSE"),
-        &dir.join("fluent-system-icons.txt"),
-    )?;
     if web_ui {
         for file in WEB_UI_TEXTS {
             copy(&sources.web_ui_text(file), &dir.join(file))?;
@@ -345,9 +336,8 @@ fn readme(entries: &[Entry], product: Product, web_ui: bool) -> String {
         String::from(
             "The Private AI Framework is under the GNU Affero General Public License,\n\
              version 3 or later (private-ai-framework.txt).\n\n\
-             llama.cpp is under llama.cpp.txt, the icon font of the configurator under\n\
-             fluent-system-icons.txt. The bundled libraries are redistributed under\n\
-             their own licences: the GNU Affero General Public License does not cover\n\
+             llama.cpp is under llama.cpp.txt. The bundled libraries are redistributed\n\
+             under their own licences: the GNU Affero General Public License does not cover\n\
              them, and neither does the MIT licence of llama.cpp:\n\n",
         )
     } else {

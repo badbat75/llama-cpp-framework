@@ -163,6 +163,16 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   the report says so. A lib-root `use` needed only in `cfg(target_os = "linux")` code is `unused_imports`
   elsewhere: gate it, and put a windows-sys feature a crate calls in that crate's own manifest. Say when a file the check does not
   compile is involved (`crates/core/src/client/dbus.rs` is Linux-only).
+- `PRIVATE_AI_LLAMA_CPP_DIR` for the `pai-app` build script is the llama.cpp clone of the RECORDED
+  build root, not the `build/linux/llama.cpp` the command block in `AGENTS.md` spells: this machine's
+  `build/linux/config-build.*` records `build_dir = ~/.cache/private-ai/build-linux`, so the clone is
+  `~/.cache/private-ai/build-linux/llama.cpp` and the repo-relative path does not exist (pai-app's
+  `build.rs` panics naming `src/llama-arch.cpp`). Read the `llama_cpp_dir` line of that config file.
+- xtask's names lints (`names_lint.rs`) read EVERY line of every `.rs` under `xtask/src`, comments and
+  test files included, with one exempted file/line pair per rule: a comment in a test file spelling a
+  retired package name reddens `xtask_names_the_old_packages_only_in_their_constant`. Spell it from the
+  file's own constant (`` `{OLD}-llama` ``) in the comment, and keep production's split-spelled
+  `concat!` constant (the `-con` `"fig"` pair) out of the test files, which may name the name whole.
 - The Win32 calls of a seam (`login.rs`'s Run key, `web.rs`'s opener) are windows-sys 0.61, the lock's
   version, already in the registry cache so the Windows check resolves offline. Its declarations sit
   under `src/Windows/Win32/…`; `ShellExecuteW` is gated on `Win32_UI_WindowsAndMessaging` as well as

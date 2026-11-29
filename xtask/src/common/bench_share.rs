@@ -2,7 +2,7 @@
 //! `<root>/share/benchmarks/` (`/usr/share/private-ai/benchmarks/` on Linux): every published `standard-<X.Y>.ini` with
 //! `standard.versions`, and every prompt in `benchmarks/prompts/` with the
 //! images the image prompts name. The
-//! configurator finds it from its own path (`<root>/bin/pai-config`,
+//! `pai` finds it from its own path (`<root>/bin/pai`,
 //! `paths::bench_share_dir`) and checks each file against the digests built
 //! into it, so every installed version stays runnable.
 

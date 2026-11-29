@@ -2,11 +2,8 @@
 //! staged file. One staged tree goes in, one tree per package comes out, so
 //! no file can land in two packages or in none.
 //!
-//! - `config`: pai-config (the GUI), its language files, the desktop entry
-//!   and its icon.
-//! - `cli`: pai (the command line) and the benchmark method, which both
-//!   front ends read. The GUI package requires it, so a headless server
-//!   installs the command line without the GUI.
+//! - `cli`: pai (the command line) and the benchmark method, which every
+//!   front end reads.
 //! - `bff`: pai-bff, the web service, and its systemd unit (Linux only).
 //! - `core`: pai-manager with the system files of its service (its systemd
 //!   unit, the D-Bus and polkit policies, the sysusers.d entry) and
@@ -45,7 +42,6 @@ pub const ENGINE_VERSIONS_DIR: &str = "usr/share/private-ai/llama.cpp/versions/"
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Component {
-    Config,
     Cli,
     Bff,
     Core,
@@ -56,8 +52,7 @@ pub enum Component {
 }
 
 impl Component {
-    pub const ALL: [Component; 8] = [
-        Component::Config,
+    pub const ALL: [Component; 7] = [
         Component::Cli,
         Component::Bff,
         Component::Core,
@@ -70,7 +65,6 @@ impl Component {
 
     pub fn suffix(self) -> &'static str {
         match self {
-            Component::Config => "config",
             Component::Cli => "cli",
             Component::Bff => "bff",
             Component::Core => "core",
@@ -115,9 +109,6 @@ pub fn of(rel: &str) -> Component {
         }
         if let Some(data) = inner.strip_prefix("share/") {
             return shared_data(data);
-        }
-        if inner == "bin/pai-config" {
-            return Component::Config;
         }
         return private(inner, name);
     }
@@ -174,24 +165,30 @@ pub fn of(rel: &str) -> Component {
     if let Some(data) = path.strip_prefix("usr/share/private-ai/") {
         return shared_data(data);
     }
-    if name == "pai-config" || path.starts_with("usr/share/") {
-        return Component::Config;
-    }
     Component::Llama
 }
 
 /// The owner of a read-only data file, by its path under the data directory
 /// (`/usr/share/private-ai` on Linux, `/opt/private-ai/share` on macOS): the
-/// benchmark method goes with the command line, `cli.toml` (read by pai,
-/// pai-manager and pai-bff) with the core, which every other framework
-/// package requires, the GUI's language files with the GUI.
+/// benchmark method goes with the command line, the texts folder (`cli.toml`,
+/// read by pai, pai-manager and pai-bff) with the core, which every other
+/// framework package requires, and `licenses/<suffix>` with the package whose name it
+/// carries (each package ships its own licence texts, in its own folder).
+/// Anything else of that folder is the engine's, like everything `of` does
+/// not claim.
 fn shared_data(data: &str) -> Component {
-    if data == "strings/cli.toml" {
+    if data.starts_with("strings/") {
         Component::Core
     } else if data.starts_with("benchmarks/") {
         Component::Cli
+    } else if let Some(folder) = data.strip_prefix("licenses/") {
+        let stem = folder.split('/').next().unwrap_or(folder);
+        Component::ALL
+            .into_iter()
+            .find(|c| c.suffix() == stem)
+            .unwrap_or(Component::Llama)
     } else {
-        Component::Config
+        Component::Llama
     }
 }
 

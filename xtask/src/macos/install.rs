@@ -47,15 +47,15 @@ pub fn run(force: bool, dry_run: bool, files: Vec<PathBuf>) -> Result<()> {
         given
     };
     let pkgs = macos_pkg::install_order(pkgs);
-    // private-ai-framework-config-v<fw>-arm64.pkg -> <fw>
-    let config_prefix = format!("{}-v", Component::Config.package());
+    // private-ai-framework-cli-v<fw>-arm64.pkg -> <fw>
+    let config_prefix = format!("{}-v", Component::Cli.package());
     let new_version = pkgs.iter().find_map(|p| {
         let file = name(p);
         file.strip_prefix(&config_prefix)
             .and_then(|r| r.split('-').next())
             .map(str::to_string)
     });
-    let old_version = output(cmd(format!("{FRAMEWORK_DIR}/bin/pai-config")).arg("--version"))
+    let old_version = output(cmd(format!("{FRAMEWORK_DIR}/bin/pai")).arg("--version"))
         .and_then(|s| s.split_whitespace().last().map(str::to_string))
         .unwrap_or_default();
 
@@ -109,12 +109,12 @@ pub fn run(force: bool, dry_run: bool, files: Vec<PathBuf>) -> Result<()> {
     }
 
     if let Some(new_version) = &new_version {
-        let version = output(cmd(format!("{FRAMEWORK_DIR}/bin/pai-config")).arg("--version"))
+        let version = output(cmd(format!("{FRAMEWORK_DIR}/bin/pai")).arg("--version"))
             .and_then(|s| s.split_whitespace().last().map(str::to_string))
             .unwrap_or_default();
         if version != *new_version {
             bail!(
-                "{FRAMEWORK_DIR}/bin/pai-config reports '{}', the package is {new_version}",
+                "{FRAMEWORK_DIR}/bin/pai reports '{}', the package is {new_version}",
                 if version.is_empty() {
                     "nothing"
                 } else {

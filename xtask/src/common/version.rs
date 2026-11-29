@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use std::path::Path;
 
 /// The framework version = the workspace version of the root Cargo.toml,
-/// which every framework crate (pai-core, pai-manager, pai-config) takes.
+/// which every framework crate (pai-core, pai-manager, pai-cli, pai-bff) takes.
 pub fn framework() -> Result<String> {
     let path = util::repo_root().join("Cargo.toml");
     let manifest: toml::Table = toml::from_str(&std::fs::read_to_string(&path)?)

@@ -15,8 +15,8 @@ const FRAMEWORK: &str = "/opt/private-ai";
 
 /// What `xtask build` leaves in the build's `bin/` on macOS (llama.cpp's
 /// executables, its libraries and ggml's backend modules as CMake lays them
-/// out, and pai-config and pai copied beside llama-server).
-const BUILD_BIN: [&str; 10] = [
+/// out, and pai copied beside llama-server).
+const BUILD_BIN: [&str; 9] = [
     "llama-server",
     "llama-bench",
     "llama-cli",
@@ -25,7 +25,6 @@ const BUILD_BIN: [&str; 10] = [
     "libggml-base.dylib",
     "libggml-metal.so",
     "libggml-cpu-apple_m1.so",
-    "pai-config",
     "pai",
 ];
 
@@ -73,11 +72,11 @@ fn the_engine_and_the_framework_have_their_own_prefix() {
 
 /// llama.cpp's executables, libraries and backends go to the engine's
 /// `bin/`, side by side as the build lays them out (ggml finds its backends
-/// beside the executable); pai-config and pai to the framework's.
+/// beside the executable); pai to the framework's.
 #[test]
 fn each_built_file_goes_to_its_own_tree() {
     for file in BUILD_BIN {
-        let want = if file == "pai" || file == "pai-config" {
+        let want = if file == "pai" {
             format!("{FRAMEWORK}/bin/{file}")
         } else {
             format!("{ENGINE}/bin/{file}")
@@ -89,21 +88,15 @@ fn each_built_file_goes_to_its_own_tree() {
 // ── Which packages exist ────────────────────────────────────────────────
 
 /// The engine is `llama.cpp` and its Vulkan runtime (Metal is part of the
-/// system; no ROCm, no CUDA); the framework is the GUI, the command line
-/// and `core`, which holds `cli.toml`, the text every program prints. No
-/// manager and no web service on macOS.
+/// system; no ROCm, no CUDA); the framework is the command line and `core`,
+/// which holds `cli.toml`, the text every program prints. No manager and no
+/// web service on macOS.
 #[test]
 fn macos_packages_the_engine_with_vulkan_and_the_framework_without_services() {
     use Component::*;
     assert_eq!(of_product(Some(Product::Llama), false), vec![Llama, Vulkan]);
-    assert_eq!(
-        of_product(Some(Product::Framework), false),
-        vec![Config, Cli, Core]
-    );
-    assert_eq!(
-        of_product(None, false),
-        vec![Config, Cli, Core, Llama, Vulkan]
-    );
+    assert_eq!(of_product(Some(Product::Framework), false), vec![Cli, Core]);
+    assert_eq!(of_product(None, false), vec![Cli, Core, Llama, Vulkan]);
 }
 
 /// Every installed path to its package: the engine's tree to `llama.cpp`
@@ -122,16 +115,10 @@ fn macos_files_of_the_split_go_to_their_package() {
         (moltenvk_path(), Component::Vulkan),
         ("/usr/local/bin/llama-server".into(), Component::Llama),
         ("/usr/local/bin/pai".into(), Component::Cli),
-        ("/usr/local/bin/pai-config".into(), Component::Config),
         (format!("{FRAMEWORK}/bin/pai"), Component::Cli),
-        (format!("{FRAMEWORK}/bin/pai-config"), Component::Config),
         (
             format!("{FRAMEWORK}/share/strings/cli.toml"),
             Component::Core,
-        ),
-        (
-            format!("{FRAMEWORK}/share/strings/en_US.toml"),
-            Component::Config,
         ),
         (
             format!("{FRAMEWORK}/share/benchmarks/specs/standard-1.1.ini"),
@@ -192,9 +179,8 @@ fn a_staged_macos_tree_splits_into_engine_and_framework_packages() {
                 let in_engine = rel.starts_with(&format!("{ENGINE}/"))
                     || rel.starts_with("/usr/local/share/vulkan/")
                     || rel.starts_with("/usr/local/bin/llama-");
-                let in_framework = rel.starts_with(&format!("{FRAMEWORK}/"))
-                    || rel == "/usr/local/bin/pai"
-                    || rel == "/usr/local/bin/pai-config";
+                let in_framework =
+                    rel.starts_with(&format!("{FRAMEWORK}/")) || rel == "/usr/local/bin/pai";
                 match c.product() {
                     Product::Llama => assert!(in_engine, "{} holds {rel}", c.package()),
                     Product::Framework => {
@@ -216,10 +202,6 @@ fn macos_file_names_follow_the_split() {
     for (c, want) in [
         (Component::Llama, "llama.cpp-v1.0.0-arm64.pkg"),
         (Component::Vulkan, "llama.cpp-vulkan-v1.4.328.1-arm64.pkg"),
-        (
-            Component::Config,
-            "private-ai-framework-config-v2.99.1-arm64.pkg",
-        ),
         (Component::Cli, "private-ai-framework-cli-v2.99.1-arm64.pkg"),
         (
             Component::Core,
@@ -263,7 +245,7 @@ fn macos_package_versions_follow_the_split() {
         version(Component::Vulkan, "2.99.1", "v1.0.0", "1.4.328.1"),
         "1.4.328.1"
     );
-    for c in [Component::Config, Component::Cli, Component::Core] {
+    for c in [Component::Cli, Component::Core] {
         assert_eq!(
             version(c, "2.99.1", "v1.0.0", "1.4.328.1"),
             "2.99.1",
@@ -282,7 +264,7 @@ fn the_engine_has_its_own_pkg_identifiers() {
         identifier(Component::Vulkan),
         "org.privateai.llama.cpp.vulkan"
     );
-    for c in [Component::Config, Component::Cli, Component::Core] {
+    for c in [Component::Cli, Component::Core] {
         assert_eq!(
             identifier(c),
             format!("org.privateai.framework.{}", c.suffix()),
@@ -312,7 +294,6 @@ fn moltenvk_and_its_manifest_are_the_engine_s() {
 fn install_lays_the_engine_down_before_the_framework() {
     let p = |s: &str| PathBuf::from(format!("/repo/dist/{s}"));
     let given = vec![
-        p("private-ai-framework-config-v2.99.1-arm64.pkg"),
         p("private-ai-framework-cli-v2.99.1-arm64.pkg"),
         p("private-ai-framework-core-v2.99.1-arm64.pkg"),
         p("llama.cpp-v1.0.0-arm64.pkg"),
@@ -324,7 +305,6 @@ fn install_lays_the_engine_down_before_the_framework() {
         vec![
             p("llama.cpp-v1.0.0-arm64.pkg"),
             p("llama.cpp-vulkan-v1.4.328.1-arm64.pkg"),
-            p("private-ai-framework-config-v2.99.1-arm64.pkg"),
             p("private-ai-framework-cli-v2.99.1-arm64.pkg"),
             p("private-ai-framework-core-v2.99.1-arm64.pkg"),
             p("mine.pkg"),
@@ -469,12 +449,9 @@ fn macos_package_refuses_a_build_that_is_not_a_release() {
 #[test]
 fn a_minimal_macos_build_packages_no_vulkan_runtime() {
     use Component::*;
-    assert_eq!(of_product(None, true), vec![Config, Cli, Core, Llama]);
+    assert_eq!(of_product(None, true), vec![Cli, Core, Llama]);
     assert_eq!(of_product(Some(Product::Llama), true), vec![Llama]);
-    assert_eq!(
-        of_product(Some(Product::Framework), true),
-        vec![Config, Cli, Core]
-    );
+    assert_eq!(of_product(Some(Product::Framework), true), vec![Cli, Core]);
 }
 
 /// The minimal engine `.pkg` never passes for the release: its file carries
@@ -490,7 +467,7 @@ fn a_minimal_macos_engine_pkg_says_so_in_its_name() {
         components::is_file_of(Component::Llama, &engine),
         "{engine}"
     );
-    for c in [Component::Config, Component::Cli, Component::Core] {
+    for c in [Component::Cli, Component::Core] {
         assert_eq!(
             file_name(c, "2.99.1", "v1.0.0", "1.4.328.1", true),
             file_name(c, "2.99.1", "v1.0.0", "1.4.328.1", false),

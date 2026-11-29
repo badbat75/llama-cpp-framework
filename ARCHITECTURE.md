@@ -5199,6 +5199,15 @@ starts the Windows and macOS CI runs for GR4 and GR5.
    in its new place.
 2. **GR2** (L, `pai-core`, `pai-app`, `pai-cli`): the reference audit. GUI-only modules out of
    `pai-app`, the shared keys moved to `cli.toml`, `en_US.toml` and `Reader::Gui` out of `pai-core`.
+   **Order amended (architect, 2026-11-29): GR2 lands after GR3**, so nothing is moved into
+   `crates/config` only to be deleted, and no slice leaves a crate that does not build. GR2 then
+   deletes rather than moves: `pai_app::kv_cache` and `pai_app::tensor_picker` (used only by
+   `crates/config`), and whatever else the audit finds with no reader left (`arch_tables` and
+   `integrations` stay: `gguf.rs` and `model_profiles.rs` use them); the `en_US.toml` keys still
+   filled by `pai-core` (`checks.rs`, the client's error texts), `pai-app` and `pai-cli` move to
+   `cli.toml`; `Reader::Gui` and its default in `strings.rs` go, the default reader becoming
+   `Reader::Cli`; the `app_split_lint` and `ui_bindings` tests went with `crates/config` in GR3.
+   GR2b is independent of both and can land any time.
    Done when: `pai-app`, `pai-cli`, `pai-core`, `pai-manager` and `pai-bff` build and their tests pass
    with no `en_US.toml`; the strings tests pin that every key a remaining reader fills is in
    `cli.toml`.
@@ -5213,7 +5222,11 @@ starts the Windows and macOS CI runs for GR4 and GR5.
 3. **GR3** (L, workspace and xtask Linux): `crates/config` and Slint out of the workspace;
    `Component::Config` out; `configurator.rs` builds three binaries; the Linux packages without
    `-config`, `-core` with the relations above; `names_lint`, `licenses` and the package tests
-   updated. Done when: the xtask tests pin the three binaries, the absent package and the relations.
+   updated. Done when: the xtask tests pin the three binaries, the absent package and the relations,
+   and xtask still compiles for every OS (`cargo check -p xtask --target x86_64-pc-windows-gnu` and,
+   where the target is installed, `--target aarch64-apple-darwin`): Windows and macOS **packaging**
+   may still expect the GUI until GR4 and GR5 (no release is cut before GR6), but no OS may lose
+   `xtask build` (review 2026-11-29).
    The coordinator's deploy then installs the core, bff and cli packages only. **Real-machine
    check** on this machine at that deploy: the old `-config` package is removed by the upgrade.
 4. **GR4** (L then W, xtask Windows and the MSI): the `pai-config.exe` file and the dialog text out of

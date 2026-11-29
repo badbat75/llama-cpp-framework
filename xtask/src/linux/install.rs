@@ -17,8 +17,8 @@
 //! a program of the packages (by its argv[0] in /usr/bin) or holds a library
 //! of /usr/lib/private-ai: rocBLAS and hipBLASLt load their kernel files
 //! lazily, so a server that outlives the upgrade would read the NEW kernel
-//! files with the OLD libraries. Any other such program (pai-config, pai) is
-//! not reported. The services do not stop it (the manager, the bff and
+//! files with the OLD libraries. Any other such program (a `pai` command, a
+//! llama-bench) is not reported. The services do not stop it (the manager, the bff and
 //! the instances, told by their cgroup): their packages' maintainer scripts
 //! stop them and start them again.
 
@@ -33,13 +33,13 @@ const PRIVATE_LIB_DIR: &str = "/usr/lib/private-ai";
 
 /// Whether a process, by its `/proc/<pid>/cmdline` (NUL-separated, readable
 /// for every user's processes), runs a program of the packages: argv[0] is
-/// one of their executables in /usr/bin (`pai-config`, `pai`, `llama-*`).
+/// one of their executables in /usr/bin (`pai`, `llama-*`).
 /// pai-manager is not: it only runs as the manager's service.
 fn runs_packaged_program(cmdline: &[u8]) -> bool {
     let argv0 = cmdline.split(|&b| b == 0).next().unwrap_or_default();
     argv0
         .strip_prefix(b"/usr/bin/")
-        .is_some_and(|name| name == b"pai-config" || name == b"pai" || name.starts_with(b"llama-"))
+        .is_some_and(|name| name == b"pai" || name.starts_with(b"llama-"))
 }
 
 /// Whether a process, by its `/proc/<pid>/maps`, has a file of
@@ -63,7 +63,7 @@ enum Holder {
     /// A llama-server outside the services, with its `<pid> <exe>` line:
     /// the install refuses.
     Refuses(String),
-    /// Any other program (pai-config, pai, llama-bench...): not reported.
+    /// Any other program (pai, llama-bench...): not reported.
     Ignored,
 }
 
@@ -166,7 +166,6 @@ fn modified(p: &Path) -> Option<std::time::SystemTime> {
 /// nor is a package with no build to compare against.
 fn is_stale(c: Component, package: &Path, build_root: &Path) -> bool {
     let built = match c {
-        Component::Config => "cargo-target/release/pai-config",
         Component::Cli => "cargo-target/release/pai",
         Component::Bff => "cargo-target/release/pai-bff",
         Component::Core => "cargo-target/release/pai-manager",
@@ -179,8 +178,8 @@ fn is_stale(c: Component, package: &Path, build_root: &Path) -> bool {
     )
 }
 
-/// Whether `/usr/bin/pai-config --version` (its last word, `reported`) is
-/// the version of the configurator's package just installed
+/// Whether `/usr/bin/pai --version` (its last word, `reported`) is
+/// the version of the command line's package just installed
 /// (`package_version`, as `Package::read` gives it).
 fn reports_version(reported: &str, package_version: &str) -> bool {
     !reported.is_empty()
@@ -440,14 +439,14 @@ pub fn run(format: Option<&str>, force: bool, dry_run: bool, files: Vec<PathBuf>
     }
 
     // ── Check ───────────────────────────────────────────────────────────
-    let config = Component::Config.package();
-    if let Some(p) = packages.iter().find(|p| p.name == config) {
-        let version = output(cmd("/usr/bin/pai-config").arg("--version"))
+    let cli = Component::Cli.package();
+    if let Some(p) = packages.iter().find(|p| p.name == cli) {
+        let version = output(cmd("/usr/bin/pai").arg("--version"))
             .and_then(|s| s.split_whitespace().last().map(str::to_string))
             .unwrap_or_default();
         if !reports_version(&version, &p.new_version) {
             bail!(
-                "/usr/bin/pai-config reports '{}', the package is {}",
+                "/usr/bin/pai reports '{}', the package is {}",
                 if version.is_empty() {
                     "nothing"
                 } else {

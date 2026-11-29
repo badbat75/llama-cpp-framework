@@ -1,17 +1,17 @@
-//! Package phase (cargo run -p xtask -- package): the Linux build as eight .deb
-//! and eight .rpm packages in ./dist/ (common/components.rs says which file goes
-//! where): the framework's pai-config, pai, pai-bff and core (pai-manager and
+//! Package phase (cargo run -p xtask -- package): the Linux build as seven .deb
+//! and seven .rpm packages in ./dist/ (common/components.rs says which file goes
+//! where): the framework's command line, web service and core (pai-manager and
 //! its services), and the engine, llama.cpp, with its ROCm, CUDA and Vulkan
 //! runtimes. `xtask package llama` packages the engine and its runtimes
 //! alone, from llama.cpp's build tree; `xtask package framework` the
-//! framework's four alone, from cargo's release dir (the llama.cpp clone only
+//! framework's three alone, from cargo's release dir (the llama.cpp clone only
 //! for its release and licence).
 //! The counterpart of the Windows MSI (windows/package.rs). Requires a successful
 //! build; patchelf, dpkg-dev and rpm come from the prerequisites.
 //!
 //! What the packages install together (all from one staged tree), in the
 //! standard layout under /usr:
-//!   /usr/bin/             every llama.cpp executable, pai-config and pai, the real
+//!   /usr/bin/             every llama.cpp executable and pai, the real
 //!                         files (the distributions' llama.cpp packages are
 //!                         refused by Conflicts, so no file is shared)
 //!   /usr/libexec/private-ai/
@@ -33,10 +33,11 @@
 //!                         the benchmark method, read-only: every published
 //!                         standard-<X.Y>.ini and the prompts they pin
 //!   /usr/share/private-ai/strings/
-//!                         the front ends' language files, read-only
+//!                         `cli.toml`, the text every program prints, read-only
 //!   /usr/share/private-ai/licenses/<component>/
 //!                         the licence texts of each package
-//!   /usr/share/           the desktop entry, its icon, the copyright file
+//!   /usr/share/doc/<package>/
+//!                         the copyright file of each package
 //!   /usr/lib/systemd/system/, /usr/lib/sysusers.d/, /usr/share/dbus-1/,
 //!   /usr/share/polkit-1/  the system files of the services, in the core
 //!                         package (linux/system_files.rs), with the
@@ -46,9 +47,11 @@
 //!                         maintainer scripts
 //!
 //! The framework's packages carry the framework's version alone: each requires
-//! the core at its own version (pai-config also pai's), and those that run the
-//! engine (pai-config, pai, the core) llama.cpp at least at the release they
-//! were built against (`components::llama_cpp_min`). The engine carries its
+//! the core at its own version, and those that run the engine (the command
+//! line, the core) llama.cpp at least at the release they were built
+//! against (`components::llama_cpp_min`). The core's upgrade relations name
+//! the configurator's package of 2.99.0 and earlier, which no release builds
+//! any more, and take it out (`OLD_CONFIG`). The engine carries its
 //! own version, `1:<release>+pai<N>` (`components::llama_cpp_version`), and
 //! requires nothing of the framework. A runtime carries its
 //! SDK's version and is optional: llama.cpp recommends the one it was built
@@ -61,8 +64,8 @@
 //! defaults it ships in /usr/share/private-ai/llama.cpp (each only when
 //! missing) and systemd creates at the manager's start
 //! (ConfigurationDirectory=), beside the framework's /etc/private-ai
-//! (bff.ini); only the manager writes them. settings.ini stays
-//! per user, written by pai-config in ~/.config/private-ai on first use.
+//! (bff.ini); only the manager writes them. settings.ini stays per user, in
+//! ~/.config/private-ai, written by `pai` on first use.
 
 use super::build_llama::load_build_env;
 use super::dists;
@@ -94,6 +97,10 @@ const MONOLITH_LAST: &str = "2.2.0";
 const OLD_SPLIT_BEFORE: &str = "2.4.1";
 /// The `.rpm` Release of every package, which a versioned Provides spells too.
 const RPM_RELEASE: &str = "1";
+/// The package of the configurator, which releases up to 2.99.0 shipped and no
+/// release builds any more (`<BASE_NAME>-config`): the core's upgrade relations
+/// take it out, as the files it owned are installed by nothing.
+const OLD_CONFIG: &str = concat!("private-ai-framework", "-config");
 // Relative to the package root.
 const LIB_DIR: &str = "usr/lib/private-ai"; // llama.cpp's libraries, the ggml backends
 const RT_DIR: &str = "usr/lib/private-ai/lib"; // the bundled GPU runtimes
@@ -107,7 +114,7 @@ const RUNPATH: &str =
     "/usr/lib/private-ai:/usr/lib/private-ai/lib:/usr/lib/private-ai/lib/llvm/lib";
 
 /// Where a file the build produces is installed, relative to the package
-/// root: an executable of the build's `bin/` (or `pai-config`, `pai`) in
+/// root: an executable of the build's `bin/` (or `pai`) in
 /// `usr/bin`, a library or ggml backend in the private `usr/lib/private-ai`,
 /// `pai-manager` and `pai-bff` (from cargo's target dir) in
 /// `usr/libexec/private-ai`.
@@ -211,14 +218,6 @@ fn rpm_spec(f: &Fields, license: &str, libraries: &str, root: &Path) -> String {
         (LIBEXEC_DIR, format!("/{LIBEXEC_DIR}")),
         (LIB_DIR, format!("/{LIB_DIR}")),
         ("usr/share/private-ai", "/usr/share/private-ai".to_string()),
-        (
-            "usr/share/applications",
-            "/usr/share/applications/org.privateai.Config.desktop".to_string(),
-        ),
-        (
-            "usr/share/icons",
-            "/usr/share/icons/hicolor/*/apps/org.privateai.Config.png".to_string(),
-        ),
     ] {
         if root.join(dir).is_dir() {
             files.push_str(&line);
@@ -378,8 +377,8 @@ fn cp(flags: &str, srcs: &[PathBuf], dest: &Path) -> Result<()> {
 /// The first build output a package run of `product` (both when None) needs
 /// and does not find under `build_root` as an executable: the engine needs
 /// llama.cpp's build tree (`llama.cpp-cmake/bin/llama-server`), the framework
-/// cargo's release build (`cargo-target/release/`: pai-config, pai,
-/// pai-manager, pai-bff) and nothing of llama.cpp's build tree.
+/// cargo's release build (`cargo-target/release/`: `pai`, `pai-manager`,
+/// `pai-bff`) and nothing of llama.cpp's build tree.
 pub(crate) fn missing_input(build_root: &Path, product: Option<Product>) -> Option<PathBuf> {
     let mut needed = Vec::new();
     if product != Some(Product::Framework) {
@@ -393,7 +392,7 @@ pub(crate) fn missing_input(build_root: &Path, product: Option<Product>) -> Opti
 }
 
 /// The framework's executables, staged from cargo's release dir.
-const FRAMEWORK_EXES: [&str; 4] = ["pai-config", "pai", "pai-manager", "pai-bff"];
+const FRAMEWORK_EXES: [&str; 3] = ["pai", "pai-manager", "pai-bff"];
 
 /// Packages `product` (both when None) into ./dist/; the other product's
 /// packages there are left as they are.
@@ -450,14 +449,14 @@ pub fn run(
     // ── Preconditions ───────────────────────────────────────────────────
     // The build outputs are there (`missing_input`, above).
     let bin = build_dir.join("bin");
-    // A version bump without a rebuild would ship the OLD configurator in a
+    // A version bump without a rebuild would ship the OLD program in a
     // package named after the new version.
     if framework {
-        let built = output(cmd(release.join("pai-config")).arg("--version"))
+        let built = output(cmd(release.join("pai")).arg("--version"))
             .and_then(|s| s.split_whitespace().last().map(str::to_string))
             .unwrap_or_default();
         if built != fw_version {
-            bail!("the built pai-config is {built}, Cargo.toml says {fw_version}. Run cargo run -p xtask -- build first.");
+            bail!("the built pai is {built}, Cargo.toml says {fw_version}. Run cargo run -p xtask -- build first.");
         }
     }
     if engine && which("patchelf").is_none() {
@@ -491,7 +490,7 @@ pub fn run(
     // /usr/lib/private-ai), the library symlinks kept as symlinks.
     // llama.cpp's own test-* harnesses stay out: they are its unit tests, and
     // every executable staged here is a command in /usr/bin. The copies of
-    // pai-config and pai the build leaves there stay out too: the framework
+    // The copy of `pai` the build leaves there stays out too: the framework
     // comes from cargo's release dir.
     let llama_files = |p: &PathBuf| {
         let name = name_of(p);
@@ -518,11 +517,11 @@ pub fn run(
         }
     }
     if framework {
-        // pai-config, pai, pai-manager and pai-bff, from cargo's release dir.
+        // `pai`, `pai-manager` and `pai-bff`, from cargo's release dir.
         let bff = build_root.join("cargo-target/release/pai-bff");
         std::fs::copy(&bff, stage.join(place("pai-bff")))
             .with_context(|| format!("copying {}", bff.display()))?;
-        for exe in ["pai-config", "pai", "pai-manager"] {
+        for exe in ["pai", "pai-manager"] {
             let from = release.join(exe);
             std::fs::copy(&from, stage.join(place(exe)))
                 .with_context(|| format!("copying {}", from.display()))?;
@@ -767,20 +766,6 @@ pub fn run(
         }
     }
 
-    // ── Desktop entry, icon ─────────────────────────────────────────────
-    if framework {
-        let apps = stage.join("usr/share/applications");
-        std::fs::create_dir_all(&apps)?;
-        std::fs::write(apps.join("org.privateai.Config.desktop"), desktop_entry())?;
-
-        let icon = stage_icon(&repo.join("resources/llama.ico"), &stage)?;
-        if icon.is_none() {
-            ui::warn(
-                "No PNG frame in resources/llama.ico: the desktop entry ships without an icon",
-            );
-        }
-    }
-
     // ── The services' system files ──────────────────────────────────────
     system_files::stage(&stage)?;
 
@@ -808,7 +793,7 @@ pub fn run(
         None => sdk_version(dists.find_cuda()),
     };
     let version_of = |c: Component| match c {
-        Component::Config | Component::Cli | Component::Bff | Component::Core => fw_version.clone(),
+        Component::Cli | Component::Bff | Component::Core => fw_version.clone(),
         Component::Llama => engine_version.clone(),
         Component::Rocm => sdk_version(Some(PathBuf::from(&hip_root))),
         Component::Cuda => cuda_version.clone(),
@@ -899,12 +884,6 @@ pub fn run(
             copyright.push_str(&std::fs::read_to_string(dir.join("README.txt"))?);
             copyright.push_str("\nllama.cpp's licence:\n\n");
             copyright.push_str(&std::fs::read_to_string(llama.join("LICENSE"))?);
-            copyright.push_str(
-                "\npai-config embeds the Fluent UI System Icons font, whose licence follows.\n\n",
-            );
-            copyright.push_str(&std::fs::read_to_string(
-                repo.join("crates/config/ui/fonts/LICENSE"),
-            )?);
             std::fs::write(doc.join("copyright"), copyright)?;
         }
 
@@ -979,7 +958,7 @@ pub fn run(
             summary,
             description: &description,
             homepage: homepage(*c, &repo_url),
-            depends_on_llama: matches!(*c, Component::Config | Component::Cli | Component::Core)
+            depends_on_llama: matches!(*c, Component::Cli | Component::Core)
                 .then_some(engine_min.as_str()),
             runtimes: if *c == Component::Llama {
                 &runtimes
@@ -1071,12 +1050,6 @@ fn runtime_copyright(c: Component, version: &str, readme: &str) -> String {
 /// The short and the long description of a package.
 fn texts(c: Component, llama_build: &str) -> (&'static str, String) {
     match c {
-        Component::Config => (
-            "pai-config: graphical configurator for llama-server",
-            "pai-config, the graphical configurator for server.ini and the per-model\n\
-             models.ini, which the manager keeps in /etc/llama.cpp.\n"
-                .to_string(),
-        ),
         Component::Cli => (
             "pai: command line for llama-server, its profiles and benchmarks",
             "pai, the command line of the framework: server.ini and the per-model models.ini\n\
@@ -1095,8 +1068,8 @@ fn texts(c: Component, llama_build: &str) -> (&'static str, String) {
         Component::Core => (
             "pai-manager: the service that runs llama-server for the framework",
             "pai-manager, the framework's service: it keeps server.ini and models.ini in\n\
-             /etc/llama.cpp and runs llama-server as a systemd service, for pai-config,\n\
-             pai and pai-bff. With the systemd units, the D-Bus and polkit policies, the\n\
+             /etc/llama.cpp and runs llama-server as a systemd service, for pai\n\
+             and pai-bff. With the systemd units, the D-Bus and polkit policies, the\n\
              service user and the texts the framework's programs print.\n"
                 .to_string(),
         ),
@@ -1205,14 +1178,14 @@ fn deb_relations(f: &Fields) -> (String, String, String) {
             framework_version()
         ));
     }
-    // What pai-config loads at run time by dlopen, which no link-time
-    // scan sees.
-    if f.component == Component::Config {
-        recommends.push("libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcursor1, libxi6, libegl1".into());
-    }
     let mut conflicts = Vec::new();
     if let Some(old) = old_package(f.component) {
         conflicts = vec![MONOLITH.to_string(), old];
+    }
+    // GR3: no package carries the desktop tool any more, so the core takes its
+    // package out of the machine: the two cannot coexist (Debian Policy 7.4).
+    if f.component == Component::Core {
+        conflicts.push(OLD_CONFIG.to_string());
     }
     // The distributions' packages that carry the same commands in /usr/bin.
     if f.component == Component::Llama {
@@ -1255,13 +1228,21 @@ fn deb_control(
         })
         .collect();
     let (recommends, breaks, conflicts) = deb_relations(f);
-    let takeover = match old_package(f.component) {
-        Some(old) => format!(
-            "Replaces: {MONOLITH}, {old}\nProvides: {old} (= {})\n",
-            f.version
-        ),
-        None => String::new(),
-    };
+    let mut replaces: Vec<String> = Vec::new();
+    let mut takeover = String::new();
+    if let Some(old) = old_package(f.component) {
+        replaces.push(MONOLITH.to_string());
+        replaces.push(old.clone());
+        // Debian Policy 7.6: Provides keeps a dependency on the old name met.
+        takeover.push_str(&format!("Provides: {old} (= {})\n", f.version));
+    }
+    // GR3: the desktop tool's package, whose files Replaces lets go.
+    if f.component == Component::Core {
+        replaces.push(OLD_CONFIG.to_string());
+    }
+    if !replaces.is_empty() {
+        takeover = format!("Replaces: {}\n{}", replaces.join(", "), takeover);
+    }
     format!(
         "Package: {}\nVersion: {}\nArchitecture: {arch}\nMaintainer: {maintainer}\nInstalled-Size: {installed_size}\n{}{}{}{}{takeover}Section: utils\nPriority: optional\n{}Description: {}\n{body}",
         f.component.package(),
@@ -1332,6 +1313,11 @@ fn rpm_relations(f: &Fields) -> String {
         }
         lines.push(format!("Provides:       {old} = {}", evr_text(rpm_evr(f))));
     }
+    if f.component == Component::Core {
+        // GR3: the desktop tool's package goes with the core, rpm's way
+        // (rpm-dependencies(7): Obsoletes removes a package under the name).
+        lines.push(format!("Obsoletes:      {OLD_CONFIG}"));
+    }
     for c in exact_requires(f) {
         lines.push(format!("Requires:       {} = {}", c.package(), f.version));
     }
@@ -1372,68 +1358,6 @@ fn rpm_relations(f: &Fields) -> String {
         }
     }
     lines.join("\n")
-}
-
-/// The configurator's desktop entry, installed as
-/// `usr/share/applications/<app id>.desktop`: the display name, the
-/// executable, and the app id as the icon and the window class.
-fn desktop_entry() -> String {
-    "[Desktop Entry]\n\
-     Type=Application\n\
-     Name=Private AI Framework\n\
-     Comment=Configure and run llama-server and its model profiles\n\
-     Exec=pai-config\n\
-     Icon=org.privateai.Config\n\
-     Terminal=false\n\
-     Categories=Utility;\n\
-     StartupWMClass=org.privateai.Config\n"
-        .to_string()
-}
-
-/// The icon is the largest PNG frame of resources/llama.ico (the same image
-/// the Windows build uses), cut out of the container: an .ico is a directory
-/// of 16-byte entries (size at +8, offset at +12, little endian) after a
-/// 6-byte header, followed by the frames, and its large frames are plain PNG
-/// files. Returns the staged PNG, or None when there is none.
-fn stage_icon(ico: &Path, stage: &Path) -> Result<Option<PathBuf>> {
-    let Ok(data) = std::fs::read(ico) else {
-        return Ok(None);
-    };
-    let u16le = |o: usize| {
-        data.get(o..o + 2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-    };
-    let u32le = |o: usize| {
-        data.get(o..o + 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-    };
-    let count = u16le(4).unwrap_or(0);
-    let (mut best_size, mut best_off) = (0, 0);
-    for i in 0..count {
-        let (Some(size), Some(off)) = (u32le(6 + i * 16 + 8), u32le(6 + i * 16 + 12)) else {
-            continue;
-        };
-        if size > best_size && data.get(off..off + 4) == Some(b"\x89PNG") {
-            best_size = size;
-            best_off = off;
-        }
-    }
-    if best_size == 0 {
-        return Ok(None);
-    }
-    // A PNG's IHDR holds width and height big endian at bytes 16 and 20.
-    let px = data
-        .get(best_off + 16..best_off + 20)
-        .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
-        .unwrap_or(0);
-    let png = stage.join(format!(
-        "usr/share/icons/hicolor/{px}x{px}/apps/org.privateai.Config.png"
-    ));
-    std::fs::create_dir_all(png.parent().unwrap())?;
-    let end = (best_off + best_size).min(data.len());
-    std::fs::write(&png, &data[best_off..end])?;
-    ui::dim(format!("Icon: {px}x{px} from resources/llama.ico"));
-    Ok(Some(png))
 }
 
 fn build_deb(
@@ -1516,12 +1440,8 @@ fn depends_line(f: &Fields, scanned: &str) -> String {
         parts.push(scanned.to_string());
     } else if !f.component.is_runtime() {
         // A runtime asks for nothing it does not bring along; the packages that
-        // hold our programs need the system's C and C++ libraries at the least,
-        // and the GUI its font libraries.
+        // hold our programs need the system's C and C++ libraries at the least.
         parts.push("libc6, libstdc++6, libgcc-s1, libssl3t64 | libssl3".into());
-        if f.component == Component::Config {
-            parts.push("libfontconfig1, libfreetype6".into());
-        }
     }
     for c in exact_requires(f) {
         parts.push(format!("{} (= {})", c.package(), f.version));
@@ -1537,11 +1457,9 @@ fn depends_line(f: &Fields, scanned: &str) -> String {
 }
 
 /// The framework packages this one requires at exactly its own version: the
-/// core's, and for the configurator also the command line's, which holds the
-/// data the GUI reads.
+/// core's, for the command line and the web service.
 fn exact_requires(f: &Fields) -> Vec<Component> {
     match f.component {
-        Component::Config => vec![Component::Cli, Component::Core],
         Component::Cli | Component::Bff => vec![Component::Core],
         _ => Vec::new(),
     }

@@ -1,7 +1,7 @@
-//! The configurator's text files (each language, and `cli.toml`, the messages a CLI
-//! command shares with the GUI), installed read-only beside the binaries:
-//! `<root>/share/strings/` (`/usr/share/private-ai/strings/` on Linux), from `crates/core/strings/`. The configurator
-//! finds them from its own path (`<root>/bin/pai-config`,
+//! The framework's text files (each language, and `cli.toml`, the messages a
+//! command prints), installed read-only beside the binaries:
+//! `<root>/share/strings/` (`/usr/share/private-ai/strings/` on Linux), from `crates/core/strings/`. Every
+//! program finds them from its own path (`<root>/bin/pai`,
 //! `paths::strings_dir`) and reads them at startup.
 
 use super::{ui, util};

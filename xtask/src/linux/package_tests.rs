@@ -17,8 +17,7 @@ fn build_root_with(name: &str, files: &[&str], exec: bool) -> PathBuf {
     root
 }
 
-const CARGO_OUTPUTS: [&str; 4] = [
-    "cargo-target/release/pai-config",
+const CARGO_OUTPUTS: [&str; 3] = [
     "cargo-target/release/pai",
     "cargo-target/release/pai-manager",
     "cargo-target/release/pai-bff",
@@ -45,7 +44,7 @@ fn the_engine_packages_without_the_cargo_build() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// Each of the framework's four executables is required from cargo's
+/// Each of the framework's three executables is required from cargo's
 /// release dir: removing any one names it.
 #[test]
 fn a_missing_framework_executable_is_named() {
@@ -139,53 +138,68 @@ fn fields<'a>(
     }
 }
 
-/// The desktop entry names the product by its display name, runs
-/// `pai-config`, and carries the app id the window sets (the Wayland app
-/// id and X11 class), so the dock matches the window to the entry.
+/// The GUI's desktop entry, its icon and the app id go with it: `run()` on
+/// Linux stages no `.desktop` file, no icon and no `usr/share/applications`
+/// or `usr/share/icons` tree (the `.ico` stays for the Windows MSIs, which
+/// GR4 owns). Read from the code, as the phase needs a build.
 #[test]
-fn the_desktop_entry_names_the_product_and_the_app_id() {
-    let text = desktop_entry();
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[0], "[Desktop Entry]");
-    for line in [
-        "Type=Application",
-        "Name=Private AI Framework",
-        "Comment=Configure and run llama-server and its model profiles",
-        "Exec=pai-config",
-        "Icon=org.privateai.Config",
-        "StartupWMClass=org.privateai.Config",
+fn no_linux_package_stages_a_desktop_entry_or_an_icon() {
+    let code = include_str!("package.rs")
+        .split("\n#[cfg(test)]\nmod tests")
+        .next()
+        .expect("the file's code");
+    for gone in [
+        "desktop_entry",
+        "stage_icon",
+        "usr/share/applications",
+        "usr/share/icons",
+        "org.privateai.Config",
     ] {
-        assert!(lines.contains(&line), "{line} missing:\n{text}");
+        assert!(
+            !code.contains(gone),
+            "package.rs still names {gone}: the GUI's files are staged by nothing"
+        );
     }
-    assert!(!text.contains("llama-cpp"), "{text}");
 }
 
-/// The icon is installed under the app id, the name the desktop entry's
-/// `Icon=` gives.
+/// The fixed `.deb` Depends of a framework package names no graphics
+/// library: the GUI, the only program that needed the font and X libraries,
+/// is packaged by nothing, so no package asks for them.
 #[test]
-fn the_icon_is_staged_under_the_app_id() {
-    let dir = std::env::temp_dir().join(format!("xtask-icon-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    // A PNG whose IHDR says 256x256, in a one-frame ICO.
-    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-    png.extend(256u32.to_be_bytes());
-    png.extend(256u32.to_be_bytes());
-    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
-    let mut ico = vec![0, 0, 1, 0, 1, 0];
-    ico.extend([0, 0, 0, 0, 1, 0, 32, 0]);
-    ico.extend((png.len() as u32).to_le_bytes());
-    ico.extend(22u32.to_le_bytes());
-    ico.extend(&png);
-    let ico_path = dir.join("llama.ico");
-    std::fs::write(&ico_path, &ico).unwrap();
-    let stage = dir.join("stage");
+fn no_fixed_deb_depends_names_the_gui_libraries() {
+    for c in [Component::Cli, Component::Bff, Component::Core] {
+        let f = fields_v(c, FW, &[], None);
+        let depends = depends_line(&f, "");
+        for gone in ["libfontconfig1", "libfreetype6", "libxkbcommon"] {
+            assert!(
+                !depends.contains(gone),
+                "{c:?} depends on {gone}: {depends}"
+            );
+        }
+    }
+}
 
-    let staged = stage_icon(&ico_path, &stage).unwrap();
-    let want = stage.join("usr/share/icons/hicolor/256x256/apps/org.privateai.Config.png");
-    assert_eq!(staged.as_deref(), Some(want.as_path()));
-    assert!(want.is_file());
-    std::fs::remove_dir_all(&dir).unwrap();
+/// The Linux package phase as a whole names no configurator: no branch of
+/// `package.rs` mentions the component, its executable, or a licence read
+/// out of the GUI's directory (the files, the texts, the versions, the
+/// relations and the `copyright` files all read from here). The retired
+/// package's name is allowed, as the relation that takes it out names it.
+#[test]
+fn the_linux_package_phase_names_no_configurator() {
+    let code = include_str!("package.rs")
+        .split("\n#[cfg(test)]\nmod tests")
+        .next()
+        .expect("the file's code");
+    for gone in ["Component::Config", "pai-config", "crates/config"] {
+        assert!(
+            !code.contains(gone),
+            "package.rs still names {gone}:\n{}",
+            code.lines()
+                .filter(|l| l.contains(gone))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
 }
 
 /// The packages of the 2.4 releases and earlier, spelled split so the
@@ -466,31 +480,31 @@ fn rs2_the_engine_packages_ship_the_target_unit_and_its_wants_link() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The configurator requires the command line and the core at its own
-/// version (the framework's packages move together), and llama.cpp at
-/// least at the release it was built against (`1:1.0.0`, any build
-/// revision of it or a later release): a newer llama.cpp installs
-/// without a framework rebuild. The value of a `Requires:` is an
-/// epoch-version-release, so the line spells the engine as the engine's
-/// own spec spells itself: epoch, version and build revision joined with
-/// `-` (rpm-version(7)).
+/// The command line requires the core at its own version (the framework's
+/// packages move together), and llama.cpp at least at the release it was
+/// built against (`1:1.0.0`, any build revision of it or a later release):
+/// a newer llama.cpp installs without a framework rebuild. The value of a
+/// `Requires:` is an epoch-version-release, so the line spells the engine as
+/// the engine's own spec spells itself: epoch, version and build revision
+/// joined with `-` (rpm-version(7)). It requires nothing of the configurator
+/// and pulls no graphics library: the `.deb` of a headless server scans no X
+/// dependency.
 #[test]
-fn the_configurator_requires_cli_and_core_exactly_and_llama_cpp_at_least() {
-    let f = fields_v(Component::Config, FW, &[], Some(ENGINE_MIN));
+fn the_command_line_requires_core_exactly_and_llama_cpp_at_least() {
+    let f = fields_v(Component::Cli, FW, &[], Some(ENGINE_MIN));
     let rpm = rpm_relations(&f);
     for want in [
-        format!("Requires:       private-ai-framework-cli = {FW}"),
         format!("Requires:       private-ai-framework-core = {FW}"),
         format!("Requires:       llama.cpp >= {ENGINE_EVR}"),
     ] {
         assert!(rpm.lines().any(|l| l == want), "{want} missing:\n{rpm}");
     }
-    assert!(!rpm.contains("private-ai-framework-llama"), "{rpm}");
+    assert!(!rpm.contains("private-ai-framework-config"), "{rpm}");
     assert!(!rpm.contains("llama.cpp ="), "{rpm}");
-    let (recommends, breaks, conflicts) = deb_relations(&f);
-    assert!(recommends.contains("libxkbcommon0"), "{recommends}");
-    assert!(breaks.is_empty());
-    assert_eq!(conflicts, format!("{OLD}, {OLD}-config"));
+    assert_eq!(
+        deb_relations(&f),
+        (String::new(), String::new(), String::new())
+    );
 }
 
 #[test]
@@ -518,17 +532,7 @@ fn a_runtime_requires_nothing_of_the_others() {
 #[test]
 fn a_deb_takes_over_the_old_package_of_its_component() {
     let runtimes = [(Component::Rocm, "10.1.0".to_string())];
-    let config_depends = format!(
-        "libc6, private-ai-framework-cli (= {FW}), private-ai-framework-core (= {FW}), llama.cpp (>= {ENGINE_MIN})"
-    );
     for (component, package, version, runtimes, depends) in [
-        (
-            Component::Config,
-            "private-ai-framework-config",
-            FW,
-            &[][..],
-            config_depends.as_str(),
-        ),
         (
             Component::Llama,
             "llama.cpp",
@@ -585,12 +589,62 @@ fn a_deb_takes_over_the_old_package_of_its_component() {
     }
 }
 
+/// The upgrade from 2.99.0 on, where the configurator's package is not built
+/// any more: the core takes `private-ai-framework-config` out. The `.deb`
+/// conflicts with the name and replaces it (Debian Policy 7.4 and 7.6:
+/// `Conflicts` beside `Replaces` removes the old package and lets the files
+/// be overwritten); the `.rpm` obsoletes it (RPM dependencies manual:
+/// `Obsoletes` is the directive that removes a package). Only the core: the
+/// command line and the web service do not name it, and nothing Provides the
+/// retired name, which shipped a program no package ships now
+/// (ARCHITECTURE.md, "Removing pai-config", slice GR3).
+#[test]
+fn the_core_takes_the_configurator_package_out() {
+    let core = "private-ai-framework-config";
+    let names_it = |text: &str, tag: &str| {
+        text.lines()
+            .filter(|l| l.starts_with(tag))
+            .any(|l| l.contains(core))
+    };
+    let f = fields_v(Component::Core, FW, &[], Some(ENGINE_MIN));
+    let text = deb_control(&f, "amd64", "Someone <a@b.c>", "1234", "libc6");
+    assert!(
+        names_it(&text, "Conflicts:"),
+        "the core's Conflicts does not name {core}:\n{text}"
+    );
+    assert!(
+        names_it(&text, "Replaces:"),
+        "the core's Replaces does not name {core}:\n{text}"
+    );
+    let rpm = rpm_relations(&f);
+    assert!(
+        names_it(&rpm, "Obsoletes:"),
+        "the core's Obsoletes does not name {core}:\n{rpm}"
+    );
+    for c in [Component::Cli, Component::Bff] {
+        let f = fields_v(c, FW, &[], None);
+        assert!(
+            !names_it(
+                &deb_control(&f, "amd64", "Someone <a@b.c>", "1234", ""),
+                "Conflicts:"
+            ),
+            "{:?} names {core} in Conflicts",
+            c
+        );
+        assert!(
+            !names_it(&rpm_relations(&f), "Obsoletes:"),
+            "{:?} names {core} in Obsoletes",
+            c
+        );
+    }
+}
+
 /// The upgrade from 2.4 on an .rpm system, as Fedora's packaging
 /// guidelines rename a package ("Renaming/Replacing or Removing Existing
 /// Packages"): `Provides: old = %{version}-%{release}` and `Obsoletes:
 /// old < $obsEVR`, a fixed bound just beyond the last release under the
-/// old name. That is 2.4.0 for the configurator and llama.cpp, whose
-/// versions read 2.4.0+llama.cpp.<tag> (rpm orders that above 2.4.0 and
+/// old name. That is 2.4.0 for llama.cpp, whose version reads
+/// 2.4.0+llama.cpp.<tag> (rpm orders that above 2.4.0 and
 /// below 2.4.1, so `<= 2.4.0` would miss it). A runtime is versioned by
 /// its SDK and built locally, so no last version is known: its bound is
 /// its own version, inclusive, which takes the old package of the same
@@ -600,17 +654,8 @@ fn a_deb_takes_over_the_old_package_of_its_component() {
 #[test]
 fn an_rpm_obsoletes_and_provides_the_old_package_of_its_component() {
     let runtimes = [(Component::Rocm, "10.1.0".to_string())];
-    let f = fields_v(Component::Config, FW, &[], Some(ENGINE_MIN));
-    let rpm = rpm_relations(&f);
-    for want in [
-        format!("Obsoletes:      {OLD} <= 2.2.0"),
-        format!("Obsoletes:      {OLD}-config < 2.4.1"),
-        format!("Provides:       {OLD}-config = {FW}-1"),
-    ] {
-        assert!(rpm.lines().any(|l| l == want), "{want} missing:\n{rpm}");
-    }
-    // The engine's Provides spells its EVR as rpm does: epoch, version,
-    // release (`1:1.0.0-pai2`).
+    // The engine: 2.4's `{OLD}-llama`, its own EVR spelled as rpm spells a
+    // version.
     let f = fields_v(Component::Llama, ENGINE, &runtimes, None);
     let rpm = rpm_relations(&f);
     for want in [
@@ -657,7 +702,7 @@ fn put(root: &Path, rel: &str, bytes: &[u8], mode: u32) {
 
 const ELF: &[u8] = b"\x7fELF\x02\x01\x01\0";
 
-/// Every executable the build leaves in its `bin/`, and `pai-config`, is a
+/// Every executable the build leaves in its `bin/` is a
 /// command in /usr/bin as the real file (the per-executable links into
 /// /opt are gone); the libraries and the ggml backends go to the private
 /// /usr/lib/private-ai, never a system library directory; `pai-manager`
@@ -669,8 +714,8 @@ fn executables_go_to_usr_bin_and_libraries_to_the_private_dir() {
         assert_eq!(place(exe), format!("usr/bin/{exe}"));
         assert_eq!(components::of(&place(exe)), Component::Llama, "{exe}");
     }
-    assert_eq!(place("pai-config"), "usr/bin/pai-config");
-    assert_eq!(components::of(&place("pai-config")), Component::Config);
+    assert_eq!(place("pai"), "usr/bin/pai");
+    assert_eq!(components::of(&place("pai")), Component::Cli);
     for lib in [
         "libggml-base.so.0",
         "libggml-base.so.0.9.0",
@@ -730,12 +775,26 @@ fn the_data_goes_under_usr_share_private_ai() {
             Component::Cli,
         ),
         (format!("{}/cli.toml", share("strings")), Component::Core),
-        (
-            format!("{}/en_US.toml", share("strings")),
-            Component::Config,
-        ),
     ] {
         assert_eq!(components::of(&rel), want, "{rel}");
+    }
+}
+
+/// No package of the framework describes the configurator: the GUI is
+/// packaged by nothing, so no summary and no long description of any
+/// package names `pai-config` or a graphical configurator (the core's says
+/// for whom it runs llama-server, and since 2.99.1 that is `pai` and
+/// `pai-bff`).
+#[test]
+fn no_package_text_describes_the_configurator() {
+    for c in Component::ALL {
+        let (summary, description) = texts(c, "1.0.0");
+        for gone in ["pai-config", "configurator", "graphical"] {
+            assert!(
+                !summary.contains(gone) && !description.contains(gone),
+                "{c:?} describes the configurator:\n{summary}\n{description}"
+            );
+        }
     }
 }
 
@@ -777,34 +836,11 @@ fn the_command_line_requires_core_exactly_llama_cpp_at_least_and_nothing_of_the_
     );
 }
 
-/// The GUI package's `.deb` Depends: the command line's at its own
-/// version (the benchmark method, which the GUI reads, is there), the
-/// core's at its own version (`cli.toml`, the manager), and llama.cpp at
-/// least at the release it was built against.
-#[test]
-fn the_configurator_deb_requires_cli_and_core_exactly_and_llama_cpp_at_least() {
-    let f = fields_v(Component::Config, FW, &[], Some(ENGINE_MIN));
-    let depends = depends_line(&f, "libc6 (>= 2.34), libfontconfig1 (>= 2.12.6)");
-    let mut parts: Vec<&str> = depends.split(", ").collect();
-    parts.sort();
-    let cli = format!("private-ai-framework-cli (= {FW})");
-    let core = format!("private-ai-framework-core (= {FW})");
-    let llama = format!("llama.cpp (>= {ENGINE_MIN})");
-    let mut want = vec![
-        "libc6 (>= 2.34)",
-        "libfontconfig1 (>= 2.12.6)",
-        cli.as_str(),
-        core.as_str(),
-        llama.as_str(),
-    ];
-    want.sort();
-    assert_eq!(parts, want, "{depends}");
-}
-
 /// The point of the split: the command line's `.deb` installs on a
 /// headless server. Whatever dpkg-shlibdeps answers for `pai` (or the
 /// fixed list when it gives none), the core's package and llama.cpp's,
-/// and nothing of the GUI: no configurator, no font or windowing library.
+/// and nothing of the GUI: no configurator package, no font or windowing
+/// library.
 #[test]
 fn the_cli_deb_depends_on_core_and_llama_cpp_and_no_graphics_library() {
     let f = fields_v(Component::Cli, FW, &[], Some(ENGINE_MIN));
@@ -845,8 +881,7 @@ fn the_cli_deb_depends_on_core_and_llama_cpp_and_no_graphics_library() {
 /// maintainer script any more (they went to the core), nothing of the
 /// framework. The core's: its scanned list, llama.cpp at least at the
 /// release it was built against, and what its maintainer scripts need.
-/// A runtime asks for nothing it does not bring along, the configurator
-/// for the fixed list when the scan gives none.
+/// A runtime asks for nothing it does not bring along.
 #[test]
 fn the_deb_depends_of_the_engine_the_core_and_the_others() {
     let runtimes = [(Component::Rocm, "10.1.0".to_string())];
@@ -870,10 +905,6 @@ fn the_deb_depends_of_the_engine_the_core_and_the_others() {
     );
     let f = fields_v(Component::Rocm, "10.1.0", &[], None);
     assert_eq!(depends_line(&f, ""), "");
-    let f = fields_v(Component::Config, FW, &[], Some(ENGINE_MIN));
-    let depends = depends_line(&f, "");
-    assert!(depends.starts_with("libc6, "), "{depends}");
-    assert!(depends.contains("libfontconfig1"), "{depends}");
 }
 
 /// The control file of the command line's `.deb`: its identity and its
@@ -959,16 +990,18 @@ fn the_cli_rpm_spec_lists_its_files() {
     );
 }
 
-/// The descriptions say which program each package holds: the
-/// configurator's is the GUI alone now, the command line's names `pai`.
+/// The descriptions say which program each package holds: the command
+/// line's is `pai` and says it needs no graphics library, the core's is the
+/// service. Since 2.99.1 no package describes a graphical configurator
+/// (above).
 #[test]
-fn the_descriptions_tell_the_gui_from_the_command_line() {
+fn the_descriptions_tell_the_command_line_from_the_service() {
     let (summary, description) = texts(Component::Cli, "v0.9.0");
     assert!(summary.starts_with("pai:"), "{summary}");
     assert!(!summary.contains("GUI"), "{summary}");
     assert!(description.contains("pai"), "{description}");
-    let (summary, _) = texts(Component::Config, "v0.9.0");
-    assert!(!summary.contains("CLI"), "{summary}");
+    let (summary, _) = texts(Component::Core, "v0.9.0");
+    assert!(summary.starts_with("pai-manager:"), "{summary}");
 }
 
 /// The command line's package text is in the product's current words: a
@@ -1358,28 +1391,25 @@ fn the_rpm_spec_lists_the_usr_layout() {
     let spec = rpm_spec(&f, "LicenseRef-NVIDIA", "libcublas", &cuda);
     check_files(&spec, &cuda);
 
-    let config = dir.join("config");
+    let cli = dir.join("cli");
     for rel in [
-        "usr/bin/pai-config",
+        "usr/bin/pai",
         "usr/share/private-ai/benchmarks/specs/standard-1.1.ini",
-        "usr/share/private-ai/strings/en_US.toml",
-        "usr/share/private-ai/licenses/config/README.txt",
-        "usr/share/applications/org.privateai.Config.desktop",
-        "usr/share/icons/hicolor/256x256/apps/org.privateai.Config.png",
-        "usr/share/doc/private-ai-framework-config/copyright",
+        "usr/share/private-ai/licenses/cli/README.txt",
+        "usr/share/doc/private-ai-framework-cli/copyright",
     ] {
-        put(&config, rel, ELF, 0o644);
+        put(&cli, rel, ELF, 0o644);
     }
-    let f = fields_v(Component::Config, FW, &[], Some(ENGINE_MIN));
+    let f = fields_v(Component::Cli, FW, &[], Some(ENGINE_MIN));
     // A framework package: the field is the value `rpm_license` answers for
     // `Product::Framework`, AGPL first, MIT kept for llama.cpp.
-    let spec = rpm_spec(&f, "AGPL-3.0-or-later AND MIT", "libggml", &config);
+    let spec = rpm_spec(&f, "AGPL-3.0-or-later AND MIT", "libggml", &cli);
     assert!(
         spec.lines()
             .any(|l| l == "License:        AGPL-3.0-or-later AND MIT"),
         "the framework's spec does not carry the field:\n{spec}"
     );
-    check_files(&spec, &config);
+    check_files(&spec, &cli);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1547,12 +1577,12 @@ fn the_core_rpm_ships_the_system_files_and_their_scriptlets() {
         );
     }
 
-    let config = dir.join("config");
+    let cli = dir.join("cli");
     for rel in [
-        "usr/bin/pai-config",
-        "usr/share/doc/private-ai-framework-config/copyright",
+        "usr/bin/pai",
+        "usr/share/doc/private-ai-framework-cli/copyright",
     ] {
-        put(&config, rel, ELF, 0o644);
+        put(&cli, rel, ELF, 0o644);
     }
     let llama = dir.join("llama");
     for rel in [
@@ -1572,10 +1602,8 @@ fn the_core_rpm_ships_the_system_files_and_their_scriptlets() {
         .find(&scriptlets)
         .unwrap_or_else(|| panic!("the engine's scriptlets are missing:\n{spec}"));
     assert!(at < spec.find("\n%files\n").unwrap(), "{spec}");
-    for (f, root) in [(
-        fields_v(Component::Config, FW, &[], Some(ENGINE_MIN)),
-        &config,
-    )] {
+    // A framework package that is not the core carries no scriptlet.
+    for (f, root) in [(fields_v(Component::Cli, FW, &[], Some(ENGINE_MIN)), &cli)] {
         let spec = rpm_spec(&f, "MIT", "libggml", root);
         check_files(&spec, root);
         for scriptlet in ["%pre", "%post", "%preun", "%postun", "%posttrans"] {
@@ -1844,7 +1872,7 @@ fn the_package_phase_stages_pai_bff_and_versions_the_engine_apart() {
         .nth(1)
         .and_then(|rest| rest.split(".then_some").next())
         .expect("the depends_on_llama field in run()");
-    for c in ["Component::Config", "Component::Cli", "Component::Core"] {
+    for c in ["Component::Cli", "Component::Core"] {
         assert!(field.contains(c), "{c} does not require llama.cpp: {field}");
     }
     assert!(
@@ -1880,8 +1908,11 @@ fn the_engine_version_fixtures_are_the_derived_ones() {
 /// against (`llama.cpp@.service` runs `pai-manager run-instance`, which
 /// runs llama-server) and systemd for its scriptlets. It holds nothing
 /// 2.4 shipped (2.4's `-llama` held llama.cpp alone, read with `dpkg -c`
-/// on the 2.4.0 package), so it names no package of 2.4 or earlier, and
-/// no 2.99.x name, which was never published.
+/// on the 2.4.0 package), so it names no package of 2.4 or earlier. The one
+/// other package it names is the 2.99 split package it takes over
+/// (`private-ai-framework-config`, GR3), as exactly one Obsoletes (rpm) and one
+/// Conflicts and Replaces (deb); `the_core_takes_the_configurator_package_out`
+/// pins that the takeover is there and that only the core carries it.
 #[test]
 fn the_core_requires_llama_cpp_at_least_and_names_no_older_package() {
     let f = fields_v(Component::Core, FW, &[], Some(ENGINE_MIN));
@@ -1892,6 +1923,7 @@ fn the_core_requires_llama_cpp_at_least_and_names_no_older_package() {
         .collect();
     lines.sort();
     let mut want = vec![
+        "Obsoletes: private-ai-framework-config".to_string(),
         format!("Requires: llama.cpp >= {ENGINE_EVR}"),
         "Requires(pre): systemd".to_string(),
         "Requires(post): systemd".to_string(),
@@ -1903,7 +1935,11 @@ fn the_core_requires_llama_cpp_at_least_and_names_no_older_package() {
     assert_eq!(lines, want, "{rpm}");
     assert_eq!(
         deb_relations(&f),
-        (String::new(), String::new(), String::new())
+        (
+            String::new(),
+            String::new(),
+            "private-ai-framework-config".to_string()
+        )
     );
     let depends = depends_line(&f, "libc6");
     let text = deb_control(&f, "amd64", "Someone <a@b.c>", "1234", &depends);
@@ -1915,7 +1951,15 @@ fn the_core_requires_llama_cpp_at_least_and_names_no_older_package() {
     ] {
         assert!(lines.contains(&want.as_str()), "{want} missing:\n{text}");
     }
-    for tag in ["Conflicts:", "Replaces:", "Provides:", "Breaks:"] {
+    for tag in ["Conflicts:", "Replaces:"] {
+        let got: Vec<&&str> = lines.iter().filter(|l| l.starts_with(tag)).collect();
+        assert_eq!(
+            got,
+            [&format!("{tag} private-ai-framework-config").as_str()],
+            "{tag} in:\n{text}"
+        );
+    }
+    for tag in ["Provides:", "Breaks:"] {
         assert!(
             !lines.iter().any(|l| l.starts_with(tag)),
             "{tag} in:\n{text}"
@@ -2082,12 +2126,7 @@ fn the_engine_and_its_runtimes_carry_llama_cpps_homepage() {
             "{c:?}"
         );
     }
-    for c in [
-        Component::Config,
-        Component::Cli,
-        Component::Bff,
-        Component::Core,
-    ] {
+    for c in [Component::Cli, Component::Bff, Component::Core] {
         assert_eq!(homepage(c, ours), ours, "{c:?}");
     }
     // As the control file and the spec write it.

@@ -1068,12 +1068,7 @@ fn the_core_deb_ships_the_pam_service_as_a_conffile() {
         ["/etc/pam.d/private-ai"],
         "{conffiles:?}"
     );
-    for c in [
-        Component::Bff,
-        Component::Llama,
-        Component::Config,
-        Component::Cli,
-    ] {
+    for c in [Component::Bff, Component::Llama, Component::Cli] {
         let root = dir.join(c.suffix());
         std::fs::create_dir_all(&root).unwrap();
         write_deb_scripts(&root, c).unwrap();
@@ -1099,12 +1094,7 @@ fn the_core_rpm_gets_its_own_pam_service() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), pam_rpm());
     let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o644);
-    for c in [
-        Component::Bff,
-        Component::Llama,
-        Component::Config,
-        Component::Cli,
-    ] {
+    for c in [Component::Bff, Component::Llama, Component::Cli] {
         let root = dir.join(c.suffix());
         std::fs::create_dir_all(&root).unwrap();
         write_rpm_files(&root, c).unwrap();
@@ -1155,7 +1145,6 @@ const RELOAD_BUS: &str =
 #[test]
 fn only_the_service_packages_have_maintainer_scripts() {
     for c in [
-        Component::Config,
         Component::Cli,
         Component::Rocm,
         Component::Cuda,
@@ -1287,12 +1276,12 @@ fn the_deb_scripts_are_written_executable_into_debian() {
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o755, "{name}");
     }
-    let config = dir.join("config");
-    std::fs::create_dir_all(&config).unwrap();
-    write_deb_scripts(&config, Component::Config).unwrap();
-    assert!(!config.join("DEBIAN/postinst").exists());
-    assert!(!config.join("DEBIAN/prerm").exists());
-    assert!(!config.join("DEBIAN/postrm").exists());
+    let cli = dir.join("cli");
+    std::fs::create_dir_all(&cli).unwrap();
+    write_deb_scripts(&cli, Component::Cli).unwrap();
+    assert!(!cli.join("DEBIAN/postinst").exists());
+    assert!(!cli.join("DEBIAN/prerm").exists());
+    assert!(!cli.join("DEBIAN/postrm").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

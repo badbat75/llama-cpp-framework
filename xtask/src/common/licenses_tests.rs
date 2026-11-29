@@ -80,10 +80,10 @@ fn the_tensilelite_host_text_is_vendored_in_the_repo() {
 }
 
 /// The web UI's own texts, vendored from `installer/licenses/` and staged
-/// by `stage_in` beside `fluent-system-icons.txt`: its two fonts, its
-/// icons, React. `README.txt` says what each covers.
+/// by `stage`: its two fonts, its icons, React. `README.txt` says what each
+/// covers.
 #[test]
-fn the_web_ui_texts_are_staged_beside_the_icon_font() {
+fn the_web_ui_texts_are_staged() {
     let dir = std::env::temp_dir().join(format!("xtask-licences-webui-{}", std::process::id()));
     let llama = dir.join("llama");
     std::fs::create_dir_all(&llama).unwrap();
@@ -150,6 +150,45 @@ fn covers_in_a_paragraph(readme: &str, file: &str, covers: &str) -> bool {
     readme
         .split("\n\n")
         .any(|p| p.contains(file) && p.contains(covers))
+}
+
+/// The framework's `README.txt` of the licences says nothing of a
+/// configurator: the GUI is not built and no package ships its icon font
+/// as "the icon font of the configurator" any more (ARCHITECTURE.md,
+/// "Removing pai-config", slice GR3). The web UI's texts, which the web
+/// service's package ships, are unaffected.
+#[test]
+fn the_framework_readme_names_no_configurator() {
+    for web_ui in [true, false] {
+        let text = readme(&[], Product::Framework, web_ui);
+        assert!(
+            !text.contains("configurator"),
+            "the framework's readme names the configurator (web_ui {web_ui}):\n{text}"
+        );
+    }
+}
+
+/// No licence text is read out of the configurator's own directory: the
+/// production code of `licenses.rs` names no path under `crates/config` and
+/// no configurator, so staging the licences of the three packages needs no
+/// file the GUI owns (ARCHITECTURE.md, "Removing pai-config", slice GR3).
+#[test]
+fn no_licence_is_read_out_of_the_configurator() {
+    let code = include_str!("licenses.rs")
+        .split("\n#[cfg(test)]\nmod tests")
+        .next()
+        .expect("the file's code")
+        .to_string();
+    for gone in ["crates", "config"] {
+        assert!(
+            !code.contains(gone),
+            "licenses.rs names {gone}: a licence is read out of the configurator\n{}",
+            code.lines()
+                .filter(|l| l.contains(gone))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
 }
 
 /// The four texts are vendored in the repo like every one the table
@@ -403,7 +442,6 @@ fn call_flags(src: &str, what: &str) -> Vec<String> {
 fn the_linux_component_that_ships_the_web_ui_is_the_bff() {
     for component in Component::ALL {
         let expected = match component {
-            Component::Config => false,
             Component::Cli => false,
             Component::Bff => true,
             Component::Core => false,

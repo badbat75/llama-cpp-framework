@@ -41,7 +41,9 @@ fn a_process_mapping_the_private_libraries_counts_as_running() {
 /// /usr/libexec/private-ai is not: it only ever runs as the manager's
 /// service, which the maintainer scripts restart on the upgrade. Another
 /// program in /usr/bin, the same name elsewhere, or one of ours named only
-/// as an argument is not either.
+/// as an argument is not either. The configurator's executable is not
+/// either: no package installs it since 2.99.1, so a process running one
+/// left from an earlier install holds nothing the install writes.
 #[test]
 fn a_process_running_a_packaged_program_counts_as_running() {
     for ours in [
@@ -49,8 +51,8 @@ fn a_process_running_a_packaged_program_counts_as_running() {
         b"/usr/bin/llama-server\0",
         b"/usr/bin/llama-bench\0-m\0/models/x.gguf\0",
         b"/usr/bin/llama-cli\0",
-        b"/usr/bin/pai-config\0",
-        b"/usr/bin/pai-config\0server\0start\0",
+        b"/usr/bin/pai\0",
+        b"/usr/bin/pai\0bench\0run\0",
     ] {
         assert!(
             runs_packaged_program(ours),
@@ -63,6 +65,8 @@ fn a_process_running_a_packaged_program_counts_as_running() {
         b"/usr/bin/bash\0",
         b"/usr/bin/python3\0/usr/bin/llama-server\0",
         b"/usr/bin/vim\0/usr/bin/pai-config\0",
+        b"/usr/bin/pai-config\0",
+        b"/usr/bin/pai-config\0server\0start\0",
         // Always the manager's service, which the maintainer scripts restart.
         b"/usr/libexec/private-ai/pai-manager\0serve\0",
         b"/usr/libexec/private-ai/pai-manager",
@@ -196,17 +200,11 @@ fn a_llama_server_outside_the_services_refuses_the_install() {
 }
 
 /// Any other program on the packages' programs or libraries outside
-/// the services (an open pai-config, a `pai bench run`, a llama-bench,
-/// a script that loaded the libraries) is ignored: no refusal, no
-/// warning (user's decision).
+/// the services (a `pai bench run`, a llama-bench, a script that loaded
+/// the libraries) is ignored: no refusal, no warning (user's decision).
 #[test]
 fn other_programs_outside_the_services_are_ignored() {
-    for exe in [
-        "/usr/bin/pai-config",
-        "/usr/bin/pai",
-        "/usr/bin/python3",
-        "/usr/bin/llama-bench",
-    ] {
+    for exe in ["/usr/bin/pai", "/usr/bin/python3", "/usr/bin/llama-bench"] {
         for cg in [USER_CG, ""] {
             assert_eq!(
                 classify_holder(31337, exe, cg),
@@ -249,14 +247,15 @@ fn the_install_check_uses_classify_holder() {
 /// version (the epoch is not in a file name, as dpkg-name leaves it out)
 /// and its runtimes `llama.cpp-<sdk>`, told apart from the engine. The
 /// never-published 2.99.x names (`private-ai-framework-llama`, `-rocm`)
-/// are never picked.
+/// are never picked, nor the configurator's package of 2.99.0, which 2.99.1
+/// no longer builds.
 #[test]
 fn install_finds_the_newest_of_each_package_by_the_new_names() {
     let dir = std::env::temp_dir().join(format!("xtask-install-split-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for file in [
-        "private-ai-framework-config-v2.99.1-amd64.deb",
+        "private-ai-framework-config-v2.99.0-amd64.deb",
         "private-ai-framework-cli-v2.99.1-amd64.deb",
         "private-ai-framework-bff-v2.99.1-amd64.deb",
         "private-ai-framework-core-v2.99.1-amd64.deb",
@@ -282,7 +281,6 @@ fn install_finds_the_newest_of_each_package_by_the_new_names() {
             "llama.cpp-vulkan-v1.4.363.1-amd64.deb",
             "private-ai-framework-bff-v2.99.1-amd64.deb",
             "private-ai-framework-cli-v2.99.1-amd64.deb",
-            "private-ai-framework-config-v2.99.1-amd64.deb",
             "private-ai-framework-core-v2.99.1-amd64.deb",
         ]
     );
@@ -339,13 +337,14 @@ fn rpm_versions_are_read_with_their_epoch() {
     );
 }
 
-/// After the install, `/usr/bin/pai-config --version` must name the
-/// configurator's package version: now the bare framework version
-/// (`2.99.1` in a `.deb`, `2.99.1-1` as rpm's EVR), no `+llama.cpp...`
-/// any more. Another version, a longer one that only starts the same, or
-/// nothing, is not it.
+/// After the install, the version `/usr/bin/pai --version` prints (its last
+/// word, `reported`) must be the version of the package just installed
+/// (`package_version`, as `Package::read` gives it): the bare framework
+/// version (`2.99.1` in a `.deb`, `2.99.1-1` as rpm's EVR), no
+/// `+llama.cpp...` any more. Another version, a longer one that only starts
+/// the same, or nothing, is not it.
 #[test]
-fn the_installed_configurator_reports_its_package_version() {
+fn the_installed_command_line_reports_its_package_version() {
     for (reported, package) in [("2.99.1", "2.99.1"), ("2.99.1", "2.99.1-1")] {
         assert!(reports_version(reported, package), "{reported} {package}");
     }
@@ -363,7 +362,10 @@ fn the_installed_configurator_reports_its_package_version() {
     }
 }
 
-/// The check after the install goes through [`reports_version`].
+/// The check after the install goes through [`reports_version`], and names
+/// no configurator: the check runs on the package of a program that is
+/// installed, and the configurator's package is not built any more
+/// (ARCHITECTURE.md, "Removing pai-config", slice GR3).
 #[test]
 fn the_install_check_uses_reports_version() {
     let src = include_str!("install.rs");
@@ -371,14 +373,22 @@ fn the_install_check_uses_reports_version() {
     let run = code.split("pub fn run(").nth(1).expect("run()");
     assert!(
         run.contains("reports_version("),
-        "run() checks pai-config's version inline"
+        "run() checks the installed version inline"
+    );
+    assert!(
+        !code.contains("pai-config") && !code.contains("Component::Config"),
+        "install.rs still names the configurator:\n{}",
+        code.lines()
+            .filter(|l| l.contains("pai-config") || l.contains("Component::Config"))
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
 // ── A package older than its build ──────────────────────────────────
 
 /// A build tree as `xtask build` leaves it: llama-server of the engine,
-/// the framework's four executables in cargo's release directory, each
+/// the framework's three executables in cargo's release directory, each
 /// written at `secs` after the epoch.
 fn build_tree(root: &Path, engine_secs: u64, framework_secs: u64) {
     let at = |p: PathBuf, secs: u64| {
@@ -388,7 +398,7 @@ fn build_tree(root: &Path, engine_secs: u64, framework_secs: u64) {
             .unwrap();
     };
     at(root.join("llama.cpp-cmake/bin/llama-server"), engine_secs);
-    for exe in ["pai-config", "pai", "pai-bff", "pai-manager"] {
+    for exe in ["pai", "pai-bff", "pai-manager"] {
         at(root.join("cargo-target/release").join(exe), framework_secs);
     }
 }
@@ -417,11 +427,7 @@ impl Drop for Tmp {
     }
 }
 
-const FRAMEWORK: [(Component, &str); 4] = [
-    (
-        Component::Config,
-        "private-ai-framework-config-v2.99.1-amd64.deb",
-    ),
+const FRAMEWORK: [(Component, &str); 3] = [
     (Component::Cli, "private-ai-framework-cli-v2.99.1-amd64.deb"),
     (Component::Bff, "private-ai-framework-bff-v2.99.1-amd64.deb"),
     (

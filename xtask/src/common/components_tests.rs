@@ -15,8 +15,12 @@ fn each_component_belongs_to_the_engine_or_the_framework() {
 }
 
 /// `xtask package llama` touches only the engine and its runtimes,
-/// `xtask package framework` only the framework's four packages, and no
-/// choice packages them all, in the order of `Component::ALL`.
+/// `xtask package framework` only the framework's three packages, and no
+/// choice packages them all, in the order of `Component::ALL`. Since 2.99.1
+/// the configurator has no package: `xtask package framework` writes the
+/// `.deb` and `.rpm` of the core, the command line and the web service, and
+/// nothing else of the framework (ARCHITECTURE.md, "Removing pai-config",
+/// slice GR3).
 #[test]
 fn a_package_run_takes_the_components_of_the_product_it_names() {
     use Component::*;
@@ -24,10 +28,7 @@ fn a_package_run_takes_the_components_of_the_product_it_names() {
         of_product(Some(Product::Llama)),
         vec![Llama, Rocm, Cuda, Vulkan]
     );
-    assert_eq!(
-        of_product(Some(Product::Framework)),
-        vec![Config, Cli, Bff, Core]
-    );
+    assert_eq!(of_product(Some(Product::Framework)), vec![Cli, Bff, Core]);
     assert_eq!(of_product(None), Component::ALL.to_vec());
 }
 
@@ -38,19 +39,9 @@ fn a_package_run_takes_the_components_of_the_product_it_names() {
 #[test]
 fn linux_files_go_to_their_package() {
     for (rel, want) in [
-        ("usr/bin/pai-config", Component::Config),
-        ("usr/share/private-ai/strings/en_US.toml", Component::Config),
         (
             "usr/share/private-ai/benchmarks/specs/standard-1.1.ini",
             Component::Cli,
-        ),
-        (
-            "usr/share/applications/org.privateai.Config.desktop",
-            Component::Config,
-        ),
-        (
-            "usr/share/icons/hicolor/256x256/apps/org.privateai.Config.png",
-            Component::Config,
         ),
         ("usr/bin/llama-server", Component::Llama),
         ("usr/bin/llama-bench", Component::Llama),
@@ -98,7 +89,7 @@ fn linux_files_go_to_their_package() {
 /// service, and `cli.toml`, the texts pai-manager, pai and pai-bff
 /// print. The instance unit `llama.cpp@.service` is the engine's, the
 /// bff's unit and the sysusers.d entry of its user stay with pai-bff,
-/// the desktop entry with the GUI, although they sit beside these.
+/// beside these.
 #[test]
 fn core_holds_the_manager_its_system_files_and_cli_toml() {
     for rel in [
@@ -121,11 +112,6 @@ fn core_holds_the_manager_its_system_files_and_cli_toml() {
             Component::Bff,
         ),
         ("usr/lib/sysusers.d/private-ai-bff.conf", Component::Bff),
-        (
-            "usr/share/applications/org.privateai.Config.desktop",
-            Component::Config,
-        ),
-        ("usr/share/private-ai/strings/en_US.toml", Component::Config),
     ] {
         assert_eq!(of(rel), want, "{rel}");
     }
@@ -190,7 +176,6 @@ fn the_engine_holds_llama_cpp_and_nothing_of_the_framework() {
         assert_eq!(of(rel), Component::Llama, "{rel}");
     }
     for rel in [
-        "usr/bin/pai-config",
         "usr/bin/pai",
         "usr/libexec/private-ai/pai-manager",
         "usr/libexec/private-ai/pai-bff",
@@ -201,9 +186,7 @@ fn the_engine_holds_llama_cpp_and_nothing_of_the_framework() {
         "usr/lib/sysusers.d/private-ai.conf",
         "usr/lib/sysusers.d/private-ai-bff.conf",
         "usr/share/private-ai/strings/cli.toml",
-        "usr/share/private-ai/strings/en_US.toml",
         "usr/share/private-ai/benchmarks/specs/standard-1.1.ini",
-        "usr/share/applications/org.privateai.Config.desktop",
     ] {
         assert_ne!(of(rel), Component::Llama, "{rel}");
     }
@@ -211,14 +194,15 @@ fn the_engine_holds_llama_cpp_and_nothing_of_the_framework() {
 
 /// The engine is named after itself, `llama.cpp`, and its runtimes
 /// belong to it (`llama.cpp-rocm`, `-cuda`, `-vulkan`); the framework's
-/// packages, `core` among them, carry the project name.
+/// packages, `core` among them, carry the project name. Since 2.99.1 no
+/// package carries `config`: the configurator is not built, and the name
+/// is only what the core's upgrade relations remove.
 #[test]
 fn packages_carry_the_project_or_the_engine_name() {
     let names: Vec<String> = Component::ALL.iter().map(|c| c.package()).collect();
     assert_eq!(
         names,
         [
-            "private-ai-framework-config",
             "private-ai-framework-cli",
             "private-ai-framework-bff",
             "private-ai-framework-core",
@@ -228,6 +212,7 @@ fn packages_carry_the_project_or_the_engine_name() {
             "llama.cpp-vulkan",
         ]
     );
+    assert!(!names.contains(&"private-ai-framework-config".to_string()));
     assert!(!Component::Core.is_runtime());
     assert!(!Component::Llama.is_runtime());
 }
@@ -288,11 +273,6 @@ fn a_framework_of_revision_two_refuses_the_engine_of_revision_one() {
 #[test]
 fn file_names_carry_the_framework_the_engine_or_the_sdk_version() {
     for (c, version, want) in [
-        (
-            Component::Config,
-            "2.99.1",
-            "private-ai-framework-config-v2.99.1",
-        ),
         (Component::Cli, "2.99.1", "private-ai-framework-cli-v2.99.1"),
         (Component::Bff, "2.99.1", "private-ai-framework-bff-v2.99.1"),
         (
@@ -356,6 +336,45 @@ fn the_newest_engine_core_and_runtime_are_picked_apart() {
     );
 }
 
+/// The install picks one file per component, by its package name. The
+/// configurator's package of an earlier release, still sitting in `dist/`
+/// from that build, belongs to no component of 2.99.1: the install names
+/// it for nothing, and takes the core, the command line and the web
+/// service (the deploy of GR3 installs those three).
+#[test]
+fn a_config_package_left_in_dist_belongs_to_no_component() {
+    let dir = std::env::temp_dir().join(format!("xtask-newest-no-config-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in [
+        "private-ai-framework-config-v2.99.0-amd64.deb",
+        "private-ai-framework-core-v2.99.1-amd64.deb",
+        "private-ai-framework-cli-v2.99.1-amd64.deb",
+        "private-ai-framework-bff-v2.99.1-amd64.deb",
+        "llama.cpp-v1.0.0+pai1-amd64.deb",
+    ] {
+        std::fs::write(dir.join(file), "").unwrap();
+    }
+    let names: Vec<(Component, String)> = newest_in(&dir, "-amd64.deb")
+        .iter()
+        .map(|(c, p)| (*c, p.file_name().unwrap().to_string_lossy().into_owned()))
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        names
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "private-ai-framework-cli-v2.99.1-amd64.deb",
+            "private-ai-framework-bff-v2.99.1-amd64.deb",
+            "private-ai-framework-core-v2.99.1-amd64.deb",
+            "llama.cpp-v1.0.0+pai1-amd64.deb",
+        ],
+        "{names:?}"
+    );
+}
+
 /// The real dist/ of the split, both formats side by side: each
 /// package gets its own file. The engine's prefix `llama.cpp-v` is also
 /// the start of `llama.cpp-vulkan-v...`, so a match on `<package>-v`
@@ -411,7 +430,6 @@ fn each_package_gets_its_own_file_when_the_engine_prefix_starts_a_runtime_name()
 #[test]
 fn macos_files_go_to_their_package() {
     for (rel, want) in [
-        ("usr/local/bin/pai-config", Component::Config),
         ("usr/local/bin/llama-server", Component::Llama),
         ("opt/private-ai/bin/libggml-metal.so", Component::Llama),
         ("opt/private-ai/lib/libvulkan.1.dylib", Component::Vulkan),
@@ -425,12 +443,11 @@ fn macos_files_go_to_their_package() {
     }
 }
 
-/// `pai`, the command line, has a package of its own, so a headless
-/// server administered over SSH installs it without the GUI and its
-/// graphics libraries. The benchmark method, which the GUI reads too,
-/// goes with it, since the GUI package requires it and not the other way
-/// round; `cli.toml` goes to the core package (below); the GUI's
-/// language files, its desktop entry and its icon stay with the GUI.
+/// `pai`, the command line, has a package of its own, so a headless server
+/// administered over SSH installs it alone. The benchmark method goes with
+/// it; `cli.toml` goes to the core package (below). Since 2.99.1 the GUI is
+/// not packaged at all: its executable, its language file, its desktop
+/// entry and its icon are staged by nothing.
 #[test]
 fn the_command_line_and_the_data_it_reads_go_to_the_cli_package() {
     for (rel, want) in [
@@ -448,16 +465,6 @@ fn the_command_line_and_the_data_it_reads_go_to_the_cli_package() {
             Component::Cli,
         ),
         ("usr/share/private-ai/strings/cli.toml", Component::Core),
-        ("usr/share/private-ai/strings/en_US.toml", Component::Config),
-        ("usr/bin/pai-config", Component::Config),
-        (
-            "usr/share/applications/org.privateai.Config.desktop",
-            Component::Config,
-        ),
-        (
-            "usr/share/icons/hicolor/256x256/apps/org.privateai.Config.png",
-            Component::Config,
-        ),
     ] {
         assert_eq!(of(rel), want, "{rel}");
     }
@@ -477,17 +484,15 @@ fn macos_command_line_files_go_to_the_cli_package() {
             "opt/private-ai/share/benchmarks/specs/standard-1.1.ini",
             Component::Cli,
         ),
-        ("opt/private-ai/bin/pai-config", Component::Config),
-        ("opt/private-ai/share/strings/en_US.toml", Component::Config),
     ] {
         assert_eq!(of(rel), want, "{rel}");
     }
 }
 
-/// The command line is the framework's, versioned like the GUI (the
-/// framework version alone), not a runtime.
+/// The command line is the framework's, versioned by the framework version
+/// alone, not a runtime.
 #[test]
-fn the_cli_package_is_named_and_versioned_like_the_configurator() {
+fn the_cli_package_is_named_and_versioned_by_the_framework_version() {
     assert_eq!(Component::Cli.package(), "private-ai-framework-cli");
     assert!(!Component::Cli.is_runtime());
     assert_eq!(
@@ -496,16 +501,14 @@ fn the_cli_package_is_named_and_versioned_like_the_configurator() {
     );
 }
 
-/// `xtask install` (Linux and macOS) picks the newest file of each
-/// component: the cli package is one of them, told apart from the
-/// configurator's.
+/// `xtask install` picks the newest file of each component, told apart by
+/// name.
 #[test]
-fn the_newest_cli_package_is_picked_beside_the_configurators() {
+fn the_newest_cli_package_is_picked_beside_the_engine_only() {
     let dir = std::env::temp_dir().join(format!("xtask-newest-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for file in [
-        "private-ai-framework-config-v2.99.1-amd64.deb",
         "private-ai-framework-cli-v2.99.1-amd64.deb",
         "llama.cpp-v1.0.0+pai1-amd64.deb",
     ] {
@@ -519,10 +522,6 @@ fn the_newest_cli_package_is_picked_beside_the_configurators() {
     assert_eq!(
         names,
         [
-            (
-                Component::Config,
-                "private-ai-framework-config-v2.99.1-amd64.deb".to_string()
-            ),
             (
                 Component::Cli,
                 "private-ai-framework-cli-v2.99.1-amd64.deb".to_string()
@@ -541,8 +540,8 @@ fn the_newest_cli_package_is_picked_beside_the_configurators() {
 /// a service, so it sits beside pai-manager in /usr/libexec/private-ai
 /// (no user command), and its unit and the sysusers.d entry of its
 /// static user go with it, not with the manager's in the core package.
-/// A desktop install and a headless server each choose it apart from
-/// the GUI and the command line.
+/// A desktop install and a headless server each choose it apart from the
+/// command line and the core.
 #[test]
 fn pai_bff_and_its_unit_go_to_the_bff_package() {
     for (rel, want) in [
@@ -565,17 +564,15 @@ fn pai_bff_and_its_unit_go_to_the_bff_package() {
         ),
         ("usr/lib/sysusers.d/private-ai.conf", Component::Core),
         ("usr/bin/pai", Component::Cli),
-        ("usr/bin/pai-config", Component::Config),
     ] {
         assert_eq!(of(rel), want, "{rel}");
     }
 }
 
-/// The bff is the framework's, versioned like the GUI and the command
-/// line (the framework version alone), not a runtime, and one of the
-/// packages every install phase considers.
+/// The bff is the framework's, versioned by the framework version alone,
+/// not a runtime, and one of the packages every install phase considers.
 #[test]
-fn the_bff_package_is_named_and_versioned_like_the_configurator() {
+fn the_bff_package_is_named_and_versioned_by_the_framework_version() {
     assert_eq!(Component::Bff.package(), "private-ai-framework-bff");
     assert!(!Component::Bff.is_runtime());
     assert!(Component::ALL.contains(&Component::Bff));
@@ -617,14 +614,12 @@ fn the_newest_bff_package_is_picked_beside_the_others() {
 /// `cli.toml` holds every text the programs print: pai, but also
 /// pai-manager and pai-bff, which do not require the command line's
 /// package. It goes to the core package, which every other framework
-/// package requires; the GUI's language file stays with the GUI, the
-/// benchmark method with the command line.
+/// package requires; the benchmark method goes with the command line. The
+/// GUI's language file is shipped by nothing since 2.99.1.
 #[test]
 fn cli_toml_goes_to_core_which_every_framework_package_requires() {
     for (rel, want) in [
         ("usr/share/private-ai/strings/cli.toml", Component::Core),
-        ("usr/share/private-ai/strings/en_US.toml", Component::Config),
-        ("opt/private-ai/share/strings/en_US.toml", Component::Config),
         (
             "usr/share/private-ai/benchmarks/specs/standard-1.1.ini",
             Component::Cli,
@@ -640,7 +635,7 @@ fn cli_toml_goes_to_core_which_every_framework_package_requires() {
 
 /// macOS is left out, like the manager: no service there. The macOS
 /// package phase stages the build's bin/, where the build copies only
-/// `NEXT_TO_SERVER` (pai-config, pai), and names neither pai-bff nor its
+/// `NEXT_TO_SERVER` (pai), and names neither pai-bff nor its
 /// component; its install phase neither. Already true, kept so.
 #[test]
 fn no_macos_package_carries_pai_bff() {

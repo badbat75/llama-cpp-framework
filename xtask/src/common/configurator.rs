@@ -1,6 +1,6 @@
-//! `build framework` (02-build, second half): the web UI, then pai-config
-//! (the GUI), pai (the command line), pai-manager and pai-bff, built with
-//! cargo. A product of its own: it
+//! `build framework` (02-build, second half): the web UI, then the
+//! framework's three programs: `pai` (the command line), `pai-manager` and
+//! `pai-bff`, built with cargo. A product of its own: it
 //! needs nothing from the llama.cpp build but the clone (`pai-app`'s
 //! architecture tables). What
 //! follows the cargo build is the OS's: Linux and macOS copy the front ends
@@ -19,21 +19,21 @@ use std::path::PathBuf;
 /// The programs of the cargo workspace copied next to llama-server (Linux,
 /// macOS), where the macOS package phase takes them from.
 #[cfg_attr(not(unix), allow(dead_code))]
-pub const NEXT_TO_SERVER: &[&str] = &["pai-config", "pai"];
+pub const NEXT_TO_SERVER: &[&str] = &["pai"];
 
 /// The npm commands `build` runs in `fe/` before cargo: a clean install from
 /// the committed lock, then Vite's build into `fe/dist`, which pai-bff embeds.
 pub const FE_STEPS: &[&[&str]] = &[&["ci"], &["run", "build"]];
 
-/// Builds the web UI, then pai-config, pai, pai-manager and pai-bff in release
-/// mode and returns cargo's target dir.
+/// Builds the web UI, then `pai`, `pai-manager` and `pai-bff` in release mode
+/// and returns cargo's target dir.
 /// `llama_cpp_dir` is the clone the architecture tables come from; `build_jobs` caps
 /// cargo (0 = cargo's default, all cores).
 pub fn build(llama_cpp_dir: &str, build_jobs: u32) -> Result<PathBuf> {
     let repo = util::repo_root();
 
     ui::say("");
-    ui::warn("  === pai-config (Rust) ===");
+    ui::warn("  === the framework programs (Rust) ===");
 
     // The cargo that runs xtask (cargo run sets CARGO), else PATH, else where
     // rustup installs it: only a NEW login shell has ~/.cargo/bin on PATH.
@@ -103,8 +103,6 @@ pub fn build(llama_cpp_dir: &str, build_jobs: u32) -> Result<PathBuf> {
         "build",
         "--release",
         "-p",
-        "pai-config",
-        "-p",
         "pai-cli",
         "-p",
         "pai-manager",
@@ -128,11 +126,12 @@ pub fn build(llama_cpp_dir: &str, build_jobs: u32) -> Result<PathBuf> {
 pub fn install_next_to_server(target: &Path) -> Result<()> {
     let bin_dir = util::build_root().join("llama.cpp-cmake/bin");
 
-    // Copied next to llama-server: the configurator looks for llama.cpp's
-    // binaries in its OWN directory first (the installer layout on Windows),
-    // ahead of its dev-layout fallbacks, so this copy is the one to launch.
+    // Copied next to llama-server: the framework's programs look for
+    // llama.cpp's binaries in their OWN directory first (the installer
+    // layout on Windows), ahead of their dev-layout fallbacks, so this copy
+    // is the one to launch.
     // Staged beside the target and renamed over it, as install(1) does, so a
-    // configurator that is running keeps its file.
+    // program that is running keeps its file.
     std::fs::create_dir_all(&bin_dir)?;
     for name in NEXT_TO_SERVER {
         let dest = bin_dir.join(name);
@@ -170,9 +169,9 @@ mod tests {
             .to_string()
     }
 
-    /// `xtask build` compiles `pai` (package pai-cli) with the GUI and the
-    /// manager, on every OS: the package phases find it in cargo's release
-    /// dir.
+    /// `xtask build framework` compiles `pai` (package pai-cli) with the
+    /// manager and the web service, on every OS: the package phases find it
+    /// in cargo's release dir.
     #[test]
     fn the_build_compiles_the_command_line_on_every_os() {
         let code = production();
@@ -180,17 +179,60 @@ mod tests {
             code.contains("\"pai-cli\""),
             "common/configurator.rs does not build -p pai-cli"
         );
-        for kept in ["\"pai-config\"", "\"pai-manager\""] {
+        for kept in ["\"pai-manager\"", "\"pai-bff\""] {
             assert!(code.contains(kept), "{kept} no longer built");
         }
     }
 
-    /// `pai` is copied next to llama-server with the GUI, where the Linux and
-    /// macOS package phases stage the build's `bin/` from; the copy goes
-    /// through the list, not one hard-coded configurator.
+    /// Since 2.99.1 the framework build is three binaries: `pai`,
+    /// `pai-manager` and `pai-bff`, each named by its own `-p`. The GUI is
+    /// out of the workspace, so nothing builds it and cargo's release dir
+    /// holds no `pai-config` for the package phases to pick up
+    /// (ARCHITECTURE.md, "Removing pai-config", slice GR3).
+    #[test]
+    fn the_framework_build_compiles_three_binaries_and_no_gui() {
+        let code = production();
+        let at = code
+            .find("\"build\",\n        \"--release\"")
+            .expect("the cargo build");
+        let rest = &code[at..];
+        let args = &rest[..rest.find(';').expect("end of the build args")];
+        assert_eq!(
+            args.matches("\"-p\"").count(),
+            3,
+            "the cargo build names {} packages:\n{args}",
+            args.matches("\"-p\"").count()
+        );
+        assert!(
+            !code.contains("pai-config"),
+            "common/configurator.rs still names pai-config"
+        );
+    }
+
+    /// The phases' own help names the framework without a configurator:
+    /// `xtask build --help` and `xtask package --help` describe the product
+    /// the user picks, so the text of the retired GUI is gone with it
+    /// (ARCHITECTURE.md, "Removing pai-config", slice GR3).
+    #[test]
+    fn the_phase_help_names_no_configurator() {
+        let help = include_str!("../main.rs");
+        assert!(
+            !help.contains("pai-config"),
+            "main.rs names the configurator:\n{}",
+            help.lines()
+                .filter(|l| l.contains("pai-config"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+
+    /// `pai` is copied next to llama-server, where the Linux and macOS
+    /// package phases stage the build's `bin/` from; the copy goes through
+    /// the list, not one hard-coded executable. The GUI is not copied:
+    /// there is none.
     #[test]
     fn the_command_line_is_copied_next_to_llama_server() {
-        assert_eq!(NEXT_TO_SERVER, ["pai-config", "pai"]);
+        assert_eq!(NEXT_TO_SERVER, ["pai"]);
         let code = production();
         assert!(
             code.matches("NEXT_TO_SERVER").count() >= 2,

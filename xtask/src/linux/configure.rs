@@ -144,7 +144,7 @@ pub fn run(
             None => rows.miss(tool, "run scripts/00-install-prerequisites.sh"),
         }
     }
-    // cargo builds pai-config; rustup puts it in ~/.cargo/bin, which
+    // cargo builds the framework's programs; rustup puts it in ~/.cargo/bin, which
     // only a new login shell has on PATH.
     let home_cargo = util::home().join(".cargo/bin/cargo");
     match which("cargo").or_else(|| util::is_executable(&home_cargo).then_some(home_cargo)) {

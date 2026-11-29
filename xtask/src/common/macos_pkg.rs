@@ -20,8 +20,7 @@ const ICD_DIR: &str = "/usr/local/share/vulkan/icd.d";
 
 /// The components macOS packages: no manager, no web service, and of the
 /// runtimes only Vulkan (Metal is part of the system).
-const COMPONENTS: [Component; 5] = [
-    Component::Config,
+const COMPONENTS: [Component; 4] = [
     Component::Cli,
     Component::Core,
     Component::Llama,
@@ -38,9 +37,9 @@ pub fn of_product(product: Option<Product>, minimal: bool) -> Vec<Component> {
         .collect()
 }
 
-/// Where a file of the build's `bin/` is installed (absolute path):
-/// pai-config and pai in the framework's `bin/`, everything else
-/// (llama.cpp's executables, libraries and backends) in the engine's.
+/// Where a file of the build's `bin/` is installed (absolute path): the
+/// framework's programs in its `bin/`, everything else (llama.cpp's
+/// executables, libraries and backends) in the engine's.
 pub fn staged_path(file: &str) -> String {
     let dir = if NEXT_TO_SERVER.contains(&file) {
         FRAMEWORK_DIR
