@@ -61,6 +61,7 @@ import {
   gpuLayout,
   gpuNewWeight,
   gpuSplitLoaded,
+  gpuWeightFailures,
   readGpuProbe,
   type GpuCardProps,
   type GpuDirection,
@@ -93,6 +94,7 @@ import {
   OT_TEXT,
   otControlElementId,
   otControlId,
+  otLayersBad,
   otNewDevice,
   otNewRule,
   otSetLayersText,
@@ -759,8 +761,8 @@ function Content({
   const fields = useFieldErrors<string>()
   const { probe, modelInfo, fromModel, devices } = beside
   const gpus = limitedProbe(probe, devices)
-  // The GPUs fieldset's rows: the weights, and the ids a refusal marked (`null`
-  // is every one that shows).
+  // The GPUs fieldset's rows: the weights, the ids a check or a refusal marked
+  // (`null` is every one that shows) and what the last move announced (GD1.9).
   const [weights, setWeights] = useState<Record<string, string>>(() =>
     gpuFileWeights(
       doc.values['tensor-split'] ?? null,
@@ -768,6 +770,7 @@ function Content({
     ),
   )
   const [marks, setMarks] = useState<string[] | null>(null)
+  const [moved, setMoved] = useState('')
   // The Tensor placement card: the rules of `override-tensor`, one row each,
   // and the text typed into Rules as text (`null` is nothing typed).
   const [otRows, setOtRows] = useState<TensorRow[]>(() =>
@@ -880,6 +883,9 @@ function Content({
     next[at] = next[to]!
     next[to] = checked[at]!
     edit('device', next.join(','))
+    setMoved(
+      t('model-profile-gpu-moved', id, String(to + 1), String(checked.length)),
+    )
     fields.clear('tensor-split')
     setMarks(null)
   }
@@ -1017,9 +1023,11 @@ function Content({
     return rowsValue(tensorRows(loaded.values['override-tensor'] ?? null))
   }
 
-  /** Whether the rules on screen are an edit of the loaded ones (21 T.8). */
+  /** Whether the rules on screen are an edit of the loaded ones (21 T.8). A
+   * Layers text the card cannot read is a change too (21 T.11): what the card
+   * shows is not in the value, and the Save that answers it has to be pressable. */
   function otChanged() {
-    return rowsValue(otRows) !== otLoadedRender()
+    return rowsValue(otRows) !== otLoadedRender() || otRows.some(otLayersBad)
   }
 
   /** The Rules as text field's text (21 T.10): what is typed in; while nothing
@@ -1043,6 +1051,34 @@ function Content({
     if (value(rows) === value(otRows)) return
     let id = otRows.reduce((max, row) => Math.max(max, row.id), 0)
     setOtRows(rows.map((row) => ({ ...row, id: (id += 1) })))
+  }
+
+  /** The card's own checks at Save (21 T.11), keyed by the id of the control
+   * each failure marks, in the order the rules are on screen. */
+  function otChecks(): Partial<Record<string, string>> {
+    const found: Partial<Record<string, string>> = {}
+    for (const row of otRows) {
+      if (otLayersBad(row))
+        found[otControlId('layers', row.id)] = t(
+          'model-profile-ot-layers-bad',
+          row.layersText,
+        )
+      if (row.kind === OT_CUSTOM) {
+        const pattern = row.customText ?? ''
+        const bad =
+          pattern === ''
+            ? t('model-profile-ot-pattern-empty')
+            : /[,=]/.test(pattern)
+              ? t('model-profile-ot-pattern-separator')
+              : null
+        if (bad !== null) found[otControlId('pattern', row.id)] = bad
+      }
+      if (row.device === '')
+        found[otControlId('goes-on', row.id)] = t(
+          'model-profile-ot-device-missing',
+        )
+    }
+    return found
   }
 
   /** Where a refusal naming `override-tensor` goes on the card (21 T.12): the
@@ -1117,7 +1153,7 @@ function Content({
     },
     onAuto: () => gpuWeightsAll(''),
     onEven: () => gpuWeightsAll('1'),
-    moved: '',
+    moved,
   }
 
   /** The changed keys as the body of the save spells them (132, 133, 155 to
@@ -1194,17 +1230,37 @@ function Content({
           ] as const,
       )
       .filter((one): one is [CheckedRow, string] => one[1] !== undefined)
-    if (failures.length > 0) {
+    // GD2.6: when `tensor-split` is changed and composes a vector, every
+    // checked row's weight must be a number.
+    const incomplete = gpuWeightFailures(gpuChecked(), weights)
+    const weightsBad =
+      'tensor-split' in changes &&
+      gpuComposeSplit(gpuChecked(), weights) !== null &&
+      incomplete.length > 0
+    // 21 T.11: the Tensor card's own checks, on the rules shown.
+    const otMarks = otChecks()
+    if (failures.length > 0 || weightsBad || Object.keys(otMarks).length > 0) {
       const marked: Record<string, string> = Object.fromEntries(
         failures.map(([row, error]) => [row.key, error]),
       )
+      if (weightsBad) {
+        marked['tensor-split'] = t('model-profile-gpu-weights-incomplete')
+        // The device error a refusal left stands beside it.
+        const device = fields.errors['device']
+        if (device !== undefined) marked['device'] = device
+      }
+      Object.assign(marked, otMarks)
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         alerts.setAlert({ text: t('save-invalid') })
         fields.set(marked)
+        setMarks(weightsBad ? incomplete : null)
       })
-      const first = failures[0]!
-      focusFailure(first[0], locked(first[0]))
+      const first = failures[0]
+      if (first === undefined) {
+        if (weightsBad) focusField('tensor-split')
+        else focusMarked(marked)
+      } else focusFailure(first[0], locked(first[0]))
       return
     }
     if (!dirty) return
@@ -1219,6 +1275,7 @@ function Content({
     setPhase('saving')
     alerts.setAlert(null)
     fields.set({})
+    setMarks(null)
     const answer = await sendEntrySave(profile, model, loaded.revision, values)
     saving.current = false
     if (answer.kind === 'saved') {
@@ -1321,6 +1378,7 @@ function Content({
       ),
     )
     setMarks(null)
+    setMoved('')
     setOtRows(tensorRows(loaded.values['override-tensor'] ?? null))
     setOtText(null)
     fields.set({})

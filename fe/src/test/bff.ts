@@ -1048,6 +1048,9 @@ export const EN: Record<string, string> = {
   'model-profile-gpu-not-detected': '(not detected)',
   'model-profile-gpu-move-up': 'Move up',
   'model-profile-gpu-move-down': 'Move down',
+  // GD1.9, back on the instance profile's model entry with slice IP6d (brief
+  // 26, R15): what the Move announces in the card's live region.
+  'model-profile-gpu-moved': '{0}: position {1} of {2}',
   'api-device-bad-name':
     '{0}: `{1}` is not a device llama.cpp accepts: no spaces, none of ; # =, not CPU, and none only alone',
   // GD2: the weights (tensor-split).
@@ -1058,6 +1061,11 @@ export const EN: Record<string, string> = {
   'model-profile-gpu-share-unused': 'unused',
   'model-profile-gpu-auto': 'Auto',
   'model-profile-gpu-even': 'Even',
+  // GD2.6, back on the instance profile's model entry with slice IP6d (brief
+  // 26, R15): the GPUs fieldset's line when a checked row's weight is not a
+  // number of 0 or more.
+  'model-profile-gpu-weights-incomplete':
+    'Give every checked GPU a weight of 0 or more, or clear them all for Auto.',
   'model-profile-gpu-split-without-device':
     "This profile's tensor-split {0} applies to every GPU llama.cpp finds, in its order. Checking GPUs here replaces it.",
   'api-tensor-split-format':
@@ -1105,6 +1113,15 @@ export const EN: Record<string, string> = {
   'model-profile-ot-text': 'Rules as text',
   'model-profile-ot-text-hint':
     'The whole value as llama.cpp reads it: rules <pattern>=<device> joined by commas, the first match winning. Paste a value from a guide here, or change the order of the rules. Applied when you press Enter or leave the field.\nFlag: --override-tensor',
+  // 21 T.11, back on the instance profile's model entry with slice IP6d
+  // (brief 26, R15): the four keys of the Save checks, their English as brief
+  // 21 gives it and as git history holds it.
+  'model-profile-ot-layers-bad':
+    'Layers {0} is not a list of layers. Write numbers from 0 to 999 and ranges such as 10-12, 15, at most 256 layers, or leave it empty for every layer.',
+  'model-profile-ot-pattern-empty': 'Write a pattern, or pick a tensor kind.',
+  'model-profile-ot-pattern-separator':
+    'A pattern cannot hold , or =: llama.cpp splits the rules on them, and neither can be escaped. Write the pattern without them (a range such as {1,2} as a class or an alternative).',
+  'model-profile-ot-device-missing': "Pick where this rule's tensors go.",
   // Brief 21, sub-slice TP3 (section 2, as the TP3 check amends it): the
   // coverage line of a rule and the cut list. Every English is the brief's.
   'model-profile-ot-tensors-one': '1 tensor, {0}',

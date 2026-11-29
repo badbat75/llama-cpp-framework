@@ -97,6 +97,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   coder must EDIT to go green pins more than one that merely passes.
 - When the coder's work already contains the rule, say so, and add an assertion that fails for a reason
   you cannot fix.
+- Prove the teeth of a day-one green SEAM pin with a mutant of the seam's own code, and watch for the
+  vacuous fixture: a record value equal to the key's framework default is indistinguishable (the launch
+  render's hostname default is `localhost` and the shipped record's `Hostname` is `localhost`, so a
+  mutant dropping the record's host SURVIVED the pair render; the port survived its mutant only because
+  the default is not 9931). Add a leg that swaps the fixture value for one no default can produce, and
+  assert the swap APPLIED (`assert_ne!(swapped, shipped)`), or the leg passes vacuously (IP8, 2026-11-29).
 - A review rule that tells one process from another by argv[0] reddens every fixture that starts at the
   first flag: sweep the fixtures and add argv[0] in the same pass, and retarget the pins that read the old
   shape into shape-tolerant ones (every ask is X, `len >= 2`) when the fix's round count is the coder's.
@@ -251,6 +257,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   set on the line below carries the second-press pin). Mutate the guard where the disjunct is alone (the
   close-while-saving one) and report the survivor as unpinned.
 - Run nothing else with cargo on the crate while a prove loop rewrites the real source.
+- A mutant of a shipped DATA file (a `crates/core/defaults/*.ini`, read at run time, so no rebuild
+  reds it) runs in the BACKGROUND with a log, never foreground: a foreground run whose pty times out
+  keeps mutating and restoring after the timeout, and its `cp` backup, taken when the mutant is already
+  applied, restores the MUTANT bytes into the shared tree. Prove the restore with `git diff` (the file's
+  blob hash must equal the pre-mutant one, `sha256sum` too), never with the script's own backup.
 - In a bash mutant script use `set -uo pipefail` and end the cargo pipeline with `|| true`, never `set -e`:
   a KILLED test exits nonzero, so with `-e` and `pipefail` the script dies before its `cp` restore and
   leaves the MUTANT in the real source (hit here: `let merged = merged;` survived in
@@ -342,6 +353,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   all go after `--`. Account for
   every `N filtered out` line. `-- --exact` with a bare name runs NOTHING (`0 passed; 0 failed`, which
   reads as a missing test): exact compares the FULL path, so `-- --exact manager::service::the_probe`.
+  In a crate whose unit tests sit in an included `#[path = "<module>_tests.rs"] mod tests;`, the path is
+  `<module>::tests::<name>`: take it from `-- --list` (a `server_cfg::tests::` prefix here), never bare.
   Say which invocation covers a `#[test] #[serial]` in a lib (not
   `--test <name>`). `--lib` of a binary crate runs unit tests, `--bins` the built binary.
 - Before `cargo fmt -p <crate>` (which rewrites every unformatted file of the crate), run
@@ -909,6 +922,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   just the strings test: the 17e.14 label (`instance-models-all-label` to `Served profiles`) put 11 reds in
   `InstanceModels17e.test.tsx` at once, all reading `Unable to find … group "Served profiles"`. Count them
   and say the one cause in the report; the coder's one `en_US.json` line clears them.
+- A key a review BRINGS BACK (IP6d R15 restores six IP5 removed): recover its exact English from history
+  (`git show <rev>^:fe/src/strings/en_US.json | grep <key>`, the removal's own commit), and pin the words in
+  the shared `EN` mirror in `src/test/bff.ts`, not in the suite: `1a strings` compares EN → `en_US.json`
+  ONLY, so a json-only addition is unchecked, and the mirror addition makes one named test list every key
+  the coder must add. The suite's own `words(key)` keeps reading `en_US.json`, so each behaviour red names
+  its key as `[key]`.
 - A key added to the shared `serverDoc()` reddens every strict body pin of the server form: `UNCHANGED`
   (compared with `toEqual` in eleven places of `ServerSave.test.tsx`), the explicit value lists of its
   `1b.32 (5.4)` pair, and the maps `SWITCHES_UNSET`, `SWITCHES` and `CARDS`/`FIELDS` of
@@ -1044,8 +1063,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 ### The web UI (fe/): jsdom and CSS pins
 
 - Pin "in the DOM and not shown" as two pins: the element's link to `.visually-hidden` (accepting both
-  nestings), and the sheet's CSS text. Pin a note's order as `note.nextElementSibling === field`, and "the
-  icon is the only element" as `children.length === 1`.
+  nestings), and the sheet's CSS text. Never the shared `isHidden` for a class-hidden element: it reads
+  `[hidden]`, and `queryAllByRole` drops `[hidden]` elements, so "found by role and `isHidden`" is
+  unsatisfiable by construction (IP6d's GD1.9 red). Pin a note's order as `note.nextElementSibling === field`,
+  and "the icon is the only element" as `children.length === 1`.
 - Pin an order chain against EVERY element its message names: a message "after the intro, before the
   cards" that asserts only the `h2` and the card is a loosened pin (the 22D4 review). The Server page's
   intro is `getByText(en('server-profile-intro', `server@${id}.ini`))` (as 17a.5 reads it), never a
@@ -1848,6 +1869,11 @@ frozen list.
   `npm --prefix fe test -- <file-part>`.
 - `--reporter=basic` (vitest 5 dropped it) prints NOTHING, so a grep for the test names answers empty and
   reads as "the tests do not exist": run with the default reporter and read `Test Files` / `Tests`.
+- The default reporter prints NO green name, and npm does not pass vitest flags through
+  (`npm --prefix fe test -- X -- --reporter=verbose` prints the reds alone): to list the green names of a
+  file, `timeout 200 npx --prefix fe vitest run --root fe <file> --reporter=verbose > log` (with `--root fe`
+  alone: adding `--dir src` answers `No test files found`, and `cd fe && npx vitest run` outlives the pty).
+  Read `--silent=false` stdout the same way: `npm --prefix fe test -- X --silent=false` swallows it.
 - `vitest run --list` (vitest 5) dies with `CACError: Unknown option --list`, and the default reporter of a
   green run prints NO per-file line, so a grep for a file's name answers empty: prove a test is registered
   with `-t '<title part>'` and read the `Tests N passed | M skipped` split.
@@ -1899,7 +1925,16 @@ frozen list.
   reads as a broken selector, not as the second render.
 - Pressing Save with the box holding the loaded value sends NOTHING (the unchanged-text rule), so a
   refusal fixture on that press is UNREACHABLE and the red is `Unable to find ... <refusal text>`: type a
-  new value before the press that pins a refusal.
+  new value before the press that pins a refusal. The same trap in the OTHER direction on a page check:
+  text that does not PARSE composes no rows, so the save-compare stays clean and Save is `aria-disabled`
+  (21 T.11: typing `10-` in Layers opens nothing, typing `10-12, 15` then `10-` does; a rule loaded with no
+  device opens on a typed pattern). Pin the press open in the helper
+  (`expect(save.getAttribute('aria-disabled'), 'a change').not.toBe('true')`) so a fixture gap names itself
+  instead of the missing check.
+- The entry page builds its GPU rows from the probe answer filtered to the server profile's `Devices`: a
+  fixture that does not name `devices` gets the fieldset's "no probe answer" line and NO rows, so a GPU pin
+  reds with `the rows are ` (empty list) and a weight lookup dies, which reads as a selector bug. Name
+  `devices: DEVICES` (the fake's three GPUs, two of them inside the server profile's list).
 - `en(key, a, b)` FILLS the mirror's `{0}`/`{1}`, so a strings pin `table[key] === en(key, a, b)` can
   never pass (the file keeps the template, the bff fills at runtime): pin the template with `en(key)` and
   the fill where the text renders.

@@ -43,6 +43,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - To enumerate the reds a panic hides in a one-test e2e, work in a tree copy: rewrite each
   `assert!(cond, msg)` to a non-fatal `eprintln!` mark, run with `--nocapture` (captured stdout prints
   only on failure), and grep the marks.
+- A slice that retires one verb of a test phase's `for args in [A, B]` leaves a one-element list and
+  clippy's `single_element_loop`: keep the list as the record of what the phase no longer pins, and gate
+  the lint (`#[allow(clippy::single_element_loop)]`, its comment naming the retired verb), in the
+  tester's file. That is a shape, not an assertion change (IP7f, `cli_config_e2e`).
 - Tests the tester owns that the linter or formatter reddens are mostly not yours: apply only the
   mechanical, assertion-neutral fix (`.expect_err(msg)`, a `_` prefix on a never-read binding, a
   `#[cfg(unix)]` gate on a helper only unix tests call), name it, and report the file. Anything that
@@ -96,7 +100,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   One phase alone: `cargo test -p <crate> --lib -- --exact tests::<phase>`.
   A manager D-Bus phase on a loaded machine can still time out on its 2 s and 10 s bus bounds
   (`bob's write: no answer within 2s`, `SetInstanceProfile: ... TimedOut`): rerun it solo before
-  believing the red.
+  believing the red. The load shape that does it is a script running one whole suite right before
+  another in the same shell: the manager's `--lib` gave 1 red alone and 15 in the run beside the
+  bff's, the panics reading `Io(Os { code: 11, kind: WouldBlock }) (the wire's 10s bound, the
+  machine is loaded)` and `Err(Unavailable)` on a connect. Run the manager's suite on a quiet
+  machine, with `-- --test-threads=4` if need be, before reporting any of them.
 - On Linux check `echo $CARGO_TARGET_DIR` first and never override a set value, not even in a one-off command line; keep the `CARGO_TARGET_DIR` your environment already has (the coordinator exports an ext4 path,
   `~/.cache/private-ai/cargo-target`: `/mnt/data` is ntfs3, whose bulk writes stall at 1 s and more); only when it
   is unset export `CARGO_TARGET_DIR=$PWD/build/linux/cargo-target` for every cargo command: since
@@ -108,6 +116,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Gate a test-only wrapper `#[cfg(test)]` (never `allow(dead_code)`), avoid a `#[cfg(test)]` variant that
   a production `match` names, and gate a `#[cfg(unix)]`-only helper too.
 - A lint red sitting in the tester's test code: the mechanical fix is yours, the assertion is not. A
+  test helper the tester's deletions left dead (an unused `let` closure, a guard struct with its `impl`
+  and `Drop`) is deleted whole, doc included, and the file named. A production fn whose only caller was
+  the verb you retired is yours too: prove it with `git show HEAD:<file> | grep -n <fn>`. A
   `type_complexity` tuple a test helper returns becomes a `type` alias in the same scope (items nest
   inside a test `fn`, as `manager/dbus.rs`'s `answer_on_bus`), and a caller that destructures the tuple
   needs no change at all: one red, zero assertions moved. Name the file in the report.

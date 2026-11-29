@@ -309,8 +309,8 @@ Texts the first draft left out (IP6b review):
 **26.11 The Save bar.**
 - It is sticky at the bottom with Discard and Save changes, and no Delete: the entry is removed on
   the profile page.
-- Save sends `PUT .../models/{m}` with the changed values (null for a cleared key) and the
-  revision.
+- Save sends `PUT .../models/{m}` with the entry's whole set of values and the revision: the route
+  replaces the entry (`fe/briefs/api-contract.md` IP4c), so a cleared key is simply absent.
 - Refusals with a `field` go under that field, and the rest go in the bar's alert, with the same
   keys and texts the model profile save used for these keys. 409 `stale-revision` is the bar's
   existing Reload answer.
