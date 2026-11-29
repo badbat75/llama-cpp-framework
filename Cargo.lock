@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "pai-app"
-version = "2.99.1"
+version = "2.99.2"
 dependencies = [
  "base64",
  "ctrlc",
@@ -1050,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "pai-bff"
-version = "2.99.1"
+version = "2.99.2"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
@@ -1069,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "pai-cli"
-version = "2.99.1"
+version = "2.99.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1082,7 +1082,7 @@ dependencies = [
 
 [[package]]
 name = "pai-core"
-version = "2.99.1"
+version = "2.99.2"
 dependencies = [
  "if-addrs",
  "nix",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "pai-manager"
-version = "2.99.1"
+version = "2.99.2"
 dependencies = [
  "ash",
  "blocking",
