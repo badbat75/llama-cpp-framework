@@ -33,7 +33,7 @@
 //!
 //! A client [`PipeClient::acting_for`] a signed-in user vouches for: `Start`,
 //! `Stop`, `Restart`, `ReadFile`, `WriteFile`, `WriteFileIf`,
-//! `SetBootEnabled`, `SetModelProfile`, `SetServerProfile`,
+//! `SetBootEnabled`,
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile`, `CreateModelProfile`,
 //! `DeleteModelProfile`,
@@ -455,32 +455,6 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             "SetBootEnabled",
             &[("id", json!(id)), ("enabled", json!(enabled))],
         ))
-    }
-    fn set_model_profile(
-        &self,
-        instance: &str,
-        profile: &str,
-        value: &str,
-    ) -> Result<(), ClientError> {
-        // The two switches of slice 13 are saves that re-render, so they answer
-        // the apply too (IP3c), read the same way.
-        self.call(self.guarded(
-            "SetModelProfile",
-            &[
-                ("instance", json!(instance)),
-                ("profile", json!(profile)),
-                ("value", json!(value)),
-            ],
-        ))
-        .map(|_| ())
-    }
-
-    fn set_server_profile(&self, instance: &str, profile: &str) -> Result<(), ClientError> {
-        self.call(self.guarded(
-            "SetServerProfile",
-            &[("instance", json!(instance)), ("profile", json!(profile))],
-        ))
-        .map(|_| ())
     }
     fn create_server_profile(
         &self,

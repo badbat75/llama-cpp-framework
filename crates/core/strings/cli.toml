@@ -280,7 +280,6 @@ model-profile-name-taken = "a model profile named `{0}` already exists"
 model-profile-no-model = "`{0}` names no model file: every model profile needs a `model` path"
 model-profile-bad-source = "model profile `{0}`: pick exactly one source, a profile to copy, a model file, or a Hugging Face repository"
 model-profile-bad-text = "`{0}` has a character that cannot go in a model profile file: no line break, no control character, no space at the ends"
-model-profile-enabled = "`{0}` is switched on: switch it off before deleting it"
 model-profile-assigned = "`{0}` is assigned to the instances `{1}`: unassign it before deleting it"
 model-profile-placement-key = "`{0}` decides where the model's memory sits: the entry of an instance profile carries it, not the model profile"
 model-profile-stay-key = "`{0}` is the model's own: the model profile carries it, the entry of an instance profile takes only the keys that say where the model's memory sits"
@@ -439,3 +438,9 @@ no-free-port = "No free port at or above {0}: the node holds every port up to {1
 instance-list-restart = "(needs a restart)"
 show-label-address = "Address:"
 server-set-address-retired = "The address is the instance's, not the server profile's: run pai instance address <id> [--host <h> | --clear-host] [--port <n>], and pai instance list shows every instance's address."
+
+# What retires the model profile switch (slice IP7f, ARCHITECTURE.md
+# "Commands and their manager methods"): under the manager the pool is one
+# file, so `pai model-profile enable|disable` has nothing to move a section
+# to, and the list shows every row plain.
+model-profile-switch-retired = "A model profile has no switch under the manager: its pool is one file. Keep one out of a run by taking it out of the instance profile (pai instance-profile remove <profile> <model>), and pai model-profile delete <id> removes it."

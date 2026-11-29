@@ -3,7 +3,7 @@
 //!
 //! A client [`DbusClient::acting_for`] a signed-in user vouches for: `Start`,
 //! `Stop`, `Restart`, `ReadFile`, `WriteFile`, `WriteFileIf`,
-//! `SetBootEnabled`, `SetModelProfile`, `SetServerProfile`,
+//! `SetBootEnabled`,
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile` and
 //! `SetInstanceTags` and `SetInstanceLabel` and `ModelInfo` and `NodeInfo` and
@@ -19,8 +19,6 @@
 //! SetBootEnabledAs(s principal, s id, b enabled)
 //! WriteFileAs(s principal, s name, s contents, b keep_api_key)
 //! WriteFileIfAs(s principal, s name, s contents, s expected)
-//! SetModelProfileAs(s principal, s instance, s profile, s value)
-//! SetServerProfileAs(s principal, s instance, s profile)
 //! CreateServerProfileAs(s principal, s engine, s profile, q port)
 //! DeleteServerProfileAs(s principal, s engine, s profile)
 //! CopyServerProfileAs(s principal, s engine, s from, s profile)
@@ -454,27 +452,6 @@ impl ManagerClient for DbusClient {
         match self.acting() {
             Some(principal) => self.call("SetBootEnabledAs", &(principal, id, enabled)),
             None => self.call("SetBootEnabled", &(id, enabled)),
-        }
-        .map(|_| ())
-    }
-    fn set_model_profile(
-        &self,
-        instance: &str,
-        profile: &str,
-        value: &str,
-    ) -> Result<(), ClientError> {
-        match self.acting() {
-            Some(principal) => {
-                self.call("SetModelProfileAs", &(principal, instance, profile, value))
-            }
-            None => self.call("SetModelProfile", &(instance, profile, value)),
-        }
-        .map(|_| ())
-    }
-    fn set_server_profile(&self, instance: &str, profile: &str) -> Result<(), ClientError> {
-        match self.acting() {
-            Some(principal) => self.call("SetServerProfileAs", &(principal, instance, profile)),
-            None => self.call("SetServerProfile", &(instance, profile)),
         }
         .map(|_| ())
     }

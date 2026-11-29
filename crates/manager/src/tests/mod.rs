@@ -41,6 +41,10 @@ mod node_info;
 // `load-mode = none`"): a text check of the production sources, so it runs on
 // every OS and touches no `paths::`.
 mod gt5a_windows_gate;
+// IP4f (ARCHITECTURE.md "Instance profiles", slice IP4 part f): the retirement
+// of the assignment record and of the two verbs that wrote it, pinned as a
+// text check of the production sources. Plain, like `gt5a_windows_gate`'s.
+mod assignments_lint;
 // IP3b (ARCHITECTURE.md "Instance profiles", slice IP3 part b): the entry-key
 // save, the verbs that answer the running instances, `CreateModelProfile` into
 // `models.ini` with the stay keys only, and the retirement of the assignment
@@ -112,24 +116,6 @@ fn manager_checks_e2e() {
     isolated(
         "tests::manager_checks_e2e",
         crate::manager::service::manager_checks_e2e,
-    );
-}
-
-#[test]
-fn manager_assignments_e2e() {
-    // ── Manager core: the per-instance model profiles renders and assignments.ini ─
-    isolated(
-        "tests::manager_assignments_e2e",
-        crate::manager::service::manager_assignments_e2e,
-    );
-}
-
-#[test]
-fn manager_set_model_profile_e2e() {
-    // ── Manager core: SetModelProfile, the verb that writes assignments.ini ─
-    isolated(
-        "tests::manager_set_model_profile_e2e",
-        crate::manager::service::manager_set_model_profile_e2e,
     );
 }
 
@@ -213,15 +199,6 @@ fn manager_model_files_walk_bound_e2e() {
     isolated(
         "tests::manager_model_files_walk_bound_e2e",
         crate::manager::service::manager_model_files_walk_bound_e2e,
-    );
-}
-
-#[test]
-fn manager_set_server_profile_e2e() {
-    // ── Manager core: SetServerProfile, the verb that writes instances.ini ─
-    isolated(
-        "tests::manager_set_server_profile_e2e",
-        crate::manager::service::manager_set_server_profile_e2e,
     );
 }
 

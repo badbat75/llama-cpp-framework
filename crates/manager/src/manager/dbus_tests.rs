@@ -108,72 +108,6 @@ pub(crate) fn manager_dbus_e2e() {
     fn body<T: for<'de> zbus::zvariant::DynamicDeserialize<'de>>(m: &zbus::Message) -> T {
         m.body().deserialize().expect("reply body")
     }
-    /// What [`answer_on_bus`] answers: the ids a save moved to a restart, and
-    /// its not-converged rows as `(instance, key, args)`.
-    type BusAnswer = (Vec<String>, Vec<(String, String, Vec<String>)>);
-    /// The reply of a save that re-renders, read as the design's answer object
-    /// `a{sv}` (IP3c, `ARCHITECTURE.md` "Convergence", `affected_answer` in this
-    /// file): `running`, the `as` of ids the save moved to a restart, and
-    /// `notConverged`, the `av` of `a{sv}` rows naming the `instance`, the
-    /// `key` and the check's `args` (an `as`). The bus has no JSON, so the
-    /// fields are decoded and compared as the texts they are.
-    fn answer_on_bus(m: &zbus::Message, method: &str) -> BusAnswer {
-        use zbus::zvariant::{Dict, OwnedValue, Value};
-        assert_eq!(
-            m.body().signature().to_string(),
-            "a{sv}".to_string(),
-            "IP3c: {method} answers the answer object, not the unit"
-        );
-        let answer: std::collections::BTreeMap<String, OwnedValue> = m
-            .body()
-            .deserialize()
-            .expect("IP3c: the reply body of a re-rendering save is `a{sv}`");
-        let field = |key: &str| {
-            Value::from(
-                answer
-                    .get(key)
-                    .unwrap_or_else(|| panic!("IP3c: {method} answers `{key}`: {answer:?}"))
-                    .try_clone()
-                    .expect("IP3c: the answer's value clones"),
-            )
-        };
-        let running = field("running")
-            .downcast::<Vec<String>>()
-            .expect("IP3c: `running` is the array of ids (`as`)");
-        let rows = field("notConverged")
-            .downcast::<zbus::zvariant::Array>()
-            .expect("IP3c: `notConverged` is an array of rows (`av`)");
-        let not_converged = rows
-            .inner()
-            .iter()
-            .map(|row| {
-                let fields = row
-                    .try_clone()
-                    .expect("IP3c: the row's value clones")
-                    .downcast::<Dict>()
-                    .expect("IP3c: a not-converged row is a dict (`a{sv}`)");
-                let text = |key: &str| {
-                    let needle = Value::new(key);
-                    fields
-                        .iter()
-                        .find(|(k, _)| *k == &needle)
-                        .and_then(|(_, v)| v.try_clone().ok())
-                        // The field is a variant of `a{sv}`: unwrapped, it is the text.
-                        .and_then(|v| v.downcast::<String>().ok())
-                        .unwrap_or_default()
-                };
-                let needle = Value::new("args");
-                let args = fields
-                    .iter()
-                    .find(|(k, _)| *k == &needle)
-                    .and_then(|(_, v)| v.try_clone().ok())
-                    .and_then(|v| v.downcast::<Vec<String>>().ok())
-                    .unwrap_or_default();
-                (text("instance"), text("key"), args)
-            })
-            .collect();
-        (running, not_converged)
-    }
     let err_name = |kind: &str| format!("org.privateai.Manager1.Error.{kind}");
     let calls = |c: &Arc<Core>| c.service().calls.lock().unwrap().clone();
     let asked = |c: &Arc<Core>| c.authority().asked.lock().unwrap().clone();
@@ -203,23 +137,19 @@ pub(crate) fn manager_dbus_e2e() {
             model_profiles,
             "a refused write leaves the file"
         );
-        let e = call(
-            &client,
-            "SetModelProfile",
-            &("default", "Qwen3.8-27B", "on"),
-        )
-        .expect_err("SetModelProfile");
+        let e = call(&client, "SetInstanceLabel", &("default", "Coding box"))
+            .expect_err("SetInstanceLabel");
         assert_eq!(
             e.0,
             err_name("NotAuthorized"),
-            "SetModelProfile without a sender"
+            "SetInstanceLabel without a sender"
         );
-        let e = call(&client, "SetServerProfile", &("default", "default"))
-            .expect_err("SetServerProfile");
+        let e = call(&client, "SetInstanceProfileServer", &("gpu", "alt"))
+            .expect_err("SetInstanceProfileServer");
         assert_eq!(
             e.0,
             err_name("NotAuthorized"),
-            "SetServerProfile without a sender"
+            "SetInstanceProfileServer without a sender"
         );
         assert!(
             !sys.join("assignments.ini").exists(),
@@ -275,15 +205,11 @@ pub(crate) fn manager_dbus_e2e() {
         assert_eq!(e.0, err_name("NotAuthorized"));
         let e = call(&client, "SetBootEnabled", &("default", true)).expect_err("SetBootEnabled");
         assert_eq!(e.0, err_name("NotAuthorized"));
-        let e = call(
-            &client,
-            "SetModelProfile",
-            &("default", "Qwen3.8-27B", "on"),
-        )
-        .expect_err("SetModelProfile");
+        let e = call(&client, "SetInstanceLabel", &("default", "Coding box"))
+            .expect_err("SetInstanceLabel");
         assert_eq!(e.0, err_name("NotAuthorized"));
-        let e = call(&client, "SetServerProfile", &("default", "default"))
-            .expect_err("SetServerProfile");
+        let e = call(&client, "SetInstanceProfileServer", &("gpu", "alt"))
+            .expect_err("SetInstanceProfileServer");
         assert_eq!(e.0, err_name("NotAuthorized"));
         assert_eq!(calls(&c), vec![], "a refused caller starts nothing");
         assert_eq!(
@@ -481,411 +407,47 @@ pub(crate) fn manager_dbus_e2e() {
         assert_eq!(e.0, err_name("Io"));
         std::fs::remove_dir(sys.join("models.ini.disabled")).unwrap();
 
-        // SetModelProfile: the assignment verb, request `(sss)`, the reply the
-        // answer object `a{sv}` (IP3c). The accepted call writes the record and
-        // renders the instance's model profiles; refusals are the core's own
-        // errors, and write nothing.
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("assignments");
-        // Each instance's launch recorded the pair standing on disk now (IP3c):
-        // the drift the answer reports is a pair the save moves off that record,
-        // so the answer's `running` is about a real launch, and the units are
-        // asked only past a pair that moved.
-        for id in ["default", "broken", "lan-2"] {
-            super::super::service::write_applied(id).expect("the applied record");
-        }
-        let asked_before = asked(&c).len();
-        let calls_before = calls(&c).len();
-        let r = call(
-            &client,
-            "SetModelProfile",
-            &("default", "Qwen3.8-27B", "on"),
-        )
-        .expect("SetModelProfile on");
-        let (running, not_converged) = answer_on_bus(&r, "SetModelProfile");
-        assert_eq!(
-            running,
-            vec!["default".to_string()],
-            "IP3c: each instance launched on the pair standing on disk, which is the pair the \
-             render gives it, so a save that assigns a model profile to `default` alone moves \
-             one pair: the answer offers a restart to the running instance whose pair moved, \
-             and asks nothing of the two whose pair the save leaves as their launch recorded: \
-             {running:?}"
-        );
-        assert_eq!(
-            not_converged,
-            vec![],
-            "IP3c: no instance kept a pair a fit check refused, so the answer carries no row: \
-             {not_converged:?}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(sys.join("assignments.ini")).unwrap(),
-            "[default]\nQwen3.8-27B = on\n",
-            "the assignment landed"
-        );
-        assert!(
-            std::fs::read_to_string(sys.join("models@default.ini"))
-                .expect("the render")
-                .contains("[Qwen3.8-27B]"),
-            "the render carries the enabled model profile"
-        );
-        call(
-            &client,
-            "SetModelProfile",
-            &("default", "Qwen3.8-27B", "off"),
-        )
-        .expect("SetModelProfile off");
-        assert_eq!(
-            std::fs::read_to_string(sys.join("assignments.ini")).unwrap(),
-            "[default]\nQwen3.8-27B = off\n",
-            "the same profile switched off"
-        );
-        assert!(
-            !std::fs::read_to_string(sys.join("models@default.ini"))
-                .expect("the render")
-                .contains("[Qwen3.8-27B]"),
-            "the render drops the disabled model profile"
-        );
-        assert_eq!(
-            asked(&c).len(),
-            asked_before + 2,
-            "the guarded call a write is: configure asked of the sender, every call"
-        );
-        assert_eq!(
-            calls(&c)[calls_before..],
-            [Call::Status("default".into())],
-            "IP3c: the answer's drift compare asks the state of the one instance whose pair \
-             the save moves, in record order, and only for the call that moved it: the \
-             assignment ON renders `default` off the pair its launch recorded, and the \
-             assignment OFF puts that very pair back, so the second call sees no drift and \
-             asks nothing; the other two instances' pairs stand on their record throughout; \
-             no unit verb"
-        );
-        let e = call(&client, "SetModelProfile", &("lan-3", "Qwen3.8-27B", "on"))
-            .expect_err("an assignment of no instance");
-        assert_eq!(
-            e.0,
-            err_name("NoInstance"),
-            "an id the record has no section for"
-        );
-        for bad in ["", "../x", "Default", "a_b"] {
-            let e = call(&client, "SetModelProfile", &(bad, "Qwen3.8-27B", "on"))
-                .expect_err("an invalid id");
-            assert_eq!(e.0, err_name("InvalidId"), "id {bad:?}");
-        }
-        let e = call(&client, "SetModelProfile", &("default", "zzz", "on"))
-            .expect_err("a model profile the pool has not");
-        assert_eq!(
-            e.0,
-            err_name("Invalid"),
-            "the pool has no model profile zzz"
-        );
-        for bad in ["maybe", "", "ON", "on,off"] {
-            let e = call(&client, "SetModelProfile", &("default", "Qwen3.8-27B", bad))
-                .expect_err("a value that is not one of the four");
-            assert_eq!(e.0, err_name("Invalid"), "value {bad:?}");
-        }
-        assert_eq!(
-            std::fs::read_to_string(sys.join("assignments.ini")).unwrap(),
-            "[default]\nQwen3.8-27B = off\n",
-            "refused calls write nothing"
-        );
-        // The signature is `(sss)`: no less, no more, and three strings.
-        // zbus answers a shape mismatch with its own error, never one of
-        // the manager's, and the file is untouched.
-        for e in [
-            call(&client, "SetModelProfile", &("default", "Qwen3.8-27B")).expect_err("two strings"),
-            call(
+        // IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f): the
+        // two assignment verbs are retired, so the interface exports neither
+        // name. A call to each, in the verb's own body shape, is answered
+        // `UnknownMethod` by the connection itself, with nothing asked of
+        // polkit, nothing asked of the service manager and no record written.
+        {
+            let record = std::fs::read_to_string(sys.join("instances.ini")).expect("record");
+            let asked_before = asked(&c).len();
+            let calls_before = calls(&c).len();
+            let e = call(
                 &client,
                 "SetModelProfile",
-                &("default", "Qwen3.8-27B", "on", "more"),
+                &("default", "Qwen3.8-27B", "on"),
             )
-            .expect_err("four strings"),
-            call(&client, "SetModelProfile", &("default", 7u32, "on"))
-                .expect_err("a number where a string belongs"),
-        ] {
-            assert!(
-                !e.0.starts_with("org.privateai.Manager1."),
-                "not the manager's error: {e:?}"
+            .expect_err("SetModelProfile is retired");
+            assert_eq!(
+                e.0, "org.freedesktop.DBus.Error.UnknownMethod",
+                "the retired assignment verb is no method on the bus: {e:?}"
+            );
+            let e = call(&client, "SetServerProfile", &("lan-2", "alt"))
+                .expect_err("SetServerProfile is retired");
+            assert_eq!(
+                e.0, "org.freedesktop.DBus.Error.UnknownMethod",
+                "the retired server profile verb is no method on the bus: {e:?}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(sys.join("instances.ini")).expect("record"),
+                record,
+                "a call to a retired verb writes no record"
+            );
+            assert_eq!(
+                asked(&c).len(),
+                asked_before,
+                "a call to a retired verb asks polkit nothing"
+            );
+            assert_eq!(
+                calls(&c).len(),
+                calls_before,
+                "a call to a retired verb asks the service manager nothing"
             );
         }
-        assert_eq!(
-            std::fs::read_to_string(sys.join("assignments.ini")).unwrap(),
-            "[default]\nQwen3.8-27B = off\n",
-            "a body the method does not take writes nothing"
-        );
-
-        // ── SetServerProfile: the server profile of an instance, `(ss)` ───
-        // The sibling of `SetModelProfile`: the same verb shape, the same
-        // guard rails, and the instance's own profile legal (switching back).
-        // `alt` is a spare profile file, on the port `lan-2` already runs,
-        // that the record names for nobody: a switch to it lands and shows in
-        // the record's bytes.
-        let profile_of = |id: &str| -> Option<String> {
-            std::fs::read_to_string(sys.join("instances.ini"))
-                .ok()
-                .and_then(|t| {
-                    t.split("\n\n")
-                        .find(|s| s.starts_with(&format!("[{id}]\n")))
-                        .and_then(|s| s.lines().find(|l| l.starts_with("ServerProfile =")))
-                        .map(|l| l["ServerProfile =".len()..].trim().to_string())
-                })
-        };
-        let fixture = std::fs::read_to_string(sys.join("instances.ini")).expect("record");
-        let asked_before = asked(&c).len();
-        let calls_before = calls(&c).len();
-        std::fs::write(
-            sys.join("server@alt.ini"),
-            "[Server]\nPort = 8081\nHostname = gpu-box.lan\n",
-        )
-        .expect("write alt");
-        let r = call(&client, "SetServerProfile", &("lan-2", "alt"))
-            .expect("SetServerProfile of lan-2");
-        let (running, not_converged) = answer_on_bus(&r, "SetServerProfile");
-        assert_eq!(
-            running,
-            Vec::<String>::new(),
-            "IP3c: `alt` carries the address lan-2's launch already carries, so the switch \
-             writes no byte of lan-2's pair and moves no other instance's pair: the answer \
-             offers a restart to nobody, because nothing stands off the pair its launch \
-             recorded: {running:?}"
-        );
-        assert_eq!(
-            not_converged,
-            vec![],
-            "IP3c: no instance kept a pair a fit check refused, so the answer carries no row: \
-             {not_converged:?}"
-        );
-        assert_eq!(
-            profile_of("lan-2").as_deref(),
-            Some("alt"),
-            "a server profile nobody runs lands"
-        );
-        assert_eq!(
-            asked(&c).len(),
-            asked_before + 1,
-            "the guarded call a write is: configure asked of the sender, every call"
-        );
-        assert_eq!(
-            calls(&c)[calls_before..],
-            Vec::<Call>::new(),
-            "IP3c: the accepted switch's drift compare asks NOTHING of the service manager: \
-             the pair it renders is the pair `lan-2` launched on (the spare profile carries \
-             its address) and the other two pairs stand on their records; the refusals ask \
-             nothing, and no unit verb"
-        );
-        let landed = std::fs::read_to_string(sys.join("instances.ini")).unwrap();
-        assert!(
-            landed.contains("[lan-2]\nServerProfile = alt\n"),
-            "the section the verb wrote: {landed:?}"
-        );
-        assert!(
-            landed.starts_with("[default]\nServerProfile = default\n\n[broken]\n"),
-            "the sections it did not touch keep their bytes: {landed:?}"
-        );
-        assert!(
-            landed.ends_with("[lan-2]\nServerProfile = alt\n"),
-            "the record keeps its one last section: {landed:?}"
-        );
-        assert_eq!(
-            landed.matches("[lan-2]").count(),
-            1,
-            "one section per instance, no copy: {landed:?}"
-        );
-        let e = call(&client, "SetServerProfile", &("lan-3", "alt"))
-            .expect_err("a server profile of no instance");
-        assert_eq!(e.0, err_name("NoInstance"), "lan-3 has no section");
-        for bad in ["", "../x", "Default", "a_b"] {
-            let e = call(&client, "SetServerProfile", &(bad, "alt")).expect_err("an invalid id");
-            assert_eq!(e.0, err_name("InvalidId"), "id {bad:?}");
-        }
-        let e = call(&client, "SetServerProfile", &("lan-2", "nope"))
-            .expect_err("a server profile the pool has not");
-        assert_eq!(e.0, err_name("NoServerProfile"), "no server profile nope");
-        assert_eq!(e.1, "nope", "the message is the name: {e:?}");
-        let e = call(&client, "SetServerProfile", &("lan-2", "broken"))
-            .expect_err("the server profile of broken");
-        assert_eq!(
-            e.0,
-            err_name("ServerProfileInUse"),
-            "one server profile, one instance"
-        );
-        assert_eq!(
-            e.1, "broken\u{1f}broken",
-            "the profile and its owner, split by the unit separator: {e:?}"
-        );
-        std::fs::write(
-            sys.join("server@over.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("write over");
-        let before = std::fs::read_to_string(sys.join("instances.ini")).unwrap();
-        let e = call(&client, "SetServerProfile", &("lan-2", "over"))
-            .expect_err("the address of default");
-        assert_eq!(e.0, err_name("AddressInUse"), "the port of default: {e:?}");
-        assert_eq!(
-            e.1, "default",
-            "an instance is named by its id on the wire: {e:?}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            before,
-            "the refused switch wrote nothing"
-        );
-        std::fs::write(
-            sys.join("server@web.ini"),
-            "[Server]\nPort = 8590\nHostname = 127.0.0.1\n",
-        )
-        .expect("write web");
-        let before = std::fs::read_to_string(sys.join("instances.ini")).unwrap();
-        let e = call(&client, "SetServerProfile", &("lan-2", "web"))
-            .expect_err("the address of the web service");
-        assert_eq!(
-            e.0,
-            err_name("AddressInUse"),
-            "the port of the web service: {e:?}"
-        );
-        assert_eq!(
-            e.1, "private-ai-bff",
-            "the web service is named by its service: {e:?}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            before,
-            "the refused switch wrote nothing"
-        );
-        // The cap the switch steps into: the new profile's `ModelsMax`, under
-        // the loads the instance's render starts. The pool is written for the
-        // call, so the render starts two loads and `cap` caps them at 1: the
-        // switch lands, and the fit check stops `lan-2`'s pair and leaves the
-        // answer naming the instance with the check's key and its arguments
-        // (`ARCHITECTURE.md` "Convergence", the IP3c review record).
-        std::fs::write(
-            sys.join("server@cap.ini"),
-            "[Server]\nPort = 8085\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("write cap");
-        let pool = std::fs::read_to_string(sys.join("models.ini")).expect("pool");
-        std::fs::write(
-            sys.join("models.ini"),
-            "[a]\nmodel = /models/a.gguf\nload-on-startup = true\n\n\
-             [b]\nmodel = /models/b.gguf\nload-on-startup = true\n",
-        )
-        .expect("write a pool of two loads");
-        // The assignment the phase seeded names `[default]` only, so `lan-2`
-        // starts nothing and a cap of 1 is over nothing. Seed `lan-2` the
-        // assignment that gives it the pool's two loads, so the refusal below
-        // is over a render that really starts them.
-        let assignments =
-            std::fs::read_to_string(sys.join("assignments.ini")).expect("assignments");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            format!("{assignments}\n[lan-2]\n* = inherit\n"),
-        )
-        .expect("give lan-2 the pool's two loads");
-        let kept = (
-            std::fs::read_to_string(sys.join("models@lan-2.ini")).unwrap(),
-            std::fs::read_to_string(sys.join("launch@lan-2.ini")).unwrap_or_default(),
-        );
-        let r = call(&client, "SetServerProfile", &("lan-2", "cap"))
-            .expect("IP3c: the cap stops one instance's render, it does not refuse the switch");
-        let (running, not_converged) = answer_on_bus(&r, "SetServerProfile");
-        assert_eq!(
-            not_converged,
-            vec![(
-                "lan-2".to_string(),
-                "load-on-startup-over-max".to_string(),
-                vec!["2".to_string(), "1".to_string(), "lan-2".to_string()],
-            )],
-            "IP3c: the new profile's cap is a fit check of ONE instance's pair: it stops \
-             lan-2's render and the answer names the instance with that check's key and \
-             its arguments, the loads over the cap, the cap, the instance: {not_converged:?}"
-        );
-        assert_eq!(
-            running,
-            Vec::<String>::new(),
-            "IP3c: the pair stopped is not written, so lan-2 stands on the pair its launch \
-             recorded and no instance drifts: {running:?}"
-        );
-        assert_eq!(
-            profile_of("lan-2").as_deref(),
-            Some("cap"),
-            "IP3c: the switch lands, only the stopped pair does not"
-        );
-        assert!(
-            std::fs::read_to_string(sys.join("instances.ini"))
-                .unwrap()
-                .starts_with("[default]\nServerProfile = default\n\n[broken]\n"),
-            "IP3c: the record's other sections keep their bytes"
-        );
-        assert_eq!(
-            (
-                std::fs::read_to_string(sys.join("models@lan-2.ini")).unwrap(),
-                std::fs::read_to_string(sys.join("launch@lan-2.ini")).unwrap_or_default(),
-            ),
-            kept,
-            "IP3c: the instance whose pair the fit check refused keeps the bytes it had"
-        );
-        std::fs::write(sys.join("models.ini"), pool.as_bytes()).expect("the pool back");
-        std::fs::write(sys.join("assignments.ini"), assignments.as_bytes())
-            .expect("the assignments back");
-        std::fs::create_dir(sys.join("server@folder.ini")).expect("dir in the way");
-        let before = std::fs::read_to_string(sys.join("instances.ini")).unwrap();
-        let e = call(&client, "SetServerProfile", &("lan-2", "folder"))
-            .expect_err("a folder where a server profile belongs");
-        assert_eq!(
-            e.0,
-            err_name("Io"),
-            "a profile that cannot be read is not an empty one: {e:?}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            before,
-            "the refused switch wrote nothing"
-        );
-        std::fs::remove_dir(sys.join("server@folder.ini")).unwrap();
-        std::fs::remove_file(sys.join("instances.ini")).expect("remove the record");
-        std::fs::create_dir(sys.join("instances.ini")).expect("dir in the way");
-        let e = call(&client, "SetServerProfile", &("lan-2", "default"))
-            .expect_err("a folder where the record belongs");
-        assert_eq!(
-            e.0,
-            err_name("Io"),
-            "a record that cannot be read is not an empty one: {e:?}"
-        );
-        std::fs::remove_dir(sys.join("instances.ini")).unwrap();
-        std::fs::write(sys.join("instances.ini"), fixture.as_bytes()).expect("restore the record");
-        // The signature is `(ss)`: no less, no more, and two strings. zbus
-        // answers a shape mismatch with its own error, never one of the
-        // manager's, and the record is untouched.
-        let before = std::fs::read_to_string(sys.join("instances.ini")).unwrap();
-        for e in [
-            call(&client, "SetServerProfile", &("lan-2",)).expect_err("one string"),
-            call(&client, "SetServerProfile", &("lan-2", "lan-2", "more"))
-                .expect_err("three strings"),
-            call(&client, "SetServerProfile", &("lan-2", 7u32))
-                .expect_err("a number where a string belongs"),
-        ] {
-            assert!(
-                !e.0.starts_with("org.privateai.Manager1."),
-                "not the manager's error: {e:?}"
-            );
-        }
-        assert_eq!(
-            std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            before,
-            "a body the method does not take writes nothing"
-        );
-        for gone in [
-            "server@over.ini",
-            "server@web.ini",
-            "server@cap.ini",
-            "server@alt.ini",
-        ] {
-            // A pin that did not run wrote no spare profile: its absence is not a failure.
-            let _ = std::fs::remove_file(sys.join(gone));
-        }
-        std::fs::write(sys.join("instances.ini"), fixture.as_bytes())
-            .expect("restore the fixture record");
     }
 
     // ── Instances and the tags of an instance: `(a(sssqasassss))` and `(sas)` ─
@@ -1279,7 +841,29 @@ pub(crate) fn manager_dbus_e2e() {
     // file left as the landed write left it, and a file that is not there is
     // `Changed` as well (the core's rule).
     {
+        // IP4f: the record the migration wrote. The instance profile `default`
+        // runs the server profile `default`, the file the accepted write below
+        // saves, so that write moves the launch half of the instance's pair.
+        // The entry gives the pair a model list that stands across the write,
+        // and the record of the pair the launch started with (IP3c) is what the
+        // drift compare reads: `default` is the only instance with one, so it is
+        // the only one whose move can ask a unit for its state.
+        std::fs::write(
+            sys.join("instances.ini"),
+            "[default]\nInstanceProfile = default\n",
+        )
+        .expect("write the migrated record");
+        std::fs::write(
+            sys.join("instance-profiles.ini"),
+            "[default]\nServerProfile = default\n\n[default/Qwen3.8-27B]\nctx-size = 1024\n",
+        )
+        .expect("write the instance profiles");
         let c = core(true, &[]);
+        assert!(
+            c.render_failures().is_empty(),
+            "the migrated fixture renders, so the pair its launch records is the pair on disk"
+        );
+        super::super::service::write_applied("default").expect("the applied record");
         let (_server, client) = connect(&c, Some(":1.42"));
         let base = std::fs::read_to_string(sys.join("server@default.ini")).expect("read default");
         let first = "[Server]\nPort = 8080\nHostname = 127.0.0.1\n";
@@ -1601,53 +1185,6 @@ pub(crate) fn manager_dbus_checks_e2e() {
         model_profiles,
         "refused: the file kept"
     );
-
-    // The verb's refusals carry the encoded refusal as a write's does: the
-    // model profile the pool has not, and a value that is not one of the
-    // four.
-    std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("assignments");
-    let set = |instance: &str, profile: &str, value: &str| -> Result<(), (String, String)> {
-        client
-            .call_method(
-                None::<&str>,
-                OBJECT_PATH,
-                Some(INTERFACE),
-                "SetModelProfile",
-                &(instance, profile, value),
-            )
-            .map(|_| ())
-            .map_err(|e| match e {
-                zbus::Error::MethodError(name, detail, _) => {
-                    (name.to_string(), detail.unwrap_or_default())
-                }
-                other => panic!("SetModelProfile: not a method error reply: {other:?}"),
-            })
-    };
-    let (name, message) = set("default", "zzz", "on").expect_err("no model profile zzz");
-    assert_eq!(name, invalid);
-    assert_eq!(
-        Refusal::decode(&message),
-        Some(refusal("no-model-profile-named", &["zzz"])),
-        "{message:?}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(sys.join("assignments.ini")).unwrap(),
-        "[default]\n",
-        "refused: the record kept"
-    );
-    let (name, message) =
-        set("default", "Qwen3.8-27B", "maybe").expect_err("a value that is not one of the four");
-    assert_eq!(name, invalid);
-    assert!(
-        Refusal::decode(&message).is_some(),
-        "the value's refusal carries its key: {message:?}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(sys.join("assignments.ini")).unwrap(),
-        "[default]\n",
-        "refused: the record kept"
-    );
-
     // A valid write still goes through.
     let more = format!("{model_profiles}[m]\nmodel = /models/m.gguf\nctx-size = 8192\n");
     assert_eq!(write("models.ini", &more), Ok(()));
@@ -2060,90 +1597,6 @@ pub(crate) fn manager_dbus_principal_e2e() {
         );
     }
 
-    // ── The member's model profile assignment, vouched for by the bff ────
-    // The `As` form is `(ssss)` with the principal first, as the design's
-    // `SetModelProfileAs(s principal, s instance, s profile, s value)`: an
-    // implementation taking the principal last would name an instance
-    // "alice" here and fail.
-    {
-        let admins_before = asked_admin(&admins).len();
-        let bff_before = bff_checks(&c).len();
-        let calls_before = calls(&c).len();
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("assignments");
-        call(
-            &client,
-            "SetModelProfileAs",
-            &("alice", "default", "Qwen3.8-27B", "on"),
-        )
-        .expect("SetModelProfileAs for a member");
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\nQwen3.8-27B = on\n",
-            "the member's assignment landed"
-        );
-        assert_eq!(
-            polkit(&c),
-            vec![],
-            "the principal gate decides the right: polkit is asked nothing"
-        );
-        assert_eq!(
-            calls(&c)[calls_before..],
-            [Call::Status("default".into())],
-            "IP3c: the assignment's answer asks the state of the drifting instance, and \
-             starts, stops and restarts nothing"
-        );
-        let e = call(
-            &client,
-            "SetModelProfileAs",
-            &("bob", "default", "Qwen3.8-27B", "off"),
-        )
-        .expect_err("SetModelProfileAs for a non-member");
-        assert_eq!(
-            e.0,
-            format!("{PREFIX}NotAuthorized"),
-            "SetModelProfileAs for bob"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\nQwen3.8-27B = on\n",
-            "a refused assignment writes nothing"
-        );
-        let e = call(
-            &client,
-            "SetModelProfileAs",
-            &("alice", "default", "Qwen3.8-27B"),
-        )
-        .expect_err("the As form is four strings");
-        assert!(
-            !e.0.starts_with(PREFIX),
-            "the shape is zbus's answer, not the manager's: {e:?}"
-        );
-        assert_eq!(
-            asked_admin(&admins).len(),
-            admins_before + 2,
-            "the membership of the vouched name, asked once per call"
-        );
-        assert_eq!(
-            bff_checks(&c).len(),
-            bff_before + 2,
-            "the caller checked once per principal call"
-        );
-        // A caller that is not the bff, naming a member: refused.
-        let (_server, other) = connect(&c, Some(":1.42"));
-        let e = call(
-            &other,
-            "SetModelProfileAs",
-            &("alice", "default", "Qwen3.8-27B", "off"),
-        )
-        .expect_err("SetModelProfileAs from a caller that is not the bff");
-        assert_eq!(e.0, format!("{PREFIX}NotAuthorized"));
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\nQwen3.8-27B = on\n",
-            "a caller that is not the bff writes nothing"
-        );
-    }
-
     // ── The member's tags of an instance, vouched by the bff ──────────────
     // `SetInstanceTagsAs(s principal, s instance, as tags)`: the tags verb
     // with a principal. The principal is the first argument: an
@@ -2284,93 +1737,6 @@ pub(crate) fn manager_dbus_principal_e2e() {
         );
 
         // The record as the phase's fixture has it, for the blocks after.
-        std::fs::write(
-            sys.join("instances.ini"),
-            "[default]\nServerProfile = default\n",
-        )
-        .expect("restore the record");
-    }
-
-    // ── The member's server profile of an instance, vouched by the bff ────
-    // The `As` form is `(sss)` with the principal first, as the design's
-    // `SetServerProfileAs(s principal, s instance, s server profile)`: an
-    // implementation taking the principal last would name an instance
-    // "alice" here and fail.
-    {
-        let admins_before = asked_admin(&admins).len();
-        let bff_before = bff_checks(&c).len();
-        let polkit_before = polkit(&c).len();
-        let calls_before = calls(&c).len();
-        std::fs::write(
-            sys.join("server@alt.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("alt profile");
-        call(&client, "SetServerProfileAs", &("alice", "default", "alt"))
-            .expect("SetServerProfileAs for a member");
-        assert_eq!(
-            text_of("instances.ini"),
-            "[default]\nServerProfile = alt\n",
-            "the member's switch landed"
-        );
-        assert_eq!(
-            polkit(&c).len(),
-            polkit_before,
-            "the principal gate decides the right: polkit is asked nothing"
-        );
-        assert_eq!(
-            calls(&c)[calls_before..],
-            [Call::Status("default".into())],
-            "IP3c: the switch's answer asks the state of the instance whose launch the \
-             switch moves; starts, stops and restarts nothing"
-        );
-        let e = call(
-            &client,
-            "SetServerProfileAs",
-            &("bob", "default", "default"),
-        )
-        .expect_err("SetServerProfileAs for a non-member");
-        assert_eq!(
-            e.0,
-            format!("{PREFIX}NotAuthorized"),
-            "SetServerProfileAs for bob"
-        );
-        assert_eq!(
-            text_of("instances.ini"),
-            "[default]\nServerProfile = alt\n",
-            "a refused switch writes nothing"
-        );
-        let e = call(&client, "SetServerProfileAs", &("alice", "default"))
-            .expect_err("the As form is three strings");
-        assert!(
-            !e.0.starts_with(PREFIX),
-            "the shape is zbus's answer, not the manager's: {e:?}"
-        );
-        assert_eq!(
-            asked_admin(&admins).len(),
-            admins_before + 2,
-            "the membership of the vouched name, asked once per call"
-        );
-        assert_eq!(
-            bff_checks(&c).len(),
-            bff_before + 2,
-            "the caller checked once per principal call"
-        );
-        // A caller that is not the bff, naming a member: refused.
-        let (_server, other) = connect(&c, Some(":1.42"));
-        let e = call(
-            &other,
-            "SetServerProfileAs",
-            &("alice", "default", "default"),
-        )
-        .expect_err("SetServerProfileAs from a caller that is not the bff");
-        assert_eq!(e.0, format!("{PREFIX}NotAuthorized"));
-        assert_eq!(
-            text_of("instances.ini"),
-            "[default]\nServerProfile = alt\n",
-            "a caller that is not the bff writes nothing"
-        );
-        std::fs::remove_file(sys.join("server@alt.ini")).expect("remove alt");
         std::fs::write(
             sys.join("instances.ini"),
             "[default]\nServerProfile = default\n",
@@ -3435,8 +2801,23 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             e.1
         );
         let before = pool();
-        call(&client, "AddInstanceProfileModel", &("default", "beta"))
+        let r = call(&client, "AddInstanceProfileModel", &("default", "beta"))
             .expect("AddInstanceProfileModel of beta");
+        // The reply of a save that re-renders is the design's answer object
+        // (IP3c, `ARCHITECTURE.md` "Convergence"): `a{sv}` with `running` and
+        // `notConverged`. IP4f retired the two verbs that answered it here, so
+        // the shape is pinned on a verb that stays.
+        assert_eq!(
+            r.body().signature().to_string(),
+            "a{sv}",
+            "a re-rendering save answers the answer object, not the unit"
+        );
+        let answer: std::collections::BTreeMap<String, zbus::zvariant::OwnedValue> =
+            r.body().deserialize().expect("the answer object decodes");
+        assert!(
+            answer.contains_key("running") && answer.contains_key("notConverged"),
+            "the answer carries the ids it moved and the rows it refused: {answer:?}"
+        );
         assert_eq!(
             pool(),
             pai_core::instance_profiles::add_entry(&before, "default", "beta"),
@@ -4940,8 +4321,8 @@ fn as_methods() -> [(&'static str, AsCall); 10] {
         ("SetBootEnabledAs", |c, p| {
             call(c, "SetBootEnabledAs", &(p, "default", true))
         }),
-        ("SetServerProfileAs", |c, p| {
-            call(c, "SetServerProfileAs", &(p, "default", "default"))
+        ("SetInstanceProfileServerAs", |c, p| {
+            call(c, "SetInstanceProfileServerAs", &(p, "default", "default"))
         }),
         ("CreateServerProfileAs", |c, p| {
             call(

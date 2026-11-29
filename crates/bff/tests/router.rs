@@ -132,6 +132,35 @@ async fn an_unknown_path_is_not_found() {
     }
 }
 
+/// IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f): the four
+/// association routes are removed. Each retired path is no route at all, so it
+/// answers 404 with no session: a 401 `session-required` would mean a handler
+/// still stands behind the path, asking the gate.
+#[tokio::test]
+async fn the_retired_association_routes_are_not_found() {
+    for (method, uri) in [
+        (Method::PUT, "/api/profiles/model/alpha/enabled"),
+        (Method::PUT, "/api/instances/default/profiles/server"),
+        (Method::GET, "/api/instances/default/profiles/model"),
+        (Method::PUT, "/api/instances/default/profiles/model"),
+        (Method::PUT, "/api/instances/default/profiles/model/alpha"),
+    ] {
+        let r = send(method.clone(), uri).await;
+        assert_eq!(
+            r.status,
+            StatusCode::NOT_FOUND,
+            "{method} {uri}: {}",
+            r.body
+        );
+        assert!(
+            !r.body.contains("session-required"),
+            "{method} {uri}: a retired path answers the gate, so a handler is \
+             still there: {}",
+            r.body
+        );
+    }
+}
+
 /// `/api/version` is read-only: another method is refused, not served.
 #[tokio::test]
 async fn version_refuses_another_method() {

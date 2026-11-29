@@ -119,11 +119,13 @@ const EVERY_METHOD: [(&str, Call); 18] = [
     ("set_boot_enabled", |c| {
         c.set_boot_enabled("default", true).err()
     }),
-    ("set_model_profile", |c| {
-        c.set_model_profile("default", "Qwen 3 (v2) é", "on").err()
+    ("set_instance_profile_server", |c| {
+        c.set_instance_profile_server("default", "Qwen 3 (v2) é")
+            .err()
     }),
-    ("set_server_profile", |c| {
-        c.set_server_profile("lan-2", "Qwen 3 (v2) é").err()
+    ("add_instance_profile_model", |c| {
+        c.add_instance_profile_model("default", "Qwen 3 (v2) é")
+            .err()
     }),
     ("set_instance_tags", |c| {
         c.set_instance_tags("lan-2", &tags()).err()
@@ -1438,12 +1440,18 @@ fn every_method_sends_its_request() {
             json!({"method": "WriteFileIf", "name": "models.ini", "contents": contents, "expected": ""}),
         ),
         (
-            |c| c.set_model_profile("lan-2", "Qwen 3 (v2) é", "off").err(),
-            json!({"method": "SetModelProfile", "instance": "lan-2", "profile": "Qwen 3 (v2) é", "value": "off"}),
+            |c| {
+                c.set_instance_profile_server("default", "Qwen 3 (v2) é")
+                    .err()
+            },
+            json!({"method": "SetInstanceProfileServer", "profile": "default", "server_profile": "Qwen 3 (v2) é"}),
         ),
         (
-            |c| c.set_server_profile("lan-2", "Qwen 3 (v2) é").err(),
-            json!({"method": "SetServerProfile", "instance": "lan-2", "profile": "Qwen 3 (v2) é"}),
+            |c| {
+                c.add_instance_profile_model("default", "Qwen 3 (v2) é")
+                    .err()
+            },
+            json!({"method": "AddInstanceProfileModel", "profile": "default", "model": "Qwen 3 (v2) é"}),
         ),
         (|c| c.instances().err(), json!({"method": "Instances"})),
         (
@@ -1800,14 +1808,20 @@ fn an_acting_client_sends_the_as_forms() {
             json!({"method": "SetBootEnabledAs", "principal": "alice", "id": "lan-2", "enabled": true}),
         ),
         (
-            "set_model_profile",
-            |c| c.set_model_profile("lan-2", "Qwen 3 (v2) é", "on").err(),
-            json!({"method": "SetModelProfileAs", "principal": "alice", "instance": "lan-2", "profile": "Qwen 3 (v2) é", "value": "on"}),
+            "set_instance_profile_server",
+            |c| {
+                c.set_instance_profile_server("default", "Qwen 3 (v2) é")
+                    .err()
+            },
+            json!({"method": "SetInstanceProfileServerAs", "principal": "alice", "profile": "default", "server_profile": "Qwen 3 (v2) é"}),
         ),
         (
-            "set_server_profile",
-            |c| c.set_server_profile("lan-2", "Qwen 3 (v2) é").err(),
-            json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "lan-2", "profile": "Qwen 3 (v2) é"}),
+            "add_instance_profile_model",
+            |c| {
+                c.add_instance_profile_model("default", "Qwen 3 (v2) é")
+                    .err()
+            },
+            json!({"method": "AddInstanceProfileModelAs", "principal": "alice", "profile": "default", "model": "Qwen 3 (v2) é"}),
         ),
         (
             "set_instance_tags",

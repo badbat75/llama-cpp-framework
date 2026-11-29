@@ -1436,109 +1436,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
-    /// Assigns the model profile `profile` to instance `instance` as `value`:
-    /// `on`, `off` (the explicit overrides), `inherit` (the key kept, the
-    /// pool's own state) or `none` (the key removed). `*` is every model
-    /// profile of the pool and takes `none` and `inherit` only. The key goes
-    /// in the instance's section of `assignments.ini`, and every model profile
-    /// file of every instance renders again from what is on disk: the checks
-    /// run first, so a refusal writes and renders nothing. The render this
-    /// record leaves is judged for its model files: only a file the record ADDS
-    /// and this node does not have refuses (IP3c review 4). What the render
-    /// needs of the cards, of the `ModelsMax` of the server profile and of the
-    /// GPUs its model profiles name is the fit check of the render pass (IP3c,
-    /// `ARCHITECTURE.md` "Convergence"): the write stands, and the instance the
-    /// check stops keeps its last good pair. Guarded as a write
-    /// of a served file is: the principal and `configure` gates, the `writing`
-    /// lock, and one action record for the whole call, done or refused.
-    pub fn set_model_profile<W: AsRequester>(
-        &self,
-        who: &W,
-        instance: &str,
-        profile: &str,
-        value: &str,
-    ) -> Result<Affected, ManagerError> {
-        let who = who.as_requester();
-        let run = || -> Result<Affected, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
-            // The value first: `*` is the pool and has no override of its own.
-            let value = match value {
-                "on" | "off" if profile != "*" => value,
-                "inherit" | "none" => value,
-                _ => {
-                    return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                        key: "model-profile-bad-value",
-                        values: vec![value.to_string()],
-                    }))
-                }
-            };
-            // A poisoned lock is taken over: it guards no data of its own.
-            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            // The instance record is judged under this same lock, as the
-            // record this call writes.
-            existing_id(instance)?;
-            let dir = crate::paths::engine_config_dir();
-            let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            // A file that is really absent is an empty one; any other read
-            // failure answers its own kind before anything is written, so a
-            // record that cannot be read is never replaced with an empty one.
-            let on_disk = |name: &str| -> Result<String, ManagerError> {
-                match std::fs::read_to_string(dir.join(name)) {
-                    Ok(text) => Ok(text),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-                    Err(e) => Err(ManagerError::Io(e.kind())),
-                }
-            };
-            let enabled = on_disk("models.ini")?;
-            let disabled = on_disk("models.ini.disabled")?;
-            // The model profile is of the pool, in either file; the pool's
-            // global `*` is asked of no id, it names the whole pool.
-            if profile != "*" && !pool_holds(&enabled, profile) && !pool_holds(&disabled, profile) {
-                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
-                    key: "no-model-profile-named",
-                    values: vec![profile.to_string()],
-                }));
-            }
-            // The record with the key as asked, judged before it is written:
-            // the render it produces is the one the instance loads, against
-            // the `ModelsMax` of the server profile its section names. A
-            // section that names no profile, or names one whose file is
-            // missing or cannot be read, has no cap to judge, as
-            // `check_renders` does: the launch refuses that instance, and a
-            // render is never judged on the defaults of a file that is not
-            // there.
-            let path = dir.join(ASSIGNMENTS_FILE);
-            let current = on_disk(ASSIGNMENTS_FILE)?;
-            let text = with_profile(&current, instance, profile, value);
-            // The model files the render this record leaves names, judged
-            // against the render this instance has today: only a file the
-            // record ADDS refuses. The check has no cap to read, so it runs on
-            // this instance, the one whose profile file is missing included.
-            // Model files present stay an intrinsic check of the node (IP3c
-            // review 4): a shard the node does not have is the news the
-            // assignment answers, on every instance that renders the profile.
-            let today = render_of(instance, &enabled, &disabled);
-            check_model_files_of(&text, instance, &enabled, &disabled, &today)
-                .map_err(ManagerError::Invalid)?;
-            // The memory the render needs, the cards its model profiles name
-            // and its `load-on-startup` count are not judged here (IP3c): they
-            // are the fit checks of one instance, the render pass judges them
-            // on the render this record leaves, and the instance they stop
-            // keeps its last good pair.
-            std::fs::create_dir_all(&dir).map_err(io)?;
-            write_served_file(&path, &ConfigFile::Models, &text, &*self.group).map_err(io)?;
-            // The write stands whatever the renders do, as a write of a
-            // served file does: the caller is told the first IO failure in id
-            // order. A pair the fit check refused is no failure of the write
-            // (IP3c). The rows the pass left are the answer.
-            self.render_pass()
-                .and_then(|pass| Ok(self.affected_of(&pass, self.drift_running()?)))
-        };
-        let answer = run();
-        self.record_action("set_model_profile", instance, Some(&who), &answer);
-        answer
-    }
-
     /// Writes a new model profile `profile` at the end of `models.ini`, the one
     /// pool, never over a name the pool holds in any letter case. The source is
     /// one of two: `values` names the model, with `model` alone or `hf-repo` and
@@ -1753,139 +1650,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
-    /// Points instance `instance` at the server profile `profile`: writes the
-    /// `ServerProfile` key of its section of `instances.ini`, every other byte
-    /// of the record kept (of the section of `instance-profiles.ini` the record
-    /// names as its instance profile, once the migration has written the
-    /// record). The instance's launch is the one that reads the profile, so the
-    /// call touches no unit: a server profile carries no model profile text, and
-    /// the render's name is the instance's. Each check answers before the write,
-    /// and a refusal writes nothing: the id must be a section of the record
-    /// (`InvalidId`, `NoInstance`; a record that cannot be read is `Io`, never
-    /// the empty list `paths::instance_ids` answers for one), the profile must be
-    /// one the engine has (`NoServerProfile`, naming it: a name that builds no
-    /// file, or a file that is really absent; any other read failure is `Io`), no
-    /// other instance may run it (`ServerProfileInUse`, naming the profile and
-    /// that instance), and the address the switch takes must be free
-    /// (`AddressInUse`). What the profile's cap, cards and devices do to the
-    /// instance's render is judged there, not here: the switch re-renders, and
-    /// the render pass's fit checks stop the instance they stop, which keeps its
-    /// last good pair (IP3c, `ARCHITECTURE.md` "Convergence"). The profile the
-    /// instance's own section names is answered before the walk of the others: no
-    /// conflict with itself, and the switch to it changes no byte. The answer is
-    /// the states the render leaves ([`Affected`], IP3c). Guarded as a write of
-    /// a served file is: the principal and `configure` gates, the `writing`
-    /// lock, and one action record for the whole call, done or refused.
-    pub fn set_server_profile<W: AsRequester>(
-        &self,
-        who: &W,
-        instance: &str,
-        profile: &str,
-    ) -> Result<Affected, ManagerError> {
-        let who = who.as_requester();
-        let run = || -> Result<Affected, ManagerError> {
-            self.authorize_as(&who, Action::Configure)?;
-            // A poisoned lock is taken over: it guards no data of its own.
-            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            valid_id(instance)?;
-            let dir = crate::paths::engine_config_dir();
-            let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            // A file that is really absent is an empty one; any other read
-            // failure answers its own kind before anything is written, as in
-            // `set_model_profile`. The record first: it is the one this call
-            // writes, and an instance is a section of it.
-            let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
-            if !pai_core::ini::parse_sections(&record)
-                .iter()
-                .any(|section| section.id == instance)
-            {
-                return Err(ManagerError::NoInstance);
-            }
-            // The target's file. `paths::instance_ini` answers nothing for a
-            // name that builds no profile path, and the engine's directory is
-            // the only place a name is looked up: both are the profile the
-            // engine has none of, said with the name the caller asked for.
-            let path = crate::paths::instance_ini(profile)
-                .ok_or_else(|| ManagerError::NoServerProfile(profile.to_string()))?;
-            let contents = match std::fs::read_to_string(&path) {
-                Ok(text) => text,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    return Err(ManagerError::NoServerProfile(profile.to_string()));
-                }
-                Err(e) => return Err(io(e)),
-            };
-            // One instance per server profile: the profile of another instance
-            // is that instance's address and its cap. The profile the
-            // instance's own section names is answered before that walk: it is
-            // no conflict with itself, and the switch to it changes no byte.
-            if crate::paths::instance_server_profile(instance).as_deref() == Some(profile) {
-                // The answer of a save that re-renders, with nothing moved: the
-                // switch changed no byte, so no running instance drifts, and the
-                // rows are the ones the files already give (IP3c).
-                return self.affected();
-            }
-            if let Some(holder) = profile_holder(profile) {
-                return Err(ManagerError::ServerProfileInUse(
-                    profile.to_string(),
-                    holder,
-                ));
-            }
-            // The address the switch takes. The target is unused at this
-            // moment, so a save of it is judged against nothing: the switch is
-            // where its address meets the instances that run, and the web
-            // service. This instance's own current profile is out of the walk,
-            // so a profile on the port the instance already runs lands.
-            let mine = binding(&crate::server_cfg::from_text(&contents), &self.resolver)
-                .map_err(ManagerError::UnresolvableHost)?;
-            self.check_binding(&mine, |id| id == instance)?;
-            // What the new profile's cap, cards and binding do to the instance's
-            // render are not judged here (IP3c): they are the fit checks of that
-            // one instance, the render pass judges them on the render the switch
-            // leaves, and the instance they stop keeps its last good pair. The
-            // switch itself lands, as the record write it is. The profile's own
-            // content is checked at its save, its address above, where it meets
-            // the instances that run.
-            std::fs::create_dir_all(&dir).map_err(io)?;
-            // A record the migration wrote names an instance profile, and the
-            // switch moves that profile's `ServerProfile` key in the pool: the
-            // record keeps its instance profile and its address. A record the
-            // migration has not written names the server profile itself, and the
-            // switch writes that key of the section, as it did.
-            let (file, text) = if record_is_migrated(&record) {
-                let profiles = read_record(&dir.join(INSTANCE_PROFILES_FILE)).map_err(io)?;
-                let target =
-                    instance_profile_of(&record, instance).ok_or(ManagerError::NoInstance)?;
-                (
-                    INSTANCE_PROFILES_FILE,
-                    pai_core::ini::text::set_key(&profiles, &target, "ServerProfile", profile),
-                )
-            } else {
-                (
-                    INSTANCES_FILE,
-                    pai_core::ini::text::set_key(&record, instance, "ServerProfile", profile),
-                )
-            };
-            write_served_file(&dir.join(file), &ConfigFile::Models, &text, &*self.group)
-                .map_err(io)?;
-            // The switch moves the server config the instance launches with, so
-            // it re-renders the pair: `run-instance` reads `launch@<id>.ini` in
-            // place of resolving the record, and a launch left at the old
-            // profile's port would boot the instance on the port it just left.
-            // The model half of the pair is unchanged, so the pass writes bytes
-            // and asks the GPUs nothing (IP3c). The rows the pass left are the
-            // answer.
-            self.render_pass()
-                .and_then(|pass| Ok(self.affected_of(&pass, self.drift_running()?)))
-        };
-        let answer = run();
-        self.record_action("set_server_profile", instance, Some(&who), &answer);
-        answer
-    }
-
     /// Replaces the `Tags` key of the instance's own section of the record:
     /// the record's tags, which the web UI shows beside the tags of the
-    /// server profile the instance points at. Guarded as `set_server_profile`
-    /// is: the principal and the `configure` gate, the `writing` lock, and one
+    /// server profile the instance points at. Guarded as a write of a served
+    /// file is: the principal and the `configure` gate, the `writing` lock, and one
     /// action record for the whole call, done or refused. The rule is
     /// `pai_core::checks::tags_rule`, applied to the list before the record is
     /// read: a list it refuses leaves every file untouched.
@@ -2835,9 +2603,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// address of its own: that is why any number of instances may run one
     /// instance profile, each on a port of its own), and the port the node
     /// proposes ([`proposed_port`]), a node holding every port of its range
-    /// refused `no-free-port`. Then, in this order: the
-    /// `assignments.ini` section of an id used before, so the new instance is
-    /// assigned nothing; its render `models@<id>.ini`, of the pool as it is on
+    /// refused `no-free-port`. Then, in this order: its render
+    /// `models@<id>.ini`, of the pool as it is on
     /// disk; and the record last, naming the instance profile and
     /// carrying the `Port` proposed and no `Hostname`, so the profile's bind
     /// stands, and the render pass every write runs, which
@@ -2913,9 +2680,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // The port answered before any write: a node holding every port of
             // the range refuses, and the create leaves no file behind.
             let port = proposed_port(self.port_search.0, self.port_search.1)?;
-            // A section an id used before left behind: the new instance is
-            // assigned nothing, so its render starts no model profile.
-            pai_core::ini::delete_section(&dir.join(ASSIGNMENTS_FILE), id).map_err(io)?;
             let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
             let render = pai_core::assign::render(
                 &on_disk("models.ini"),
@@ -2959,7 +2723,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
-    /// Removes the instance `id`: its unit, its `assignments.ini` section, the
+    /// Removes the instance `id`: its unit, the
     /// whole pair it renders (`models@<id>.ini` beside `launch@<id>.ini`) with
     /// the `applied` record its launch left in its state folder, and its record
     /// section, in that order, the record last (IP3c: the pair is ONE state, so
@@ -3003,7 +2767,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 return Err(one_value_refusal("instance-running", id));
             }
             self.service.remove(id).map_err(ManagerError::Service)?;
-            pai_core::ini::delete_section(&dir.join(ASSIGNMENTS_FILE), id).map_err(io)?;
             // The whole pair, and the record of the pair the last launch applied
             // (IP3c). A file of the three missing is the removal already done.
             let mut pair = vec![
@@ -5265,30 +5028,6 @@ fn engine_has_rocm() -> bool {
         .any(|backend| backend.name == "rocm")
 }
 
-/// The record `seed` with the key of model profile `profile` in the section of
-/// `instance` set to `value`, and removed for `none`. The section is created
-/// when the instance has none, with the file's own line ending. Every other
-/// byte of `seed` is kept: the comments, the keys that are no model profile,
-/// and the blank line in front of the next section's header.
-fn with_profile(seed: &str, instance: &str, profile: &str, value: &str) -> String {
-    if value == "none" {
-        return pai_core::ini::text::remove_key(seed, instance, profile);
-    }
-    if pai_core::ini::text::section_text(seed, instance).is_some() {
-        return pai_core::ini::text::set_key(seed, instance, profile, value);
-    }
-    // The instance has no section: the new one carries its own header (a key
-    // list appended without one reads back as an empty section), and is
-    // appended as it is, with no blank line of its own.
-    let eol = pai_core::ini::detect_eol(seed);
-    let mut out = seed.to_string();
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push_str(eol);
-    }
-    out.push_str(&format!("[{instance}]{eol}{profile} = {value}{eol}"));
-    out
-}
-
 /// Whether the pool `text` holds a model profile `id`: a section of that exact
 /// name, the spelling llama.cpp knows the model profile by.
 fn pool_holds(text: &str, id: &str) -> bool {
@@ -5495,8 +5234,8 @@ fn startup_refusal(
 /// that fits is written. The growth rule of every fit check: a render that
 /// already stands over the cap is no news, so the save that shrinks it lands.
 /// The count that SHRINKS is never news: a step down lands even when the list
-/// it leaves is still over the cap, which is what the step rule of
-/// `SetModelProfile` always allowed. The count that STANDS is news when the cap
+/// it leaves is still over the cap, which is what the step rule always allowed.
+/// The count that STANDS is news when the cap
 /// is news: the pair on disk ran under no cap of its own (`cap_today` is none,
 /// a first render, a profile whose key is commented) and the pair now names
 /// one, which is what a switch to a capped profile brings. A save of the server

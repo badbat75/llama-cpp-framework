@@ -857,7 +857,6 @@ fn the_model_profile_create_and_delete_keys_are_keyed_refusals() {
     for (key, values) in [
         ("model-profile-bad-source", vec![profile.to_string()]),
         ("model-profile-bad-text", vec!["hf-repo".to_string()]),
-        ("model-profile-enabled", vec![profile.to_string()]),
         (
             "model-profile-assigned",
             vec![profile.to_string(), "default, lan-2".to_string()],
@@ -884,6 +883,36 @@ fn the_model_profile_create_and_delete_keys_are_keyed_refusals() {
             assert!(text.contains(value), "{key}: {value:?} is not in {text:?}");
         }
     }
+}
+
+/// IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f): the
+/// assignment record's switch is retired, and the key that refused a delete of
+/// a switched-on profile goes with it: no key of [`KEYS`], no arm of
+/// [`Refusal::text`], no text in either strings file. The GUI's
+/// `model-profile-enabled-restart` hint is a different key and stays.
+#[test]
+fn the_switch_refusal_key_is_retired() {
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
+    assert!(
+        !KEYS.contains(&"model-profile-enabled"),
+        "model-profile-enabled is still a check key"
+    );
+    for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        assert!(
+            !table.contains_key("model-profile-enabled"),
+            "model-profile-enabled still has a text in {name}"
+        );
+    }
+    let r = Refusal {
+        key: "model-profile-enabled",
+        values: vec![],
+    };
+    assert_eq!(
+        r.text(),
+        "model-profile-enabled",
+        "Refusal::text keeps an arm for the retired key"
+    );
 }
 
 #[test]

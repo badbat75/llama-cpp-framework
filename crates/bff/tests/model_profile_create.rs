@@ -35,9 +35,10 @@
 //!   `no-model-profile-named` `[id]`; 409 `model-profile-assigned`
 //!   `[id, instance profiles]`; any other check the manager
 //!   runs on the way is 422 `{"key", "args"}` with the refusal's own key, its
-//!   values and no field (a delete has no form field to mark). IP4 drops the
-//!   409 `model-profile-enabled`: the page has no switch, so a profile of
-//!   either file is deleted.
+//!   values and no field (a delete has no form field to mark). IP4f
+//!   (`ARCHITECTURE.md` "Instance profiles") retires the on/off switch, so the
+//!   delete's only guard is the pool one, and a model profile is deleted
+//!   whatever lists it.
 //! - A refusal of the signed-in user is 403 `session-not-administrator` and
 //!   ends that session on both routes; a manager that took the call and is
 //!   gone when it answers is 504 `client-timeout` (slice W2: the write crossed
@@ -943,16 +944,19 @@ async fn delete_refusals_answer_404_and_409_with_their_args() {
     }
 }
 
-/// IP4: the page has no on/off switch, so a model profile is deleted whatever
-/// file holds it. The delete answers no `model-profile-enabled`: the bff asks
-/// no state of the pool and hands the delete to the manager, and a manager
-/// that answers that key anyway is answered like any other check it runs on
-/// the way there, 422 with its key and its values, never a 409 the page would
-/// read as "switch it off first". The session lives.
+/// IP4f (`ARCHITECTURE.md` "Instance profiles"): the on/off switch and its key
+/// are retired, so the delete's only guard is the pool one (`model-profile-assigned`,
+/// pinned in the table above). A check the manager runs on the way to the delete
+/// is answered as the generic 422, with its key and its values and no field,
+/// never as a 409 the page would read as "switch it off first". The session
+/// lives.
 #[tokio::test]
-async fn a_delete_answered_model_profile_enabled_is_no_409() {
+async fn a_delete_refused_by_another_check_is_no_409() {
     let app = app_for(Fixture {
-        delete: Err(refusal("model-profile-enabled", &["beta"])),
+        delete: Err(refusal(
+            "model-profile-placement-key",
+            &["beta", "n-gpu-layers"],
+        )),
         ..Fixture::default()
     });
     let (reply, cookie) = app.delete("beta").await;
@@ -964,8 +968,8 @@ async fn a_delete_answered_model_profile_enabled_is_no_409() {
     );
     reply.assert_error(
         StatusCode::UNPROCESSABLE_ENTITY,
-        "model-profile-enabled",
-        &["beta"],
+        "model-profile-placement-key",
+        &["beta", "n-gpu-layers"],
     );
     app.session_of(&cookie).await.assert_signed_in_as("alice");
 }

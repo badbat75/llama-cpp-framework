@@ -266,6 +266,15 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   a KILLED test exits nonzero, so with `-e` and `pipefail` the script dies before its `cp` restore and
   leaves the MUTANT in the real source (hit here: `let merged = merged;` survived in
   `migrate_model.rs`, found by reading the mutated line back before the next run).
+- A SOURCE-file mutant that forces a full crate rebuild overruns the 2 min shell timeout, and the killed
+  foreground pty leaves the command RUNNING in background: its script restore lands at the end on its own.
+  Keep the pre-mutant `sha256sum` and prove the restore against THAT (not only the script's own backup,
+  which is trustworthy only when it was taken pre-mutation), run no other cargo on the crate while the
+  process lives (`ps`), and start such loops with `background: true` and a log (IP8, 2026-11-29).
+- A mutant log line with NO `test result:` line is a COMPILE death, not a kill: grep the cargo output for
+  `^error` beside `test result`, and fix the snippet until the mutant compiles. A mutant that does not
+  compile, and a run killed at a `timeout` mid-compile, prove nothing (a `timeout 200` around a cold
+  rebuild reads as the same empty grep).
 - A mutant that SKIPS a check (drop one disjunct of a compound trigger) reds the test that pins the
   check's own side effect (the listing was asked: `0 != 2`) even where the outcome pin would pass: report
   both names, the second is the "the check runs" half. A trigger condition repeated in two adjacent blocks
@@ -298,6 +307,14 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   (own snapshot reads, cleanup tolerant of files a deleted pin created).
 - Reproduce a reported test-side red SOLO in the tree as it stands first: most "red left in the tests"
   claims are stale test code, and fixing it is the tester's.
+- Attribute a red to a slice by SCRATCH, not by a HEAD worktree, when HEAD cannot compile (a shared tree
+  mid-migration, a commit that deleted a source file a `mod` line still names): `rsync -a --exclude build
+  --exclude .git --exclude dist --exclude node_modules` the WORKING tree, put only the suspected files
+  back with `git -C <repo> cat-file -p HEAD:<path> > <copy>/<path>`, run in the copy with its own
+  `CARGO_TARGET_DIR`. The red that turns green names the slice; a red that stays red rules it out. Expect
+  the red to MOVE: a sequential e2e reports its first panic, so the same phase dies at the retired verb's
+  pin (a 10 s zbus `not a method` timeout) in one copy and at the slice's pin in the tree, and its
+  DURATION tells the shape (1.2 s = an assertion, 17-25 s = a timeout).
 - To show a LATER pin's teeth when a phase prints ONE panic (a phase stops at its first panic, like any
   test), gate the earlier block out of the real source and rerun: a self-contained `{ … }` pin block (a
   tail of its phase fn) is gated by prefixing each of its lines with `//` and restored from a copy with
@@ -496,6 +513,17 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   left off its `applied` record, and the remove that puts a pair BACK on the record answers nobody. So a
   helper that pins "the pair keeps its bytes" (`unmoved`) cannot serve a restore: pin the restore's bytes
   against the pair taken BEFORE the save that moved it.
+- A "the accepted write answers the apply, its drift compare asks `status` of `<id>`" pin needs BOTH legs
+  of `pair_moved`: an `applied` record for the instance (`service::write_applied(id)`, which the fixture
+  must call, the bus phase writes no launch) and a pair digest that CHANGES. Post-IP4f the pair is the
+  migrated shape, so a fixture of `assignments.ini` plus a record's `ServerProfile` moves nothing and the
+  pin answers `[]`: give the record `InstanceProfile = <p>` and `instance-profiles.ini` a `[<p>]
+  ServerProfile = <server profile>` (the file the write saves). Materialise the pair BEFORE the record:
+  call `render_failures()` (asserting it is empty, which is the fixture's own premise) and only then
+  `write_applied`, since a first render writes `models@<id>.ini` + `launch@<id>.ini` from nothing, which
+  IS a move, and a record written over it makes the later accepted write ask nothing. Prove the teeth by
+  moving the instance profile's `ServerProfile` to a profile the write does not touch: the red is exactly
+  `left: [] right: [Status("<id>")]`.
 - `remove_instance` refuses a running instance (`instance-running`, values `[id]`): a removal pin keeps the
   id OUT of `FakeService::running`, else the phase reds on that refusal and never reaches its pair pins.
   `create_instance` proposes the first port the node holds nothing on, so a recreation of a removed id
@@ -532,6 +560,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   in `crates/core/src/launch.rs` and in `crates/app/src/runstate.rs`: filter the new pair out of those
   (a `env_vars_no_gtt`-style helper), pin the pair in its own test, and assert by key presence, because
   the order inside `env_vars` is the coder's freedom.
+- Retargeting a plain unit test in a prod-mounted test file (`launch_tests.rs`) onto a seam that reads
+  `paths::` (the process-wide data root) makes it an isolated phase: wrap the body in
+  `isolated("launch::tests::<name>", ..)` (the child's filter is the UNIT path, with the mount module) and
+  register it in `tests/mod.rs` with the NESTED path `tests::launch::tests::<name>` (the test-module copy),
+  keeping the name so the brief's name survives (IP8, 2026-11-29).
 - Pin names (present and absent), never counts, inside a phase that shares ONE tree; snapshot "the
   refusal wrote nothing" AFTER the last block allowed to write; assert "nothing left in the user tree" at
   the END of a phase. Pin a whole file the phase grows as `fixture + appended`.
@@ -761,6 +794,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   exactly, and `write_file` refuses a `[*]` section).
 - Give a shared fake prefix filters and assert the asked routes by exact list (`list, status <id>`), never
   by one substring: a fake that answers `?? DEFAULT` hides a missing answer.
+- Pin a fake's verb vocabulary by an equality over the whole `fake::actions` list, never
+  `all(starts_with("write_file "))`: the fake records every verb BEFORE its failure check, so a design
+  that mandates a second verb family (IP7f's entry move: add then set) makes a one-family pin
+  unsatisfiable, and the equality carries the absence intent too (no start, stop, restart, boot switch)
+  beside the order and the names.
 - Rename a word from the ARCHITECTURE.md names table and enumerate every site by grepping the literal
   first: a word-internal map breaks identifiers and `mod` file names. A stale pointer in a comment is a
   defect.
@@ -1634,6 +1672,22 @@ frozen list.
 - A script that dies between write and restore leaves the file mutated: restore from the backup and
   `grep -n` before running anything else.
 - A gate copied verbatim into every guarded verb matches N times, so it cannot be mutated in place.
+- A HEAD worktree is a baseline only when HEAD COMPILES: check the crate there before judging anything.
+  `45bac78a` (IP6d, an fe commit) deleted `crates/bff/src/instance_profiles.rs`, so HEAD's
+  `crates/bff/src/lib.rs` declares `mod instance_profiles;` with no file and every `pai-bff` target dies
+  with `E0583` (2026-11-29, triage of the IP4f/IP8 reds): no bff red has a HEAD baseline until that file
+  is restored.
+- Attribute a red by SCRATCH, not by a worktree, when HEAD cannot run: `rsync -a --exclude build --exclude
+  .git --exclude dist --exclude node_modules` of the WORKING tree, then put only the suspected files back
+  with `git -C <repo> cat-file -p HEAD:<path> > <copy>/<path>` and run in the copy. The red that goes
+  green names the slice; a red that stays red rules the slice out. Watch WHERE it lands: a sequential e2e
+  reports its first panic, so the same phase reds at the retired verb's pin (`dbus_tests.rs:105`, a 10 s
+  zbus timeout) in one copy and at the IP3c `calls(&c)` pin (881) in the tree.
+- Recompute a SipHash vector independently, never from the red's own `left:` value: `siphasher`'s v0
+  constant is `0x736f6d6570736575`, NOT the paper's `0x736f6d6570736573`, so a reference transcription
+  hashes every input to a wrong value. Check a re-implementation against the crate's own 64 vectors for
+  key `00 01 .. 0f` (input `bytes(range(n))`) in
+  `~/.cargo/registry/src/*/siphasher-1.0.4/src/tests.rs`, then hash the file's bytes.
 
 ### The e2e phases
 
@@ -1665,6 +1719,19 @@ frozen list.
   attribute ABOVE each call too (an orphan attribute is a compile red, not a red), and the run works from
   one saved un-gated copy of the file (`cp` it right after registering the phases, gate from the copy,
   restore from it). The data-root crates need none of this: TS2b and TS2c made every phase its own test.
+- A fake verb that no-ops where the real manager refuses hides a data loss: `server_control::fake`'s
+  `add_instance_profile_model` and `set_instance_profile_model` used to accept a profile its `profiles`
+  list has not, so `migration.rs`'s `let _ =` on both calls stayed green while every moved key of the
+  import was dropped. Mirror the manager in the fake (`NoInstanceProfile` for an unknown profile, the keyed
+  `no-instance-profile-model` for an entry the profile does not list, `InstanceProfileExists` on a create
+  of a name it has, in `manager/service.rs`'s order) and the caller that discards the error reds by itself
+  (IP7f review D2, 2026-11-29).
+- `fake::actions` filters only `status`, `read_file` and `boot_enabled`: a REFUSED verb still lands in the
+  list, so an exact-order pin proves the call was ASKED, never that it landed. Pair it with the state the
+  verb writes (`entries_set`, `files`) when the rule is about the bytes.
+- `checks::PLACEMENT_KEYS` carries `load-on-startup` and `ctx-size` (they are NOT in
+  `MODEL_PROFILE_STAY_KEYS`): a pool section that looks key-free (`model` + `load-on-startup`) moves an
+  entry, which is what makes an import's verb list longer than the fixture seems to need.
 - Pin a walk's bound of ENTRIES VISITED with a marker file under a subfolder: the bound is consumed
   inside the first folder's loop, so the marker's ABSENCE proves where the walk stopped, and a tree
   below the bound proves it did not stop early. `paths::instance_models_dir()` under a redirect is
@@ -1719,6 +1786,12 @@ frozen list.
   Pair digests settle Root A pins fast: probe `applied_digest`/`pair_digest` beside the save in a
   scratch copy and read which pair's BYTES move (`pair_moved` = record present AND digests
   differ; no `applied` record = never asked).
+- A "the drift compare asks `status` of X" pin only fires when X's pair DIFFERS from its applied record,
+  so it is a pair-movement pin in disguise: a phase that hand-writes `instances.ini` in the pre-migration
+  shape (a `[default]` `ServerProfile` key, no `instance-profiles.ini`) has no apply record for the pair
+  its write touches, `pair_moved` is false, the manager asks `status` NOTHING, and the pin answers
+  `[] != [Status(..)]` in ~1 s. When a slice moves the pair's source, re-point the pin at a write that
+  demonstrably moves a pair (probe `applied_digest` first).
 
 ### The bff (Rust)
 
@@ -1726,6 +1799,10 @@ frozen list.
 - `Unavailable` is 503 only where nothing was handed over (failed connect, a read) and 504 on a write
   that crossed; reads keep 503. Before renaming a test ending `is_unavailable`, read which of the two it
   drives.
+- `a_write_sent_past_its_limit_is_504_and_keeps_the_session` (`tests/ip4_instance_routes.rs`) flakes in a
+  full `cargo test -p pai-bff`: its 20 ms write limit against a 400 ms stub delay answers 503
+  `client-unavailable` on a loaded box, not 504. Green solo x3 and green as `--test ip4_instance_routes`
+  x2 (2026-11-29): report it as a load flake of a 20 ms budget, not a red.
 - A test that signs in to reach a route: the sign-in opens a manager connect, so a "nothing was asked"
   pin takes the connect count AFTER signing in and asserts the delta (a bare `== 0` stays red on a
   correct route). The fake's `authenticate` records nothing, so the manager log stays a clean pin.
@@ -1734,6 +1811,16 @@ frozen list.
   the route's helper, not the session's.
 - `cargo test -p pai-bff <word>` filters test NAMES: naming the test FILE runs 0 tests and prints
   `N filtered out` for every target, which reads as a clean run. Reach a file with `--test <name>`.
+- `SHIPPED` is `include_str!("../../core/defaults/server@default.ini")`: a defaults change recompiles
+  `tests/server.rs` (a run with no `Compiling pai-bff` line reads the OLD bytes), and the two shipped-file
+  pins (`unset_keys_are_null_in_the_shipped_file`, `the_revision_is_the_keyed_hash_of_the_text`) are the
+  ones that move. The revision literal is a SipHash-2-4 vector: recompute it INDEPENDENTLY (the bff hashes
+  `text.as_bytes()`, `format!("{:016x}")`, key `REVISION_HASH_KEY: [u8; 16]`), never by copying the red's
+  `left:` value.
+- A red that names the shipped bytes goes green by reverting ONLY `crates/core/defaults/*` in a scratch
+  copy: that is a data-shape red, not a contract red, and the test follows the shipped file (keep the
+  teeth: pin the moved fact at its new home, e.g. the address's `defaults.Port` fallback, before pinning
+  the retired key `null`).
 - The fake HF fetch answers its canned `(status, body)` list in CALL ORDER, whatever the url: a test that
   switches repo pins WHICH repo was listed through the recorded urls (`hf_asked()`), never through the
   body it got back.

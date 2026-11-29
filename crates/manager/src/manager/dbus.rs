@@ -716,69 +716,6 @@ where
             .await?)
     }
 
-    /// `SetModelProfile`: the model profile `profile` assigned to instance
-    /// `instance` as `value`, for the caller acting as itself (`sss`).
-    async fn set_model_profile(
-        &self,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        instance: String,
-        profile: String,
-        value: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_of(&header)?;
-        Ok(affected_answer(
-            self.core(move |m| m.set_model_profile(&who, &instance, &profile, &value))
-                .await?,
-        ))
-    }
-
-    /// `SetModelProfile` for `principal`, the principal first as every `As`
-    /// method has it (`ssss`).
-    async fn set_model_profile_as(
-        &self,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        principal: String,
-        instance: String,
-        profile: String,
-        value: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_as(&header, principal)?;
-        Ok(affected_answer(
-            self.core(move |m| m.set_model_profile(&who, &instance, &profile, &value))
-                .await?,
-        ))
-    }
-
-    /// `SetServerProfile`: the server profile an instance runs, `(ss)`.
-    async fn set_server_profile(
-        &self,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        instance: String,
-        profile: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_of(&header)?;
-        Ok(affected_answer(
-            self.core(move |m| m.set_server_profile(&who, &instance, &profile))
-                .await?,
-        ))
-    }
-
-    /// `SetServerProfile` for `principal`, the principal first as every `As`
-    /// method has it (`sss`).
-    async fn set_server_profile_as(
-        &self,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        principal: String,
-        instance: String,
-        profile: String,
-    ) -> Result<AffectedAnswer, Error> {
-        let who = requester_as(&header, principal)?;
-        Ok(affected_answer(
-            self.core(move |m| m.set_server_profile(&who, &instance, &profile))
-                .await?,
-        ))
-    }
-
     /// `SetInstanceTags`: the record's own tags of one instance, `(sas)`.
     async fn set_instance_tags(
         &self,

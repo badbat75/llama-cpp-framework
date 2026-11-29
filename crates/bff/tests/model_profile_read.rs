@@ -1169,9 +1169,9 @@ async fn the_global_section_is_not_a_model_profile() {
     assert_eq!(app.connects.load(Ordering::SeqCst), 3, "one each");
 }
 
-/// A path with a segment below the section is not this read: the only path of
-/// this API with a segment below a model profile is the switch,
-/// `PUT /api/profiles/model/{id}/enabled`, so the router answers its own 404, with no
+/// A path with a segment below the section is not this read: the router matches
+/// whole paths (IP4f retires the switch route that used to sit here), so the
+/// router answers its own 404, with no
 /// body and no JSON, and the read never starts. A percent-encoded `*` is the
 /// same path: the router matches the raw path, so the id `alpha/*` is never
 /// handed to a section name.

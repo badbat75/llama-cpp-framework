@@ -553,37 +553,6 @@ pub trait ManagerClient {
     fn boot_enabled(&self, id: &str) -> Result<bool, ClientError>;
     /// Make the instance start when the system starts, or not.
     fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ClientError>;
-    /// Assigns the model profile `profile` to instance `instance` as `value`:
-    /// `on`, `off`, `inherit` (the pool's own state) or `none` (no assignment
-    /// of its own). `*` is every model profile of the pool, and takes `none`
-    /// and `inherit` only. Guarded as a write of a served file is.
-    ///
-    /// The default body is for a transport that speaks to a manager of an
-    /// older protocol: the call is one it cannot make, said as
-    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
-    fn set_model_profile(
-        &self,
-        instance: &str,
-        profile: &str,
-        value: &str,
-    ) -> Result<(), ClientError> {
-        let _ = (instance, profile, value);
-        Err(ClientError::Other(
-            "this transport of the manager has no SetModelProfile".into(),
-        ))
-    }
-    /// Points the instance `instance` at the server profile `profile`.
-    /// Guarded as a write of a served file is.
-    ///
-    /// The default body is for a transport that speaks to a manager of an
-    /// older protocol: the call is one it cannot make, said as
-    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
-    fn set_server_profile(&self, instance: &str, profile: &str) -> Result<(), ClientError> {
-        let _ = (instance, profile);
-        Err(ClientError::Other(
-            "this transport of the manager has no SetServerProfile".into(),
-        ))
-    }
     /// The instances the manager knows, each with the tags of the server
     /// profile it points at and the tags of the record itself. Answered to any
     /// caller, as the list of ids is.

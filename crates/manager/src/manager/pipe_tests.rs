@@ -460,47 +460,29 @@ fn a_malformed_start_at_boot_request_is_a_bad_request() {
 
 // ── The wire ────────────────────────────────────────────────────────
 
-/// `SetServerProfile` asks the authority for configure as the
-/// connection's caller; a refused caller changes nothing. The instance id
-/// is refused by the core's own existence check, so nothing here reaches a
-/// file.
+/// IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f): the two
+/// assignment verbs are retired, so each name, sent in its old well-formed
+/// shape, is no request at all: the connection answers a bad request and ends,
+/// with no action asked of polkit and no unit touched.
 #[test]
-fn the_server_profile_change_asks_configure_and_a_refused_caller_changes_nothing() {
-    let c = core(false);
-    let (result, replies) = serve(
-        &c,
-        alice(),
-        requests(&[
-            json!({"method": "SetServerProfile", "instance": "default", "profile": "big"}),
-            json!({"method": "SetServerProfile", "instance": "default", "profile": "big"}),
-        ]),
-    );
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(replies, vec![error("NotAuthorized", "NotAuthorized"); 2]);
-    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 2]);
-    assert_eq!(calls(&c), vec![]);
-}
-
-/// `SetServerProfile` of an id that is no instance: refused after its
-/// authorization, nothing done. Only the ids the core refuses before it
-/// reads a record are used here: this unit test does not redirect the data
-/// root (see `tests::mod`'s warning).
-#[test]
-fn the_server_profile_of_an_invalid_id_is_refused() {
-    let c = core(true);
-    let (result, replies) = serve(
-        &c,
-        alice(),
-        requests(&[
-            json!({"method": "SetServerProfile", "instance": "a_b", "profile": "big"}),
-            json!({"method": "SetServerProfile", "instance": "Default", "profile": "big"}),
-            json!({"method": "SetServerProfile", "instance": "", "profile": "big"}),
-        ]),
-    );
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(replies, vec![error("InvalidId", "InvalidId"); 3]);
-    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 3]);
-    assert_eq!(calls(&c), vec![]);
+fn the_retired_verbs_are_no_request_on_the_wire() {
+    for body in [
+        json!({"method": "SetModelProfile", "instance": "default", "profile": "alpha", "value": "on"}),
+        json!({"method": "SetModelProfileAs", "principal": "alice", "instance": "default", "profile": "alpha", "value": "on"}),
+        json!({"method": "SetServerProfile", "instance": "default", "profile": "big"}),
+        json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "default", "profile": "big"}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+        assert!(
+            result.is_err(),
+            "{body}: the verb is retired, so it is no request: {replies:?}"
+        );
+        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+        assert_bad_request(&replies[0], &body.to_string());
+        assert_eq!(asked(&c), vec![], "{body}: a retired verb asks no action");
+        assert_eq!(calls(&c), vec![], "{body}: a retired verb touches no unit");
+    }
 }
 
 /// `SetInstanceTags` asks the authority for configure as the connection's
@@ -768,69 +750,6 @@ fn the_label_as_form_acts_for_the_principal() {
     );
     assert_eq!(asked_bff(&c), vec![bff(); 2]);
     assert_eq!(calls(&c), vec![]);
-}
-
-/// The `As` form carries the principal and runs for the bff's account
-/// alone: a member's call reaches the core's checks, a principal outside
-/// `pai` is refused, the membership asked for the name sent, polkit never
-/// asked for a principal.
-#[test]
-fn the_server_profile_as_form_acts_for_the_principal() {
-    let (c, admins) = principal_core(FakePasswords::new());
-    let (result, replies) = serve(
-        &c,
-        bff(),
-        requests(&[
-            json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "../x", "profile": "big"}),
-            json!({"method": "SetServerProfileAs", "principal": "bob", "instance": "../x", "profile": "big"}),
-        ]),
-    );
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(
-        replies,
-        vec![
-            error("InvalidId", "InvalidId"),
-            error("NotAuthorized", "NotAuthorized")
-        ],
-        "a member reaches the core's own checks, a caller outside `pai` is refused"
-    );
-    assert_eq!(
-        asked_admin(&admins),
-        vec!["alice".to_string(), "bob".to_string()],
-        "the membership of the name the request vouches for, once per call"
-    );
-    assert_eq!(
-        asked(&c),
-        vec![],
-        "polkit asked, so the call ran as the bff's own, not for the principal"
-    );
-    assert_eq!(asked_bff(&c), vec![bff(); 2]);
-    assert_eq!(calls(&c), vec![]);
-}
-
-/// `instance` and `profile` are both required strings, and the name's
-/// spelling is exactly the method's: a frame missing one, carrying one
-/// that is not a string, or spelled otherwise, is no request.
-#[test]
-fn a_malformed_server_profile_request_is_a_bad_request() {
-    for body in [
-        json!({"method": "SetServerProfile", "instance": "default"}),
-        json!({"method": "SetServerProfile", "profile": "big"}),
-        json!({"method": "SetServerProfile", "instance": 5, "profile": "big"}),
-        json!({"method": "SetServerProfile", "instance": "default", "profile": null}),
-        json!({"method": "SetServerProfile", "instance": "default", "profile": ["big"]}),
-        json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "default"}),
-        json!({"method": "setServerProfile", "instance": "default", "profile": "big"}),
-        json!({"method": "SetServerProfiles", "instance": "default", "profile": "big"}),
-    ] {
-        let c = core(true);
-        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
-        assert!(result.is_err(), "{body}");
-        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
-        assert_bad_request(&replies[0], &body.to_string());
-        assert_eq!(asked(&c), vec![], "{body}");
-        assert_eq!(calls(&c), vec![], "{body}");
-    }
 }
 
 /// A rule's refusal as the wire carries it: the key, then its values.
@@ -1562,7 +1481,7 @@ fn an_as_method_from_the_bff_reaches_the_core_with_the_principal() {
             json!({"method": "ReadFileAs", "principal": "alice", "name": "server.ini"}),
             json!({"method": "WriteFileAs", "principal": "alice", "name": "server.ini", "contents": "x", "keep_api_key": false}),
             json!({"method": "WriteFileIfAs", "principal": "alice", "name": "server.ini", "contents": "x", "expected": ""}),
-            json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "../x", "profile": "big"}),
+            json!({"method": "SetInstanceLabelAs", "principal": "alice", "instance": "../x", "label": "Coding box"}),
             json!({"method": "CreateServerProfileAs", "principal": "alice", "engine": "llama.cpp", "profile": "../x", "port": 8123}),
             json!({"method": "DeleteServerProfileAs", "principal": "alice", "engine": "llama.cpp", "profile": "../x"}),
         ]),
@@ -1616,7 +1535,7 @@ fn an_as_method_from_a_caller_that_is_not_the_bff_is_refused_unasked() {
                 json!({"method": "WriteFileAs", "principal": "alice", "name": "models.ini", "contents": "", "keep_api_key": false}),
                 json!({"method": "WriteFileIfAs", "principal": "alice", "name": "models.ini", "contents": "", "expected": ""}),
                 json!({"method": "SetBootEnabledAs", "principal": "alice", "id": "default", "enabled": true}),
-                json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "default", "profile": "big"}),
+                json!({"method": "SetInstanceProfileServerAs", "principal": "alice", "profile": "gpu", "server_profile": "big"}),
                 json!({"method": "CreateServerProfileAs", "principal": "alice", "engine": "llama.cpp", "profile": "big", "port": 8123}),
                 json!({"method": "DeleteServerProfileAs", "principal": "alice", "engine": "llama.cpp", "profile": "big"}),
                 json!({"method": "Status", "id": "default"}),
@@ -1716,10 +1635,10 @@ fn an_as_method_without_a_principal_is_a_bad_request() {
         json!({"method": "WriteFileIfAs", "principal": "alice", "name": "models.ini", "expected": ""}),
         json!({"method": "SetBootEnabledAs", "principal": "alice", "id": "default"}),
         json!({"method": "SetBootEnabledAs", "principal": "alice", "id": "default", "enabled": "yes"}),
-        json!({"method": "SetServerProfileAs", "instance": "default", "profile": "big"}),
-        json!({"method": "SetServerProfileAs", "principal": "alice", "instance": "default"}),
-        json!({"method": "SetServerProfileAs", "principal": 5, "instance": "default", "profile": "big"}),
-        json!({"method": "SetServerProfileAs", "principal": null, "instance": "default", "profile": "big"}),
+        json!({"method": "SetInstanceLabelAs", "instance": "default", "label": "Coding box"}),
+        json!({"method": "SetInstanceLabelAs", "principal": "alice", "instance": "default"}),
+        json!({"method": "SetInstanceLabelAs", "principal": 5, "instance": "default", "label": "Coding box"}),
+        json!({"method": "SetInstanceLabelAs", "principal": null, "instance": "default", "label": "Coding box"}),
         json!({"method": "CreateServerProfileAs", "principal": "alice", "engine": "llama.cpp", "profile": "big"}),
         json!({"method": "CreateServerProfileAs", "engine": "llama.cpp", "profile": "big", "port": 8123}),
         json!({"method": "CreateServerProfileAs", "principal": 5, "engine": "llama.cpp", "profile": "big", "port": 8123}),
@@ -1763,7 +1682,7 @@ fn a_principal_on_a_method_that_takes_none_is_a_bad_request() {
         json!({"method": "WriteFileIf", "name": "models.ini", "contents": "", "expected": "", "principal": "alice"}),
         json!({"method": "BootEnabled", "id": "default", "principal": "alice"}),
         json!({"method": "SetBootEnabled", "id": "default", "enabled": true, "principal": "alice"}),
-        json!({"method": "SetServerProfile", "instance": "default", "profile": "big", "principal": "alice"}),
+        json!({"method": "SetInstanceLabel", "instance": "default", "label": "Coding box", "principal": "alice"}),
         json!({"method": "CreateServerProfile", "engine": "llama.cpp", "profile": "big", "port": 8123, "principal": "alice"}),
         json!({"method": "DeleteServerProfile", "engine": "llama.cpp", "profile": "big", "principal": "alice"}),
         json!({"method": "ServerProfiles", "principal": "alice"}),

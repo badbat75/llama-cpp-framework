@@ -5,7 +5,6 @@ pub mod bff;
 mod control;
 pub mod hf;
 mod instance_pool;
-mod instance_profiles;
 mod instances;
 pub mod listen;
 mod model_profiles;
@@ -40,9 +39,9 @@ const ENGINE_LLAMA_CPP: &str = "llama.cpp";
 pub const MANAGER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long the manager's calls of a WRITE are given: the server file's save
-/// (a read, the write, the state that answers `running`), the model profile save (its
-/// write and the state after it, its read keeping `timeout`) and the model profile
-/// switch (every call of the move). Longer than a read's
+/// (a read, the write, the state that answers `running`) and the model profile
+/// save (its write and the state after it, its read keeping `timeout`). Longer
+/// than a read's
 /// [`MANAGER_TIMEOUT`], because a write goes through the manager's checks
 /// before the file, and its address check may resolve a host name. An
 /// estimate, until a real run measures a save and its figure replaces this.
@@ -78,8 +77,8 @@ pub const HF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 /// and its address `PUT /api/instances/{id}/address` (`instances::routes`), the
 /// web UI's page at
 /// `/` and its
-/// files under `/assets/`, the model-profile list at `GET /api/profiles/model`, and the
-/// model profile switch at `PUT /api/profiles/model/{id}/enabled`. The revision secret is
+/// files under `/assets/`, and the model-profile list at `GET /api/profiles/model`.
+/// The revision secret is
 /// drawn from the OS, and a bff that cannot draw one has no
 /// revision to hand out: the service builds itself with [`try_router_at`], which
 /// answers that as an error.
@@ -191,8 +190,7 @@ pub(crate) fn router_with(
 /// (`instances::routes`), the model-profile list
 /// `GET /api/profiles/model`, the model profile create `POST /api/profiles/model`,
 /// the model profile save `PUT /api/profiles/model/{id}`, the model profile
-/// removal `DELETE /api/profiles/model/{id}`, the model profile
-/// switch `PUT /api/profiles/model/{id}/enabled` and its layer facts
+/// removal `DELETE /api/profiles/model/{id}`, and its layer facts
 /// `GET /api/profiles/model/{id}/model-info`. The boot read
 /// `GET /api/instances/{id}/boot` is gated by a session too, and reads the
 /// flag as the bff's own account (`control::routes`). One sign-in's check is given
@@ -301,12 +299,11 @@ pub fn router_with_session_and_roots(
 }
 
 /// `router_with_session` with the manager's calls of a WRITE given their own,
-/// longer limit: the server file's save, the model profile save and the model profile switch
+/// longer limit: the server file's save and the model profile save
 /// run under `write_timeout`, as do the model profile create and removal, the
 /// server profile pool's create and removal, the instance create and removal,
 /// the instance profile pool's create, removal, server switch, entry add, save
-/// and removal (`instance_pool::routes`), the three association writes
-/// (`instance_profiles.rs`), the control verbs,
+/// and removal (`instance_pool::routes`), the control verbs,
 /// the boot write and the tags write (`control::routes` takes both limits);
 /// every read keeps `timeout`, the boot read among them. A
 /// manager busy writing is not cut off at the limit that is right for a read.
@@ -381,21 +378,6 @@ fn router_with_policy(
         let (connect, sessions) = (connect.clone(), sessions.clone());
         move |headers: axum::http::HeaderMap| {
             model_profiles::list(connect.clone(), timeout, sessions.clone(), headers)
-        }
-    };
-    let set_enabled = {
-        let (connect, sessions) = (connect.clone(), sessions.clone());
-        move |Path(id): Path<String>,
-              headers: axum::http::HeaderMap,
-              body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
-            model_profiles::set_enabled(
-                connect.clone(),
-                write_timeout,
-                sessions.clone(),
-                id,
-                headers,
-                body,
-            )
         }
     };
     let read_model_info = {
@@ -478,10 +460,6 @@ fn router_with_policy(
                 .delete(delete_model_profile),
         )
         .route(
-            "/api/profiles/model/{id}/enabled",
-            axum::routing::put(set_enabled),
-        )
-        .route(
             "/api/profiles/model/{id}/model-info",
             axum::routing::get(read_model_info),
         )
@@ -493,12 +471,6 @@ fn router_with_policy(
         ))
         .merge(instances::routes(
             connect.clone(),
-            write_timeout,
-            sessions.clone(),
-        ))
-        .merge(instance_profiles::routes(
-            connect.clone(),
-            timeout,
             write_timeout,
             sessions.clone(),
         ))

@@ -12,29 +12,21 @@
 //! and not an error.
 //!
 //! llama-server's global `[*]` section is not a model profile: it is the defaults
-//! every model profile starts from, so it is never a row, and the switch moves
-//! nothing for it ([`switch`]): moved to the disabled file it would stop
-//! applying to every model with no row left in the list to bring it back.
+//! every model profile starts from, so it is never a row: moved to the disabled
+//! file it would stop applying to every model, with no row left in the list to
+//! bring it back.
 //!
-//! Every row carries the seven fields the web UI reads: `{"id", "engine",
-//! "engineAvailable", "enabled", "model", "assignments", "usedBy"}`. `id` is the section as the file
+//! Every row carries the six fields the web UI reads: `{"id", "engine",
+//! "engineAvailable", "enabled", "model", "usedBy"}`. `id` is the section as the file
 //! spells it, `model` the section's `model` key as the file holds it (the
 //! inline comment ended by the file's parser, `""` when the section has no
 //! such key), `engine` the engine whose model profile file holds the section and
 //! `engineAvailable` that engine in `GET /api/instances`: llama.cpp, the only
 //! engine there is. `usedBy` is the ids of the instance profiles whose entries
 //! list that model, in the pool's order (the design's IP4, "Model profiles"):
-//! the Models page's Used by cell and its delete minus read it.
-//!
-//! `assignments` is the same answer as
-//! `GET /api/instances/{id}/profiles/model` (`instance_profiles.rs`), read from
-//! the instance side: one entry per instance the manager's record of
-//! `assignments.ini` gives this model profile to, by a key of its own or through
-//! the section's `*`, each with the `instance`, the `value` of its key, `viaAll`
-//! when the `*` speaks for it, and `effective` where the render gives the model
-//! profile to that instance (`pai_core::assign::rows`, one rule with the
-//! render). The instances are the manager's list, in its order, and a row no
-//! instance speaks of has an empty list.
+//! the Models page's Used by cell and its delete minus read it. The instances
+//! are read with the same connect, so a machine whose records are unreachable
+//! fails the list rather than answering rows with an empty `usedBy`.
 //!
 //! Every failure is `{"key": <strings key>, "args": []}`, never the manager's
 //! detail: 401 `session-required` with no session (the manager is not even
@@ -47,20 +39,17 @@
 //! `PUT /api/profiles/model/{id}` is the save of one model profile, the body
 //! `{"revision", "values"}`: the section's keys are rewritten in place in the
 //! file that holds it; see [`save`].
-//! `PUT /api/profiles/model/{id}/enabled` is the switch of one model profile, the body
-//! `{"enabled": <bool>}`. The section moves, unchanged, between the two files,
-//! the file it LANDS IN written first; see [`set_enabled`].
 //! `GET /api/profiles/model/{id}/model-info` is the layer facts of one model
 //! profile's model, relayed from the manager's `ModelInfoAs`; see
 //! [`model_info`].
 //! `POST /api/profiles/model` creates one model profile, a copy of one the pool
-//! holds or a new one from a pick, and it is born switched off and assigned
-//! nothing; see [`create`]. `DELETE /api/profiles/model/{id}` removes one the
-//! pool holds switched off and assigned nothing; see [`remove`].
+//! holds or a new one from a pick, and it is born switched off and listed by no
+//! instance profile; see [`create`]. `DELETE /api/profiles/model/{id}` removes one
+//! the pool holds switched off and listed by no instance profile; see [`remove`].
 
 use crate::hf::{self, Hf};
 use crate::origin::body_refusal;
-use crate::server::{revision, runs, timeout_answer, WriteState};
+use crate::server::{revision, timeout_answer, WriteState};
 use crate::session::{error, json_body, Sessions};
 use crate::{Client, Connect};
 use axum::body::Bytes;
@@ -68,9 +57,8 @@ use axum::extract::rejection::BytesRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::client::{Affected, ClientError, ManagerFile, ModelInfoReply, ModelProfileSource};
-use pai_core::{assign, checks, ini};
+use pai_core::{checks, ini};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -80,25 +68,10 @@ pub(crate) const MODELS: &str = "models.ini";
 /// The engine's file of switched-off model profiles, never read by llama-server.
 pub(crate) const MODELS_DISABLED: &str = "models.ini.disabled";
 
-/// The manager's record of which instance is given which model profile. The bff
-/// reads it for the list's rows and for the instances a move offers to restart.
-const ASSIGNMENTS: &str = "assignments.ini";
-
-/// The header a `models.ini.disabled` the configurator never wrote is created
-/// with, so a file the switch off makes reads like one it wrote. The text is
-/// the configurator's, in `crates/app/src/model_profiles.rs`, which the bff does not
-/// link: `the_disabled_header_is_the_configurators_one` in
-/// `tests/model_profiles_switch.rs` reads that file and keeps the two copies equal.
-const DISABLED_FILE_HEADER: &str = "\
-; Model profiles switched OFF in pai-config (the switch beside each model profile in\r\n\
-; the Models tab). Same format as models.ini, but llama-server only reads\r\n\
-; models.ini, so nothing here is offered. Switching a model profile back on moves its\r\n\
-; section, unchanged, back to models.ini.\r\n";
-
 /// The answer to `GET /api/profiles/model`: the list as a JSON array, or
-/// `{"key", "args": []}`. The two files are read over one connect, as the
-/// session's user, inside one blocking task, so the manager is asked once and
-/// a refusal on the first file stops the read.
+/// `{"key", "args": []}`. The two pool files and the instance list are read over
+/// one connect, as the session's user, inside one blocking task, so a refusal on
+/// the first read stops the list.
 pub(crate) async fn list(
     connect: Connect,
     timeout: Duration,
@@ -113,9 +86,11 @@ pub(crate) async fn list(
         let client = connect(Some(user.as_str()))?;
         let on = client.read_file(MODELS)?;
         let off = client.read_file(MODELS_DISABLED)?;
-        let assignments = client.read_file(ASSIGNMENTS)?;
-        let given = given(&client, &on, &off, &assignments)?;
-        rows(&client, &on, &off, &given)
+        // The instances back the rows' `usedBy`, which reads each instance
+        // profile's entries: a read of them that fails fails the list, so no row
+        // answers an empty `usedBy` on a machine whose records are unreachable.
+        client.instances()?;
+        rows(&client, &on, &off)
     });
     read_answer(
         &sessions,
@@ -127,8 +102,7 @@ pub(crate) async fn list(
 
 /// The manager refused the signed-in user: 403 `session-not-administrator`, and
 /// the session ends, so the page goes back to the sign-in page. Every route that
-/// acts as the signed-in user gives the refusal here: [`read_answer`] and the
-/// association routes ([`crate::instance_profiles`]) alike.
+/// acts as the signed-in user gives the refusal here: [`read_answer`] does.
 pub(crate) fn not_administrator(sessions: &Sessions, session: &str) -> Response {
     sessions.end(session);
     error(StatusCode::FORBIDDEN, "session-not-administrator", &[])
@@ -136,8 +110,8 @@ pub(crate) fn not_administrator(sessions: &Sessions, session: &str) -> Response 
 
 /// The answer of a read through the manager: `outcome` is the blocking task
 /// under the deadline, and `answer` is what the page gets from the value the
-/// task read. The list, the section read and the association routes answer
-/// their failures here, on the same rule as the server read (`server.rs`):
+/// task read. The list and the section read answer their failures here, on the
+/// same rule as the server read (`server.rs`):
 /// 503 `client-unavailable` when there is no manager, it went away, or it
 /// answers later than the deadline; 403 `session-not-administrator` when the
 /// manager refused the signed-in user, ending that session ([`not_administrator`]);
@@ -204,92 +178,13 @@ fn model_of(section: &ini::Section) -> String {
     section.keys.get("model").cloned().unwrap_or_default()
 }
 
-/// One instance's assignment of one model profile, as the list carries it under
-/// that model profile: the `instance` whose section of `assignments.ini` speaks
-/// of it, the `value` of its key, `viaAll` when the `*` speaks for it, and
-/// `effective` where the render gives it to the instance.
-struct Given {
-    instance: String,
-    value: String,
-    via_all: bool,
-    effective: bool,
-}
-
-/// Every instance's assignment of every model profile of the pool, under the
-/// model profile's id as the pool spells it, lowered: the rows
-/// `pai_core::assign::rows` gives for one instance, kept for the model profiles
-/// that instance's section speaks of, by a key of its own or through the `*`.
-/// The `value` of a model profile the section has no key of its own is the `*`
-/// as that section spells it. The instances are the sections of the record that
-/// the manager lists, so the rows under one model profile are in the instances'
-/// own order. A record, a list, or a record read that cannot be read fails the
-/// list: an answer of empty `assignments` would tell the page that no instance
-/// serves anything.
-fn given(
-    client: &Client,
-    on: &Option<ManagerFile>,
-    off: &Option<ManagerFile>,
-    assignments: &Option<ManagerFile>,
-) -> Result<BTreeMap<String, Vec<Given>>, ClientError> {
-    let record = assignments
-        .clone()
-        .map(|file| file.text)
-        .unwrap_or_default();
-    let (on, off) = (
-        on.clone().map(|file| file.text).unwrap_or_default(),
-        off.clone().map(|file| file.text).unwrap_or_default(),
-    );
-    let mut out: BTreeMap<String, Vec<Given>> = BTreeMap::new();
-    // The manager's list, lowered: a record that names an instance the manager
-    // does not list says nothing about a machine that no longer has it.
-    let listed: BTreeSet<String> = client
-        .instances()?
-        .into_iter()
-        .map(|instance| instance.id.to_lowercase())
-        .collect();
-    let mut ids = record_ids(&record);
-    ids.sort_unstable_by_key(|a| a.to_lowercase());
-    for instance in ids {
-        if !listed.contains(&instance.to_lowercase()) {
-            continue;
-        }
-        let section = ini::text::section_text(&record, &instance);
-        // The `*` of this instance's section, as the section spells it.
-        let all = section.as_deref().and_then(|text| {
-            ini::parse_sections(text)
-                .into_iter()
-                .find_map(|section| section.keys.get("*").cloned())
-        });
-        for row in assign::rows(&on, &off, section.as_deref()).1 {
-            if row.value == "none" && !row.via_all {
-                // The section says nothing about this model profile, with the
-                // `*` and without it: the row has nothing to carry.
-                continue;
-            }
-            let value = if row.via_all {
-                all.clone().unwrap_or(row.value)
-            } else {
-                row.value
-            };
-            out.entry(row.id.to_lowercase()).or_default().push(Given {
-                instance: instance.clone(),
-                value,
-                via_all: row.via_all,
-                effective: row.effective,
-            });
-        }
-    }
-    Ok(out)
-}
-
-/// The rows of the two files, in [`pool`]'s order, each with the instances
-/// [`given`] lists it under it and the instance profiles whose entries list it
-/// ([`Client::used_by`], read per row in the list's order).
+/// The rows of the two files, in [`pool`]'s order, each with the instance
+/// profiles whose entries list it ([`Client::used_by`], read per row in the
+/// list's order).
 fn rows(
     client: &Client,
     on: &Option<ManagerFile>,
     off: &Option<ManagerFile>,
-    given: &BTreeMap<String, Vec<Given>>,
 ) -> Result<Vec<Value>, ClientError> {
     pool(on, off)
         .into_iter()
@@ -301,29 +196,14 @@ fn rows(
                 "enabled": row.enabled,
                 "model": row.model,
                 "usedBy": client.used_by(&row.id)?,
-                "assignments": given
-                    .get(&row.id.to_lowercase())
-                    .map(|rows| {
-                        rows.iter()
-                            .map(|given| {
-                                json!({
-                                    "instance": given.instance,
-                                    "value": given.value,
-                                    "viaAll": given.via_all,
-                                    "effective": given.effective,
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default(),
             }))
         })
         .collect()
 }
 
 /// Whether a section id is llama-server's global `[*]`, the defaults every
-/// model profile starts from. It is not a model profile: the list has no row for it, and the
-/// switch has nothing to move.
+/// model profile starts from. It is not a model profile: the list has no row for
+/// it.
 fn is_global(id: &str) -> bool {
     id == "*"
 }
@@ -334,347 +214,6 @@ fn sections(file: &Option<ManagerFile>) -> Vec<ini::Section> {
     match file {
         Some(file) => ini::parse_sections(&file.text),
         None => Vec::new(),
-    }
-}
-
-/// The answer of one switch.
-enum Answer {
-    /// The move is made, or the model profile was already where it is asked for and
-    /// nothing was written: the model profile's state, the instances the page
-    /// offers to restart (`running` is their list not being empty), and that
-    /// list.
-    Moved {
-        enabled: bool,
-        running: bool,
-        restart: Vec<String>,
-    },
-    /// Neither model profile file has a section named by the id.
-    NotFound,
-}
-
-/// `PUT /api/profiles/model/{id}/enabled` `{"enabled": <bool>}`: the on/off switch of
-/// one model profile, as the signed-in user. The answer is exactly `{"enabled",
-/// "running"}`; the session is read first, so with no session the manager is
-/// not even connected to (401), and only a signed-in request sees a body over
-/// `origin::MAX_BODY` refused by the extractor with a 413 (as the boot write).
-///
-/// The session and the body answer first, so a body nothing can be made of (400
-/// `model-profiles-malformed`) reaches no manager. The two files are then read once
-/// each, and after the writes the file that makes a model profile enabled is read
-/// again, so the `enabled` the page gets is the text on the machine. The writes
-/// and the instances' states are asked on the SAME
-/// connect, made for the session's user, all of it in one blocking task. The id
-/// is a section name, matched in any letter case as the list's ids are, never a
-/// path: the two file names are the fixed ones. A name neither file holds is 404
-/// `no-model-profile-named` ([`not_found`]), and nothing is written; so is
-/// llama-server's global `[*]`, which is not a model profile.
-///
-/// The section moves, unchanged, from the file that holds it to the other one,
-/// and the file it LANDS IN is written FIRST: a section in both files reads as
-/// enabled, so a move cut short leaves the model profile in both, never in none. Each
-/// write is the compare and swap, expecting the text this request read. A
-/// disabled file that is not there is created with [`DISABLED_FILE_HEADER`] by
-/// the plain write, because the compare and swap refuses a missing file. A
-/// model profile already where it is asked for answers 200 and writes nothing.
-///
-/// 409 `model-profile-changed-elsewhere` is the compare and swap's refusal. When it
-/// answers the second write the model profile sits in both files, which the next
-/// switch of that model profile mends. The manager's check of the moved section is 422
-/// ([`field_of`]). A refusal of the signed-in user, at the connect, a read or a
-/// write, is 403 and ends that session; the other answers keep it ([`switch_failure`]).
-/// The 503 and the 504 follow the server file's rule, on the same shared state
-/// as its save: while no write was asked, a time limit that runs out is 503
-/// `client-unavailable`; from the moment a write was sent its outcome is
-/// unknown, and the answer is 504 `client-timeout`. Once BOTH writes landed the
-/// move stands in the files, so a limit that runs out on the file read back
-/// after them, or on the states that follow, is the switch's 200: `enabled` the
-/// value the move produced, `running` true and no instance named, the safe
-/// answer for a state the bff cannot read. `write_timeout` bounds every manager
-/// call of the move, the three reads and the read back with them: the write's
-/// own limit, longer than [`crate::MANAGER_TIMEOUT`], the limit a read is given.
-/// A read back that fails answers the same as one that runs out, and a refusal
-/// of the signed-in user there stays the 403 that ends the session.
-///
-/// `restart` is what the page's "restart llama-server to apply" note is about,
-/// and `running` is that list not being empty: the engine reads `models.ini` at
-/// launch, so the instances named are the ones the record of `assignments.ini`
-/// gives this model profile to, effective in the pool as the move leaves it, and
-/// up, of the instances the manager lists ([`restarted`]): a record section
-/// naming an instance that is gone is a stale record, not a machine. The switch
-/// starts, stops and restarts nothing.
-pub(crate) async fn set_enabled(
-    connect: Connect,
-    write_timeout: Duration,
-    sessions: Arc<Sessions>,
-    id: String,
-    headers: HeaderMap,
-    body: Result<axum::body::Bytes, BytesRejection>,
-) -> Response {
-    let Some((session, identity)) = sessions.current(&headers) else {
-        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
-    };
-    let body = match body {
-        Ok(body) => body,
-        Err(rejection) => return body_refusal(&rejection, "model-profiles-malformed"),
-    };
-    let Some(enabled) = flag(&headers, &body) else {
-        return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
-    };
-    let user = identity.user;
-    // The writes' state, shared with the task. From the moment the task sends
-    // one, every answer that cannot see it is 504, never 503; a task whose
-    // handler ran out of time with no write asked sends none at all; once both
-    // writes landed the state is Done and the answer is the switch's 200.
-    let state = Arc::new(WriteState::new());
-    let mine = state.clone();
-    let name = id.clone();
-    let ask = tokio::task::spawn_blocking(move || switch(&connect, &user, &name, enabled, &mine));
-    match tokio::time::timeout(write_timeout, ask).await {
-        Ok(Ok(Ok(Answer::Moved {
-            enabled,
-            running,
-            restart,
-        }))) => axum::Json(json!({
-            "enabled": enabled,
-            "running": running,
-            "restart": restart,
-        }))
-        .into_response(),
-        Ok(Ok(Ok(Answer::NotFound))) => not_found(&id),
-        Ok(Ok(Err(failure))) => switch_failure(&sessions, &session, failure, state.sent()),
-        // The answer cannot see the write, and the task keeps running: 503 with
-        // no write asked, 504 with one sent and its outcome unknown. Done is a
-        // move that landed in both files, so the answer carries the `enabled`
-        // the move produced, `running` true and no instance named: the state of
-        // the instances the move serves stayed unknown, so the page says to
-        // restart.
-        Err(_) => timeout_answer(
-            state.timed_out(),
-            axum::Json(json!({
-                "enabled": enabled,
-                "running": true,
-                "restart": [],
-            }))
-            .into_response(),
-        ),
-        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
-    }
-}
-
-/// The switch through the manager: one connect for `user`, both files read, the
-/// section moved, the instances' states asked for `running`. The two files are
-/// read once each for the move; the one that makes a model profile enabled is read
-/// once more after the writes, because the answer is the text on the machine
-/// and not what the bff computed. llama-server's global section is answered
-/// [`Answer::NotFound`] with nothing written, as the list has no row for it.
-fn switch(
-    connect: &Connect,
-    user: &str,
-    id: &str,
-    enabled: bool,
-    state: &WriteState,
-) -> Result<Answer, ClientError> {
-    let client = connect(Some(user))?;
-    let on = client.read_file(MODELS)?.map(|file| file.text);
-    let off = client.read_file(MODELS_DISABLED)?.map(|file| file.text);
-    if is_global(id) || checks::model_profile_id(id).is_err() {
-        // llama-server's global section: not a model profile, no row in the list,
-        // and nothing to move: switched off it would stop applying to every model.
-        // A name that cannot be a section header is the same 404, answered before
-        // the records are read: no section of that name can exist anywhere.
-        return Ok(Answer::NotFound);
-    }
-    // The record of which instance is given which model profile, read once: the
-    // instances the move offers to restart are its sections, and the after side
-    // of the move is computed from this same read with the switch flipped.
-    let record = client
-        .read_file(ASSIGNMENTS)?
-        .map(|file| file.text)
-        .unwrap_or_default();
-    let section_on = ini::text::section_text(on.as_deref().unwrap_or(""), id);
-    let section_off = ini::text::section_text(off.as_deref().unwrap_or(""), id);
-    // The instances the record gives the model profile to, in the pool as it is
-    // now: the before side of the move.
-    let served_before = served(
-        &record,
-        id,
-        on.as_deref().unwrap_or(""),
-        off.as_deref().unwrap_or(""),
-    );
-    if section_on.is_none() && section_off.is_none() {
-        return Ok(Answer::NotFound);
-    }
-    if enabled == section_on.is_some() {
-        // Already where it is asked for: `models.ini` is the home, so a
-        // section in both files is on. The files are not written, and the
-        // instances the move offers to restart are the ones it is effective
-        // on now.
-        let (running, restart) = served_states(&client, &served_before);
-        return Ok(Answer::Moved {
-            enabled,
-            running,
-            restart,
-        });
-    }
-    let (source, destination, source_text, destination_text, section) = if enabled {
-        (MODELS_DISABLED, MODELS, &off, &on, section_off)
-    } else {
-        (MODELS, MODELS_DISABLED, &on, &off, section_on)
-    };
-    let Some(section) = section else {
-        // Unreachable: the source is the file that holds the section.
-        return Ok(Answer::NotFound);
-    };
-    let current = source_text.as_deref().unwrap_or("");
-    let landed =
-        ini::text::replace_section(destination_text.as_deref().unwrap_or(""), id, &section);
-    // The text a destination that is not there is created with, and the text the
-    // destination carries once the move is made: the after side of the record,
-    // for the instances the move offers to restart.
-    let created = ini::text::replace_section(
-        if destination == MODELS_DISABLED {
-            DISABLED_FILE_HEADER
-        } else {
-            ""
-        },
-        id,
-        &section,
-    );
-    let destination_after = if destination_text.is_some() {
-        landed.clone()
-    } else {
-        created.clone()
-    };
-    if !state.may_write() {
-        // The handler ran out of time with no write asked and answered 503, so
-        // this switch is over and the files stay as the browser was told. The
-        // value returned is never read.
-        return Ok(Answer::NotFound);
-    }
-    match destination_text {
-        // The destination exists: the compare and swap, so a write that lands
-        // between the read and this call is refused, and nothing moves.
-        Some(expected) => {
-            client.write_file_if(destination, &landed, expected)?;
-        }
-        // It is not there, and the compare and swap refuses a missing file: the
-        // plain write creates it. A new disabled file carries the
-        // configurator's header; a new `models.ini` needs none.
-        None => {
-            client.write_file(destination, &created, false)?;
-        }
-    }
-    // Then the file the model profile leaves, with its section taken out.
-    let left = ini::text::delete_section(current, id).unwrap_or_else(|| current.to_string());
-    // No time-limit check here: the state is Cancelled only when no write was
-    // asked, and the destination write was asked, so the handler that ran out
-    // of time answered 504 with that write in flight. This one goes on and is
-    // asked, as the 504 told the browser the outcome is unknown.
-    client.write_file_if(source, &left, current)?;
-    // The move is made: both files carry it, so a time limit that runs out on
-    // the read back that follows finds the switch done, and answers its 200.
-    state.landed();
-    // The move is not reported as the bff computed it: the file that makes a
-    // model profile enabled is read back after the writes, so `enabled` is the text
-    // that is on the machine. A read back that fails is not the move failing:
-    // the files carry it, so the answer is the value the move produced and
-    // `running` true with no instance named, never the 503 of a manager that was
-    // never reached. A refusal of the signed-in user is the one answer that ends
-    // the session.
-    let on = match client.read_file(MODELS) {
-        Ok(file) => file.map(|file| file.text).unwrap_or_default(),
-        Err(ClientError::NotAuthorized) => return Err(ClientError::NotAuthorized),
-        Err(_) => {
-            return Ok(Answer::Moved {
-                enabled,
-                running: true,
-                restart: Vec::new(),
-            })
-        }
-    };
-    // The pool as the move leaves it, for the after side of the record.
-    let (on, off) = if enabled {
-        (on, left.clone())
-    } else {
-        (left.clone(), destination_after)
-    };
-    let mut candidates = served_before;
-    candidates.extend(served(&record, id, &on, &off));
-    let (running, restart) = served_states(&client, &candidates);
-    Ok(Answer::Moved {
-        enabled: ini::text::section_text(&on, id).is_some(),
-        running,
-        restart,
-    })
-}
-
-/// The instances of `record` (`assignments.ini`) the pool of `on` and `off` gives
-/// `profile` to: one per section of the record, the id as the record spells it,
-/// kept when `pai_core::assign::rows` makes the model profile effective on that
-/// instance. An instance whose section says nothing of the model profile, or says
-/// it is off, is not running it and is never offered to restart.
-fn served(record: &str, profile: &str, on: &str, off: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for instance in record_ids(record) {
-        let section = ini::text::section_text(record, &instance);
-        let effective = assign::rows(on, off, section.as_deref())
-            .1
-            .into_iter()
-            .any(|row| row.id.eq_ignore_ascii_case(profile) && row.effective);
-        if effective {
-            out.insert(instance);
-        }
-    }
-    out
-}
-
-/// The ids of the sections of `assignments.ini`, llama-server's global `[*]`
-/// aside, in order and once each in any letter case.
-fn record_ids(record: &str) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    for section in ini::parse_sections(record) {
-        if is_global(&section.id) || seen.iter().any(|id| id.eq_ignore_ascii_case(&section.id)) {
-            continue;
-        }
-        seen.push(section.id);
-    }
-    seen
-}
-
-/// The states of `candidates`, the ones that are up, in their own order: the
-/// instances a page offers to restart after a model profile write. `None` when
-/// a state cannot be read: the page gets the safe answer, `running` true with
-/// no instance named ([`served_states`]). An id the manager does not list is
-/// left out before its state is asked: a section of `assignments.ini` naming an
-/// instance that is gone is a stale record, not a machine, and asking its state
-/// answers the service manager's refusal, not an instance to restart. The list
-/// is asked only when there is a state to ask: a profile served nowhere asks
-/// for nothing.
-fn restarted(client: &Client, candidates: &BTreeSet<String>) -> Option<Vec<String>> {
-    if candidates.is_empty() {
-        return Some(Vec::new());
-    }
-    let known = client.list_instances().ok()?;
-    let mut out = Vec::new();
-    for instance in candidates {
-        if !known.iter().any(|id| id.eq_ignore_ascii_case(instance)) {
-            continue;
-        }
-        if runs(client.status(instance).ok()?) {
-            out.push(instance.clone());
-        }
-    }
-    Some(out)
-}
-
-/// `running` and `restart` for one model profile write: the instances that
-/// serve it and are up, and `running` their list not being empty. A state that
-/// cannot be read answers `running` true with no instance named, the safe
-/// answer after a write that stands: at most it costs a needless restart.
-fn served_states(client: &Client, candidates: &BTreeSet<String>) -> (bool, Vec<String>) {
-    match restarted(client, candidates) {
-        Some(restart) => (!restart.is_empty(), restart),
-        None => (true, Vec::new()),
     }
 }
 
@@ -780,19 +319,11 @@ fn not_found(id: &str) -> Response {
         .into_response()
 }
 
-/// The `enabled` flag of a JSON body `{"enabled": <bool>}`, or None: the flag
-/// alone, of the JSON type, is a bool.
-fn flag(headers: &HeaderMap, body: &[u8]) -> Option<bool> {
-    json_body(headers, body)?
-        .get("enabled")
-        .and_then(Value::as_bool)
-}
-
 /// `POST /api/profiles/model` `{"id", "from"}`, a copy of the pool's model
 /// profile `from`, or `{"id", "values"}`, a new one from a pick ([`pick`]): the
 /// answer is 201 `{"id"}` once the manager wrote it. The session is read first,
 /// so with no session the manager is not even connected to, and the body's shape
-/// answers next, as on the switch and on the server profile's create: a body
+/// answers next, as on the server profile's create: a body
 /// nothing can be made of is 400 `model-profiles-malformed` ([`requested`]) and
 /// reaches no manager at all.
 ///
@@ -801,7 +332,7 @@ fn flag(headers: &HeaderMap, body: &[u8]) -> Option<bool> {
 /// the name, the values and both pool files, being the one that writes, and its
 /// refusals are answered by [`create_failure`]. It writes the section at the end
 /// of `models.ini.disabled`: the list's row for the new model profile is
-/// `enabled: false` with no assignments, and a create never overwrites a name
+/// `enabled: false`, and a create never overwrites a name
 /// either file holds, which is what makes a retried create answer 409.
 ///
 /// The time limit's answer turns on one fact, the server file's save's rule:
@@ -871,7 +402,7 @@ pub(crate) async fn create(
 /// `no-model-profile-named`, and one an instance profile's entry lists is 409
 /// `model-profile-assigned` naming the instance profiles. IP4 dropped the 409
 /// of a switched-on profile: the page has no switch, so the guard is the
-/// assignment alone. A page that lists a model profile the pool no longer
+/// entry alone. A page that lists a model profile the pool no longer
 /// holds is that 404; the rule is the manager's, so a stale row cannot delete
 /// what it does not see. A limit that runs out is 503 `client-unavailable`
 /// while the call was never handed over the manager, and 504
@@ -1031,10 +562,10 @@ fn create_failure(
 
 /// The answer to a delete the manager refused. Every refusal of the delete names
 /// the model profile it is about and has no field to mark: a name neither pool
-/// file holds is 404, and one a key of `assignments.ini` names is 409, naming
-/// the instances in its values. IP4 dropped the 409 of a switched-on profile:
-/// the page has no switch, so a profile of either file is deleted, and a
-/// manager that answers that key is answered like any other check it runs on
+/// file holds is 404, and one an instance profile's entry lists is 409, naming
+/// the instance profiles in its values. IP4 dropped the 409 of a switched-on
+/// profile: the page has no switch, so a profile of either file is deleted, and
+/// a manager that answers that key is answered like any other check it runs on
 /// the way there, 422 with its key and its values. Any other check the manager
 /// runs is 422 with its key and its values,
 /// as a model info refusal is ([`model_info_refused`]). The refusal of the
@@ -1273,8 +804,8 @@ fn model_info_document(reply: &ModelInfoReply) -> Value {
 /// The answer to one of the manager's keyed refusals of a model info read: its
 /// key and its values as the page's answer, 404 for `no-model-profile-named`
 /// (the section read's own answer for a name no file holds, [`not_found`]) and
-/// 422 for any other check the manager runs, the rule of the association routes
-/// (`instance_profiles::refused`). The session lives on: a refusal of a NAME is
+/// 422 for any other check the manager runs, [`refused`] answering the same way.
+/// The session lives on: a refusal of a NAME is
 /// not a refusal of the signed-in user.
 fn model_info_refused(refusal: &checks::Refusal) -> Response {
     let args = refusal
@@ -1433,16 +964,14 @@ async fn list_models(
 /// answer of its write, the affected answer the instance's writes answer too
 /// ([`crate::instance_pool::save_answer`]): `running` the instances the write
 /// left running, `notConverged` the instances it did not leave fitted, each with
-/// the manager's key. The bff lists no instance and asks no state of its own;
-/// the record of `assignments.ini` is still read once the write stands, and
-/// answers nothing.
+/// the manager's key. The bff lists no instance and asks no state of its own.
 /// The session is read first, so with no session the manager is not
 /// even connected to (401), and only a signed-in request sees a body over
 /// `origin::MAX_BODY` refused by the extractor with a 413 (as the boot write).
 ///
 /// The session and the body answer first, so a body nothing can be made of (400
 /// `model-profiles-malformed`, bytes of another content type included: [`json_body`]
-/// is the gate, as the server save's and the switch's) and a value no check
+/// is the gate, as the server save's) and a value no check
 /// allows (422, [`field_of`]) reach no manager. The file is read next: a name
 /// no file holds, and llama-server's global `[*]`, are 404 `no-model-profile-named`
 /// ([`not_found`]) with nothing written.

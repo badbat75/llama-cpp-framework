@@ -236,8 +236,8 @@ fn every_manager_error_name_has_its_variant() {
         reply("AddressInUse", "default"),
         ClientError::AddressInUse("default".into())
     );
-    // The server profile refusals of `SetServerProfile`: the name alone,
-    // and the pair the message carries, profile first.
+    // The server profile refusals of `SetInstanceProfileServer`: the name
+    // alone, and the pair the message carries, profile first.
     assert_eq!(
         reply("NoServerProfile", "big"),
         ClientError::NoServerProfile("big".into())
@@ -570,10 +570,10 @@ impl ManagerClient for NoCompareSwap {
 /// The default body: a call the client cannot make, said as `Other` with
 /// a detail. Never Ok, never one of the manager's refusals: a caller
 /// must not read a transport with no compare and swap as a write the
-/// manager refused, and never Ok: a client that cannot set a model
-/// profile must not report one as set. A transport that speaks the
-/// method overrides the body (the round trips are in `pai-manager`'s
-/// e2e).
+/// manager refused, and never Ok: a client that cannot switch an instance
+/// profile's server profile must not report one as switched. A transport
+/// that speaks the method overrides the body (the round trips are in
+/// `pai-manager`'s e2e).
 #[test]
 fn a_client_of_the_default_body_reports_other() {
     match NoCompareSwap.write_file_if("models.ini", "[x]\nmodel = /m/x.gguf\n", "") {
@@ -582,7 +582,7 @@ fn a_client_of_the_default_body_reports_other() {
         }
         other => panic!("the trait's default body: {other:?}"),
     }
-    match NoCompareSwap.set_model_profile("default", "Qwen 3 (v2) é", "on") {
+    match NoCompareSwap.set_instance_profile_server("default", "big") {
         Err(ClientError::Other(detail)) => {
             assert!(!detail.is_empty(), "the detail says why: {detail:?}")
         }

@@ -19,6 +19,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   names. Enumerate that list against the target's test names, add the missing pin in the tester's file,
   see it red, then gate it where the body is read (before the connect, so a "nothing was asked" pin
   holds), not in the manager.
+- A red carried in from a report or a context break: re-derive it from a fresh run, and `grep -rn
+  <test-name> crates` first. A name carried that way can name no test at all (IP7f carried
+  `settings::tests::config_import_offered_when_partial`, no such test or file), and the fresh run's
+  `file:line` is the authority.
 - Snapshot outside the repo before a sweeping pass (`cp -a crates xtask <snap>`), then `ls` the snapshot.
   `git stash`, `git checkout` and `git restore` are off limits: a stash measures the tree without your
   slice.
@@ -356,6 +360,17 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   the order of its keys, both pinned. In `assign::render_profile` the entry wins: the pool section's own
   line of a key the entry names too is dropped (`ini::line_starts_with_key`, a key line only, never a
   comment) and the entry's line appended, so the key reaches the engine once, with the entry's value.
+- `migrate_model::merged_pool(on, off)` answers the moved keys read from the ORIGINAL `on`/`off`
+  texts: merging a pool INTO one that exists (the manager's as `on`) answers NO keys from that
+  outer call, so the caller keeps the moved keys of its own pair (app `migration.rs`).
+- The migration puts in `unassigned` only the sections carrying a moved key; the import puts
+  EVERY section of the user's pool (a model no instance profile lists runs nowhere, and the
+  import has no assignment record to read).
+- The fake's `actions()` drops `status`, `read_file` and `boot_enabled`, and `instances()`,
+  `instance_profiles()` and `instance_profile()` record nothing at all: an action-list pin sees
+  the writes and the profile/entry verbs, so an "is the profile there" listing is free. The
+  fake's `create_instance_profile` refuses a name the pool has, so create it ONCE, guarded by a
+  listing: a per-entry create logs a second verb and reddens the pin.
 - A record (`assignments.ini`, `instances.ini`) is written through `write_served_file(..,
   &ConfigFile::Models, ..)`: mode 0644, temp file renamed over. A render written after a record change
   turns its failure into the call's answer. `assign::render` takes both pool files, so a profile in
@@ -470,6 +485,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   placement, so it enters the pool as the pick with `model` dropped, and the placement goes to
   `SetInstanceProfileModel` as the entry's keys alone, with the pool text `GetInstanceProfile` just
   answered as the revision.
+- The Windows CI workflow is pinned as TEXT by `xtask/src/ci_windows.rs` over `code_lines` (every
+  `#` comment line dropped): a step a test demands carries its setup, its msiexec call and its
+  checks in COMMANDS; `switches(text, install, "/f")` counts every repair, so a new one moves
+  `repairs[1]` and `repairs.last()` of the pins that read a range between two repairs.
 - Linux system files: `system_files::files()` is the list of PLAIN TEXT files and `stage()` writes each
   as 0644, so a symlink (a target's `multi-user.target.wants/` link) is linked OUTSIDE that loop, is not
   in `files()`, and needs its own named line in rpm's `%files` (a bare system directory line is refused).

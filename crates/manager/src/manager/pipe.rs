@@ -24,7 +24,9 @@ pub const BAD_REQUEST: &str = "org.privateai.Manager1.Error.BadRequest";
 /// The protocol version this manager answers with, the number `Version`
 /// reports beside the framework version. 2 is the `As` methods; 3 adds
 /// `SetModelProfile`, the assignment verb, and `SetServerProfile`, the switch
-/// of an instance to another server profile, each with its `As` form, and
+/// of an instance to another server profile, each with its `As` form (IP4f
+/// retires both: a manager of this protocol answers neither, and a client of
+/// it asks neither), and
 /// `Instances`, the list with each instance's tags, and `SetInstanceTags`
 /// with its `As` form; 3 also carries `CreateServerProfile` and
 /// `DeleteServerProfile`, each with its `As` form, and `ServerProfiles`, the
@@ -62,9 +64,6 @@ enum Request {
     WriteFileIf(String, String, String, Option<Principal>),
     BootEnabled(String),
     SetBootEnabled(String, bool, Option<Principal>),
-    SetModelProfile(String, String, String, Option<Principal>),
-    /// `instance`, `profile`: point an instance at a server profile.
-    SetServerProfile(String, String, Option<Principal>),
     /// `instance`, `tags`: the record's own tags of an instance.
     SetInstanceTags(String, Vec<String>, Option<Principal>),
     /// `instance`, `label`: the label of an instance, the text the web UI shows
@@ -251,25 +250,6 @@ impl Request {
                 v.get("enabled")?.as_bool()?,
                 principal().map(Some)?,
             ),
-            // The assignment verb: instance, model profile and value, the
-            // names the method's own (the frame's fields are camelCase, as
-            // every other method's).
-            "SetModelProfile" => {
-                Request::SetModelProfile(arg("instance")?, arg("profile")?, arg("value")?, None)
-            }
-            "SetModelProfileAs" => Request::SetModelProfile(
-                arg("instance")?,
-                arg("profile")?,
-                arg("value")?,
-                principal().map(Some)?,
-            ),
-            // The switch verb: the instance and the server profile it names.
-            "SetServerProfile" => {
-                Request::SetServerProfile(arg("instance")?, arg("profile")?, None)
-            }
-            "SetServerProfileAs" => {
-                Request::SetServerProfile(arg("instance")?, arg("profile")?, principal().map(Some)?)
-            }
             // The tags verb: the instance and the list that replaces the
             // record's own tags of it.
             "SetInstanceTags" => Request::SetInstanceTags(arg("instance")?, tags()?, None),
@@ -612,16 +592,6 @@ where
         Request::SetBootEnabled(id, enabled, principal) => requester(caller, principal)
             .and_then(|who| manager.set_boot_enabled(&who, &id, enabled))
             .map(|()| Value::Null),
-        // The assignment of one model profile to one instance.
-        Request::SetModelProfile(instance, profile, value, principal) => {
-            requester(caller, principal)
-                .and_then(|who| manager.set_model_profile(&who, &instance, &profile, &value))
-                .map(affected_answer)
-        }
-        // The switch of an instance to another server profile.
-        Request::SetServerProfile(instance, profile, principal) => requester(caller, principal)
-            .and_then(|who| manager.set_server_profile(&who, &instance, &profile))
-            .map(affected_answer),
         // The record's own tags of one instance.
         Request::SetInstanceTags(instance, tags, principal) => requester(caller, principal)
             .and_then(|who| manager.set_instance_tags(&who, &instance, &tags))

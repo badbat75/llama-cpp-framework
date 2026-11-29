@@ -755,6 +755,82 @@ fn write_record(dir: &std::path::Path, ids: &[&str]) {
     .expect(INSTANCES_FILE);
 }
 
+/// The record of a fixture that names instance profiles: a section whose id is
+/// no valid instance id, which no instance reads. `record_is_migrated` reads a
+/// record where every section names an instance profile: the manager then
+/// judges a pool write for the placement keys the migration moved into the
+/// entry. A phase that seeds a pool carrying them (the context, the GPUs, the
+/// load) is a pre-migration install for that rule, and this section keeps it
+/// one.
+#[cfg(test)]
+const PRE_MIGRATION: &str = "[NotAnInstance]\n";
+
+/// The record of the instances, each running the instance profile of its own
+/// id. IP4f (`ARCHITECTURE.md` "Instance profiles") retires the assignment
+/// record, so a model profile is in effect on an instance when the instance
+/// profile it runs lists it: a phase that judges a render names the instances
+/// here and their models with `write_entries`.
+#[cfg(test)]
+fn write_record_running(dir: &std::path::Path, ids: &[&str]) {
+    std::fs::create_dir_all(dir).expect("engine config dir");
+    std::fs::write(
+        dir.join(INSTANCES_FILE),
+        ids.iter()
+            .map(|id| format!("[{id}]\nServerProfile = {id}\nInstanceProfile = {id}\n"))
+            .collect::<Vec<String>>()
+            .join("\n")
+            + "\n"
+            + PRE_MIGRATION,
+    )
+    .expect(INSTANCES_FILE);
+}
+
+/// The instance profile pool's text: each `(id, server, models)` of `profiles`
+/// an instance profile `[<id>]` naming the server profile `server`, with one
+/// empty `[<id>/<model>]` section per model of `models`. A profile with no
+/// model lists none, so the instances running it render nothing.
+#[cfg(test)]
+fn pool_text(profiles: &[(&str, &str, &[&str])]) -> String {
+    let mut text = String::new();
+    for (id, server, models) in profiles {
+        text.push_str(&format!("[{id}]\nServerProfile = {server}\n"));
+        for model in *models {
+            text.push_str(&format!("\n[{id}/{model}]\n"));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// The instance profile pool's text, each profile running the server profile of
+/// its own id: `pool_text` of `entries`, with `(id, models)` for `(id, id,
+/// models)`.
+#[cfg(test)]
+fn entries_text(entries: &[(&str, &[&str])]) -> String {
+    pool_text(
+        &entries
+            .iter()
+            .map(|(id, models)| (*id, *id, *models))
+            .collect::<Vec<(&str, &str, &[&str])>>(),
+    )
+}
+
+/// The instance profile pool, as a fixture writes it: `entries_text` of
+/// `entries`, in `instance-profiles.ini`.
+#[cfg(test)]
+fn write_entries(dir: &std::path::Path, entries: &[(&str, &[&str])]) {
+    let text = entries_text(entries);
+    std::fs::write(dir.join(INSTANCE_PROFILES_FILE), text).expect(INSTANCE_PROFILES_FILE);
+}
+
+/// The instance profile pool, with the server profiles named: `pool_text` of
+/// `profiles`, in `instance-profiles.ini`.
+#[cfg(test)]
+fn write_pool(dir: &std::path::Path, profiles: &[(&str, &str, &[&str])]) {
+    let text = pool_text(profiles);
+    std::fs::write(dir.join(INSTANCE_PROFILES_FILE), text).expect(INSTANCE_PROFILES_FILE);
+}
+
 /// The render `models@<id>.ini` of the engine's config directory `dir`, with one
 /// model profile in it: a start loads the render and refuses one with nothing to
 /// run, and a fixture that seeds the pool by hand writes no render of its own.
@@ -807,30 +883,6 @@ pub(crate) fn real_model_files(dir: &std::path::Path, text: &str) -> String {
         out.push('\n');
     }
     out
-}
-
-/// The umask window of the mode pins: the constructor masks the process with
-/// the mode it is given and keeps the previous umask, `Drop` restores it. The
-/// umask is process-wide and each phase runs in a child process of its own
-/// (TS2b) beside this file's plain `#[test]`s, so a panic between the mask and
-/// the restore must not leave 0o077 in it.
-#[cfg(all(test, target_os = "linux"))]
-struct UmaskGuard(nix::sys::stat::Mode);
-
-#[cfg(all(test, target_os = "linux"))]
-impl UmaskGuard {
-    /// Masks the process with `mask`, answering the guard that restores the
-    /// umask it found when it is dropped.
-    fn mask(mask: nix::sys::stat::Mode) -> Self {
-        Self(nix::sys::stat::umask(mask))
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-impl Drop for UmaskGuard {
-    fn drop(&mut self) {
-        nix::sys::stat::umask(self.0);
-    }
 }
 
 /// E2E phase for the manager core, for one of this crate's isolated phase
@@ -1063,10 +1115,11 @@ pub(crate) fn manager_e2e() {
         // ModelsMax, and the check is a fit check of that instance (IP3c): two
         // model profiles load on startup, default's max is 1, so the pool LANDS
         // and default keeps its last good pair, reported over its max. The
-        // assignments say the render holds the pool; the manager writes that
-        // file in a later step, so the fixture writes it by hand.
-        std::fs::write(sys.join("assignments.ini"), "[default]\n* = inherit\n")
-            .expect("assignments.ini");
+        // IP4f (`ARCHITECTURE.md` "Instance profiles"): the entries of the
+        // instance profile an instance runs are its model list, so the entries
+        // of the profile `default` runs say the render holds the pool.
+        write_entries(&sys, &[("default", &["a", "b"])]);
+        write_record_running(&sys, &["default"]);
         std::fs::write(
             sys.join("server@default.ini"),
             format!("{default_ini}ModelsMax = 1\n"),
@@ -1213,6 +1266,13 @@ pub(crate) fn manager_e2e() {
 
     // ── Control of an existing instance goes to the service, by id ───────
     {
+        // A start is refused while the instance's render names no model profile,
+        // so the render names one.
+        std::fs::write(
+            sys.join("models@default.ini"),
+            "; Generated by pai-manager from the model profile pool: do not edit.\n[m]\nmodel = /m/a.gguf\n",
+        )
+        .expect("models@default.ini");
         let mut service = FakeService::new();
         service.state = UnitState::Failed;
         let m = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
@@ -2832,15 +2892,19 @@ pub(crate) fn manager_checks_e2e() {
     // ── load-on-startup against the instances' ModelsMax ─────────────────
     {
         let m = manager(true);
-        // The assignments decide what each render loads, so they decide what
-        // each ModelsMax has to hold. The manager writes the file in a later
-        // step; the fixtures write it by hand.
-        let a_none = "[default]\n* = inherit\n\n[lan-2]\n";
-        let a_lan = "[default]\n* = inherit\n\n[lan-2]\na = inherit\n";
-        let a_split = "[default]\nb = inherit\n\n[lan-2]\n* = inherit\n";
-        std::fs::write(sys.join("assignments.ini"), a_none).expect("assignments.ini");
-        // default's ModelsMax is 2, and default is an instance of the record.
-        write_record(&sys, &["default"]);
+        // IP4f (`ARCHITECTURE.md` "Instance profiles"): the instance profile's
+        // entries are the model list, so they decide what each render loads, and
+        // so what each ModelsMax has to hold. The fixtures write them by hand.
+        let e_all: [(&str, &[&str]); 1] = [("default", &["Qwen3.8-27B", "a", "b", "c"])];
+        let e_lan: [(&str, &[&str]); 2] = [
+            ("default", &["Qwen3.8-27B", "a", "b", "c"]),
+            ("lan-2", &["a"]),
+        ];
+        let e_split: [(&str, &[&str]); 2] = [("default", &["b"]), ("lan-2", &["a", "b", "c"])];
+        write_entries(&sys, &e_all);
+        // default's ModelsMax is 2, and default runs the instance profile
+        // `default` of the record.
+        write_record_running(&sys, &["default"]);
         let render_before = read("models@default.ini");
         assert_eq!(
             m.write_file(&alice, "models.ini", &flagged(&["a", "b", "c"]), false),
@@ -2866,11 +2930,15 @@ pub(crate) fn manager_checks_e2e() {
             render_before,
             "and default keeps the pair it had"
         );
-        assert_eq!(
-            read("models@default.ini"),
-            Some(pai_core::assign::render(&model_profiles, "", None)),
-            "the pair it keeps is the one it had: it opens with the \
-             generated header, so it is the pool rendered, never the pool text"
+        let pair = read("models@default.ini").expect("the pair");
+        assert!(
+            pair.starts_with("; Generated by pai-manager"),
+            "the pair opens with the generated header, so it is a render, never a pool"
+        );
+        assert_ne!(
+            pair.as_str(),
+            model_profiles.as_str(),
+            "and the pair is not the pool text"
         );
         assert_eq!(
             m.write_file(&alice, "models.ini", &flagged(&["a", "b"]), false),
@@ -2907,10 +2975,10 @@ pub(crate) fn manager_checks_e2e() {
         // loads: lan-2 inherits a model profile and has no room for it. The
         // save lands (IP3c): the profile is written, lan-2 keeps its pair,
         // which for a new instance is no pair at all, and is reported.
-        std::fs::write(sys.join("assignments.ini"), a_lan).expect("assignments.ini");
+        write_entries(&sys, &e_lan);
         // lan-2 joins the record: the render of a profile no instance runs is
         // judged against nothing, so its ModelsMax of 0 would be accepted.
-        write_record(&sys, &["default", "lan-2"]);
+        write_record_running(&sys, &["default", "lan-2"]);
         assert_eq!(
             m.write_file(
                 &alice,
@@ -2937,7 +3005,7 @@ pub(crate) fn manager_checks_e2e() {
         // The cross-instance minimum is gone: each instance is checked
         // against its own render. default is told one model profile, lan-2 all
         // three, and lan-2's own max of 3 holds them.
-        std::fs::write(sys.join("assignments.ini"), a_split).expect("assignments.ini");
+        write_entries(&sys, &e_split);
         assert_eq!(
             m.write_file(
                 &alice,
@@ -2947,7 +3015,7 @@ pub(crate) fn manager_checks_e2e() {
             ),
             Ok(())
         );
-        write_record(&sys, &["default", "lan-2"]);
+        write_record_running(&sys, &["default", "lan-2"]);
         assert_eq!(
             m.write_file(&alice, "models.ini", &flagged(&["a", "b", "c"]), false),
             Ok(()),
@@ -2955,26 +3023,26 @@ pub(crate) fn manager_checks_e2e() {
         );
         assert_eq!(
             read("models@default.ini"),
-            Some(pai_core::assign::render(
+            Some(pai_core::assign::render_profile(
                 &flagged(&["a", "b", "c"]),
-                "",
-                pai_core::ini::text::section_text(a_split, "default").as_deref(),
+                &entries_text(&e_split),
+                "default",
             )),
             "default's render holds the one preset it is told"
         );
         assert_eq!(
             read("models@lan-2.ini"),
-            Some(pai_core::assign::render(
+            Some(pai_core::assign::render_profile(
                 &flagged(&["a", "b", "c"]),
-                "",
-                pai_core::ini::text::section_text(a_split, "lan-2").as_deref(),
+                &entries_text(&e_split),
+                "lan-2",
             )),
             "lan-2's render holds every preset of the pool"
         );
         assert_eq!(
             listing(),
             [
-                "assignments.ini",
+                INSTANCE_PROFILES_FILE,
                 "instances.ini",
                 "launch@default.ini",
                 "launch@lan-2.ini",
@@ -3187,1864 +3255,6 @@ pub(crate) fn manager_checks_e2e() {
         assert_eq!(read("models.ini.disabled").as_deref(), Some(""), "old kept");
     }
 }
-
-/// The model profiles render of every instance: `assignments.ini` is read through
-/// the file interface and never written by the client; the creation of an
-/// instance and every write of a pool file write `models@<id>.ini`, which
-/// holds the pool sections that instance's section of the assignments
-/// selects, plus the global `[*]` section for every instance.
-#[cfg(test)]
-pub(crate) fn manager_assignments_e2e() {
-    use fakes::{FakeAuthority, FakeResolver, FakeService};
-    use pai_core::assign::render;
-
-    let dir = tempfile::tempdir().expect("tempdir");
-    crate::paths::redirect_for_tests(dir.path());
-    let sys = crate::paths::engine_config_dir();
-    std::fs::create_dir_all(&sys).expect("engine config dir");
-    let alice = Caller(":1.42".into());
-    let m = Manager::new(
-        FakeService::new(),
-        FakeAuthority::new(true),
-        FakeResolver::lan(),
-    )
-    .with_group(crate::manager::service::fakes::FakeGroup::new());
-    let read = |name: &str| std::fs::read_to_string(sys.join(name)).ok();
-    let listing = || -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(&sys)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    };
-    // The two sections really differ, and no `*` sits on `[default]`: it
-    // would assign every model profile of the pool to default, leaving nothing to
-    // tell the two renders apart. default is told `a`, lan-2 is told `b`.
-    let assignments = "[default]\na = inherit\n\n[lan-2]\nb = inherit\n";
-    let section = |id: &str| -> String {
-        pai_core::ini::text::section_text(assignments, id).unwrap_or_default()
-    };
-    let default_ini = "[Server]\nPort = 8081\nHostname = 127.0.0.1\nModelsMax = 2\n";
-    // The global `[*]` section reaches the pool only as a hand edit: a
-    // client write of it is refused, `*` is not a model profile id.
-    let global = "[*]\ntemp = 0.7\n\n";
-    let pool = real_model_files(
-        dir.path(),
-        "[a]\nmodel = /models/a.gguf\nload-on-startup = true\n\n[b]\nmodel = /models/b.gguf\n",
-    );
-    let off = real_model_files(dir.path(), "[z]\nmodel = /models/z.gguf\n");
-
-    // ── assignments.ini: the client reads it, and never writes it ────────
-    assert_eq!(
-        m.read_file(Some(&alice), "assignments.ini"),
-        Ok(None),
-        "no assignments.ini is nothing to read"
-    );
-    std::fs::write(sys.join("assignments.ini"), assignments).expect("assignments.ini");
-    assert_eq!(
-        m.read_file(Some(&alice), "assignments.ini"),
-        Ok(Some(plain(assignments))),
-        "the assignments are read as they stand"
-    );
-    assert_eq!(
-        m.write_file(&alice, "assignments.ini", "[default]\n* = off\n", false),
-        Err(ManagerError::BadFileName),
-        "the client does not write the assignments"
-    );
-    assert_eq!(
-        m.write_file_if(&alice, "assignments.ini", "[default]\n* = off\n", ""),
-        Err(ManagerError::BadFileName),
-        "not even a compare-and-swap"
-    );
-    assert_eq!(
-        read("assignments.ini").as_deref(),
-        Some(assignments),
-        "a refused write leaves the assignments as they were"
-    );
-
-    // ── The render of an instance is its section of the assignments ──────
-    // The pool stands first, so the renders of the created instances hold
-    // model profiles: default is told `a`, lan-2 is told `b`.
-    write_record(&sys, &["default", "lan-2", "lan-3"]);
-    assert_eq!(m.write_file(&alice, "models.ini", &pool, false), Ok(()));
-    assert_eq!(
-        m.write_file(&alice, "server@default.ini", default_ini, false),
-        Ok(())
-    );
-    assert_eq!(
-        read("models@default.ini"),
-        Some(render(&pool, "", Some(section("default").as_str()))),
-        "default's render on the instance's creation"
-    );
-    assert_eq!(
-        m.write_file(
-            &alice,
-            "server@lan-2.ini",
-            "[Server]\nPort = 8082\nHostname = 127.0.0.1\nModelsMax = 3\n",
-            false
-        ),
-        Ok(())
-    );
-    let lan2 = read("models@lan-2.ini").expect("lan-2's render");
-    assert_eq!(
-        lan2,
-        render(&pool, "", Some(section("lan-2").as_str())),
-        "lan-2's render is its own section"
-    );
-    assert!(
-        lan2.contains("[b]") && !read("models@default.ini").unwrap().contains("[b]"),
-        "the two renders differ: b is lan-2's alone"
-    );
-    assert!(
-        read("models@default.ini").unwrap().contains("[a]") && !lan2.contains("[a]"),
-        "and a is default's alone"
-    );
-    // An instance with no section gets the global section alone; the pool
-    // has none until the hand edit below, so this render carries no model profile.
-    assert_eq!(
-        m.write_file(
-            &alice,
-            "server@lan-3.ini",
-            "[Server]\nPort = 8083\nHostname = 127.0.0.1\n",
-            false
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        read("models@lan-3.ini"),
-        Some(render(&pool, "", None)),
-        "no section: no preset of the pool"
-    );
-    assert_eq!(
-        listing(),
-        [
-            "assignments.ini",
-            "instances.ini",
-            "launch@default.ini",
-            "launch@lan-2.ini",
-            "launch@lan-3.ini",
-            "models.ini",
-            "models@default.ini",
-            "models@lan-2.ini",
-            "models@lan-3.ini",
-            "server@default.ini",
-            "server@lan-2.ini",
-            "server@lan-3.ini",
-        ],
-        "one pair per instance, and nothing else"
-    );
-
-    // ── Every write of a pool file re-renders every instance ─────────────
-    // A client write of the global `[*]` section is refused: `*` is not a
-    // model profile id. It arrives as a hand edit, and the next render takes it
-    // from the file on disk.
-    let on_disk = format!("{global}{pool}");
-    assert!(
-        matches!(
-            m.write_file(&alice, "models.ini", &on_disk, false),
-            Err(ManagerError::Invalid(r)) if r.key == "invalid-model-profile-id" && r.values == ["*"]
-        ),
-        "the client cannot write the global section"
-    );
-    assert_eq!(
-        read("models.ini").as_deref(),
-        Some(pool.as_str()),
-        "the refused write changed nothing"
-    );
-    std::fs::write(sys.join("models.ini"), &on_disk).expect("hand-edited pool");
-    // The switched-off pool is a client's read, never a write, so this seeds it
-    // as an install that has one leaves it; the pool write below is the one
-    // that re-renders.
-    std::fs::write(sys.join("models.ini.disabled"), &off).expect("models.ini.disabled");
-    assert_eq!(m.write_file(&alice, "models.ini", &pool, false), Ok(()));
-    assert_eq!(
-        read("models@default.ini"),
-        Some(render(&pool, &off, Some(section("default").as_str()))),
-        "the render takes the pool as the write left it: the global section of the
-         hand edit is gone with it"
-    );
-    assert_eq!(
-        read("models@lan-3.ini"),
-        Some(render(&pool, &off, None)),
-        "lan-3 is the pool alone: every instance is re-rendered by the write"
-    );
-    assert_eq!(m.write_file(&alice, "models.ini", &pool, false), Ok(()));
-    assert_eq!(
-        read("models@default.ini"),
-        Some(render(&pool, &off, Some(section("default").as_str()))),
-        "default keeps a alone: the pool's other presets are not its rows"
-    );
-    assert_eq!(
-        read("models@lan-2.ini"),
-        Some(render(&pool, &off, Some(section("lan-2").as_str()))),
-        "lan-2 keeps b alone"
-    );
-    assert_eq!(
-        read("models@lan-3.ini"),
-        Some(render(&pool, &off, None)),
-        "the client's write replaced the hand-edited global section"
-    );
-    let added = real_model_files(
-        dir.path(),
-        &format!("{pool}\n[c]\nmodel = /models/c.gguf\nload-on-startup = true\n"),
-    );
-    assert_eq!(m.write_file(&alice, "models.ini", &added, false), Ok(()));
-    assert_eq!(
-        read("models@default.ini"),
-        Some(render(&added, &off, Some(section("default").as_str()))),
-        "the second write of the pool re-renders"
-    );
-
-    // ── A refused write changes no render ────────────────────────────────
-    let broken = real_model_files(
-        dir.path(),
-        &format!("{added}\n[bad]\nmodel = /models/bad.gguf\nctx-size = abc\n"),
-    );
-    let answer = m.write_file(&alice, "models.ini", &broken, false);
-    assert!(
-        matches!(answer, Err(ManagerError::Invalid(_))),
-        "a pool with a broken section is refused: {answer:?}"
-    );
-    assert_eq!(
-        read("models@default.ini"),
-        Some(render(&added, &off, Some(section("default").as_str()))),
-        "a refused write leaves every render as it was"
-    );
-    assert_eq!(
-        listing(),
-        [
-            "assignments.ini",
-            "instances.ini",
-            "launch@default.ini",
-            "launch@lan-2.ini",
-            "launch@lan-3.ini",
-            "models.ini",
-            "models.ini.disabled",
-            "models@default.ini",
-            "models@lan-2.ini",
-            "models@lan-3.ini",
-            "server@default.ini",
-            "server@lan-2.ini",
-            "server@lan-3.ini",
-        ],
-        "a render of an id is never a temp file left behind"
-    );
-
-    // ── The manager's start writes the render of every instance ──────────
-    assert!(
-        m.render_failures().is_empty(),
-        "the renders are rewritten from what is on disk"
-    );
-    assert_eq!(
-        read("models@default.ini"),
-        Some(render(&added, &off, Some(section("default").as_str()))),
-        "the start render agrees with the last write"
-    );
-}
-
-/// E2E phase: `SetModelProfile`, the one verb that writes `assignments.ini`
-/// (protocol 3, its `As` form and the same name over the pipe). The key of one
-/// model profile goes in the instance's section and every model profile file of
-/// every instance renders again from the pool and the assignments on disk:
-/// `on`, `off` and `inherit` are the key's three values, `none` removes the
-/// key, and `*`, the whole pool, takes `none` and `inherit` only. A call
-/// answers before it writes: an id that is no instance (`InvalidId`,
-/// `NoInstance`), a model profile the pool does not hold
-/// (`no-model-profile-named`, not asked of `*`), a value outside the list, and a
-/// model file the render this record leaves ADDS and the node does not have
-/// (IP3c review 4) each write and render nothing. What the render needs of the
-/// cards and of the `ModelsMax` of the server profile the instance's section
-/// names is the fit check of the render pass (IP3c, `ARCHITECTURE.md`
-/// "Convergence"): the write stands, and the instance the check stops keeps its
-/// last good pair. Guarded as a write of a served file is: `configure`
-/// first, the `As` form answered only for the bff's account and a current
-/// member of `pai`, and one record of the action log per call, done or refused.
-#[cfg(test)]
-pub(crate) fn manager_set_model_profile_e2e() {
-    use fakes::{
-        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
-    };
-    use pai_core::assign::render;
-
-    let dir = tempfile::tempdir().expect("tempdir");
-    crate::paths::redirect_for_tests(dir.path());
-    let sys = crate::paths::engine_config_dir();
-    std::fs::create_dir_all(&sys).expect("engine config dir");
-
-    // The bff's account, its request for alice (a member of `pai` in
-    // [`FakePasswords`]) and for bob (who is not), and a desktop caller of its
-    // own.
-    let bff = Caller(":1.9".into());
-    let member = Requester {
-        caller: bff.clone(),
-        principal: Some(Principal("alice".into())),
-    };
-    let outsider = Requester {
-        caller: bff.clone(),
-        principal: Some(Principal("bob".into())),
-    };
-    let desktop = Caller(":1.42".into());
-    let core = |allow: bool, passwords: FakePasswords, log: FakeActionLog| {
-        Manager::new(
-            FakeService::new(),
-            FakeAuthority::new(allow).quietly(true).bff(&bff),
-            FakeResolver::lan(),
-        )
-        .with_group(FakeGroup::new())
-        .with_passwords(passwords)
-        .with_log(log)
-    };
-    let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
-    let section =
-        |text: &str, id: &str| pai_core::ini::text::section_text(text, id).unwrap_or_default();
-    let keys_of = |text: &str, id: &str, key: &str| -> Vec<String> {
-        section(text, id)
-            .lines()
-            .filter(|line| line.trim_start().starts_with(&format!("{key} ")))
-            .map(|line| line.to_string())
-            .collect()
-    };
-    let listing = || -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(&sys)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    };
-    let records =
-        |lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| lines.lock().unwrap().clone();
-
-    // The pool, and the record and the server profiles the fixture hands the
-    // manager: `a` loads on startup, `b` does not, `m` sits in the switched-off
-    // file so a pool test sees both halves.
-    let pool = real_model_files(
-        dir.path(),
-        "[a]\nmodel = /models/a.gguf\nload-on-startup = true\n\n[b]\nmodel = /models/b.gguf\n",
-    );
-    let off_pool = real_model_files(
-        dir.path(),
-        "[m]\nmodel = /models/m.gguf\nload-on-startup = true\n",
-    );
-    write_record(&sys, &["default", "lan-2"]);
-    std::fs::write(
-        sys.join("server@default.ini"),
-        "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-    )
-    .expect("server@default.ini");
-    std::fs::write(
-        sys.join("server@lan-2.ini"),
-        "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-    )
-    .expect("server@lan-2.ini");
-    std::fs::write(sys.join("models.ini"), &pool).expect("models.ini");
-    std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("models.ini.disabled");
-    // The assignments as an earlier call left them: a comment, a key of its
-    // own, a second section. The verb writes one key of one section and
-    // touches none of the rest.
-    let seeded =
-        "# the manager's own record\n[default]\nb = off\nnote = keep me\n\n[lan-2]\n* = inherit\n";
-
-    // ── The protocol these verbs came with, and the number IP4b moved to ──
-    assert_eq!(
-        crate::manager::pipe::PROTOCOL,
-        4,
-        "the version `Version` reports: 3 came with the first assignment verb, and with `Instances` and `SetInstanceTags` (they are part of 3); 4 is IP4b's, the row fields and the create's port"
-    );
-
-    // ── Each value writes its key, and re-renders every instance ─────────
-    {
-        let log = FakeActionLog::new();
-        let lines = log.lines.clone();
-        let m = core(true, FakePasswords::new(), log);
-        std::fs::write(sys.join("assignments.ini"), seeded).expect("seed");
-
-        // `on`: the key, the pool's section in the render, the rest kept.
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "a model profile of the pool, on"
-        );
-        let written = text_of("assignments.ini");
-        assert_eq!(
-            keys_of(&written, "default", "a"),
-            vec!["a = on".to_string()],
-            "one key for the model profile, at the value given"
-        );
-        assert!(
-            keys_of(&written, "lan-2", "a").is_empty(),
-            "the key is default's, not lan-2's"
-        );
-        assert!(
-            written.contains("# the manager's own record"),
-            "the comment of the file is kept"
-        );
-        assert!(
-            written.contains("note = keep me"),
-            "a key that is no model profile is kept"
-        );
-        assert!(
-            written.contains("[lan-2]\n* = inherit\n"),
-            "the section of another instance is kept as it was"
-        );
-        let d = text_of("models@default.ini");
-        let l2 = text_of("models@lan-2.ini");
-        assert_eq!(
-            d,
-            render(&pool, &off_pool, Some(&section(&written, "default"))),
-            "default's render is the pool cut by its section, the one just written"
-        );
-        assert!(
-            d.contains("[a]") && d.contains("load-on-startup = true"),
-            "an `on` model profile is in the render the instance loads, its own keys with it"
-        );
-        assert_eq!(
-            l2,
-            render(&pool, &off_pool, Some(&section(&written, "lan-2"))),
-            "the write re-renders every instance: lan-2 from its own section"
-        );
-        assert!(
-            l2.contains("[a]"),
-            "lan-2 keeps a: `* = inherit` is its own"
-        );
-
-        // `off`: the key, the section out of the render.
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "off")
-                .map(|_| ()),
-            Ok(()),
-            "the same key, off"
-        );
-        let written = text_of("assignments.ini");
-        assert_eq!(
-            keys_of(&written, "default", "a"),
-            vec!["a = off".to_string()],
-            "the key is replaced, not added to"
-        );
-        let d = text_of("models@default.ini");
-        assert_eq!(
-            d,
-            render(&pool, &off_pool, Some(&section(&written, "default"))),
-            "the render follows the section"
-        );
-        assert!(
-            !d.contains("[a]"),
-            "an `off` model profile is out of the render: {d:?}"
-        );
-
-        // `inherit`: the key kept, the pool's own state decides.
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "inherit")
-                .map(|_| ()),
-            Ok(()),
-            "the same key, inherit"
-        );
-        let written = text_of("assignments.ini");
-        assert_eq!(
-            keys_of(&written, "default", "a"),
-            vec!["a = inherit".to_string()],
-            "`inherit` is a value of the key, not its removal"
-        );
-        assert!(
-            text_of("models@default.ini").contains("[a]"),
-            "a model profile of the switched-on pool, inherited, is in the render"
-        );
-
-        // A second call with the same value writes one key, not two.
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "inherit")
-                .map(|_| ()),
-            Ok(()),
-            "the same value again"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "a"),
-            vec!["a = inherit".to_string()],
-            "the key stays one"
-        );
-
-        // `none`: the key out, everything else as it was.
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "none")
-                .map(|_| ()),
-            Ok(()),
-            "`none` is answered"
-        );
-        let written = text_of("assignments.ini");
-        assert_eq!(
-            section(&written, "default"),
-            "[default]\nb = off\nnote = keep me\n\n",
-            "`none` removes the key and leaves the section's other lines"
-        );
-        assert!(
-            !text_of("models@default.ini").contains("[a]"),
-            "a model profile with no key and no `*` is not rendered"
-        );
-
-        assert_eq!(
-            records(&lines),
-            vec![
-                r#"action="set_model_profile" target="default" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="set_model_profile" target="default" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="set_model_profile" target="default" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="set_model_profile" target="default" caller=":1.42" principal=- outcome=ok"#,
-                r#"action="set_model_profile" target="default" caller=":1.42" principal=- outcome=ok"#,
-            ],
-            "one record per call: the verb's action, the instance as its target, the caller, no principal as a bare -, ok"
-        );
-    }
-
-    // ── The global `*`: `none` and `inherit` only ─────────────────────────
-    {
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("seed");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "*", "inherit")
-                .map(|_| ()),
-            Ok(()),
-            "`*` takes inherit"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "default"),
-            "[default]\n* = inherit\n",
-            "the global key, written"
-        );
-        let d = text_of("models@default.ini");
-        assert!(
-            d.contains("[a]") && d.contains("[b]") && !d.contains("[m]"),
-            "`* = inherit` is every model profile of the pool following its own file: the switched-off one stays out"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "*", "none")
-                .map(|_| ()),
-            Ok(()),
-            "`*` takes none"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "default"),
-            "[default]\n",
-            "`none` removes the global key too"
-        );
-
-        // The pool check is not asked of `*`: with an empty pool the global key
-        // is written, while one model profile is refused for want of a pool.
-        std::fs::write(sys.join("models.ini"), "").expect("empty pool");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("empty pool");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "*", "inherit")
-                .map(|_| ()),
-            Ok(()),
-            "`*` needs no model profile of the pool to exist"
-        );
-        assert!(
-            matches!(
-                m.set_model_profile(&desktop, "default", "a", "on"),
-                Err(ManagerError::Invalid(r))
-                    if r.key == "no-model-profile-named" && r.values == ["a"]
-            ),
-            "the same model profile, in an empty pool, is refused naming it"
-        );
-        std::fs::write(sys.join("models.ini"), &pool).expect("the pool back");
-
-        // `on` and `off` under `*`: refused, with nothing written and no
-        // render of their own.
-        let seed = text_of("assignments.ini");
-        let before = listing();
-        let renders: Vec<(String, String)> = ["models@default.ini", "models@lan-2.ini"]
-            .iter()
-            .map(|name| (name.to_string(), text_of(name)))
-            .collect();
-        for value in ["on", "off"] {
-            assert!(
-                m.set_model_profile(&desktop, "default", "*", value)
-                    .is_err(),
-                "`*` refuses {value}"
-            );
-        }
-        assert_eq!(
-            text_of("assignments.ini"),
-            seed,
-            "a `*` refused writes nothing"
-        );
-        assert_eq!(listing(), before, "and creates no file");
-        for (name, text) in renders {
-            assert_eq!(text_of(&name), text, "and re-renders nothing: {name}");
-        }
-    }
-
-    // ── A call that answers before it writes ──────────────────────────────
-    {
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        // The fixture is made, not assumed: the block above leaves the
-        // switched-off file empty and default's render built from a pool of
-        // nothing. One call puts `a` in the record and in the render, the way
-        // a real assignment does, so "rendered nothing" below has something to
-        // keep.
-        std::fs::write(sys.join("models.ini"), &pool).expect("pool back");
-        std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("off pool back");
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("seed");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "the fixture: a call assigns a to default"
-        );
-        let seed = text_of("assignments.ini");
-        let before = listing();
-        let renders: Vec<(String, String)> = ["models@default.ini", "models@lan-2.ini"]
-            .iter()
-            .map(|name| (name.to_string(), text_of(name)))
-            .collect();
-        assert!(
-            renders[0].1.contains("[a]"),
-            "the fixture: a is in default's render before the refusals"
-        );
-
-        assert_eq!(
-            m.set_model_profile(&desktop, "lan-3", "a", "on"),
-            Err(ManagerError::NoInstance),
-            "an id that is no section of the record"
-        );
-        for bad in ["", "../x", "Default", "a_b"] {
-            assert_eq!(
-                m.set_model_profile(&desktop, bad, "a", "on"),
-                Err(ManagerError::InvalidId),
-                "not an instance id at all: {bad:?}"
-            );
-        }
-        assert!(
-            matches!(
-                m.set_model_profile(&desktop, "default", "zzz", "on"),
-                Err(ManagerError::Invalid(r))
-                    if r.key == "no-model-profile-named" && r.values == ["zzz"]
-            ),
-            "a model profile the pool does not hold, named"
-        );
-        for value in ["maybe", "ON", "", "on,off", "none "] {
-            assert!(
-                matches!(
-                    m.set_model_profile(&desktop, "default", "a", value),
-                    Err(ManagerError::Invalid(r))
-                        if r.key == "model-profile-bad-value" && r.values == [value]
-                ),
-                "a value outside none, inherit, on, off is refused: {value:?}"
-            );
-        }
-        assert_eq!(
-            text_of("assignments.ini"),
-            seed,
-            "every refusal above wrote nothing"
-        );
-        assert_eq!(listing(), before, "and created no file");
-        for (name, text) in renders {
-            assert_eq!(text_of(&name), text, "and re-rendered nothing: {name}");
-        }
-    }
-
-    // ── `ModelsMax` of the server profile the section names ───────────────
-    {
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("ModelsMax 1");
-        std::fs::write(sys.join("assignments.ini"), "[default]\n* = inherit\n").expect("seed");
-        let renders: Vec<(String, String)> = ["models@default.ini", "models@lan-2.ini"]
-            .iter()
-            .map(|name| (name.to_string(), text_of(name)))
-            .collect();
-        // `* = inherit` puts the switched-on half in effect, so `a` loads on
-        // startup; switching on `m`, whose own section asks for it, is the
-        // second one, over the max of one. The count is a fit check of the
-        // instance (IP3c): the assignment lands and the instance is reported.
-        let over = m.set_model_profile(&desktop, "default", "m", "on");
-        assert_eq!(
-            over.as_ref().map(|_| ()),
-            Ok(()),
-            "the assignment over the max lands, answered {over:?}"
-        );
-        assert_eq!(
-            over.expect("the answer").not_converged,
-            vec![NotConverged {
-                instance: "default".into(),
-                key: "load-on-startup-over-max".into(),
-                args: vec!["2".into(), "1".into(), "default".into()],
-            }],
-            "over the max, the instance named, reported"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "default"),
-            "[default]\n* = inherit\nm = on\n",
-            "the assignment landed in the record"
-        );
-        for (name, text) in renders {
-            assert_eq!(
-                text_of(&name),
-                text,
-                "and default keeps the pair it had: {name}"
-            );
-        }
-
-        // The rule is one-sided: what leaves the render is never judged.
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\n* = inherit\nb = off\n",
-        )
-        .expect("b off");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "off")
-                .map(|_| ()),
-            Ok(()),
-            "an assignment off is accepted whatever the max"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "default"),
-            "[default]\n* = inherit\nb = off\na = off\n",
-            "and its key landed"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "*", "none")
-                .map(|_| ()),
-            Ok(()),
-            "a `*` removed, which leaves the whole pool out of the render, is accepted"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "default"),
-            "[default]\nb = off\na = off\n",
-            "the global key is out, the section's other keys kept"
-        );
-        assert_eq!(
-            text_of("models@default.ini"),
-            render(&pool, &off_pool, Some("[default]\nb = off\na = off\n")),
-            "and the render follows: nothing of the pool is in effect"
-        );
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("ModelsMax back");
-    }
-
-    // ── `ModelsMax` of the profile the section names, not of a file named as the id
-    {
-        // An instance whose server profile is not its own name: `lan` runs
-        // `small`, and a `server@lan.ini` that no instance runs sits beside it
-        // with a max of its own. Both directions are pinned: the max that
-        // refuses is the profile's, and the max that lets the write land is
-        // the profile's too.
-        std::fs::write(
-            sys.join(INSTANCES_FILE),
-            "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n\n[lan]\nServerProfile = small\n",
-        )
-        .expect("instances.ini: lan runs the profile small");
-        std::fs::write(
-            sys.join("server@small.ini"),
-            "[Server]\nPort = 8082\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("server@small.ini");
-        std::fs::write(
-            sys.join("server@lan.ini"),
-            "[Server]\nPort = 8083\nHostname = 127.0.0.1\nModelsMax = 8\n",
-        )
-        .expect("server@lan.ini, the file no instance runs");
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        std::fs::write(sys.join("assignments.ini"), "[lan]\n* = inherit\n").expect("seed");
-        assert!(
-            m.render_failures().is_empty(),
-            "the record with a profile that is not the id renders every instance"
-        );
-        let renders: Vec<(String, String)> =
-            ["models@default.ini", "models@lan-2.ini", "models@lan.ini"]
-                .iter()
-                .map(|name| (name.to_string(), text_of(name)))
-                .collect();
-        // `* = inherit` puts `a` in effect, so switching on `m` is the second
-        // load on startup: over `small`'s max of 1, the instance is reported
-        // with the max of 1. The 8 of `server@lan.ini` is not the number the
-        // check reads. The assignment lands (IP3c), and `lan` keeps its pair.
-        let over = m.set_model_profile(&desktop, "lan", "m", "on");
-        assert_eq!(
-            over.as_ref().map(|_| ()),
-            Ok(()),
-            "the assignment over the profile's max lands, answered {over:?}"
-        );
-        assert_eq!(
-            over.expect("the answer").not_converged,
-            vec![NotConverged {
-                instance: "lan".into(),
-                key: "load-on-startup-over-max".into(),
-                args: vec!["2".into(), "1".into(), "lan".into()],
-            }],
-            "the max of the profile the section names, reported"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "lan"),
-            "[lan]\n* = inherit\nm = on\n",
-            "the key landed in the record"
-        );
-        for (name, text) in &renders {
-            assert_eq!(
-                text_of(name),
-                *text,
-                "and every instance keeps the pair it had: {name}"
-            );
-        }
-
-        // The reverse: `small` raised to 8 while the file named after the id
-        // drops to 1. The same call lands, so the check cannot be reading the
-        // id's file either.
-        std::fs::write(
-            sys.join("server@small.ini"),
-            "[Server]\nPort = 8082\nHostname = 127.0.0.1\nModelsMax = 8\n",
-        )
-        .expect("server@small.ini raised");
-        std::fs::write(
-            sys.join("server@lan.ini"),
-            "[Server]\nPort = 8083\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("server@lan.ini lowered");
-        assert_eq!(
-            m.set_model_profile(&desktop, "lan", "m", "on").map(|_| ()),
-            Ok(()),
-            "the profile's own max of 8 lets the second load on startup land"
-        );
-        assert_eq!(
-            section(&text_of("assignments.ini"), "lan"),
-            "[lan]\n* = inherit\nm = on\n",
-            "the key landed in the section of the instance it was asked for"
-        );
-        assert_eq!(
-            text_of("models@lan.ini"),
-            render(&pool, &off_pool, Some("[lan]\n* = inherit\nm = on\n")),
-            "and the render of the instance follows the record"
-        );
-
-        // The fixture's record and files back for the sections that follow.
-        std::fs::remove_file(sys.join("server@small.ini")).expect("small out");
-        std::fs::remove_file(sys.join("server@lan.ini")).expect("lan profile out");
-        std::fs::remove_file(sys.join("models@lan.ini")).expect("lan render out");
-        write_record(&sys, &["default", "lan-2"]);
-    }
-
-    // ── Guarded: `configure`, the principal, one record ──────────────────
-    {
-        // A caller without the right: NotAuthorized, nothing written.
-        let log = FakeActionLog::new();
-        let lines = log.lines.clone();
-        let m = core(false, FakePasswords::new(), log);
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("seed");
-        let seed = text_of("assignments.ini");
-        let before = listing();
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "on"),
-            Err(ManagerError::NotAuthorized),
-            "a caller outside `pai`, polkit refusing"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            seed,
-            "a refused caller writes nothing"
-        );
-        assert_eq!(listing(), before, "and leaves no render of its own behind");
-        assert_eq!(
-            records(&lines),
-            vec![
-                r#"action="set_model_profile" target="default" caller=":1.42" principal=- outcome=refused"#.to_string()
-            ],
-            "the refusal is recorded as one record too"
-        );
-    }
-    {
-        // The bff acting for a member: the pair grants the call, the record
-        // names both.
-        let p = FakePasswords::new();
-        let asked_admin = p.asked_admin.clone();
-        let log = FakeActionLog::new();
-        let lines = log.lines.clone();
-        let m = core(true, p, log);
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("seed");
-        assert_eq!(
-            m.set_model_profile(&member, "default", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "the bff assigns for a member of `pai`"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "a"),
-            vec!["a = on".to_string()],
-            "for the member"
-        );
-        assert_eq!(
-            *asked_admin.lock().unwrap(),
-            vec!["alice".to_string()],
-            "the membership of the principal, never of the caller"
-        );
-        assert_eq!(
-            *m.authority().asked_bff.lock().unwrap(),
-            vec![bff.clone()],
-            "the caller is checked first, at every call"
-        );
-        assert_eq!(
-            m.authority().asked.lock().unwrap().len(),
-            0,
-            "polkit is never asked for a principal: its subject is the bff"
-        );
-        assert_eq!(
-            records(&lines),
-            vec![
-                r#"action="set_model_profile" target="default" caller=":1.9" principal="alice" outcome=ok"#.to_string()
-            ],
-            "the record carries the caller and the principal"
-        );
-
-        // A principal outside `pai`: the call is refused and nothing is written.
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("seed");
-        let seed = text_of("assignments.ini");
-        assert_eq!(
-            m.set_model_profile(&outsider, "default", "a", "on"),
-            Err(ManagerError::NotAuthorized),
-            "a right password of a caller outside `pai` is not enough"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            seed,
-            "a refused principal writes nothing"
-        );
-
-        // A caller that is not the bff cannot name a principal at all.
-        std::fs::write(sys.join("assignments.ini"), "[default]\n").expect("seed");
-        let seed = text_of("assignments.ini");
-        let desktop_member = Requester {
-            caller: desktop.clone(),
-            principal: Some(Principal("alice".into())),
-        };
-        assert_eq!(
-            m.set_model_profile(&desktop_member, "default", "a", "on"),
-            Err(ManagerError::NotAuthorized),
-            "only the bff answers for a signed-in member"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            seed,
-            "and a caller outside the bff writes nothing"
-        );
-    }
-
-    // ── A file that cannot be read: the read's failure, and nothing written ─
-    {
-        let bytes_of = |name: &str| std::fs::read(sys.join(name)).expect("bytes");
-        let kept_renders = || -> Vec<(String, String)> {
-            ["models@default.ini", "models@lan-2.ini"]
-                .iter()
-                .map(|name| (name.to_string(), text_of(name)))
-                .collect()
-        };
-        let restore_pool = || {
-            std::fs::write(sys.join("models.ini"), &pool).expect("pool");
-            std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("off pool");
-        };
-
-        // `assignments.ini` with bytes that are no text. A read taken as empty
-        // here renders a record of one key and replaces the file with it: every
-        // instance's assignments, gone.
-        {
-            let m = core(true, FakePasswords::new(), FakeActionLog::new());
-            std::fs::write(
-                sys.join("assignments.ini"),
-                b"[default]\nb = off\nnote = keep me\n\xed\xa0\xbf\n",
-            )
-            .expect("broken record");
-            let seed = bytes_of("assignments.ini");
-            let before = listing();
-            let renders = kept_renders();
-            assert_eq!(
-                m.set_model_profile(&desktop, "default", "a", "on"),
-                Err(ManagerError::Io(std::io::ErrorKind::InvalidData)),
-                "an assignments.ini that cannot be read answers the read's own kind, it is not an empty file"
-            );
-            assert_eq!(
-                bytes_of("assignments.ini"),
-                seed,
-                "and its bytes are the bytes that were there: the atomic write never replaced them"
-            );
-            assert_eq!(
-                listing(),
-                before,
-                "and the call left no file of its own behind: no temp, no render"
-            );
-            for (name, text) in renders {
-                assert_eq!(text_of(&name), text, "and re-rendered nothing: {name}");
-            }
-        }
-
-        // A directory at the record's path: the same answer, and the path
-        // stays what it is.
-        {
-            let m = core(true, FakePasswords::new(), FakeActionLog::new());
-            std::fs::remove_file(sys.join("assignments.ini")).expect("record out");
-            std::fs::create_dir(sys.join("assignments.ini")).expect("record dir");
-            let before = listing();
-            let renders = kept_renders();
-            assert_eq!(
-                m.set_model_profile(&desktop, "default", "a", "on"),
-                Err(ManagerError::Io(std::io::ErrorKind::IsADirectory)),
-                "a directory at the record's path answers the read's own kind"
-            );
-            assert!(
-                sys.join("assignments.ini").is_dir(),
-                "the directory is still there: nothing was renamed over it"
-            );
-            assert_eq!(
-                listing(),
-                before,
-                "and the call left no temp file of its own next to it"
-            );
-            for (name, text) in renders {
-                assert_eq!(text_of(&name), text, "and re-rendered nothing: {name}");
-            }
-            std::fs::remove_dir(sys.join("assignments.ini")).expect("record dir out");
-        }
-
-        // A model profile file that cannot be read: the same. A pool read as
-        // empty refuses a model profile of the real pool as
-        // `no-model-profile-named`, and a `*` call renders every instance from
-        // a pool of nothing.
-        for (name, profile) in [("models.ini", "a"), ("models.ini.disabled", "m")] {
-            let m = core(true, FakePasswords::new(), FakeActionLog::new());
-            restore_pool();
-            std::fs::write(sys.join("assignments.ini"), "[default]\n* = inherit\n").expect("seed");
-            std::fs::write(sys.join(name), b"[a]\nmodel = \xff\n").expect("broken pool");
-            let seed = bytes_of("assignments.ini");
-            let before = listing();
-            let renders = kept_renders();
-            let answer = m
-                .set_model_profile(&desktop, "default", profile, "on")
-                .map(|_| ());
-            assert_eq!(
-                answer,
-                Err(ManagerError::Io(std::io::ErrorKind::InvalidData)),
-                "a {name} that cannot be read answers the read's own kind, for model profile {profile}"
-            );
-            assert!(
-                !matches!(
-                    &answer,
-                    Err(ManagerError::Invalid(r)) if r.key == "no-model-profile-named"
-                ),
-                "an unreadable {name} is never the pool answering `no-model-profile-named`"
-            );
-            assert_eq!(
-                bytes_of("assignments.ini"),
-                seed,
-                "and the unreadable {name} wrote nothing to the record"
-            );
-            assert_eq!(listing(), before, "and created no file: {name}");
-            for (file, text) in renders {
-                assert_eq!(text_of(&file), text, "and rendered nothing: {name}, {file}");
-            }
-        }
-
-        // A record that is really absent is an empty one: the first assignment
-        // of a fresh machine lands. The line endings of a new file are the INI
-        // layer's own, so the section is compared with the endings folded.
-        {
-            let m = core(true, FakePasswords::new(), FakeActionLog::new());
-            restore_pool();
-            std::fs::remove_file(sys.join("assignments.ini")).expect("record out");
-            assert_eq!(
-                m.set_model_profile(&desktop, "default", "a", "on")
-                    .map(|_| ()),
-                Ok(()),
-                "a first assignment with no assignments.ini at all is answered"
-            );
-            let written = text_of("assignments.ini");
-            assert_eq!(
-                section(&written.replace("\r\n", "\n"), "default"),
-                "[default]\na = on\n",
-                "the key lands in the section of the instance it was asked for: {written:?}"
-            );
-            assert!(
-                text_of("models@default.ini").contains("[a]"),
-                "and the render follows the record that just appeared"
-            );
-        }
-    }
-
-    // ── Slice 7 review: the resource rule is a step rule, the id is exact,
-    //    the record keeps the bytes it was not asked to write, the text ────
-
-    {
-        // The instance starts OVER its max: three model profiles that load on
-        // startup are in effect, and the server profile its section names caps
-        // them at one. The resource rule reads the step a call takes, so a call
-        // that lowers the count lands even when the render it produces is
-        // still over the max.
-        let three = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                     [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                     [c]\nmodel = /m/c.gguf\nload-on-startup = true\n\n\
-                     [d]\nmodel = /m/d.gguf\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        // The cap is off while the fixture's pair is written, so the pair on
-        // disk is the standing render (IP3c): the cap drops after it.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("no cap");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &three).expect("three loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\n",
-        )
-        .expect("three on");
-        // The cap drops LAST, over a pair the pass has already written (IP3c):
-        // the render on disk is then the standing news the step rule must not
-        // refuse, and the fit check's growth rule reports it as no news.
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture renders every instance under a cap of four"
-        );
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("max 1");
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            3,
-            "the fixture starts over the max of one"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "off")
-                .map(|_| ()),
-            Ok(()),
-            "a step down lands: three loads to two, and two is still over one"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "a"),
-            vec!["a = off".to_string()],
-            "and its key landed"
-        );
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            2,
-            "the render followed the record"
-        );
-    }
-
-    {
-        // `none` removes a key, so it lowers the count too: it lands over the
-        // max, exactly as `off` does.
-        let three = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                     [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                     [c]\nmodel = /m/c.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        // The cap is off while the fixture's pair is written, so the pair on
-        // disk is the standing render (IP3c): the cap drops after it.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("no cap");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &three).expect("three loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\n",
-        )
-        .expect("three on");
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture renders every instance under a cap of four"
-        );
-        // The cap drops LAST, over a pair the pass has already written (IP3c):
-        // the render on disk is then the standing news the step rule must not
-        // refuse, and the fit check's growth rule reports it as no news.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("max 1");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "b", "none")
-                .map(|_| ()),
-            Ok(()),
-            "a key removed lands over the max: three loads to two, over one"
-        );
-        assert!(
-            keys_of(&text_of("assignments.ini"), "default", "b").is_empty(),
-            "the key is out of the record"
-        );
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            2,
-            "and out of the render"
-        );
-    }
-
-    {
-        // `*` narrowed from `inherit` to `none` leaves the whole pool out of
-        // the render: it lands whatever the max.
-        let three = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                     [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                     [c]\nmodel = /m/c.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        // The cap is off while the fixture's pair is written, so the pair on
-        // disk is the standing render (IP3c): the cap drops after it.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("no cap");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &three).expect("three loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(sys.join("assignments.ini"), "[default]\n* = inherit\n").expect("inherit");
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture renders every instance under a cap of four"
-        );
-        // The cap drops LAST, over a pair the pass has already written (IP3c):
-        // the render on disk is then the standing news the step rule must not
-        // refuse, and the fit check's growth rule reports it as no news.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("max 1");
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            3,
-            "`* = inherit` puts all three in effect, over the max of one"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "*", "none")
-                .map(|_| ()),
-            Ok(()),
-            "the `*` narrowed lands over the max"
-        );
-        assert!(
-            keys_of(&text_of("assignments.ini"), "default", "*").is_empty(),
-            "the global key is out"
-        );
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            0,
-            "and nothing of the pool is in effect"
-        );
-    }
-
-    {
-        // Assigning `on` a model profile that does NOT load on startup leaves
-        // the count where it is, over the max: it lands, the count is what the
-        // rule reads, not the key.
-        let three = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                     [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                     [c]\nmodel = /m/c.gguf\nload-on-startup = true\n\n\
-                     [d]\nmodel = /m/d.gguf\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        // The cap is off while the fixture's pair is written, so the pair on
-        // disk is the standing render (IP3c): the cap drops after it.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("no cap");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &three).expect("three loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\n",
-        )
-        .expect("three on");
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture renders every instance under a cap of four"
-        );
-        // The cap drops LAST, over a pair the pass has already written (IP3c):
-        // the render on disk is then the standing news the step rule must not
-        // refuse, and the fit check's growth rule reports it as no news.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("max 1");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "d", "on")
-                .map(|_| ()),
-            Ok(()),
-            "`on` of a profile that never loads on startup does not raise the count"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "d"),
-            vec!["d = on".to_string()],
-            "and its key landed"
-        );
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            3,
-            "the count is where it was, still over the max of one"
-        );
-    }
-
-    {
-        // The other side of the same fixture: `on` of a model profile that DOES
-        // load on startup raises the count over the cap, so the pair of that
-        // instance is the one the pass refuses (IP3c).
-        let four = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                    [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                    [c]\nmodel = /m/c.gguf\nload-on-startup = true\n\n\
-                    [e]\nmodel = /m/e.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        // The cap is off while the fixture's pair is written, so the pair on
-        // disk is the standing render (IP3c): the cap drops after it.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("no cap");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &four).expect("four loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\n",
-        )
-        .expect("three on");
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture renders every instance under a cap of four"
-        );
-        // The cap drops LAST, over a pair the pass has already written (IP3c):
-        // the render on disk is then the standing news the step rule must not
-        // refuse, and the fit check's growth rule reports it as no news.
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        )
-        .expect("max 1");
-        let renders: Vec<(String, String)> = ["models@default.ini", "models@lan-2.ini"]
-            .iter()
-            .map(|name| (name.to_string(), text_of(name)))
-            .collect();
-        let over = m.set_model_profile(&desktop, "default", "e", "on");
-        assert_eq!(
-            over.as_ref().map(|_| ()),
-            Ok(()),
-            "the step that raises the count over the max lands: the count is a fit \
-             check of default (IP3c), answered {over:?}"
-        );
-        assert_eq!(
-            over.expect("the answer").not_converged,
-            vec![NotConverged {
-                instance: "default".into(),
-                key: "load-on-startup-over-max".into(),
-                args: vec!["4".into(), "1".into(), "default".into()],
-            }],
-            "and default is reported over its max"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "e"),
-            vec!["e = on".to_string()],
-            "the assignment landed in the record"
-        );
-        for (name, text) in renders {
-            assert_eq!(
-                text_of(&name),
-                text,
-                "and every instance keeps the pair it had: {name}"
-            );
-        }
-    }
-
-    {
-        // An instance whose section names no server profile has no file to read
-        // a `ModelsMax` from, and the launch refuses it anyway: its render is
-        // not judged on the llama.cpp default cap. Five loads land.
-        let five = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                    [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                    [c]\nmodel = /m/c.gguf\nload-on-startup = true\n\n\
-                    [d]\nmodel = /m/d.gguf\nload-on-startup = true\n\n\
-                    [e]\nmodel = /m/e.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["lan-2"]);
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join(INSTANCES_FILE), "[default]\n").expect("no profile named");
-        std::fs::write(sys.join("models.ini"), &five).expect("five loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\nd = on\n",
-        )
-        .expect("four on");
-        assert!(
-            m.render_failures().is_empty(),
-            "a section naming no profile still renders"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "e", "on")
-                .map(|_| ()),
-            Ok(()),
-            "the fifth load on startup lands: no profile read, no cap judged"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "e"),
-            vec!["e = on".to_string()],
-            "and its key landed"
-        );
-        assert_eq!(
-            pai_core::checks::startup_loads(&text_of("models@default.ini")),
-            5,
-            "the render holds five, over the llama.cpp default of four"
-        );
-    }
-
-    {
-        // The section names a profile whose file is missing: nothing to read a
-        // cap from, so the render is not judged. Five loads land.
-        let five = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                    [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                    [c]\nmodel = /m/c.gguf\nload-on-startup = true\n\n\
-                    [d]\nmodel = /m/d.gguf\nload-on-startup = true\n\n\
-                    [e]\nmodel = /m/e.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["lan-2"]);
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(
-            sys.join(INSTANCES_FILE),
-            "[default]\nServerProfile = gone\n",
-        )
-        .expect("profile named");
-        std::fs::remove_file(sys.join("server@gone.ini")).ok();
-        std::fs::write(sys.join("models.ini"), &five).expect("five loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\nd = on\n",
-        )
-        .expect("four on");
-        assert!(
-            m.render_failures().is_empty(),
-            "a section naming a missing profile still renders"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "e", "on")
-                .map(|_| ()),
-            Ok(()),
-            "the fifth load on startup lands: the profile the section names is not there"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "e"),
-            vec!["e = on".to_string()],
-            "and its key landed"
-        );
-    }
-
-    {
-        // The section names a profile whose file cannot be read (no text): the
-        // same, an unreadable file is not an empty one and holds no cap.
-        let five = real_model_files(
-            dir.path(),
-            "[a]\nmodel = /m/a.gguf\nload-on-startup = true\n\n\
-                    [b]\nmodel = /m/b.gguf\nload-on-startup = true\n\n\
-                    [c]\nmodel = /m/c.gguf\nload-on-startup = true\n\n\
-                    [d]\nmodel = /m/d.gguf\nload-on-startup = true\n\n\
-                    [e]\nmodel = /m/e.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["lan-2"]);
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(
-            sys.join(INSTANCES_FILE),
-            "[default]\nServerProfile = broken\n",
-        )
-        .expect("profile named");
-        std::fs::write(
-            sys.join("server@broken.ini"),
-            b"[Server]\nPort = 8090\n\xff\xfe\n",
-        )
-        .expect("unreadable profile");
-        std::fs::write(sys.join("models.ini"), &five).expect("five loads");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(
-            sys.join("assignments.ini"),
-            "[default]\na = on\nb = on\nc = on\nd = on\n",
-        )
-        .expect("four on");
-        assert!(
-            m.render_failures().is_empty(),
-            "a section naming an unreadable profile still renders"
-        );
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "e", "on")
-                .map(|_| ()),
-            Ok(()),
-            "the fifth load on startup lands: the profile the section names is unreadable"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "e"),
-            vec!["e = on".to_string()],
-            "and its key landed"
-        );
-    }
-
-    {
-        // The model profile's name is exact: llama.cpp knows a pool section in
-        // its own spelling, so the pool's `[Qwen]` answers no call for `qwen`,
-        // and the call leaves the record, and the renders, as they were.
-        let qwen = real_model_files(
-            dir.path(),
-            "[Qwen]\nmodel = /m/qwen.gguf\nload-on-startup = true\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("default profile");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &qwen).expect("pool with Qwen");
-        std::fs::write(sys.join("models.ini.disabled"), "").expect("no off file");
-        std::fs::write(sys.join("assignments.ini"), "[default]\nQwen = off\n").expect("seed");
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture renders every instance"
-        );
-        let seed = text_of("assignments.ini");
-        let renders: Vec<(String, String)> = ["models@default.ini", "models@lan-2.ini"]
-            .iter()
-            .map(|name| (name.to_string(), text_of(name)))
-            .collect();
-        let answer = m
-            .set_model_profile(&desktop, "default", "qwen", "on")
-            .map(|_| ());
-        assert!(
-            matches!(
-                answer,
-                Err(ManagerError::Invalid(ref r))
-                    if r.key == "no-model-profile-named" && r.values == ["qwen"]
-            ),
-            "the id is looked up exactly as it was spelled, answered {answer:?}"
-        );
-        assert_eq!(
-            keys_of(&text_of("assignments.ini"), "default", "Qwen"),
-            vec!["Qwen = off".to_string()],
-            "the line in the pool's own spelling is untouched"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            seed,
-            "and the call for the name the pool does not hold wrote nothing"
-        );
-        for (name, text) in renders {
-            assert_eq!(text_of(&name), text, "and rendered nothing: {name}");
-        }
-    }
-
-    {
-        // The verb writes one key of one section: the blank line that separates
-        // that section from the next one is not its to write.
-        let seeded = "[default]\nb = off\n\n[lan-2]\n* = inherit\n";
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("default profile");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &pool).expect("pool");
-        std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("off pool");
-        std::fs::write(sys.join("assignments.ini"), seeded).expect("seed");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "a lands in default's section"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\nb = off\na = on\n\n[lan-2]\n* = inherit\n",
-            "the blank line between the sections stayed"
-        );
-    }
-
-    {
-        // A CRLF record stays CRLF on every line the verb writes.
-        let seeded = "[default]\r\nb = off\r\n\r\n[lan-2]\r\n* = inherit\r\n";
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("default profile");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &pool).expect("pool");
-        std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("off pool");
-        std::fs::write(sys.join("assignments.ini"), seeded).expect("CRLF seed");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "a lands in the CRLF record"
-        );
-        let written = text_of("assignments.ini");
-        assert!(
-            written.contains("a = on\r\n"),
-            "the key line the verb wrote is CRLF like the file: {written:?}"
-        );
-        let bytes = written.as_bytes();
-        assert!(
-            bytes
-                .iter()
-                .enumerate()
-                .all(|(i, b)| *b != b'\n' || i > 0 && bytes[i - 1] == b'\r'),
-            "no line of the record the verb wrote ends with a bare LF: {written:?}"
-        );
-        assert!(
-            written.contains("[lan-2]\r\n* = inherit\r\n"),
-            "the other section keeps its CRLF bytes: {written:?}"
-        );
-    }
-
-    {
-        // A record whose last section has no trailing newline keeps it that
-        // way: the verb adds the key, not a terminator the file did not have.
-        let seeded = "[default]\r\n* = inherit\r\n\r\n[lan-2]\r\nb = off";
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("default profile");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &pool).expect("pool");
-        std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("off pool");
-        std::fs::write(sys.join("assignments.ini"), seeded).expect("no final newline");
-        assert_eq!(
-            m.set_model_profile(&desktop, "lan-2", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "a lands in lan-2's section, the last one"
-        );
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\r\n* = inherit\r\n\r\n[lan-2]\r\nb = off\r\na = on",
-            "the file still ends on an unterminated line, and keeps the blank line"
-        );
-    }
-
-    {
-        // An instance the record has no section for: the verb adds one, and the
-        // sections it did have keep their bytes.
-        let seeded = "[default]\n* = inherit\n";
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        write_record(&sys, &["default", "lan-2"]);
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("default profile");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile");
-        std::fs::write(sys.join("models.ini"), &pool).expect("pool");
-        std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("off pool");
-        std::fs::write(sys.join("assignments.ini"), seeded).expect("seed");
-        assert_eq!(
-            m.set_model_profile(&desktop, "lan-2", "a", "on")
-                .map(|_| ()),
-            Ok(()),
-            "lan-2 has no section of its own yet"
-        );
-        let written = text_of("assignments.ini");
-        assert_eq!(
-            section(&written, "lan-2"),
-            "[lan-2]\na = on\n",
-            "the section the record did not have is added: {written:?}"
-        );
-        assert_eq!(
-            section(&written, "default"),
-            "[default]\n* = inherit\n",
-            "and default's section is the bytes it was: {written:?}"
-        );
-        assert!(
-            text_of("models@lan-2.ini").contains("[a]"),
-            "and the render of the instance follows the section that just appeared"
-        );
-    }
-
-    {
-        // The text a user reads for a value outside the list, byte for byte, in
-        // both strings files: the CLI's and the GUI's.
-        const BAD_VALUE: &str = "{0} is not a value here: a model profile takes none, inherit, on or off, and * takes none or inherit";
-        for (file, source) in [
-            ("cli.toml", include_str!("../../../core/strings/cli.toml")),
-            (
-                "en_US.toml",
-                include_str!("../../../core/strings/en_US.toml"),
-            ),
-        ] {
-            let all = crate::strings::parse(source);
-            assert_eq!(
-                all["model-profile-bad-value"], BAD_VALUE,
-                "{file}: the text the refusal shows"
-            );
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // The mode of the record the verb writes: the manager's config files
-        // are read by every client, so a write lands them 0644 whatever the
-        // process umask was, even over a file that was 0600. The umask is
-        // process-wide, so it is masked only around the call and restored
-        // before the first assert.
-        use std::os::unix::fs::PermissionsExt;
-        write_record(&sys, &["default", "lan-2"]);
-        std::fs::write(
-            sys.join("server@default.ini"),
-            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
-        )
-        .expect("server@default.ini");
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("server@lan-2.ini");
-        std::fs::write(sys.join("models.ini"), &pool).expect("models.ini");
-        std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("models.ini.disabled");
-        std::fs::write(sys.join("assignments.ini"), seeded).expect("seed");
-        std::fs::set_permissions(
-            sys.join("assignments.ini"),
-            std::fs::Permissions::from_mode(0o600),
-        )
-        .expect("0600 assignments");
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let before = listing();
-        let guard = UmaskGuard::mask(nix::sys::stat::Mode::from_bits_retain(0o077));
-        let answer = m
-            .set_model_profile(&desktop, "default", "a", "on")
-            .map(|_| ());
-        let old_mask = guard.0;
-        drop(guard);
-        assert_eq!(
-            nix::sys::stat::umask(old_mask),
-            old_mask,
-            "the window restored the umask"
-        );
-        let mode = std::fs::metadata(sys.join("assignments.ini"))
-            .ok()
-            .map(|f| f.permissions().mode());
-        let after = listing();
-        assert_eq!(
-            answer,
-            Ok(()),
-            "the fixture: a model profile of the pool, on, lands"
-        );
-        assert_eq!(
-            mode.map(|f| f & 0o777),
-            Some(0o644),
-            "the record was 0600 and the process was masked 0o077: the written assignments.ini is 0644"
-        );
-        assert_eq!(
-            after, before,
-            "and the write left no temp file of its own beside it"
-        );
-    }
-}
-
 /// E2E phase: the model-file check (PLAN.md step 10 item 13, slice 9;
 /// ARCHITECTURE.md (b) 3, "Which writes run them", item 10 of the slices
 /// notes, and the key's name under "Renamed error keys"). A `model` path must
@@ -5065,7 +3275,7 @@ pub(crate) fn manager_set_model_profile_e2e() {
 /// nothing and renders nothing.
 ///
 /// Every fixture here leaves `ModelsMax` out of the server profiles, so the
-/// load-on-startup rule has no cap to judge: `set_model_profile` and
+/// load-on-startup rule has no cap to judge: the entry add and
 /// `check_renders` skip an instance with none. Each refusal below can therefore
 /// only be the model file's.
 #[cfg(test)]
@@ -5106,15 +3316,6 @@ pub(crate) fn manager_model_file_check_e2e() {
 
     let read_opt = |name: &str| std::fs::read_to_string(sys.join(name)).ok();
     let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect(name);
-    let section =
-        |text: &str, id: &str| pai_core::ini::text::section_text(text, id).unwrap_or_default();
-    let keys_of = |text: &str, id: &str, key: &str| -> Vec<String> {
-        section(text, id)
-            .lines()
-            .filter(|line| line.trim_start().starts_with(&format!("{key} ")))
-            .map(|line| line.to_string())
-            .collect()
-    };
     let listing = || -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(&sys)
             .map(|rd| {
@@ -5155,9 +3356,10 @@ pub(crate) fn manager_model_file_check_e2e() {
         std::fs::write(sys.join("models.ini"), on).expect("models.ini");
         std::fs::write(sys.join("models.ini.disabled"), off).expect("models.ini.disabled");
     };
-    let assignments = |text: &str| {
-        std::fs::write(sys.join("assignments.ini"), text).expect("assignments.ini");
-    };
+    // IP4f (`ARCHITECTURE.md` "Instance profiles"): the assignment record is
+    // retired, so a model profile is in effect on an instance when the instance
+    // profile that instance runs lists it. `in_effect` writes those entries.
+    let in_effect = |entries: &[(&str, &[&str])]| write_entries(&sys, entries);
     // The refusal this phase is about, its three args whole.
     let named = |answer: &Result<(), ManagerError>, profile: &str, instance: &str, file: &str| {
         matches!(
@@ -5189,7 +3391,7 @@ pub(crate) fn manager_model_file_check_e2e() {
         )
     };
 
-    write_record(&sys, &["default", "lan-2"]);
+    write_record_running(&sys, &["default", "lan-2"]);
     std::fs::write(
         sys.join("server@default.ini"),
         "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
@@ -5201,7 +3403,7 @@ pub(crate) fn manager_model_file_check_e2e() {
     )
     .expect("server@lan-2.ini");
     const WATCH: [&str; 5] = [
-        "assignments.ini",
+        INSTANCE_PROFILES_FILE,
         "models.ini",
         "models.ini.disabled",
         "models@default.ini",
@@ -5209,7 +3411,7 @@ pub(crate) fn manager_model_file_check_e2e() {
     ];
     let m = manager();
 
-    // ── An assignment in effect on: the file has to be there ──────────────
+    // ── The entry add is no judging point of the rule, the entry lands ─────
     {
         make("ok.gguf");
         make("offok.gguf");
@@ -5226,80 +3428,67 @@ pub(crate) fn manager_model_file_check_e2e() {
             path("offgone.gguf")
         );
         pool_files(&pool, &off_pool);
-        let seed = "[default]\ngone = off\n\n[lan-2]\ngone = off\n";
+        // The two instance profiles of the record, listing no model yet.
+        in_effect(&[("default", &[]), ("lan-2", &[])]);
 
-        // All three land in one report, so each case answers for itself.
-        let mut refused: Vec<String> = Vec::new();
-        for (profile, value, instance, file) in [
-            ("gone", "on", "default", path("gone.gguf")),
-            ("offgone", "on", "default", path("offgone.gguf")),
-            ("gone", "inherit", "default", path("gone.gguf")),
-        ] {
-            assignments(seed);
-            let before = snapshot(&WATCH);
-            let answer = m
-                .set_model_profile(&desktop, instance, profile, value)
-                .map(|_| ());
-            if !named(&answer, profile, instance, &file) {
-                refused.push(format!(
-                    "`{profile} = {value}` on {instance} puts a model profile with no file in effect, answered {answer:?}"
-                ));
-            }
-            kept(&before);
-        }
+        // IP4f (`ARCHITECTURE.md` "Instance profiles", the removals): the entry
+        // add re-implements no check of its own. The model file's rule stays
+        // where the pool is read from disk, at the save of the pool, which reads
+        // these entries: so the add of a profile whose file is not there LANDS,
+        // with its render naming it, and the same text saved over the pool is
+        // refused. One case of each.
+        let answer = m.add_instance_profile_model(&desktop, "default", "gone");
         assert!(
-            refused.is_empty(),
-            "a new assignment in effect on a model profile with no file is refused:\n{}",
-            refused.join("\n")
+            answer.is_ok(),
+            "the entry add of a model profile with no file is not refused at the verb: {answer:?}"
+        );
+        assert!(
+            text_of(INSTANCE_PROFILES_FILE).contains("[default/gone]"),
+            "its entry landed"
+        );
+        assert!(
+            text_of("models@default.ini").contains("[gone]"),
+            "and the render the write leaves names it"
         );
 
-        // Never refused: `off` and `none` (the model profile leaves the render),
-        // `inherit` of one the pool has switched off, and `on` of one whose
-        // file is there.
-        for (profile, value) in [
-            ("gone", "off"),
-            ("offgone", "inherit"),
-            ("ok", "on"),
-            ("offok", "on"),
-        ] {
-            assignments(seed);
-            let answer = m
-                .set_model_profile(&desktop, "default", profile, value)
-                .map(|_| ());
-            assert_eq!(
+        // A model profile of the switched-off file names no entry: the pool the
+        // add reads is the switched-on one.
+        let answer = m.add_instance_profile_model(&desktop, "default", "offok");
+        assert!(
+            matches!(
                 answer,
-                Ok(()),
-                "`{profile} = {value}` is not in effect with a missing file, or its file is there"
-            );
-            assert!(
-                text_of("assignments.ini").contains(&format!("{profile} = {value}")),
-                "and its key landed: {profile} = {value}"
-            );
-        }
+                Err(ManagerError::Invalid(ref r))
+                    if r.key == "no-model-profile-named" && r.values == ["offok"]
+            ),
+            "a model profile of the switched-off file is no model profile of the pool: {answer:?}"
+        );
 
-        // `none` takes the key of a model profile with no file away, and a `*`
-        // narrowed leaves every such model profile out: neither fails.
-        assignments(seed);
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "gone", "none")
-                .map(|_| ()),
-            Ok(()),
-            "an assignment removed is never refused"
+        // A model profile whose file is there lands, and its render names it.
+        let answer = m.add_instance_profile_model(&desktop, "default", "ok");
+        assert!(
+            answer.is_ok(),
+            "`ok` has its file, so the entry of it lands: {answer:?}"
         );
         assert!(
-            keys_of(&text_of("assignments.ini"), "default", "gone").is_empty(),
-            "the key is out"
+            text_of("models@default.ini").contains("[ok]"),
+            "and the render names it"
         );
-        assignments("[default]\n* = inherit\n\n[lan-2]\n* = inherit\n");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "*", "none")
-                .map(|_| ()),
-            Ok(()),
-            "a `*` narrowed is never refused, whatever the pool holds"
+
+        // The rule, read from disk: a pool saved over, whose `gone` the entries
+        // put in effect on a second instance, is refused naming it: the entry of
+        // `lan-2` is what makes the save judge the file (below, "A model profile
+        // save: only where it is in effect").
+        // An entry removed is never refused, not even of a model profile with no
+        // file: the render loses it, so the write adds no file.
+        write_entries(&sys, &[("default", &["gone", "ok"])]);
+        let answer = m.remove_instance_profile_model(&desktop, "default", "gone");
+        assert!(
+            answer.is_ok(),
+            "an entry removed is never refused: {answer:?}"
         );
         assert!(
-            keys_of(&text_of("assignments.ini"), "default", "*").is_empty(),
-            "the global key is out"
+            !text_of(INSTANCE_PROFILES_FILE).contains("[default/gone]"),
+            "and the entry is out"
         );
     }
 
@@ -5308,7 +3497,10 @@ pub(crate) fn manager_model_file_check_e2e() {
         let base = format!("[ok]\nmodel = {}\n", path("ok.gguf"));
         std::fs::create_dir(models.join("dir.gguf")).expect("a directory named .gguf");
         pool_files(&base, "");
-        assignments("[default]\n* = inherit\n\n[lan-2]\n* = inherit\n");
+        in_effect(&[
+            ("default", &["ok", "dir", "pipes", "link"]),
+            ("lan-2", &["ok", "dir", "pipes", "link"]),
+        ]);
 
         // A directory is not a model file.
         let with = format!("{base}\n[dir]\nmodel = {}\n", path("dir.gguf"));
@@ -5370,7 +3562,7 @@ pub(crate) fn manager_model_file_check_e2e() {
 
         // Shard 2 is not there: the refusal names it, the instance where the
         // model profile is in effect.
-        assignments("[default]\n* = inherit\n\n[lan-2]\nbig = off\n");
+        in_effect(&[("default", &["big"])]);
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &with, false);
         assert!(
@@ -5406,7 +3598,7 @@ pub(crate) fn manager_model_file_check_e2e() {
         // one the pool already holds.
         pool_files(&base, "");
         rm("big-00002-of-00003.gguf");
-        assignments("[default]\nbig = off\n\n[lan-2]\n* = inherit\n");
+        in_effect(&[("lan-2", &["big"])]);
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &with, false);
         assert!(
@@ -5416,7 +3608,7 @@ pub(crate) fn manager_model_file_check_e2e() {
         kept(&before);
 
         pool_files(&base, "");
-        assignments("[default]\n* = inherit\n\n[lan-2]\n* = inherit\n");
+        in_effect(&[("default", &["big"]), ("lan-2", &["big"])]);
         rm("big-00002-of-00003.gguf");
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &with, false);
@@ -5437,7 +3629,10 @@ pub(crate) fn manager_model_file_check_e2e() {
         // so a model profile carrying any of the three keys is not checked.
         let base = format!("[base]\nmodel = {}\n", path("ok.gguf"));
         pool_files(&base, "");
-        assignments("[default]\n* = inherit\n\n[lan-2]\n* = inherit\n");
+        in_effect(&[
+            ("default", &["base", "hf", "url", "docker", "plain", "repo"]),
+            ("lan-2", &["base", "hf", "url", "docker", "plain", "repo"]),
+        ]);
         let fetches: [(&str, &str, &str); 3] = [
             ("hf", "hf-repo", "theos/Big-8B-Q4"),
             ("url", "model-url", "https://example.test/Big-8B-Q4.gguf"),
@@ -5507,7 +3702,7 @@ pub(crate) fn manager_model_file_check_e2e() {
 
         // In effect on no instance: every instance has it `off`, so the save
         // lands with the file missing.
-        assignments("[default]\nnew = off\n\n[lan-2]\nnew = off\n");
+        in_effect(&[]);
         assert_eq!(
             m.write_file(&desktop, "models.ini", &save, false),
             Ok(()),
@@ -5519,7 +3714,7 @@ pub(crate) fn manager_model_file_check_e2e() {
         // landed, so re-seed the pool: the case below must really ADD the
         // model profile whose file is missing.
         pool_files(&on_disk, "");
-        assignments("[default]\nnew = off\n\n[lan-2]\n* = inherit\n");
+        in_effect(&[("lan-2", &["new"])]);
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &save, false);
         assert!(
@@ -5535,7 +3730,7 @@ pub(crate) fn manager_model_file_check_e2e() {
         // switch off starts from, seeded directly: the model profile in the
         // pool, its file not there, in effect on `default`.
         pool_files(&save, "");
-        assignments("[default]\nnew = on\n");
+        in_effect(&[("default", &["new"])]);
         assert_eq!(
             m.write_file(
                 &desktop,
@@ -5546,7 +3741,7 @@ pub(crate) fn manager_model_file_check_e2e() {
             Err(ManagerError::BadFileName),
             "the switched-off file is a client's read, never a write"
         );
-        assignments("[default]\nnew = inherit\n");
+        in_effect(&[("default", &["new"])]);
         assert_eq!(
             m.write_file(&desktop, "models.ini", &on_disk, false),
             Ok(()),
@@ -5556,38 +3751,38 @@ pub(crate) fn manager_model_file_check_e2e() {
         assert_eq!(text_of("models.ini"), on_disk, "and landed");
     }
 
-    // ── The global switch on ──────────────────────────────────────────────
+    // ── A pool write that ADDS a model profile with no file ───────────────
     {
-        let on_disk = format!("[ok]\nmodel = {}\n", path("ok.gguf"));
-        let off = format!("[sw]\nmodel = {}\n", path("sw.gguf"));
-        let on = format!("{on_disk}\n[sw]\nmodel = {}\n", path("sw.gguf"));
-        pool_files(&on_disk, &off);
+        // Today the pool has `ok` only, no `sw` section at all. The write adds
+        // `sw` with a file the node has not, so the file is news exactly where
+        // an instance profile lists `sw` (IP4f, `ARCHITECTURE.md` "Instance
+        // profiles": the entry sections are the list).
+        let today = format!("[ok]\nmodel = {}\n", path("ok.gguf"));
+        let with = format!("{today}\n[sw]\nmodel = {}\n", path("sw.gguf"));
+        pool_files(&today, "");
 
-        // The model profile sits switched off with its file missing, assigned to
-        // both instances with no override of the switch. Switching it on, the
-        // write into the switched-on file, is refused on the first of them.
-        assignments("[default]\nsw = inherit\n\n[lan-2]\nsw = inherit\n");
+        // Listed by both: refused on the first of them, in id order, with
+        // nothing written.
+        in_effect(&[("default", &["sw"]), ("lan-2", &["sw"])]);
         let before = snapshot(&WATCH);
-        let answer = m.write_file(&desktop, "models.ini", &on, false);
+        let answer = m.write_file(&desktop, "models.ini", &with, false);
         assert!(
             named(&answer, "sw", "default", &path("sw.gguf")),
-            "the global switch on, in effect on every instance that does not say off: {answer:?}"
+            "a pool write that adds a model profile with no file, in effect on an instance, is \
+             refused on the first of them: {answer:?}"
         );
         kept(&before);
 
-        // The same switch where every instance says off lands, and with it the
-        // second write of the switch, the model profile out of the switched-off
-        // file.
-        assignments("[default]\nsw = off\n\n[lan-2]\nsw = off\n");
+        // The same text where no instance profile lists `sw`: no render names
+        // the file, so the write lands.
+        in_effect(&[]);
         assert_eq!(
-            m.write_file(&desktop, "models.ini", &on, false),
+            m.write_file(&desktop, "models.ini", &with, false),
             Ok(()),
-            "the switch on lands where every instance has the model profile off"
+            "the same write lands where no instance profile lists the model profile"
         );
-        // The switch's second half is retired with the switched-off file
-        // (`ARCHITECTURE.md`, "Instance profiles"): the model profile stays in
-        // `models.ini`, and no instance profile naming it is what switches it
-        // off.
+        // The switched-off file stays a read, never a write (IP4f retires the
+        // switch's second half, `ARCHITECTURE.md` "Instance profiles").
         assert_eq!(
             m.write_file(&desktop, "models.ini.disabled", "", false),
             Err(ManagerError::BadFileName),
@@ -5611,7 +3806,7 @@ pub(crate) fn manager_model_file_check_e2e() {
         std::fs::create_dir_all(cwd.join("Qwen")).expect("the instance's folder");
         let on_disk = format!("[ok]\nmodel = {}\n", path("ok.gguf"));
         pool_files(&on_disk, "");
-        assignments("[default]\n* = inherit\n\n[lan-2]\n* = inherit\n");
+        in_effect(&[("default", &["rel"]), ("lan-2", &["rel"])]);
 
         // The file is in that folder: the save lands.
         std::fs::write(cwd.join("Qwen/Big-8B-Q4.gguf"), "gguf").expect("model file");
@@ -5641,7 +3836,8 @@ pub(crate) fn manager_model_file_check_e2e() {
         // The model-file check has no cap, so it runs on `ghost`'s render too.
         std::fs::write(
             sys.join(INSTANCES_FILE),
-            "[default]\nServerProfile = default\n\n[ghost]\nServerProfile = ghost\n",
+            "[default]\nServerProfile = default\nInstanceProfile = default\n\n\
+             [ghost]\nServerProfile = ghost\nInstanceProfile = ghost\n",
         )
         .expect("instances.ini: ghost has no profile file");
         let on_disk = format!("[ok]\nmodel = {}\n", path("ok.gguf"));
@@ -5653,7 +3849,7 @@ pub(crate) fn manager_model_file_check_e2e() {
             .chain(std::iter::once("models@ghost.ini"))
             .collect();
 
-        assignments("[default]\nlost = off\n\n[ghost]\n* = inherit\n");
+        in_effect(&[("ghost", &["lost"])]);
         let before = snapshot(&watch);
         let answer = m.write_file(&desktop, "models.ini", &save, false);
         assert!(
@@ -5662,30 +3858,19 @@ pub(crate) fn manager_model_file_check_e2e() {
         );
         kept(&before);
 
-        pool_files(&save, "");
-        assignments("[default]\nlost = off\n\n[ghost]\nlost = off\n");
-        let before = snapshot(&watch);
-        let answer = m
-            .set_model_profile(&desktop, "ghost", "lost", "on")
-            .map(|_| ());
-        assert!(
-            named(&answer, "lost", "ghost", &path("lost.gguf")),
-            "an assignment on an instance with no profile file is refused as any other: {answer:?}"
-        );
-        kept(&before);
-
-        write_record(&sys, &["default", "lan-2"]);
+        write_record_running(&sys, &["default", "lan-2"]);
     }
 
     // ── A broken profile in effect: the check refuses only what the write adds ──
     {
-        // ARCHITECTURE.md (b) "Which writes run them": "A switch off, an
-        // assignment removed, a `*` narrowed never fail a resource check", so a
-        // check refuses what the write ADDS and never a file a model profile
-        // already in effect lost earlier. Here `b` sits in effect on `default`
-        // and its file is deleted after it was assigned, so every write that
-        // touches only another model profile must land, and the two that add a
-        // missing file answer naming the model profile they add, never `b`.
+        // ARCHITECTURE.md (b) "Which writes run them": "A switch off, an entry
+        // removed, never fail a resource check", so a check refuses what the
+        // write ADDS and never a file a model profile already in effect lost
+        // earlier. Here `b` sits in effect on `default` (the instance profile's
+        // entry, IP4f) and its file is deleted after the entry landed, so every
+        // write that touches only another model profile must land, and the two
+        // that add a missing file answer naming the profile they add, `e`, never
+        // `b`.
         let section = |id: &str, file: &str, extra: &str| {
             format!("[{id}]\nmodel = {}\n{extra}\n", path(file))
         };
@@ -5695,12 +3880,11 @@ pub(crate) fn manager_model_file_check_e2e() {
         let d_sec = section("d", "d.gguf", "");
         let e_sec = section("e", "e.gguf", "");
         let pool = format!("{b_sec}\n{a_sec}\n{c_sec}\n{d_sec}\n{e_sec}");
-        // `b`, `a` are in effect on `default` by their own key, `c` through
-        // `* = inherit`; `d` and `e` are off. `lan-2` runs `a` alone.
-        let seeded =
-            "[default]\n* = inherit\na = on\nb = on\nd = off\ne = off\n\n[lan-2]\na = on\n";
+        // `a`, `b` and `c` are in effect on `default` (its profile's entries);
+        // `d` and `e` are in effect nowhere. `lan-2` runs `a` alone.
+        let seeded: [(&str, &[&str]); 2] = [("default", &["a", "b", "c"]), ("lan-2", &["a"])];
         // The picture before each write: `b`'s file gone (deleted after the
-        // assignment landed), every other file of the pool there.
+        // entry landed), every other file of the pool there.
         let seed = || {
             make("a.gguf");
             make("c.gguf");
@@ -5708,7 +3892,7 @@ pub(crate) fn manager_model_file_check_e2e() {
             rm("b.gguf");
             rm("e.gguf");
             pool_files(&pool, "");
-            assignments(seeded);
+            in_effect(&seeded);
         };
         // The snapshot that is not there, told by name, so a case that wrote
         // something reports it and the next case still runs.
@@ -5720,53 +3904,53 @@ pub(crate) fn manager_model_file_check_e2e() {
         };
         let mut fails: Vec<String> = Vec::new();
 
-        // (a) An assignment removed, and an override switched off, on a model
-        // profile that is not the broken one.
+        // (a) An entry removed: of a model profile that is not the broken one,
+        // of the broken one itself, and of two more. The render shrinks, so the
+        // write adds no file.
         // S9B-PIN-1 BEGIN
         {
             seed();
-            let answer = m
-                .set_model_profile(&desktop, "default", "a", "none")
-                .map(|_| ());
-            if answer != Ok(()) {
+            let answer = m.remove_instance_profile_model(&desktop, "default", "a");
+            if !answer.is_ok() {
                 fails.push(format!(
-                    "(a) `a = none` while `b` is broken in effect lands: {answer:?}"
+                    "(a) the entry `default/a` removed while `b` is broken in effect lands: {answer:?}"
                 ));
-            } else if !keys_of(&text_of("assignments.ini"), "default", "a").is_empty() {
-                fails.push("(a) and the key `a` is out of the section".to_string());
+            } else if text_of(INSTANCE_PROFILES_FILE).contains("[default/a]") {
+                fails.push("(a) and the entry `default/a` is out".to_string());
             }
         }
         // S9B-PIN-1 END
         // S9B-PIN-2 BEGIN
         {
             seed();
-            let answer = m
-                .set_model_profile(&desktop, "default", "a", "off")
-                .map(|_| ());
-            if answer != Ok(()) {
+            let answer = m.remove_instance_profile_model(&desktop, "default", "b");
+            if !answer.is_ok() {
                 fails.push(format!(
-                    "(a) `a = off` while `b` is broken in effect lands: {answer:?}"
+                    "(a) the entry `default/b` of the broken profile itself removed lands: {answer:?}"
                 ));
-            } else if !text_of("assignments.ini").contains("a = off") {
-                fails.push("(a) and the key `a = off` landed".to_string());
+            } else if text_of(INSTANCE_PROFILES_FILE).contains("[default/b]") {
+                fails.push("(a) and the entry `default/b` is out".to_string());
             }
         }
         // S9B-PIN-2 END
 
-        // (b) The global switch narrowed: `*` out, which takes model profiles
-        // out of the render and adds none.
+        // (b) The entries of two more profiles removed: the model profiles leave
+        // the render and none is added.
         // S9B-PIN-3 BEGIN
         {
             seed();
-            let answer = m
-                .set_model_profile(&desktop, "default", "*", "none")
-                .map(|_| ());
-            if answer != Ok(()) {
+            let answer = m.remove_instance_profile_model(&desktop, "default", "c");
+            if !answer.is_ok() {
                 fails.push(format!(
-                    "(b) `* = none` while `b` is broken in effect lands: {answer:?}"
+                    "(b) the entry `default/c` removed while `b` is broken in effect lands: {answer:?}"
                 ));
-            } else if !keys_of(&text_of("assignments.ini"), "default", "*").is_empty() {
-                fails.push("(b) and the global key is out".to_string());
+            } else {
+                let second = m.remove_instance_profile_model(&desktop, "lan-2", "a");
+                if !second.is_ok() {
+                    fails.push(format!(
+                        "(b) the entry `lan-2/a` removed lands too: {second:?}"
+                    ));
+                }
             }
         }
         // S9B-PIN-3 END
@@ -5812,38 +3996,41 @@ pub(crate) fn manager_model_file_check_e2e() {
         }
         // S9B-PIN-5 END
 
-        // (e) The switch on of a model profile whose file IS there, beside the
+        // (e) The entry add of a model profile whose file IS there, beside the
         // broken one.
         // S9B-PIN-6 BEGIN
         {
             seed();
-            let answer = m
-                .set_model_profile(&desktop, "default", "d", "on")
-                .map(|_| ());
-            if answer != Ok(()) {
+            let answer = m.add_instance_profile_model(&desktop, "default", "d");
+            if !answer.is_ok() {
                 fails.push(format!(
-                    "(e) `d = on`, its file there, while `b` is broken lands: {answer:?}"
+                    "(e) the entry `default/d`, its file there, while `b` is broken lands: {answer:?}"
                 ));
-            } else if !text_of("assignments.ini").contains("d = on") {
-                fails.push("(e) and the key `d = on` landed".to_string());
+            } else if !text_of(INSTANCE_PROFILES_FILE).contains("[default/d]") {
+                fails.push("(e) and the entry `default/d` landed".to_string());
             }
         }
         // S9B-PIN-6 END
 
-        // (f) and (g) stay refused: the write that ADDS a model profile with no
-        // file, and the save that points a model profile at a file that is not
-        // there. Each names the model profile the write touches, not `b`, and
-        // writes nothing.
+        // (f) and (g) stay refused: the save that adds a model profile whose file
+        // is not there, and the save that points one at a file that is not there.
+        // Each names the model profile the write touches, not `b`, and writes
+        // nothing. (f) is a pool save: the entry add of `e` lands, its render
+        // naming nothing while the pool has no section of it (IP4f).
         // S9B-PIN-7 BEGIN
         {
             seed();
+            // Today the pool holds no `e` section and `default`'s profile lists
+            // `e`: the render names no `e.gguf`, so the save that adds the
+            // section adds the file.
+            pool_files(&format!("{b_sec}\n{a_sec}\n{c_sec}\n{d_sec}"), "");
+            in_effect(&[("default", &["a", "b", "c", "e"]), ("lan-2", &["a"])]);
             let before = snapshot(&WATCH);
-            let answer = m
-                .set_model_profile(&desktop, "default", "e", "on")
-                .map(|_| ());
+            let answer = m.write_file(&desktop, "models.ini", &pool, false);
             if !named(&answer, "e", "default", &path("e.gguf")) {
                 fails.push(format!(
-                    "(f) `e = on` refused naming `e` while `b` is broken: {answer:?}"
+                    "(f) the save that adds `e`, its file not there, is refused naming `e` while \
+                     `b` is broken: {answer:?}"
                 ));
             }
             if let Some(what) = changed(&before) {
@@ -5905,7 +4092,7 @@ pub(crate) fn manager_model_file_check_e2e() {
             // The pool is the one file the phase writes; the switched-off file
             // is a client's read (`ARCHITECTURE.md`, "Instance profiles").
             pool_files(&off, "");
-            assignments("[default]\np = on\n\n[lan-2]\np = off\n");
+            in_effect(&[("default", &["p"])]);
         };
 
         seed();
@@ -5943,7 +4130,7 @@ pub(crate) fn manager_model_file_check_e2e() {
             // The pool is the one file the phase writes; the switched-off file
             // is a client's read (`ARCHITECTURE.md`, "Instance profiles").
             pool_files(&off, "");
-            assignments("[default]\np = on\n\n[lan-2]\np = off\n");
+            in_effect(&[("default", &["p"])]);
         };
 
         seed();
@@ -5979,7 +4166,7 @@ pub(crate) fn manager_model_file_check_e2e() {
             // The pool is the one file the phase writes; the switched-off file
             // is a client's read (`ARCHITECTURE.md`, "Instance profiles").
             pool_files(&off, "");
-            assignments("[default]\np = on\n\n[lan-2]\np = off\n");
+            in_effect(&[("default", &["p"])]);
         };
 
         // `p` sits in effect on `default` with its file gone, taken away after
@@ -6079,9 +4266,9 @@ fn write_gguf(path: &std::path::Path, ctx_len: u32, tensors: &[(&str, u64)]) {
 /// down]` when ONE model profile is over the node's usable memory AND this
 /// write makes that profile larger than it stands in today's render: the need
 /// named is that one profile's estimate, never a sum over the render (slice
-/// 10b). The assignment verb `set_model_profile` measures the render its
-/// record leaves in effect, and the GPU seam is asked only once a section has
-/// grown. The estimate reads four keys,
+/// 10b). The entry add `add_instance_profile_model` measures the render its
+/// entry leaves in effect (IP4f: the assignment record is retired), and the
+/// GPU seam is asked only once a section has grown. The estimate reads four keys,
 /// `model`, `ctx-size`, `cache-type-k` and `cache-type-v`, with `[*]` filling
 /// a key a section has none of, the trained context standing in for a
 /// `ctx-size` that is absent or 0, and f16 standing in for a cache type that
@@ -6208,45 +4395,54 @@ pub(crate) fn manager_memory_check_e2e() {
         std::fs::write(sys.join("models.ini"), on).expect("models.ini");
         std::fs::write(sys.join("models.ini.disabled"), off).expect("models.ini.disabled");
     };
-    let assignments = |text: &str| {
-        std::fs::write(sys.join("assignments.ini"), text).expect("assignments.ini");
-    };
+    // IP4f (`ARCHITECTURE.md` "Instance profiles"): the assignment record is
+    // retired, so a model profile is in effect on an instance when the instance
+    // profile that instance runs lists it. `in_effect` writes those entries.
+    let in_effect = |entries: &[(&str, &[&str])]| write_entries(&sys, entries);
     // The memory news this phase is about, its four args whole. The check is a
     // fit check of ONE instance (IP3c, `ARCHITECTURE.md` "Convergence"): the
     // write that brings the news LANDS, and the instance whose render it stops
     // is reported by that write's own render pass, with the check's own key and
-    // the same four args. True when the answer is that.
+    // the same four args. True when the instance is reported with that.
+    let reported = |m: &Manager<FakeService, FakeAuthority, FakeResolver>,
+                    profile: &str,
+                    instance: &str,
+                    needed: u64,
+                    available: u64| {
+        m.not_converged_locked()
+            .expect("the rows")
+            .iter()
+            .any(|row| {
+                row.instance == instance
+                    && row.key == "model-profile-over-memory"
+                    && row.args
+                        == [
+                            profile.to_string(),
+                            instance.to_string(),
+                            mib_up(needed),
+                            mib_down(available),
+                        ]
+            })
+    };
+    // The same news on a write that answers nothing: true when the write landed
+    // and the instance is reported.
     let over = |m: &Manager<FakeService, FakeAuthority, FakeResolver>,
                 answer: &Result<(), ManagerError>,
                 profile: &str,
                 instance: &str,
                 needed: u64,
                 available: u64| {
-        answer.is_ok()
-            && m.not_converged_locked()
-                .expect("the rows")
-                .iter()
-                .any(|row| {
-                    row.instance == instance
-                        && row.key == "model-profile-over-memory"
-                        && row.args
-                            == [
-                                profile.to_string(),
-                                instance.to_string(),
-                                mib_up(needed),
-                                mib_down(available),
-                            ]
-                })
+        answer.is_ok() && reported(m, profile, instance, needed, available)
     };
 
-    write_record(&sys, &["default"]);
+    write_record_running(&sys, &["default"]);
     std::fs::write(
         sys.join("server@default.ini"),
         "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
     )
     .expect("server@default.ini");
     const WATCH: [&str; 5] = [
-        "assignments.ini",
+        INSTANCE_PROFILES_FILE,
         "models.ini",
         "models.ini.disabled",
         "models@default.ini",
@@ -6296,7 +4492,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // ── Over the node: refused, on an instance that loads it ───────────────
     {
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &on_text, false);
@@ -6318,7 +4514,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // ── The same profile, sized to fit: it lands ──────────────────────────
     {
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         assert_eq!(
             m.write_file(&desktop, "models.ini", &fits_text, false),
@@ -6380,7 +4576,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // ── A cache type makes it grow: refused ──────────────────────────────
     {
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", big)]));
         let f32 = format!(
             "[qwen]\nmodel = {path}\nctx-size = {trained}\ncache-type-k = f32\ncache-type-v = f32\n"
@@ -6416,7 +4612,7 @@ pub(crate) fn manager_memory_check_e2e() {
         // so the need the write puts in effect is all this write's.
         let global = "[*]\ncache-type-k = f32\ncache-type-v = f32\n";
         pool_files(global, &on_text);
-        assignments("[default]\nqwen = inherit\n");
+        in_effect(&[("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", big)]));
 
         // The switch on: the section moves to the switched-on file, the
@@ -6481,7 +4677,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // ── Judged on nothing ────────────────────────────────────────────────
     {
         pool_files("", "");
-        assignments("[default]\nqwen = on\nhf = on\nnotes = on\n");
+        in_effect(&[("default", &["qwen", "hf", "notes"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         // The engine fills a `hf-repo` model itself: not judged.
         let fetch = "[hf]\nmodel = /models/never-fetched.gguf\nhf-repo = theos/Big-8B-Q4\n";
@@ -6516,7 +4712,7 @@ pub(crate) fn manager_memory_check_e2e() {
         // profile switched off sits in the pool with no instance profile
         // naming it (`ARCHITECTURE.md`, "Instance profiles").
         pool_files("", "");
-        assignments("[default]\nqwen = off\n");
+        in_effect(&[("default", &[])]);
         assert_eq!(
             m.write_file(&desktop, "models.ini.disabled", &on_text, false),
             Err(ManagerError::BadFileName),
@@ -6530,7 +4726,7 @@ pub(crate) fn manager_memory_check_e2e() {
 
         // In the pool, assigned to nobody.
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = off\n");
+        in_effect(&[("default", &[])]);
         assert_eq!(
             m.write_file(&desktop, "models.ini", &on_text, false),
             Ok(()),
@@ -6548,7 +4744,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // the pool alone.
     {
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         // The write puts the over-memory model profile in effect on `default`.
         let before = snapshot(&WATCH);
@@ -6579,7 +4775,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // ── The growth rule: a save that changes nothing of the need lands ────
     {
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         // The section on disk is already over; this save adds one key of it and
         // leaves the `model`, `ctx-size` and cache keys byte for byte.
@@ -6615,7 +4811,7 @@ pub(crate) fn manager_memory_check_e2e() {
         let m_mid = manager_on(FakeGpus::new(&[("CUDA0", mid)]));
         let grown = format!("[qwen]\nmodel = {path}\nctx-size = 131072\n");
         pool_files(&grown, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let wider = format!("[qwen]\nmodel = {path}\nctx-size = {trained}\n");
         let before = snapshot(&WATCH);
         let answer = m_mid.write_file(&desktop, "models.ini", &wider, false);
@@ -6647,7 +4843,7 @@ pub(crate) fn manager_memory_check_e2e() {
     // ── A node with nothing to measure against ───────────────────────────
     {
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         // The seam answers no pool (no card, a probe that failed).
         let m = manager_on(FakeGpus::none());
         assert_eq!(
@@ -6672,7 +4868,7 @@ pub(crate) fn manager_memory_check_e2e() {
     {
         // Two instances, the profile in effect on both: the first in id order
         // answers.
-        write_record(&sys, &["default", "a-lan"]);
+        write_record_running(&sys, &["default", "a-lan"]);
         std::fs::write(
             sys.join("server@a-lan.ini"),
             "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
@@ -6681,7 +4877,7 @@ pub(crate) fn manager_memory_check_e2e() {
         // The pool is empty on disk, so every model profile the write puts in
         // effect is a need this write brings, on both instances.
         pool_files("", "");
-        assignments("[a-lan]\nqwen = on\n\n[default]\nqwen = on\n");
+        in_effect(&[("a-lan", &["qwen"]), ("default", &["qwen"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &on_text, false);
@@ -6704,7 +4900,7 @@ pub(crate) fn manager_memory_check_e2e() {
         // `beta` needs a key of its own to be in effect on `a-lan`
         // (`assign::render` renders a model profile with no key and no `*`
         // nowhere).
-        assignments("[a-lan]\nqwen = on\nbeta = on\n\n[default]\nqwen = on\n");
+        in_effect(&[("a-lan", &["qwen", "beta"]), ("default", &["qwen"])]);
         let two = format!("{on_text}[beta]\nmodel = {path}\nctx-size = 1024\n");
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &two, false);
@@ -6729,9 +4925,9 @@ pub(crate) fn manager_memory_check_e2e() {
         // explicit keys. (The switch of the whole pool is a key of the record,
         // never a `[*]` section of the pool a client writes: the client cannot
         // write `[*]` at all.)
-        write_record(&sys, &["default"]);
+        write_record_running(&sys, &["default"]);
         pool_files(&fits_text, "");
-        assignments("[default]\n* = inherit\n");
+        in_effect(&[("default", &["qwen"])]);
         assert!(
             m.render_failures().is_empty(),
             "the fixture's pair puts the profile on the card at 1024 tokens"
@@ -6752,53 +4948,49 @@ pub(crate) fn manager_memory_check_e2e() {
         kept(&before);
     }
 
-    // ── The assignment: the render this record leaves is measured ────
+    // ── The entry add: the render the entries leave is measured ──────
     //
-    // `set_model_profile` changes `assignments.ini`, not the pool: the render
-    // to measure is the one the record LEAVES in effect, not the one on disk.
-    // The write passes today's render as both sides, so the check sees an
-    // unchanged render and an assignment that puts an over-memory profile in
-    // effect lands: this is the rule slice 10b adds.
+    // `add_instance_profile_model` changes `instance-profiles.ini`, not the
+    // pool (IP4f): the render to measure is the one the entries LEAVE in
+    // effect, not the one on disk. The write passes today's render as both
+    // sides, so the check sees an unchanged render and an entry that puts an
+    // over-memory profile in effect lands: this is the rule slice 10b adds.
     {
-        write_record(&sys, &["default"]);
+        write_record_running(&sys, &["default"]);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = off\n");
+        in_effect(&[("default", &[])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
         // 10B-PIN-2 BEGIN
         let before = snapshot(&WATCH);
-        let answer = m
-            .set_model_profile(&desktop, "default", "qwen", "on")
-            .map(|_| ());
+        let answer = m.add_instance_profile_model(&desktop, "default", "qwen");
         assert!(
-            over(
-                &m,
-                &answer,
-                "qwen",
-                "default",
-                need(trained, "f16", "f16"),
-                usable(small)
-            ),
-            "assigning a model profile that is in the pool and does not fit the card is \
+            answer.is_ok()
+                && reported(
+                    &m,
+                    "qwen",
+                    "default",
+                    need(trained, "f16", "f16"),
+                    usable(small)
+                ),
+            "an entry add of a model profile that is in the pool and does not fit the card is \
              refused, naming the profile and the instance whose render grows: {answer:?}"
         );
         kept(&before);
         // 10B-PIN-2 END
 
-        // The switch off lands: the profile is in effect over the card (the
-        // record seeded by hand, as a GPUs swap leaves it), and switching it
-        // off shrinks the render: this write adds no need.
-        assignments("[default]\nqwen = on\n");
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "qwen", "off")
-                .map(|_| ()),
-            Ok(()),
-            "assigning `off` to a model profile that is over the card lands: the render \
+        // The entry removed lands: the profile is in effect over the card (the
+        // entries seeded by hand, as a GPUs swap leaves them), and removing it
+        // shrinks the render: this write adds no need.
+        in_effect(&[("default", &["qwen"])]);
+        assert!(
+            m.remove_instance_profile_model(&desktop, "default", "qwen")
+                .is_ok(),
+            "the entry of a model profile that is over the card removed lands: the render \
              shrinks, so the write is judged on no growth"
         );
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\nqwen = off\n",
-            "the switch landed in the record"
+        assert!(
+            !text_of(INSTANCE_PROFILES_FILE).contains("[default/qwen]"),
+            "and the entry is out of the pool"
         );
 
         // 10B-PIN-2b BEGIN. The count pin of the same assignment, self-contained:
@@ -6809,11 +5001,11 @@ pub(crate) fn manager_memory_check_e2e() {
         // check probes the GPUs before it judges anything: a guard that the
         // fixed write probes exactly once for a render that grows.
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = off\n");
+        in_effect(&[("default", &[])]);
         let gpus = FakeGpus::new(&[("CUDA0", small)]);
         let asked = gpus.asked.clone();
         let m_grow = manager_on(gpus);
-        let _ = m_grow.set_model_profile(&desktop, "default", "qwen", "on");
+        let _ = m_grow.add_instance_profile_model(&desktop, "default", "qwen");
         let asks = asked.lock().unwrap().clone();
         assert_eq!(
             asks,
@@ -6831,9 +5023,9 @@ pub(crate) fn manager_memory_check_e2e() {
     // render together exceed the card while each of them alone fits. The sum
     // rule refuses that save; the per-profile rule lands it.
     {
-        write_record(&sys, &["default"]);
+        write_record_running(&sys, &["default"]);
         pool_files("", "");
-        assignments("[default]\nsixtya = on\nsixtyb = on\n");
+        in_effect(&[("default", &["sixtya", "sixtyb"])]);
         let half = models.join("half.gguf");
         let target = usable(small) * 3 / 5;
         write_gguf(&half, 262_144, &[("output.weight", target)]);
@@ -6875,9 +5067,9 @@ pub(crate) fn manager_memory_check_e2e() {
     // grows no profile never runs the probe (slice 10b, "The GPUs"). The
     // count is the seam's own log (`FakeGpus::asked`), one per manager.
     {
-        write_record(&sys, &["default"]);
+        write_record_running(&sys, &["default"]);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
 
         // A save of an unrelated key of a profile that stays as it is. The
         // pair on disk is the LAST GOOD render, which is the block above's:
@@ -6925,11 +5117,10 @@ pub(crate) fn manager_memory_check_e2e() {
         let gpus = FakeGpus::new(&[("CUDA0", small)]);
         let asked = gpus.asked.clone();
         let m = manager_on(gpus);
-        assert_eq!(
-            m.set_model_profile(&desktop, "default", "qwen", "off")
-                .map(|_| ()),
-            Ok(()),
-            "fixture: the switch off lands (the count below is the pin)"
+        assert!(
+            m.remove_instance_profile_model(&desktop, "default", "qwen")
+                .is_ok(),
+            "fixture: the entry removed lands (the count below is the pin)"
         );
         // 10B-PIN-5 BEGIN
         let asks = asked.lock().unwrap().clone();
@@ -6942,7 +5133,7 @@ pub(crate) fn manager_memory_check_e2e() {
         // A save that grows a profile: the probe is asked, once. Green today
         // (the check asks the seam first whatever it judges): a guard.
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect(&[("default", &["qwen"])]);
         let gpus = FakeGpus::new(&[("CUDA0", small)]);
         let asked = gpus.asked.clone();
         let m = manager_on(gpus);
@@ -6978,7 +5169,8 @@ pub(crate) fn manager_memory_check_e2e() {
 /// ids the probe does not know, where the check is skipped as it is for a node
 /// with no card. The rule is judged where it is today (a write of the model
 /// profile pool, an assignment) and at the two places where `available` can
-/// shrink: `set_server_profile`, and a save of a server profile in use that
+/// shrink: the switch of an instance profile's server profile, and a save of a
+/// server profile in use that
 /// changes `Devices`. At the two new places a model profile of the instance's
 /// render is refused only when it fits today's `available` and not the new one:
 /// what was already over is never re-judged, and a save that changes no
@@ -7125,14 +5317,22 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         std::fs::write(sys.join("models.ini"), on).expect("models.ini");
         std::fs::write(sys.join("models.ini.disabled"), off).expect("models.ini.disabled");
     };
-    let assignments = |text: &str| {
-        std::fs::write(sys.join("assignments.ini"), text).expect("assignments.ini");
-    };
-    // The record with `default` running the server profile `profile`.
+    // IP4f (`ARCHITECTURE.md` "Instance profiles"): the assignment record is
+    // retired, so a model profile is in effect on an instance when the instance
+    // profile that instance runs lists it. `in_effect` writes those entries.
+    // The pool as a block seeds it: the instance profile `default` running the
+    // server profile `server` and listing `models`.
+    let in_effect =
+        |server: &str, models: &[&str]| write_pool(&sys, &[("default", server, models)]);
+    // The record with `default` running the instance profile `default`
+    // (IP4f): the server profile the instance runs is the `ServerProfile` key
+    // of that profile's section of the pool, so a block seeds both.
     let record = |profile: &str| {
         std::fs::write(
             sys.join(INSTANCES_FILE),
-            format!("[default]\nServerProfile = {profile}\n"),
+            format!(
+                "[default]\nServerProfile = {profile}\nInstanceProfile = default\n{PRE_MIGRATION}"
+            ),
         )
         .expect(INSTANCES_FILE);
     };
@@ -7159,32 +5359,41 @@ pub(crate) fn manager_pair_memory_check_e2e() {
     // fit check of ONE instance (IP3c, `ARCHITECTURE.md` "Convergence"): the
     // write that brings the news LANDS, and the instance whose render it stops
     // keeps its pair and is reported by that write's own render pass, with the
-    // check's own key and the same four args. True when the answer is that.
+    // check's own key and the same four args. True when the instance is
+    // reported with that.
+    let reported = |m: &Manager<FakeService, FakeAuthority, FakeResolver>,
+                    profile: &str,
+                    instance: &str,
+                    needed: u64,
+                    available: u64| {
+        m.not_converged_locked()
+            .expect("the rows")
+            .iter()
+            .any(|row| {
+                row.instance == instance
+                    && row.key == "model-profile-over-memory"
+                    && row.args
+                        == [
+                            profile.to_string(),
+                            instance.to_string(),
+                            mib_up(needed),
+                            mib_down(available),
+                        ]
+            })
+    };
+    // The same news on a write that answers nothing: true when the write landed
+    // and the instance is reported.
     let over = |m: &Manager<FakeService, FakeAuthority, FakeResolver>,
                 answer: &Result<(), ManagerError>,
                 profile: &str,
                 instance: &str,
                 needed: u64,
                 available: u64| {
-        answer.is_ok()
-            && m.not_converged_locked()
-                .expect("the rows")
-                .iter()
-                .any(|row| {
-                    row.instance == instance
-                        && row.key == "model-profile-over-memory"
-                        && row.args
-                            == [
-                                profile.to_string(),
-                                instance.to_string(),
-                                mib_up(needed),
-                                mib_down(available),
-                            ]
-                })
+        answer.is_ok() && reported(m, profile, instance, needed, available)
     };
 
     const WATCH: [&str; 8] = [
-        "assignments.ini",
+        INSTANCE_PROFILES_FILE,
         "instances.ini",
         "models.ini",
         "models.ini.disabled",
@@ -7214,7 +5423,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "CUDA0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(FakeGpus::new(&ids));
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &on_text, false);
@@ -7235,7 +5444,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_plain("default", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(FakeGpus::new(&ids));
         assert_eq!(
             m.write_file(&desktop, "models.ini", &on_text, false),
@@ -7255,7 +5464,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "none", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(FakeGpus::new(&ids));
         let answer = m.write_file(&desktop, "models.ini", &on_text, false);
         assert_eq!(
@@ -7272,7 +5481,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "ROCm9", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(FakeGpus::new(&ids));
         assert_eq!(
             m.write_file(&desktop, "models.ini", &on_text, false),
@@ -7283,27 +5492,25 @@ pub(crate) fn manager_pair_memory_check_e2e() {
     }
     // R3-PIN-4 END
 
-    // ── R3-PIN-5 BEGIN. the pair at an assignment ─────────────────────────
+    // ── R3-PIN-5 BEGIN. the pair at an entry add ──────────────────────────
     //
-    // The record puts the profile in effect on an instance whose server profile
-    // names one card: the render the record leaves is measured on that card.
+    // The entries put the profile in effect on an instance whose server profile
+    // names one card: the render the entries leave is measured on that card.
     {
         record("default");
         profile_with("default", "CUDA0", 8080);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = off\n");
+        in_effect("default", &[]);
         let m = manager_on(FakeGpus::new(&ids));
         assert!(
             m.render_failures().is_empty(),
-            "the fixture's pair leaves the model profile out: the assignment is the news"
+            "the fixture's pair leaves the model profile out: the entry add is the news"
         );
         let before = snapshot(&WATCH);
-        let answer = m
-            .set_model_profile(&desktop, "default", "qwen", "on")
-            .map(|_| ());
+        let answer = m.add_instance_profile_model(&desktop, "default", "qwen");
         assert!(
-            over(&m, &answer, "qwen", "default", need, usable_of(&["CUDA0"])),
-            "assigning a model profile that fits the node's two cards is reported for an \
+            answer.is_ok() && reported(&m, "qwen", "default", need, usable_of(&["CUDA0"])),
+            "an entry add of a model profile that fits the node's two cards is reported for an \
              instance whose server profile names one of them, and its pair stands: {answer:?}"
         );
         kept(&before);
@@ -7314,18 +5521,22 @@ pub(crate) fn manager_pair_memory_check_e2e() {
     //
     // The instance runs a profile naming both cards, where the model profile
     // fits. The switch to a one-card server profile shrinks `available`, so the
-    // render is judged and the switch lands (IP3c): the record moves, and the
-    // instance keeps its last good pair, reported over the one card.
+    // render is judged and the switch lands (IP3c): the instance profile's
+    // server key moves, and the instance keeps its last good pair, reported
+    // over the one card.
     {
         record("wide");
         profile_with("wide", "CUDA0,CUDA1", 8080);
         profile_with("narrow", "CUDA0", 8090);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "wide", &["qwen"]), ("narrow", "narrow", &[])],
+        );
         let m = manager_on(FakeGpus::new(&ids));
         let before = snapshot(&WATCH);
         let answer = m
-            .set_server_profile(&desktop, "default", "narrow")
+            .set_instance_profile_server(&desktop, "default", "narrow")
             .map(|_| ());
         assert!(
             over(&m, &answer, "qwen", "default", need, usable_of(&["CUDA0"])),
@@ -7333,11 +5544,10 @@ pub(crate) fn manager_pair_memory_check_e2e() {
              switch to a one-card server profile, naming the MiB that card has: {answer:?}"
         );
         kept(&before);
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            "[default]\nServerProfile = narrow\n",
-            "the switch landed: the record names the profile it was asked for, and the pair \
-             above is the last good one"
+        assert!(
+            text_of(INSTANCE_PROFILES_FILE).contains("ServerProfile = narrow"),
+            "the switch landed: the instance profile names the server profile it was asked \
+             for, and the pair above is the last good one"
         );
     }
     // R3-PIN-6 END
@@ -7352,7 +5562,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "CUDA0,CUDA1", 8080);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(FakeGpus::new(&ids));
         let before = snapshot(&WATCH);
         let answer = m.write_file(
@@ -7385,17 +5595,20 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         profile_with("over1", "CUDA0", 8080);
         profile_with("over2", "CUDA0", 8090);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "over1", &["qwen"]), ("over2", "over2", &[])],
+        );
         let m = manager_on(FakeGpus::new(&ids));
         assert_eq!(
-            m.set_server_profile(&desktop, "default", "over2")
+            m.set_instance_profile_server(&desktop, "default", "over2")
                 .map(|_| ()),
             Ok(()),
             "a model profile already over the card it runs on is not re-judged at a switch: \
              it stays over, this write moved the profile, not the need"
         );
         assert!(
-            text_of(INSTANCES_FILE).contains("ServerProfile = over2"),
+            text_of(INSTANCE_PROFILES_FILE).contains("ServerProfile = over2"),
             "the switch landed"
         );
 
@@ -7404,7 +5617,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("over3");
         profile_with("over3", "CUDA0", 8080);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("over3", &["qwen"]);
         let m = manager_on(FakeGpus::new(&ids));
         let edited = "[Server]\nPort = 8080\nHostname = 127.0.0.1\nDevices = CUDA0\nThreads = 8\n";
         assert_eq!(
@@ -7429,15 +5642,19 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         profile_with("pair1", "CUDA0,CUDA1", 8080);
         profile_with("cpu", "none", 8090);
         pool_files(&on_text, "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "pair1", &["qwen"]), ("cpu", "cpu", &[])],
+        );
         let m = manager_on(FakeGpus::new(&ids));
         assert_eq!(
-            m.set_server_profile(&desktop, "default", "cpu").map(|_| ()),
+            m.set_instance_profile_server(&desktop, "default", "cpu")
+                .map(|_| ()),
             Ok(()),
             "a switch to a `none` server profile names no GPU: the memory check is skipped"
         );
         assert!(
-            text_of(INSTANCES_FILE).contains("ServerProfile = cpu"),
+            text_of(INSTANCE_PROFILES_FILE).contains("ServerProfile = cpu"),
             "the switch landed"
         );
     }
@@ -7459,13 +5676,16 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         profile_with("wide", "CUDA0,CUDA1", 8080);
         profile_with("narrow", "CUDA0", 8090);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "wide", &["qwen"]), ("narrow", "narrow", &[])],
+        );
         let gpus = FakeGpus::new(&ids);
         let asked = gpus.asked.clone();
         let m = manager_on(gpus);
         let base = asked.lock().unwrap().len();
         assert_eq!(
-            m.set_server_profile(&desktop, "default", "narrow")
+            m.set_instance_profile_server(&desktop, "default", "narrow")
                 .map(|_| ()),
             Ok(()),
             "fixture: the switch of an instance whose render holds no model profile lands"
@@ -7484,13 +5704,19 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         profile_with("wide2", "CUDA0,CUDA1", 8100);
         profile_with("narrow2", "CUDA0", 8110);
         pool_files("[fetch]\nhf-repo = a/b\n", "");
-        assignments("[default]\nfetch = on\n");
+        write_pool(
+            &sys,
+            &[
+                ("default", "wide2", &["fetch"]),
+                ("narrow2", "narrow2", &[]),
+            ],
+        );
         let gpus = FakeGpus::new(&ids);
         let asked = gpus.asked.clone();
         let m = manager_on(gpus);
         let base = asked.lock().unwrap().len();
         assert_eq!(
-            m.set_server_profile(&desktop, "default", "narrow2")
+            m.set_instance_profile_server(&desktop, "default", "narrow2")
                 .map(|_| ()),
             Ok(()),
             "fixture: the switch of an instance whose model profile names no file lands"
@@ -7514,7 +5740,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "CUDA0,CUDA1", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let gpus = FakeGpus::new(&ids);
         let asked = gpus.asked.clone();
         let m = manager_on(gpus);
@@ -7540,7 +5766,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "CUDA0,CUDA1", 8080);
         pool_files("[fetch]\nhf-repo = a/b\n", "");
-        assignments("[default]\nfetch = on\n");
+        in_effect("default", &["fetch"]);
         let gpus = FakeGpus::new(&ids);
         let asked = gpus.asked.clone();
         let m = manager_on(gpus);
@@ -7576,7 +5802,7 @@ pub(crate) fn manager_pair_memory_check_e2e() {
         record("default");
         profile_with("default", "ROCm0,ROCm9", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(FakeGpus::new(&[("ROCm0", card), ("CUDA1", card)]));
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &on_text, false);
@@ -7612,8 +5838,9 @@ pub(crate) fn manager_pair_memory_check_e2e() {
 /// any GPU named outside, and the node's probe is not asked. Refused with
 /// `model-profile-device-outside`, `[model profile, instance, key, device]`,
 /// writing nothing, at the points R3's memory check already stands: a model
-/// profile write (both `check_contents` and `set_model_profile`, judged on the
-/// new text), an assignment, `SetServerProfile` and a save of an in-use server
+/// profile write (both `check_contents` and the pool write, judged on the new
+/// text), an entry added to an instance profile, the switch of an instance
+/// profile's server profile and a save of an in-use server
 /// profile that narrows `Devices`, where as in R3 only a profile that passes
 /// the old set and fails the new one is refused: what was already outside is
 /// never re-judged.
@@ -7722,13 +5949,19 @@ pub(crate) fn manager_device_bound_check_e2e() {
         std::fs::write(sys.join("models.ini"), on).expect("models.ini");
         std::fs::write(sys.join("models.ini.disabled"), off).expect("models.ini.disabled");
     };
-    let assignments = |text: &str| {
-        std::fs::write(sys.join("assignments.ini"), text).expect("assignments.ini");
-    };
+    // IP4f (`ARCHITECTURE.md` "Instance profiles"): the assignment record is
+    // retired, so a model profile is in effect on an instance when the instance
+    // profile that instance runs lists it. `in_effect` writes those entries.
+    // The pool as a block seeds it: the instance profile `default` running the
+    // server profile `server` and listing `models`.
+    let in_effect =
+        |server: &str, models: &[&str]| write_pool(&sys, &[("default", server, models)]);
     let record = |profile: &str| {
         std::fs::write(
             sys.join(INSTANCES_FILE),
-            format!("[default]\nServerProfile = {profile}\n"),
+            format!(
+                "[default]\nServerProfile = {profile}\nInstanceProfile = default\n{PRE_MIGRATION}"
+            ),
         )
         .expect(INSTANCES_FILE);
     };
@@ -7778,7 +6011,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
     };
 
     const WATCH: [&str; 9] = [
-        "assignments.ini",
+        INSTANCE_PROFILES_FILE,
         "instances.ini",
         "models.ini",
         "models.ini.disabled",
@@ -7805,7 +6038,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -7830,7 +6063,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         let lowered = draft("rocm0");
         assert_eq!(
@@ -7851,7 +6084,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         let off_vision = mmproj("none");
         assert_eq!(
@@ -7870,7 +6103,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = off\n");
+        in_effect("default", &[]);
         let m = manager_on(gpus());
         assert_eq!(
             m.write_file(&desktop, "models.ini", &draft1, false),
@@ -7883,15 +6116,15 @@ pub(crate) fn manager_device_bound_check_e2e() {
 
     // ── DB-PIN-5 BEGIN. the same refusal at an assignment ──────────────────
     //
-    // `set_model_profile` is the path that renders the new record text: the
-    // profile sits on disk with `device-draft = ROCm1` and the assignment `on`
-    // puts it in effect on the `ROCm0` instance, so the record lands, the verb
-    // reports the instance, and its pair keeps its bytes.
+    // The entry add is the path that renders the new entries: the profile sits
+    // on disk with `device-draft = ROCm1` and the entry puts it in effect on
+    // the `ROCm0` instance, so the pool lands, the verb reports the instance,
+    // and its pair keeps its bytes.
     {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files(&draft1, "");
-        assignments("[default]\nqwen = off\n");
+        in_effect("default", &[]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -7899,12 +6132,12 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .set_model_profile(&desktop, "default", "qwen", "on")
+            .add_instance_profile_model(&desktop, "default", "qwen")
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "device-draft", "ROCm1"),
-            "assigning a profile naming a GPU outside the instance's server profile is reported \
-             by `set_model_profile`, judging the new record text: {answer:?}"
+            "an entry add of a profile naming a GPU outside the instance's server profile is \
+             reported, judging the new entries: {answer:?}"
         );
         kept(&before);
     }
@@ -7921,7 +6154,10 @@ pub(crate) fn manager_device_bound_check_e2e() {
         profile_with("wide", "ROCm0,ROCm1", 8080);
         profile_with("narrow", "ROCm0", 8090);
         pool_files(&draft1, "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "wide", &["qwen"]), ("narrow", "narrow", &[])],
+        );
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -7929,18 +6165,17 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .set_server_profile(&desktop, "default", "narrow")
+            .set_instance_profile_server(&desktop, "default", "narrow")
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "device-draft", "ROCm1"),
             "a switch to a server profile that leaves a named GPU outside is reported: {answer:?}"
         );
         kept(&before);
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            "[default]\nServerProfile = narrow\n",
-            "the switch landed: the record names the profile it was asked for, and the pair \
-             above is the last good one"
+        assert!(
+            text_of(INSTANCE_PROFILES_FILE).contains("ServerProfile = narrow"),
+            "the switch landed: the instance profile names the server profile it was asked \
+             for, and the pair above is the last good one"
         );
     }
     // DB-PIN-6 END
@@ -7950,7 +6185,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0,ROCm1", 8080);
         pool_files(&draft1, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -7987,23 +6222,26 @@ pub(crate) fn manager_device_bound_check_e2e() {
         profile_with("wide", "ROCm0,CUDA1", 8080);
         profile_with("narrow", "ROCm0", 8090);
         pool_files(&draft("ROCm2"), "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "wide", &["qwen"]), ("narrow", "narrow", &[])],
+        );
         let m = manager_on(gpus());
         assert_eq!(
-            m.set_server_profile(&desktop, "default", "narrow")
+            m.set_instance_profile_server(&desktop, "default", "narrow")
                 .map(|_| ()),
             Ok(()),
             "a profile already outside the set the instance runs is not re-judged at a switch"
         );
         assert!(
-            text_of(INSTANCES_FILE).contains("ServerProfile = narrow"),
+            text_of(INSTANCE_PROFILES_FILE).contains("ServerProfile = narrow"),
             "the switch landed"
         );
 
         record("default");
         profile_with("default", "ROCm0,CUDA1", 8080);
         pool_files(&draft("ROCm2"), "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert_eq!(
             m.write_file(
@@ -8027,7 +6265,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_plain("default", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert_eq!(
             m.write_file(&desktop, "models.ini", &draft1, false),
@@ -8042,7 +6280,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "none", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -8066,14 +6304,13 @@ pub(crate) fn manager_device_bound_check_e2e() {
     // the bound counts it, naming the profile the value lands on. No client
     // write carries a `[*]` (it is refused `invalid-model-profile-id`), so the
     // cascade sits on disk as a hand edit and is judged where the pool is read
-    // FROM DISK: at `set_model_profile`, the assignment that puts the profile
-    // in effect.
+    // FROM DISK: at the entry add, which puts the profile in effect.
     {
         record("default");
         profile_with("default", "ROCm0", 8080);
         let cascaded = format!("[*]\ndevice-draft = ROCm1\n[qwen]\nmodel = {path}\nctx-size = 8\n");
         pool_files(&cascaded, "");
-        assignments("[default]\nqwen = off\n");
+        in_effect("default", &[]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -8081,12 +6318,12 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .set_model_profile(&desktop, "default", "qwen", "on")
+            .add_instance_profile_model(&desktop, "default", "qwen")
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "device-draft", "ROCm1"),
             "a `device-draft` the `[*]` section carries cascades into `[qwen]` and is judged \
-             as the section's own at the assignment that puts it in effect: {answer:?}"
+             as the section's own at the entry add that puts it in effect: {answer:?}"
         );
         kept(&before);
     }
@@ -8106,7 +6343,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -8139,7 +6376,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files(&ot("ROCm1"), "");
-        assignments("[default]\nqwen = off\n");
+        in_effect("default", &[]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -8147,7 +6384,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .set_model_profile(&desktop, "default", "qwen", "on")
+            .add_instance_profile_model(&desktop, "default", "qwen")
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "override-tensor", "ROCm1"),
@@ -8160,7 +6397,10 @@ pub(crate) fn manager_device_bound_check_e2e() {
         profile_with("wide", "ROCm0,ROCm1", 8080);
         profile_with("narrow", "ROCm0", 8090);
         pool_files(&ot("ROCm1"), "");
-        assignments("[default]\nqwen = on\n");
+        write_pool(
+            &sys,
+            &[("default", "wide", &["qwen"]), ("narrow", "narrow", &[])],
+        );
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -8168,7 +6408,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m
-            .set_server_profile(&desktop, "default", "narrow")
+            .set_instance_profile_server(&desktop, "default", "narrow")
             .map(|_| ());
         assert!(
             outside(&m, &answer, "qwen", "default", "override-tensor", "ROCm1"),
@@ -8181,7 +6421,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0,ROCm1", 8080);
         pool_files(&ot("ROCm1"), "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -8212,7 +6452,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0,CUDA1", 8080);
         pool_files(&ot_rocm2, "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert_eq!(
             m.write_file(
@@ -8246,7 +6486,7 @@ pub(crate) fn manager_device_bound_check_e2e() {
         record("default");
         profile_with("default", "ROCm0", 8080);
         pool_files("", "");
-        assignments("[default]\nqwen = on\n");
+        in_effect("default", &["qwen"]);
         let m = manager_on(gpus());
         assert!(
             m.render_failures().is_empty(),
@@ -9856,8 +8096,7 @@ pub(crate) fn manager_server_profile_crud_e2e() {
 ///
 /// `CreateInstance(engine, id, serverProfile)` writes under `configure` and the
 /// `writing` lock, one action record with the id as its target, and writes in
-/// one order: a stale `[id]` section of `assignments.ini` (only a hand edit
-/// leaves one) is deleted, the render `models@<id>.ini` is written from
+/// one order: the render `models@<id>.ini` is written from
 /// [`Manager`]'s own render, and only then is `[id]` with
 /// `ServerProfile = <profile>` and the `Port` the node proposes (the first free
 /// one at or above 8581) appended to `instances.ini`: the record is the
@@ -9872,11 +8111,10 @@ pub(crate) fn manager_server_profile_crud_e2e() {
 /// seen stopped (`inactive` or `failed`): `default` is `instance-protected`,
 /// anything else and a state that cannot be read is `instance-running` or the
 /// failure. Then, each step idempotent and the record last, it calls the new
-/// [`ServiceControl::remove`], deletes the `assignments.ini` section, the
-/// render and the record section. It leaves the server profile, the model
-/// profiles, the state directory and every other instance's bytes, and a
-/// failure at the service manager leaves the record: the instance stays listed
-/// and stopped, and a second call finishes it.
+/// [`ServiceControl::remove`], removes the render and the record section. It
+/// leaves the server profile, the model profiles, the state directory and every
+/// other instance's bytes, and a failure at the service manager leaves the
+/// record: the instance stays listed and stopped, and a second call finishes it.
 #[cfg(test)]
 pub(crate) fn manager_instance_crud_e2e() {
     use fakes::{
@@ -10122,13 +8360,15 @@ pub(crate) fn manager_instance_crud_e2e() {
         let mut service = FakeService::new();
         service.state = UnitState::Active;
         let m = core_with(service, true, FakeGroup::new(), log);
-        // A stale `[newone]` section of the assignments, the mark of an id used
-        // before: the create leaves that id assigned nothing.
+        // A `[newone]` section left by an earlier install: the record is retired
+        // (IP4f, `ARCHITECTURE.md` "Instance profiles", slice IP4 part f), so the
+        // create is not the one who cleans it.
         std::fs::write(
             sys.join(ASSIGNMENTS_FILE),
             "[lan-2]\nqwen = on\n\n[newone]\nqwen = on\nother = off\n",
         )
         .expect(ASSIGNMENTS_FILE);
+        let retired_record = bytes_of(ASSIGNMENTS_FILE);
         let before = listing();
         assert_eq!(
             m.create_instance(&member, ENGINE, "newone", "free"),
@@ -10146,15 +8386,10 @@ pub(crate) fn manager_instance_crud_e2e() {
              and every byte before it is the seed's, the note included"
         );
         assert_eq!(
-            section(&text_of(ASSIGNMENTS_FILE), "newone"),
-            "",
-            "the stale section is gone"
-        );
-        assert_eq!(
-            text_of(ASSIGNMENTS_FILE),
-            "[lan-2]\nqwen = on\n\n",
-            "every other assignment is the file's own: the section is cut out, \
-             its separating blank line left as `delete_section` leaves it"
+            bytes_of(ASSIGNMENTS_FILE),
+            retired_record,
+            "IP4f: a create writes no byte of the retired assignment record, not even the \
+             stale section of the id it is creating"
         );
         assert!(
             !pai_core::launch::has_model_profiles_in(&render_of("newone")),
@@ -10555,6 +8790,7 @@ pub(crate) fn manager_instance_crud_e2e() {
         let record = text_of(INSTANCES_FILE);
         let profile_bytes = bytes_of("server@lan-2.ini");
         let render_bytes = bytes_of("models@default.ini");
+        let retired_record = bytes_of(ASSIGNMENTS_FILE);
         assert_eq!(m.remove_instance(&member, "lan-2"), Ok(()));
 
         let taken = taken();
@@ -10575,14 +8811,10 @@ pub(crate) fn manager_instance_crud_e2e() {
             "the render is gone: the launch reads the record, and there is none"
         );
         assert_eq!(
-            pai_core::ini::text::section_text(&text_of(ASSIGNMENTS_FILE), "lan-2"),
-            None,
-            "the assignments section is gone"
-        );
-        assert_eq!(
-            section(&text_of(ASSIGNMENTS_FILE), "newone"),
-            "",
-            "and no other"
+            bytes_of(ASSIGNMENTS_FILE),
+            retired_record,
+            "IP4f: a remove writes no byte of the retired assignment record: the section of \
+             the id it removes stays, and every other"
         );
         let after = text_of(INSTANCES_FILE);
         assert!(
@@ -10812,942 +9044,6 @@ pub(crate) fn manager_instance_crud_e2e() {
         );
     }
 }
-/// the node's server profiles (protocol 3, its `As` form and the same name over
-/// the pipe). It writes one key, the `ServerProfile` of the instance's section
-/// of `instances.ini`, and the instance's next launch reads the profile the key
-/// names. The profile a switch aims at is unused at that moment, so the port
-/// check of a profile save (`check_address`, which judges a profile no instance
-/// runs against nothing) judges nothing here: the switch judges the target's
-/// address against every other instance's profile and against the web service's,
-/// leaving out the profile the switching instance runs now. A call answers
-/// before it writes: an id that is no instance (`InvalidId`, `NoInstance`), a
-/// profile the engine has none of (`NoServerProfile`, naming it), a profile
-/// another instance runs (`ServerProfileInUse`, naming the profile and that
-/// instance), an address the switch would take (`AddressInUse`, naming the
-/// instance, or the web service as itself) and a `ModelsMax` under the loads the
-/// instance's render starts (`load-on-startup-over-max`, naming the instance)
-/// each write nothing, and a file that cannot be read is answered its own kind
-/// rather than as an empty one. Guarded as a write of a served file is:
-/// `configure` first, the `As` form answered only for the bff's account and a
-/// current member of `pai`, and one record of the action log per call, done or
-/// refused.
-#[cfg(test)]
-pub(crate) fn manager_set_server_profile_e2e() {
-    use fakes::{
-        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
-    };
-
-    let dir = tempfile::tempdir().expect("tempdir");
-    crate::paths::redirect_for_tests(dir.path());
-    let sys = crate::paths::engine_config_dir();
-    std::fs::create_dir_all(&sys).expect("engine config dir");
-    let framework = crate::paths::system_config_dir();
-    std::fs::create_dir_all(&framework).expect("framework config dir");
-
-    // The bff's account, its request for alice (a member of `pai` in
-    // [`FakePasswords`]) and for bob (who is not), and a desktop caller of its
-    // own.
-    let bff = Caller(":1.9".into());
-    let member = Requester {
-        caller: bff.clone(),
-        principal: Some(Principal("alice".into())),
-    };
-    let outsider = Requester {
-        caller: bff.clone(),
-        principal: Some(Principal("bob".into())),
-    };
-    let desktop = Caller(":1.42".into());
-    let core = |allow: bool, passwords: FakePasswords, log: FakeActionLog| {
-        Manager::new(
-            FakeService::new(),
-            FakeAuthority::new(allow).quietly(true).bff(&bff),
-            FakeResolver::lan(),
-        )
-        .with_group(FakeGroup::new())
-        .with_passwords(passwords)
-        .with_log(log)
-    };
-    let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
-    let bytes_of = |name: &str| std::fs::read(sys.join(name)).expect("bytes");
-    let section =
-        |text: &str, id: &str| pai_core::ini::text::section_text(text, id).unwrap_or_default();
-    let keys_of = |text: &str, id: &str, key: &str| -> Vec<String> {
-        section(text, id)
-            .lines()
-            .filter(|line| line.trim_start().starts_with(&format!("{key} ")))
-            .map(|line| line.to_string())
-            .collect()
-    };
-    let listing = || -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(&sys)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    };
-    let records =
-        |lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| lines.lock().unwrap().clone();
-    let profile = |name: &str, text: &str| {
-        std::fs::write(sys.join(format!("server@{name}.ini")), text).expect("server profile");
-    };
-    let no_profile = |name: &str| -> Result<Affected, ManagerError> {
-        Err(ManagerError::NoServerProfile(name.to_string()))
-    };
-    let in_use = |name: &str, id: &str| -> Result<Affected, ManagerError> {
-        Err(ManagerError::ServerProfileInUse(
-            name.to_string(),
-            id.to_string(),
-        ))
-    };
-    let taken = |who: &str| -> Result<Affected, ManagerError> {
-        Err(ManagerError::AddressInUse(who.to_string()))
-    };
-    // The cap news this phase is about, its three args whole. The cap is a fit
-    // check of ONE instance (IP3c, `ARCHITECTURE.md` "Convergence"): the switch
-    // that brings the news LANDS, the instance whose render it stops keeps the
-    // pair it has, and that write's own render pass reports the check's key with
-    // the same three args. True when the answer is that.
-    let over_max = |m: &Manager<FakeService, FakeAuthority, FakeResolver>,
-                    answer: &Result<Affected, ManagerError>,
-                    count: &str,
-                    max: &str,
-                    id: &str|
-     -> bool {
-        answer.is_ok()
-            && m.not_converged_locked()
-                .expect("the rows")
-                .iter()
-                .any(|row| {
-                    row.instance == id
-                        && row.key == "load-on-startup-over-max"
-                        && row.args == [count.to_string(), max.to_string(), id.to_string()]
-                })
-    };
-    // The model profile renders of the two instances: a server profile switch
-    // writes no model profile text, so these bytes must not move.
-    let renders = || -> Vec<(String, String)> {
-        ["models@default.ini", "models@lan-2.ini"]
-            .iter()
-            .map(|name| (name.to_string(), text_of(name)))
-            .collect()
-    };
-    // The whole pair of the two instances: the model list and the launch. A
-    // switch whose instance does not fit leaves BOTH halves where they stand
-    // (IP3c: the instance keeps its last good pair).
-    let pair = || -> Vec<(String, String)> {
-        [
-            "models@default.ini",
-            "models@lan-2.ini",
-            "launch@default.ini",
-            "launch@lan-2.ini",
-        ]
-        .iter()
-        .map(|name| (name.to_string(), text_of(name)))
-        .collect()
-    };
-    // The instance's launch, read after a switch: `flag` is the value of a flag
-    // in its argument list, `None` when the launch carries none.
-    let exe = dir
-        .path()
-        .join("bin")
-        .join(crate::paths::binary_name("llama-server"));
-    let launch = |id: &str| {
-        crate::launch::instance_command(id, &exe).expect("the instance has a profile to launch")
-    };
-    let flag = |cmd: &std::process::Command, name: &str| -> Option<String> {
-        let args: Vec<String> = cmd
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let i = args.iter().position(|a| a == name)?;
-        args.get(i + 1).cloned()
-    };
-
-    // The record, seeded the way an earlier write leaves it: a comment, a key
-    // of its own, a `;` comment and a blank line in front of the next section.
-    // The verb writes one key of one section, so the file it writes is compared
-    // byte for byte with these bytes.
-    const SEEDED: &str = "# the manager's own record\n[default]\nServerProfile = default\n; a note of its own\nnote = keep me\n\n[lan-2]\nServerProfile = lan-2\n";
-    std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-    // The server profiles. `own` shares `default`'s 8080 (one in use, one
-    // spare), `clash` shares `lan-2`'s 8081 (spare), `big` sits on the free
-    // 8082, `on-bff` on the web service's default port, `tiny` caps the pool at
-    // 1, `roomy` at 3.
-    profile("default", "[Server]\nPort = 8080\nHostname = 127.0.0.1\n");
-    profile("lan-2", "[Server]\nPort = 8081\nHostname = 127.0.0.1\n");
-    profile("own", "[Server]\nPort = 8080\nHostname = 127.0.0.1\n");
-    profile("clash", "[Server]\nPort = 8081\nHostname = 127.0.0.1\n");
-    profile("big", "[Server]\nPort = 8082\nHostname = 127.0.0.1\n");
-    profile("on-bff", "[Server]\nPort = 8590\nHostname = 127.0.0.1\n");
-    profile(
-        "tiny",
-        "[Server]\nPort = 8083\nHostname = 127.0.0.1\nModelsMax = 1\n",
-    );
-    profile(
-        "roomy",
-        "[Server]\nPort = 8084\nHostname = 127.0.0.1\nModelsMax = 3\n",
-    );
-    // The pool: three model profiles that load on startup and one that does
-    // not. The switched-off half asks for a load too, so the count a check
-    // reads is a render's, never the pool's.
-    let pool = real_model_files(dir.path(), "[a]\nmodel = /models/a.gguf\nload-on-startup = true\n\n[b]\nmodel = /models/b.gguf\nload-on-startup = true\n\n[c]\nmodel = /models/c.gguf\nload-on-startup = true\n\n[d]\nmodel = /models/d.gguf\n");
-    let off_pool = real_model_files(
-        dir.path(),
-        "[m]\nmodel = /models/m.gguf\nload-on-startup = true\n",
-    );
-    std::fs::write(sys.join("models.ini"), &pool).expect("models.ini");
-    std::fs::write(sys.join("models.ini.disabled"), &off_pool).expect("models.ini.disabled");
-    // The assignments, per instance: `default` inherits the pool, so its render
-    // starts three model profiles; `lan-2` switches all three off, so its
-    // render starts none. The same profile caps one and caps nothing for the
-    // other, which is what the per-instance rule is for.
-    std::fs::write(
-        sys.join("assignments.ini"),
-        "[default]\n* = inherit\n\n[lan-2]\n* = inherit\na = off\nb = off\nc = off\n",
-    )
-    .expect("assignments.ini");
-
-    {
-        let log = FakeActionLog::new();
-        let lines = log.lines.clone();
-        let m = core(true, FakePasswords::new(), log);
-        assert!(
-            m.render_failures().is_empty(),
-            "the fixture's record renders every instance"
-        );
-        assert_eq!(
-            flag(&launch("default"), "--port").as_deref(),
-            Some("8080"),
-            "the fixture: the launch reads the profile the section names"
-        );
-        let before = listing();
-        let kept = renders();
-
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "big").map(|_| ()),
-            Ok(()),
-            "a spare profile on a port nobody runs"
-        );
-        let written = text_of(INSTANCES_FILE);
-        assert_eq!(
-            written,
-            SEEDED.replace("ServerProfile = default", "ServerProfile = big"),
-            "one key of one section: every other byte of the record, the comment, the `;` comment, the key of its own and the blank line in front of the next section, as it was"
-        );
-        assert_eq!(
-            keys_of(&written, "default", "ServerProfile"),
-            vec!["ServerProfile = big".to_string()],
-            "the key is replaced, not added to"
-        );
-        assert_eq!(
-            section(&written, "lan-2"),
-            "[lan-2]\nServerProfile = lan-2\n",
-            "the section of another instance is kept as it was"
-        );
-        let cmd = launch("default");
-        assert_eq!(
-            flag(&cmd, "--port").as_deref(),
-            Some("8082"),
-            "the next launch of the instance is the new profile's port"
-        );
-        assert_eq!(
-            flag(&cmd, "--models-preset").as_deref(),
-            Some(sys.join("models@default.ini").to_string_lossy().as_ref()),
-            "and its model profiles stay the render of the instance id, not of the profile"
-        );
-
-        // A profile that caps the pool: its own key reaches the launch.
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "roomy")
-                .map(|_| ()),
-            Ok(()),
-            "a cap equal to the loads the instance starts is not over it"
-        );
-        let cmd = launch("default");
-        assert_eq!(
-            flag(&cmd, "--port").as_deref(),
-            Some("8084"),
-            "the second switch landed"
-        );
-        assert_eq!(
-            flag(&cmd, "--models-max").as_deref(),
-            Some("3"),
-            "the new profile's cap, read from its file"
-        );
-
-        // Back to the profile it started on.
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "default")
-                .map(|_| ()),
-            Ok(()),
-            "a switch back"
-        );
-        assert_eq!(
-            keys_of(&text_of(INSTANCES_FILE), "default", "ServerProfile"),
-            vec!["ServerProfile = default".to_string()],
-            "one key after three switches, not three"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            SEEDED,
-            "the record is the bytes it was before the switches"
-        );
-        assert_eq!(listing(), before, "the verb creates no file of its own");
-        for (name, text) in kept {
-            assert_eq!(
-                text_of(&name),
-                text,
-                "and renders nothing: a server profile carries no model profile text, and the render's name is the instance's, not the profile's: {name}"
-            );
-        }
-        assert_eq!(
-            records(&lines),
-            vec![
-                r#"action="set_server_profile" target="default" caller=":1.42" principal=- outcome=ok"#.to_string();
-                3
-            ],
-            "one record per call: the verb's action, the instance as its target, the caller, no principal as a bare -, ok"
-        );
-    }
-
-    {
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let seed = text_of(INSTANCES_FILE);
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "lan-3", "big"),
-            Err(ManagerError::NoInstance),
-            "an id that is no section of the record"
-        );
-        for bad in ["", "../x", "Default", "a_b"] {
-            assert_eq!(
-                m.set_server_profile(&desktop, bad, "big"),
-                Err(ManagerError::InvalidId),
-                "not an instance id at all: {bad:?}"
-            );
-        }
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "every refusal above wrote nothing"
-        );
-        assert_eq!(listing(), before, "and created no file");
-    }
-
-    {
-        // A file outside the engine's directory, at the place a naive join of
-        // the name `../x` lands. It stays the fixture's, so the refusals below
-        // built no path.
-        std::fs::write(dir.path().join("x.ini"), b"not a profile\n").expect("outside marker");
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let seed = text_of(INSTANCES_FILE);
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "nope"),
-            no_profile("nope"),
-            "no `server@nope.ini` anywhere: the name the caller asked for comes back"
-        );
-        for bad in ["", "../x", "a/b", "Big", "x.ini"] {
-            assert_eq!(
-                m.set_server_profile(&desktop, "default", bad),
-                no_profile(bad),
-                "a name that builds no profile file, named back: {bad:?}"
-            );
-        }
-        assert_eq!(
-            std::fs::read(dir.path().join("x.ini")).expect("outside marker"),
-            b"not a profile\n",
-            "a name that builds no profile built no path beside it"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "every refusal above wrote nothing"
-        );
-        assert_eq!(listing(), before, "and created no file");
-    }
-
-    {
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let seed = text_of(INSTANCES_FILE);
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "lan-2"),
-            in_use("lan-2", "lan-2"),
-            "a profile another instance runs, naming the profile and that instance"
-        );
-        assert_eq!(
-            m.set_server_profile(&desktop, "lan-2", "default"),
-            in_use("default", "default"),
-            "the same rule read from the other section"
-        );
-        // The profile the instance already runs is no conflict with itself: the
-        // switching instance is out of the walk.
-        // The answer comes at once, from a write of nothing: a write of this
-        // record is an atomic rename that replaces the file, so the record that
-        // is still the same inode is the record the call never rewrote.
-        #[cfg(unix)]
-        let ino = {
-            use std::os::unix::fs::MetadataExt;
-            std::fs::metadata(sys.join(INSTANCES_FILE))
-                .expect("the record")
-                .ino()
-        };
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "default")
-                .map(|_| ()),
-            Ok(()),
-            "the profile it already runs is no conflict with itself"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            assert_eq!(
-                std::fs::metadata(sys.join(INSTANCES_FILE))
-                    .expect("the record")
-                    .ino(),
-                ino,
-                "the profile it runs is answered at once: the record is the file that was there, not a copy written over it"
-            );
-        }
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "the refusals above wrote nothing, and the accepted call changed no byte: {seed:?}"
-        );
-        assert_eq!(listing(), before, "and neither created a file");
-    }
-
-    {
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let seed = text_of(INSTANCES_FILE);
-        // `clash` is spare and sits on lan-2's 8081. A profile no instance runs
-        // binds nothing, so its own save is judged against nothing: the switch
-        // is where this address is refused.
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "clash"),
-            taken("lan-2"),
-            "a spare profile on the port of another instance, naming that instance"
-        );
-        // The web service: no `bff.ini` is its default address, 127.0.0.1:8590.
-        std::fs::remove_file(framework.join("bff.ini")).ok();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "on-bff"),
-            taken(BFF_NAME),
-            "the web service's address, named as itself"
-        );
-        // Its file names the address it holds: move the service to 9999 and
-        // 8590 is free, while 9999 is the service's.
-        std::fs::write(
-            framework.join("bff.ini"),
-            "[Bff]\nListen = 127.0.0.1:9999\n",
-        )
-        .expect("bff.ini");
-        profile("on-listen", "[Server]\nPort = 9999\nHostname = 127.0.0.1\n");
-        // The tree is snapshotted after this block's own seeds: the pin below
-        // says the refusals added no file of their own, and `server@on-listen.ini`
-        // is a seed of this block, not one of theirs.
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "on-listen"),
-            taken(BFF_NAME),
-            "the address `bff.ini` names is the one the service holds"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "every refusal above wrote nothing"
-        );
-        assert_eq!(
-            listing(),
-            before,
-            "and left no file of its own beside the record"
-        );
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "on-bff")
-                .map(|_| ()),
-            Ok(()),
-            "the service's default address is free once its file moved"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed.replace("ServerProfile = default", "ServerProfile = on-bff"),
-            "the accepted switch is the only key that moved"
-        );
-        std::fs::remove_file(framework.join("bff.ini")).ok();
-    }
-
-    {
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        // `own` is spare and holds 8080, which `default` runs right now: the
-        // switch binds nothing new, so it lands.
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "own").map(|_| ()),
-            Ok(()),
-            "a spare profile on the port the instance already runs"
-        );
-        assert_eq!(
-            keys_of(&text_of(INSTANCES_FILE), "default", "ServerProfile"),
-            vec!["ServerProfile = own".to_string()],
-            "and the key is the new profile"
-        );
-        // Moved: `default` runs `own` now, so lan-2's 8081 is back in the walk.
-        let seed = text_of(INSTANCES_FILE);
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "clash"),
-            taken("lan-2"),
-            "the instance's current profile is `own` now: lan-2 is not left out"
-        );
-        assert_eq!(text_of(INSTANCES_FILE), seed, "the refusal wrote nothing");
-        // An instance whose profile cannot be read is skipped, as a profile
-        // save skips it: nothing is judged on the defaults of a file that
-        // cannot be read, so 8081 is nobody's and `clash` lands.
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            b"[Server]\nPort = 8081\n\xed\xa0\xbf\n",
-        )
-        .expect("unreadable lan-2 profile");
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "clash")
-                .map(|_| ()),
-            Ok(()),
-            "an instance whose profile cannot be read binds no address"
-        );
-        std::fs::write(
-            sys.join("server@lan-2.ini"),
-            "[Server]\nPort = 8081\nHostname = 127.0.0.1\n",
-        )
-        .expect("lan-2 profile back");
-    }
-
-    {
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        assert!(
-            m.render_failures().is_empty(),
-            "the record's renders are rewritten from what is on disk"
-        );
-        let kept = pair();
-        // `default`'s render starts three model profiles, `tiny` caps them at 1.
-        // The count is that instance's own fit, so the switch LANDS and the
-        // instance is reported (IP3c): the cap of the server profile the record
-        // names is measured against the list the instance starts, and the pair
-        // that does not fit on it stays as it is.
-        let answer = m.set_server_profile(&desktop, "default", "tiny");
-        assert!(
-            over_max(&m, &answer, "3", "1", "default"),
-            "the new profile's cap under the loads the instance starts, the instance named last, and the count is the render's, not the pool's four: {answer:?}"
-        );
-        assert_eq!(
-            keys_of(&text_of(INSTANCES_FILE), "default", "ServerProfile"),
-            vec!["ServerProfile = tiny".to_string()],
-            "the record's key landed: the cap that is news for one instance does not stop the write"
-        );
-        for (name, text) in kept {
-            assert_eq!(
-                text_of(&name),
-                text,
-                "and the instance keeps the pair it had: {name}"
-            );
-        }
-        // The cap is each instance's own render's: the row names `default`
-        // alone, whose render starts three. `lan-2` switched its three off, so
-        // the same cap caps nothing for it and it is not reported.
-        assert_eq!(
-            m.not_converged_locked()
-                .expect("the rows")
-                .iter()
-                .map(|row| row.instance.clone())
-                .collect::<Vec<String>>(),
-            vec!["default".to_string()],
-            "the cap is judged on each instance's own list"
-        );
-        // The binding rule of this verb is intrinsic and unchanged (IP3c): the
-        // profile the first switch landed on is the profile `default` runs, so
-        // no other instance can take it.
-        assert_eq!(
-            m.set_server_profile(&desktop, "lan-2", "tiny"),
-            in_use("tiny", "default"),
-            "the profile the switch landed on is in use by that instance now"
-        );
-        // A profile with no `ModelsMax` caps nothing.
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "big").map(|_| ()),
-            Ok(()),
-            "no ModelsMax is no cap"
-        );
-        // A cap raised to the count lands: the rule is a cap check, judged on
-        // what the instance starts.
-        profile(
-            "tiny",
-            "[Server]\nPort = 8083\nHostname = 127.0.0.1\nModelsMax = 3\n",
-        );
-        assert_eq!(
-            m.set_server_profile(&desktop, "lan-2", "roomy").map(|_| ()),
-            Ok(()),
-            "and the instance on the raised profile moves on to the cap of 3"
-        );
-        let written = text_of(INSTANCES_FILE);
-        assert_eq!(
-            section(&written, "default"),
-            "[default]\nServerProfile = big\n; a note of its own\nnote = keep me\n\n",
-            "the switching sections, each its own: {written:?}"
-        );
-        assert_eq!(
-            section(&written, "lan-2"),
-            "[lan-2]\nServerProfile = roomy\n",
-            "the switch that landed for the refused instance's own id, in its own section, its only key the profile: {written:?}"
-        );
-        assert_eq!(
-            written,
-            SEEDED
-                .replace("ServerProfile = default", "ServerProfile = big")
-                .replace("ServerProfile = lan-2", "ServerProfile = roomy"),
-            "the record as it stood, only the two `ServerProfile` keys changed: the leading comment, the `;` comment, the key of a section's own and the blank line in front of the next section are the bytes they were, and the switch that is news for one instance moved only its own key: {written:?}"
-        );
-        // The `a`/`b`/`c` keys are the assignments' and stay there: this verb
-        // writes the record, never the assignments.
-        assert_eq!(
-            text_of("assignments.ini"),
-            "[default]\n* = inherit\n\n[lan-2]\n* = inherit\na = off\nb = off\nc = off\n",
-            "the assignments, where those keys live, are the bytes they were"
-        );
-    }
-
-    {
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        // The target profile with bytes that are no text. A profile read as
-        // empty lands as a switch to a profile with no port and no cap, so a
-        // file the manager cannot read must never be answered as an empty one.
-        profile("big", "[Server]\nPort = 8082\nHostname = 127.0.0.1\n");
-        std::fs::write(
-            sys.join("server@big.ini"),
-            b"[Server]\nPort = 8082\n\xed\xa0\xbf\n",
-        )
-        .expect("broken profile");
-        let record = bytes_of(INSTANCES_FILE);
-        let broken = bytes_of("server@big.ini");
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "big"),
-            Err(ManagerError::Io(std::io::ErrorKind::InvalidData)),
-            "a profile that cannot be read answers the read's own kind"
-        );
-        assert_eq!(
-            bytes_of(INSTANCES_FILE),
-            record,
-            "the record is the bytes that were there: the atomic write never replaced them"
-        );
-        assert_eq!(
-            bytes_of("server@big.ini"),
-            broken,
-            "and the profile the call read keeps its bytes"
-        );
-        assert_eq!(
-            listing(),
-            before,
-            "and the call left no file of its own behind: no temp, no render"
-        );
-        // A directory at the profile's path: the same answer, and the path
-        // stays what it is.
-        std::fs::remove_file(sys.join("server@big.ini")).expect("big out");
-        std::fs::create_dir(sys.join("server@big.ini")).expect("big dir");
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "big"),
-            Err(ManagerError::Io(std::io::ErrorKind::IsADirectory)),
-            "a directory at the profile's path answers the read's own kind"
-        );
-        assert!(
-            sys.join("server@big.ini").is_dir(),
-            "the directory is still there: nothing was renamed over it"
-        );
-        assert_eq!(
-            listing(),
-            before,
-            "and the call left no temp file of its own next to it"
-        );
-        std::fs::remove_dir(sys.join("server@big.ini")).expect("big dir out");
-        profile("big", "[Server]\nPort = 8082\nHostname = 127.0.0.1\n");
-        // The record itself unreadable: the read's own kind, not the empty list
-        // `paths::instance_ids` answers for a file it cannot read, and the
-        // record is never replaced with one the manager made up.
-        std::fs::write(
-            sys.join(INSTANCES_FILE),
-            b"[default]\nServerProfile = default\n\xed\xa0\xbf\n",
-        )
-        .expect("broken record");
-        let record = bytes_of(INSTANCES_FILE);
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "big"),
-            Err(ManagerError::Io(std::io::ErrorKind::InvalidData)),
-            "a record that cannot be read answers its read's own kind, it is not a record of no instances"
-        );
-        assert_eq!(
-            bytes_of(INSTANCES_FILE),
-            record,
-            "and its bytes are the bytes that were there"
-        );
-        assert_eq!(
-            listing(),
-            before,
-            "and the call left no file of its own behind"
-        );
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-    }
-
-    {
-        // The cap check judges the instance's render, and the render is cut by
-        // `assignments.ini`. A record there that cannot be read is not an empty
-        // one: answering it as if nothing were assigned lets through a switch
-        // the same call refuses while the file can be read.
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        let assignments =
-            "[default]\n* = inherit\n\n[lan-2]\n* = inherit\na = off\nb = off\nc = off\n";
-        std::fs::write(sys.join("assignments.ini"), assignments).expect("assignments.ini");
-        profile(
-            "tiny",
-            "[Server]\nPort = 8083\nHostname = 127.0.0.1\nModelsMax = 1\n",
-        );
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        // The fixture: with the record readable the switch goes as far as its
-        // cap, which is the news this call reports.
-        let answer = m.set_server_profile(&desktop, "default", "tiny");
-        assert!(
-            over_max(&m, &answer, "3", "1", "default"),
-            "the fixture: the same switch reaches its cap while the assignments can be read: {answer:?}"
-        );
-        // The fixture's switch LANDED (IP3c), so the record names `tiny` now.
-        // The calls below switch to it again, so the record goes back to the
-        // profile it named, which is what makes them switches.
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        // Bytes that are no text. The cap check runs in the render pass now
-        // (IP3c), and the pass reads the record with the convention every
-        // render had before the fit checks moved here: a file it cannot read
-        // reads as the empty one. So the switch LANDS, its key moves, and the
-        // rows are the ones the pass answers over the render it read. Nothing
-        // of the call's own is left behind.
-        std::fs::write(
-            sys.join("assignments.ini"),
-            b"[default]\n* = inherit\n\xed\xa0\xbf\n",
-        )
-        .expect("broken assignments");
-        let before = listing();
-        let answer = m.set_server_profile(&desktop, "default", "tiny");
-        assert!(
-            answer.is_ok(),
-            "an unreadable assignments.ini is the empty record the render pass has always              read, not a refusal of the switch: {answer:?}"
-        );
-        assert_eq!(
-            keys_of(&text_of(INSTANCES_FILE), "default", "ServerProfile"),
-            vec!["ServerProfile = tiny".to_string()],
-            "the record's key landed"
-        );
-        assert_eq!(
-            listing(),
-            before,
-            "and the call left no file of its own behind: no temp, no render"
-        );
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        // A directory at the record's path: the pass reads it as nothing, and
-        // the switch lands the same.
-        std::fs::remove_file(sys.join("assignments.ini")).expect("assignments out");
-        std::fs::create_dir(sys.join("assignments.ini")).expect("assignments dir");
-        let before = listing();
-        assert!(
-            m.set_server_profile(&desktop, "default", "tiny").is_ok(),
-            "a directory at the assignments path is the empty record the pass reads, not a              refusal"
-        );
-        assert_eq!(
-            keys_of(&text_of(INSTANCES_FILE), "default", "ServerProfile"),
-            vec!["ServerProfile = tiny".to_string()],
-            "and its key landed"
-        );
-        assert_eq!(
-            listing(),
-            before,
-            "and the call left no file of its own behind"
-        );
-        std::fs::remove_dir(sys.join("assignments.ini")).expect("assignments dir out");
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        std::fs::write(sys.join("assignments.ini"), assignments).expect("assignments.ini");
-    }
-
-    {
-        // Two instances naming one server profile by hand: each asking for the
-        // profile its own section already names is no conflict with the other,
-        // whichever of them sorts first, and the switch to it changes no byte.
-        let twin = "# the record as an editor left it\n[default]\nServerProfile = twin\n\n[zulu]\nServerProfile = twin\n";
-        std::fs::write(sys.join(INSTANCES_FILE), twin).expect(INSTANCES_FILE);
-        profile("twin", "[Server]\nPort = 8090\nHostname = 127.0.0.1\n");
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let record = bytes_of(INSTANCES_FILE);
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "twin")
-                .map(|_| ()),
-            Ok(()),
-            "the instance whose section sorts first asks for the profile it already names"
-        );
-        assert_eq!(
-            m.set_server_profile(&desktop, "zulu", "twin").map(|_| ()),
-            Ok(()),
-            "so does the one whose section sorts last: it names that profile too, the first instance is not the holder for it"
-        );
-        assert_eq!(
-            bytes_of(INSTANCES_FILE),
-            record,
-            "the switch to the profile a section already names changes no byte"
-        );
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        // The mode of the record the verb writes: the manager's config files
-        // are read by every client, so a write lands them 0644 whatever the
-        // process umask was, even over a file that was 0600. The umask is
-        // process-wide, so it is masked only around the call and restored
-        // before the first assert.
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        std::fs::set_permissions(
-            sys.join(INSTANCES_FILE),
-            std::fs::Permissions::from_mode(0o600),
-        )
-        .expect("0600 record");
-        let m = core(true, FakePasswords::new(), FakeActionLog::new());
-        let before = listing();
-        let guard = UmaskGuard::mask(nix::sys::stat::Mode::from_bits_retain(0o077));
-        let answer = m.set_server_profile(&desktop, "default", "big").map(|_| ());
-        let old_mask = guard.0;
-        drop(guard);
-        assert_eq!(
-            nix::sys::stat::umask(old_mask),
-            old_mask,
-            "the window restored the umask"
-        );
-        let mode = std::fs::metadata(sys.join(INSTANCES_FILE))
-            .ok()
-            .map(|f| f.permissions().mode());
-        let after = listing();
-        assert_eq!(answer, Ok(()), "the fixture: the switch lands");
-        assert_eq!(
-            mode.map(|f| f & 0o777),
-            Some(0o644),
-            "the record was 0600 and the process was masked 0o077: the written instances.ini is 0644"
-        );
-        assert_eq!(
-            after, before,
-            "and the write left no temp file of its own beside it"
-        );
-    }
-
-    {
-        // A caller without the right: NotAuthorized, nothing written.
-        let log = FakeActionLog::new();
-        let lines = log.lines.clone();
-        let m = core(false, FakePasswords::new(), log);
-        let seed = text_of(INSTANCES_FILE);
-        let before = listing();
-        assert_eq!(
-            m.set_server_profile(&desktop, "default", "big"),
-            Err(ManagerError::NotAuthorized),
-            "a caller outside `pai`, polkit refusing"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "a refused caller writes nothing"
-        );
-        assert_eq!(listing(), before, "and leaves no file of its own behind");
-        assert_eq!(
-            records(&lines),
-            vec![
-                r#"action="set_server_profile" target="default" caller=":1.42" principal=- outcome=refused"#.to_string()
-            ],
-            "the refusal is recorded as one record too"
-        );
-    }
-    {
-        // The bff acting for a member: the pair grants the call, the record
-        // names both.
-        let p = FakePasswords::new();
-        let asked_admin = p.asked_admin.clone();
-        let log = FakeActionLog::new();
-        let lines = log.lines.clone();
-        let m = core(true, p, log);
-        assert_eq!(
-            m.set_server_profile(&member, "default", "big").map(|_| ()),
-            Ok(()),
-            "the bff switches the server profile for a member of `pai`"
-        );
-        assert_eq!(
-            keys_of(&text_of(INSTANCES_FILE), "default", "ServerProfile"),
-            vec!["ServerProfile = big".to_string()],
-            "for the member"
-        );
-        assert_eq!(
-            *asked_admin.lock().unwrap(),
-            vec!["alice".to_string()],
-            "the membership of the principal, never of the caller"
-        );
-        assert_eq!(
-            *m.authority().asked_bff.lock().unwrap(),
-            vec![bff.clone()],
-            "the caller is checked first, at every call"
-        );
-        assert_eq!(
-            m.authority().asked.lock().unwrap().len(),
-            0,
-            "polkit is never asked for a principal: its subject is the bff"
-        );
-        assert_eq!(
-            records(&lines),
-            vec![
-                r#"action="set_server_profile" target="default" caller=":1.9" principal="alice" outcome=ok"#.to_string()
-            ],
-            "the record carries the caller and the principal"
-        );
-
-        // A principal outside `pai`: the call is refused and nothing is written.
-        std::fs::write(sys.join(INSTANCES_FILE), SEEDED).expect(INSTANCES_FILE);
-        let seed = text_of(INSTANCES_FILE);
-        assert_eq!(
-            m.set_server_profile(&outsider, "default", "own"),
-            Err(ManagerError::NotAuthorized),
-            "a right password of a caller outside `pai` is not enough"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "a refused principal writes nothing"
-        );
-
-        // A caller that is not the bff cannot name a principal at all.
-        let desktop_member = Requester {
-            caller: desktop.clone(),
-            principal: Some(Principal("alice".into())),
-        };
-        assert_eq!(
-            m.set_server_profile(&desktop_member, "default", "own"),
-            Err(ManagerError::NotAuthorized),
-            "only the bff answers for a signed-in member"
-        );
-        assert_eq!(
-            text_of(INSTANCES_FILE),
-            seed,
-            "and a caller outside the bff writes nothing"
-        );
-    }
-}
-
 /// The instance record: `instances.ini`, one section per instance. The list
 /// comes from its sections: a `server@<profile>.ini` no section names is no
 /// instance, and a section whose profile file is missing is an instance. A

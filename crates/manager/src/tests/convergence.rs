@@ -635,12 +635,12 @@ fn unmoved(m: &Arc<Core>, sys: &Path, verb: &str, running: &[&str], request: Val
 /// E2E phase: IP3c 7 and 8. The saves that re-render answer the design's
 /// object, the same as the entry add and remove: the model profile save (the pool
 /// write), the server profile save (the server profile write), the address, the
-/// entry save and the instance profile switch. Of the two switches the web UI's
-/// pages use, the server profile switch re-renders: the record names an instance
-/// profile, so the switch moves the `ServerProfile` key of the profile that
+/// entry save and the instance profile switch. The server profile switch
+/// re-renders: the record names an instance profile, so the switch moves the
+/// `ServerProfile` key of the profile that
 /// instance runs and its pair follows onto the new profile's cards. The model
-/// profile switch moves no render: the entry sections of the instance profile are
-/// the model list, so an assignment writes no render. `desk` runs and its card
+/// profile switch is retired with the assignment record (IP4f), so the phase
+/// pins the one switch that is left. `desk` runs and its card
 /// finds every render of the
 /// phase; `lab` does not run and its card refuses the entry grown to
 /// 131 072 tokens, so each save answers `desk` as the running instance it touched
@@ -736,25 +736,25 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
                "port": "8595", "revision": record()}),
     );
 
-    // ── 7d. The two verbs the web UI's pages use for the same two saves. The
-    // server profile switch lands and answers the object, and it re-renders: the
-    // record names an instance profile and the pool names the server profile one
-    // step behind it, so the switch of `desk` moves the `ServerProfile` key of
-    // `desk-gpu`, the profile `desk` runs, and `desk`'s pair follows it onto
-    // `free`'s card and port. `free` is the server profile no instance names
-    // (`lab` names `lab`, and one instance per server profile refuses that), and
-    // it sits on `CUDA0`, so the render the switch leaves fits. The model profile
-    // switch writes `assignments.ini`, and the entry sections of the instance
-    // profile the record names ARE the model list, so the assignment moves no
-    // render. Both answer `desk` all the same: 7a to 7c moved its pair away from
-    // the `applied` record marked before the phase, so it drifts, and a drifting
-    // running instance is what `running` carries. ────────────────────────────
+    // ── 7d. The switch the web UI's page uses for the server profile save. It
+    // lands and answers the object, and it re-renders: the record names an
+    // instance profile and the pool names the server profile one step behind it,
+    // so the switch of `desk-gpu` moves the `ServerProfile` key of the profile
+    // `desk` runs, and `desk`'s pair follows it onto `free`'s card and port.
+    // `free` is the server profile no instance names (`lab` names `lab`, and one
+    // instance per server profile refuses that), and it sits on `CUDA0`, so the
+    // render the switch leaves fits. The answer is `desk`: 7a to 7c moved its
+    // pair away from the `applied` record marked before the phase, so it drifts,
+    // and a drifting running instance is what `running` carries.
+    // (IP4f, `ARCHITECTURE.md`: the model profile switch is retired with the
+    // assignment record, so this phase pins the one switch that is left.) ─────
     converging(
         &m,
         &sys,
         "the server profile switch",
         &["desk"],
-        json!({"method": "SetServerProfile", "instance": "desk", "profile": "free"}),
+        json!({"method": "SetInstanceProfileServer", "profile": "desk-gpu",
+               "server_profile": "free"}),
     );
     assert!(
         pai_core::ini::text::section_text(&profiles(), "desk-gpu")
@@ -763,13 +763,6 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
         "IP3c 7d: the switch moved the ServerProfile key of the instance profile `desk` \
          runs: {}",
         profiles()
-    );
-    unmoved(
-        &m,
-        &sys,
-        "the model profile switch",
-        &["desk"],
-        json!({"method": "SetModelProfile", "instance": "desk", "profile": "alpha", "value": "on"}),
     );
 
     // ── 7e. The entry save over the frame: the verb the bus has and the frame
@@ -1830,9 +1823,10 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
     unmoved(
         &m,
         &sys,
-        "the model profile switch",
+        "the switch to the server profile the instance profile already runs",
         &[],
-        json!({"method": "SetModelProfile", "instance": "desk", "profile": "alpha", "value": "on"}),
+        json!({"method": "SetInstanceProfileServer", "profile": "desk-gpu",
+               "server_profile": "desk"}),
     );
 }
 

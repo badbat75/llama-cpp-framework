@@ -5,7 +5,7 @@
 //! on the manager fails instead of hanging.
 //!
 //! The answer (fe/briefs/api-contract.md, `GET /api/profiles/model`): 200 and
-//! `[{"id", "engine", "engineAvailable", "enabled", "model", "assignments"}]`,
+//! `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`,
 //! one entry per section of the engine's `models.ini` (enabled true) and
 //! `models.ini.disabled` (enabled false), read as the session's user:
 //! - `id` as the file spells it, `model` the section's `model` key as the
@@ -18,14 +18,11 @@
 //!   true for every row while llama.cpp is the only engine: there is no
 //!   engines route to check it against, so the row simply says the engine
 //!   that owns the model profile file is installed.
-//! - `assignments` is what the records of `assignments.ini` say about the
-//!   profile: `[{"instance", "value", "viaAll", "effective"}]`, sorted by
-//!   instance, for every instance the manager lists (`Instances()`) that has an
-//!   explicit key or is covered by the record's `*`. A section naming no listed
-//!   instance is not listed, and a profile no instance is given has `[]`.
-//!   `assignments.ini` unreadable, or the instance list unreadable, fails the
-//!   list: an answer of empty lists would tell the page no instance serves
-//!   anything, on a machine where the records are simply unreadable.
+//! - IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f) retires the
+//!   assignment record: the list reads nothing of it and answers no
+//!   `assignments` field. A stray `assignments.ini` of an earlier install, and
+//!   a read of it that fails, are no input and no failure: the rows are the
+//!   pool's. The instance list (`Instances()`) is still read, for `usedBy`.
 //! - The order is the GUI's (`model_profiles::load_listed`): the switched-on
 //!   model profiles, then the switched-off ones, each group in file order; an id in
 //!   both files is listed once, as on (the id matched without case, the row
@@ -112,9 +109,8 @@ n-gpu-layers = 4\r\n\
 ";
 
 /// The six fields of a row, `engine` and `engineAvailable` fixed to the only
-/// engine there is today, and `assignments` and `usedBy` empty: these tests'
-/// manager lists no instance and no instance profile, so no profile is served
-/// and none is named.
+/// engine there is today, and `usedBy` empty: these tests' manager lists no
+/// instance profile, so no profile names the model.
 fn row(id: &str, enabled: bool, model: &str) -> Value {
     json!({
         "id": id,
@@ -122,21 +118,7 @@ fn row(id: &str, enabled: bool, model: &str) -> Value {
         "engineAvailable": true,
         "enabled": enabled,
         "model": model,
-        "assignments": [],
         "usedBy": [],
-    })
-}
-
-/// One entry of a row's `assignments`: the instance, the value its section of
-/// `assignments.ini` carries (the record's `*` when the instance has no key of
-/// its own, spelled as the record spells it), `viaAll` true when it comes from
-/// that `*`, and whether the profile is effective on it.
-fn assignment(instance: &str, value: &str, via_all: bool, effective: bool) -> Value {
-    json!({
-        "instance": instance,
-        "value": value,
-        "viaAll": via_all,
-        "effective": effective,
     })
 }
 
@@ -183,15 +165,14 @@ struct Shared {
     files: Files,
     read_failure: Arc<Mutex<Option<Failure>>>,
     read_pause_ms: Arc<AtomicU64>,
-    /// What `instances` answers: the rows a row's `assignments` are built from.
+    /// What `instances` answers: the rows a row's `usedBy` is built from.
     /// Empty by default: these tests' machine runs no instance, so no profile
     /// is served and every list is empty.
     rows: Arc<Mutex<Vec<InstanceInfo>>>,
     /// The failure `instances` answers with, in place of `rows`.
     rows_failure: Arc<Mutex<Option<Failure>>>,
     /// The one file a read fails on, in place of the plain `read_failure`: how
-    /// a test makes `assignments.ini` unreadable and leaves the pool files
-    /// readable, which is the case that tempts a bff to answer empty lists.
+    /// a test makes one file unreadable and leaves the others readable.
     fail_read_of: Arc<Mutex<Option<String>>>,
     /// The instance profile pool, as `instance-profiles.ini` holds it: the
     /// source of a row's `usedBy`. Empty by default: no instance profile, so
@@ -303,8 +284,8 @@ impl ManagerClient for FakeManager {
         self.record("list".into());
         Ok(vec!["default".into()])
     }
-    /// The rows behind a row's `assignments`: the instances, each with the
-    /// engine and the server profile its record names by default.
+    /// The instances behind a row's `usedBy`: each with the engine and the
+    /// server profile its record names by default.
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
         self.record("instances".into());
         let failure = self
@@ -818,7 +799,7 @@ async fn the_read_connects_as_the_signed_in_user() {
         );
         assert_eq!(
             app.sorted_calls(),
-            "instances read assignments.ini read models.ini read models.ini.disabled"
+            "instances read models.ini read models.ini.disabled"
         );
     }
 }
@@ -860,17 +841,17 @@ async fn a_name_in_the_request_is_never_the_principal() {
     );
 }
 
-/// The read asks the manager the two pool files, the records of
-/// `assignments.ini` (the rows' `assignments`) and the instance list (the ids
-/// those records name), and nothing else: no status, no write.
+/// The read asks the manager the two pool files and the instance list (the ids
+/// `usedBy` is built from), and nothing else: no status, no write, no read of
+/// the retired assignment record.
 #[tokio::test]
-async fn the_read_asks_the_pool_files_the_assignments_and_the_instances() {
+async fn the_read_asks_the_pool_files_and_the_instances() {
     let app = app_holding(FILE_ON, FILE_OFF);
     assert_eq!(app.list().await.rows().len(), 5);
     assert_eq!(
         app.sorted_calls(),
-        "instances read assignments.ini read models.ini read models.ini.disabled",
-        "the three reads and the instance list, nothing beside them"
+        "instances read models.ini read models.ini.disabled",
+        "the two reads and the instance list, nothing beside them"
     );
 }
 
@@ -1170,13 +1151,13 @@ async fn every_rows_cell_is_the_pool_ids_that_list_its_model() {
     }
 }
 
-/// A row carries exactly the seven fields of the contract, with the types the
+/// A row carries exactly the six fields of the contract, with the types the
 /// web UI reads: `engine` and `engineAvailable` for every row of both files
 /// (llama.cpp is the only engine, and it is available), `model` a string even
-/// for a section that has none, `assignments` an array, and `usedBy` an array
-/// of ids (IP4e: the instance profiles that list the model).
+/// for a section that has none, and `usedBy` an array of ids (IP4e: the
+/// instance profiles that list the model).
 #[tokio::test]
-async fn every_row_carries_exactly_the_seven_fields() {
+async fn every_row_carries_exactly_the_six_fields() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let rows = app.list().await.rows();
     assert!(!rows.is_empty(), "{rows:?}");
@@ -1187,7 +1168,6 @@ async fn every_row_carries_exactly_the_seven_fields() {
         assert_eq!(
             names,
             [
-                "assignments",
                 "enabled",
                 "engine",
                 "engineAvailable",
@@ -1204,10 +1184,6 @@ async fn every_row_carries_exactly_the_seven_fields() {
         assert!(
             row["model"].is_string(),
             "a model the web UI can read: {row}"
-        );
-        assert!(
-            row["assignments"].is_array(),
-            "a list the web UI can read: {row}"
         );
         assert!(
             row["usedBy"].is_array(),
@@ -1327,7 +1303,7 @@ async fn a_missing_disabled_file_is_not_an_error() {
     );
     assert_eq!(
         app.sorted_calls(),
-        "instances read assignments.ini read models.ini read models.ini.disabled"
+        "instances read models.ini read models.ini.disabled"
     );
 }
 
@@ -1339,7 +1315,7 @@ async fn no_model_profile_file_at_all_is_an_empty_list() {
     assert_eq!(app.list().await.rows(), Vec::<Value>::new());
     assert_eq!(
         app.sorted_calls(),
-        "instances read assignments.ini read models.ini read models.ini.disabled"
+        "instances read models.ini read models.ini.disabled"
     );
 }
 
@@ -1371,70 +1347,17 @@ async fn version_is_still_served_beside_the_model_profiles() {
     );
 }
 
-// ── `assignments`: what the records say about each profile ──────────────
+// ── The retired assignment record: the list reads nothing of it (IP4f) ───
 
-/// A row's `assignments` is what the records of `assignments.ini` say about
-/// that profile, one entry per instance the manager lists that the records
-/// name it to, sorted by instance: `alpha` is given `on` by `default` and
-/// `inherit`ed by `lab`, so it is served on both; `mistral-7b` is switched off
-/// in the pool and `default` says `off` about it, so it is served nowhere.
+/// IP4f (`ARCHITECTURE.md` "Instance profiles", slice IP4 part f): the
+/// assignment record is retired, so the list is the pool's alone. A row carries
+/// no `assignments` field, no read of the record is asked, and the stray
+/// `assignments.ini` an earlier install left is no input: the record naming
+/// `alpha` for `default` adds nothing to the row, and an id it names that the
+/// pool does not hold adds no row.
 #[tokio::test]
-async fn a_row_names_the_instances_the_records_give_the_profile_to() {
-    let app =
-        app_pool("[default]\r\nalpha = on\r\nmistral-7b = off\r\n\r\n[lab]\r\nalpha = inherit\r\n");
-    app.set_rows(&["default", "lab"]);
-    let rows = app.list().await.rows();
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(rows[0]["id"], "alpha", "the switched-on file first");
-    assert_eq!(
-        rows[0]["assignments"],
-        json!([
-            assignment("default", "on", false, true),
-            assignment("lab", "inherit", false, true),
-        ]),
-        "{}",
-        rows[0]
-    );
-    assert_eq!(
-        rows[1]["assignments"],
-        json!([assignment("default", "off", false, false)]),
-        "{}",
-        rows[1]
-    );
-}
-
-/// The record's `*` stands in for an instance that has no key of its own,
-/// spelled as the record spells it with `viaAll` true; an explicit key wins
-/// over it and is not `viaAll`. An instance with no section of its own is in no
-/// list: the records say nothing about it.
-#[tokio::test]
-async fn the_star_record_stands_in_for_an_instance_with_no_key_of_its_own() {
-    let app = app_pool("[default]\r\n* = inherit\r\nalpha = off\r\n\r\n[lab]\r\nalpha = on\r\n");
-    app.set_rows(&["default", "lab"]);
-    let rows = app.list().await.rows();
-    assert_eq!(
-        rows[0]["assignments"],
-        json!([
-            assignment("default", "off", false, false),
-            assignment("lab", "on", false, true),
-        ]),
-        "the explicit key of {} wins over its record's *",
-        rows[0]["id"]
-    );
-    assert_eq!(
-        rows[1]["assignments"],
-        json!([assignment("default", "inherit", true, false)]),
-        "{}: * covers it, and a switched-off pool profile inherited is not served",
-        rows[1]
-    );
-}
-
-/// A profile no instance is given is a row with an empty list: the page shows it
-/// as served nowhere. An id the records name that the pool does not hold adds
-/// no row: the list is the pool's.
-#[tokio::test]
-async fn a_profile_no_instance_is_given_is_a_row_with_an_empty_list() {
-    let app = app_pool("[default]\r\ngamma = on\r\n");
+async fn a_row_answers_no_assignments_and_the_record_is_never_read() {
+    let app = app_pool("[default]\r\nalpha = on\r\nzz-zama-70b = on\r\n");
     app.set_rows(&["default", "lab"]);
     let rows = app.list().await.rows();
     assert_eq!(
@@ -1442,26 +1365,41 @@ async fn a_profile_no_instance_is_given_is_a_row_with_an_empty_list() {
             .map(|r| r["id"].as_str().unwrap())
             .collect::<Vec<_>>(),
         ["alpha", "mistral-7b"],
-        "a record naming a profile the pool lacks adds no row"
+        "the list is the pool's: a record naming a profile the pool lacks adds no row"
     );
     for row in rows {
-        assert_eq!(row["assignments"], json!([]), "{}", row);
+        assert!(
+            row.get("assignments").is_none(),
+            "the retired field is answered: {row}"
+        );
     }
+    assert_eq!(
+        app.sorted_calls(),
+        "instances read models.ini read models.ini.disabled",
+        "the retired record is not read"
+    );
 }
 
-/// The records unreadable, or the instance list unreadable, fails the list: an
-/// answer of empty `assignments` would tell the page that no instance serves
-/// anything, on a machine where the records are simply unreachable. The pool
-/// files readable is no help: the same keys as a pool read that fails.
+/// The record unreadable is no failure of the list: nothing reads it, so a
+/// machine with an unreachable stray file answers the rows.
 #[tokio::test]
-async fn the_records_unreadable_fail_the_list_rather_than_answer_empty_lists() {
+async fn the_retired_record_unreadable_answers_the_list() {
     let app = app_pool("[default]\r\nalpha = on\r\n");
     app.set_rows(&["default"]);
     app.set_read_fails_of(ASSIGNS);
-    app.list()
-        .await
-        .assert_error(StatusCode::BAD_GATEWAY, "client-other");
+    assert_eq!(
+        app.list().await.rows().len(),
+        2,
+        "the pool's rows, unreadable record"
+    );
+}
 
+/// The instance list is `usedBy`'s source, so a read of it that fails fails the
+/// list: an answer of empty `usedBy` would tell the page no instance profile
+/// lists the model, on a machine whose records are simply unreachable. The
+/// pool files readable is no help: the same keys as a pool read that fails.
+#[tokio::test]
+async fn the_instance_list_unreadable_fails_the_list_rather_than_answer_empty_rows() {
     for (failure, status, key) in [
         (
             Failure::Unavailable,
