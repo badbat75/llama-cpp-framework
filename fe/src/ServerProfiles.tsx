@@ -29,6 +29,7 @@ import { FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
+import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
 import {
   ConfirmRow,
   DeleteReasons,
@@ -344,7 +345,11 @@ function Body({
           </table>
         </div>
       )}
-      <Create onRenewed={onRenewed} onReload={onReload} />
+      <Create
+        ids={rows.map((p) => p.id)}
+        onRenewed={onRenewed}
+        onReload={onReload}
+      />
       {/* The reasons the disabled − describe (22 D4.2): out of the cells, and
           after the list's own controls, so the line is all that stands above
           the table and the + keeps its place after the box. */}
@@ -384,6 +389,8 @@ const CREATE_REFUSALS: RefusalTable = {
         return t('api-unknown-engine', ...args)
       case 'client-server-profile-exists':
         return t('api-client-server-profile-exists', ...args)
+      case 'no-server-profile-named':
+        return t('api-no-server-profile-named', ...args)
       default:
         return undefined
     }
@@ -396,9 +403,12 @@ const CREATE_REFUSALS: RefusalTable = {
  * port is the instance's). Everything the reader typed is the form's own, so
  * closing it clears all of it. */
 function Create({
+  ids,
   onRenewed,
   onReload,
 }: {
+  /** The pool's ids: what a copy can start from. */
+  ids: string[]
   onRenewed: (session: Session) => boolean
   onReload: () => void
 }) {
@@ -435,6 +445,7 @@ function Create({
       {open && (
         <CreateForm
           nameId={nameId}
+          ids={ids}
           sendingRef={sendingRef}
           onClose={close}
           onRenewed={onRenewed}
@@ -449,12 +460,14 @@ function Create({
  * status line and the alert place (17b.1). */
 function CreateForm({
   nameId,
+  ids,
   sendingRef,
   onClose,
   onRenewed,
   onReload,
 }: {
   nameId: string
+  ids: string[]
   /** Set while the POST runs, read by the close (17b review R1). */
   sendingRef: { current: boolean }
   onClose: () => void
@@ -464,7 +477,9 @@ function CreateForm({
   const uid = useId()
   const titleId = `${uid}-title`
   const [name, setName] = useState('')
-  const [errors, setErrors] = useState<{ id?: string }>({})
+  const [source, setSource] = useState<Source>('first')
+  const [from, setFrom] = useState('')
+  const [errors, setErrors] = useState<{ id?: string; from?: string }>({})
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
@@ -483,16 +498,22 @@ function CreateForm({
   function create() {
     if (sendingRef.current) return
     const id = name.trim()
-    if (id === '') {
-      flushSync(() => setErrors({ id: t('field-error-required') }))
-      document.getElementById(nameId)?.focus()
+    const copying = source === 'copy'
+    const next: { id?: string; from?: string } = {}
+    if (id === '') next.id = t('field-error-required')
+    else if (copying && from === '') next.from = t('field-error-choose')
+    if (next.id !== undefined || next.from !== undefined) {
+      flushSync(() => setErrors(next))
+      document
+        .getElementById(next.id !== undefined ? nameId : `${nameId}-copy`)
+        ?.focus()
       return
     }
     setErrors({})
-    void send(id)
+    void send(id, copying ? from : null)
   }
 
-  async function send(id: string) {
+  async function send(id: string, copyOf: string | null) {
     sendingRef.current = true
     setSent(true)
     setAlert(null)
@@ -502,7 +523,11 @@ function CreateForm({
       answer = await call('/api/profiles/server', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'llama.cpp', id }),
+        body: JSON.stringify(
+          copyOf === null
+            ? { engine: 'llama.cpp', id }
+            : { engine: 'llama.cpp', id, from: copyOf },
+        ),
       })
     } catch {
       answer = undefined
@@ -541,6 +566,11 @@ function CreateForm({
       // The text is in the DOM, and names the field, before the focus lands (17b review D1).
       flushSync(() => setErrors({ id: refusal.text }))
       document.getElementById(nameId)?.focus()
+      return
+    }
+    if (refusal !== undefined && refusal.field === 'from') {
+      flushSync(() => setErrors({ from: refusal.text }))
+      document.getElementById(`${nameId}-copy`)?.focus()
       return
     }
     setAlert({
@@ -595,6 +625,32 @@ function CreateForm({
             setErrors((e) => (e.id === undefined ? e : { ...e, id: undefined }))
           }}
         />
+        <StartFromRadios
+          id={nameId}
+          source={source}
+          onSource={setSource}
+          firstLabel={t('server-source-defaults')}
+          copyLabel={t('server-source-copy')}
+          showCopy={ids.length > 0}
+        />
+        {ids.length > 0 && (
+          <CopyField
+            id={`${nameId}-copy`}
+            label={t('server-profile-copy-from')}
+            hint={t('server-profile-copy-hint')}
+            choose={t('server-profile-copy-choose')}
+            ids={ids}
+            value={from}
+            error={errors.from}
+            hidden={source !== 'copy'}
+            onValue={(v) => {
+              setFrom(v)
+              setErrors((e) =>
+                e.from === undefined ? e : { ...e, from: undefined },
+              )
+            }}
+          />
+        )}
         <div className="save-actions">
           <button
             type="submit"

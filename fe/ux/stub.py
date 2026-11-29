@@ -900,9 +900,17 @@ class Handler(SimpleHTTPRequestHandler):
         # never presses Create, so the answer is a plain 201.
         if p == "/api/profiles/server":
             try:
-                new_id = json.loads(body)["id"]
+                sent = json.loads(body)
+                new_id = sent["id"]
             except (ValueError, KeyError):
                 return self.json(400, {"key": "server-profile-malformed", "args": []})
+            # Brief 26 CP.0: `from` copies a profile of the pool; a source the
+            # pool lacks is the 422 with `field` from.
+            source = sent.get("from")
+            if source is not None and not any(r["id"] == source for r in SERVER_PROFILES):
+                return self.json(
+                    422, {"key": "no-server-profile-named", "args": [source], "field": "from"}
+                )
             return self.json(201, {"id": new_id})
         # Brief 26 section 0 (the state `instance-profiles-new` of check.js):
         # the list page creates an instance profile here, and the bff's reply
@@ -910,9 +918,24 @@ class Handler(SimpleHTTPRequestHandler):
         # never presses Create, so the answer is a plain 201.
         if p == "/api/profiles/instance":
             try:
-                new_id = json.loads(body)["id"]
+                sent = json.loads(body)
+                new_id = sent["id"]
             except (ValueError, KeyError):
                 return self.json(400, {"key": "invalid-instance-profile-id", "args": []})
+            # Brief 26 CP.0: `{id, from}` copies an instance profile; `server`
+            # and `from` together are refused, a missing source is the 422 with
+            # `field` from.
+            source = sent.get("from")
+            if source is not None and "server" in sent:
+                return self.json(
+                    422,
+                    {"key": "instance-profile-bad-source", "args": [], "field": "values"},
+                )
+            if source is not None and not any(r["id"] == source for r in INSTANCE_PROFILES):
+                return self.json(
+                    422,
+                    {"key": "no-instance-profile-named", "args": [source], "field": "from"},
+                )
             return self.json(201, {"id": new_id})
         # Brief 16 slice 17c (17c.4, the state `instances-new` of check.js): the
         # Overview's list creates an instance here, and the bff's reply is 201

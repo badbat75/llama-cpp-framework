@@ -541,6 +541,28 @@ const STATES = [
     },
   },
   {
+    // Brief 26 section 12 (CP, the acceptance list's item 8): the server
+    // profile create form with the copy choice checked, so the check reads the
+    // Start from radios and the copy select at 320 px and at 200 % text, where
+    // item 6 asks that the radios wrap with no sideways scroll. The keys are
+    // CP.4's, so until they land the marker names a label of the text
+    // "undefined" and the state fails, as it asks.
+    name: 'server-profiles-new-copy',
+    set: 'session=admin&pool=long',
+    hash: '#/profiles/server',
+    expect: [{ selector: '#page-heading', text: S['server-profiles-title'] }],
+    opens: [
+      {
+        click: 'main button:has(svg path[d="M12 5v14"])',
+        then: 'main form',
+      },
+      {
+        click: `main form label:has-text("${S['server-source-copy']}")`,
+        then: `main form label:has-text("${S['server-profile-copy-from']}")`,
+      },
+    ],
+  },
+  {
     // Brief 26, slice IP6a (26.2, the brief's item 15): the instance profile
     // list at its widest row, so the check reads the table box, the count
     // cells and the Used by cell at 320 px and at 200 % text. stub.py answers
@@ -578,6 +600,25 @@ const STATES = [
       click: 'main button:has(svg path[d="M12 5v14"])',
       then: 'main form',
     },
+  },
+  {
+    // Brief 26 section 12 (CP, item 8): the instance profile create form with
+    // the copy choice checked, as `server-profiles-new-copy` reads the server
+    // profile one.
+    name: 'instance-profiles-new-copy',
+    set: 'session=admin',
+    hash: '#/profiles/instance',
+    expect: [{ selector: '#page-heading', text: S['instance-profiles-title'] }],
+    opens: [
+      {
+        click: 'main button:has(svg path[d="M12 5v14"])',
+        then: 'main form',
+      },
+      {
+        click: `main form label:has-text("${S['instance-profile-source-copy']}")`,
+        then: `main form label:has-text("${S['instance-profile-copy-from']}")`,
+      },
+    ],
   },
   {
     // Brief 26, 26.3, as the IP6a review reads it: the refusal of a delete the

@@ -669,6 +669,19 @@ export const EN: Record<string, string> = {
   'model-profile-start-from': 'Start from',
   'model-source-file': 'A model file',
   'model-source-copy': 'A copy of another model profile',
+  // Brief 26 section 12 (CP.4): every profile kind can be created as a copy.
+  'server-source-defaults': "llama-server's defaults",
+  'server-source-copy': 'A copy of another server profile',
+  'server-profile-copy-from': 'Server profile to copy',
+  'server-profile-copy-hint':
+    'Every setting of that profile is copied, comments included. No instance profile uses the copy until you choose it in one.',
+  'server-profile-copy-choose': 'Choose a server profile',
+  'instance-profile-source-new': 'A server profile',
+  'instance-profile-source-copy': 'A copy of another instance profile',
+  'instance-profile-copy-from': 'Instance profile to copy',
+  'instance-profile-copy-hint':
+    "Its server profile and every model with its placement and memory settings are copied. No instance runs the copy until you choose it on an instance's page.",
+  'instance-profile-copy-choose': 'Choose an instance profile',
   'model-profile-copy-from': 'Model profile to copy',
   'model-profile-copy-hint':
     'Every setting of that profile is copied, comments included. Its instances are not: the copy is given to no instance and starts switched off.',

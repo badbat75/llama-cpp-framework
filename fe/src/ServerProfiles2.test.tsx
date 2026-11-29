@@ -265,14 +265,14 @@ test('16 17b.1 (as 17b2.1 moves its place): the list page puts the server-profil
   expect(listReads(bff), 'and reads nothing').toHaveLength(1)
 })
 
-test('16 17b.1 (IP6f ruling 2026-11-29, 26.16): the create form holds the Name field alone: no Port control, no About toggle for one, and the body Create sends names no port', async () => {
+test('16 17b.1 (IP6f ruling 2026-11-29, 26.16): the create form’s only text field is Name: no Port control, no About toggle for one, and the body Create sends names no port', async () => {
   const { bff, main } = await loaded({ serverProfiles: ROWS })
   const form = await openForm(main)
+  // CP.1 adds the Start from radios and, on the copy choice, a select: Name
+  // stays the only text field.
   expect(
-    [...form.querySelectorAll('input, select, textarea')].map((el) =>
-      el.getAttribute('id'),
-    ),
-    'one field',
+    within(form).getAllByRole('textbox'),
+    'Name is the only text field',
   ).toHaveLength(1)
   expect(
     within(form).queryAllByRole('textbox', { name: 'Port' }),

@@ -516,6 +516,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   and lost the manager is 504; a failed connect or a read is 503; a manager `NotAuthorized` on an `As`
   route is 403; the manager's keyed refusal is relayed with its own `key` and `values`; the two-limit
   write shape runs ONE blocking task under `timeout`.
+- A read that DEGRADES (a pool the manager cannot read answers `[]`, `server_profiles::instance_pool`)
+  still propagates `ClientError::NotAuthorized`, so the route's `read_failure` ends the session at 403:
+  only the non-refusal failures are swallowed, an `unwrap_or_default()` over the whole `Result` hides a
+  member removed from `pai`.
 - A save's post-write state read never `ok().flatten()`s the record read; the calls list of a save ends
   `list, status <id>` (ask `status` on a FRESH `connect(None)`); a page-load route asks the manager no
   `devices`; a polled read that acts as the signed-in user ends the session by the session's id and

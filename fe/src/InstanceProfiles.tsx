@@ -30,6 +30,7 @@ import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
+import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
 import {
   ConfirmRow,
   DeleteReasons,
@@ -477,6 +478,8 @@ const CREATE_REFUSALS: RefusalTable = {
         return t('api-invalid-instance-profile-id', ...args)
       case 'instance-profile-name-taken':
         return t('api-instance-profile-name-taken', ...args)
+      case 'no-instance-profile-named':
+        return t('api-no-instance-profile-named', ...args)
       default:
         return undefined
     }
@@ -574,7 +577,13 @@ function CreateForm({
   const titleId = `${uid}-title`
   const [name, setName] = useState('')
   const [server, setServer] = useState('')
-  const [errors, setErrors] = useState<{ id?: string; server?: string }>({})
+  const [source, setSource] = useState<Source>('first')
+  const [from, setFrom] = useState('')
+  const [errors, setErrors] = useState<{
+    id?: string
+    server?: string
+    from?: string
+  }>({})
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
@@ -604,9 +613,10 @@ function CreateForm({
     if (sendingRef.current) return
     const id = name.trim()
     const chosen = server
-    const next: { id?: string; server?: string } = {}
+    const copying = source === 'copy'
+    const next: { id?: string; server?: string; from?: string } = {}
     if (id === '') next.id = t('field-error-required')
-    else if (servers.length === 0)
+    else if (!copying && servers.length === 0)
       // The pool has nothing to choose (26.4): Create answers the choose check,
       // the server profile being the one thing the profile cannot do without.
       next.server = t('field-error-choose')
@@ -614,11 +624,16 @@ function CreateForm({
       next.id = t('api-invalid-instance-profile-id', id)
     else if (rows.some((row) => row.id.toLowerCase() === id.toLowerCase()))
       next.id = t('api-instance-profile-name-taken', id)
-    else if (chosen === '') next.server = t('field-error-choose')
-    if (next.id === undefined && next.server === undefined) {
+    else if (copying && from === '') next.from = t('field-error-choose')
+    else if (!copying && chosen === '') next.server = t('field-error-choose')
+    if (
+      next.id === undefined &&
+      next.server === undefined &&
+      next.from === undefined
+    ) {
       setErrors({})
       setStatus('')
-      void send(id, chosen)
+      void send(id, copying ? { from } : { server: chosen })
       return
     }
     // The words are in the DOM, and name the field, before the focus lands
@@ -634,11 +649,20 @@ function CreateForm({
     if (note) note.focus()
     else
       document
-        .getElementById(next.id === undefined ? serverId : nameId)
+        .getElementById(
+          next.id !== undefined
+            ? nameId
+            : next.from !== undefined
+              ? `${nameId}-copy`
+              : serverId,
+        )
         ?.focus()
   }
 
-  async function send(id: string, chosen: string) {
+  async function send(
+    id: string,
+    start: { server: string } | { from: string },
+  ) {
     sendingRef.current = true
     setSent(true)
     setAlert(null)
@@ -648,7 +672,7 @@ function CreateForm({
       answer = await call('/api/profiles/instance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, server: chosen }),
+        body: JSON.stringify({ id, ...start }),
       })
     } catch {
       answer = undefined
@@ -697,6 +721,11 @@ function CreateForm({
         setStatus(refusal.text)
       })
       document.getElementById(serverId)?.focus()
+      return
+    }
+    if (refusal !== undefined && refusal.field === 'from') {
+      flushSync(() => setErrors({ from: refusal.text }))
+      document.getElementById(`${nameId}-copy`)?.focus()
       return
     }
     setAlert({
@@ -750,7 +779,15 @@ function CreateForm({
             setStatus('')
           }}
         />
-        <div className="field">
+        <StartFromRadios
+          id={nameId}
+          source={source}
+          onSource={setSource}
+          firstLabel={t('instance-profile-source-new')}
+          copyLabel={t('instance-profile-source-copy')}
+          showCopy={rows.length > 0}
+        />
+        <div className="field" hidden={source === 'copy'}>
           <div className="field-label">
             <label htmlFor={serverId}>
               {t('instance-profiles-column-server')}
@@ -798,6 +835,25 @@ function CreateForm({
             <FieldError id={`${serverId}-error`} text={errors.server} />
           )}
         </div>
+        {rows.length > 0 && (
+          <CopyField
+            id={`${nameId}-copy`}
+            label={t('instance-profile-copy-from')}
+            hint={t('instance-profile-copy-hint')}
+            choose={t('instance-profile-copy-choose')}
+            ids={rows.map((row) => row.id)}
+            value={from}
+            error={errors.from}
+            hidden={source !== 'copy'}
+            onValue={(v) => {
+              setFrom(v)
+              setErrors((e) =>
+                e.from === undefined ? e : { ...e, from: undefined },
+              )
+              setStatus('')
+            }}
+          />
+        )}
         <div className="save-actions">
           <button
             type="submit"
