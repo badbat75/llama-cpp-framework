@@ -2305,22 +2305,9 @@ test('1b.38: beforeunload is armed only while the form is dirty', async () => {
   expect(unloadBlocked(), 'after the page is gone').toBe(false)
 })
 
-test('1b.39: Ctrl+S and Cmd+S do not save and are left to the browser', async () => {
-  const { bff, main } = await loaded()
-  editPort(main)
-  for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
-    for (const target of [box(main, 'Batch threads'), document.body]) {
-      const notPrevented = fireEvent.keyDown(target, {
-        key: 's',
-        code: 'KeyS',
-        ...mod,
-      })
-      expect(notPrevented, JSON.stringify(mod)).toBe(true)
-    }
-  }
-  await act(async () => {})
-  expect(bff.to(...PUT)).toHaveLength(0)
-})
+// 1b.39 (Ctrl+S and Cmd+S left to the browser) went with brief 24 A8.1: the
+// bar's Save is pressed by them now, pinned for every page with the bar in
+// SaveShortcut24.test.tsx.
 
 // ── Keyboard, focus and live regions (section 6) ────────────────────────
 

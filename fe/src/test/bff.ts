@@ -453,6 +453,8 @@ export const EN: Record<string, string> = {
   'instance-state-other': 'Unknown ({0})',
   // Slice 1b (section 5.6): editing and saving.
   'save-button': 'Save changes',
+  // Brief 24 (24 A8.1): the bar's Save names its keyboard shortcut.
+  'save-shortcut': 'Shortcut: Ctrl+S',
   'save-discard': 'Discard',
   'save-saving': 'Saving…',
   'save-unsaved': 'You have unsaved changes.',

@@ -278,6 +278,31 @@ export function SaveBar({
   // reason to delete nothing has none: no description, no tip (22 D4.14).
   const deleteReason =
     onDelete !== undefined && deleteDisabled === true ? deleteHint : undefined
+  // 23 A8.1: Ctrl+S (Cmd+S) presses Save changes while the form is dirty and
+  // nothing is saving, and is always the page's: the browser's save dialog never
+  // opens where the bar is. Shift and Alt chords are other keys. The handler
+  // reads the bar's latest state through a ref the effect keeps current.
+  const latest = useRef({ dirty, saving, saveDisabled, onSave })
+  useEffect(() => {
+    latest.current = { dirty, saving, saveDisabled, onSave }
+  })
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.shiftKey || e.altKey || !(e.ctrlKey || e.metaKey)) return
+      // The S key by its place, so a layout whose S is another letter works,
+      // or by its letter; an event with no key is none of them.
+      if (e.code !== 'KeyS' && e.key?.toLowerCase() !== 's') return
+      // A key of an input method's composition is the method's.
+      if (e.isComposing) return
+      e.preventDefault()
+      // A held key presses nothing more than the first press did.
+      if (e.repeat) return
+      const now = latest.current
+      if (now.dirty && !now.saving && now.saveDisabled !== true) now.onSave()
+    }
+    document.addEventListener('keydown', press)
+    return () => document.removeEventListener('keydown', press)
+  }, [])
   const box = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLButtonElement>(null)
   const tip = useRef<HTMLSpanElement>(null)
@@ -362,10 +387,16 @@ export function SaveBar({
           type="button"
           className="primary"
           aria-disabled={saveHeld}
+          aria-keyshortcuts="Control+S Meta+S"
+          aria-describedby={`${saveId}-shortcut`}
           onClick={onSave}
         >
           {saving ? t('save-saving') : t('save-button')}
         </button>
+        {/* The shortcut, said as the Save button's description (23 A8.1). */}
+        <span id={`${saveId}-shortcut`} hidden>
+          {t('save-shortcut')}
+        </span>
         {onDelete === undefined ? null : (
           <button
             id={deleteId}

@@ -290,6 +290,7 @@
   "instance-state-failed": "Failed",
   "instance-state-other": "Unknown ({0})",
   "save-button": "Save changes",
+  "save-shortcut": "Shortcut: Ctrl+S",
   "save-discard": "Discard",
   "save-saving": "Saving…",
   "save-unsaved": "You have unsaved changes.",
