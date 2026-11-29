@@ -1,6 +1,6 @@
 //! `pai web`: open the framework's web UI in the user's own browser, at the
-//! address the service is configured for (ARCHITECTURE.md "Removing
-//! pai-config", the decision "The Start Menu shortcut").
+//! address the service is configured for (ARCHITECTURE.md's GUI-removal
+//! section, the decision "The Start Menu shortcut").
 //!
 //! The Start Menu shortcut and the user on a headless box both run this
 //! command: it reads `[Bff] Listen` from the framework's `bff.ini` at each

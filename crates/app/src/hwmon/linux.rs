@@ -1,17 +1,11 @@
-//! The Linux sources of the HW Monitor: sysfs for amdgpu and the disk,
-//! `/proc` for the CPU and memory. The table of what each bar reads is in the
-//! parent module's header.
+//! The Linux sources of the machine readings: sysfs for the amdgpu cards and
+//! the disks, `/proc` for the CPU and the memory. The table of where each
+//! reading comes from is in the parent module's header.
 
 use super::*;
 use crate::devices::{Cpu, MemoryModule, PcieLink, PhysicalGpu};
-use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
-
-/// `/sys/block/*/stat` counts sectors of 512 bytes whatever the device's own
-/// sector size is.
-const SECTOR: u64 = 512;
 
 // ── Runtime library loading (NVML) ──────────────────────────────────
 
@@ -32,55 +26,6 @@ pub(super) unsafe fn library_symbol(lib: *mut c_void, name: &CStr) -> *mut c_voi
 }
 
 // ── CPU and memory ──────────────────────────────────────────────────
-
-/// `(busy, total, iowait)` jiffies from the aggregate `cpu` line of `/proc/stat`.
-/// Idle and iowait are the not-busy part; guest time is already inside user.
-fn parse_cpu(stat: &str) -> Option<(u64, u64, u64)> {
-    parse_cpu_line(stat.lines().find(|l| l.starts_with("cpu "))?)
-}
-
-/// The same per socket, adding up the lines of each socket's threads (`cpu<N>`).
-/// With one socket that is the aggregate line.
-fn parse_sockets(
-    stat: &str,
-    thread_socket: &HashMap<u32, usize>,
-    sockets: usize,
-) -> Option<Vec<(u64, u64, u64)>> {
-    if sockets <= 1 {
-        return parse_cpu(stat).map(|times| vec![times]);
-    }
-    let mut totals = vec![(0, 0, 0); sockets];
-    for line in stat.lines() {
-        let thread = line
-            .split_whitespace()
-            .next()
-            .and_then(|name| name.strip_prefix("cpu"))
-            .and_then(|n| n.parse::<u32>().ok());
-        let total = thread
-            .and_then(|t| thread_socket.get(&t))
-            .and_then(|s| totals.get_mut(*s));
-        if let (Some(total), Some((busy, all, iowait))) = (total, parse_cpu_line(line)) {
-            total.0 += busy;
-            total.1 += all;
-            total.2 += iowait;
-        }
-    }
-    Some(totals)
-}
-
-fn parse_cpu_line(line: &str) -> Option<(u64, u64, u64)> {
-    let v: Vec<u64> = line
-        .split_whitespace()
-        .skip(1)
-        .take(8)
-        .filter_map(|f| f.parse().ok())
-        .collect();
-    if v.len() < 5 {
-        return None;
-    }
-    let total: u64 = v.iter().sum();
-    Some((total - v[3] - v[4], total, v[4]))
-}
 
 /// A sysfs file's text, trimmed.
 fn read_trimmed(path: &Path) -> Option<String> {
@@ -119,29 +64,6 @@ fn numbered(dir: &Path, prefix: &str) -> Vec<PathBuf> {
         .into_iter()
         .map(|(_, path)| path)
         .collect()
-}
-
-/// Which socket each thread is on, the sockets counted from 0 in the order of
-/// their ids, and how many there are (at least one).
-fn thread_sockets(cpu_dir: &Path) -> (HashMap<u32, usize>, usize) {
-    let threads: Vec<(u32, u32)> = numbered_with(cpu_dir, "cpu")
-        .into_iter()
-        .filter_map(|(thread, dir)| {
-            let package = read_trimmed(&dir.join("topology/physical_package_id"))?;
-            Some((thread, package.parse().ok()?))
-        })
-        .collect();
-    let mut packages: Vec<u32> = threads.iter().map(|(_, package)| *package).collect();
-    packages.sort_unstable();
-    packages.dedup();
-    let socket = |package: &u32| packages.iter().position(|p| p == package).unwrap_or(0);
-    (
-        threads
-            .iter()
-            .map(|(thread, package)| (*thread, socket(package)))
-            .collect(),
-        packages.len().max(1),
-    )
 }
 
 /// The processor's facts from `cpu_dir` (`/sys/devices/system/cpu`) and
@@ -311,130 +233,7 @@ fn parse_meminfo(s: &str) -> Mem {
     m
 }
 
-fn cpu_model(cpuinfo: &str) -> Option<String> {
-    cpuinfo
-        .lines()
-        .find(|l| l.starts_with("model name"))
-        .and_then(|l| l.split_once(':'))
-        .map(|(_, v)| v.trim().to_string())
-}
-
 // ── Disk ────────────────────────────────────────────────────────────
-
-/// The counters of one `/sys/block/<disk>/stat` line this module uses.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct BlockStat {
-    read_sectors: u64,
-    write_sectors: u64,
-    /// Milliseconds the device had at least one request in flight.
-    io_ticks: u64,
-    /// The I/Os completed, and the milliseconds they took between them.
-    io_count: u64,
-    io_wait_ms: u64,
-}
-
-fn parse_block_stat(s: &str) -> Option<BlockStat> {
-    let v: Vec<u64> = s
-        .split_whitespace()
-        .filter_map(|f| f.parse().ok())
-        .collect();
-    (v.len() >= 10).then(|| BlockStat {
-        read_sectors: v[2],
-        write_sectors: v[6],
-        io_ticks: v[9],
-        io_count: v[0] + v[4],
-        io_wait_ms: v[3] + v[7],
-    })
-}
-
-/// Split a `st_dev` into the kernel's (major, minor), as glibc's macros do.
-fn major_minor(dev: u64) -> (u64, u64) {
-    (
-        ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff),
-        (dev & 0xff) | ((dev >> 12) & !0xff),
-    )
-}
-
-/// Undo `/proc/self/mountinfo`'s octal escapes (`\040` for a space).
-fn unescape_mount(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let octal = (b[i] == b'\\' && i + 3 < b.len())
-            .then(|| std::str::from_utf8(&b[i + 1..i + 4]).ok())
-            .flatten()
-            .and_then(|d| u8::from_str_radix(d, 8).ok());
-        match octal {
-            Some(c) => {
-                out.push(c);
-                i += 4;
-            }
-            None => {
-                out.push(b[i]);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// The source device of the mount `path` lives on: the longest mount point
-/// that is a prefix of it. Needed where `st_dev` is not a block device at all
-/// (btrfs hands out an anonymous one per subvolume).
-fn mount_source(mountinfo: &str, path: &Path) -> Option<String> {
-    let mut best: Option<(usize, String)> = None;
-    for line in mountinfo.lines() {
-        let Some((head, tail)) = line.split_once(" - ") else {
-            continue;
-        };
-        let (Some(point), Some(source)) = (head.split(' ').nth(4), tail.split(' ').nth(1)) else {
-            continue;
-        };
-        let point = unescape_mount(point);
-        let depth = Path::new(&point).components().count();
-        if path.starts_with(&point) && best.as_ref().is_none_or(|(d, _)| depth >= *d) {
-            best = Some((depth, unescape_mount(source)));
-        }
-    }
-    best.map(|(_, source)| source)
-}
-
-/// The whole disk a path is stored on.
-struct Disk {
-    /// Kernel name (`nvme0n1`, `dm-0`).
-    name: String,
-    model: String,
-    stat: PathBuf,
-}
-
-fn block_node(dev: u64) -> Option<PathBuf> {
-    let (major, minor) = major_minor(dev);
-    let node = PathBuf::from(format!("/sys/dev/block/{major}:{minor}"));
-    node.exists().then_some(node)
-}
-
-fn disk_for(path: &Path) -> Option<Disk> {
-    // A models directory that does not exist yet still has a disk: the one
-    // its nearest existing ancestor is on.
-    let path = std::fs::canonicalize(path.ancestors().find(|p| p.exists())?).ok()?;
-    let node = block_node(std::fs::metadata(&path).ok()?.dev()).or_else(|| {
-        let mounts = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
-        let source = mount_source(&mounts, &path)?;
-        block_node(std::fs::metadata(source).ok()?.rdev())
-    })?;
-    let mut dir = std::fs::canonicalize(node).ok()?;
-    if dir.join("partition").exists() {
-        dir = dir.parent()?.to_path_buf();
-    }
-    Some(Disk {
-        name: dir.file_name()?.to_string_lossy().into_owned(),
-        model: std::fs::read_to_string(dir.join("device/model"))
-            .map(|m| m.trim().to_string())
-            .unwrap_or_default(),
-        stat: dir.join("stat"),
-    })
-}
 
 // ── PCIe path (sysfs) ───────────────────────────────────────────────
 
@@ -519,14 +318,9 @@ fn marketing_name(pci: &str) -> &str {
     }
 }
 
+/// One amdgpu card: what the system says it is.
 struct AmdCard {
-    /// `amdgpu-<PCI address>`.
-    id: String,
-    title: String,
-    detail: String,
     gpu: Option<PhysicalGpu>,
-    /// `/sys/class/drm/cardN/device`.
-    dir: PathBuf,
 }
 
 /// Every amdgpu card under `drm_root` (`/sys/class/drm`), in card order.
@@ -558,16 +352,9 @@ fn amd_cards(drm_root: &Path, pci_ids: &str) -> Vec<AmdCard> {
                 .ok()
                 .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
                 .unwrap_or_default();
-            let detail = format!("amdgpu · {name} · {address}");
-            let id = ini_safe(&format!(
-                "amdgpu-{}",
-                if address.is_empty() { &name } else { &address }
-            ));
             Some((
                 index,
                 AmdCard {
-                    id,
-                    detail,
                     gpu: crate::devices::pci_address(&address).map(|pci| {
                         let mib = |file: &str| read_u64(&dir.join(file)).unwrap_or(0) >> 20;
                         let mut gpu = PhysicalGpu {
@@ -585,8 +372,6 @@ fn amd_cards(drm_root: &Path, pci_ids: &str) -> Vec<AmdCard> {
                         read_path(&mut gpu, &dir);
                         gpu
                     }),
-                    title,
-                    dir,
                 },
             ))
         })
@@ -625,210 +410,6 @@ pub(super) fn physical_gpus() -> Vec<PhysicalGpu> {
         }
     }
     gpus
-}
-
-fn amd_bars(dir: &Path) -> Vec<Bar> {
-    let pair =
-        |used: &str, total: &str| Some((read_u64(&dir.join(used))?, read_u64(&dir.join(total))?));
-    let mut bars = Vec::new();
-    if let Some(p) = read_u64(&dir.join("gpu_busy_percent")) {
-        bars.push(percent_bar("GPU", p as f64));
-    }
-    if let Some((used, total)) = pair("mem_info_vram_used", "mem_info_vram_total") {
-        bars.push(bytes_bar("VRAM", used, total));
-    }
-    if let Some((used, total)) = pair("mem_info_gtt_used", "mem_info_gtt_total") {
-        bars.push(bytes_bar("GTT", used, total));
-    }
-    if let Some(p) = read_u64(&dir.join("mem_busy_percent")) {
-        bars.push(percent_bar("Memory activity", p as f64));
-    }
-    bars
-}
-
-// ── The sampler ─────────────────────────────────────────────────────
-
-/// The counters a rate is the difference of.
-struct Counters {
-    at: Instant,
-    /// One per socket.
-    cpu: Option<Vec<(u64, u64, u64)>>,
-    disk: Option<BlockStat>,
-}
-
-pub struct Sampler {
-    amd: Vec<AmdCard>,
-    disk: Option<Disk>,
-    cpu_title: String,
-    thread_socket: HashMap<u32, usize>,
-    sockets: usize,
-    memory_detail: String,
-    prev: Counters,
-    disk_peak: f64,
-    disk_wait_peak: f64,
-    /// One per NVML device.
-    pcie_peaks: Vec<f64>,
-}
-
-impl Sampler {
-    /// Find the devices and take the baseline the first `sample()` is a
-    /// difference against. `models_dir` picks the disk; `off` is the set
-    /// `sample` takes.
-    pub fn new(models_dir: &Path, off: &HashSet<String>) -> Self {
-        let pci_ids = pci_ids();
-        let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
-        let (thread_socket, sockets) = thread_sockets(Path::new("/sys/devices/system/cpu"));
-        let mut s = Sampler {
-            thread_socket,
-            sockets,
-            amd: amd_cards(Path::new("/sys/class/drm"), &pci_ids),
-            disk: disk_for(models_dir),
-            cpu_title: cpu_model(&cpuinfo).unwrap_or_else(|| "CPU".to_string()),
-            memory_detail: memory_detail(),
-            prev: Counters {
-                at: Instant::now(),
-                cpu: None,
-                disk: None,
-            },
-            disk_peak: 0.0,
-            disk_wait_peak: 0.0,
-            pcie_peaks: vec![0.0; nvml().map_or(0, |n| n.devices.len())],
-        };
-        s.prev = s.counters(off);
-        s
-    }
-
-    fn disk_names(disk: &Disk) -> (String, String) {
-        let title = if disk.model.is_empty() {
-            &disk.name
-        } else {
-            &disk.model
-        };
-        (
-            title.clone(),
-            format!("{} · the models directory's disk", disk.name),
-        )
-    }
-
-    /// The counters of the devices that are on. One left `None` makes the
-    /// next sample's rate wait for a second reading instead of spanning the
-    /// time the device was off.
-    fn counters(&self, off: &HashSet<String>) -> Counters {
-        Counters {
-            at: Instant::now(),
-            cpu: (0..self.sockets)
-                .any(|i| !off.contains(&cpu_id(i)))
-                .then(|| std::fs::read_to_string("/proc/stat").ok())
-                .flatten()
-                .and_then(|s| parse_sockets(&s, &self.thread_socket, self.sockets)),
-            disk: self
-                .disk
-                .as_ref()
-                .filter(|_| !off.contains(DISK_ID))
-                .and_then(|d| std::fs::read_to_string(&d.stat).ok())
-                .and_then(|s| parse_block_stat(&s)),
-        }
-    }
-
-    /// Everything the window shows, GPUs first. A device whose `id` is
-    /// in `off` comes back as a group without bars, unread.
-    pub fn sample(&mut self, off: &HashSet<String>) -> Vec<Group> {
-        let now = self.counters(off);
-        let secs = now.at.duration_since(self.prev.at).as_secs_f64().max(1e-3);
-        let mut groups = Vec::new();
-
-        if let Some(nvml) = nvml() {
-            let devices = nvml.devices.iter().zip(&mut self.pcie_peaks).enumerate();
-            for (i, (gpu, peak)) in devices {
-                let detail = format!("nvidia · NVML · GPU {i}");
-                let pci = gpu
-                    .address
-                    .map(|(bus, device)| crate::devices::pci_text(bus, device, 0));
-                groups.push(
-                    group(off, &gpu.id, gpu.name.clone(), detail, || {
-                        nvidia_bars(nvml, gpu.handle, peak)
-                    })
-                    .at_pci(pci.as_deref()),
-                );
-            }
-        }
-        for card in &self.amd {
-            let (title, detail) = (card.title.clone(), card.detail.clone());
-            groups.push(
-                group(off, &card.id, title, detail, || amd_bars(&card.dir))
-                    .at_pci(card.gpu.as_ref().map(|gpu| gpu.pci.as_str())),
-            );
-        }
-
-        for i in 0..self.sockets {
-            let before = self.prev.cpu.as_ref().and_then(|c| c.get(i));
-            let after = now.cpu.as_ref().and_then(|c| c.get(i));
-            let usage = match (before, after) {
-                (Some(&(b0, t0, w0)), Some(&(b1, t1, w1))) if t1 > t0 => {
-                    let share =
-                        |x: u64, y: u64| 100.0 * y.saturating_sub(x) as f64 / (t1 - t0) as f64;
-                    Some((share(b0, b1), share(w0, w1)))
-                }
-                _ => None,
-            };
-            let title = self.cpu_title.clone();
-            groups.push(group(off, &cpu_id(i), title, cpu_detail(i), || {
-                usage.map_or(Vec::new(), |(busy, iowait)| {
-                    vec![percent_bar("CPU", busy), percent_bar("I/O wait", iowait)]
-                })
-            }));
-        }
-
-        groups.push(group(
-            off,
-            MEMORY_ID,
-            memory_title(&crate::devices::memory()),
-            self.memory_detail.clone(),
-            || {
-                let mem =
-                    parse_meminfo(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default());
-                vec![
-                    bytes_bar("RAM", mem.total.saturating_sub(mem.available), mem.total),
-                    bytes_bar("Page cache", mem.cached, mem.total),
-                    bytes_bar(
-                        "Swap",
-                        mem.swap_total.saturating_sub(mem.swap_free),
-                        mem.swap_total,
-                    ),
-                ]
-            },
-        ));
-
-        if let Some(disk) = &self.disk {
-            let (title, detail) = Self::disk_names(disk);
-            let (peak, wait_peak) = (&mut self.disk_peak, &mut self.disk_wait_peak);
-            let (before, after) = (self.prev.disk, now.disk);
-            groups.push(group(off, DISK_ID, title, detail, || {
-                let (Some(a), Some(b)) = (before, after) else {
-                    return Vec::new();
-                };
-                let rate = |x: u64, y: u64| (y.saturating_sub(x) * SECTOR) as f64 / secs;
-                let read = rate(a.read_sectors, b.read_sectors);
-                let write = rate(a.write_sectors, b.write_sectors);
-                // Both directions share one scale, so the two bars compare.
-                *peak = peak.max(read).max(write);
-                let busy = b.io_ticks.saturating_sub(a.io_ticks) as f64 / (secs * 10.0);
-                vec![
-                    rate_bar("Read", read, peak),
-                    rate_bar("Write", write, peak),
-                    percent_bar("Busy", busy),
-                    wait_bar(
-                        b.io_wait_ms.saturating_sub(a.io_wait_ms) as f64,
-                        b.io_count.saturating_sub(a.io_count),
-                        wait_peak,
-                    ),
-                ]
-            }));
-        }
-
-        self.prev = now;
-        groups
-    }
 }
 
 // Everything file-shaped is tested against text or a temp directory, so no

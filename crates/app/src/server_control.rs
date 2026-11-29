@@ -526,44 +526,9 @@ impl Backend {
     }
 }
 
-/// What the Settings tab shows after a click on "start llama-server when
-/// the system starts".
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BootToggle {
-    /// The toggle's state: the one asked for, or the manager's after a
-    /// refusal.
-    pub enabled: bool,
-    /// The footer's message.
-    pub message: String,
-    /// Whether the message is an error.
-    pub error: bool,
-}
-
-/// Ask `b` for the start at boot to be `want`, what the toggle then shows.
-/// A refusal puts the toggle back to the manager's state, read again, or
-/// to where it was before the click when that read fails too.
-pub fn toggle_boot(b: &Backend, want: bool) -> BootToggle {
-    match b.set_boot_enabled(want) {
-        Ok(()) => BootToggle {
-            enabled: want,
-            message: if want {
-                strings::t("start-at-boot-on")
-            } else {
-                strings::t("start-at-boot-off")
-            },
-            error: false,
-        },
-        Err(message) => BootToggle {
-            enabled: b.boot_enabled().unwrap_or(!want),
-            message,
-            error: true,
-        },
-    }
-}
-
-/// Whether pai-config starts llama-server when it launches, under backend
-/// `kind` with settings.ini's `StartServerOnLaunch` at `setting`.
-/// Under the manager the OS starts the instance at boot, so never.
+/// Whether `pai` starts llama-server when it launches, under backend
+/// `kind` with settings.ini's `StartServerOnLaunch` at `setting`. Under the
+/// manager the OS starts the instance at boot, so never.
 pub fn start_at_launch(kind: Kind, setting: bool) -> bool {
     kind == Kind::Direct && setting
 }

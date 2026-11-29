@@ -3,7 +3,9 @@
 //! `$XDG_CONFIG_HOME/llama.cpp` when that is absolute) to `paths::config_dir()`
 //! and `~/.local/share/llama.cpp` to `paths::data_root()`; on Windows
 //! `%LOCALAPPDATA%\llama.cpp` to `paths::data_root()`. Also the old name of the
-//! login entry, which `pai-config`'s startup module moves.
+//! login entry, which `pai` removes: the program that wrote it is out of the
+//! release, so the entry is taken away and nothing is written in its place
+//! (`crates/cli/src/login.rs`, `crates/app/src/startup.rs`).
 //!
 //! The only module allowed to name the old directories and the old login entry
 //! (the names lints exempt this file, and only for those names).

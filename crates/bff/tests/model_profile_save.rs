@@ -173,13 +173,13 @@ load-on-startup = 1\r\n\
 temp = 0.7\r\n\
 ";
 
-/// A `models.ini.disabled` with one switched-off model profile, written as the
-/// configurator writes it (its header, then the section).
+/// A `models.ini.disabled` with one switched-off model profile, written as
+/// `pai` writes it (its header, then the section).
 const FILE_OFF: &str = "\
-; Model profiles switched OFF in pai-config (the switch beside each model profile in\r\n\
-; the Models tab). Same format as models.ini, but llama-server only reads\r\n\
-; models.ini, so nothing here is offered. Switching a model profile back on moves its\r\n\
-; section, unchanged, back to models.ini.\r\n\
+; Model profiles switched OFF in pai (with `pai model-profile disable <id>`,\r\n\
+; the pool llama-server does NOT read). Same format as models.ini. Switching a\r\n\
+; profile back on moves its section, unchanged, back to models.ini, where\r\n\
+; llama-server offers it again.\r\n\
 [mistral-7b]\r\n\
 model = /models/Mistral-7B-Instruct-v0.3-Q5_K_M.gguf\r\n\
 ctx-size = 2048\r\n\
@@ -235,10 +235,10 @@ temp = 0.7\r\n\
 
 /// `FILE_OFF` with `temp` set to 1.0: the one line of the switched-off section.
 const OFF_TEMP_1: &str = "\
-; Model profiles switched OFF in pai-config (the switch beside each model profile in\r\n\
-; the Models tab). Same format as models.ini, but llama-server only reads\r\n\
-; models.ini, so nothing here is offered. Switching a model profile back on moves its\r\n\
-; section, unchanged, back to models.ini.\r\n\
+; Model profiles switched OFF in pai (with `pai model-profile disable <id>`,\r\n\
+; the pool llama-server does NOT read). Same format as models.ini. Switching a\r\n\
+; profile back on moves its section, unchanged, back to models.ini, where\r\n\
+; llama-server offers it again.\r\n\
 [mistral-7b]\r\n\
 model = /models/Mistral-7B-Instruct-v0.3-Q5_K_M.gguf\r\n\
 ctx-size = 2048\r\n\

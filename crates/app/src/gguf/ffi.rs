@@ -15,7 +15,7 @@ pub use loaded_impl::{open, type_name};
 pub use stub_impl::{open, type_name};
 
 /// Dynamically load ggml-base and expose a `KvSource` over a live
-/// `gguf_context`. On Windows the DLL ships next to `pai-config.exe` in
+/// `gguf_context`. On Windows the DLL ships next to `pai.exe` in
 /// `bin\`; on Linux the package puts `libggml-base.so.<N>` in `lib/private-ai/`
 /// beside `bin/`, and a build tree keeps it beside llama-server.
 #[cfg(any(windows, target_os = "linux"))]
@@ -192,13 +192,13 @@ mod loaded_impl {
             (!p.is_null()).then_some(p.cast_const())
         }
 
-        /// The paths `load_lib` tries, in order, for a configurator in
-        /// `exe_dir` and a llama-server in `server_dir`; the bare name last.
+        /// The paths `load_lib` tries, in order, for `pai` in `exe_dir` and a
+        /// llama-server in `server_dir`; the bare name last.
         pub(super) fn lib_candidates(
             exe_dir: Option<&std::path::Path>,
             server_dir: Option<&std::path::Path>,
         ) -> Vec<PathBuf> {
-            // The packages: `/usr/bin/pai-config` and
+            // The packages: `/usr/bin/pai` and
             // `/usr/lib/private-ai/libggml-base.so.<N>`, never a system library
             // directory. A build tree: beside llama-server
             // (`llama.cpp-cmake/bin`). Last, the loader's own search path.
@@ -268,7 +268,7 @@ mod loaded_impl {
                     .map(|p| p.canonicalize().unwrap())
             }
 
-            /// The Linux packages: pai-config in /usr/bin opens the
+            /// The Linux packages: pai in /usr/bin opens the
             /// libggml-base of /usr/lib/private-ai, under whatever soname the
             /// bundled llama.cpp built (llama.cpp v1.0.0: `.so.1`; the package
             /// ships the soname link and the real file, no unversioned link),

@@ -153,104 +153,7 @@ fn a_refused_boot_change_is_the_client_text() {
     assert!(!*boot.lock().unwrap(), "nothing changed");
 }
 
-/// The new strings, by content: `strings::t` gives back the key itself
-/// when it is missing, which a stub using the same key would pass.
-fn boot_message(on: bool) -> String {
-    let key = if on {
-        "start-at-boot-on"
-    } else {
-        "start-at-boot-off"
-    };
-    let text = strings::t(key);
-    assert!(
-        !text.starts_with(key) && text.contains("when the system starts"),
-        "{key}: {text:?}"
-    );
-    text
-}
-
-/// A click applies at once, as every Settings toggle does: the toggle
-/// keeps the state asked for and the footer says what changed.
-#[test]
-fn a_boot_toggle_the_manager_accepts_keeps_its_state_and_says_so() {
-    for want in [true, false] {
-        let log = fake::log();
-        let c = FakeClient::new(&log, InstanceState::Inactive);
-        *c.boot.lock().unwrap() = !want;
-        let boot = c.boot.clone();
-        let b = fake::backend(c);
-        assert_eq!(
-            toggle_boot(&b, want),
-            BootToggle {
-                enabled: want,
-                message: boot_message(want),
-                error: false,
-            },
-            "{want}"
-        );
-        assert_eq!(*boot.lock().unwrap(), want);
-        let word = if want { "on" } else { "off" };
-        assert_eq!(
-            fake::actions(&log),
-            [format!("set_boot_enabled default {word}")]
-        );
-    }
-}
-
-/// A refusal shows the manager's reason as an error and puts the
-/// toggle back to the manager's state, read again.
-#[test]
-fn a_refused_boot_toggle_is_put_back_and_shows_the_refusal() {
-    for want in [true, false] {
-        let log = fake::log();
-        let mut c = FakeClient::new(&log, InstanceState::Inactive);
-        *c.boot.lock().unwrap() = !want;
-        c.fail_set_boot = Some(ClientError::NotAuthorized);
-        let b = fake::backend(c);
-        assert_eq!(
-            toggle_boot(&b, want),
-            BootToggle {
-                enabled: !want,
-                message: ClientError::NotAuthorized.text(),
-                error: true,
-            },
-            "{want}"
-        );
-        let entries = log.lock().unwrap().clone();
-        let word = if want { "on" } else { "off" };
-        let set = entries
-            .iter()
-            .position(|e| *e == format!("set_boot_enabled default {word}"))
-            .unwrap_or_else(|| panic!("no set: {entries:?}"));
-        assert!(
-            entries[set..].iter().any(|e| e == "boot_enabled default"),
-            "the state read again after the refusal: {entries:?}"
-        );
-    }
-}
-
-/// No manager at all: the toggle goes back to where it was before the
-/// click, the footer says the manager is not running.
-#[test]
-fn a_boot_toggle_with_no_manager_is_put_back() {
-    for want in [true, false] {
-        let log = fake::log();
-        let mut c = FakeClient::new(&log, InstanceState::Inactive);
-        c.fail_set_boot = Some(ClientError::Unavailable);
-        c.fail_boot = Some(ClientError::Unavailable);
-        assert_eq!(
-            toggle_boot(&fake::backend(c), want),
-            BootToggle {
-                enabled: !want,
-                message: ClientError::Unavailable.text(),
-                error: true,
-            },
-            "{want}"
-        );
-    }
-}
-
-/// pai-config starts llama-server at its launch only where it runs it
+/// `pai` starts llama-server at its launch only where it runs it
 /// itself (macOS, `Direct`), and only when settings.ini asks; under the
 /// manager the OS starts the instance at boot, and the launch starts
 /// nothing whatever an earlier install's `StartServerOnLaunch` says.
@@ -824,7 +727,7 @@ fn a_failed_config_read_is_the_client_text() {
     );
 }
 
-/// No test binary of pai-config dials the system bus, whatever runs
+/// No test binary of `pai` dials the system bus, whatever runs
 /// first: `system_connect` is `Unavailable` in a test build even without
 /// the redirect. The redirect cannot be unset in this process (the e2e
 /// test sets it), so the check runs in a child of this binary with no

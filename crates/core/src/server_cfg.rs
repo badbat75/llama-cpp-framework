@@ -1,7 +1,6 @@
 //! server.ini schema and IO for the Private AI Framework.
 //!
-//! `save()` (the configurator's `server_cfg.rs`) rewrites the whole FILE from
-//! a `ServerConfig` (server.ini is fully generated; unlike models.ini,
+//! `save()` rewrites the whole FILE from a `ServerConfig` (server.ini is fully generated; unlike models.ini,
 //! hand-added content outside the template does not survive a save). Unset
 //! optional fields are emitted as commented `; Key = example  ; help` hint
 //! lines (never omitted) so the file self-documents every available knob.
@@ -14,37 +13,28 @@
 //!   2. `from_keys` (backs `load`)            : INI read; `keys.get("Key")` → field
 //!   3. `render` (backs `save`)               : INI write; an `int_line_or_hint` /
 //!      `str_line_or_hint` line + a `{…_line}` slot in the `[Server]` body
-//!   4. `ServerForm` struct                   : ui/types.slint (a NUMERIC field
-//!      rides as a `string` plus a paired `<field>_default` bool, the "omit the
-//!      flag" checkbox)
-//!   5. the input widget                      : ui/server_page.slint, bind two-way
-//!      `<=>`: DefaultLineEdit for numerics (`input_type: InputType.number` for an
-//!      integer; wire BOTH `value` and `default`). Never a SpinBox; it edits itself
-//!      on a stray mouse-wheel, and `binding_lint`'s `no_spinbox_widgets_anywhere`
-//!      fails the build if one returns
-//!   6. `config_to_form` + `form_to_config`   : src/server_form.rs (BOTH
-//!      directions; derive `<field>_default` via `is_none()` / `if <field>_default`).
-//!      An INTEGER text field also joins `server_form::int_fields` with the range
-//!      `form_to_config` reads it with, so Save refuses a mistyped value instead
-//!      of writing it as unset. Nothing fails if you skip this one
-//!   7. THREE spots in src/cli.rs             : the `ServerSet` flag field, a
+//!   4. the route and the page                : the key rides the bff's server
+//!      profile route (crates/bff/src/server_profiles.rs) to the profile page in
+//!      `fe\src`, so a key the route and the page both skip is invisible to an
+//!      administrator. An INTEGER key also joins `checks::SERVER_INT_KEYS` with
+//!      its range, so a save refuses a mistyped value instead of writing it as
+//!      unset. Nothing fails if you skip this one
+//!   5. THREE spots in src/cli.rs             : the `ServerSet` flag field, a
 //!      `row(...)` in `show_lines`, and `ServerSet::apply` copying the flag into `cfg`
-//!   8. `launch::server_args`                 : map the field to its llama-server
+//!   6. `launch::server_args`                 : map the field to its llama-server
 //!      flag (or wave it through with a comment if it's launch-env only, like
 //!      ModelsDir → LLAMA_CACHE in `start()`)
-//!   9. PATH-VALUED field only: add it to `validate_for_save` below (and extend
+//!   7. PATH-VALUED field only: add it to `validate_for_save` below (and extend
 //!      `save_validation_rejects_comment_markers_in_models_dir`), because the
 //!      INI format can't escape `;`/`#`, so an unvalidated path saves fine and
-//!      reloads TRUNCATED. Like the widget, nothing fails if you skip this.
+//!      reloads TRUNCATED. Like the page field, nothing fails if you skip this.
 //!
 //! Guards: the save→load round-trip test in this file (steps 2–3: a key-name typo
-//! or wrong `keep` rule fails it), the form round-trip in server_form.rs
-//! (`form_to_config(config_to_form(c)) == c`, step 6), cli.rs's
-//! `server_set_apply_copies_every_field` + `show_lines_prints_every_field`
-//! (step 7: the first is airtight, whole-struct equality against an exhaustive
+//! or wrong `keep` rule fails it), cli.rs's `server_set_apply_copies_every_field` + `show_lines_prints_every_field`
+//! (step 5: the first is airtight, whole-struct equality against an exhaustive
 //! literal; the second's destructure only forces the BIND, so extend its manual
 //! `needles` array too, or the Show row goes unguarded), and runstate's
-//! `server_args_covers_every_config_field` (step 8: its exhaustive destructure
+//! `server_args_covers_every_config_field` (step 6: its exhaustive destructure
 //! breaks compilation until the launch path consumes the field). Give the new
 //! field a NON-DEFAULT value when extending the rich fixtures: `None` satisfies
 //! the compiler but makes every round-trip vacuous for that field.
@@ -290,11 +280,9 @@ pub struct ServerConfig {
 
 /// Every value `-lm` accepts, in the dropdown's order (`common/arg.cpp`'s
 /// `--load-mode` help; `enum llama_load_mode` in include/llama.h), read by the
-/// per-model-profile `load-mode` key. Mirrors `Options.load_modes` in
-/// ui/components.slint after its leading "default" (the omitted key): the e2e
-/// (`src/tests/ui_bindings.rs`) asserts the two lists agree, because a value the
-/// dropdown does not contain leaves the combo showing its first entry and
-/// quietly drops the key on the next save.
+/// per-model-profile `load-mode` key. A save accepts one of these: they are
+/// `checks::MODEL_PROFILE_ENUM_KEYS`' `load-mode` row, and
+/// [`normalize_load_mode`] hands back the canonical spelling.
 pub const LOAD_MODES: [&str; 6] = ["auto", "none", "mmap", "mlock", "mmap+mlock", "dio"];
 
 /// `v` as one of [`LOAD_MODES`], ignoring case and surrounding space; `None` when
@@ -308,9 +296,8 @@ pub fn normalize_load_mode(v: &str) -> Option<&'static str> {
 }
 
 /// The values `GGML_CUDA_ALLREDUCE` takes (`ggml_backend_cuda_comm_init`,
-/// ggml-cuda.cu), passed verbatim. Mirrors `Options.allreduce_modes` in
-/// ui/components.slint after its leading "default" (the unset state); the e2e
-/// (`src/tests/ui_bindings.rs`) asserts the two lists agree.
+/// ggml-cuda.cu), passed verbatim; [`normalize_allreduce`] accepts one of
+/// these.
 pub const ALLREDUCE_MODES: [&str; 3] = ["nccl", "internal", "none"];
 
 /// `v` as one of [`ALLREDUCE_MODES`], ignoring case and surrounding space; `None`
@@ -352,7 +339,7 @@ pub fn default_models_dir() -> String {
 impl ServerConfig {
     /// The configured ModelsDir, or `default_models_dir()` when unset/blank:
     /// the single home for the "blank ModelsDir ⇒ default dir" rule shared by
-    /// `save()`, `runstate::start()`, and `server_form::config_to_form`.
+    /// `save()` and `runstate::start()`.
     pub fn models_dir_or_default(&self) -> String {
         self.models_dir
             .as_deref()
@@ -362,8 +349,8 @@ impl ServerConfig {
     }
 
     // The always-written fields' defaults (Port / Hostname render as
-    // real lines even when unset). ONE home each: `render()`, `server_form`,
-    // `launch::server_args`, and the GUI all pull from here, so changing a
+    // real lines even when unset). ONE home each: `render()`,
+    // `launch::server_args`, the CLI and the bff all pull from here, so a change is
     // default is a one-line edit instead of a four-file hunt.
 
     /// The configured port, or [`DEFAULT_PORT`] when unset.
@@ -815,7 +802,7 @@ pub fn render_for_os(cfg: &ServerConfig, leave_dirs_unset: bool, windows: bool) 
     };
 
     format!(
-        "; Generated by pai-config.
+        "; Generated by pai.
 ;
 ; llama-server runtime configuration (machine-wide).
 ; Per-model knobs live in models.ini, the GPU distribution (device,

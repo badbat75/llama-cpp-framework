@@ -292,8 +292,6 @@ pub enum ControlCmd {
     Stop,
     /// Restart llama-server.
     Restart,
-    /// Stop llama-server and close the config GUI if running.
-    StopAndClose,
 }
 
 #[derive(Subcommand, Debug)]
@@ -2215,17 +2213,6 @@ fn run_control_with(c: ControlCmd, server: &crate::server_control::Backend) -> R
             }
             Ok(())
         }
-        ControlCmd::StopAndClose => {
-            snapshot_before_stop(server);
-            if let Err(e) = server.stop() {
-                eprintln!("{e}");
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            #[cfg(windows)]
-            pai_app::gui_close::signal_close();
-            println!("{}", strings::t("server-stopped-gui-closed"));
-            Ok(())
-        }
     }
 }
 
@@ -2355,20 +2342,6 @@ pub(crate) fn cli_control_e2e() {
             .iter()
             .any(|e| e == "stop default" || e == "start default"),
         "one restart, not a stop and a start: {entries:?}"
-    );
-
-    // StopAndClose: the manager's stop, nothing sent to llama-server.
-    log.lock().unwrap().clear();
-    let b = fake::backend(FakeClient::new(&log, InstanceState::Active));
-    run_control_with(ControlCmd::StopAndClose, &b).expect("stop-and-close");
-    let entries = log.lock().unwrap().clone();
-    assert!(
-        served(&entries).is_empty(),
-        "no snapshot request under the manager: {entries:?}"
-    );
-    assert!(
-        entries.iter().any(|e| e == "stop default"),
-        "the stop is still asked: {entries:?}"
     );
 
     // The manager's errors: the command fails with the client's own text.

@@ -1,6 +1,6 @@
 //! `pai` carries the command line the configurator had, as its own console
 //! executable: checked on the sources, by path (a binary root no test can
-//! call). pai-config's side is `crates/config/src/tests/cli_split_lint.rs`.
+//! call). The GUI's own half of this split lint went with its crate (GR3).
 
 use std::path::{Path, PathBuf};
 
@@ -73,39 +73,55 @@ fn pai_migrates_before_it_parses_and_reads_the_cli_strings() {
     );
 }
 
-/// The MSI's graceful stop runs `control stop-and-close`, which on Windows
-/// also closes a running GUI through a named event. The event's name is
-/// spelled in one source only, so the side that waits (the GUI) and the side
-/// that signals (`pai`) cannot drift apart.
+/// GR7a (ARCHITECTURE.md, the GUI removal section): the MSI's graceful stop is a
+/// plain stop. The verb that also closed a running GUI, the event that asked it
+/// to close, the module that signalled it and the text it printed are all gone,
+/// and `stop` alone stops the server (the manager's stop, pinned by
+/// `manager_stop_stops_default_and_waits_until_it_is_gone` in
+/// `crates/app/src/server_control_tests.rs`).
 #[test]
-fn stop_and_close_still_closes_the_gui() {
-    let cli = code(&read("cli/src/cli.rs"));
-    let arm = cli
-        .find("ControlCmd::StopAndClose =>")
-        .map(|at| &cli[at..])
-        .expect("cli.rs dispatches ControlCmd::StopAndClose");
-    let arm = &arm[..arm.find("\n        }\n").unwrap_or(arm.len())];
-    assert!(
-        arm.contains("signal_close()"),
-        "the StopAndClose arm signals the GUI to close: {arm}"
-    );
+fn stop_and_close_is_gone() {
+    let verb = concat!("Stop", "And", "Close");
+    let kebab = concat!("stop", "-and-", "close");
+    let module = concat!("gui", "_close");
+    let signal = concat!("signal", "_close");
+    let text = concat!("server-stopped", "-gui-closed");
 
-    let name = concat!("org.privateai.Config", ".close");
     let mut files = Vec::new();
     for c in ["app", "cli"] {
         rust_files(&crates().join(c).join("src"), &mut files);
     }
-    let spelling: Vec<_> = files
-        .iter()
-        .filter(|f| code(&std::fs::read_to_string(f).expect("read .rs")).contains(name))
-        .collect();
-    assert_eq!(spelling.len(), 1, "{name} spelled in: {spelling:?}");
+    files.push(crates().join("cli/tests/pai_binary.rs"));
+    files.push(crates().join("core/strings/cli.toml"));
+    let mut hits = Vec::new();
+    if crates().join(format!("app/src/{module}.rs")).exists() {
+        hits.push(format!("app/src/{module}.rs: the module"));
+    }
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("read source");
+        for needle in [verb, kebab, module, signal, text] {
+            if source.contains(needle) {
+                let rel = file
+                    .strip_prefix(crates())
+                    .unwrap_or(file.as_path())
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                hits.push(format!("{rel}: {needle}"));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "GR7a: the GUI's close is gone with the GUI:\n  {}",
+        hits.join("\n  ")
+    );
 }
 
 /// A command a message tells the user to run is a `pai` command now: no text
-/// of either strings file names `pai-config <command>`.
+/// of either strings file names the retired GUI's command.
 #[test]
 fn the_strings_name_pai_for_commands() {
+    let gui = concat!("pai", "-config");
     let mut hits = Vec::new();
     {
         let file = "cli.toml";
@@ -119,7 +135,7 @@ fn the_strings_name_pai_for_commands() {
                 "bench",
                 "config",
             ] {
-                if line.contains(&format!("pai-config {cmd}")) {
+                if line.contains(&format!("{gui} {cmd}")) {
                     hits.push(format!("{file}:{}: {line}", n + 1));
                 }
             }

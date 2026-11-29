@@ -7,23 +7,14 @@
 //!   2. `impl Default for ModelProfile`          : below
 //!   3. `ModelProfile::from_keys`                : INI read, below
 //!   4. `render_section` + `emit_*` (+ `;` comment) : INI write, below
-//!   5. `ModelProfileForm` struct                : ui/types.slint (a NUMERIC field rides
-//!      as a `string`, integers included, plus a paired `<field>_default: bool`,
-//!      the "omit the flag" checkbox)
-//!   6. the input widget                   : ui/models_page.slint, bind two-way
-//!      `<=>`: DefaultLineEdit for EVERY numeric (`input_type: InputType.number`
-//!      for an integer, `decimal` for a float or a signed one), wire BOTH `value`
-//!      and `default`; EnumComboBox for string dropdowns. Never a SpinBox: it edits
-//!      itself on a stray mouse-wheel over the page, and a test now bans it
-//!      (src\tests\binding_lint.rs `no_spinbox_widgets_anywhere`).
-//!   7. `model_profile_to_form` + `form_to_model_profile` : src/form.rs (BOTH directions; a
-//!      numeric goes out through `itxt`/`txt` and comes back through
-//!      `ini::parse_int_in`/`parse_float`, deriving `<field>_default` via
-//!      `is_none()` one way and `if <field>_default { None } else { … }` the
-//!      other). An INTEGER field also joins `form::int_fields` with the same
-//!      range, which is what makes Save refuse a mistyped value instead of
-//!      writing it as an absent key; `every_integer_field_is_checked` fails until
-//!      it does
+//!   5. the route and the page                : the key rides the bff's model
+//!      profile route (crates/bff/src/model_profiles.rs) to the profile's page in
+//!      `fe\src`, so a key the route and the page both skip is invisible to an
+//!      administrator
+//!   6. A numeric with a range                  : add it to
+//!      `checks::MODEL_PROFILE_INT_KEYS` with its bounds, which is what makes a
+//!      save refuse a mistyped value instead of writing it as an absent key;
+//!      `the_save_holds_every_integer_key_to_its_range` fails until it does
 //!   8. FREE-TEXT field only (any value the user types freely: a filesystem
 //!      path, OR raw JSON like `chat-template-kwargs`): add it to
 //!      `validate_for_save`'s list below AND to the
@@ -37,23 +28,24 @@
 //!      --key <it>` can measure it. Nothing fails if you skip this either: the
 //!      key is simply refused, naming the ones that do work.
 //!
-//! Guards: the INI round-trip test in this file (`full_model_profile_round_trips_through_ini`)
-//! and the form round-trip test in form.rs (`form_to_model_profile(model_profile_to_form(p)) == p`);
-//! a field wired into one side only drops out of one of them. Give the new
-//! field a NON-DEFAULT value when extending the rich fixtures: `None`/empty
-//! satisfies the compiler but makes the round-trips vacuous for that field.
-//! Step 8 is the one step NO test catches when skipped (round-trip fixtures use
-//! clean paths), same for its widget (step 6: a forgotten widget just never
-//! appears in the UI).
+//! Guards: the INI round-trip test in this file
+//! (`full_model_profile_round_trips_through_ini`) and
+//! `the_save_holds_every_integer_key_to_its_range`: a field wired into one side
+//! only drops out of one of them. Give the new field a NON-DEFAULT value when
+//! extending the rich fixtures: `None`/empty satisfies the compiler but makes
+//! the round-trips vacuous for that field.
+//! Step 7 is the one step NO test catches when skipped (round-trip fixtures use
+//! clean paths), same for the page field of step 5: a forgotten one just never
+//! appears on the page.
 //!
 //! ENABLED vs DISABLED. A model profile lives in exactly one of two files of the same
 //! format: `models.ini`, the file `llama-server --models-preset` reads, which
 //! makes it the set of ENABLED model profiles, and `models.ini.disabled`
-//! (`paths::models_disabled_ini`), the ones switched off in the Models tab.
+//! (`paths::models_disabled_ini`), the ones switched off.
 //! `load_all` is the enabled set, and it is what everything that talks to
-//! llama-server reads (the Benchmark tab, the snapshot restore, `bench run`,
-//! the opencode.json model list); only the Models tab and the CLI's `model-profile`
-//! commands see both (`load_listed`). The switch MOVES the section's raw text
+//! llama-server reads (the benchmark, the snapshot restore, `bench run`,
+//! the opencode.json model list); only the web UI's Models page and the CLI's
+//! `model-profile` commands see both (`load_listed`). The switch MOVES the section's raw text
 //! (`set_enabled`), comments and hand-edits included, instead of re-rendering
 //! it. Commenting the lines out in place was the other option, and it loses on
 //! the way back: the file would hold two kinds of `;` line (the user's own notes
@@ -1318,10 +1310,10 @@ fn home(files: &impl ModelProfileFiles, id: &str) -> ConfigFile {
 /// Written once, when the disabled file is created, for whoever opens it by
 /// hand: what it is, and that llama-server never reads it.
 const DISABLED_FILE_HEADER: &str = "\
-; Model profiles switched OFF in pai-config (the switch beside each model profile in\r\n\
-; the Models tab). Same format as models.ini, but llama-server only reads\r\n\
-; models.ini, so nothing here is offered. Switching a model profile back on moves its\r\n\
-; section, unchanged, back to models.ini.\r\n";
+; Model profiles switched OFF in pai (with `pai model-profile disable <id>`,\r\n\
+; the pool llama-server does NOT read). Same format as models.ini. Switching a\r\n\
+; profile back on moves its section, unchanged, back to models.ini, where\r\n\
+; llama-server offers it again.\r\n";
 
 /// Switch a model profile on (`enabled`) or off by moving its section between
 /// models.ini and the disabled file (`move_section`). A running llama-server
@@ -1776,8 +1768,8 @@ fn infer_models_dir(model_path: &str) -> Option<String> {
 pub fn render_section(p: &ModelProfile) -> String {
     let mut out = String::new();
     out.push_str(&format!("[{}]\r\n", p.id));
-    out.push_str("; Generated by pai-config.\r\n");
-    out.push_str("; Saving this model profile in pai-config rewrites this whole section;\r\n");
+    out.push_str("; Generated by pai.\r\n");
+    out.push_str("; Saving this model profile in pai rewrites this whole section;\r\n");
     out.push_str("; hand-edits to OTHER sections in this file are preserved.\r\n\r\n");
 
     if !p.project_url.trim().is_empty() {
@@ -2089,7 +2081,7 @@ pub fn render_section(p: &ModelProfile) -> String {
     out.push_str(
         "; The model fails to load on a dense model, under split-mode tensor, or below\r\n",
     );
-    out.push_str("; the experts of one token (the Models tab names that minimum).\r\n");
+    out.push_str("; the experts of one token (the Models page names that minimum).\r\n");
     emit_i32(&mut out, "moe-cache-mib", p.moe_cache_mib);
     out.push_str(
         "; op-offload = false stops llama.cpp from running an operation on the GPU when\r\n",
@@ -2204,12 +2196,13 @@ fn emit_i32(out: &mut String, key: &str, val: Option<i32>) {
 /// at default, the two things the fit sizes. Set by hand, either one leaves the
 /// fit nothing to decide there (it keeps a user's context, and gives up on the
 /// layer placement altogether, `common/fit.cpp`), so the key is written `off`.
-/// `AppState.fit_allowed` is the same rule for the checkbox.
+/// The same rule decides the key a fit writes.
 pub fn fit_allowed(ctx_size_default: bool, n_gpu_layers_default: bool) -> bool {
     ctx_size_default && n_gpu_layers_default
 }
 
-/// The form spelling → `Option<bool>`, the inverse of `form::tri_state`. Anything that
+/// The INI spelling of a tri-state key (`on`, `off`, anything else) as
+/// `Option<bool>`. Anything that
 /// isn't an explicit on/off is `None`: the natural simplification
 /// `Some(s == "on")` collapses "default" into an explicit off, which is a real
 /// flag (`--no-flash-attn` / `--no-reasoning-preserve`) with real consequences.

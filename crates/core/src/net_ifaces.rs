@@ -53,8 +53,8 @@ pub fn join_hosts(hosts: &[String]) -> String {
 /// Check or uncheck `value` in the `current` list. Checking [`ALL_INTERFACES`]
 /// replaces the whole list, and checking anything else drops it, so the two
 /// never overlap. Unchecking the last address falls back to localhost, the
-/// default an unset `Hostname` means and the value `server_form::config_to_form`
-/// shows for it, so the form does not read as dirty over nothing.
+/// default an unset `Hostname` means and the value the server page shows for
+/// it, so the page does not read as changed over nothing.
 pub fn toggle(current: &str, value: &str) -> String {
     let mut hosts = parse_hosts(current);
     if let Some(pos) = hosts.iter().position(|h| h.eq_ignore_ascii_case(value)) {

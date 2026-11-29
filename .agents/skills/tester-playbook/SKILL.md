@@ -814,6 +814,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A source lint reading `include_str!` of a SIBLING file scans that file's test module too, so a new test
   of yours that calls the seam adds a call site and reddens the lint as collateral: split the read at
   `"\n#[cfg(test)]\nmod tests"` (the repo's own idiom) before parsing, and say so in the amended lint.
+- A name scan over EVERY source under `crates/` reports itself: spell each needle with `concat!`
+  (`concat!("pai", "-config")`, the repo's idiom, `gui_gone_lint.rs`), and for a needle that must be a
+  plain word (`signal_close`, `Sampler`) skip the scan's own path, built from that same const where the
+  scan names a file (`format!("app/src/{module}.rs")`). Run it once and read the list before trusting it.
 - Pin a decision as a pure function over its inputs and test the function, not a run that happens to
   reach it. Pin a reader over a fixture root with the fixture's exact names (the case rules compare
   exactly, and `write_file` refuses a `[*]` section).
@@ -2147,6 +2151,20 @@ frozen list.
   child's own, `paths::instance_models_dir()` = `<root>/engine-models`), and pin the folder
   target where files really move: `model-profile delete --delete-files`, whose empty-folder
   pruning is bounded by the ModelsDir it is handed.
+
+### The 2.4 login-entry carry-over, and its registry leg (GR7a round 2, 2026-11-29)
+
+- The 2.4 start-at-login carry-over is pinned in THREE places: `startup.rs`'s `migrate_entry` unit
+  tests, the `migration::migration_e2e` phase (it asserts the new entry is written and
+  `startup::is_enabled()` reads on), and the `#[ignore]`d Windows registry round-trip. Sweep all
+  three before reporting a retarget; a report that names only `startup.rs` leaves a green pin.
+- `win::migrate_old_entry` has no seam (raw registry, no test writes it), so a retargeted Windows
+  assertion is COMPILE-CHECKED only (`cargo check -p pai-app --all-targets --target
+  x86_64-pc-windows-gnu`): report it as compile-checked, never as a red, and say the Linux red that
+  pins the same rule is the e2e phase.
+- `login_entries_e2e`'s fixtures are keyed by FILE NAME: a second entry that must go needs a name of
+  its own (the pin: only the `Exec` decides, not the file), and the phase's kept expectations are
+  index slices (`&fixtures[1..]`), so rewrite them as name lists (`gone` / `stay`) in the same edit.
 
 ### A seam the OS sits behind, and the real binary (GR2b, 2026-11-29)
 

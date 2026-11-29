@@ -1823,7 +1823,7 @@ pub(crate) fn manager_withholds_api_key_e2e() {
         .with_group(FakeGroup::new())
     };
     let ini = "\
-; Written by pai-config.
+; Written by pai.
 [Server]
 Port = 8080
 Hostname = 127.0.0.1
@@ -1833,7 +1833,7 @@ OpencodeApiKey = sk-local-3f9a
 ModelsMax = 2
 ";
     let blanked = "\
-; Written by pai-config.
+; Written by pai.
 [Server]
 Port = 8080
 Hostname = 127.0.0.1
@@ -2012,7 +2012,7 @@ pub(crate) fn manager_keeps_api_key_e2e() {
             .count()
     };
     let saved = "\
-; Written by pai-config.
+; Written by pai.
 [Server]
 Port = 8080
 Hostname = 127.0.0.1
@@ -2023,7 +2023,7 @@ ModelsMax = 2
 ";
     // What a caller without configure read, then saved with Port changed.
     let blanked = "\
-; Written by pai-config.
+; Written by pai.
 [Server]
 Port = 8090
 Hostname = 127.0.0.1
@@ -2033,7 +2033,7 @@ OpencodeApiKey =
 ModelsMax = 2
 ";
     let kept = "\
-; Written by pai-config.
+; Written by pai.
 [Server]
 Port = 8090
 Hostname = 127.0.0.1

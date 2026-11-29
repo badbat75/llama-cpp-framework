@@ -81,54 +81,6 @@ const USER_FILES: [(ConfigFile, &[&str]); 2] = [
     (ConfigFile::Models, &["presets.ini", "presets.ini.disabled"]),
 ];
 
-/// Whether to offer handing the per-user configuration in `user_dir` to the
-/// manager: on the manager only, with a per-user server.ini, every manager
-/// read succeeding and at least one per-user file the manager does not have.
-/// The pool row asks for the PROFILES, not for the file: the engine's package
-/// installs `models.ini` beside the manager, so the manager has a pool on
-/// every node, and a pool that does not hold one of the user's model profiles
-/// has something to take (IP7f review D1).
-pub fn import_offered(b: &Backend, user_dir: &Path) -> bool {
-    if matches!(b, Backend::Direct) || !user_dir.join("server.ini").exists() {
-        return false;
-    }
-    let mut missing = false;
-    for (file, names) in USER_FILES {
-        let texts = match user_texts(user_dir, names) {
-            Ok(texts) => texts,
-            Err(_) => return false,
-        };
-        if texts.is_empty() {
-            continue;
-        }
-        match b.read_config(file) {
-            Ok(None) => missing = true,
-            Ok(Some(held)) => {
-                if file == ConfigFile::Models
-                    && (!pool_holds(&held, &user_pool_texts(&texts).0) || !marked(user_dir, &texts))
-                {
-                    missing = true;
-                }
-            }
-            Err(_) => return false,
-        }
-    }
-    missing
-}
-
-/// True when the manager's pool `manager` holds every model profile of the
-/// user's merged pool `user`.
-fn pool_holds(manager: &str, user: &str) -> bool {
-    let held: Vec<String> = pai_core::ini::parse_sections(manager)
-        .into_iter()
-        .map(|s| s.id)
-        .collect();
-    pai_core::ini::parse_sections(user)
-        .into_iter()
-        .filter(|s| s.id != "*")
-        .all(|s| held.contains(&s.id))
-}
-
 /// The marker of a finished import (IP7f review 4): `settings.ini` of the
 /// per-user directory holds `[Settings] ImportedDisabled` = the SHA-256 of the
 /// two pool files the import took, joined in order (an edit of either offers
@@ -402,21 +354,20 @@ pub(crate) fn migration_e2e() {
     let m = run();
     assert!(
         m.login_entry.expect("no error"),
-        "the old entry was replaced"
+        "the old entry was found and removed"
     );
     assert!(!old_entry.exists(), "the old entry is removed");
-    assert!(new_entry.is_file(), "the new entry is written");
-    // The new entry is written fresh, so it carries the current comment: the
-    // product speaks of model profiles.
-    let new_text = std::fs::read_to_string(&new_entry).expect("new entry");
-    assert!(
-        new_text.contains("Comment=Configure and run llama-server and its model profiles"),
-        "{new_text}"
-    );
-    assert!(!new_text.contains("model presets"), "{new_text}");
-    assert!(
-        crate::startup::is_enabled() && crate::startup::starts_minimized(),
-        "the setting survives, minimized included"
+    // GR7a round 2: with no GUI there is nothing to start at login, so the
+    // entry is not carried over. Nothing is written in its place: the entry the
+    // migration used to write launched `pai gui`, a command this release does
+    // not have.
+    assert!(!new_entry.exists(), "no new entry is written");
+    assert_eq!(
+        std::fs::read_dir(&autostart)
+            .expect("autostart dir")
+            .count(),
+        0,
+        "no entry left to run at login"
     );
     assert_eq!(
         std::fs::read_to_string(paths::server_ini()).expect("moved config"),
@@ -427,7 +378,7 @@ pub(crate) fn migration_e2e() {
     // Idempotent: a second run changes nothing.
     let m = run();
     assert!(!m.login_entry.expect("no error"));
-    assert!(new_entry.is_file() && !old_entry.exists());
+    assert!(!old_entry.exists() && !new_entry.exists());
 }
 
 /// E2E phase (an isolated test of `tests/mod.rs`): what

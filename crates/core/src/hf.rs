@@ -32,7 +32,7 @@
 //! no value (a URL built from remote data included) can end its line and add
 //! an option. A missing curl is `HfError::MissingTool`, naming it.
 //!
-//! Two profiles read that config. The configurator's (`curl_config`) follows
+//! Two profiles read that config. `pai`'s (`curl_config`) follows
 //! redirects and honours the endpoint llama.cpp honours (`endpoint`:
 //! `MODEL_ENDPOINT`, else `HF_ENDPOINT`, else huggingface.co), because the
 //! download child inherits the same variables. The bff's (`bff_curl_config`,
@@ -552,7 +552,7 @@ pub fn curl_config_with(
         "url = {}\nheader = {}\nuser-agent = {}\nwrite-out = \"\\n%{{http_code}}\"\n",
         curl_value(url)?,
         curl_value(&format!("Accept: {accept}"))?,
-        curl_value(&format!("pai-config/{}", env!("CARGO_PKG_VERSION")))?,
+        curl_value(&format!("pai/{}", env!("CARGO_PKG_VERSION")))?,
     );
     if let Some((start, end)) = range {
         c.push_str(&format!(
@@ -1115,7 +1115,7 @@ pub fn find_best_sibling(files: &[RepoFile], model: &str, keyword: &str, tag: &s
 
 /// The endpoint the bff lists from, fixed (ARCHITECTURE.md, "Choosing the
 /// model file on the web" (2)): `MODEL_ENDPOINT` and `HF_ENDPOINT`, which
-/// `endpoint` honours for the configurator and the download child, never move
+/// `endpoint` honours for `pai` and the download child, never move
 /// it. The browser sends a repository id only, so the two URLs the bff builds
 /// must name huggingface.co. A mirror is a `bff.ini` key, later.
 pub fn bff_endpoint() -> String {

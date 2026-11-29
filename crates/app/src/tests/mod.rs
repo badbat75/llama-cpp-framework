@@ -21,13 +21,6 @@ mod mod_readers;
 
 #[cfg(target_os = "linux")]
 #[test]
-fn startup_e2e() {
-    // ── Login entry (startup.rs `set_enabled`, the XDG autostart file) ───
-    isolated("tests::startup_e2e", crate::startup::startup_e2e);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
 fn migration_e2e() {
     // ── The 2.4 tree and login entry migrated (migration.rs) ─────────────
     isolated("tests::migration_e2e", crate::migration::migration_e2e);

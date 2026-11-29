@@ -122,8 +122,8 @@ mod tests {
         assert_eq!(substitute("{0} of {1}", &[&3, &1.5]), "3 of 1.5");
     }
 
-    /// The product is "Private AI Framework" and its executables `pai-config`
-    /// and `pai-manager`: no text either binary shows or prints names the old
+    /// The product is "Private AI Framework" and its executables `pai` and
+    /// `pai-manager`: no text either binary shows or prints names the old
     /// project, the old configurator or the old manager executable. The
     /// systemd unit `private-ai-manager.service` keeps its name.
     #[test]
@@ -135,7 +135,7 @@ mod tests {
                 .join(file);
             let text = std::fs::read_to_string(&path).expect("read strings file");
             for (key, value) in parse(&text) {
-                // Spelled in halves so the names lint (pai-config) finds no old name here.
+                // Spelled in halves so the name scan finds no old name here.
                 for old in [
                     concat!("llama-cpp", "-config"),
                     concat!("llama.cpp", "-framework"),
@@ -194,9 +194,9 @@ mod tests {
     }
 
     /// Where llama-server runs as a service (Linux, Windows), the Settings
-    /// tab's toggle is the instance's start at boot, the service manager's
+    /// page's toggle is the instance's start at boot, the service manager's
     /// own state; `pai server boot` shows and sets the same. macOS keeps
-    /// the start when pai-config launches, its texts unchanged.
+    /// the start when `pai` launches, its texts unchanged.
     #[test]
     fn the_start_at_boot_texts_say_when_the_system_starts() {
         let cli = parse(include_str!("../strings/cli.toml"));

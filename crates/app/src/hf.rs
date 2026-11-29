@@ -1,7 +1,7 @@
 //! Create a model profile from a Hugging Face repository: find GGUF repositories by
 //! name, list the GGUFs a repo offers, download one with llama.cpp's OWN
-//! downloader, file it into the ModelsDir subfolders the Models tab already
-//! scans, and derive the model profile's fields from the downloaded headers.
+//! downloader, file it into the ModelsDir subfolders the model-file list
+//! already scans, and derive the model profile's fields from the downloaded headers.
 //!
 //! ## The steps, and who calls them
 //!
@@ -23,15 +23,13 @@
 //! 4. `model_profile_from_download` (impure: reads the headers) over `derive_model_profile`
 //!    (pure): the `ModelProfile` to save.
 //!
-//! Everything slow is meant to run on a `std::thread` (steps 0 and 2 by the
-//! caller, step 3 by `spawn_download` itself), its result posted back with
-//! `slint::invoke_from_event_loop`: the GUI's threading rule (`gui.rs`
-//! header). Nothing here touches Slint. The two callers are the CLI's
-//! `model-profile download` (`cli.rs`) and the Models tab's From Hugging Face dialog
-//! (`gui/hf_dialog.rs`), which asks `has_partial` whether its button should
-//! read "Resume download" and hands the job to the GUI's background downloads
-//! (`gui/downloads.rs`), which read `Progress`'s per-file bytes and run
-//! `model_profile_from_download` off the event loop.
+//! Everything slow runs on a `std::thread` (steps 0 and 2 by the caller,
+//! step 3 by `spawn_download` itself), and its callbacks run on THAT thread:
+//! a caller that shows progress marshals the posts itself. Nothing here knows
+//! a UI toolkit. The caller is the CLI's `model-profile download` (`cli.rs`),
+//! which asks `has_partial` whether to say "Resume download", reads
+//! `Progress`'s per-file bytes as the download goes, and runs
+//! `model_profile_from_download` when it ends.
 //!
 //! ## The search: one request, every row's file names included
 //!
@@ -86,7 +84,7 @@
 //! header says how they work: the bff lists through the same code
 //! (ARCHITECTURE.md, "Choosing the model file on the web"). This module
 //! re-exports the names so the callers keep their `crate::hf::` paths, and
-//! keeps what is the configurator's own: the search, the download through
+//! keeps what is `pai`'s own: the search, the download through
 //! llama-server's router child, the placement into the ModelsDir subfolders,
 //! and the placement estimate (`hf_fit`), which asks the same `Fetch` seam for
 //! the first MiBs of a candidate's GGUF (`Fetch::get_range`, sent with a
@@ -234,8 +232,7 @@ use crate::model_profiles::{self, ModelProfile};
 // The repository spec, the listing, the token, the endpoint and the curl
 // transport live in core, so the bff lists through the same code
 // (ARCHITECTURE.md, "Choosing the model file on the web"). Re-exported here:
-// the configurator's callers (`gui/hf_dialog.rs`, `gui/downloads.rs`), the CLI
-// and `hf_fit` keep their `crate::hf::` paths.
+// the CLI, `hf_fit` and this module's tests keep their `crate::hf::` paths.
 pub use pai_core::hf::{
     api_error, api_message, bits_of_tag, build_listing, commit_from_refs, curl_config,
     curl_config_with, curl_failure, curl_value, endpoint, endpoint_from, files_from_tree,
@@ -246,7 +243,7 @@ pub use pai_core::hf::{
 };
 
 /// The ModelsDir subfolder a sidecar lands in: DSpark shares `dflashs` with
-/// DFlash, as the Assets picker expects. The layout is the configurator's, so
+/// DFlash, as the Assets picker expects. The layout is `pai`'s, so
 /// it is not core's `Sidecar`'s method.
 fn sidecar_subdir(sidecar: Sidecar) -> &'static str {
     match sidecar {
@@ -788,9 +785,9 @@ impl DownloadJob {
         )
     }
 
-    /// `new` with the child's executable given: the GUI's background download
-    /// (`gui/downloads.rs`) passes the one it found, and its e2e test a
-    /// stand-in, since no test starts a child.
+    /// `new` with the child's executable given: a caller that found it
+    /// elsewhere passes that, and the tests pass a stand-in, since no test
+    /// starts a child.
     pub fn for_server(
         listing: &Listing,
         index: usize,
@@ -918,7 +915,7 @@ pub struct Progress {
     /// The file being fetched (its HF path), empty before the first byte.
     pub file: String,
     /// Bytes of `file` on disk so far, and its size (both 0 while `file` is
-    /// empty): the per-file half of the Models tab's progress readout.
+    /// empty): the per-file half of a download's progress readout.
     pub file_done: u64,
     pub file_total: u64,
     pub files_done: usize,
@@ -1368,8 +1365,8 @@ fn repo_folder(repo: &str) -> String {
 
 /// Whether an earlier download into `models_dir` stopped part way through one
 /// of `candidate`'s OWN files (its shards, mmproj or drafters) and left a
-/// `.downloadInProgress` partial a new download of it resumes from: the Models
-/// tab then labels its button "Resume download". Looked up where llama.cpp
+/// `.downloadInProgress` partial a new download of it resumes from: the CLI
+/// then says "Resume download". Looked up where llama.cpp
 /// writes it: `blobs\<oid>.downloadInProgress`, or beside the snapshot entry
 /// for a file the listing gave no oid. The staging folder alone proves nothing
 /// (the child writes `refs\main` before its first byte), and another quant's
@@ -1680,8 +1677,8 @@ impl DownloadHandle {
 }
 
 /// `run_download` on a new thread. `on_progress` and `on_done` run on THAT
-/// thread: a GUI hops back with `slint::invoke_from_event_loop` (and may want
-/// to coalesce progress, which arrives up to ten times a second per file).
+/// thread, so a caller that shows progress marshals the posts itself and may
+/// coalesce them, which arrive up to ten times a second per file.
 pub fn spawn_download<P, D>(job: DownloadJob, mut on_progress: P, on_done: D) -> DownloadHandle
 where
     P: FnMut(Progress) + Send + 'static,
@@ -1711,7 +1708,7 @@ where
 /// | field | from | reason |
 /// |---|---|---|
 /// | `model` | the first shard's final path | what the model profile loads |
-/// | `project_url` | the listing's model page | the Models tab's Open button |
+/// | `project_url` | the listing's model page | the web UI's Open link |
 /// | `mmproj` | the mmproj's final path, when fetched | `llama-server -hf` would load it |
 /// | `model_draft` + `spec_type` | the drafter's path; its HEADER's verdict, else the sidecar's prefix | the user asked for it; the header tells DSpark from DFlash, which a name cannot (`gguf::draft_spec_type`) |
 /// | `temp`, `top_k`, `top_p`, `min_p`, `repeat_penalty` | `general.sampling.*` | llama-server already applies these from the file (`common_init_sampler_from_model`); written, they show in the form as the values in force instead of "default" |
@@ -1796,10 +1793,11 @@ pub fn derive_model_profile(
 }
 
 /// `derive_model_profile` over the downloaded files' own headers, with the id the
-/// Models tab's New would give the file (`model_profiles::new_model_profile_id`: the file
+/// web UI's New model profile would give the file
+/// (`model_profiles::new_model_profile_id`: the file
 /// name, `model-profile` when it sanitizes to nothing, made unique ignoring case
 /// against `existing_ids`; pass every listed model profile, the parked ones included).
-/// `budget` is the machine the dialog or `--list` estimated against
+/// `budget` is the machine the fit estimate or `--list` measured against
 /// (`hf_fit::budget`), `None` without a GPU: the placement is then left out,
 /// as it is when the downloaded header cannot be read.
 pub fn model_profile_from_download(

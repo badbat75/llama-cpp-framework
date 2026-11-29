@@ -4,12 +4,14 @@
 //!
 //! The release stops shipping the configurator, so an entry that starts it
 //! launches nothing (or an old copy) at every login. `pai` removes the entries
-//! it can see, and only those naming the configurator's exe: an entry naming
-//! any other command, `pai` among them, is the user's own and stays.
+//! it can see: the ones naming the configurator's exe, and the ones an earlier
+//! build of this release wrote, running `pai gui` (GR7a round 2: `gui` went
+//! with the window, so they launch nothing either). An entry naming any other
+//! command, `pai web` among them, is the user's own and stays.
 //!
-//! - **Linux**: the XDG autostart entry of the running user,
-//!   `$XDG_CONFIG_HOME/autostart/org.privateai.Config.desktop`, with the
-//!   spec's `~/.config` default when the variable is unset or relative.
+//! - **Linux**: the XDG autostart entries of the running user, the `.desktop`
+//!   files under `$XDG_CONFIG_HOME/autostart`, with the spec's `~/.config`
+//!   default when the variable is unset or relative.
 //! - **Windows**: the per-user Run value `org.privateai.Config`, the one
 //!   Task Manager's Startup panel edits. The registry sits behind the
 //!   [`RunValue`] seam, so the decision is testable without a registry.
@@ -32,6 +34,13 @@ const RUN_VALUE: &str = "org.privateai.Config";
 /// names, on both OSes.
 const GUI_EXE_STEM: &str = "pai-config";
 
+/// This program's exe, as an entry names it, extension left off, and the
+/// `gui` command an earlier build of this release put beside it in the entries
+/// it wrote: the pair is as stale as the configurator's own command (GR7a
+/// round 2).
+const OWN_EXE_STEM: &str = "pai";
+const GUI_COMMAND: &str = "gui";
+
 /// The per-user Run key, behind this seam: `read` answers the value's command
 /// line (`None` when there is no value), `delete` removes the value. The
 /// Windows leg is the registry itself; the tests answer through a fake, since
@@ -41,33 +50,41 @@ pub trait RunValue {
     fn delete(&self, value: &str) -> io::Result<()>;
 }
 
+/// The command line split into its exe token, quotes taken off, and the text
+/// after it. A quoted path runs to its closing quote, where a `\` escapes the
+/// next character, so a `"` inside the path does not close the quote; an
+/// unclosed quote is the whole token. Pure, and both separators are read,
+/// because a Windows command line is decided here on every OS.
+fn split_command(command: &str) -> Option<(&str, &str)> {
+    let command = command.trim_start();
+    if let Some(rest) = command.strip_prefix('"') {
+        let mut end = rest.len();
+        let mut escaped = false;
+        for (i, c) in rest.char_indices() {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                end = i;
+                break;
+            }
+        }
+        // The arguments start after the closing quote; an unclosed quote has
+        // none.
+        let after = rest.get(end + 1..).unwrap_or("");
+        return Some((&rest[..end], after));
+    }
+    let token = command.split_whitespace().next()?;
+    Some((token, &command[token.len()..]))
+}
+
 /// The name of the exe a command line runs: its first token, a `\` or `/`
 /// separated basename with a `.exe` left off. The token is the exe, so its
 /// name decides; a name merely CONTAINING another (`pai-config-gtk`) is a
-/// different program. Both separators are read, because a Windows command line
-/// is decided here on every OS.
+/// different program.
 fn exe_name(command: &str) -> Option<&str> {
-    let command = command.trim_start();
-    let token = match command.strip_prefix('"') {
-        // A quoted exe path: a `\` escapes the next character, so a `"` inside
-        // the path does not close the quote. An unclosed quote is the token.
-        Some(rest) => {
-            let mut end = rest.len();
-            let mut escaped = false;
-            for (i, c) in rest.char_indices() {
-                if escaped {
-                    escaped = false;
-                } else if c == '\\' {
-                    escaped = true;
-                } else if c == '"' {
-                    end = i;
-                    break;
-                }
-            }
-            &rest[..end]
-        }
-        None => command.split_whitespace().next()?,
-    };
+    let (token, _) = split_command(command)?;
     let base = token.rsplit(['/', '\\']).next()?;
     let stem = match base.rfind('.') {
         Some(dot) if base[dot..].eq_ignore_ascii_case(".exe") => &base[..dot],
@@ -76,9 +93,27 @@ fn exe_name(command: &str) -> Option<&str> {
     (!stem.is_empty()).then_some(stem)
 }
 
-/// Whether a command line runs the configurator.
+/// The word after the exe, the command an entry asks for, `None` when the
+/// entry runs the exe with nothing.
+fn first_argument(command: &str) -> Option<&str> {
+    let (_, rest) = split_command(command)?;
+    rest.split_whitespace().next()
+}
+
+/// Whether a command line runs a program this release cannot start: the
+/// configurator's exe with any command, or this program's exe with the `gui`
+/// command the release retired. `pai` running anything else is the user's own,
+/// and a `gui` that belongs to another program, or is its own name, is nobody
+/// to remove.
 fn command_runs_gui(command: &str) -> bool {
-    exe_name(command).is_some_and(|name| name.eq_ignore_ascii_case(GUI_EXE_STEM))
+    let Some(name) = exe_name(command) else {
+        return false;
+    };
+    if name.eq_ignore_ascii_case(GUI_EXE_STEM) {
+        return true;
+    }
+    name.eq_ignore_ascii_case(OWN_EXE_STEM)
+        && first_argument(command).is_some_and(|arg| arg.eq_ignore_ascii_case(GUI_COMMAND))
 }
 
 /// The value of the first `key=` line of an entry's text, as the desktop reads
@@ -90,15 +125,15 @@ fn entry_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
-/// Whether a Linux autostart entry's text names the configurator: its `Exec`
-/// line's first word is the configurator's exe. Only the `Exec` counts: an
-/// entry naming it in its `Name` or `Comment` and running something else is
-/// not the configurator's.
+/// Whether a Linux autostart entry's text runs a retired command: its `Exec`
+/// line's first word is the configurator's exe, or this program's exe with the
+/// `gui` command. Only the `Exec` counts: an entry naming it in its `Name` or
+/// `Comment` and running something else is not the configurator's.
 pub fn entry_names_gui(text: &str) -> bool {
     entry_value(text, "Exec").is_some_and(command_runs_gui)
 }
 
-/// Whether a Windows Run value's command line names the configurator's exe.
+/// Whether a Windows Run value's command line runs a retired command.
 pub fn run_value_names_gui(command: &str) -> bool {
     command_runs_gui(command)
 }
@@ -124,14 +159,26 @@ pub fn remove_stale_autostart_at(path: &Path) -> bool {
     names_gui && std::fs::remove_file(path).is_ok()
 }
 
-/// Remove the running user's autostart entry, at the path the environment
-/// gives (see [`autostart_entry_path`]). `true` when it was removed.
+/// Remove every autostart entry of the running user that runs a retired
+/// command, in the directory the environment gives (see
+/// [`autostart_entry_path`]): the file name decides nothing, only the `Exec`, so
+/// the entry an earlier build wrote under its own name goes too. `true` when at
+/// least one entry was removed.
 pub fn remove_stale_autostart() -> bool {
     let xdg = std::env::var_os("XDG_CONFIG_HOME");
-    remove_stale_autostart_at(&autostart_entry_path(
-        xdg.as_deref().map(Path::new),
-        &crate::paths::home_dir(),
-    ))
+    let entry = autostart_entry_path(xdg.as_deref().map(Path::new), &crate::paths::home_dir());
+    // The entry's own folder: the built path always names one.
+    let dir = entry.parent().unwrap_or(Path::new(""));
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut removed = false;
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().ends_with(".desktop") {
+            removed |= remove_stale_autostart_at(&entry.path());
+        }
+    }
+    removed
 }
 
 /// Remove the Run value `org.privateai.Config` of `reg` when it names the
@@ -145,7 +192,7 @@ pub fn remove_stale_run_entry(reg: &dyn RunValue) -> bool {
 }
 
 /// What every start of `pai` does to the login entries it can see: the
-/// autostart file, and on Windows the HKCU Run value. Silent, and it never
+/// autostart entries, and on Windows the HKCU Run value. Silent, and it never
 /// fails: there is no answer to give the user about an entry that is not there.
 pub fn remove_stale_login_entries() {
     #[cfg(target_os = "linux")]
@@ -237,10 +284,12 @@ mod hkcu {
 }
 
 /// E2E phase (an isolated test of `src/tests/mod.rs`): at a redirected tree, a
-/// stale autostart entry naming the configurator goes, and every entry naming
-/// another command stays byte for byte. The phase pins where the entry is read
-/// (the `$XDG_CONFIG_HOME` one when that is set, `~/.config` otherwise) and
-/// that a tree with no entry is left with none.
+/// stale autostart entry naming the configurator, or running this program's own
+/// `gui` command (the entry an earlier GR7a build wrote, GR7a round 2), goes,
+/// and every entry naming another command stays byte for byte. The phase pins
+/// where the entry is read (the `$XDG_CONFIG_HOME` one when that is set,
+/// `~/.config` otherwise), that the file name does not decide (only the
+/// `Exec`), and that a tree with no entry is left with none.
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) fn login_entries_e2e() {
     let home = crate::paths::home_dir();
@@ -249,15 +298,35 @@ pub(crate) fn login_entries_e2e() {
     let gui = "[Desktop Entry]\nType=Application\nName=Private AI Framework\n\
                Exec=\"/usr/bin/pai-config\" gui --minimized\nIcon=org.privateai.Config\n\
                Terminal=false\nX-GNOME-Autostart-enabled=true\n";
+    // The entry an earlier GR7a build wrote: this program's own exe, running
+    // the `gui` command the release does not have.
+    let pai_gui = "[Desktop Entry]\nType=Application\nName=Private AI Framework\n\
+                   Exec=\"/usr/bin/pai\" gui --minimized\nIcon=org.privateai.Config\n\
+                   Terminal=false\nX-GNOME-Autostart-enabled=true\n";
     let web = "[Desktop Entry]\nType=Application\nName=Private AI web UI\n\
                Exec=\"/usr/bin/pai\" web\nTerminal=false\n";
     let other = "[Desktop Entry]\nType=Application\nName=Text Editor\n\
                  Exec=/usr/bin/gedit\nTerminal=false\n";
     let fixtures = [
         ("org.privateai.Config.desktop", gui),
+        ("org.privateai.App.desktop", pai_gui),
         ("org.privateai.Web.desktop", web),
         ("org.gnome.gedit.desktop", other),
     ];
+    let all: Vec<&str> = fixtures.iter().map(|(name, _)| *name).collect();
+    let text_of = |name: &str| {
+        fixtures
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, t)| *t)
+            .expect("fixture")
+    };
+    let gone = ["org.privateai.Config.desktop", "org.privateai.App.desktop"];
+    let stay: Vec<&str> = all
+        .iter()
+        .copied()
+        .filter(|name| !gone.contains(name))
+        .collect();
     let dirs = [
         xdg.join("autostart"),
         home.join(".config").join("autostart"),
@@ -270,20 +339,27 @@ pub(crate) fn login_entries_e2e() {
     }
     let kept = |dir: &std::path::Path, name: &str| std::fs::read_to_string(dir.join(name)).ok();
 
-    // `$XDG_CONFIG_HOME` names the entry that runs: the file there goes, the
-    // same-named file under `~/.config` (not the running user's entry) stays.
+    // `$XDG_CONFIG_HOME` names the entries that run: the GUI ones there go, by
+    // their `Exec` and whatever the file is named; the same-named files under
+    // `~/.config` (not the running user's entries) stay.
     std::env::set_var("XDG_CONFIG_HOME", &xdg);
     remove_stale_login_entries();
-    assert!(
-        !dirs[0].join("org.privateai.Config.desktop").exists(),
-        "the entry naming the configurator is gone: {}",
-        dirs[0].display()
-    );
-    for (dir, names) in [(&dirs[0], &fixtures[1..]), (&dirs[1], &fixtures[..])] {
-        for (name, text) in names {
+    for name in gone {
+        assert!(
+            !dirs[0].join(name).exists(),
+            "{name} is gone from {}: {}",
+            dirs[0].display(),
+            text_of(name)
+        );
+    }
+    for (dir, names) in [
+        (dirs[0].as_path(), stay.as_slice()),
+        (dirs[1].as_path(), all.as_slice()),
+    ] {
+        for name in names {
             assert_eq!(
                 kept(dir, name).as_deref(),
-                Some(*text),
+                Some(text_of(name)),
                 "{name} in {}",
                 dir.display()
             );
@@ -293,13 +369,17 @@ pub(crate) fn login_entries_e2e() {
     // Without the variable: the spec's default, `~/.config`.
     std::env::remove_var("XDG_CONFIG_HOME");
     remove_stale_login_entries();
-    assert!(
-        !dirs[1].join("org.privateai.Config.desktop").exists(),
-        "the entry under `~/.config` goes when the variable is unset: {}",
-        dirs[1].display()
-    );
-    for (name, text) in &fixtures[1..] {
-        assert_eq!(kept(&dirs[1], name).as_deref(), Some(*text), "{name}");
+    for name in gone {
+        assert!(
+            !dirs[1].join(name).exists(),
+            "{name} under `~/.config` goes when the variable is unset: {}",
+            dirs[1].display()
+        );
+    }
+    for dir in dirs.iter() {
+        for name in &stay {
+            assert_eq!(kept(dir, name).as_deref(), Some(text_of(name)), "{name}");
+        }
     }
 
     // Nothing there at all: the start is silent, and creates no entry.
@@ -334,6 +414,11 @@ mod tests {
     /// configurator.
     const WEB_ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Private AI web UI\n\
         Exec=\"/usr/bin/pai\" web\nTerminal=false\n";
+    /// The entry an earlier GR7a build wrote: this program's own exe, running
+    /// the `gui` command the release does not have (GR7a round 2).
+    const PAI_GUI_ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Private AI Framework\n\
+        Exec=\"/usr/bin/pai\" gui --minimized\nIcon=org.privateai.Config\n\
+        Terminal=false\nX-GNOME-Autostart-enabled=true\n";
 
     /// The registry stand-in: one value, and what it was asked to read and
     /// delete. `delete_fails` stands for a key the user's profile will not
@@ -420,6 +505,100 @@ mod tests {
         ] {
             assert!(!entry_names_gui(kept), "kept: {kept}");
         }
+    }
+
+    // (GR7a round 2) An entry that runs `pai gui` is as stale as one naming the
+    // configurator: `gui` is no longer a command, so the entry launches nothing
+    // at every login. The exe plus its `gui` command decide, quoted or not, and
+    // on both OSes' command shapes.
+    #[test]
+    fn gr7a_an_entry_running_pai_gui_is_removed() {
+        for runs in [
+            "[Desktop Entry]\nExec=\"/usr/bin/pai\" gui --minimized\n",
+            "[Desktop Entry]\nExec=/usr/bin/pai gui\n",
+            "[Desktop Entry]\nExec=\"/home/dev/tree/debug/pai\" gui\n",
+            "[Desktop Entry]\nName=Private AI Framework\nExec=\"/usr/bin/pai.exe\" gui\n",
+        ] {
+            assert!(entry_names_gui(runs), "removed: {runs}");
+        }
+        for runs in [
+            r#""C:\Program Files\private-ai\bin\pai.exe" gui --minimized"#,
+            r#""C:\dev\target\debug\pai.exe" gui"#,
+            r#""C:\usr\bin\pai.exe" gui"#,
+        ] {
+            assert!(run_value_names_gui(runs), "removed: {runs}");
+        }
+    }
+
+    // (GR7a round 2) Only `gui` AS THE COMMAND counts: `pai` running anything
+    // else is the user's own, and a `gui` that belongs to another program, or
+    // is the program's own name, is nobody to remove.
+    #[test]
+    fn gr7a_an_entry_running_pai_anything_else_is_kept() {
+        for kept in [
+            WEB_ENTRY,
+            "[Desktop Entry]\nExec=/usr/bin/pai\n",
+            "[Desktop Entry]\nExec=\"/usr/bin/pai\" server start\n",
+            "[Desktop Entry]\nExec=\"/usr/bin/pai\" gui-less\n",
+            "[Desktop Entry]\nExec=\"/usr/bin/pai\" web --gui\n",
+            "[Desktop Entry]\nExec=\"/usr/bin/gedit\" gui\n",
+            "[Desktop Entry]\nExec=\"/usr/bin/gui\"\n",
+            "[Desktop Entry]\nExec=\"/usr/bin/paigui\"\n",
+            "[Desktop Entry]\nName=pai\nComment=gui\nExec=\"/usr/bin/gedit\" gui\n",
+            "",
+        ] {
+            assert!(!entry_names_gui(kept), "kept: {kept}");
+        }
+        for kept in [
+            r#""C:\Program Files\private-ai\bin\pai.exe" web"#,
+            r#""C:\Windows\System32\notepad.exe" gui"#,
+            r#""C:\Tools\gui.exe" "#,
+        ] {
+            assert!(!run_value_names_gui(kept), "kept: {kept}");
+        }
+    }
+
+    // (GR7a) The autostart file is removed and the directory's other entries
+    // stay byte for byte.
+    #[test]
+    fn gr7a_a_pai_gui_entry_is_removed_and_its_neighbours_kept() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("org.privateai.Config.desktop");
+        let neighbour = dir.path().join("org.privateai.Web.desktop");
+        std::fs::write(&path, PAI_GUI_ENTRY).expect("pai gui entry");
+        std::fs::write(&neighbour, WEB_ENTRY).expect("neighbour");
+        assert!(
+            remove_stale_autostart_at(&path),
+            "the entry running the retired `pai gui` is removed"
+        );
+        assert!(!path.exists(), "the file is gone");
+        assert_eq!(
+            std::fs::read_to_string(&neighbour).expect("neighbour"),
+            WEB_ENTRY,
+            "the neighbour is untouched"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).expect("dir").count(), 1);
+    }
+
+    // (GR7a) The Windows Run value an earlier GR7a build wrote, running
+    // `pai gui`, is removed by name.
+    #[test]
+    fn gr7a_a_run_value_running_pai_gui_is_removed() {
+        let gui = r#""C:\Program Files\private-ai\bin\pai.exe" gui --minimized"#;
+        let reg = FakeReg::with(gui);
+        assert!(
+            remove_stale_run_entry(&reg),
+            "the value running the retired `pai gui`"
+        );
+        assert_eq!(reg.stored(), None, "the value is gone");
+        assert_eq!(
+            reg.asked(),
+            (
+                vec!["org.privateai.Config".to_string()],
+                vec!["org.privateai.Config".to_string()]
+            ),
+            "read and deleted by the app id's own value name"
+        );
     }
 
     // (1) The entry is the running user's, under $XDG_CONFIG_HOME when that

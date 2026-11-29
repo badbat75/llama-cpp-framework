@@ -432,7 +432,7 @@ pub fn to_ini(spec: &Spec, config: &Path) -> String {
         })
         .collect();
     let mut out = format!(
-        "; A benchmark spec of your own (saved by pai-config). It is not a\n\
+        "; A benchmark spec of your own (saved by pai). It is not a\n\
          ; published version of standard, so every run of it records spec = custom,\n\
          ; derived from it. Format: benchmarks/README.md, \"Specs\".\n\
          [Spec]\nName = {}\nVersion = {}\nPrompts = {}\nMaxTokens = {}\n",

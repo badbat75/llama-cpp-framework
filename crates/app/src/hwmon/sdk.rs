@@ -15,9 +15,9 @@
 //! device, or split one into virtual ones) gives no address at all, and the ids
 //! stay at the model's level (`hwmon::name_sdk_ids`).
 //!
-//! The GUI asks once at startup and again on a refresh (`hwmon::publish_gpus`,
-//! behind `gui::spawn_device_probe`). No CLI command asks: none needs it, and it
-//! would add a process that loads every GPU runtime.
+//! The only caller is `hwmon::publish_gpus`, which nothing calls today. No CLI
+//! command asks: none needs it, and it would add a process that loads every
+//! GPU runtime.
 
 use super::{os, symbol};
 use crate::devices::{pci_address, DeviceOption, Sdk};

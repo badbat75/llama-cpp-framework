@@ -98,10 +98,31 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `cargo clippy -p <crate> --all-targets` (fresh fingerprints, it names every `couldn't read`), and prove
   production green with the same command WITHOUT `--all-targets`.
 - Enumerate a crate's test targets with `--no-fail-fast`.
+- `cargo test -p pai-bff` embeds the web UI at build-script time, so a fresh `npm run build` in `fe/` that
+  replaces `fe/dist` leaves the bff unit NOT dirty (the script watches `fe/src` and `fe/index.html`, not the
+  built assets): `tests/fe.rs`'s `root_serves_the_embedded_index` reddens on a stale-asset assert, with no
+  code touched. Rerun that crate with `PRIVATE_AI_FE_DIST=$PWD/fe/dist` (the env the script reads) to
+  measure it true, and say so.
+- A `pub` fn of a lib crate whose last caller is retired warns NOTHING (a `pub` item of a lib is never
+  dead), so grep the name across `crates/` before deciding, and check the brief's "keep this machinery"
+  line before deleting a cluster: deleting `hwmon`'s sampler left `devices::{set_sdks,set_physical,
+  set_machine}` and `hwmon::publish_gpus` caller-less (report them, the brief says keep the NVML machinery
+  under them). The fn's own `mod tests` goes with it: every fixture, helper and `const` the block used only
+  for it, and the `///` block, `#[test]` and `#[cfg]` lines above each item (walk up while the line starts
+  with one of those three, then the blank).
+- Scripted whole-file edits: a fixture anchor containing `\r\n` needs a RAW literal
+  (`r"""…\r\n…"""`) in the Python heredoc, in the file's own line-continuation shape (`\` at the line
+  end): a plain literal turns the two characters into real CR/LF bytes, the anchor assert fails, and a
+  pass that asserts per pair writes nothing at all.
 - `isolated` (core's `isolated.rs`) re-runs the child test with `--exact <path> --include-ignored`: a TS2
   phase test is `#[ignore]`d so it fails nothing in the suite alone, and `--exact` without
   `--include-ignored` runs 0 tests and exits 0, which the helper's "exactly 1 passed" rule reads as a
   failure.
+- A phase's pin that the FILE NAME decides nothing, only the content (GR7a round 2's
+  `login_entries_e2e`: an entry under a second name must go too), reddens an implementation that reads
+  the one known path: every unit test called on a path it is handed stays green and only the phase's
+  fixture, written under another name, fails. The production fn has to walk the folder (`read_dir`,
+  filtered by extension) and call the same per-file check.
 - To time the manager's phases one by one (a bound's measure): run the suite with `-- --nocapture` and
   read each phase child's own `finished in <x>s` line (the parent forwards the child's report), and time
   one phase alone with `--lib -- --exact tests::<phase>`. Since TS2b each phase is its own `#[test]`, so

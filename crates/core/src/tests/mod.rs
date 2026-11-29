@@ -13,6 +13,7 @@
 //! the redirect of a phase's child is process-wide.
 use crate::isolated::isolated;
 
+mod gui_gone_lint;
 mod redirect_lint;
 mod strings_lint;
 

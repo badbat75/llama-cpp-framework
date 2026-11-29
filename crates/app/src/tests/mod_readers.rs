@@ -1,7 +1,7 @@
-//! GR2 (ARCHITECTURE.md "Removing pai-config", "What `pai-app` keeps"): the
+//! GR2 (ARCHITECTURE.md, the GUI removal section, "What `pai-app` keeps"): the
 //! reference audit, as a source scan. `pai-app` keeps what a reader left in the
-//! workspace reads; `pai-config` was the reader of everything else, and it is
-//! gone (GR3).
+//! workspace reads; the GUI was the reader of everything else, and it is gone
+//! (GR3).
 //!
 //! A reader is production code only: `*_tests.rs`, anything under a `tests`
 //! folder, and everything below `#[cfg(test)]\nmod tests` are left out, so a
@@ -19,12 +19,11 @@ use std::path::{Path, PathBuf};
 /// Every `pub mod` of `pai-app` that has a reader: what GR2 leaves in `lib.rs`.
 /// A module added to `lib.rs` must be added here, and a module whose reader
 /// goes goes out of both.
-const KEPT: [&str; 23] = [
+const KEPT: [&str; 22] = [
     "bench",
     "devices",
     "gguf",
     "gpu_split",
-    "gui_close",
     "hf",
     "hf_fit",
     "http",
@@ -45,7 +44,7 @@ const KEPT: [&str; 23] = [
     "tensor_override",
 ];
 
-/// The modules GR2 deletes: `pai-config` read them, and nothing else does.
+/// The modules GR2 deletes: the GUI read them, and nothing else does.
 /// `integrations` joined them in GR2's tester pass: its only reader left is its
 /// own e2e (`api_key_withheld_e2e`) and doc comments, so it goes with that e2e.
 const GUI_ONLY: [&str; 3] = ["kv_cache", "tensor_picker", "integrations"];
@@ -211,7 +210,7 @@ fn declared_modules() -> Vec<String> {
         .collect()
 }
 
-/// GR2 3: the modules only `pai-config` read are out of `pai-app`, and the rest
+/// GR2 3: the modules only the GUI read are out of `pai-app`, and the rest
 /// of the audit is what is left: the module list of `lib.rs` is exactly the
 /// kept set.
 #[test]

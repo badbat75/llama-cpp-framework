@@ -393,7 +393,7 @@ pub fn settings_ini() -> PathBuf {
 /// version of `standard`, `standard-<X.Y>.ini`, and `standard.versions`) and
 /// `prompts\` (every prompt a version pins, `<name>-<X.Y>.txt|json`).
 /// Read-only, beside the binaries ([`installed_share_dir`]):
-/// `<root>\share\benchmarks` where the exe is `<root>\bin\pai-config`
+/// `<root>\share\benchmarks` where the exe is `<root>\bin\pai`
 /// (`/usr/share/private-ai/benchmarks` for the Linux packages), else
 /// the repo's own `benchmarks\` for a tree build. The binary carries only
 /// `standard.versions` (the digest of every published spec, and each spec
@@ -418,7 +418,7 @@ pub fn bench_prompts_dir() -> PathBuf {
 }
 
 /// The language files as installed ([`installed_share_dir`]):
-/// `<root>\share\strings` where the exe is `<root>\bin\pai-config`
+/// `<root>\share\strings` where the exe is `<root>\bin\pai`
 /// (`/usr/share/private-ai/strings` for the Linux packages), else
 /// the crate's own `strings\` for a tree build. Read-only, like
 /// `bench_share_dir`.
@@ -544,7 +544,7 @@ pub fn build_os_dir(os: &str) -> &'static str {
 }
 
 /// [`llama_bin`] for a program at `exe`: the same search, from that path
-/// instead of the running one. The Linux packages put `pai-config` and
+/// instead of the running one. The Linux packages put `pai` and
 /// llama.cpp's executables in `/usr/bin` and `pai-manager` in
 /// `/usr/libexec/private-ai`, which must find `/usr/bin/llama-server`.
 pub fn llama_bin_from(exe: &Path, stem: &str) -> Option<PathBuf> {
@@ -721,7 +721,7 @@ pub fn installed_share_dir(exe: &Path, sub: &str) -> Option<PathBuf> {
 
 /// Locate one of llama.cpp's binaries by stem, from the running program
 /// ([`llama_bin_from`]). Tries (in order):
-/// 1. `<exe-dir>\<binary>`: installer layout (on Linux, `pai-config` beside
+/// 1. `<exe-dir>\<binary>`: installer layout (on Linux, `pai` beside
 ///    llama.cpp's executables in `/usr/bin`)
 /// 2. `<exe-dir>\..\..\bin\<binary>` for a program in `libexec/private-ai`:
 ///    the Linux packages' `pai-manager`

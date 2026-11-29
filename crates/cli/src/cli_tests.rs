@@ -118,6 +118,26 @@ fn the_cli_is_named_pai() {
     assert!(!help.contains(concat!("llama-cpp", "-config")), "{help}");
 }
 
+/// The control verbs are the three the manager answers, and `stop` is the
+/// stop: the GUI's verb that stopped and asked the GUI to close is gone with
+/// the GUI (GR7a).
+#[test]
+fn control_stop_parses_and_the_guis_verb_does_not() {
+    assert!(matches!(
+        Cli::try_parse_from(["pai", "control", "stop"]).map(|c| c.command),
+        Ok(Command::Control(ControlCmd::Stop))
+    ));
+    for verb in [
+        concat!("stop", "-and-", "close"),
+        concat!("stop", "_and_", "close"),
+    ] {
+        assert!(
+            Cli::try_parse_from(["pai", "control", verb]).is_err(),
+            "`pai control {verb}` parses: the GUI's verb is gone"
+        );
+    }
+}
+
 // ── server boot ─────────────────────────────────────────────────────
 // The start at boot of the instance, the service manager's own state
 // read and changed through the manager (the GUI's Settings toggle).

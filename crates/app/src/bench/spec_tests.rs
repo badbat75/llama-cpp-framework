@@ -7,17 +7,18 @@ const SAMPLE: &str = "[Spec]\nName = standard\nVersion = 1\n\
         [Pass.engine]\nTemp = 0\nOverride = spec-type=none\nReps = 3\n\n\
         [Pass.real]\nTemp = preset\nConcurrency = all\nReps = 5\n";
 
-/// A spec saved by the configurator names it by its new name.
+/// A saved spec names the program that wrote it: `pai`, the one left.
 #[test]
-fn a_saved_spec_names_pai_config() {
+fn a_saved_spec_names_pai() {
     let cfg = Path::new("/cfg");
     let text = to_ini(&parse(SAMPLE, cfg).unwrap(), cfg);
     assert!(
-        text.lines()
-            .next()
-            .unwrap()
-            .contains("(saved by pai-config)"),
+        text.lines().next().unwrap().contains("(saved by pai)"),
         "{text}"
+    );
+    assert!(
+        !text.contains(concat!("pai", "-config")),
+        "the GUI that wrote it is gone: {text}"
     );
     assert!(!text.contains(concat!("llama-cpp", "-config")), "{text}");
 }

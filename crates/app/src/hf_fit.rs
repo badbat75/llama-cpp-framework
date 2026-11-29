@@ -43,8 +43,8 @@
 //!
 //! ## The machine
 //!
-//! The GPUs are the device probe's (`devices::probed()` in the GUI,
-//! `devices::list()` in the CLI), reduced by `gpu_pool` to the PHYSICAL
+//! The GPUs are the device probe's (`devices::list()`, or its cached
+//! `devices::probed()` when a probe already ran), reduced by `gpu_pool` to the PHYSICAL
 //! discrete cards: one card shows once per backend (CUDA0 and Vulkan1 are the
 //! same RTX 4070 SUPER), so devices are grouped by name and counted as the
 //! most any one backend sees; an integrated GPU (`is_integrated`: its
@@ -1515,7 +1515,7 @@ pub fn none_recommended() -> String {
     strings::t("none-recommended")
 }
 
-// The GGUF writer below is pai-config's too (`save_flow`): the rest of the
+// The GGUF writer below came from the retired GUI (`save_flow`): the rest of the
 // module is this file's own tests, compiled only into them.
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]

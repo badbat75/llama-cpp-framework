@@ -1,5 +1,5 @@
-//! GR2 (ARCHITECTURE.md "Removing pai-config", "Strings"): the text files once
-//! `pai-config` is gone. One file is left, `cli.toml`, and every program that
+//! GR2 (ARCHITECTURE.md's GUI-removal section, "Strings"): the text files of the
+//! GUI that went are gone. One file is left, `cli.toml`, and every program that
 //! prints a text reads it, so every key any crate asks for lives there.
 //!
 //! The scan covers every crate of the workspace (each dir under `crates` with a

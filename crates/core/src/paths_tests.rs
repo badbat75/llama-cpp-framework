@@ -98,7 +98,7 @@ fn a_tree_build_finds_llama_server_under_its_os_directory() {
     let os = super::build_os_dir(std::env::consts::OS);
     let exe = touch(
         root.path(),
-        &format!("target/{}", super::binary_name("pai-config")),
+        &format!("target/{}", super::binary_name("pai")),
     );
     let server = touch(
         root.path(),
@@ -238,7 +238,7 @@ fn llama_bin_asks_the_engine_registration() {
 
 // ── llama-server from llama.cpp's own .pkg (macOS) ───────────────────
 // The engine's `.pkg` installs under `/opt/llama.cpp`, apart from the
-// framework's `/opt/private-ai`: `pai-config` there finds llama-server
+// framework's `/opt/private-ai`: `pai` there finds llama-server
 // in the engine's `bin/` when no tree build is around. Pure over the
 // filesystem root, so it is pinned on Linux.
 
@@ -276,7 +276,7 @@ fn no_macos_engine_install_finds_nothing() {
     assert_eq!(macos_engine_install_dir(other.path()), None);
 }
 
-/// `pai-config` in `/opt/private-ai/bin` finds the engine's
+/// `pai` in `/opt/private-ai/bin` finds the engine's
 /// llama-server and llama-bench through it.
 #[cfg(unix)]
 #[test]
@@ -284,7 +284,7 @@ fn the_macos_framework_finds_llama_server_in_the_engine_pkg() {
     let root = tempfile::tempdir().unwrap();
     let server = touch(root.path(), "opt/llama.cpp/bin/llama-server");
     let bench = touch(root.path(), "opt/llama.cpp/bin/llama-bench");
-    let config = touch(root.path(), "opt/private-ai/bin/pai-config");
+    let config = touch(root.path(), "opt/private-ai/bin/pai");
     let engine = macos_engine_install_dir(root.path());
     assert_eq!(
         canon(llama_bin_with_engine(
@@ -322,12 +322,12 @@ fn engine_install_dir_asks_the_macos_pkg_install() {
 fn llama_server_missing_is_none() {
     let root = tempfile::tempdir().unwrap();
     let manager = touch(root.path(), "usr/libexec/private-ai/pai-manager");
-    let config = touch(root.path(), "usr/bin/pai-config");
+    let config = touch(root.path(), "usr/bin/pai");
     assert_eq!(llama_bin_from(&manager, "llama-server"), None);
     assert_eq!(llama_bin_from(&config, "llama-server"), None);
 }
 
-/// The Linux packages: `pai-config` beside llama-server in /usr/bin, and
+/// The Linux packages: `pai` beside llama-server in /usr/bin, and
 /// `pai-manager` in /usr/libexec/private-ai, which finds it there too.
 #[cfg(target_os = "linux")]
 #[test]
@@ -335,7 +335,7 @@ fn the_usr_layout_finds_llama_server_in_usr_bin() {
     let root = tempfile::tempdir().unwrap();
     let server = touch(root.path(), "usr/bin/llama-server");
     let bench = touch(root.path(), "usr/bin/llama-bench");
-    let config = touch(root.path(), "usr/bin/pai-config");
+    let config = touch(root.path(), "usr/bin/pai");
     let manager = touch(root.path(), "usr/libexec/private-ai/pai-manager");
     let want = Some(server.canonicalize().unwrap());
     assert_eq!(canon(llama_bin_from(&config, "llama-server")), want);
@@ -355,9 +355,9 @@ fn a_tree_build_finds_its_own_llama_server() {
     let server = touch(root.path(), "build/linux/llama.cpp-cmake/bin/llama-server");
     let want = Some(server.canonicalize().unwrap());
     for exe in [
-        "build/linux/cargo-target/debug/pai-config",
+        "build/linux/cargo-target/debug/pai",
         "build/linux/cargo-target/release/pai-manager",
-        "target/release/pai-config",
+        "target/release/pai",
     ] {
         let exe = touch(root.path(), exe);
         assert_eq!(
@@ -374,10 +374,10 @@ fn a_tree_build_finds_its_own_llama_server() {
 #[test]
 fn no_installed_share_is_none() {
     let root = tempfile::tempdir().unwrap();
-    let exe = touch(root.path(), "build/linux/cargo-target/debug/pai-config");
+    let exe = touch(root.path(), "build/linux/cargo-target/debug/pai");
     assert_eq!(installed_share_dir(&exe, "benchmarks"), None);
     assert_eq!(installed_share_dir(&exe, "strings"), None);
-    let exe = touch(root.path(), "usr/bin/pai-config");
+    let exe = touch(root.path(), "usr/bin/pai");
     assert_eq!(installed_share_dir(&exe, "benchmarks"), None);
 }
 
@@ -386,7 +386,7 @@ fn no_installed_share_is_none() {
 #[test]
 fn the_usr_layout_finds_its_data_in_usr_share_private_ai() {
     let root = tempfile::tempdir().unwrap();
-    let exe = touch(root.path(), "usr/bin/pai-config");
+    let exe = touch(root.path(), "usr/bin/pai");
     for sub in ["benchmarks", "strings"] {
         let dir = root.path().join("usr/share/private-ai").join(sub);
         std::fs::create_dir_all(&dir).unwrap();
@@ -403,7 +403,7 @@ fn the_usr_layout_finds_its_data_in_usr_share_private_ai() {
 #[test]
 fn the_package_s_own_data_wins_over_a_stray_one() {
     let root = tempfile::tempdir().unwrap();
-    let exe = touch(root.path(), "usr/bin/pai-config");
+    let exe = touch(root.path(), "usr/bin/pai");
     std::fs::create_dir_all(root.path().join("usr/share/strings")).unwrap();
     let ours = root.path().join("usr/share/private-ai/strings");
     std::fs::create_dir_all(&ours).unwrap();
@@ -489,7 +489,7 @@ fn a_program_in_libexec_finds_the_usr_share_data() {
 #[test]
 fn a_prefix_tree_finds_its_data_beside_bin() {
     let root = tempfile::tempdir().unwrap();
-    let exe = touch(root.path(), "opt/private-ai/bin/pai-config");
+    let exe = touch(root.path(), "opt/private-ai/bin/pai");
     let dir = root.path().join("opt/private-ai/share/benchmarks");
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(

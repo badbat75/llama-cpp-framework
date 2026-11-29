@@ -153,7 +153,7 @@ fn curl_config_carries_url_and_token_and_the_status_writeout() {
     assert!(!curl_config("u", None).unwrap().contains("Authorization"));
     assert!(
         c.contains(&format!(
-            "user-agent = \"pai-config/{}\"\n",
+            "user-agent = \"pai/{}\"\n",
             env!("CARGO_PKG_VERSION")
         )),
         "{c}"
@@ -1830,8 +1830,8 @@ fn a_download_is_placed_per_card_and_survives_the_ini_and_the_form() {
     );
     let back = model_profiles::read_model_profiles(&path);
     assert_eq!(back, std::slice::from_ref(&p));
-    // The form half of this round trip is pai-config's (the form is a
-    // Slint struct): `form::tests::rich_model_profile_round_trips`.
+    // The rich fixture is this file's own; the INI round trip is the model
+    // profile module's (`model_profiles_tests`).
 }
 
 #[test]

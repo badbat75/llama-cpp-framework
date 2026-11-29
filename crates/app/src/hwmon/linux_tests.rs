@@ -1,42 +1,6 @@
 use super::*;
 
 #[test]
-fn cpu_line_splits_into_busy_and_total() {
-    let stat = "cpu  100 5 50 800 40 3 2 0 0 0\ncpu0 1 1 1 1 1 1 1 1 1 1\n";
-    // total = 1000; idle 800 + iowait 40 are the not-busy part.
-    assert_eq!(parse_cpu(stat), Some((160, 1000, 40)));
-    assert_eq!(parse_cpu("intr 1 2 3\n"), None);
-}
-
-#[test]
-fn each_socket_adds_up_its_threads() {
-    let stat = "cpu  9 9 9 9 9 0 0 0\ncpu0 10 0 0 80 10 0 0 0\ncpu1 20 0 0 70 10 0 0 0\n\
-                    cpu2 30 0 0 60 10 0 0 0\nintr 1 2\n";
-    let map = HashMap::from([(0, 0), (1, 0), (2, 1)]);
-    assert_eq!(
-        parse_sockets(stat, &map, 2),
-        Some(vec![(30, 200, 20), (30, 100, 10)])
-    );
-    // One socket reads the aggregate line.
-    assert_eq!(parse_sockets(stat, &map, 1), Some(vec![(27, 45, 9)]));
-}
-
-#[test]
-fn sockets_are_counted_from_0_whatever_the_ids() {
-    let root = tempfile::tempdir().unwrap();
-    for (thread, package) in [(0, "3"), (1, "3"), (2, "7")] {
-        let dir = root.path().join(format!("cpu{thread}/topology"));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("physical_package_id"), package).unwrap();
-    }
-    std::fs::create_dir_all(root.path().join("cpufreq")).unwrap();
-    let (map, sockets) = thread_sockets(root.path());
-    assert_eq!(sockets, 2);
-    assert_eq!(map, HashMap::from([(0, 0), (1, 0), (2, 1)]));
-    assert_eq!(thread_sockets(&root.path().join("none")).1, 1);
-}
-
-#[test]
 fn the_processor_is_read_from_sysfs() {
     let root = tempfile::tempdir().unwrap();
     let put = |path: &str, text: &str| {
@@ -132,44 +96,6 @@ fn meminfo_reads_kilobytes_as_bytes_and_ignores_lookalikes() {
     assert_eq!(m.swap_total - m.swap_free, 8 * 1024);
 }
 
-#[test]
-fn block_stat_picks_sectors_and_io_ticks() {
-    let s = "  522 0 13216 41 7 0 900 3 0 40 41 0 0 0 0 0 0\n";
-    assert_eq!(
-        parse_block_stat(s),
-        Some(BlockStat {
-            read_sectors: 13216,
-            write_sectors: 900,
-            io_ticks: 40,
-            io_count: 529,
-            io_wait_ms: 44,
-        })
-    );
-    assert_eq!(parse_block_stat("1 2 3"), None);
-}
-
-#[test]
-fn st_dev_splits_like_glibc() {
-    // nvme1n1p1 is 259:1 on the development machine.
-    assert_eq!(major_minor((259 << 8) | 1), (259, 1));
-    // A minor above 255 spills into the high bits.
-    assert_eq!(major_minor((8 << 8) | 0x10 | (1 << 20)), (8, 0x110));
-}
-
-#[test]
-fn mount_source_takes_the_deepest_mount_and_unescapes_it() {
-    let info = "\
-22 1 0:20 / / rw shared:1 - btrfs /dev/nvme0n1p3 rw,subvol=/root\n\
-40 22 259:1 / /mnt/data rw shared:9 - ntfs3 /dev/nvme1n1p1 rw\n\
-41 22 8:1 / /mnt/my\\040disk rw - ext4 /dev/sda1 rw\n";
-    let src = |p: &str| mount_source(info, Path::new(p));
-    assert_eq!(src("/home/u/models").as_deref(), Some("/dev/nvme0n1p3"));
-    assert_eq!(src("/mnt/data/models").as_deref(), Some("/dev/nvme1n1p1"));
-    assert_eq!(src("/mnt/my disk/models").as_deref(), Some("/dev/sda1"));
-    // A sibling that merely shares the name prefix is not under the mount.
-    assert_eq!(src("/mnt/database").as_deref(), Some("/dev/nvme0n1p3"));
-}
-
 // An R9700 behind the chipset: its own link reads 5.0 x16, and the slot's
 // four lanes show only further up the path.
 #[test]
@@ -240,35 +166,6 @@ fn pci_name_stays_inside_its_vendor() {
     assert_eq!(marketing_name("Some Card"), "Some Card");
 }
 
-// Against the real machine, but only through what every Linux has: with
-// CPU and memory off the sample still lists them, empty, and a device
-// switched back on needs one more reading before its rate shows.
-#[test]
-fn sample_skips_what_is_off_and_resumes_a_rate_one_reading_later() {
-    let none = HashSet::new();
-    let mut s = Sampler::new(Path::new("/"), &none);
-    let off = HashSet::from([CPU_ID.to_string(), MEMORY_ID.to_string()]);
-    let find = |groups: &[Group], id: &str| groups.iter().find(|g| g.id == id).cloned().unwrap();
-
-    let groups = s.sample(&off);
-    for id in &off {
-        let g = find(&groups, id);
-        assert_eq!((g.enabled, g.bars.len()), (false, 0), "{id:?}");
-    }
-    assert!(s.prev.cpu.is_none(), "/proc/stat was not read");
-    // Every id is unique: it is the only thing a checkbox acts on.
-    let ids: HashSet<&str> = groups.iter().map(|g| g.id.as_str()).collect();
-    assert_eq!(ids.len(), groups.len());
-
-    // Back on: memory is instantaneous, the CPU rate has no baseline yet.
-    let groups = s.sample(&none);
-    assert_eq!(find(&groups, MEMORY_ID).bars.len(), 3);
-    let cpu = find(&groups, CPU_ID);
-    assert_eq!((cpu.enabled, cpu.bars.len()), (true, 0));
-    std::thread::sleep(std::time::Duration::from_millis(30));
-    assert_eq!(find(&s.sample(&none), CPU_ID).bars.len(), 2);
-}
-
 /// A fake `/sys/class/drm` with one card of each kind.
 fn fake_drm(root: &Path) {
     for (card, driver, address) in [
@@ -307,28 +204,17 @@ fn fake_drm(root: &Path) {
 }
 
 #[test]
-fn amd_cards_are_found_by_driver_and_missing_files_only_drop_their_bar() {
+fn amd_cards_are_found_by_driver_and_missing_files_are_skipped() {
     let dir = tempfile::tempdir().unwrap();
     fake_drm(dir.path());
     let ids = "1002  AMD\n\t7551  Navi 48 [Radeon AI PRO R9700]\n";
     let cards = amd_cards(dir.path(), ids);
 
     // The nvidia card and the connector are skipped; card order is kept.
-    let titles: Vec<&str> = cards.iter().map(|c| c.title.as_str()).collect();
+    let gpus: Vec<&PhysicalGpu> = cards.iter().map(|c| c.gpu.as_ref().unwrap()).collect();
+    let titles: Vec<&str> = gpus.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(titles, ["Radeon AI PRO R9700", "AMD GPU 1002:13c0"]);
-    assert_eq!(cards[0].detail, "amdgpu · card2 · 0000:12:00.0");
-    let ids: Vec<&str> = cards.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(ids, ["amdgpu-0000:12:00.0", "amdgpu-0000:7b:00.0"]);
-
-    let full = amd_bars(&cards[0].dir);
-    let labels: Vec<&str> = full.iter().map(|b| b.label.as_str()).collect();
-    assert_eq!(labels, ["GPU", "VRAM", "GTT", "Memory activity"]);
-    assert_eq!(full[0].text, "82 %");
-    assert_eq!(full[1].text, "16.0 / 32.0 GiB");
-    assert_eq!(full[1].fraction, 0.5);
-
-    // A used value without its total is not a bar.
-    let partial = amd_bars(&cards[1].dir);
-    let labels: Vec<&str> = partial.iter().map(|b| b.label.as_str()).collect();
-    assert_eq!(labels, ["GPU"]);
+    let pci: Vec<&str> = gpus.iter().map(|g| g.pci.as_str()).collect();
+    assert_eq!(pci, ["12:00.0", "7b:00.0"]);
+    assert_eq!(gpus[0].vram_mib, 32768);
 }

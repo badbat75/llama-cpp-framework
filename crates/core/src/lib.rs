@@ -1,6 +1,6 @@
-//! pai-core: the modules the configurator (`pai-config`) and the service
-//! manager (`pai-manager`) share, with no GUI dependency: the paths, the INI
-//! files and the server config, the llama-server launch, the strings.
+//! pai-core: the modules the command line (`pai`), its web service (`pai-bff`)
+//! and the service manager (`pai-manager`) share: the paths, the INI files and
+//! the server config, the llama-server launch, the strings.
 
 // One instance's model profiles file, rendered from the pool and its assignment.
 pub mod assign;

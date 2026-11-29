@@ -1,5 +1,5 @@
 //! Enumerate GPU / compute devices by parsing `llama-server.exe --list-devices`,
-//! so the GUI can offer the *actually available* backends (CUDA0, Vulkan0, …)
+//! so a run can offer the *actually available* backends (CUDA0, Vulkan0, …)
 //! instead of a free-text field.
 //!
 //! Two consumers, two shapes. `build_options` builds the `(labels, values, index)`
@@ -41,7 +41,7 @@ impl std::fmt::Display for PcieLink {
     }
 }
 
-/// One physical GPU and everything known of it, published at the GUI's startup
+/// One physical GPU and everything known of it, published once per process
 /// (`hwmon::publish_gpus`, kept here as `physical()`). Any field but the address
 /// may stay empty: a source that does not answer only drops its fact.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -145,13 +145,13 @@ pub fn set_machine(cpu: Cpu, memory: Vec<MemoryModule>) {
     *MEMORY.write().unwrap() = memory;
 }
 
-/// The processor: like `physical()`, the GUI's alone.
+/// The processor: like `physical()`, the machine's, published once.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub fn cpu() -> Option<Cpu> {
     CPU.read().unwrap().clone()
 }
 
-/// The installed memory modules: like `physical()`, the GUI's alone.
+/// The installed memory modules: like `physical()`, the machine's, published once.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub fn memory() -> Vec<MemoryModule> {
     MEMORY.read().unwrap().clone()
@@ -162,7 +162,7 @@ pub fn set_sdks(sdks: Vec<Sdk>) {
     *SDKS.write().unwrap() = sdks;
 }
 
-/// The machine's SDKs: like `physical()`, the GUI's alone.
+/// The machine's SDKs: like `physical()`, the machine's, published once.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub fn sdks() -> Vec<Sdk> {
     SDKS.read().unwrap().clone()
@@ -173,8 +173,7 @@ pub fn set_physical(gpus: Vec<PhysicalGpu>) {
     *PHYSICAL.write().unwrap() = gpus;
 }
 
-/// The machine's GPUs; empty until the GUI's startup has published them, and in
-/// the CLI, which has no use for them.
+/// The machine's GPUs; empty until `hwmon::publish_gpus` has published them.
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub fn physical() -> Vec<PhysicalGpu> {
     PHYSICAL.read().unwrap().clone()
@@ -213,28 +212,26 @@ pub struct AdapterFree {
     pub free_mib: i64,
 }
 
-/// The probe cache: `gui::spawn_device_probe` runs `list()` off the UI thread
-/// (a few hundred ms: it spawns llama-server) and parks the result here; the
-/// UI thread rebuilds its dropdowns from `probed()` without re-probing. A
-/// plain Rust cache instead of Slint properties because the device list is
-/// Rust-only data; no `.slint` file reads it.
+/// The probe cache: a probe runs `list()` off the caller's thread (a few
+/// hundred ms: it spawns llama-server) and parks the result here, so the
+/// readers below answer without re-probing. The device list is Rust-only data.
 static PROBED: RwLock<Vec<DeviceOption>> = RwLock::new(Vec::new());
 
-/// Publish a probe's result. Replaces the previous list; the GUI re-probes
-/// on Refresh/F5, e.g. after llama.cpp was rebuilt with a different backend.
+/// Publish a probe's result. Replaces the previous list; a run re-probes,
+/// e.g. after llama.cpp was rebuilt with a different backend.
 pub fn set_probed(devs: Vec<DeviceOption>) {
     *PROBED.write().unwrap() = devs;
 }
 
-/// The cached probe result; empty until the first probe lands (the dropdowns
-/// then show just the "(default)" entry plus any custom value).
+/// The cached probe result; empty until the first probe lands (a caller then
+/// offers just the "(default)" entry plus any custom value).
 pub fn probed() -> Vec<DeviceOption> {
     PROBED.read().unwrap().clone()
 }
 
 /// Spawn `llama-server --list-devices` and return the parsed device list.
 /// Returns an empty vec when llama-server is missing or the call fails; the
-/// GUI then falls back to just the "(default)" entry plus any custom value.
+/// caller then falls back to the "(default)" entry plus any custom value.
 pub fn list() -> Vec<DeviceOption> {
     let Some(exe) = paths::llama_server_exe() else {
         return Vec::new();

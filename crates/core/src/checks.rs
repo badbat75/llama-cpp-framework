@@ -189,8 +189,8 @@ pub const NGRAM_SIZE: RangeInclusive<i32> = 1..=1024;
 pub const NGRAM_DRAFT: RangeInclusive<i32> = 0..=1024;
 pub const NGRAM_HITS: RangeInclusive<i32> = 1..=u16::MAX as i32;
 
-/// Every integer key of a model profile with the values it takes: the Models tab's
-/// form reads each field with the same range (`form::int_fields`).
+/// Every integer key of a model profile with the values it takes: the web UI
+/// edits each field with the same range.
 pub const MODEL_PROFILE_INT_KEYS: [(&str, RangeInclusive<i32>); 30] = [
     ("image-min-tokens", INT_POSITIVE),
     ("image-max-tokens", INT_POSITIVE),
@@ -524,8 +524,8 @@ pub const MODEL_PROFILE_STAY_KEYS: &[&str] = &[
 /// The ports a listener can bind.
 pub const PORT: RangeInclusive<i32> = 1..=65535;
 
-/// The integer keys of server.ini the Server tab's form refuses a mistyped
-/// value for (`server_form::int_fields`), with the values each takes: a port a
+/// The integer keys of server.ini a save refuses a mistyped value for, with the
+/// values each takes: a port a
 /// listener can bind, a `ModelsMax` of 0 or more (0 = unlimited), a margin of
 /// 0 or more, one of llama.cpp's log levels.
 pub const SERVER_INT_KEYS: [(&str, RangeInclusive<i32>); 4] = [
@@ -535,7 +535,7 @@ pub const SERVER_INT_KEYS: [(&str, RangeInclusive<i32>); 4] = [
     ("LogVerbosity", LOG_VERBOSITY),
 ];
 
-/// llama.cpp's log levels (`-lv`), as the Server tab's dropdown offers them.
+/// llama.cpp's log levels (`-lv`), as the server page's dropdown offers them.
 pub const LOG_VERBOSITY: RangeInclusive<i32> = 0..=5;
 
 /// The range of the server.ini integer key `key` in [`SERVER_INT_KEYS`].
@@ -987,7 +987,7 @@ pub fn one_of(key: &str, value: &str, allowed: &[&str]) -> Result<(), Refusal> {
 
 /// `value` of `key` as a bool the readers accept (`ini::parse_bool`: `true` or
 /// `false`, spaces around allowed). The refusal is [`one_of`]'s, naming the key
-/// in its first value, which is the control the web form marks
+/// in its first value, which is the control the page marks
 /// (`bff::server::field_of`).
 pub fn bool_value(key: &str, value: &str) -> Result<(), Refusal> {
     if ini::parse_bool(value).is_some() {
