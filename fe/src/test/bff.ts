@@ -553,7 +553,7 @@ export const EN: Record<string, string> = {
   'api-model-profile-over-memory':
     '`{0}` does not fit the GPU memory of instance `{1}`: it needs {2} MiB, the node has {3} MiB. To make it fit, lower its Context size, or pick a smaller K-cache type or V-cache type (cards Resource / context and KV cache).',
   'api-model-profile-model-missing':
-    '`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or change the Model file in pai-config there.',
+    '`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or change the Model file on this page.',
   // Brief 12 (fe/briefs/12-instance-tags.md, section 2): the bff's refusal of
   // tags. The English is crates/core/strings/en_US.toml's, verbatim.
   'api-server-bad-tags':
@@ -719,7 +719,7 @@ export const EN: Record<string, string> = {
   'model-files-retry': 'Read the folder again',
   'field-error-pick-file': 'Pick a file from the list.',
   'model-files-empty':
-    'The models folder {0} holds no .gguf file yet. Put one there (pai-config can download one), then read the folder again; or use a Hugging Face repo.',
+    'The models folder {0} holds no .gguf file yet. Put one there (pai model-profile download can fetch one), then read the folder again; or use a Hugging Face repo.',
   'model-files-truncated':
     'The models folder holds more than the list can read, so some files are missing from it. Move the files no profile uses out of it.',
   'model-files-unreadable':
@@ -818,8 +818,21 @@ export const EN: Record<string, string> = {
   'model-profile-value-none': '(none)',
   // Sub-slice 2h.10 (fe/briefs/02h-model-profile-save.md, criteria 195, 196): the
   // Assets card intro, and the name of the section jump list.
+  // Brief 22 (22E, revised 2026-11-29): the picker on the Assets card.
+  'model-source-legend': 'Model',
+  'model-file-kept':
+    "Kept as saved: this file is not in the models folder's list. Pick a file from the list to change it.",
+  'hf-repo-kept': 'Kept as saved. Show quants to pick another quant.',
+  'model-source-other':
+    'This profile loads its model from {0} = {1}, which this page cannot change. Picking a file or a repo here adds a source; {0} stays as it is.',
+  'api-model-profile-model-not-listed':
+    '{0} is no longer in the models folder. Read the folder again and pick a file.',
+  'api-model-profile-file-not-listed':
+    '{1} is no longer a file of {0}. Show quants again and pick one.',
+  'api-model-profile-bad-source':
+    'Model profile {0} must name exactly one model: a file or a Hugging Face repo. Pick one of the two.',
   'model-profile-assets-read-only':
-    'The files, Project URL and drafters of a model profile cannot be changed here yet. Change them in pai-config on the server machine.',
+    'The Project URL, MMProj and drafters cannot be changed here yet; they stay as the file has them.',
   'model-profile-jump-label': 'On this page',
   // Slice 2e.1 (fe/briefs/02e-model-profile-cards.md, criterion 95): the Resource /
   // context and Embeddings cards, and the pooling options the shared texts of
@@ -978,7 +991,7 @@ export const EN: Record<string, string> = {
   'model-profile-draft-file-off':
     'Draft device and Draft GPU layers apply only to a Draft model file, and this model profile has none (Assets).',
   'model-profile-moe-later':
-    "MoE cache stays as the file has it: its floor needs the model's tensors, which this page does not read yet. Change it in pai-config on the server machine.",
+    "MoE cache stays as the file has it: its floor needs the model's tensors, which this page does not read yet. Change it in models.ini on the server machine.",
   'model-profile-hardware-config': 'Hardware config',
   'model-profile-gpu-layers': 'GPU layers',
   'model-profile-gpu-layers-hint':

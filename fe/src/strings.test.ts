@@ -67,7 +67,7 @@ test('11 M1.1: en_US.json holds api-model-profile-over-memory with exactly the t
 test('11 M1.10: en_US.json holds api-model-profile-model-missing with exactly the text of brief 11 section 7', () => {
   const table: Record<string, string> = strings
   expect(table['api-model-profile-model-missing'], 'the text of the key').toBe(
-    '`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or change the Model file in pai-config there.',
+    '`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or change the Model file on this page.',
   )
 })
 

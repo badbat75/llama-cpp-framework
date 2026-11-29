@@ -17,7 +17,7 @@ criteria per run fails):
 | **22D** | 22 D.1 to 22 D.8 | Delete a model profile, with a Confirm in place, on its page | Nothing: MP2 is served (76163d1). Can run now |
 | **22P** | 22 P.1 to 22 P.12 | The model source picker (`ModelSource`): a model file from the models folder, or a Hugging Face repo and its quant | M2 `GET /api/hf/files` and M3 `GET /api/node/model-files` served (the tester stubs them from section 0 meanwhile, so it can run beside them) |
 | **22C** | 22 C.1 to 22 C.10 | The New model profile form on the list: a name, then a model file, a Hugging Face repo, or a copy of another profile | 22P |
-| **22E** | 22 E.1 to 22 E.7 | The picker on the profile page's Assets card, saved with the page | 22P, and the bff accepting `model`, `hf-repo` and `hf-file` in the save (section 0: a bff change first) |
+| **22E** | 22 E.0 to 22 E.8 | The picker on the profile page's Assets card, saved with the page (revised 2026-11-29) | 22P and M3b, both built |
 
 *Re-triaged 2026-11-29 (brief 24 section 4):* 22P is built and the bff's save takes `model`, `hf-repo` and
 `hf-file` (`model-profile-model-not-listed`), so 22E can run as written; the Assets card is still
@@ -236,8 +236,26 @@ Reused: `create-button`, `create-cancel`, `create-creating`, `create-unknown`,
 
 ### 22E
 
-No new key. Reused: `model-profile-summary` (its `{1}` is the `hf-repo` value when `model` is empty),
-the save bar's keys, 22P's keys.
+Revised 2026-11-29 (after IP5, K1 and the removal of pai-config). Reused: 22P's keys, the save
+bar's keys, `model-profile-summary`, `model-profile-summary-no-model`, `api-hf-repo-invalid` and
+the other `api-hf-*` texts. New and changed:
+
+| Key | English |
+|---|---|
+| `model-source-legend` | `Model` |
+| `model-file-kept` | `Kept as saved: this file is not in the models folder's list. Pick a file from the list to change it.` |
+| `hf-repo-kept` | `Kept as saved. Show quants to pick another quant.` |
+| `model-source-other` | `This profile loads its model from {0} = {1}, which this page cannot change. Picking a file or a repo here adds a source; {0} stays as it is.` |
+| `api-model-profile-model-not-listed` | `{0} is no longer in the models folder. Read the folder again and pick a file.` |
+| `api-model-profile-file-not-listed` | `{1} is no longer a file of {0}. Show quants again and pick one.` |
+| `api-model-profile-bad-source` | `Model profile {0} must name exactly one model: a file or a Hugging Face repo. Pick one of the two.` |
+| `model-profile-assets-read-only` (changed) | `The Project URL, MMProj and drafters cannot be changed here yet; they stay as the file has them.` |
+| `model-files-empty` (changed) | `The models folder {0} holds no .gguf file yet. Put one there (pai model-profile download can fetch one), then read the folder again; or use a Hugging Face repo.` |
+
+pai-config is gone (no crate links a GUI toolkit), so no text may send the user to it; the two
+other texts naming it (`api-model-profile-model-missing`, `model-profile-moe-later`) change in the
+same commit: "...or change the Model file on this page." and "...Change it in models.ini on the
+server machine."
 
 ## 3. Criteria
 
@@ -440,50 +458,87 @@ long list, "A model file" checked, the folder answered with the 40-character-pat
 and `model-profile-delete` (the group open on a switched-off profile); `fe/ux/stub.py` answers the two
 list routes.
 
-### 22E: the picker on the profile page (7)
+### 22E: the picker on the profile page (8)
 
-**22 E.1 Where.** In the Assets card, the Model file row is replaced by the picker (legend
-`model-source-legend`, two radios), right after the Engine row; the other rows stay read-only. The card
-stays collapsed on arrival (decision 10); the folder is read when it first opens with "A model file"
-checked (22 P.4).
+Revised 2026-11-29 against `ModelProfilePage.tsx` (the plain page of IP5, the Assets card
+collapsible since K1, `assetRows` 203) and `NewModelProfile.tsx` (22P's picker, written inline in
+`NewProfileForm`, 323 to 1135).
 
-**22 E.2 From the document: the kept value.** On each document read: `model` non-empty → "A model
-file" checked, its text the value; else `hf-repo` non-empty → "A Hugging Face repo" checked, its text
-the value, with `hf-file` as read; else none checked, and when `model-url` or `docker-repo` is set a
-`p.notice` `model-source-other` (key, value) leads the fieldset (decision 12). The saved value is the
-picker's **kept** value (decision 3) until an edit of that field drops it: a saved `model` equal to a
-listed `path` is shown as that option picked; one the list does not show (outside the folder, or the
-folder unreadable or failed) reads `model-file-kept`; a saved `hf-repo` reads `hf-repo-kept` until Show
-quants answers (then the quant matching its `:TAG` is picked, which leaves the value unchanged when
-`value` equals the saved keys). The page is clean while the picker's value equals the saved one, so a
-profile with a kept value saves its other edits with no picker key sent.
+**22 E.0 One picker.** The file combobox, the repo field with Show quants and the quant radios move
+out of `NewProfileForm` into one component both places use; the New form keeps its third radio
+(copy) and every 22C test passes unchanged.
 
-**22 E.3 What Save sends**, among the page's other edits, only when the picker's value changed: a
-picked file → `model` its path, and `hf-repo: null`, `hf-file: null` for those the document holds; a
-picked quant → `hf-repo` and `hf-file` from its `value` (`hf-file: null` when the document holds one and
-the `value` has none), and `model: null` when the document holds one. Discard puts the kept value back
-and drops any quant list.
+**22 E.1 Where.** In the Assets card body, the Model file row of `assetRows` is replaced by a
+`fieldset` (legend `model-source-legend`) with the radios `model-source-file` and `model-source-hf`
+(no copy radio), then the chosen field, right after the Engine row; the other rows stay read-only
+and the card's intro reads the changed `model-profile-assets-read-only`. The card stays as K1 left
+it (closed on a first arrival, then remembered). The folder is read the first time the body is shown
+with "A model file" checked (22 P.4), on arrival when the memory has the card open.
 
-**22 E.4 Page checks at Save**, with the page's other checks (`save-invalid`), only when the kept value
-was dropped: a file choice with no pick → `field-error-pick-file`; a Hugging Face choice with no quant
-picked → `field-error-pick-quant`; a picked value holding `;` or `#` → `field-error-comment-markers`. A
-failing check opens the card, the error renders, then the focus moves. A kept value is never checked
-(the page sends nothing for it).
+**22 E.2 The current values.** From each document read (arrival, Save, Discard, Reload):
+- `model` non-empty: "A model file" checked, the field shows the path. When the folder's list holds
+  that `path`, it is that option picked; otherwise (outside the folder, the folder unreadable or the
+  read failed) the field shows the path with `model-file-kept` under it. Both `model` and `hf-repo`
+  set: "A model file" (decision 11).
+- else `hf-repo` non-empty: "A Hugging Face repo" checked, the field shows `hf-repo` as saved, with
+  `hf-repo-kept` under it; no listing is fetched until Show quants. When the quants answer, the one
+  whose file is the saved `hf-file` (or whose tag is the repo's `:TAG`) is checked and the kept line
+  goes.
+- else neither radio is checked; when `model-url` or `docker-repo` is set, `p.notice`
+  `model-source-other` (the key, its value) leads the fieldset (decision 12).
 
-**22 E.5 Refusals.** A save refusal with `field` `model`, `hf-repo` or `hf-file` (`model-profile-no-model`,
-`model-profile-model-missing`, `comment-markers`) marks that field with its text, opens the card and
-follows the page's existing refusal rule (`save-refused`, 02h).
+**22 E.3 Switching and the dirty state.** Each choice keeps its own field while the page is open, so
+switching radios loses nothing: going to "A Hugging Face repo" and back to "A model file" shows the
+same file, kept line included. The picker's value is the checked choice's value: the picked file's
+`path`, the checked quant's `hf-repo` and `hf-file`, or the kept saved value until that field is
+edited (typing in it, picking another option, or Show quants with another repo drops the kept
+value). The Save bar counts the picker dirty only while its value differs from the saved source, so
+switching away and back, or picking the saved file again, leaves the page clean; a profile with a
+kept value saves its other edits with no picker key sent. Discard restores every saved value and
+kept line, clears the typed filter and drops a quant list.
 
-**22 E.6 The summary line.** When `model` is empty and `hf-repo` is set, the line reads
-`model-profile-summary` with `{1}` the `hf-repo` value; `model-profile-summary-no-model` only when both
-are empty. It follows the saved values, not the edits.
+**22 E.4 What Save sends**, with the page's other edits, only when the picker is dirty:
+- a file: `model` its `path`, and `hf-repo: null` and `hf-file: null` for those the document holds;
+- a quant: `hf-repo` and `hf-file` from it (`hf-file: null` when the quant has none and the document
+  holds one), and `model: null` when the document holds one.
+The bff's rule (exactly one source, `fe/briefs/api-contract.md` M3b) is then always met.
 
-**22 E.7 The UX check.** `STATES` gains `model-profile-source` (the Assets card open, Hugging Face
-checked with a listed repo) on the long profile.
+**22 E.5 Page checks at Save** (with the page's other checks, `save-invalid`), only when the picker
+is dirty: "A model file" with no file picked: `field-error-pick-file`; "A Hugging Face repo" with no
+quant checked: `field-error-pick-quant`. A failing check opens the Assets card (K.6), marks the
+field and moves the focus to it. A kept value is never checked.
 
-Tests that change: 22E changes the Assets card tests that assert the Model file row as read-only text
-(`ModelProfilePage.test.tsx`, the H11a tests), and the collapsed card's "nothing focusable" assertion
-for this card.
+**22 E.6 Errors.**
+- A listing that fails while the card is open: 22P's lines (`model-files-failed`,
+  `model-files-unreadable`, the `api-hf-*` texts) under the field, the kept value staying, so the
+  page still saves its other edits.
+- A refusal with a `field` opens the card, marks that field with its text and follows the page's
+  refusal rule (`save-refused`): 422 `model-profile-model-not-listed` (field `model`,
+  `api-model-profile-model-not-listed`, `{0}` the path; the folder is read again so the list is
+  current), 422 `model-profile-file-not-listed` (field `hf-file`, shown on the quants,
+  `api-model-profile-file-not-listed`, `{0}` repo, `{1}` file), 422 `hf-repo-invalid` (field
+  `hf-repo`), 422 `model-profile-bad-source` (field `model`), and the existing
+  `model-profile-no-model`, `model-profile-model-missing`, `comment-markers`.
+- A 503 `hf-unreachable` or `hf-tool-missing` on Save is the save bar's alert with its `api-hf-*`
+  text, nothing marked; the edits stay.
+
+**22 E.7 The summary line** follows the saved values: `model-profile-summary` with `{1}` the model's
+file name, or the `hf-repo` value when `model` is empty; `model-profile-summary-no-model` only when
+both are empty.
+
+**22 E.8 The UX check.** `STATES` gains `model-profile-source` (the long profile, the Assets card
+open, "A Hugging Face repo" checked after Show quants) and `model-profile-source-kept` (a `model`
+outside the folder, the kept line shown).
+
+Keyboard and screen reader are 22P's (P.11, P.12): the radios are one Tab stop with arrow keys; the
+fieldset's legend names the group ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships));
+the kept, state and error lines are tied to their field with `aria-describedby`
+([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)); a refusal's focus never lands in a closed
+card ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)).
+
+Tests that change: the Assets tests that read the Model file row as text
+(`ModelProfilePage.test.tsx`, `HearthAssets*.test.tsx`), the closed card's "nothing focusable"
+assertion (the picker is focusable once the card opens), and the texts above.
 
 ## 4. Out of scope
 

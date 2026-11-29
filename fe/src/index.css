@@ -2004,6 +2004,11 @@ p[role='status']:has(+ dl.assets) {
   margin-bottom: var(--space-3);
 }
 
+/* A radio takes the accent as a checkbox does (22 E, the designer's R2). */
+input[type='radio'] {
+  accent-color: var(--accent);
+}
+
 /* Value list (DESIGN.md 5.2): settings shown as text, as a description list
    (02-models.md 2d.7). The label sits in the fields' 200 px column from 720 px
    up and above its value below. A value wraps anywhere: a server path has no

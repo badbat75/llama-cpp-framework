@@ -107,14 +107,17 @@ function openCard(): void {
 /** The card's pairs from the DOM, as the closed body hides them from the
  * role queries (the reader of HearthAssets.test.tsx). */
 function pairs(): [string, string][] {
+  // 22 E.1: the source picker stands between the Engine row and the other rows,
+  // so the pairs are two lists' (the Model file row is the picker).
   const dls = byId(BODY_ID, 'the Assets body').querySelectorAll('dl')
-  expect(dls.length, 'one description list').toBe(1)
+  expect(dls.length, 'two description lists around the picker').toBe(2)
   const out: [string, string][] = []
-  for (const dt of dls[0]!.querySelectorAll('dt')) {
-    const dd = dt.nextElementSibling
-    expect(dd, `${textOf(dt)}: its value follows`).not.toBeNull()
-    out.push([textOf(dt), textOf(dd as HTMLElement)])
-  }
+  for (const dl of dls)
+    for (const dt of dl.querySelectorAll('dt')) {
+      const dd = dt.nextElementSibling
+      expect(dd, `${textOf(dt)}: its value follows`).not.toBeNull()
+      out.push([textOf(dt), textOf(dd as HTMLElement)])
+    }
   return out
 }
 
@@ -171,7 +174,6 @@ describe('H11b.1: the Engine row of Assets', () => {
     openCard()
     expect(pairs(), 'the seven pairs, Engine first').toEqual([
       [ENGINE, ENGINE_VALUE],
-      [en('model-profile-model-file'), MODEL],
       [en('model-profile-project-url'), URL],
       ['MMProj', MMPROJ],
       [en('model-profile-draft-model'), DRAFT],

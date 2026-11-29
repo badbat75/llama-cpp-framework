@@ -40,6 +40,7 @@ import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
+import { ModelSourceFields, useModelSource } from './ModelSource.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
   applied,
@@ -198,6 +199,18 @@ function assetClass(row: AssetRow): string | undefined {
   return row.path ? (row.value === '' ? 'muted' : 'mono') : undefined
 }
 
+/** One Assets row as a term and its value. */
+function AssetItem(row: AssetRow) {
+  return (
+    <Fragment key={row.label}>
+      <dt>{row.label}</dt>
+      <dd className={assetClass(row)}>
+        {row.value === '' ? t('model-profile-value-none') : row.value}
+      </dd>
+    </Fragment>
+  )
+}
+
 /** The Assets card's pairs, in the GUI's order, values as the file holds them.
  * The Engine row leads (H11b.1: the Engine field of 70 became this row). */
 function assetRows(doc: ModelProfileDoc): AssetRow[] {
@@ -205,7 +218,6 @@ function assetRows(doc: ModelProfileDoc): AssetRow[] {
   const specType = values['spec-type'] ?? ''
   return [
     { label: t('model-profile-engine'), value: engineOption(doc), path: false },
-    pathRow(t('model-profile-model-file'), values['model'] ?? ''),
     pathRow(t('model-profile-project-url'), doc.projectUrl),
     pathRow(MMPROJ, values['mmproj'] ?? ''),
     pathRow(t('model-profile-draft-model'), values['model-draft'] ?? ''),
@@ -534,6 +546,15 @@ const REFUSALS: RefusalTable = {
         return t('api-load-on-startup-unlimited', ...args)
       case 'model-profile-no-model':
         return t('api-model-profile-no-model', ...args)
+      // 22 E.6: the sources the picker names.
+      case 'model-profile-model-not-listed':
+        return t('api-model-profile-model-not-listed', ...args)
+      case 'model-profile-file-not-listed':
+        return t('api-model-profile-file-not-listed', ...args)
+      case 'model-profile-bad-source':
+        return t('api-model-profile-bad-source', ...args)
+      case 'hf-repo-invalid':
+        return t('api-hf-repo-invalid', ...args)
       case 'override-no-pattern':
         return t('api-override-no-pattern', ...args)
       case 'override-no-device':
@@ -625,6 +646,12 @@ function modelProfileKey(key: string, id: string): SaveAnswer | undefined {
       return { kind: 'changed-elsewhere' }
     case 'no-model-profile-named':
       return { kind: 'failed', text: t('api-no-model-profile-named', id) }
+    // 22 E.6: a listing the bff made on Save failed: the bar's alert, nothing
+    // marked in the picker, the edits kept.
+    case 'hf-unreachable':
+      return { kind: 'failed', text: t('api-hf-unreachable') }
+    case 'hf-tool-missing':
+      return { kind: 'failed', text: t('api-hf-tool-missing') }
     default:
       return undefined
   }
@@ -690,8 +717,6 @@ function Content({
   onInstances: () => void
 }) {
   const fid = useId()
-  // H11a.1: the model file the summary line names, as the read gave it.
-  const fileName = modelFileName(doc.values)
   // The instance profiles that list the model (IP5.0): the head's Used by row,
   // the placement note's link, and the reason the Delete cannot act (IP5.6). A
   // read that names none is a profile nobody lists, the list's rule (IP5.3).
@@ -740,6 +765,96 @@ function Content({
   }
   // The field a save refusal marked (142).
   const fields = useFieldErrors<string>()
+  // 22 E: the model source picker of the Assets card. The page keeps which
+  // choice is checked (the saved one on every read), whether each field was
+  // edited (a field not edited holds the saved value, kept), the texts under
+  // the fields, and the picker's status line and alert.
+  const pickId = useId()
+  const savedModel = (loaded.values['model'] ?? '').trim()
+  const savedRepo = (loaded.values['hf-repo'] ?? '').trim()
+  const savedHfFile = loaded.values['hf-file'] ?? ''
+  const savedKind: 'file' | 'hf' | null =
+    savedModel !== '' ? 'file' : savedRepo !== '' ? 'hf' : null
+  const [source, setSource] = useState<'file' | 'hf' | null>(savedKind)
+  const [touched, setTouched] = useState({ file: false, hf: false })
+  const [pickErrors, setPickErrors] = useState<{
+    model?: string
+    hf?: string
+    quants?: string
+  }>({})
+  const [pickStatus, setPickStatus] = useState('')
+  const [pickAlert, setPickAlert] = useState<{
+    text: string
+    signIn: boolean
+  } | null>(null)
+  const signInTo = useRef<'folder' | 'quants' | null>(null)
+  const pickIds = {
+    file: `${pickId}-file`,
+    list: `${pickId}-list`,
+    hf: `${pickId}-hf`,
+    show: `${pickId}-show`,
+    quant: `${pickId}-quant`,
+  }
+  const ctl = useModelSource(
+    pickIds,
+    {
+      setError: (key, text) =>
+        setPickErrors((prev) =>
+          text === undefined && prev[key] === undefined
+            ? prev
+            : { ...prev, [key]: text },
+        ),
+      setStatus: setPickStatus,
+      setAlert: setPickAlert,
+      onSession: (to) => {
+        signInTo.current = to
+      },
+      openSignIn: () => askSignIn.open(),
+      onEdit: (which) => setTouched((t) => ({ ...t, [which]: true })),
+      // A folder that lists the saved file has that option picked (22 E.2).
+      onFolder: (folder) => {
+        if (
+          folder.state === 'ready' &&
+          folder.rows.some((r) => r.path === savedModel)
+        )
+          ctl.setPicked((p) => (p === '' ? savedModel : p))
+      },
+      preferFile: () => (savedHfFile === '' ? undefined : savedHfFile),
+    },
+    memory.isOpen('assets') && source === 'file',
+    { text: doc.values['model'] ?? '', hfText: doc.values['hf-repo'] ?? '' },
+  )
+  /** The picker holds a value the saved source does not (22 E.3): another
+   * choice, or a field edited to another file or quant. A kept value, an
+   * unedited field, is never a change. */
+  const sameQuant =
+    ctl.hfPick !== null &&
+    ctl.hfPick['hf-repo'] === savedRepo &&
+    (ctl.hfPick['hf-file'] ?? '') === savedHfFile
+  const pickerDirty =
+    source !== null &&
+    (source !== savedKind ||
+      (source === 'file'
+        ? touched.file && ctl.picked !== savedModel
+        : touched.hf && !sameQuant))
+  /** The kept lines (22 E.2): the saved file the folder does not list, and the
+   * saved repo until its quants are shown. */
+  const listedSaved =
+    ctl.folder.state === 'ready' &&
+    ctl.folder.rows.some((r) => r.path === savedModel)
+  const fileKept =
+    !touched.file &&
+    savedModel !== '' &&
+    !listedSaved &&
+    ctl.folder.state !== 'loading'
+  const hfKept = !touched.hf && savedRepo !== '' && ctl.quants === null
+  /** A source this page cannot change (22 E.2, decision 12). */
+  const otherSource: [string, string] | null =
+    savedKind !== null
+      ? null
+      : ((['model-url', 'docker-repo'] as const)
+          .map((key): [string, string] => [key, loaded.values[key] ?? ''])
+          .find(([, value]) => value !== '') ?? null)
   // A second Save while one runs sends nothing (137).
   const saving = useRef(false)
   const bar = useSaveBarPadding()
@@ -756,7 +871,10 @@ function Content({
   // value became, is no change. The number fields count the same way, so the
   // dirtiness and the body of the save come from one function (157).
   const changes = changed()
-  const dirty = Object.keys(changes).length > 0
+  const dirty = Object.keys(changes).length > 0 || pickerDirty
+  // 22 E.7: the summary follows the saved values: the model's file name, or the
+  // Hugging Face repo when there is no model.
+  const summaryName = modelFileName(loaded.values) || savedRepo
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
@@ -913,6 +1031,19 @@ function Content({
       if (send === (loaded.values[row.key] ?? null)) continue
       values[row.key] = send
     }
+    // 22 E.4: the picker's keys, only while the picker is dirty. A file clears
+    // the Hugging Face pair the document holds, a quant clears the file.
+    if (pickerDirty && source === 'file' && ctl.picked !== '') {
+      values['model'] = ctl.picked
+      if (savedRepo !== '') values['hf-repo'] = null
+      if (savedHfFile !== '') values['hf-file'] = null
+    } else if (pickerDirty && source === 'hf' && ctl.hfPick !== null) {
+      values['hf-repo'] = ctl.hfPick['hf-repo']
+      if (ctl.hfPick['hf-file'] !== undefined)
+        values['hf-file'] = ctl.hfPick['hf-file']
+      else if (savedHfFile !== '') values['hf-file'] = null
+      if (savedModel !== '') values['model'] = null
+    }
     return values
   }
 
@@ -949,15 +1080,34 @@ function Content({
           ] as const,
       )
       .filter((one): one is [CheckedRow, string] => one[1] !== undefined)
-    if (failures.length > 0) {
+    // 22 E.5: a dirty picker with nothing picked says so; a kept value never.
+    const pickMarks: { model?: string; hf?: string } = {}
+    if (pickerDirty && source === 'file' && ctl.picked === '')
+      pickMarks.model = t('field-error-pick-file')
+    if (pickerDirty && source === 'hf' && ctl.hfPick === null)
+      pickMarks.hf = t('field-error-pick-quant')
+    const pickFails =
+      pickMarks.model !== undefined || pickMarks.hf !== undefined
+    if (failures.length > 0 || pickFails) {
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         alerts.setAlert({ text: t('save-invalid') })
         fields.set(
           Object.fromEntries(failures.map(([row, error]) => [row.key, error])),
         )
+        setPickErrors(pickMarks)
       })
-      const first = failures[0]!
+      const first = failures[0]
+      if (first === undefined) {
+        // The picker is the Assets card's: opened before the focus lands.
+        memory.open('assets')
+        document
+          .getElementById(
+            pickMarks.model !== undefined ? pickIds.file : pickIds.hf,
+          )
+          ?.focus()
+        return
+      }
       reveal(first[0].key)
       focusFailure(
         first[0],
@@ -986,6 +1136,9 @@ function Content({
       // box memory is reset with it, so a key the save removed comes back
       // empty (156).
       setDraft((d) => (d === sent ? next.values : d))
+      // What was saved is the picker's saved value now (22 E.3).
+      setTouched({ file: false, hf: false })
+      setPickErrors({})
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setRestart(answer.restart)
       setPhase(
@@ -1014,6 +1167,36 @@ function Content({
         })
         return
       case 'refused': {
+        // 22 E.6: a refusal that names the picker's field opens the Assets
+        // card, marks that field with its text and says save-refused in the bar.
+        const named =
+          answer.field === 'model'
+            ? 'model'
+            : answer.field === 'hf-repo'
+              ? 'hf'
+              : answer.field === 'hf-file'
+                ? 'quants'
+                : null
+        if (named !== null) {
+          flushSync(() => {
+            alerts.setAlert({ text: t('save-refused', answer.text) })
+            setPickErrors({ [named]: answer.text })
+          })
+          memory.open('assets')
+          const target =
+            named === 'model'
+              ? document.getElementById(pickIds.file)
+              : named === 'hf'
+                ? document.getElementById(pickIds.hf)
+                : document.querySelector<HTMLElement>(
+                    `input[name="${pickIds.quant}"]`,
+                  )
+          target?.focus()
+          // The folder changed under the pick: the list is read again.
+          if (answer.key === 'model-profile-model-not-listed')
+            void ctl.readFolder()
+          return
+        }
         // Brief 22, IP5.7: a setting that moved has no field on this page to
         // mark, and the sentence carries its name, so the bar says the sentence
         // as it is, with no wrapper.
@@ -1063,9 +1246,22 @@ function Content({
   function signedIn(session: Session) {
     if (!onRenewed(session)) return
     alerts.setAlert(null)
+    setPickAlert(null)
     const offer = offerControl.current
     offerControl.current = null
-    askSignIn.close(offer ?? saveId)
+    // The picker's own sign-in (22 P.10): the folder is read again, or the
+    // focus goes back to Show quants.
+    const to = signInTo.current
+    signInTo.current = null
+    if (to === 'folder') void ctl.readFolder()
+    askSignIn.close(
+      offer ??
+        (to === 'quants'
+          ? pickIds.show
+          : to === 'folder'
+            ? pickIds.file
+            : saveId),
+    )
   }
 
   /** Cancel, or Escape: the group goes and the focus returns to the opener.
@@ -1155,6 +1351,22 @@ function Content({
     setDraft(loaded.values)
     setBoxed(numberStates(loaded.values))
     fields.set({})
+    // 22 E.3: the picker goes back to what is saved: its choice, the kept
+    // values, the typed filter and the quant list gone.
+    setSource(savedKind)
+    setTouched({ file: false, hf: false })
+    setPickErrors({})
+    setPickStatus('')
+    setPickAlert(null)
+    ctl.reset({
+      text: loaded.values['model'] ?? '',
+      hfText: loaded.values['hf-repo'] ?? '',
+    })
+    if (
+      ctl.folder.state === 'ready' &&
+      ctl.folder.rows.some((r) => r.path === savedModel)
+    )
+      ctl.setPicked(savedModel)
     setPhase('idle')
   }
 
@@ -1165,9 +1377,9 @@ function Content({
           file name wraps in the column). It says nothing on its own: it is
           none of the page's live regions. */}
       <p className="model-profile-summary">
-        {fileName === ''
+        {summaryName === ''
           ? t('model-profile-summary-no-model', doc.engine)
-          : t('model-profile-summary', doc.engine, fileName)}
+          : t('model-profile-summary', doc.engine, summaryName)}
       </p>
       {/* Brief 22 IP5.4: the profile has no on/off state, so the state line of
           24 A2.1 is gone with its switch. The head says who lists the profile
@@ -1303,17 +1515,76 @@ function Content({
           <p className="intro">{t('model-profile-assets-read-only')}</p>
           <div id="model-profile-assets-body" hidden={!memory.isOpen('assets')}>
             <dl className="assets">
-              {assetRows(doc).map((row) => (
-                <Fragment key={row.label}>
-                  <dt>{row.label}</dt>
-                  <dd className={assetClass(row)}>
-                    {row.value === ''
-                      ? t('model-profile-value-none')
-                      : row.value}
-                  </dd>
-                </Fragment>
-              ))}
+              {assetRows(doc).slice(0, 1).map(AssetItem)}
             </dl>
+            {/* 22 E.1: the Model file row is the source picker, right after the
+                Engine row; the other rows stay read-only. */}
+            <fieldset className="field">
+              <legend className="field-label">
+                {t('model-source-legend')}
+              </legend>
+              {source === null && otherSource !== null && (
+                <p className="notice">
+                  {t('model-source-other', otherSource[0], otherSource[1])}
+                </p>
+              )}
+              <div className="field-control">
+                <label>
+                  <input
+                    type="radio"
+                    name={`${pickId}-source`}
+                    checked={source === 'file'}
+                    onChange={() => {
+                      ctl.invalidate()
+                      setSource('file')
+                    }}
+                  />
+                  {t('model-source-file')}
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name={`${pickId}-source`}
+                    checked={source === 'hf'}
+                    onChange={() => {
+                      ctl.invalidate()
+                      setSource('hf')
+                    }}
+                  />
+                  {t('model-source-hf')}
+                </label>
+              </div>
+            </fieldset>
+            <ModelSourceFields
+              ctl={ctl}
+              source={source}
+              errors={pickErrors}
+              fileNote={fileKept ? t('model-file-kept') : undefined}
+              hfNote={hfKept ? t('hf-repo-kept') : undefined}
+              hideCount={fileKept && ctl.folder.state === 'ready'}
+              onSignIn={() => {
+                signInTo.current = 'folder'
+                askSignIn.open()
+              }}
+            />
+            <p role="status" className="save-status" aria-live="polite">
+              {pickStatus}
+            </p>
+            {pickAlert !== null && (
+              <p role="alert" className="save-alert">
+                {pickAlert.text}
+              </p>
+            )}
+            {pickAlert?.signIn && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => askSignIn.open()}
+              >
+                {t('session-sign-in')}
+              </button>
+            )}
+            <dl className="assets">{assetRows(doc).slice(1).map(AssetItem)}</dl>
           </div>
         </section>
         {/* 196: the jump targets are the card headings: every card of the page

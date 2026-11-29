@@ -50,7 +50,7 @@ const SPEC = TITLES[TITLES.length - 1]!
 /** 198 as H10.5 rewords it: the label the nav, the label p and the toggle share. */
 const JUMP_LABEL = 'On this page'
 const ASSETS_INTRO =
-  'The files, Project URL and drafters of a model profile cannot be changed here yet. Change them in pai-config on the server machine.'
+  'The Project URL, MMProj and drafters cannot be changed here yet; they stay as the file has them.'
 const REFUSED_AT = 'Not saved: {0}. The field is {1}, on the card {2}.'
 /** 198's change (193): the draft group's line names the Assets row as the page
  * labels it, "Draft model". */
@@ -286,8 +286,9 @@ test('2h.195: the Assets card intro model-profile-assets-read-only is the first 
   const { main } = await form()
   const card = cardOf(main, ASSETS)
   const h3 = headingOf(main, ASSETS)
+  // 22 E.1: the source picker's own lines (the folder's) follow the intro in the
+  // body, so the intro is the card's first paragraph.
   const paras = [...card.querySelectorAll('p')]
-  expect(paras.length, 'the card has one paragraph (D5.2)').toBe(1)
   const intro = paras[0]!
   expect(intro.textContent, 'the intro of 195').toBe(
     en('model-profile-assets-read-only'),

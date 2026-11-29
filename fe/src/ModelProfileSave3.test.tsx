@@ -395,10 +395,8 @@ it.each(TABLE_150)(
 /** 143: one test per row: the field of the refusal is not a control of this
  * page, or there is none, so only the bar's alert answers. */
 const TABLE_143: [string, Record<string, unknown>][] = [
-  [
-    'model-profile-no-model (Assets)',
-    { key: 'model-profile-no-model', args: [ID] },
-  ],
+  // 22 E.6: `model-profile-no-model` names the Model file, which is a control
+  // now (the source picker marks it): ModelSource22E.test.tsx.
   // Brief 21 TP2 (21 T.12): `override-no-pattern`, `override-no-device` and a
   // `comment-markers` on `override-tensor` are no longer answers with no
   // control, so those rows live in `TensorPlacement2.test.tsx`, where the

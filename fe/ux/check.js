@@ -928,6 +928,50 @@ const STATES = [
     ],
   },
   {
+    // Brief 22 (22 E.8, 22E): the model profile page with the Assets card opened
+    // and "A Hugging Face repo" checked after Show quants, so the check reads
+    // the picker's radios, the repo field and the quant radios in the card at
+    // 320 px and at 200 % text. The keys are 22E's (`model-source-legend`):
+    // until they land the chain finds no group and the state fails, as it asks.
+    name: 'model-profile-source',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main fieldset:has(legend:has-text("${S['model-source-legend']}"))`,
+      },
+      {
+        click: `main fieldset:has(legend:has-text("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
+        then: `main input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+      },
+      {
+        fill: `main input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+        value: 'ggml-org/gemma-3-1b-it-GGUF',
+      },
+      {
+        click: `main button:has-text("${S['hf-show-quants']}")`,
+        then: `main fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
+      },
+    ],
+  },
+  {
+    // Brief 22 (22 E.8, 22E): the stub's profile names a model outside the
+    // folder's list, so with the Assets card open the picker shows the saved
+    // path with `model-file-kept` under it.
+    name: 'model-profile-source-kept',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main p:has-text("${(S['model-file-kept'] ?? 'model-file-kept').slice(0, 30)}")`,
+      },
+    ],
+  },
+  {
     // Brief 22, slice 22D4 (22 D4.1, 22 D4.4) as 22 IP5.3 amends it: the Models
     // list with the confirm row of a profile no instance profile lists open. The
     // pool at rest has profiles the stub's `usedBy` leaves empty (stub.py

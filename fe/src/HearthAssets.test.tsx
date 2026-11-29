@@ -204,14 +204,17 @@ function tabbableElements(root: HTMLElement): HTMLElement[] {
  * value that follows it. The list sits behind `hidden` when the card is
  * closed, which closes the role queries to it, so this reads the DOM. */
 function pairs(card: HTMLElement): [string, string][] {
+  // 22 E.1: the source picker stands between the Engine row and the other rows,
+  // so the pairs are two lists' (the Model file row is the picker).
   const dls = card.querySelectorAll('dl')
-  expect(dls.length, 'one description list').toBe(1)
+  expect(dls.length, 'two description lists around the picker').toBe(2)
   const out: [string, string][] = []
-  for (const dt of dls[0]!.querySelectorAll('dt')) {
-    const dd = dt.nextElementSibling
-    expect(dd, `${textOf(dt)}: its value follows`).not.toBeNull()
-    out.push([textOf(dt), textOf(dd as HTMLElement)])
-  }
+  for (const dl of dls)
+    for (const dt of dl.querySelectorAll('dt')) {
+      const dd = dt.nextElementSibling
+      expect(dd, `${textOf(dt)}: its value follows`).not.toBeNull()
+      out.push([textOf(dt), textOf(dd as HTMLElement)])
+    }
   return out
 }
 
@@ -344,7 +347,6 @@ test('H11a.3: the Assets card is a section.card.assets-card: its h3 holds the to
     'H11a.3, H11b.1: the Engine row leads, the six of 2d.73 follow unchanged',
   ).toEqual([
     [en('model-profile-engine'), ENGINE],
-    [LABELS[0], MODEL],
     [LABELS[1], URL],
     ['MMProj', MMPROJ],
     [LABELS[3], DRAFT],
@@ -469,12 +471,13 @@ test('H11a.6: a card already open stays open under the Assets jump, and the nine
 
 // ── H11a.7: a save that is refused ───────────────────────────────────────
 
-/** The 143 refusal: the manager refuses the whole profile for no model file,
- * naming the Assets key `model`. */
+/** The 143 refusal: the manager refuses a value of an Assets key with no control
+ * on the page. 22 E made the Model file a control (a refusal naming `model`
+ * marks it), so the key is MMProj, which stays read-only. */
 const ASSET_REFUSAL = {
-  key: 'model-profile-no-model',
-  args: [ID],
-  field: 'model',
+  key: 'comment-markers',
+  args: ['mmproj'],
+  field: 'mmproj',
 }
 
 test.each([
@@ -484,7 +487,7 @@ test.each([
   'H11a.7: a 422 naming an Assets key leaves the card $state, tells the bar, keeps the focus on Save changes and marks no field',
   async ({ openCard }) => {
     const main = await refused(ASSET_REFUSAL, openCard)
-    const text = en('api-model-profile-no-model', ID)
+    const text = en('api-comment-markers', 'mmproj')
     const alert = (
       await within(main).findByText(en('save-refused', text))
     ).closest('[role="alert"]')

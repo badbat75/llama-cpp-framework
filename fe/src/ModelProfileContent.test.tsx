@@ -45,7 +45,6 @@ const NONE = en('model-profile-value-none')
 const ENGINE_DT = en('model-profile-engine')
 /** The Assets card's labels, in the GUI's order (criterion 73). */
 const LABELS = [
-  en('model-profile-model-file'),
   en('model-profile-project-url'),
   // Not a string: an acronym, as the GUI labels it.
   'MMProj',
@@ -290,10 +289,12 @@ test('2d.70, 2d.80 (H11b.1): the Engine row is text: opening the card sends noth
   })
   const seen = bff.calls.map((c) => `${c.method} ${c.path}`)
   openCard(card)
+  // 22 E.1: opening the card shows the source picker, and its file field reads
+  // the models folder once; nothing else is sent.
   expect(
     bff.calls.map((c) => `${c.method} ${c.path}`),
-    'nothing is sent',
-  ).toEqual(seen)
+    'nothing is sent beside the folder read',
+  ).toEqual([...seen, 'GET /api/node/model-files'])
   expect(
     seen.filter((c) => /^(POST|PUT|DELETE) /.test(c)),
     'nothing to write in 2d',
@@ -313,7 +314,6 @@ test('2d.70, 2d.80 (H11b.1): the Engine row is text: opening the card sends noth
   ).toEqual([])
   expect(pairs(card), 'the values stay as the reply gave them').toEqual([
     [ENGINE_DT, 'llama.cpp'],
-    [en('model-profile-model-file'), MODEL],
     [en('model-profile-project-url'), URL],
     ['MMProj', MMPROJ],
     [en('model-profile-draft-model'), DRAFT],
@@ -335,7 +335,8 @@ test('2d.73: the Assets card is a Card with an h3 Assets and one dl: each field 
       name: en('model-profile-assets'),
     }),
   ).toBe(h3)
-  expect(card.querySelectorAll('dl').length, 'one description list').toBe(1)
+  // 22 E.1: the picker stands between the Engine row and the other rows.
+  expect(card.querySelectorAll('dl').length, 'two description lists').toBe(2)
   const ds = within(card).getAllByRole('definition')
   const ts = terms(card)
   expect(ts.map(text)).toEqual(CARD_LABELS)
@@ -350,7 +351,6 @@ test('2d.73: the Assets card is a Card with an h3 Assets and one dl: each field 
   )
   expect(pairs(card)).toEqual([
     [ENGINE_DT, 'llama.cpp'],
-    [en('model-profile-model-file'), MODEL],
     [en('model-profile-project-url'), URL],
     ['MMProj', MMPROJ],
     [en('model-profile-draft-model'), DRAFT],
@@ -359,39 +359,29 @@ test('2d.73: the Assets card is a Card with an h3 Assets and one dl: each field 
   ])
 })
 
-test('2d.73 (H11a.3, H11a.5): the Assets card holds one button, the disclosure in its h3, and its body holds no input, picker, checkbox, button, select, link or hint, so nothing in the body is in the tab sequence', async () => {
+test('2d.73 (H11a.3, H11a.5, 22 E.1): the Assets card holds one button while closed, the disclosure in its h3, and nothing in its body is in the tab sequence; open, its read-only rows hold no control and the controls it has are the source picker’s', async () => {
   const { card } = await loaded({ modelProfile: () => reply(200, fullDoc()) })
   const toggle = card.querySelector('h3 button')
   expect(toggle, 'H11a.3: the disclosure is a button in the h3').not.toBeNull()
   expect(within(card).getAllByRole('button'), 'one button').toEqual([toggle])
+  expect(
+    tabbable().filter((el) => card.contains(el)),
+    'closed: the toggle is the card’s only tab stop (H11a.5)',
+  ).toEqual([toggle])
   // H11a.4: open, so the role queries below reach the rows.
   openCard(card)
   const found = card.querySelector<HTMLElement>('#model-profile-assets-body')
   expect(found, 'H11a.3: the body div').not.toBeNull()
   const body = found as HTMLElement
-  for (const role of [
-    'button',
-    'textbox',
-    'combobox',
-    'checkbox',
-    'spinbutton',
-    'searchbox',
-    'link',
-  ] as const)
+  // 22 E.1: the picker is the one place of the body with controls; the rows of
+  // the description lists stay text.
+  for (const dl of body.querySelectorAll('dl'))
+    expect(
+      dl.querySelectorAll('input, select, textarea, button, a').length,
+      'the read-only rows hold no control',
+    ).toBe(0)
+  for (const role of ['checkbox', 'spinbutton', 'searchbox', 'link'] as const)
     expect(within(body).queryAllByRole(role), role).toEqual([])
-  expect(
-    body.querySelectorAll('input, select, textarea, button, a').length,
-    'the body holds no control (H11a.5)',
-  ).toBe(0)
-  expect(body.querySelectorAll('.field-hint').length, 'no hints in 2d').toBe(0)
-  expect(
-    tabbable().filter((el) => body.contains(el)),
-    'the body: nothing in the tab sequence (H11a.5)',
-  ).toEqual([])
-  expect(
-    tabbable().filter((el) => card.contains(el)),
-    'the card: the toggle is its only tab stop',
-  ).toEqual([toggle])
 })
 
 test('2d.74: each value is the reply string unchanged, the server path in full with its separators, in the mono font, and the Project URL is text, not a link', async () => {
@@ -399,10 +389,6 @@ test('2d.74: each value is the reply string unchanged, the server path in full w
   // H11a.4: the rows sit behind `hidden` until the card is opened.
   openCard(card)
   const shown = new Map(pairs(card))
-  expect(
-    shown.get(en('model-profile-model-file')),
-    'no file-name shortening',
-  ).toBe(MODEL)
   expect(shown.get(en('model-profile-draft-model'))).toBe(DRAFT)
   expect(shown.get('MMProj')).toBe(MMPROJ)
   expect(shown.get(en('model-profile-project-url'))).toBe(URL)
@@ -533,12 +519,8 @@ test('2d.79: a screen reader: the h1 is the id at level 1, the Engine row of the
   const [engine, ...rest] = definitionsWithLabels(card)
   expect(text(engine![1]), 'the Engine row, llama.cpp').toBe('llama.cpp')
   // The rows behind Engine are read as text, as `pairs` gives them.
-  const [first, second] = rest.map(([label, def]) => [label, text(def)])
-  expect(first, 'Model file, then the path').toEqual([
-    en('model-profile-model-file'),
-    MODEL,
-  ])
-  expect(second).toEqual([en('model-profile-project-url'), URL])
+  const [first] = rest.map(([label, def]) => [label, text(def)])
+  expect(first).toEqual([en('model-profile-project-url'), URL])
   // The loading status went with the content. 2h.1's 135 keeps the save bar's
   // status line on the page permanently, so the bar's line is picked inside the
   // bar, not by counting the page's regions (ruling of 2026-11-21). It is empty
@@ -561,13 +543,24 @@ test('2d.79: a screen reader: the h1 is the id at level 1, the Engine row of the
           // 23 K.7: the group of Expand all and Collapse all holds a status
           // of its own, empty at rest (CollapsibleCards1 pins it).
           s.closest('[role="group"]')?.getAttribute('aria-label') !==
-            en('cards-controls-label'),
+            en('cards-controls-label') &&
+          // 22 E: the source picker's folder line, in the Assets body.
+          s.closest('#model-profile-assets-body') === null,
       )
       .map(text),
     'no status region outside the save bar and the cards group (IP5.4, IP5.5)',
   ).toEqual([])
   expect(
-    [...main.querySelectorAll('[role="alert"], [role="log"], [aria-live]')],
+    [...main.querySelectorAll('[role="alert"], [role="log"], [aria-live]')]
+      // 22 E: the source picker's folder line is a polite status (22 P.6) and its
+      // alert place is empty at rest (22 P.7); an alert or log with text in the
+      // body still fails here.
+      .filter(
+        (el) =>
+          el.closest('#model-profile-assets-body') === null ||
+          (el.getAttribute('role') !== 'status' &&
+            (el.textContent ?? '') !== ''),
+      ),
     'no alert, no log, no explicit live region on arrival (a NodeList is not deep-equal to [])',
   ).toEqual([])
 })
