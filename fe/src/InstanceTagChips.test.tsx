@@ -277,7 +277,7 @@ async function openPage(
     })
     await within(main).findByRole('heading', {
       level: 2,
-      name: en('instance-server-title'),
+      name: en('instance-profile-title'),
     })
   }
   return { bff, main, field: group(main) }
@@ -329,7 +329,7 @@ function group(main: HTMLElement): HTMLElement {
 function serverTitle(main: HTMLElement): HTMLElement {
   return within(main).getByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
 }
 
@@ -638,7 +638,7 @@ async function openPageFromOverview(): Promise<Page> {
   })
   await within(main).findByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
   return { bff, main, field: group(main) }
 }

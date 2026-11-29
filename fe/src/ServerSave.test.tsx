@@ -233,9 +233,9 @@ async function save(main: HTMLElement, bff: ReturnType<typeof fakeBff>, n = 1) {
   await waitFor(() => expect(bff.to(...PUT)).toHaveLength(n))
 }
 
-/** A dirty form: Port changed from 8580 to 8581. */
+/** A dirty form: Batch threads changed from 16 to 17 (the Port left the form with 26.16). */
 function editPort(main: HTMLElement) {
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
 }
 
 function dialog(name: string): HTMLElement {
@@ -249,13 +249,17 @@ function dialog(name: string): HTMLElement {
 
 test('1b.31: failing checks send nothing, mark each field, focus the first and alert in the bar', async () => {
   const { bff, main } = await loaded()
-  type(box(main, 'Port'), 'abc')
+  type(box(main, 'Batch threads'), 'abc')
   type(box(main, 'Batch threads'), '33')
   type(box(main, 'Models folder'), '/srv/a;b')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   expect(bff.to(...PUT)).toHaveLength(0)
-  expectError(box(main, 'Port'), en('field-error-number', '1', '65535'), 'Port')
+  expectError(
+    box(main, 'Batch threads'),
+    en('field-error-number', '1', '32'),
+    'Batch threads',
+  )
   expectError(
     box(main, 'Batch threads'),
     en('field-error-number', '1', '32'),
@@ -266,7 +270,7 @@ test('1b.31: failing checks send nothing, mark each field, focus the first and a
     en('field-error-comment-markers'),
     'Models folder',
   )
-  expect(document.activeElement).toBe(box(main, 'Port'))
+  expect(document.activeElement).toBe(box(main, 'Batch threads'))
   expectAlert(main, en('save-invalid'))
   // The status line says only the form's state: still unsaved (30a).
   expect(status(main).textContent).toBe(en('save-unsaved'))
@@ -276,18 +280,18 @@ test('1b.31: failing checks send nothing, mark each field, focus the first and a
 
 test('1b.31: editing a field clears its error and leaves the others', async () => {
   const { main } = await loaded()
-  type(box(main, 'Port'), 'abc')
+  type(box(main, 'Batch threads'), 'abc')
   type(box(main, 'Models folder'), '/srv/a;b')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
-  type(box(main, 'Port'), '8581')
-  expectNoError(box(main, 'Port'), 'Port after the edit')
+  type(box(main, 'Batch threads'), '17')
+  expectNoError(box(main, 'Batch threads'), 'Port after the edit')
   expect(
-    described(box(main, 'Port')),
+    described(box(main, 'Batch threads')),
     'no error text named by Port any more',
-  ).not.toContain(en('field-error-number', '1', '65535'))
+  ).not.toContain(en('field-error-number', '1', '32'))
   expect(
-    within(main).queryByText(en('field-error-number', '1', '65535')),
+    within(main).queryByText(en('field-error-number', '1', '32')),
   ).toBeNull()
   expectError(
     box(main, 'Models folder'),
@@ -304,12 +308,16 @@ test('1b.31 (5.4): numbers must be whole and in limits; max 2147483647 says only
   fireEvent.click(check(main, 'Max models', en('field-default')))
   type(box(main, 'Max models'), '1.5')
   type(box(main, 'Memory margin'), '-1')
-  type(box(main, 'Port'), '1e3')
+  type(box(main, 'Batch threads'), '1e3')
   type(box(main, 'Batch threads'), '+4')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   expect(bff.to(...PUT)).toHaveLength(0)
-  expectError(box(main, 'Port'), en('field-error-number', '1', '65535'), 'Port')
+  expectError(
+    box(main, 'Batch threads'),
+    en('field-error-number', '1', '32'),
+    'Batch threads',
+  )
   expectError(
     box(main, 'Batch threads'),
     en('field-error-number', '1', '32'),
@@ -325,7 +333,7 @@ test('1b.31 (5.4): numbers must be whole and in limits; max 2147483647 says only
     en('field-error-number-min', '0'),
     'Memory margin',
   )
-  expect(document.activeElement).toBe(box(main, 'Port'))
+  expect(document.activeElement).toBe(box(main, 'Batch threads'))
 })
 
 test('1b.31 (5.2): an unticked auto leaves the thread box empty and focused, and empty fails the check', async () => {
@@ -360,8 +368,8 @@ test('1b.31 (5.4): ; and # are refused in Base URL, API key and Snapshot folder;
 
 test('1b.31 (5.4): a field on default, auto, No key or disabled by its switch is not checked', async () => {
   const { bff, main } = await loaded()
-  type(box(main, 'Port'), 'abc')
-  fireEvent.click(check(main, 'Port', en('field-default')))
+  type(box(main, 'Memory margin'), 'abc')
+  fireEvent.click(check(main, 'Memory margin', en('field-default')))
   type(apiKey(main), 'sk;1')
   fireEvent.click(check(main, 'API key', en('field-no-key')))
   type(box(main, 'Batch threads'), 'many')
@@ -376,7 +384,7 @@ test('1b.31 (5.4): a field on default, auto, No key or disabled by its switch is
     revision: REVISION,
     values: {
       ...UNCHANGED,
-      Port: null,
+      ModelsMemoryMargin: null,
       OpencodeApiKey: null,
       ThreadsBatch: null,
       SaveStateOnShutdown: false,
@@ -392,20 +400,26 @@ test('1b.34: a 422 naming a field shows its text under that field, focuses it, a
   const { bff, main } = await loaded({
     serverProfileSave: () =>
       reply(422, {
-        key: 'client-address-in-use',
-        args: ['coder'],
-        field: 'Port',
+        key: 'not-whole-number-in-range',
+        args: ['ThreadsBatch', '17', '1', '32'],
+        field: 'ThreadsBatch',
       }),
   })
   editPort(main)
   await save(main, bff)
-  const text = en('api-client-address-in-use', 'coder')
+  const text = en(
+    'api-not-whole-number-in-range',
+    'ThreadsBatch',
+    '17',
+    '1',
+    '32',
+  )
   await within(main).findByText(en('save-refused', text))
-  expectError(box(main, 'Port'), text, 'Port')
-  expect(document.activeElement).toBe(box(main, 'Port'))
+  expectError(box(main, 'Batch threads'), text, 'Batch threads')
+  expect(document.activeElement).toBe(box(main, 'Batch threads'))
   expectAlert(main, en('save-refused', text))
   // The edit stays, and the status line says so (30a).
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(status(main).textContent).toBe(en('save-unsaved'))
 })
 
@@ -461,20 +475,9 @@ const FALLBACK_CASES: [string, Record<string, unknown>, string, string][] = [
     'Max models',
     en('api-load-on-startup-unlimited', '2'),
   ],
-  [
-    'client-address-in-use: Port',
-    { key: 'client-address-in-use', args: ['coder'] },
-    'Port',
-    en('api-client-address-in-use', 'coder'),
-  ],
-  [
-    // The holder of the address may be the web service itself, named by the
-    // manager: the text is the holder and the sentence, nothing else.
-    'client-address-in-use naming the web service: Port',
-    { key: 'client-address-in-use', args: ['private-ai-bff'] },
-    'Port',
-    en('api-client-address-in-use', 'private-ai-bff'),
-  ],
+  // The address refusals (client-address-in-use, client-unresolvable-host) had
+  // a fallback to Port and Bind to; the server profile holds neither since
+  // brief 26.16, so they are the bar-only answers of the test below.
 ]
 
 test.each(FALLBACK_CASES)(
@@ -494,21 +497,37 @@ test.each(FALLBACK_CASES)(
   },
 )
 
-test('1b.34 (5.6): a 422 client-unresolvable-host without field shows its text in Bind to', async () => {
-  const { bff, main } = await loaded({
-    serverProfileSave: () =>
-      reply(422, { key: 'client-unresolvable-host', args: ['gpu-box.lan'] }),
-  })
-  editPort(main)
-  await save(main, bff)
-  const text = en('api-client-unresolvable-host', 'gpu-box.lan')
-  await within(main).findByText(en('save-refused', text))
-  const bind = within(main).getByRole('group', { name: 'Bind to' })
-  const error = within(bind).getByText(text)
-  expect(isHidden(error)).toBe(false)
-  const rows = within(bind).getAllByRole('checkbox')
-  expect(before(rows[rows.length - 1]!, error)).toBe(true)
-  expectAlert(main, en('save-refused', text))
+test('1b.34 (5.6, 26.16): the address refusals name no field of this form now, so their text shows only in the bar', async () => {
+  const cases: [string, Record<string, unknown>, string][] = [
+    [
+      'client-unresolvable-host',
+      { key: 'client-unresolvable-host', args: ['gpu-box.lan'] },
+      en('api-client-unresolvable-host', 'gpu-box.lan'),
+    ],
+    [
+      'client-address-in-use',
+      { key: 'client-address-in-use', args: ['coder'] },
+      en('api-client-address-in-use', 'coder'),
+    ],
+  ]
+  for (const [what, body, text] of cases) {
+    const { bff, main } = await loaded({
+      serverProfileSave: () => reply(422, body),
+    })
+    editPort(main)
+    await save(main, bff)
+    await within(main).findByText(en('save-refused', text))
+    expectAlert(main, en('save-refused', text), what)
+    expect(
+      main.querySelectorAll('[aria-invalid="true"]'),
+      `${what}: no field is marked`,
+    ).toHaveLength(0)
+    expect(
+      within(main).queryAllByRole('group', { name: 'Bind to' }),
+      `${what}: no Bind to`,
+    ).toHaveLength(0)
+    cleanup()
+  }
 })
 
 test('1b.34: a 422 on a field the form lacks, or with none and no fallback, shows only the bar', async () => {
@@ -549,7 +568,7 @@ test('1b.35: 409 shows server-changed-elsewhere with Reload; the edits stay unti
     serverProfile: () =>
       ++reads === 1
         ? reply(200, serverDoc())
-        : reply(200, { ...serverDoc({ Port: 9000 }), revision: 'r-9' }),
+        : reply(200, { ...serverDoc({ ThreadsBatch: 20 }), revision: 'r-9' }),
     serverProfileSave: (_body, n) =>
       n === 1
         ? reply(409, { key: 'server-changed-elsewhere', args: [] })
@@ -559,7 +578,7 @@ test('1b.35: 409 shows server-changed-elsewhere with Reload; the edits stay unti
   await save(main, bff)
   await within(main).findByText(en('api-server-changed-elsewhere'))
   expectAlert(main, en('api-server-changed-elsewhere'))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   const reload = within(main).getByRole('button', { name: en('save-reload') })
 
   // Reload asks first; Keep editing leaves everything as it is.
@@ -568,7 +587,7 @@ test('1b.35: 409 shows server-changed-elsewhere with Reload; the edits stay unti
   fireEvent.click(within(ask).getByRole('button', { name: en('discard-keep') }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(1)
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
 
   // Discard changes reads the file again and shows it, clean.
   fireEvent.click(within(main).getByRole('button', { name: en('save-reload') }))
@@ -579,7 +598,7 @@ test('1b.35: 409 shows server-changed-elsewhere with Reload; the edits stay unti
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
   )
-  await waitFor(() => expect(box(main, 'Port').value).toBe('9000'))
+  await waitFor(() => expect(box(main, 'Batch threads').value).toBe('20'))
   expect(saveButton(main).getAttribute('aria-disabled')).toBe('true')
   // A confirmed Reload ends the alert; the form is clean (30a).
   expectNoAlert(main, 'after Reload')
@@ -606,7 +625,7 @@ test('1b.36: a 401 on save offers Sign in in a dialog; after it the edits are in
   expect(
     within(main).getByRole('heading', { level: 1, name: 'default' }),
   ).toBeTruthy()
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   const signIn = within(main).getByRole('button', {
     name: en('session-sign-in'),
   })
@@ -631,7 +650,7 @@ test('1b.36: a 401 on save offers Sign in in a dialog; after it the edits are in
     password: 'hunter2',
   })
   expect(document.activeElement).toBe(saveButton(main))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(check(main, 'Web UI', en('server-web-ui-toggle')).checked).toBe(false)
   expect(bff.to(...PUT)).toHaveLength(1)
   expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(1)
@@ -643,7 +662,7 @@ test('1b.36: a 401 on save offers Sign in in a dialog; after it the edits are in
   await save(main, bff, 2)
   expect(bff.to(...PUT)[1]!.body).toEqual({
     revision: REVISION,
-    values: { ...UNCHANGED, Port: 8581, Webui: false },
+    values: { ...UNCHANGED, ThreadsBatch: 17, Webui: false },
   })
 })
 
@@ -667,7 +686,7 @@ test('1b.36: a failed sign-in in the dialog keeps it open with its alert and the
   const alert = await within(d).findByText(en('api-session-bad-credentials'))
   expect(alert.closest('[role="alert"]')).not.toBeNull()
   expect(screen.getByRole('dialog', { name: en('signin-title') })).toBe(d)
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(bff.to(...PUT)).toHaveLength(1)
 })
 
@@ -740,7 +759,7 @@ it.each(ANSWERS_37)(
     await within(main).findByText(text)
     expectAlert(main, text, what)
     expect(document.body.textContent, what).not.toContain('secret-detail')
-    expect(box(main, 'Port').value, what).toBe('8581')
+    expect(box(main, 'Batch threads').value, what).toBe('17')
     expect(
       saveButton(main).getAttribute('aria-disabled') ?? 'false',
       `${what}: still dirty, Save enabled`,
@@ -844,75 +863,13 @@ test('16 17a.7: client-no-server-profile on the PUT says server-profile-not-foun
   expect(
     within(main).queryByRole('link', { name: en('not-found-home') }),
   ).toBeNull()
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(status(main).textContent).toBe(en('save-unsaved'))
   expect(saveButton(main).getAttribute('aria-disabled') ?? 'false').toBe(
     'false',
   )
   // A new Save asks again.
   await save(main, bff, 2)
-})
-
-test('1b.34a: a refusal on Hostname sits after the last Bind to row, marks every checked row and focuses the first', async () => {
-  const { bff, main } = await loaded({
-    serverProfileSave: () =>
-      reply(422, {
-        key: 'client-unresolvable-host',
-        args: ['gpu-box.lan'],
-        field: 'Hostname',
-      }),
-  })
-  editPort(main)
-  await save(main, bff)
-  const text = en('api-client-unresolvable-host', 'gpu-box.lan')
-  await within(main).findByText(en('save-refused', text))
-  const bind = within(main).getByRole('group', { name: 'Bind to' })
-  const rows = within(bind).getAllByRole('checkbox') as HTMLInputElement[]
-  // Rows: localhost, 0.0.0.0, 10.0.0.9 (gone), enp5s0; all but 0.0.0.0 checked.
-  expect(rows.map((r) => r.checked)).toEqual([true, false, true, true])
-  const error = within(bind).getByText(text)
-  expect(isHidden(error)).toBe(false)
-  expect(before(rows[rows.length - 1]!, error), 'after the last row').toBe(true)
-  for (const i of [0, 2, 3]) expectError(rows[i]!, text, `checked row ${i}`)
-  expectNoError(rows[1]!, 'the unchecked row')
-  expect(document.activeElement).toBe(rows[0])
-  expectAlert(main, en('save-refused', text))
-
-  // Checking a row clears the error (31), not the alert (30a).
-  fireEvent.click(rows[1]!)
-  expect(within(bind).queryByText(text)).toBeNull()
-  expect(
-    within(bind)
-      .getAllByRole('checkbox')
-      .filter((r) => r.getAttribute('aria-invalid') === 'true'),
-  ).toEqual([])
-  expectAlert(main, en('save-refused', text), 'the alert after the click')
-})
-
-test('1b.34a (5.6): the fallback of client-unresolvable-host on 0.0.0.0 focuses that row; unchecking clears it', async () => {
-  const { bff, main } = await loaded({
-    serverProfile: () => reply(200, serverDoc({ Hostname: '0.0.0.0' })),
-    serverProfileSave: () =>
-      reply(422, { key: 'client-unresolvable-host', args: ['gpu-box.lan'] }),
-  })
-  editPort(main)
-  await save(main, bff)
-  const text = en('api-client-unresolvable-host', 'gpu-box.lan')
-  await within(main).findByText(en('save-refused', text))
-  const bind = within(main).getByRole('group', { name: 'Bind to' })
-  const rows = within(bind).getAllByRole('checkbox') as HTMLInputElement[]
-  // Rows: localhost, 0.0.0.0, enp5s0; only 0.0.0.0 checked, the others disabled.
-  expect(rows.map((r) => r.checked)).toEqual([false, true, false])
-  expectError(rows[1]!, text, '0.0.0.0')
-  expectNoError(rows[0]!, 'localhost')
-  expectNoError(rows[2]!, 'enp5s0')
-  expect(document.activeElement).toBe(rows[1])
-  fireEvent.click(rows[1]!)
-  expect(within(bind).queryByText(text)).toBeNull()
-  expectNoError(
-    within(bind).getAllByRole('checkbox')[1]!,
-    '0.0.0.0 after unchecking',
-  )
 })
 
 test('1b.34b: a refusal on Max models with default ticked marks the disabled box and focuses its default box', async () => {
@@ -1002,7 +959,7 @@ test('1b.36a: after a 401 the banner and the nav stay; Sign out still asks first
   fireEvent.click(within(d).getByRole('button', { name: en('discard-keep') }))
   await act(async () => {})
   expect(bff.to('DELETE', '/api/session')).toHaveLength(0)
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
 })
 
 test('1b.36a: Escape in the sign-in dialog closes it, focus on the bar Sign in, alert and edits kept, nothing sent', async () => {
@@ -1024,7 +981,7 @@ test('1b.36a: Escape in the sign-in dialog closes it, focus on the bar Sign in, 
     within(main).getByRole('button', { name: en('session-sign-in') }),
   )
   expectAlert(main, en('session-ended'))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(status(main).textContent).toBe(en('save-unsaved'))
   expect(bff.to('POST', '/api/session')).toHaveLength(0)
   expect(bff.to(...PUT)).toHaveLength(1)
@@ -1069,7 +1026,7 @@ test('1b.36a, 1c.43b: a save 401 shows session-ended and the bar Sign in; a sign
     within(main).queryByText(en('session-ended')),
     'the alert went too',
   ).toBeNull()
-  expect(box(main, 'Port').value, 'the edits are intact').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the edits are intact').toBe('17')
   expect(bff.to(...PUT), 'nothing resent').toHaveLength(1)
 })
 
@@ -1119,7 +1076,7 @@ function expectDropped(main: HTMLElement) {
 
 test('1b.36b: a sign-in as another administrator drops the edits, reads the file once and says so', async () => {
   const { bff, main } = await signInAs({ user: 'carol' }, () =>
-    reply(200, { ...serverDoc({ Port: 9000 }), revision: 'r-9' }),
+    reply(200, { ...serverDoc({ ThreadsBatch: 20 }), revision: 'r-9' }),
   )
   const banner = screen.getByRole('banner')
   await waitFor(() =>
@@ -1128,10 +1085,10 @@ test('1b.36b: a sign-in as another administrator drops the edits, reads the file
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
   )
-  await waitFor(() => expect(box(main, 'Port').value).toBe('9000'))
+  await waitFor(() => expect(box(main, 'Batch threads').value).toBe('20'))
   // Clean, editable, the edits gone.
   expect(check(main, 'Web UI', en('server-web-ui-toggle')).checked).toBe(true)
-  expect(box(main, 'Port').disabled).toBe(false)
+  expect(box(main, 'Batch threads').disabled).toBe(false)
   expect(status(main).textContent).toBe('')
   expect(saveButton(main).getAttribute('aria-disabled')).toBe('true')
   expect(within(main).queryByText(en('session-ended'))).toBeNull()
@@ -1157,7 +1114,7 @@ test('1b.36b: a sign-in as another user drops the edits and shows the editable f
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
   )
-  await waitFor(() => expect(box(main, 'Port').value).toBe('8580'))
+  await waitFor(() => expect(box(main, 'Batch threads').value).toBe('16'))
   const controls = [
     ...main.querySelectorAll<HTMLInputElement>('input, select, textarea'),
   ]
@@ -1260,7 +1217,7 @@ test('1b.36a: the sign-in dialog has a Cancel button after Sign in that closes i
     within(main).getByRole('button', { name: en('session-sign-in') }),
   )
   expectAlert(main, en('session-ended'))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(bff.to('POST', '/api/session')).toHaveLength(0)
   expect(bff.to(...PUT)).toHaveLength(1)
 })
@@ -1306,7 +1263,7 @@ test('1b.28 (22 D2.5 as 22 L2.B1 amends it): a signed-in session gets enabled co
   // The bar closes the form, below the last field (22 L2.B1 moved it to the
   // end of the form, where 1b.28 had it; 22 D2.5 had put it above the first
   // one): status, then Discard, then Save changes.
-  const firstField = box(main, 'Port')
+  const firstField = box(main, 'Batch threads')
   expect(before(firstField, line), 'the bar is below the fields').toBe(true)
   expect(before(line, discard), 'status, then Discard').toBe(true)
   expect(before(discard, save), 'Discard, then Save changes').toBe(true)
@@ -1356,7 +1313,7 @@ test('1b.29: a changed value makes the form dirty; changing it back makes it cle
       b.textContent ?? '',
     ).toBe('false')
   }
-  type(box(main, 'Port'), '8580')
+  type(box(main, 'Batch threads'), '16')
   expect(line.textContent).toBe('')
   expect(saveButton(main).getAttribute('aria-disabled')).toBe('true')
   expect(discardButton(main).getAttribute('aria-disabled')).toBe('true')
@@ -1378,13 +1335,13 @@ test('1b.29 (5.4): dirty compares the values a save would send, not the raw text
   // A loaded file with unset switches (RocprofAttach, AttnRotDisable) is clean.
   expect(line.textContent).toBe('')
   // The same number with spaces sends the same value.
-  type(box(main, 'Port'), ' 8580 ')
+  type(box(main, 'Batch threads'), ' 16 ')
   expect(line.textContent).toBe('')
   // Spaces in an unset folder still send null.
   type(box(main, 'Models folder'), '   ')
   expect(line.textContent).toBe('')
   // Text that is not a number differs.
-  type(box(main, 'Port'), 'abc')
+  type(box(main, 'Batch threads'), 'abc')
   expect(line.textContent).toBe(en('save-unsaved'))
 })
 
@@ -1395,25 +1352,15 @@ test('1b.30: Discard puts every control back, keeps the focus on it, empties the
   type(select(main, 'Log level'), '5')
   fireEvent.click(check(main, 'CPU threads', en('field-auto')))
   type(box(main, 'CPU threads'), '8')
-  fireEvent.click(
-    group(main, 'Bind to').getByRole('checkbox', {
-      name: en('server-bind-all'),
-    }),
-  )
   const discard = discardButton(main)
   discard.focus()
   fireEvent.click(discard)
-  expect(box(main, 'Port').value).toBe('8580')
+  expect(box(main, 'Batch threads').value).toBe('16')
   expect(check(main, 'Web UI', en('server-web-ui-toggle')).checked).toBe(true)
   expect(select(main, 'Log level').value).toBe('3')
   expect(check(main, 'CPU threads', en('field-auto')).checked).toBe(true)
   expect(box(main, 'CPU threads').value).toBe('')
   expect(box(main, 'CPU threads').disabled).toBe(true)
-  expect(
-    group(main, 'Bind to')
-      .getAllByRole('checkbox')
-      .map((c) => (c as HTMLInputElement).checked),
-  ).toEqual([true, false, true, true])
   expect(document.activeElement).toBe(discard)
   expect(status(main).textContent).toBe('')
   expect(discard.getAttribute('aria-disabled')).toBe('true')
@@ -1430,16 +1377,8 @@ function toggle(main: HTMLElement, field: string, name: string) {
 
 test('1b.28a: unticking brings back the text held before the tick; focus stays on the box', async () => {
   const { main } = await loaded()
-  // Port, loaded 8580, typed over.
-  type(box(main, 'Port'), '8581')
-  toggle(main, 'Port', en('field-default'))
-  expect(box(main, 'Port').value).toBe('9931')
-  let c = toggle(main, 'Port', en('field-default'))
-  expect(box(main, 'Port').value).toBe('8581')
-  expect(document.activeElement, 'Port: focus stays on the box').toBe(c)
-
   // Max models, loaded on default: first the default shown, then the typed text.
-  c = toggle(main, 'Max models', en('field-default'))
+  let c = toggle(main, 'Max models', en('field-default'))
   expect(box(main, 'Max models').value).toBe('4')
   expect(document.activeElement, 'Max models: focus stays').toBe(c)
   type(box(main, 'Max models'), '6')
@@ -1525,22 +1464,24 @@ test('1b.28a: a field loaded on No key comes back empty', async () => {
 
 test('1b.28a: Discard and a successful save reset the memory to the loaded values', async () => {
   const { bff, main } = await loaded()
-  type(box(main, 'Port'), '8581')
-  toggle(main, 'Port', en('field-default'))
+  type(box(main, 'Memory margin'), '1025')
+  toggle(main, 'Memory margin', en('field-default'))
   fireEvent.click(discardButton(main))
-  expect(box(main, 'Port').value).toBe('8580')
-  toggle(main, 'Port', en('field-default'))
-  toggle(main, 'Port', en('field-default'))
-  expect(box(main, 'Port').value, 'after Discard').toBe('8580')
+  expect(box(main, 'Memory margin').value).toBe('1024')
+  toggle(main, 'Memory margin', en('field-default'))
+  toggle(main, 'Memory margin', en('field-default'))
+  expect(box(main, 'Memory margin').value, 'after Discard').toBe('1024')
 
   // Saved on default: the loaded value is now unset, so the default shown.
-  type(box(main, 'Port'), '8581')
-  toggle(main, 'Port', en('field-default'))
+  type(box(main, 'Memory margin'), '1025')
+  toggle(main, 'Memory margin', en('field-default'))
   await save(main, bff)
-  expect(bff.to(...PUT)[0]!.body).toMatchObject({ values: { Port: null } })
+  expect(bff.to(...PUT)[0]!.body).toMatchObject({
+    values: { ModelsMemoryMargin: null },
+  })
   await waitFor(() => expect(status(main).textContent).toBe(en('save-saved')))
-  toggle(main, 'Port', en('field-default'))
-  expect(box(main, 'Port').value, 'after the save').toBe('9931')
+  toggle(main, 'Memory margin', en('field-default'))
+  expect(box(main, 'Memory margin').value, 'after the save').toBe('0')
 })
 
 test('1b.30a: no alert while there is nothing to say; Discard ends one', async () => {
@@ -1554,7 +1495,7 @@ test('1b.30a: no alert while there is nothing to say; Discard ends one', async (
   await save(main, bff)
   await within(main).findByText(en('api-client-unavailable'))
   // Editing a field does not end it.
-  type(box(main, 'Port'), '8582')
+  type(box(main, 'Batch threads'), '18')
   expectAlert(main, en('api-client-unavailable'), 'after an edit')
   fireEvent.click(discardButton(main))
   expectNoAlert(main, 'after Discard')
@@ -1611,7 +1552,7 @@ test('1b.30a: a Save click that fails the client checks replaces the older alert
   editPort(main)
   await save(main, bff)
   await within(main).findByText(en('api-server-changed-elsewhere'))
-  type(box(main, 'Port'), 'abc')
+  type(box(main, 'Batch threads'), 'abc')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   expectAlert(main, en('save-invalid'))
@@ -1633,7 +1574,7 @@ test('1b.32: Save sends PUT with the loaded revision and every value, unset ones
   const [put] = bff.to(...PUT)
   expect(put!.body).toEqual({
     revision: REVISION,
-    values: { ...UNCHANGED, Port: 8581 },
+    values: { ...UNCHANGED, ThreadsBatch: 17 },
   })
   // JSON in (api-contract.md): the bff reads a body only as application/json.
   const init = bff.fetch.mock.calls.find(([, i]) => i?.method === 'PUT')![1]!
@@ -1672,13 +1613,13 @@ test('1b.32: Discard is aria-disabled while the PUT runs and a click does nothin
   expect(discard.getAttribute('aria-disabled')).toBe('true')
   expect((discard as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(discard)
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(status(main).textContent).toBe(en('save-saving'))
   await act(async () => {
     gate.resolve(reply(200, { revision: 'r-2', running: false }))
   })
   await waitFor(() => expect(status(main).textContent).toBe(en('save-saved')))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
 })
 
 test('1b.33b: edits made while the PUT runs are kept, and the form is dirty against the saved values', async () => {
@@ -1690,32 +1631,28 @@ test('1b.33b: edits made while the PUT runs are kept, and the form is dirty agai
   editPort(main)
   await save(main, bff)
   // The fields stay editable while it runs.
-  expect(box(main, 'Port').disabled).toBe(false)
-  type(box(main, 'Port'), '8582')
+  expect(box(main, 'Batch threads').disabled).toBe(false)
+  type(box(main, 'Batch threads'), '18')
   await act(async () => {
     gate.resolve(reply(200, { revision: 'r-2', running: false }))
   })
   await waitFor(() => expect(status(main).textContent).toBe(en('save-unsaved')))
-  expect(box(main, 'Port').value, 'what the user typed stays').toBe('8582')
+  expect(box(main, 'Batch threads').value, 'what the user typed stays').toBe(
+    '18',
+  )
   // Back to what was sent is clean: the sent values are the loaded ones.
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
   expect(status(main).textContent).toBe('')
-  type(box(main, 'Port'), '8582')
+  type(box(main, 'Batch threads'), '18')
   await save(main, bff, 2)
   expect(bff.to(...PUT)[1]!.body).toEqual({
     revision: 'r-2',
-    values: { ...UNCHANGED, Port: 8582 },
+    values: { ...UNCHANGED, ThreadsBatch: 18 },
   })
 })
 
 test('1b.32 (5.4): each field is sent in its typed form', async () => {
   const { bff, main } = await loaded()
-  fireEvent.click(check(main, 'Port', en('field-default')))
-  fireEvent.click(
-    group(main, 'Bind to').getByRole('checkbox', {
-      name: en('server-bind-all'),
-    }),
-  )
   fireEvent.click(check(main, 'Base URL', en('field-default')))
   type(box(main, 'Base URL'), '  https://gw.example.net/v1/  ')
   type(apiKey(main), '')
@@ -1741,8 +1678,9 @@ test('1b.32 (5.4): each field is sent in its typed form', async () => {
   expect(bff.to(...PUT)[0]!.body).toEqual({
     revision: REVISION,
     values: {
-      Port: null,
-      Hostname: '0.0.0.0',
+      // The address is the instance's (26.14): the form sends what it read.
+      Port: 8580,
+      Hostname: 'localhost,10.0.0.9,192.168.1.20',
       OpencodeBaseUrl: 'https://gw.example.net',
       OpencodeApiKey: null,
       Threads: 8,
@@ -1779,65 +1717,84 @@ test('1b.32 (5.4): a blank Models folder or Snapshot folder is sent as null (uns
   })
 })
 
-test('1b.32 (5.4): No key ticked sends null; Bind to sends the checked rows in row order', async () => {
-  const { bff, main } = await loaded({
-    serverProfile: () => reply(200, serverDoc({ Hostname: '192.168.1.20' })),
-  })
+test('1b.32 (5.4): No key ticked sends null', async () => {
+  const { bff, main } = await loaded()
   fireEvent.click(check(main, 'API key', en('field-no-key')))
-  // Rows: localhost, 0.0.0.0, enp5s0 (192.168.1.20); check localhost.
-  fireEvent.click(
-    group(main, 'Bind to').getByRole('checkbox', {
-      name: en('server-bind-localhost'),
-    }),
-  )
   await save(main, bff)
   expect(bff.to(...PUT)[0]!.body).toEqual({
     revision: REVISION,
-    values: {
-      ...UNCHANGED,
-      Hostname: 'localhost,192.168.1.20',
-      OpencodeApiKey: null,
-    },
+    values: { ...UNCHANGED, OpencodeApiKey: null },
   })
 })
 
-test('1b.33: 200 makes the sent values and the new revision the loaded ones; running picks the message', async () => {
+test('1b.33 (26.16, IP6f ruling 2026-11-29): 200 makes the sent values and the new revision the loaded ones; a non-empty running list shows the 26.12 offer in the bar, one Restart per instance by name, and an empty one shows none', async () => {
   const { bff, main } = await loaded({
     serverProfileSave: (_body, n) =>
       n === 1
-        ? reply(200, { revision: 'r-2', running: false })
-        : reply(200, { revision: 'r-3', running: true }),
+        ? reply(200, { revision: 'r-2', running: [], notConverged: [] })
+        : reply(200, {
+            revision: 'r-3',
+            running: ['default', 'coder'],
+            notConverged: [],
+          }),
   })
   const line = status(main)
   editPort(main)
   await save(main, bff)
   await waitFor(() => expect(line.textContent).toBe(en('save-saved')))
+  expect(
+    within(main).queryAllByRole('button', {
+      name: new RegExp(`^${en('restart-offer-button', '').trim()}`),
+    }),
+    'an empty running list shows no offer',
+  ).toHaveLength(0)
   expect(saveButton(main).getAttribute('aria-disabled')).toBe('true')
   expect(discardButton(main).getAttribute('aria-disabled')).toBe('true')
-  // 8581 is now the loaded value: 8580 is a change.
-  type(box(main, 'Port'), '8580')
+  // 17 is now the loaded value: 16 is a change.
+  type(box(main, 'Batch threads'), '16')
   expect(line.textContent).toBe(en('save-unsaved'))
   await save(main, bff, 2)
   expect(bff.to(...PUT)[1]!.body).toEqual({
     revision: 'r-2',
-    values: { ...UNCHANGED, Port: 8580 },
+    values: { ...UNCHANGED, ThreadsBatch: 16 },
   })
-  // 17d.3a: the profile's instance is `default` (serverProfileDoc), so the bar
-  // names it, and the offer for it is a row of the bar under its buttons.
-  const name = instanceName(INSTANCES[0]!)
-  await waitFor(() =>
-    expect(line.textContent).toBe(en('save-saved-restart-ids', name)),
+  const names = INSTANCES.map((one) => instanceName(one))
+  const offers = await waitFor(() => {
+    const found = names.map((name) =>
+      within(main).getByRole('button', {
+        name: en('restart-offer-button', name),
+      }),
+    )
+    return found
+  })
+  expect(line.textContent, 'the status is not the plain save').not.toBe(
+    en('save-saved'),
   )
-  const offer = within(main).getByRole('button', {
-    name: en('restart-offer-button', name),
-  })
-  expect(offer.closest('.save-bar'), 'a row of the sticky bar').not.toBeNull()
   const actions = main.querySelector('.save-actions')
   expect(actions, 'the bar has its buttons').not.toBeNull()
-  expect(before(actions!, offer), 'under the buttons').toBe(true)
+  for (const offer of offers) {
+    expect(offer.closest('.save-bar'), 'a row of the sticky bar').not.toBeNull()
+    expect(before(actions!, offer), 'under the buttons').toBe(true)
+  }
   // A save never restarts the server, and the file is not read again.
   expect(bff.calls.filter((c) => c.method === 'POST')).toEqual([])
   expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(1)
+})
+
+test('1b.33 (26.16, IP6f ruling): the Restart of the offer restarts that instance', async () => {
+  const { bff, main } = await loaded({
+    serverProfileSave: () =>
+      reply(200, { revision: 'r-2', running: ['coder'], notConverged: [] }),
+  })
+  editPort(main)
+  await save(main, bff)
+  const offer = await within(main).findByRole('button', {
+    name: en('restart-offer-button', instanceName(INSTANCES[1]!)),
+  })
+  fireEvent.click(offer)
+  await waitFor(() =>
+    expect(bff.to('POST', '/api/instances/coder/restart')).toHaveLength(1),
+  )
 })
 
 test('1b.33: Discard after a save goes back to the saved values', async () => {
@@ -1845,14 +1802,14 @@ test('1b.33: Discard after a save goes back to the saved values', async () => {
   editPort(main)
   await save(main, bff)
   await waitFor(() => expect(status(main).textContent).toBe(en('save-saved')))
-  type(box(main, 'Port'), '1234')
+  type(box(main, 'Batch threads'), '20')
   fireEvent.click(discardButton(main))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
 })
 
 test('1b.33a: after a 200 the controls show the values sent, focus stays on Save changes, defaults are not read again', async () => {
   const { bff, main } = await loaded()
-  type(box(main, 'Port'), '08581')
+  type(box(main, 'Batch threads'), '017')
   toggle(main, 'Base URL', en('field-default'))
   type(box(main, 'Base URL'), '  https://gw.example.net/v1/  ')
   type(apiKey(main), '')
@@ -1867,7 +1824,7 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
     revision: REVISION,
     values: {
       ...UNCHANGED,
-      Port: 8581,
+      ThreadsBatch: 17,
       OpencodeBaseUrl: 'https://gw.example.net',
       OpencodeApiKey: null,
       Threads: 8,
@@ -1876,7 +1833,7 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
     },
   })
   await waitFor(() => expect(status(main).textContent).toBe(en('save-saved')))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(check(main, 'Base URL', en('field-default')).checked).toBe(false)
   expect(box(main, 'Base URL').value).toBe('https://gw.example.net')
   expect(check(main, 'API key', en('field-no-key')).checked).toBe(true)
@@ -1894,8 +1851,8 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
   )
   // The defaults read with the page stay; the file is not read again.
   expect(box(main, 'Max models').value).toBe('4')
-  toggle(main, 'Port', en('field-default'))
-  expect(box(main, 'Port').value).toBe('9931')
+  toggle(main, 'Memory margin', en('field-default'))
+  expect(box(main, 'Memory margin').value).toBe('0')
   expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(1)
 })
 
@@ -1943,15 +1900,17 @@ test('1b.32 (5.4, 3.1): the API key is sent as typed; a blank one (only spaces) 
 test('1b.31 (5.4, 3.1): a number with no limits pair for its key skips the client check', async () => {
   const doc = serverDoc()
   const limits: Record<string, unknown> = { ...doc.limits }
-  delete limits.Port
+  delete limits.ThreadsBatch
   const { bff, main } = await loaded({
     serverProfile: () => reply(200, { ...doc, limits }),
   })
-  type(box(main, 'Port'), '70000')
+  type(box(main, 'Batch threads'), '70000')
   await save(main, bff)
   expect(within(main).queryByText(en('save-invalid'))).toBeNull()
-  expectNoError(box(main, 'Port'), 'Port')
-  expect(bff.to(...PUT)[0]!.body).toMatchObject({ values: { Port: 70000 } })
+  expectNoError(box(main, 'Batch threads'), 'Batch threads')
+  expect(bff.to(...PUT)[0]!.body).toMatchObject({
+    values: { ThreadsBatch: 70000 },
+  })
 })
 
 // ── Dependencies (5.3) ──────────────────────────────────────────────────
@@ -1959,9 +1918,9 @@ test('1b.31 (5.4, 3.1): a number with no limits pair for its key skips the clien
 test('1b 5.3: a default or auto box enables its textbox only while clear', async () => {
   const { main } = await loaded()
   // Ticking default shows the default the API gave, disabled (D5.2).
-  fireEvent.click(check(main, 'Port', en('field-default')))
-  expect(box(main, 'Port').disabled).toBe(true)
-  expect(box(main, 'Port').value).toBe('9931')
+  fireEvent.click(check(main, 'Memory margin', en('field-default')))
+  expect(box(main, 'Memory margin').disabled).toBe(true)
+  expect(box(main, 'Memory margin').value).toBe('0')
   // Unticking keeps the shown text as the starting value (5.2).
   fireEvent.click(check(main, 'Max models', en('field-default')))
   expect(box(main, 'Max models').disabled).toBe(false)
@@ -1970,7 +1929,9 @@ test('1b 5.3: a default or auto box enables its textbox only while clear', async
   expect(box(main, 'Base URL').disabled).toBe(false)
   expect(box(main, 'Base URL').value).toBe('http://127.0.0.1:8580/v1')
   fireEvent.click(check(main, 'Memory margin', en('field-default')))
-  expect(box(main, 'Memory margin').disabled).toBe(true)
+  expect(box(main, 'Memory margin').disabled).toBe(false)
+  // Unticking brings back the text held before the tick (28a).
+  expect(box(main, 'Memory margin').value).toBe('1024')
   fireEvent.click(check(main, 'Batch threads', en('field-auto')))
   expect(box(main, 'Batch threads').disabled).toBe(true)
 })
@@ -1995,7 +1956,6 @@ test('1b 5.3: a file with no key loads with the API key and Show disabled for an
           OpencodeApiKey: null,
           Webui: false,
           SaveStateOnShutdown: false,
-          Hostname: '0.0.0.0',
         }),
       ),
   })
@@ -2005,35 +1965,6 @@ test('1b 5.3: a file with no key loads with the API key and Show disabled for an
     check(main, 'Web UI MCP proxy', en('server-mcp-proxy-toggle')).disabled,
   ).toBe(true)
   expect(box(main, 'Snapshot folder').disabled).toBe(true)
-  const rows = group(main, 'Bind to').getAllByRole(
-    'checkbox',
-  ) as HTMLInputElement[]
-  expect(rows.map((r) => r.checked)).toEqual([false, true, false])
-  expect(rows.map((r) => r.disabled)).toEqual([true, false, true])
-})
-
-test('1b 5.3: Bind to keeps one row checked and 0.0.0.0 alone', async () => {
-  const { main } = await loaded()
-  const bind = group(main, 'Bind to')
-  const rows = () => bind.getAllByRole('checkbox') as HTMLInputElement[]
-  const all = bind.getByRole('checkbox', { name: en('server-bind-all') })
-  // Checking 0.0.0.0 unchecks and disables every other row.
-  fireEvent.click(all)
-  expect(rows().map((r) => r.checked)).toEqual([false, true, false, false])
-  expect(rows().map((r) => r.disabled)).toEqual([true, false, true, true])
-  // Unchecking it re-enables them and leaves localhost checked.
-  fireEvent.click(all)
-  expect(rows().map((r) => r.checked)).toEqual([true, false, false, false])
-  expect(rows().map((r) => r.disabled)).toEqual([false, false, false, false])
-  // Unchecking the last checked row checks localhost again.
-  fireEvent.click(rows()[3]!)
-  expect(rows().map((r) => r.checked)).toEqual([true, false, false, true])
-  fireEvent.click(rows()[0]!)
-  expect(rows().map((r) => r.checked)).toEqual([false, false, false, true])
-  fireEvent.click(rows()[3]!)
-  expect(rows().map((r) => r.checked)).toEqual([true, false, false, false])
-  fireEvent.click(rows()[0]!)
-  expect(rows().map((r) => r.checked)).toEqual([true, false, false, false])
 })
 
 test('1b 5.3: MCP proxy follows Web UI and Snapshot folder follows Save on shutdown; values kept and sent', async () => {
@@ -2101,7 +2032,7 @@ test('1b 5.2: a save after an unrelated edit sends Webui true for an unset Web U
     revision: REVISION,
     values: {
       ...UNCHANGED,
-      Port: 8581,
+      ThreadsBatch: 17,
       Webui: true,
       WebuiMcpProxy: false,
       SaveStateOnShutdown: false,
@@ -2172,7 +2103,7 @@ test('1b.38: following a nav link while dirty asks first; Keep editing stays, fo
   expect(
     within(main).getByRole('heading', { level: 1, name: 'default' }),
   ).toBeTruthy()
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(document.activeElement).toBe(link)
 })
 
@@ -2195,7 +2126,7 @@ test('1b.38: Discard changes goes on to the link', async () => {
   // the instance page shows the Server profile section, not the form.)
   await within(main).findByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
   fireEvent.click(navLink(en('nav-overview')))
   expect(screen.queryByRole('dialog'), 'the next link asks nothing').toBeNull()
@@ -2261,7 +2192,7 @@ test('1b.38a: Escape in the dialog opened by a link is Keep editing, focus back 
   )
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(window.location.hash).toBe('#/profiles/server/default')
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(document.activeElement).toBe(link)
   // The dialog opens again on the next try.
   fireEvent.click(link)
@@ -2299,7 +2230,7 @@ test('1b.38a: Escape in the dialog opened by Sign out or Reload changes nothing,
     within(main).getByRole('button', { name: en('save-reload') }),
   )
   expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(1)
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expectAlert(main, en('api-server-changed-elsewhere'))
   expect(window.location.hash).toBe('#/profiles/server/default')
 })
@@ -2349,7 +2280,7 @@ test('1b.38: beforeunload is armed only while the form is dirty', async () => {
   await waitFor(() => expect(status(main).textContent).toBe(en('save-saved')))
   expect(unloadBlocked(), 'after a save').toBe(false)
   editPort(main)
-  type(box(main, 'Port'), '1234')
+  type(box(main, 'Batch threads'), '20')
   cleanup()
   expect(unloadBlocked(), 'after the page is gone').toBe(false)
 })
@@ -2358,7 +2289,7 @@ test('1b.39: Ctrl+S and Cmd+S do not save and are left to the browser', async ()
   const { bff, main } = await loaded()
   editPort(main)
   for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
-    for (const target of [box(main, 'Port'), document.body]) {
+    for (const target of [box(main, 'Batch threads'), document.body]) {
       const notPrevented = fireEvent.keyDown(target, {
         key: 's',
         code: 'KeyS',
@@ -2391,7 +2322,6 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
   await within(nav).findByRole('link', { name: 'coder' })
   const about = (label: string) =>
     within(main).getByRole('button', { name: `${en('field-about')} ${label}` })
-  const bind = group(main, 'Bind to').getAllByRole('checkbox')
   const expected: [string, HTMLElement][] = [
     // 17a.5: on this page the stops open with the back link and the Used by
     // row; the run buttons and Start at boot stayed on the instance page.
@@ -2400,11 +2330,7 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       within(main).getByRole('link', { name: en('server-profile-back') }),
     ],
     ['Used by link', within(main).getByRole('link', { name: 'default' })],
-    ['About Port', about('Port')],
-    ['Port default', check(main, 'Port', en('field-default'))],
-    ['Port', box(main, 'Port')],
-    ['About Bind to', about('Bind to')],
-    ...bind.map((b, i) => [`Bind row ${i}`, b] as [string, HTMLElement]),
+    // 26.16: no Port and no Bind to, the address is the instance's.
     ['About Base URL', about('Base URL')],
     ['Base URL default', check(main, 'Base URL', en('field-default'))],
     ['About API key', about('API key')],
@@ -2509,7 +2435,7 @@ test('1b.33b, 33: Discard right after a 200 with kept edits goes back to the val
   })
   await waitFor(() => expect(status(main).textContent).toBe(en('save-unsaved')))
   fireEvent.click(discardButton(main))
-  expect(box(main, 'Port').value, 'the value saved').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the value saved').toBe('17')
   expect(box(main, 'Memory margin').value, 'the value loaded').toBe('1024')
   expect(status(main).textContent).toBe('')
   expect(bff.to(...PUT)).toHaveLength(1)
@@ -2524,17 +2450,23 @@ test('1b.33b, 34: a 422 landing after an edit made during the PUT keeps the edit
   await act(async () => {
     gate.resolve(
       reply(422, {
-        key: 'client-address-in-use',
-        args: ['coder'],
-        field: 'Port',
+        key: 'not-whole-number-in-range',
+        args: ['ThreadsBatch', '17', '1', '32'],
+        field: 'ThreadsBatch',
       }),
     )
   })
-  const text = en('api-client-address-in-use', 'coder')
+  const text = en(
+    'api-not-whole-number-in-range',
+    'ThreadsBatch',
+    '17',
+    '1',
+    '32',
+  )
   await within(main).findByText(en('save-refused', text))
-  expectError(box(main, 'Port'), text, 'Port')
-  expect(document.activeElement).toBe(box(main, 'Port'))
-  expect(box(main, 'Port').value).toBe('8581')
+  expectError(box(main, 'Batch threads'), text, 'Batch threads')
+  expect(document.activeElement).toBe(box(main, 'Batch threads'))
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(box(main, 'Memory margin').value, 'the edit made during the PUT').toBe(
     '2048',
   )
@@ -2551,35 +2483,9 @@ test('1b.33b, 35: a 409 landing after an edit made during the PUT keeps the edit
     gate.resolve(reply(409, { key: 'server-changed-elsewhere', args: [] }))
   })
   await within(main).findByText(en('api-server-changed-elsewhere'))
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(box(main, 'Memory margin').value).toBe('2048')
   expect(status(main).textContent).toBe(en('save-unsaved'))
-})
-
-test('1b.33b, 34a: a refusal on Hostname after Bind to changed during the PUT focuses the first row checked now', async () => {
-  const gate = deferred()
-  const { bff, main } = await loaded({ serverProfileSave: () => gate.promise })
-  editPort(main)
-  await save(main, bff)
-  const bind = within(main).getByRole('group', { name: 'Bind to' })
-  const rows = () => within(bind).getAllByRole('checkbox') as HTMLInputElement[]
-  // Unchecks localhost while the PUT runs: 10.0.0.9 is now the first checked row.
-  fireEvent.click(rows()[0]!)
-  expect(rows().map((r) => r.checked)).toEqual([false, false, true, true])
-  await act(async () => {
-    gate.resolve(
-      reply(422, {
-        key: 'client-unresolvable-host',
-        args: ['gpu-box.lan'],
-        field: 'Hostname',
-      }),
-    )
-  })
-  const text = en('api-client-unresolvable-host', 'gpu-box.lan')
-  await within(main).findByText(en('save-refused', text))
-  for (const i of [2, 3]) expectError(rows()[i]!, text, `checked row ${i}`)
-  expectNoError(rows()[0]!, 'the row unchecked during the PUT')
-  expect(document.activeElement, 'the first row checked now').toBe(rows()[2])
 })
 
 // ── Review additions (3.1, 30, 30a) ─────────────────────────────────────
@@ -2611,7 +2517,7 @@ function recordFocus() {
 
 test('1b 3.1: after failing client checks the error is rendered when focus reaches the control', async () => {
   const { main } = await loaded()
-  type(box(main, 'Port'), 'abc')
+  type(box(main, 'Batch threads'), 'abc')
   const focus = recordFocus()
   try {
     fireEvent.click(saveButton(main))
@@ -2619,12 +2525,12 @@ test('1b 3.1: after failing client checks the error is rendered when focus reach
   } finally {
     focus.stop()
   }
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   const at = focus.seen.find((s) => s.target === port)
-  expect(at, 'focus reached Port').toBeDefined()
+  expect(at, 'focus reached Batch threads').toBeDefined()
   expect(at!.invalid, 'aria-invalid at the focus move').toBe('true')
   expect(at!.described, 'the error at the focus move').toContain(
-    en('field-error-number', '1', '65535'),
+    en('field-error-number', '1', '32'),
   )
 })
 
@@ -2632,9 +2538,9 @@ test('1b 3.1: after a 422 the error is rendered when focus reaches the field', a
   const { bff, main } = await loaded({
     serverProfileSave: () =>
       reply(422, {
-        key: 'client-address-in-use',
-        args: ['coder'],
-        field: 'Port',
+        key: 'not-whole-number-in-range',
+        args: ['ThreadsBatch', '17', '1', '32'],
+        field: 'ThreadsBatch',
       }),
   })
   editPort(main)
@@ -2642,17 +2548,20 @@ test('1b 3.1: after a 422 the error is rendered when focus reaches the field', a
   try {
     await save(main, bff)
     await within(main).findByText(
-      en('save-refused', en('api-client-address-in-use', 'coder')),
+      en(
+        'save-refused',
+        en('api-not-whole-number-in-range', 'ThreadsBatch', '17', '1', '32'),
+      ),
     )
   } finally {
     focus.stop()
   }
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   const at = focus.seen.find((s) => s.target === port)
-  expect(at, 'focus reached Port').toBeDefined()
+  expect(at, 'focus reached Batch threads').toBeDefined()
   expect(at!.invalid, 'aria-invalid at the focus move').toBe('true')
   expect(at!.described, 'the error at the focus move').toContain(
-    en('api-client-address-in-use', 'coder'),
+    en('api-not-whole-number-in-range', 'ThreadsBatch', '17', '1', '32'),
   )
 })
 
@@ -2660,32 +2569,38 @@ test('1b.30, 30a: Discard clears the field errors of a refusal as well as the al
   const { bff, main } = await loaded({
     serverProfileSave: () =>
       reply(422, {
-        key: 'client-address-in-use',
-        args: ['coder'],
-        field: 'Port',
+        key: 'not-whole-number-in-range',
+        args: ['ThreadsBatch', '17', '1', '32'],
+        field: 'ThreadsBatch',
       }),
   })
   editPort(main)
   await save(main, bff)
-  const text = en('api-client-address-in-use', 'coder')
+  const text = en(
+    'api-not-whole-number-in-range',
+    'ThreadsBatch',
+    '17',
+    '1',
+    '32',
+  )
   await within(main).findByText(en('save-refused', text))
   fireEvent.click(discardButton(main))
-  expectNoError(box(main, 'Port'), 'Port after Discard')
+  expectNoError(box(main, 'Batch threads'), 'Batch threads after Discard')
   expect(within(main).queryByText(text)).toBeNull()
   expectNoAlert(main, 'after Discard')
 })
 
 test('1b.30, 31: Discard clears the errors of failed client checks as well as the alert', async () => {
   const { main } = await loaded()
-  type(box(main, 'Port'), 'abc')
+  type(box(main, 'Batch threads'), 'abc')
   type(box(main, 'Batch threads'), '33')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   fireEvent.click(discardButton(main))
-  expectNoError(box(main, 'Port'), 'Port after Discard')
+  expectNoError(box(main, 'Batch threads'), 'Batch threads after Discard')
   expectNoError(box(main, 'Batch threads'), 'Batch threads after Discard')
   expect(
-    within(main).queryByText(en('field-error-number', '1', '65535')),
+    within(main).queryByText(en('field-error-number', '1', '32')),
   ).toBeNull()
   expect(
     within(main).queryByText(en('field-error-number', '1', '32')),
@@ -2706,16 +2621,6 @@ const BIND_REFUSAL = {
   field: 'Hostname',
 }
 
-/** Bind to's fieldset (5.2). */
-function bindTo(main: HTMLElement) {
-  return within(main).getByRole('group', { name: 'Bind to' })
-}
-
-/** The Bind to rows of a form loaded with `BIND_ALL`. */
-function bindRows(main: HTMLElement) {
-  return within(bindTo(main)).getAllByRole('checkbox') as HTMLInputElement[]
-}
-
 test('S3.1: a 422 bind-all-with-others fills save-refused with api-bind-all-with-others', async () => {
   const { bff, main } = await loaded({
     serverProfile: () => reply(200, serverDoc(BIND_ALL)),
@@ -2731,82 +2636,13 @@ test('S3.1: a 422 bind-all-with-others fills save-refused with api-bind-all-with
   ).not.toContain(en('api-other', 'bind-all-with-others'))
 })
 
-test('S3.2: a 422 bind-all-with-others marks every checked Bind to row and focuses the first, named and by fallback', async () => {
-  const cases: [string, Record<string, unknown>][] = [
-    ['the answer names field Hostname', BIND_REFUSAL],
-    // No field: the fallback for this key is Bind to too (S3.2).
-    ['no field, the fallback', { key: 'bind-all-with-others', args: [] }],
-  ]
-  for (const [what, body] of cases) {
-    const { bff, main } = await loaded({
-      serverProfile: () => reply(200, serverDoc(BIND_ALL)),
-      serverProfileSave: () => reply(422, body),
-    })
-    editPort(main)
-    await save(main, bff)
-    await within(main).findByText(en('save-refused', BIND_TEXT))
-    const rows = bindRows(main)
-    const checked = rows.filter((r) => r.checked)
-    expect(checked.length, `${what}: the fixture has checked rows`).toBe(2)
-    // Exactly the checked rows carry the refusal: they are the value refused.
-    expect(
-      rows.map((r) => r.getAttribute('aria-invalid') === 'true'),
-      `${what}: the checked rows are marked, the others are not`,
-    ).toEqual(rows.map((r) => r.checked))
-    for (const row of checked) expectError(row, BIND_TEXT, what)
-    const bind = bindTo(main)
-    const error = within(bind).getByText(BIND_TEXT)
-    expect(isHidden(error), `${what}: the error is shown`).toBe(false)
-    expect(
-      before(rows[rows.length - 1]!, error),
-      `${what}: the error sits after the last row`,
-    ).toBe(true)
-    expect(
-      document.activeElement,
-      `${what}: focus on the first checked row`,
-    ).toBe(checked[0])
-    cleanup()
-    vi.unstubAllGlobals()
-  }
-})
-
-test('S3.3: a Bind to edit clears the bind-all-with-others error and leaves the bar alert', async () => {
-  const { bff, main } = await loaded({
-    serverProfile: () => reply(200, serverDoc(BIND_ALL)),
-    serverProfileSave: () => reply(422, BIND_REFUSAL),
-  })
-  editPort(main)
-  await save(main, bff)
-  await within(main).findByText(en('save-refused', BIND_TEXT))
-  const bind = bindTo(main)
-  expect(
-    bindRows(main).filter((r) => r.getAttribute('aria-invalid') === 'true')
-      .length,
-    'rows marked before the edit',
-  ).toBe(2)
-  // 0.0.0.0 is the only row the user can act on: while it is checked the
-  // others are disabled (5.3).
-  fireEvent.click(
-    within(bind).getByRole('checkbox', { name: en('server-bind-all') }),
-  )
-  expect(within(bind).queryByText(BIND_TEXT), 'the error is gone').toBeNull()
-  expect(
-    bindRows(main).filter((r) => r.getAttribute('aria-invalid') === 'true'),
-    'no row marked',
-  ).toEqual([])
-  expectAlert(main, en('save-refused', BIND_TEXT), 'the alert after the edit')
-  expect(status(main).textContent, 'the form is still dirty').toBe(
-    en('save-unsaved'),
-  )
-})
-
 test('S3.4: a 409 server-changed-elsewhere shows the new text with Reload; the edits and the reload flow are unchanged', async () => {
   let reads = 0
   const { bff, main } = await loaded({
     serverProfile: () =>
       ++reads === 1
         ? reply(200, serverDoc())
-        : reply(200, { ...serverDoc({ Port: 9000 }), revision: 'r-9' }),
+        : reply(200, { ...serverDoc({ ThreadsBatch: 20 }), revision: 'r-9' }),
     serverProfileSave: () =>
       reply(409, { key: 'server-changed-elsewhere', args: [] }),
   })
@@ -2824,7 +2660,7 @@ test('S3.4: a 409 server-changed-elsewhere shows the new text with Reload; the e
   ).not.toContain(
     'These settings were changed elsewhere after you opened them.',
   )
-  expect(box(main, 'Port').value, 'the edit is kept').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the edit is kept').toBe('17')
   expect(
     within(main).queryByRole('button', { name: en('session-sign-in') }),
     'no Sign in',
@@ -2838,24 +2674,8 @@ test('S3.4: a 409 server-changed-elsewhere shows the new text with Reload; the e
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
   )
-  await waitFor(() => expect(box(main, 'Port').value).toBe('9000'))
+  await waitFor(() => expect(box(main, 'Batch threads').value).toBe('20'))
   expectNoAlert(main, 'after Reload')
-})
-
-test('S3.5: the bind-all-with-others answer is a role="alert" and every marked row names its error', async () => {
-  const { bff, main } = await loaded({
-    serverProfile: () => reply(200, serverDoc(BIND_ALL)),
-    serverProfileSave: () => reply(422, BIND_REFUSAL),
-  })
-  editPort(main)
-  await save(main, bff)
-  const line = status(main)
-  const shown = await within(main).findByText(en('save-refused', BIND_TEXT))
-  const alert = shown.closest('[role="alert"]')
-  expect(alert, 'the announcement is a role="alert"').not.toBeNull()
-  expect(before(line, alert!), 'and it is the bar alert').toBe(true)
-  for (const row of bindRows(main).filter((r) => r.checked))
-    expectError(row, BIND_TEXT, 'a marked row names its error')
 })
 
 test('S3.6: a 504 client-timeout reads as the fe save time-out: save-timeout, no button, edits kept, the held revision unchanged', async () => {
@@ -2887,7 +2707,7 @@ test('S3.6: a 504 client-timeout reads as the fe save time-out: save-timeout, no
       within(main).queryByRole('button', { name }),
       `no ${name} in the bar`,
     ).toBeNull()
-  expect(box(main, 'Port').value, 'the edit is kept').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the edit is kept').toBe('17')
   expect(status(main).textContent, 'the form stays dirty').toBe(
     en('save-unsaved'),
   )
@@ -2899,7 +2719,7 @@ test('S3.6: a 504 client-timeout reads as the fe save time-out: save-timeout, no
   await save(main, bff, 2)
   expect(bff.to(...PUT)[1]!.body, 'the same revision').toMatchObject({
     revision: REVISION,
-    values: { Port: 8581 },
+    values: { ThreadsBatch: 17 },
   })
   await within(main).findByText(en('save-failed'))
   expect(
@@ -2940,7 +2760,9 @@ test('S3.6: the time-out reading is keyed on client-timeout, not on the 504: ano
       main.textContent,
       `${what}: not read as the save time-out`,
     ).not.toContain(en('save-timeout'))
-    expect(box(main, 'Port').value, `${what}: the edit is kept`).toBe('8581')
+    expect(box(main, 'Batch threads').value, `${what}: the edit is kept`).toBe(
+      '17',
+    )
     expect(
       [...main.querySelectorAll('[aria-invalid="true"]')].map((e) => e.id),
       `${what}: no field marked`,
@@ -2969,13 +2791,13 @@ function conflictPage() {
     serverProfile: () =>
       ++reads === 1
         ? reply(200, serverDoc())
-        : reply(200, { ...serverDoc({ Port: 9000 }), revision: 'r-9' }),
+        : reply(200, { ...serverDoc({ ThreadsBatch: 20 }), revision: 'r-9' }),
     serverProfileSave: () =>
       reply(409, { key: 'server-changed-elsewhere', args: [] }),
   })
 }
 
-/** Port typed to 8581, Save, and the 409 alert up. */
+/** Batch threads typed to 17, Save, and the 409 alert up. */
 async function conflictAlert(
   main: HTMLElement,
   bff: ReturnType<typeof fakeBff>,
@@ -2991,7 +2813,7 @@ test('198c: a 409 on a form the user made clean again, Reload reading at once wi
   await conflictAlert(main, bff)
   // Port typed back onto its loaded number: the form is clean, the alert and
   // its Reload stay (198c), and a clean form has nothing to lose.
-  type(box(main, 'Port'), '8580')
+  type(box(main, 'Batch threads'), '16')
   expect(status(main).textContent, 'the form is clean').toBe('')
   fireEvent.click(within(main).getByRole('button', { name: en('save-reload') }))
   expect(screen.queryByRole('dialog'), 'no dialog on a clean form').toBeNull()
@@ -2999,7 +2821,7 @@ test('198c: a 409 on a form the user made clean again, Reload reading at once wi
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
   )
-  await waitFor(() => expect(box(main, 'Port').value).toBe('9000'))
+  await waitFor(() => expect(box(main, 'Batch threads').value).toBe('20'))
   expectNoAlert(main, 'the read ends the 409 alert')
   expect(status(main).textContent, 'the form is clean after the read').toBe('')
   // The read answers the page like a first visit, and the focus goes to the
@@ -3013,9 +2835,9 @@ test('198c: a 409, Reload on a dirty form confirmed: the read lands clean, then 
   const { bff, main } = await conflictPage()
   await conflictAlert(main, bff)
   expect(
-    box(main, 'Port').value,
+    box(main, 'Batch threads').value,
     'the edit is kept while the answer stands',
-  ).toBe('8581')
+  ).toBe('17')
   fireEvent.click(within(main).getByRole('button', { name: en('save-reload') }))
   const ask = dialog(en('discard-title'))
   fireEvent.click(
@@ -3024,7 +2846,7 @@ test('198c: a 409, Reload on a dirty form confirmed: the read lands clean, then 
   await waitFor(() =>
     expect(bff.to('GET', '/api/profiles/server/default')).toHaveLength(2),
   )
-  await waitFor(() => expect(box(main, 'Port').value).toBe('9000'))
+  await waitFor(() => expect(box(main, 'Batch threads').value).toBe('20'))
   expectNoAlert(main, 'the read ends the 409 alert')
   expect(
     saveButton(main).getAttribute('aria-disabled'),
@@ -3057,7 +2879,7 @@ test('198c: a 409, Reload on a dirty form, Keep editing: the dialog rule is unch
     document.activeElement,
     'the kept dialog gives the h1 nothing: the focus rule of 38 stands',
   ).not.toBe(pageH1(main))
-  expect(box(main, 'Port').value, 'the edit is kept').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the edit is kept').toBe('17')
   expectAlert(main, en('api-server-changed-elsewhere'), 'the alert stays')
 })
 

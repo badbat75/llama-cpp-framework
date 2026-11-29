@@ -98,8 +98,8 @@ async function save(main: HTMLElement, bff: ReturnType<typeof fakeBff>, n = 1) {
 }
 
 /** Edits the port, the one key every test here changes. */
-function editPort(main: HTMLElement, port = '8581') {
-  fireEvent.change(box(main, en('server-port')), { target: { value: port } })
+function editPort(main: HTMLElement, port = '17') {
+  fireEvent.change(box(main, 'Batch threads'), { target: { value: port } })
 }
 
 /** The `values` of the n-th PUT body. */
@@ -124,7 +124,7 @@ test('R2 fix: a save sends Tags and Devices back exactly as they were read, besi
   expect(Object.keys(sent), 'Devices is sent').toContain('Devices')
   expect(sent.Tags, 'Tags unchanged').toEqual(['a', 'b'])
   expect(sent.Devices, 'Devices unchanged').toBe('ROCm0,ROCm1')
-  expect(sent.Port, 'the edit is sent').toBe(8581)
+  expect(sent.ThreadsBatch, 'the edit is sent').toBe(17)
 })
 
 test('R2 fix: an empty Tags goes back as an empty list (a null one is 400 server-malformed) and an unset Devices as null', async () => {
@@ -159,7 +159,9 @@ test('R2 fix: every key of the read goes back as it was read, only the edited Po
   const sent = sentValues(bff)
   for (const [key, value] of Object.entries(doc.values)) {
     expect(Object.keys(sent), `${key} is sent`).toContain(key)
-    expect(sent[key], `${key} as read`).toEqual(key === 'Port' ? 8581 : value)
+    expect(sent[key], `${key} as read`).toEqual(
+      key === 'ThreadsBatch' ? 17 : value,
+    )
   }
 })
 
@@ -169,12 +171,12 @@ test('R2 fix: the keys survive the save they just went in: a second save sends t
   })
   editPort(main)
   await save(main, bff)
-  editPort(main, '8582')
+  editPort(main, '18')
   await save(main, bff, 2)
   const sent = sentValues(bff, 2)
   expect(sent.Tags, 'Tags of the second save').toEqual(['a', 'b'])
   expect(sent.Devices, 'Devices of the second save').toBe('ROCm0,ROCm1')
-  expect(sent.Port, 'the second edit').toBe(8582)
+  expect(sent.ThreadsBatch, 'the second edit').toBe(18)
 })
 
 // A guard, green today: the keys the form does not edit are not an edit. The
@@ -185,7 +187,7 @@ test('R2 fix: a document with Tags and Devices loads clean: the keys the form do
   })
   expect(saveButton(main).getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(saveButton(main))
-  fireEvent.click(box(main, en('server-port')))
+  fireEvent.click(box(main, 'Batch threads'))
   await act(async () => {})
   expect(bff.to(...PUT), 'a clean form sends nothing').toHaveLength(0)
 })

@@ -110,7 +110,14 @@ const MODEL_LIST: ModelProfile[] = [
 ]
 
 function serverRow(id: string, instance: string | null): ServerProfile {
-  return { id, engine: 'llama.cpp', port: 8580, tags: [], instance }
+  return {
+    id,
+    engine: 'llama.cpp',
+    port: 8580,
+    tags: [],
+    instance,
+    usedBy: instance === null ? [] : [instance],
+  }
 }
 
 /** One profile an instance runs, one free: only the free row can act. */

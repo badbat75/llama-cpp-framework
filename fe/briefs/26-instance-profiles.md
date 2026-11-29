@@ -114,6 +114,17 @@ Measured on the IP6c build (`build/ux-review/ip6c/shots.js`), Chromium 1280 and 
   they were before IP5 removed them (git history), named for the entry. They close IP6, as slice
   IP6d if IP6c is committed without them.
 
+## IP6f review: fixes for the next round (designer, 2026-11-29)
+
+Measured on the IP6f build (`build/ux-review/ip6f/shots.js`), Chromium 1280 and 320 px, both themes.
+
+- **R16** (26.12, 26.13, 26.14) The instance page's own writes (the instance profile switch and the
+  address save) show **no** restart offer: their `-restart` status text says so and the page's head
+  holds Restart. Today a "Restart default" button follows the status, which repeats the head's
+  Restart and names the instance by its id. The offer stays on every other page.
+- **R17** (26.13) The Switch to select's first option is `instance-profile-switch-choose` ("Choose an
+  instance profile"), as 26.6's select has one: today it is an empty, narrow box.
+
 ## 1. The nav and the map
 
 **26.1** The Profiles group lists, in this order:
@@ -372,6 +383,9 @@ own Restart sits in its head (17d.6a).
 - `instance-new-server`, `instance-new-server-hint`, `instance-new-server-choose` and
   `instance-new-no-free` go. `instance-new-profiles-link` points to `#/profiles/instance` and reads
   "Instance profiles".
+- **When the link shows** (IP6f ruling, 2026-11-29): only with an empty instance profile pool, as
+  17c showed it. In place of the select, the sentence `instance-new-no-instance-profile` ("Create an
+  instance profile first.") then the link, and Create `aria-disabled`, as 17c.
 
 ## 7. The server profiles (revises briefs 01 and 16)
 
@@ -383,6 +397,14 @@ own Restart sits in its head (17d.6a).
   uses it: give that instance profile another server profile to delete this one."
 - **The page.** The server profile page loses its `Hostname` and `Port` fields, and its Used by row
   lists instance profiles.
+- **The save's restart offer** (IP6f ruling, 2026-11-29). The server profile save answers the
+  affected answer `{revision, running, notConverged}` (`crates/bff/src/server_profiles.rs`), so a save
+  with `running` non-empty shows 26.12's offer in the Save bar, one Restart per instance by name, as
+  the entry save does (26.11); an empty list shows none. The bar's status words are `save-saved-restart-ids` ("Saved: restart {0}
+  to apply.", the instance names joined as the entry save joins them).
+- **The create form** (IP6f ruling). Its Port field goes: the port is the instance's, proposed at the
+  instance's create (26.15) and set in its Address section (26.14). The form keeps Name (and CP's
+  copy choice when that lands).
 - **The intro.** `server-profiles-intro` drops "its port, its addresses": "Each server profile holds
   the llama-server settings an instance profile runs with: its devices, its tags and the rest.
   Several instance profiles may use the same one."

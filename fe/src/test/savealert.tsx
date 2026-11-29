@@ -42,9 +42,10 @@ export const POOLING = en('model-profile-pooling')
 // so the rows' text field is Top-K, a number box of the Sampling card. Its
 // label is the literal: an acronym is no strings key (table 97).
 export const TOP_K = 'Top-K'
-export const PORT = en('server-port')
-export const BIND = en('server-bind-to')
-export const BIND_LOCALHOST = en('server-bind-localhost')
+// 26.16 took the Port and Bind to out of the Server page: the rows' number box
+// is Batch threads now (a literal: the label is a strings key's text, and the
+// name `PORT` stays so the suites keep reading as before).
+export const PORT = 'Batch threads'
 export const WEBUI = en('server-web-ui')
 export const WEBUI_TOGGLE = en('server-web-ui-toggle')
 export const LOG_LEVEL = en('server-log-level')
@@ -54,8 +55,8 @@ export const SAVE = en('save-button')
 export const UNSAVED = en('save-unsaved')
 export const SAVING = en('save-saving')
 
-/** The Server page's loaded Port (198h's example). */
-export const PORT_LOADED = '8080'
+/** The Server page's loaded number (198h's example). */
+export const PORT_LOADED = '8'
 
 /** What the model profile page reads: Top-K present (22 IP5.5's text field of
  * these rows), Fit to VRAM off and valid (185: only an invalid `fit` blocks a
@@ -116,7 +117,7 @@ export async function serverLoaded(
         200,
         serverProfileDoc({
           ModelsDir: '/var/lib/models',
-          Port: Number(PORT_LOADED),
+          ThreadsBatch: Number(PORT_LOADED),
           ...over,
         }),
       ),

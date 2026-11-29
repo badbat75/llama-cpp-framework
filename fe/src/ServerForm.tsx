@@ -14,7 +14,6 @@ import Card from './Card.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
   CheckboxField,
-  CheckListField,
   DefaultBoxField,
   SecretField,
   SelectField,
@@ -64,10 +63,8 @@ const LOG_LEVELS = [
   'DEBUG:5',
 ]
 
-/** What the controls hold, by INI key; Hostname is the rows' checked state. */
+/** What the controls hold, by INI key. */
 type Draft = {
-  Port: Boxed
-  Hostname: boolean[]
   OpencodeBaseUrl: Boxed
   OpencodeApiKey: Boxed
   Threads: Boxed
@@ -89,11 +86,6 @@ type Draft = {
 }
 
 type Key = keyof Draft
-
-/** The Bind to rows; localhost is always the first, 0.0.0.0 the second. */
-type Row = { value: string; text: string }
-const LOCALHOST = 0
-const ALL = 1
 
 /** The switch that enables a dependent field (5.3). */
 const SWITCH_OF: Partial<Record<Key, Key>> = {
@@ -135,42 +127,10 @@ function oneOf(value: unknown, known: string[]): string {
   return typeof value === 'string' && known.includes(value) ? value : 'default'
 }
 
-/** The comma list of Hostname, empty entries dropped; empty is localhost. */
-function hostnames(hostname: unknown): string[] {
-  const list = (typeof hostname === 'string' ? hostname : '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s !== '')
-  return list.length > 0 ? list : ['localhost']
-}
-
-/**
- * The Bind to rows, fixed from the file read: localhost, 0.0.0.0, each chosen
- * value matching no row, then the interfaces.
- */
-function bindRows(hostname: unknown, interfaces: ServerDoc['interfaces']) {
-  const fixed: Row[] = [
-    { value: 'localhost', text: t('server-bind-localhost') },
-    { value: '0.0.0.0', text: t('server-bind-all') },
-  ]
-  const ifaces = interfaces.map((i) => ({ value: i.value, text: i.label }))
-  const known = [...fixed, ...ifaces].map((r) => r.value.toLowerCase())
-  const gone = hostnames(hostname)
-    .filter((v) => !known.includes(v.toLowerCase()))
-    .filter(
-      (v, i, all) =>
-        all.findIndex((w) => w.toLowerCase() === v.toLowerCase()) === i,
-    )
-    .map((v) => ({ value: v, text: t('server-bind-gone', v) }))
-  return [...fixed, ...gone, ...ifaces]
-}
-
-/** The controls of the values `v`: a row is checked when the list names it (no case). */
-function fromValues(v: Keys, d: Keys, rows: Row[]): Draft {
-  const picked = hostnames(v.Hostname).map((s) => s.toLowerCase())
+/** The controls of the values `v`. The address is the instance's (26.14), so
+ * the form holds no Port and no Bind to. */
+function fromValues(v: Keys, d: Keys): Draft {
   return {
-    Port: withDefault(v.Port, d.Port),
-    Hostname: rows.map((r) => picked.includes(r.value.toLowerCase())),
     OpencodeBaseUrl: withDefault(v.OpencodeBaseUrl, d.OpencodeBaseUrl),
     OpencodeApiKey: auto(v.OpencodeApiKey),
     Threads: auto(v.Threads),
@@ -230,13 +190,8 @@ function folderPlaceholder(fallback: unknown): string {
 }
 
 /** What a save sends (5.4); dirty compares these too. */
-function toValues(d: Draft, rows: Row[]): Keys {
+function toValues(d: Draft): Keys {
   return {
-    Port: number(d.Port),
-    Hostname: rows
-      .filter((_, i) => d.Hostname[i])
-      .map((r) => r.value)
-      .join(','),
     OpencodeBaseUrl: baseUrl(d.OpencodeBaseUrl),
     OpencodeApiKey:
       d.OpencodeApiKey.ticked || d.OpencodeApiKey.text.trim() === ''
@@ -294,7 +249,6 @@ function markersError(text: string, checked: boolean) {
 /** The client checks of 5.4, failures in DOM order. */
 function checks(d: Draft, limits: unknown): [Key, string][] {
   const all: [Key, string | undefined][] = [
-    ['Port', numberError(d.Port, limits, 'Port')],
     [
       'OpencodeBaseUrl',
       markersError(d.OpencodeBaseUrl.text, !d.OpencodeBaseUrl.ticked),
@@ -440,7 +394,6 @@ export type PageDelete = {
 export default function ServerForm({
   id,
   doc,
-  instance,
   renewals,
   runs,
   pageDelete,
@@ -452,9 +405,6 @@ export default function ServerForm({
 }: {
   id: string
   doc: ServerDoc
-  /** The instance that runs this profile, null when none does (16 17a.5): the
-   * save's restart offer is for it (16 17d.3a). */
-  instance: string | null
   /** Raised by every sign-in that kept the page: a session-ended alert goes. */
   renewals: number
   /** A settled action started after a save-saved-restart ends it (44a). */
@@ -473,20 +423,19 @@ export default function ServerForm({
   onInstances: () => void
 }) {
   const fid = useId()
-  const [rows] = useState(() => bindRows(doc.values.Hostname, doc.interfaces))
   const [loaded, setLoaded] = useState({
     revision: doc.revision,
     values: doc.values,
   })
-  const [draft, setDraft] = useState(() =>
-    fromValues(doc.values, doc.defaults, rows),
-  )
+  const [draft, setDraft] = useState(() => fromValues(doc.values, doc.defaults))
   const { errors, set: setErrors, clear: clearError } = useFieldErrors<Key>()
   const [phase, setPhase] = useState<
     'idle' | 'saving' | 'saved' | 'saved-restart' | 'saved-restart-ids'
   >('idle')
   // The run actions started when the last save-saved-restart answered.
   const [restartAt, setRestartAt] = useState(0)
+  // The instances the last save left needing a restart (26.12).
+  const [restart, setRestart] = useState<string[]>([])
   // A second Save while one runs sends nothing.
   const saving = useRef(false)
   const bar = useSaveBarPadding()
@@ -501,11 +450,11 @@ export default function ServerForm({
   // A save sends the whole document: every key the read returned with the
   // form's edits over it, because a key absent from the body is written
   // cleared (a `Tags` or `Devices` left out would erase the profile's line).
-  const merged = (d: Draft) => ({ ...loaded.values, ...toValues(d, rows) })
+  const merged = (d: Draft) => ({ ...loaded.values, ...toValues(d) })
   const values = merged(draft)
   const dirty =
     JSON.stringify(values) !==
-    JSON.stringify(merged(fromValues(loaded.values, doc.defaults, rows)))
+    JSON.stringify(merged(fromValues(loaded.values, doc.defaults)))
 
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
@@ -526,15 +475,6 @@ export default function ServerForm({
 
   /** Focus on a field: its control, else its default box, else its switch (34b). */
   function focusField(key: string) {
-    if (key === 'Hostname') {
-      // The rendered rows, not this closure's draft: Bind to may have
-      // changed while a PUT ran (34a).
-      const first = rows.findIndex(
-        (_, i) => element(`Hostname-row-${i}`)?.checked === true,
-      )
-      element(`Hostname-row-${first}`)?.focus()
-      return
-    }
     const control = element(`${key}-control`)
     if (control !== null && !control.disabled) {
       control.focus()
@@ -571,28 +511,13 @@ export default function ServerForm({
       'always',
     )
 
-  /** Bind to keeps one row checked and 0.0.0.0 alone (5.3). */
-  function toggleRow(i: number) {
-    const checked = [...draft.Hostname]
-    if (i === ALL) {
-      const on = !checked[ALL]
-      checked.fill(false)
-      checked[on ? ALL : LOCALHOST] = true
-    } else {
-      checked[i] = !checked[i]
-      if (checked[i]) checked[ALL] = false
-      if (!checked.includes(true)) checked[LOCALHOST] = true
-    }
-    edit('Hostname', checked)
-  }
-
   /** Discard: the fields back to the loaded values and the field marks cleared
    * (136). The bar's alert is left to `useSaveAlert`: Discard is one more route
    * to a clean form, so an alert with an answer button stays and one without
    * goes with the edits (198d). */
   function discard() {
     if (!dirty || saving.current) return
-    setDraft(fromValues(loaded.values, doc.defaults, rows))
+    setDraft(fromValues(loaded.values, doc.defaults))
     setErrors({})
     setPhase('idle')
   }
@@ -619,16 +544,17 @@ export default function ServerForm({
     if (answer.kind === 'saved') {
       setLoaded({ revision: answer.revision, values })
       // What the user typed while it ran is kept (33b).
-      setDraft((d) => (d === sent ? fromValues(values, doc.defaults, rows) : d))
-      // 16 17d.3a: the save needs a restart, and the profile's own instance is
-      // the one to restart: the bar offers it. No instance runs the profile:
-      // the words of today, with nothing to offer.
+      setDraft((d) => (d === sent ? fromValues(values, doc.defaults) : d))
+      // 26.16, 26.12: the save answers the instances that run a profile naming
+      // this one (`running`): the bar offers a Restart for each, and an empty
+      // list offers nothing. An answer with no ids keeps the words of today.
+      setRestart(answer.restart)
       setPhase(
-        !answer.running
-          ? 'saved'
-          : instance === null
+        answer.restart.length > 0
+          ? 'saved-restart-ids'
+          : answer.running
             ? 'saved-restart'
-            : 'saved-restart-ids',
+            : 'saved',
       )
       setRestartAt(runs.started)
       return
@@ -688,30 +614,6 @@ export default function ServerForm({
   return (
     <>
       <Card title={t('server-network')}>
-        <DefaultBoxField
-          id={`${fid}-Port`}
-          label={t('server-port')}
-          hint={t('server-port-hint')}
-          error={errors.Port}
-          box={t('field-default')}
-          numeric
-          ticked={v.Port.ticked}
-          text={shownBox(v.Port, d.Port)}
-          onTick={tick('Port')}
-          onText={text('Port')}
-        />
-        <CheckListField
-          id={`${fid}-Hostname`}
-          label={t('server-bind-to')}
-          hint={t('server-bind-to-hint')}
-          error={errors.Hostname}
-          rows={rows.map((r, i) => ({
-            ...r,
-            checked: v.Hostname[i] === true,
-            disabled: v.Hostname[ALL] === true && i !== ALL,
-          }))}
-          onToggle={toggleRow}
-        />
         <DefaultBoxField
           id={`${fid}-OpencodeBaseUrl`}
           label={t('server-base-url')}
@@ -953,14 +855,14 @@ export default function ServerForm({
         deleteDisabled={pageDelete?.disabled}
         deleteExpanded={pageDelete?.expanded}
         deleteHint={pageDelete?.reason}
-        restartNames={instance === null ? '' : nameOf(instance)}
+        restartNames={restart.map((one) => nameOf(one)).join(', ')}
       >
         {/* 16 17d.3a: the restart the save left to make, a row of the bar under
             its buttons, the bar being sticky so the offer stays in reach. An
             edit answers it, as it answers the status line. */}
-        {phase === 'saved-restart-ids' && !dirty && instance !== null && (
+        {phase === 'saved-restart-ids' && !dirty && (
           <RestartOffer
-            ids={[instance]}
+            ids={restart}
             nameOf={nameOf}
             renewals={renewals}
             onChanged={onInstances}

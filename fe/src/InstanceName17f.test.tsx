@@ -22,7 +22,6 @@ import {
   fakeBff,
   instanceName,
   reply,
-  serverProfileDoc,
   shownText,
   startAt,
   type BffOptions,
@@ -307,68 +306,9 @@ test('16 17f.4: a message that names an instance keeps the id: the page of an id
   expect(text.textContent, 'the id, not a name').toContain('nosuch')
 })
 
-/** The Used by link of 17f.4, as 22 D4.37 amends it: the name alone, and
- *  nothing after it. The id follows the link only when another instance of the
- *  app's instance list carries the same name (22 D4.37 replaces 22 D4.34's id
- *  line, and keeps 17f.4 for the two instances named alike). The stub names
- *  `default` `Coding assistant` and no other instance, so both Used by places
- *  show the link alone. Two instances sharing a name are L2InstanceLink.test.tsx. */
-const USED_BY = 'Coding assistant'
-
-test('16 17f.4 (as 22 D4.34 amends the 17f review D1 and 22 D4.37 the id line): the Server profiles list links its Used by cell with the name alone, and shows no id after the link when no other instance has that name', async () => {
-  const pool = [
-    {
-      id: 'qwen-27b',
-      engine: 'llama.cpp',
-      port: 9931,
-      tags: [],
-      instance: 'default',
-    },
-  ]
-  const { main } = await open('#/profiles/server', {
-    serverProfiles: () => reply(200, pool),
-  })
-  const link = await within(main).findByRole('link', { name: USED_BY })
-  expect(link.getAttribute('href'), 'the link is the instance page').toBe(
-    '#/instances/default',
-  )
-  expect(
-    link.textContent,
-    '22 D4.34 kept by 22 D4.37: the link reads the name alone, so 2.4.4 is met',
-  ).toBe(USED_BY)
-  const cell = link.closest('td')
-  expect(cell, 'the link sits in the Used by cell').not.toBeNull()
-  expect(
-    (cell!.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    '22 D4.37: the cell is the name alone, no id after the link (the two instances named alike are told apart by their ids, and here no other instance is named Coding assistant)',
-  ).toBe(USED_BY)
-  expect(
-    cell!.querySelector('.instance-id'),
-    '22 D4.37: no span.instance-id beside a name no other instance shares',
-  ).toBeNull()
-})
-
-test('16 17f.4 (as 22 D4.34 amends the 17f review D1 and 22 D4.37 the id line): the profile page links its Used by row with the name alone, and shows no id after the link when no other instance has that name', async () => {
-  const { main } = await open('#/profiles/server/qwen-27b', {
-    serverProfile: () => reply(200, serverProfileDoc()),
-  })
-  const link = await within(main).findByRole('link', { name: USED_BY })
-  expect(link.getAttribute('href')).toBe('#/instances/default')
-  expect(
-    link.textContent,
-    '22 D4.34 kept by 22 D4.37: the accessible name a reader hears is the instance name, not the name with the id glued to it',
-  ).toBe(USED_BY)
-  const row = link.closest('dd')
-  expect(row, 'the link sits in the Used by row').not.toBeNull()
-  expect(
-    (row!.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    '22 D4.37: the row is the name alone, no id after the link',
-  ).toBe(USED_BY)
-  expect(
-    row!.querySelector('.instance-id'),
-    '22 D4.37: no span.instance-id beside a name no other instance shares',
-  ).toBeNull()
-})
+// 17f.4's Used by links (the instance's name, 22 D4.34 and D4.37) went with
+// brief 26.16: both Used by places list instance profiles, named by their ids
+// (ServerProfiles1, ServerProfilePage1, ListColumns).
 
 // ── 17f.11: the texts ─────────────────────────────────────────────────────
 

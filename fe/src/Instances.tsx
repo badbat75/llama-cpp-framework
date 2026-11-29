@@ -62,6 +62,11 @@ export type Instance = {
    * none (fe/briefs/20-nodes-menu.md, 20 N.2): the nav's link shows it, the
    * Overview's tile does not. */
   serverProfile: string | null
+  /** The instance profile its record runs (brief 26, 26.13), null when the
+   * record names none. */
+  instanceProfile: string | null
+  /** The host its record listens on (26.14), null when it sets none. */
+  hostname: string | null
   /** The free label the user gave the instance (fe/briefs/16-server-profiles-and-instances.md,
    * 16 17f.1), null when it has none: `instanceName` is what every place shows. */
   label: string | null
@@ -162,6 +167,21 @@ function serverProfileIn(item: Item): string | null {
     : null
 }
 
+/** `instanceProfile` of an item: the name as the manager spells it, null when
+ * the item names none (26.13). */
+function instanceProfileIn(item: Item): string | null {
+  const { instanceProfile } = item
+  return typeof instanceProfile === 'string' && instanceProfile !== ''
+    ? instanceProfile
+    : null
+}
+
+/** `hostname` of an item: the text, null when the record sets none (26.14). */
+function hostnameIn(item: Item): string | null {
+  const { hostname } = item
+  return typeof hostname === 'string' && hostname !== '' ? hostname : null
+}
+
 /** `label` of an item: the label as the manager gives it, null when the
  * instance has none (16 17f.1): missing, null, the empty string or not a
  * string is no label. A label of spaces is a label, kept as it is. */
@@ -185,6 +205,8 @@ function instanceOf(item: Item): Instance {
     instanceTags: tagsIn(item, 'instanceTags'),
     boot: bootIn(item),
     serverProfile: serverProfileIn(item),
+    instanceProfile: instanceProfileIn(item),
+    hostname: hostnameIn(item),
     label: labelIn(item),
     removable: removableIn(item),
   }
@@ -303,13 +325,25 @@ export type InstancesStore = {
   fresh: (wanted?: () => boolean) => Promise<Answer>
   /** Calls `listener` with every answer from now on; returns the unwatch. */
   watch: (listener: (answer: Answer) => void) => () => void
+  /** The port a create answered for `id` (26.15): the list that follows it may
+   * carry none for the new record, so every answer shows this one until the
+   * list gives a port of its own. */
+  remember: (id: string, port: number) => void
 }
 
 export function instancesStore(): InstancesStore {
   let inFlight: Promise<Answer> | null = null
   const listeners = new Set<(answer: Answer) => void>()
+  const created = new Map<string, number>()
   const read = () => {
-    inFlight ??= readInstances().then((a) => {
+    inFlight ??= readInstances().then((answer) => {
+      const a = Array.isArray(answer)
+        ? answer.map((i) =>
+            i.port === 0 && created.has(i.id)
+              ? { ...i, port: created.get(i.id)! }
+              : i,
+          )
+        : answer
       inFlight = null
       for (const listener of listeners) listener(a)
       return a
@@ -327,6 +361,9 @@ export function instancesStore(): InstancesStore {
       return () => {
         listeners.delete(listener)
       }
+    },
+    remember(id, port) {
+      created.set(id, port)
     },
   }
 }
@@ -814,6 +851,48 @@ export async function readPool(): Promise<Pool> {
   }
 }
 
+/** The instance profiles the create form's select lists and the instance
+ * page's switch offers (26.13, 26.15): their ids, in the pool's order, or the
+ * words of a read that failed with the Sign in when it says the session is
+ * gone. */
+export type ProfileIds = { ids: string[] } | { failed: string; signIn: boolean }
+
+/** `GET /api/profiles/instance` as a list of ids. */
+export async function readInstanceProfileIds(): Promise<ProfileIds> {
+  try {
+    const reply = await call('/api/profiles/instance')
+    if (reply.status === 401)
+      return { failed: t('session-ended-retry'), signIn: true }
+    if (sessionRevoked(reply))
+      return { failed: t('session-revoked'), signIn: false }
+    const body = reply.body
+    if (
+      !reply.ok ||
+      typeof body !== 'object' ||
+      body === null ||
+      !Array.isArray((body as { rows?: unknown }).rows)
+    )
+      return {
+        failed:
+          apiError(reply.body)?.key === 'client-unavailable'
+            ? t('api-client-unavailable')
+            : t('instance-profiles-failed'),
+        signIn: false,
+      }
+    const ids: string[] = []
+    for (const row of (body as { rows: unknown[] }).rows) {
+      const id =
+        typeof row === 'object' && row !== null
+          ? (row as { id?: unknown }).id
+          : undefined
+      if (typeof id === 'string' && id !== '') ids.push(id)
+    }
+    return { ids }
+  } catch {
+    return { failed: t('instance-profiles-failed'), signIn: false }
+  }
+}
+
 /** The create refusals of 16 17c.5, the brief's table: the keys whose text
  * goes under a field, and the field a key names when the reply does not. */
 const CREATE_REFUSALS: RefusalTable = {
@@ -825,14 +904,8 @@ const CREATE_REFUSALS: RefusalTable = {
         return t('api-instance-exists', ...args)
       case 'unknown-engine':
         return t('api-unknown-engine', ...args)
-      case 'client-address-in-use':
-        return t('api-client-address-in-use', ...args)
-      case 'client-unresolvable-host':
-        return t('api-client-unresolvable-host', ...args)
-      case 'client-server-profile-in-use':
-        return t('api-client-server-profile-in-use', ...args)
-      case 'client-no-server-profile':
-        return t('api-client-no-server-profile', ...args)
+      case 'no-instance-profile-named':
+        return t('api-no-instance-profile-named', ...args)
       case 'client-service-failed':
         // The service manager answered an error (17c.5, as `run.ts` reads it).
         return t('api-client-service-failed')
@@ -840,12 +913,7 @@ const CREATE_REFUSALS: RefusalTable = {
         return undefined
     }
   },
-  field: (key) =>
-    key === 'instance-bad-id'
-      ? 'id'
-      : key === 'client-address-in-use' || key === 'client-unresolvable-host'
-        ? 'serverProfile'
-        : undefined,
+  field: (key) => (key === 'instance-bad-id' ? 'id' : undefined),
 }
 
 /** The create form's opener: the list's + after the tiles, drawn and named as
@@ -949,12 +1017,12 @@ function CreateForm({
   const uid = useId()
   const titleId = `${uid}-title`
   const idField = `${uid}-id`
-  const serverField = `${uid}-server`
+  const profileField = `${uid}-profile`
   // undefined while the pool read is awaited (17c.2).
-  const [pool, setPool] = useState<Pool | undefined>(undefined)
+  const [pool, setPool] = useState<ProfileIds | undefined>(undefined)
   const [id, setId] = useState('')
-  const [server, setServer] = useState('')
-  const [errors, setErrors] = useState<{ id?: string; server?: string }>({})
+  const [profile, setProfile] = useState('')
+  const [errors, setErrors] = useState<{ id?: string; profile?: string }>({})
   const [status, setStatus] = useState('')
   const [sending, setSending] = useState(false)
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
@@ -968,7 +1036,7 @@ function CreateForm({
   useEffect(() => {
     let live = true
     document.getElementById(idField)?.focus()
-    void readPool().then((p) => {
+    void readInstanceProfileIds().then((p) => {
       if (live) setPool(p)
     })
     return () => {
@@ -976,16 +1044,13 @@ function CreateForm({
     }
   }, [idField])
 
-  /** The rows no instance runs, in the reply's order (17c.2). */
-  const free =
-    pool !== undefined && 'rows' in pool
-      ? pool.rows.filter((row) => row.instance === null)
-      : []
+  /** Every instance profile, in the pool's order (26.15: no "free" rule). */
+  const ids = pool !== undefined && 'ids' in pool ? pool.ids : []
   /** Nothing to pick: the select is not there, so Create cannot act. */
-  const pickable = free.length > 0
+  const pickable = ids.length > 0
 
   function readPoolAgain() {
-    void readPool().then(setPool)
+    void readInstanceProfileIds().then(setPool)
   }
 
   /** Create, the client checks first (17c.3): an empty ID and the empty option
@@ -993,22 +1058,22 @@ function CreateForm({
   function create() {
     if (sendingRef.current) return
     const trimmed = id.trim()
-    const next: { id?: string; server?: string } = {}
+    const next: { id?: string; profile?: string } = {}
     if (trimmed === '') next.id = t('field-error-required')
-    if (server === '') next.server = t('field-error-required')
-    if (next.id !== undefined || next.server !== undefined) {
+    if (profile === '') next.profile = t('field-error-required')
+    if (next.id !== undefined || next.profile !== undefined) {
       // The error is in the DOM, and names the field, before the focus lands.
       flushSync(() => setErrors(next))
       document
-        .getElementById(next.id !== undefined ? idField : serverField)
+        .getElementById(next.id !== undefined ? idField : profileField)
         ?.focus()
       return
     }
     setErrors({})
-    void send(trimmed, server)
+    void send(trimmed, profile)
   }
 
-  async function send(trimmed: string, profile: string) {
+  async function send(trimmed: string, instanceProfile: string) {
     sendingRef.current = true
     setSending(true)
     setAlert(null)
@@ -1021,7 +1086,7 @@ function CreateForm({
         body: JSON.stringify({
           engine: 'llama.cpp',
           id: trimmed,
-          serverProfile: profile,
+          instanceProfile,
         }),
       })
     } catch {
@@ -1036,8 +1101,15 @@ function CreateForm({
       return
     }
     if (reply.ok) {
-      // The list read again, then the new instance's page, whatever that read
-      // answers (17c.4).
+      // The port the answer gives is the record's address (26.15): the list
+      // read again, then the new instance's page, whatever that read answers
+      // (17c.4), shows it.
+      const body = reply.body
+      const port =
+        typeof body === 'object' && body !== null
+          ? (body as { port?: unknown }).port
+          : undefined
+      if (typeof port === 'number') store.remember(trimmed, port)
       await store.fresh()
       window.location.hash = instanceHref(trimmed)
       return
@@ -1064,17 +1136,6 @@ function CreateForm({
       document.getElementById(idField)?.focus()
       return
     }
-    if (refusal !== undefined && refusal.field === 'serverProfile') {
-      flushSync(() => setErrors({ server: refusal.text }))
-      document.getElementById(serverField)?.focus()
-      // The profile that was chosen may have left the pool (17c.5).
-      if (
-        key === 'client-server-profile-in-use' ||
-        key === 'client-no-server-profile'
-      )
-        readPoolAgain()
-      return
-    }
     setAlert({
       text:
         refusal?.text ??
@@ -1083,11 +1144,8 @@ function CreateForm({
           : t('request-failed')),
       signIn: false,
     })
-    if (
-      key === 'client-server-profile-in-use' ||
-      key === 'client-no-server-profile'
-    )
-      readPoolAgain()
+    // The profile that was chosen may have left the pool (17c.5).
+    if (key === 'no-instance-profile-named') readPoolAgain()
   }
 
   /** A sign-in in the form's dialog: the form keeps what was typed and the
@@ -1102,12 +1160,12 @@ function CreateForm({
       if (kept) setAlert(null)
     })
     if (!kept) return
-    document.getElementById(serverField)?.focus()
+    document.getElementById(profileField)?.focus()
   }
 
   function closeAsking() {
     flushSync(() => setAsking(false))
-    document.getElementById(serverField)?.focus()
+    document.getElementById(profileField)?.focus()
   }
 
   return (
@@ -1150,10 +1208,10 @@ function CreateForm({
           />
         </NewField>
         <NewField
-          id={serverField}
-          label={t('instance-new-server')}
-          hint={pickable ? t('instance-new-server-hint') : undefined}
-          error={errors.server}
+          id={profileField}
+          label={t('instance-new-instance-profile')}
+          hint={pickable ? t('instance-new-instance-profile-hint') : undefined}
+          error={errors.profile}
         >
           {pool === undefined ? (
             <p role="status">{t('instance-new-loading')}</p>
@@ -1170,39 +1228,47 @@ function CreateForm({
                 </button>
               )}
             </>
-          ) : free.length === 0 ? (
-            <>
-              <p>{t('instance-new-no-free')}</p>
-              <p>
-                <a href="#/profiles/server">
-                  {t('instance-new-profiles-link')}
-                </a>
-              </p>
-            </>
           ) : (
-            <select
-              id={serverField}
-              value={server}
-              aria-describedby={fieldDescribed(serverField, errors.server)}
-              aria-invalid={errors.server === undefined ? undefined : true}
-              onChange={(e) => {
-                setServer(e.target.value)
-                setErrors((prev) =>
-                  prev.server === undefined
-                    ? prev
-                    : { ...prev, server: undefined },
-                )
-              }}
-            >
-              <option value="">{t('instance-new-server-choose')}</option>
-              {free.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.port !== null && row.port > 0
-                    ? t('instance-server-option', row.id, String(row.port))
-                    : row.id}
-                </option>
-              ))}
-            </select>
+            <>
+              {pickable && (
+                <select
+                  id={profileField}
+                  value={profile}
+                  aria-describedby={fieldDescribed(
+                    profileField,
+                    errors.profile,
+                  )}
+                  aria-invalid={errors.profile === undefined ? undefined : true}
+                  onChange={(e) => {
+                    setProfile(e.target.value)
+                    setErrors((prev) =>
+                      prev.profile === undefined
+                        ? prev
+                        : { ...prev, profile: undefined },
+                    )
+                  }}
+                >
+                  <option value="">
+                    {t('instance-new-instance-profile-choose')}
+                  </option>
+                  {ids.map((one) => (
+                    <option key={one} value={one}>
+                      {one}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!pickable && (
+                <>
+                  <p>{t('instance-new-no-instance-profile')}</p>
+                  <p>
+                    <a href="#/profiles/instance">
+                      {t('instance-new-profiles-link')}
+                    </a>
+                  </p>
+                </>
+              )}
+            </>
           )}
         </NewField>
         <p>{t('instance-new-note')}</p>

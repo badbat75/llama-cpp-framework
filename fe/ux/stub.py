@@ -159,6 +159,12 @@ LONG_POOL_ROW = {
     "instance": None,
 }
 
+def server_used_by(pid):
+    # 26.16 (IP6f review R18): the instance profiles whose `server` names the
+    # server profile, in pool order, read off INSTANCE_PROFILES below.
+    return [r["id"] for r in INSTANCE_PROFILES if r["server"] == pid]
+
+
 # GET /api/profiles/instance (brief 26 section 0, the states
 # `instance-profiles` and `instance-profiles-new` of check.js): three profiles,
 # one of them used by the `default` instance so its row's trash can is switched
@@ -614,7 +620,9 @@ class Handler(SimpleHTTPRequestHandler):
             # and the nav says nothing beside it (17f.2). 16 17c.6a: `removable=1`
             # says the record can be removed, where the page offers the verb.
             tags, profile = OWN_TAGS[STATE["tags"]]
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": STATE["removable"] == "1"}])
+            # Brief 26 IP6f (26.13, 26.14): the record carries its instance
+            # profile and its address, which the page's two new sections read.
+            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": "127.0.0.1", "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": STATE["removable"] == "1"}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.
@@ -635,9 +643,12 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 16 17a: the pool list's page (`pool=long`) gains the widest
             # row the rule allows; every other state sees today's pool, so the
             # new-tag pill's suggestions are unchanged.
-            if STATE["pool"] == "long":
-                return self.json(200, SERVER_PROFILES + [LONG_POOL_ROW])
-            return self.json(200, SERVER_PROFILES)
+            rows = SERVER_PROFILES + (
+                [LONG_POOL_ROW] if STATE["pool"] == "long" else []
+            )
+            return self.json(
+                200, [dict(r, usedBy=server_used_by(r["id"])) for r in rows]
+            )
         # Brief 26 section 0 (the states `instance-profiles` and
         # `instance-profiles-new` of check.js): the instance profile pool, in
         # file order. The check opens the create form and reads it; it never
@@ -722,6 +733,7 @@ class Handler(SimpleHTTPRequestHandler):
             if pid == "default":
                 doc = dict(SERVER_DOC)
                 doc["instance"] = "default"
+                doc["usedBy"] = server_used_by("default")
                 if STATE["key"] == "withheld":
                     doc["withheld"] = ["OpencodeApiKey"]
                 return self.json(200, doc)
@@ -732,6 +744,7 @@ class Handler(SimpleHTTPRequestHandler):
             if pid == LONG_TAG + "x":
                 doc = dict(SERVER_DOC)
                 doc["instance"] = None
+                doc["usedBy"] = []
                 return self.json(200, doc)
             return self.json(404, {"key": "client-no-server-profile", "args": [pid]})
         if p == "/api/profiles/model":
@@ -798,6 +811,20 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        # Brief 26 slice IP6f (26.13, fe/briefs/api-contract.md IP4d, the state
+        # `instance-page` of check.js): the instance profile switch of the
+        # instance page. The body is `{"instanceProfile": <id>}` and the answer
+        # is the affected answer. The check reads the section and never presses
+        # the verb, so the record stays: `running` is empty, as the stub starts
+        # nothing.
+        if p.startswith("/api/instances/") and p.endswith("/profile"):
+            return self.json(200, {"running": [], "notConverged": []})
+        # Brief 26 slice IP6f (26.14, the state `instance-address` of check.js):
+        # the address save. The body is `{"hostname", "port"}` and the answer is
+        # the affected answer. The check reads the fields and never presses
+        # Save, so the record stays.
+        if p.startswith("/api/instances/") and p.endswith("/address"):
+            return self.json(200, {"running": [], "notConverged": []})
         # Brief 16 slice 17a (17a.7): the Server form of a profile's page saves
         # to this address, and the bff's reply is the file's revision and whether
         # the instance that runs it is up. The check has no manager and starts
@@ -889,14 +916,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(201, {"id": new_id})
         # Brief 16 slice 17c (17c.4, the state `instances-new` of check.js): the
         # Overview's list creates an instance here, and the bff's reply is 201
-        # with the new id. The check opens the form and reads it; it never
-        # presses Create, so the answer is a plain 201.
+        # with the new id. Brief 26 IP6f (26.15): the reply names the port the
+        # new instance got, which its page shows. The check opens the form and
+        # reads it; it never presses Create, so the answer is a plain 201.
         if p == "/api/instances":
             try:
                 new_id = json.loads(body)["id"]
             except (ValueError, KeyError):
                 return self.json(400, {"key": "instance-bad-id", "args": [""]})
-            return self.json(201, {"id": new_id})
+            return self.json(201, {"id": new_id, "port": 8581})
         # Brief 22 slice 22C1 (22 C.5, the state `model-profiles-new` of
         # check.js): the Models list creates a model profile here, and the bff's
         # reply is 201 with the new id. The check opens the form and reads it; it

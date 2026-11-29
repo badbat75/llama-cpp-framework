@@ -182,6 +182,25 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   moves it to the END of the file. A fake that lands the bff's own computed text makes every revision-hash
   pin green by the fake (the bff hashes the text it computed, not the text the write leaves): IP4c's hash
   pins went green over the defect until the fake was given the manager's shape.
+- A new manager verb whose trait has a default body gives the bff's per-file fake NO compile red: the
+  `impl ManagerClient` in `crates/bff/tests/*.rs` compiles untouched and answers the default
+  `ClientError::Other("this transport…")`, so the pins red at the ROUTE. Give the fake an override that
+  RECORDS the call (the exact-call-list pins compare the whole log, so a silent override passes them
+  vacuously) plus a `<verb>_fails` fixture setter, and prove the override is reachable with a probe that
+  calls it directly (CP2 2026-11-29).
+- A route that ignores an unknown body key today: adding the new key to the existing malformed-body list
+  reddens that whole test (one `#[tokio::test]` loops the bodies, name it as an edited pin), and the
+  two-sources body reds as 201 because the route reads it as a plain create. A source-name refusal
+  reds as 400 `*-malformed` for the instance pool (its create demands `server` and ignores `from`) and
+  as 201 for the server pool (its create ignores `from`).
+- When the two contract sources disagree on a refusal's `field` (brief 26 CP.0 marks `values` for
+  `instance-profile-bad-source`, `ARCHITECTURE.md` names none), pin the key, the status and the args
+  exactly, the field loosely (`field.is_empty() || field == "values"`), and say in the comment and the
+  report which readings the pin allows.
+- A new FLAG on an existing CLI verb: the run helper (`ip7d_run`) panics at clap's parse, so the
+  call-record pin can never reach the fake: keep the call pin and the parse pins (`Cli::try_parse_from`
+  ok for the flag, err for a flag beside its rival) as separate tests, and expect all of them red at the
+  parse.
 - Prove a test exists with `-- --list | grep -c "^<name>:"`, never by running it.
 - Judge red from the OUTPUT (`FAILED`, `panicked at`), never the exit code.
 - A CLI test cannot take the process's stdout: `std::io::set_output_capture` is the unstable
@@ -337,6 +356,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ### Cargo runs
 
+- `cargo test -p pai-app` is ONE target (its `Cargo.toml` sets `doctest = false` and declares no
+  `[[test]]`/`[[bin]]`), so the whole crate's map is one `test result:` line, and its 2 `ignored` are the
+  fixed `bench::host::print_this_machine` and `server_control::system_connect_child` (the second runs as a
+  child of `system_connect_never_dials_from_a_test_binary`).
 - Force the rebuild when a run has no `Compiling <crate>` line (add a `#[test]`, run, remove it, prove
   with `cmp` + `grep -c`).
 - Prove a GREEN rerun with no `Compiling` is a replay of the coder's fresh build: each test binary's mtime
@@ -365,7 +388,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `awk '/^---- /{name=$2} /panicked at/{print name" | "$0}'` for one line per red; then run the untouched
   binaries in a second invocation to show them green.
 - Filter test names with `cargo test -p <crate> <word>` (never target names); reach a file with
-  `--test <name>`, and filter inside a target with `-- <filter>` after `--test`/`--lib`. Cargo takes ONE
+  `--test <name>`, and filter inside a target with `-- <filter>` after `--test`/`--lib`. Repeat `--test`
+  to run several integration binaries at once (`--test server_profiles --test instance_profile_routes`
+  runs each file's own fake in one command, ~5 s incremental). Cargo takes ONE
   positional TESTNAME: a second bare word is `error: unexpected argument ... found`, so several filters
   all go after `--`. Account for
   every `N filtered out` line. `-- --exact` with a bare name runs NOTHING (`0 passed; 0 failed`, which
@@ -716,6 +741,12 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   unique to the row (`grep -c '"removable"' crates/bff/tests/*.rs` finds them all), and the file's
   `row()`-style fake helper is where the new field gets its default. List them by file and count, patch
   none.
+- To pin WHO a manager call is asked as where the file's App only records the principal per CONNECT
+  (`server_profiles.rs`'s `principals_of`): thread the connect's principal into the fake and have its
+  `record` push it beside each call line, so `actor_of(call)` pairs the log with the actors and asserts
+  exactly one call. A route that grows a second manager read reddens every old test pinning the call list
+  and, for a list route that connected as the bff's own account, its `vec![None]` principal pin: those
+  edits are the expected split, not collateral.
 - Let the design decide who owns a suite's 405 loop when a verb lands on a path it pins as "not served":
   drop the served verb, keep the rest (day-one guards), point the doc comment at the file that pins the
   new verb.
@@ -1504,6 +1535,12 @@ frozen list.
   passes when the key lands) and retarget its text expectations on the new key too. `node --check
   fe/ux/check.js` is the cheap proof the edit parses: the full run needs the Playwright browsers, which
   `npm ci` does not install.
+- A surviving state's marker must name a field the slice KEEPS: retarget it onto a key the slice retires
+  and the state stays red forever (the `server-profile` state read the Port the 26.16 page drops; its
+  marker moved to the Network card's base-URL label, which survives). And a slice that adds a form to a
+  page invalidates a state's "the page's only X" open marker: `open.then: 'main form input'` named the
+  name-pencil's box while it was the page's one form input, and stops naming it once the address section
+  lands, so scope the target to the opened form's own class (`main .instance-name-form input`).
 - A state for a section the coder has not built: mark it by role and text (`main [role="switch"]`,
   `main tbody tr` with a `count`), never by a class the brief leaves unnamed, and answer the routes its
   page calls in `fe/ux/stub.py` (`do_GET` and `do_PUT`), else the state fails on a 404 the slice does not
@@ -1512,7 +1549,10 @@ frozen list.
   with several matches (a row switch: scope it `main tbody tr:first-child .model-profiles-switch input`),
   and the throw aborts the whole state in every browser, width and theme, which reads as a broken harness.
 - Probe a new stub route by hand before trusting it: `python3 fe/ux/stub.py <abs fe/dist>` (no argv[1] is
-  `IndexError: list index out of range`) prints its bound port on stdout. `/__set` is a GET: a
+  `IndexError: list index out of range`) prints its bound port on stdout. Assert the captured `$PORT` is
+  NON-EMPTY before curling: `http://127.0.0.1:$PORT/...` with an unset port goes to :80, where the box's
+  nginx answers its own 404 page, which reads as every new route missing (IP6f, 2026-11-29: the stub
+  answered every route correctly the moment the port was read from the stub's log). `/__set` is a GET: a
   `curl -X POST /__set?session=out` 404s, the session stays at its default, and the route you meant to
   probe signed-out answers 200, which reads as a missing gate. The stub's POST routes carry no session
   gate at all (the 17b/17c creates), so a signed-out POST answering 201 is the stub's shape, not a hole.
@@ -1691,6 +1731,13 @@ frozen list.
 
 ### The e2e phases
 
+- `pai-app`'s shared `FakeClient` (`server_control.rs`) mirrors the manager: `create_model_profile` appends
+  the new section to the fake's own `models.ini`, and `add_instance_profile_model` refuses a model that file
+  has no section for (`no-model-profile-named`) and a model the profile lists already
+  (`instance-profile-model-listed`). So a test that lands an entry needs the model in the fake's pool first
+  (the code under test's write, or a `with_file(MODELS_SYS, ..)`), and a rerun pin must expect the add
+  SKIPPED, not a second add. A fake that accepts what the manager refuses turns an order pin green over the
+  order that strands the data it pins (IP7f review 3, 2026-11-29).
 - A "one red left in `<crate>_server_profile_e2e`" count is the FIRST panic only: the phases after it
   never ran, so retargeting a pin reveals the next. Two read-list pins of one e2e (the record refused,
   and a record row naming no profile) go stale together once a failed read is an error, never the
@@ -2031,6 +2078,15 @@ frozen list.
 - jsdom applies no stylesheet, and `closest` answers a complex selector.
 - `queryByRole('group')` is never unique on a page with a form: every field's `<fieldset>` is a group, so
   a disclosure's open and gone pins carry the group's accessible name.
+- A field-absence pin built on a label TEXT lookup (`queryByText('Port')?.closest('label')`) is GREEN when
+  the label is missing too, so it passes on day one and keeps passing after the field arrives: the
+  IP6f Port/Bind-to pins read a false green until retargeted onto roles
+  (`queryByRole('textbox', { name: 'Port' })`, `queryByRole('group', { name: 'Bind to' })`), which a
+  missing CONTROL cannot satisfy. Spell the absence names as literals when the names outlive the keys.
+- The same trap in time, not shape: a page whose sections arrive with the read renders NO `h2` at open, so
+  a `getAllByRole('heading', { level: 2 })` snapshot settled on the h1 answers "no sections" and every
+  absence pin over it passes vacuously. The page-open helper must await a heading the READ renders (the
+  Server page's `server-title` h2), not the h1, before the absence assertions run (IP6f, 2026-11-29).
 - Asserting a text and the focus after the fact is GREEN when both rendered in the same tick with the
   focus first, which is the defect.
 - A CSS-reading block walker starts at depth 1 after the opening `{`; a rule inside `@media` also matches
@@ -2081,6 +2137,16 @@ frozen list.
   duplicate-key guard must read the RAW text (`/^ {2}"([^"]+)":/gm`) and assert its match count equals
   `Object.keys(import).length`: without that second line a file shape the regex cannot read goes green.
 - A labelling element that also carries a decorative muted line names the control with it: the Models row's switch read `Qwen3-27Bllama.cpp` once 22 D4.35 put the engine inside the `aria-labelledby` target, so 77 `getByRole('switch', {name: id})` and tab-name pins went red across ten files from ONE markup defect. Report the fan-out as one defect, sweep the test-side id readers to `rowName`, and pin the rule (the labelling element holds the id alone, the line sits beside it) in the slice's own file.
+- After 26.16 the Server form has no Port and no Bind to: the edit vehicle of the server-page suites is
+  `Batch threads` (loaded 16, limits 1 to 32, an Auto box), and Memory margin (loaded 1024, default 0) where a
+  Default box is the subject; the shared `serverProfileDoc` derives `usedBy` from its `instance` extra, and a
+  Server profiles list row fixture carries both. A column removed from a list shifts every `cells[n]` index.
+- Retiring a section deletes its suite WHOLE (`InstanceModels17e`): `rm` the file, never `git rm --cached`
+  (it stages the deletion in the shared index; undo with `git update-index --add --cacheinfo`). When a
+  script drops a test by cutting to the next `})` at column 0, anchor on the next `test(` instead: an inner
+  `})` truncates the cut and leaves an orphan block that still compiles to nonsense.
+- A `python3` run with cwd `/tmp` hung at startup here (a stray module shadows a stdlib one): run scripts as
+  `python3 -I` from the repo root, and keep helper scripts out of `/tmp` imports' reach.
 - A CLI `model-profile download` test cannot observe its ModelsDir: `hf::DownloadJob::new` asks
   `paths::llama_server_exe()`, which on Linux searches only beside `current_exe()` (the shared
   `deps/` dir, where writing a stub `llama-server` would be found by every other crate's tests),

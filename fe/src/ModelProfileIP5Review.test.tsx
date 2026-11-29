@@ -452,17 +452,18 @@ test('IP5.7: a placement key the file pads with spaces loads clean, and its spel
   ).toEqual({ 'cache-reuse': null })
 })
 
-// ── A2: the shared parser keeps reading the Server page's boolean running ─
+// ── A2, superseded: the Server page's save answers a list (IP6f ruling) ───
 
-test('IP5.0: the Server page’s save answers a boolean running, and the shared parser reads it as saved with that instance named (IP5 review A2)', async () => {
-  // IP5.0 gives the model profile save a `running` of instance ids. The Server
-  // page's save keeps the boolean it answers today, and `save.ts` is read by
-  // both pages: the boolean must keep landing as saved, the bar naming the
-  // running instance and offering its Restart (16 17d.3a), the form clean.
+test('IP5.0 (IP6f ruling 2026-11-29): the Server page’s save answers a list of running instance ids, as the model profile save does, and the bar offers a Restart for each, the form clean', async () => {
+  // IP5 review A2 pinned a boolean `running` on this page; the server profile
+  // save answers the affected answer {revision, running, notConverged} now
+  // (fe/briefs/26-instance-profiles.md 26.16), so `save.ts` reads a list on
+  // both pages.
   const name = instanceName(INSTANCES[0]!)
   startAt('#/profiles/server/default')
   const bff = fakeBff({
-    serverProfileSave: () => reply(200, { revision: 'r-2', running: true }),
+    serverProfileSave: () =>
+      reply(200, { revision: 'r-2', running: ['default'], notConverged: [] }),
   })
   render(<App />)
   const main = screen.getByRole('main')
@@ -471,32 +472,27 @@ test('IP5.0: the Server page’s save answers a boolean running, and the shared 
     name: en('server-network'),
   })
   fireEvent.change(
-    within(main).getByRole('textbox', { name: en('server-port') }),
-    { target: { value: '8581' } },
+    within(main).getByRole('textbox', { name: 'Batch threads' }),
+    { target: { value: '17' } },
   )
   fireEvent.click(saveChanges(main))
   const bar = main.querySelector('.save-bar')
   expect(bar, 'the Save bar').not.toBeNull()
-  await waitFor(() =>
-    expect(
-      (bar as HTMLElement).textContent,
-      `IP5.0: a boolean running is read as saved, the bar naming the running ${name}`,
-    ).toContain(en('save-saved-restart-ids', name)),
-  )
+  const offer = await within(main).findByRole('button', {
+    name: en('restart-offer-button', name),
+  })
+  expect(
+    (bar as HTMLElement).contains(offer),
+    'the Restart offer stands in the bar',
+  ).toBe(true)
   expect(
     saveChanges(main).getAttribute('aria-disabled'),
-    'IP5.0: the answer is read as saved: the form is clean',
+    'the answer is read as saved: the form is clean',
   ).toBe('true')
-  expect(
-    within(main).getByRole('button', {
-      name: en('restart-offer-button', name),
-    }),
-    'IP5.0: and its Restart offer stands in the bar',
-  ).toBeTruthy()
   expect(
     bff.calls.filter(
       (c) => c.method === 'PUT' && c.path === '/api/profiles/server/default',
     ),
-    'IP5.0: the save went to the Server profile route, the page the boolean belongs to',
+    'the save went to the Server profile route',
   ).toHaveLength(1)
 })

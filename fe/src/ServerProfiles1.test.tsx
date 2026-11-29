@@ -53,7 +53,14 @@ function row(
   tags: string[] = [],
   instance: string | null = 'default',
 ): ServerProfile {
-  return { id, engine: 'llama.cpp', port, tags, instance }
+  return {
+    id,
+    engine: 'llama.cpp',
+    port,
+    tags,
+    instance,
+    usedBy: instance === null ? [] : [instance],
+  }
 }
 
 /** The two rows most tests read: one an instance runs, one free. */
@@ -372,7 +379,7 @@ test('16 17a.2: the Menu button opens the nav, and a click on Server profiles cl
 
 // ── 17a.3: the read and the table ───────────────────────────────────────
 
-test('16 17a.3, 22 D4.1, 22 D4.23: the table has the five columns in order, one row per item in the reply order, the id a link to its page, the port as text, the tags joined by ", ", the instance a link, a free profile says No instance muted, and the row’s − in the Actions cell', async () => {
+test('16 17a.3, 22 D4.1, 22 D4.23: the table has the four columns in order (26.16: no Port), one row per item in the reply order, the id a link to its page, the tags joined by ", ", the instance profiles as links named by their ids, a free profile says No instance profile muted, and the row’s − in the Actions cell', async () => {
   const { main } = open({ serverProfiles: ROWS })
   const t = await tableOf(main)
   expect(
@@ -382,31 +389,31 @@ test('16 17a.3, 22 D4.1, 22 D4.23: the table has the five columns in order, one 
     'the columns, in the brief order, the Actions column of 22 D4.23 last',
   ).toEqual([
     en('server-profiles-column-name'),
-    en('server-profiles-column-port'),
     en('server-profiles-column-tags'),
     en('server-profiles-column-used-by'),
     en('profiles-column-actions'),
   ])
   expect(rowsOf(t), 'the rows, in the reply order').toEqual([
-    ['default', '8580', 'edge, v2', 'default', ''],
-    ['qwen-27b', '9931', '', en('server-profiles-unused'), ''],
+    ['default', 'edge, v2', 'default', ''],
+    ['qwen-27b', '', en('server-profiles-unused'), ''],
   ])
   const first = cellsOf(main, 'default')
   const idLink = within(first[0]!).getByRole('link', { name: 'default' })
   expect(idLink.getAttribute('href'), 'the id links to the profile page').toBe(
     serverProfileHref('default'),
   )
-  const used = within(first[3]!).getByRole('link', { name: 'default' })
-  expect(used.getAttribute('href'), 'the instance links to its page').toBe(
-    '#/instances/default',
-  )
+  const used = within(first[2]!).getByRole('link', { name: 'default' })
+  expect(
+    used.getAttribute('href'),
+    'the instance profile links to its page',
+  ).toBe('#/profiles/instance/default')
   const free = cellsOf(main, 'qwen-27b')
   expect(
-    within(free[3]!).queryAllByRole('link'),
+    within(free[2]!).queryAllByRole('link'),
     'a free profile is not a link',
   ).toHaveLength(0)
   expect(
-    within(free[3]!).getByText(en('server-profiles-unused')).className,
+    within(free[2]!).getByText(en('server-profiles-unused')).className,
     'the word sits in the muted style, as a tile with no tag',
   ).toContain('muted')
   // 22 D4.1 put the row's − in the Used by cell, after the value; 22 D4.23
@@ -436,7 +443,7 @@ test('16 17a.3: the tags cell is text, not chips, and shows every tag whole', as
     serverProfiles: [row('default', 8580, ['edge', 'v2', 'gpu'], 'default')],
   })
   await tableOf(main)
-  const cell = cellsOf(main, 'default')[2]!
+  const cell = cellsOf(main, 'default')[1]!
   expect(cell.textContent, 'the join, in the reply order').toBe('edge, v2, gpu')
   expect(
     cell.querySelectorAll('button, [role="button"], .chip').length,
@@ -581,7 +588,7 @@ test('16 17a.4: 503 client-unavailable shows api-client-unavailable, and 500, a 
   }
 })
 
-test('16 17a.4: an item with no readable id is left out; a non-number port reads as 0, a non-array tags as none with its non-strings dropped, a non-string instance as none', async () => {
+test('16 17a.4: an item with no readable id is left out; a non-array tags reads as none with its non-strings dropped, a non-array usedBy as none with its non-strings dropped', async () => {
   const { main } = open({
     serverProfiles: [
       {
@@ -589,20 +596,20 @@ test('16 17a.4: an item with no readable id is left out; a non-number port reads
         engine: 'llama.cpp',
         port: 8580,
         tags: ['edge', 7, null, 'v2'],
-        instance: 'default',
+        usedBy: ['default', 7, null],
       },
-      { port: 8580, tags: [], instance: 'default' },
-      { id: 5, engine: 'llama.cpp', port: 8580, tags: [], instance: null },
-      { id: '', engine: 'llama.cpp', port: 8580, tags: [], instance: null },
-      { id: 'bad', engine: 'llama.cpp', port: 'x', tags: 'edge', instance: 7 },
+      { port: 8580, tags: [], usedBy: ['default'] },
+      { id: 5, engine: 'llama.cpp', port: 8580, tags: [], usedBy: [] },
+      { id: '', engine: 'llama.cpp', port: 8580, tags: [], usedBy: [] },
+      { id: 'bad', engine: 'llama.cpp', port: 'x', tags: 'edge', usedBy: 7 },
     ] as unknown as ServerProfile[],
   })
   const t = await tableOf(main)
   expect(rowsOf(t), 'the rows the page can read, in the reply order').toEqual([
-    ['ok', '8580', 'edge, v2', 'default', ''],
-    // 17a.4: an id that is a non-empty string is kept; port 'x' reads as 0,
-    // tags 'edge' (not an array) as none, instance 7 (not a string) as none.
-    ['bad', '0', '', 'No instance', ''],
+    ['ok', 'edge, v2', 'default', ''],
+    // 17a.4: an id that is a non-empty string is kept; tags 'edge' (not an
+    // array) read as none, usedBy 7 (not an array) as none (26.16).
+    ['bad', '', 'No instance profile', ''],
   ])
 })
 

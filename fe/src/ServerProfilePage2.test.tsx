@@ -109,13 +109,13 @@ function type(input: HTMLElement, value: string) {
   fireEvent.change(input, { target: { value } })
 }
 
-/** The Server form's Port box: the page's own field, not the confirm's. */
-function portBox(main: HTMLElement): HTMLInputElement {
-  const g = within(main).queryByRole('group', { name: en('server-port') })
+/** The Server form's Batch threads box: the page's own field, not the confirm's. */
+function batchBox(main: HTMLElement): HTMLInputElement {
+  const g = within(main).queryByRole('group', { name: 'Batch threads' })
   return (
     g
-      ? within(g).getByRole('textbox', { name: en('server-port') })
-      : within(main).getByRole('textbox', { name: en('server-port') })
+      ? within(g).getByRole('textbox', { name: 'Batch threads' })
+      : within(main).getByRole('textbox', { name: 'Batch threads' })
   ) as HTMLInputElement
 }
 
@@ -391,7 +391,7 @@ test('16 17b.8: confirm-delete sends DELETE /api/profiles/server/<id> once, the 
     serverProfileDelete: () => gate.promise,
   })
   // An edit first: the page holds it, and asks about it, until the file is gone.
-  type(portBox(main), '9999')
+  type(batchBox(main), '20')
   expect(asksBrowser(), 'the page holds the edit').toBe(true)
   const group = await confirmGroup(main)
   const del = confirmIn(group, 'confirm-delete')
@@ -556,8 +556,8 @@ test('16 17b.9 (as 22 D4.11 amends it): a 409 client-server-profile-in-use shows
     within(usedByCell(main))
       .getByRole('link', { name: TAKEN })
       .getAttribute('href'),
-    'the row names the instance, at its page',
-  ).toBe(`#/instances/${TAKEN}`)
+    'the row names the instance profile, at its page (26.16)',
+  ).toBe(`#/profiles/instance/${TAKEN}`)
   expect(reads, 'the document was read again').toBe(2)
   expect(bff.to('GET', ROUTE), 'one read, then the re-read').toHaveLength(2)
   expect(

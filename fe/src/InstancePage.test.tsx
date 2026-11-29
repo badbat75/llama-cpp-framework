@@ -29,7 +29,7 @@ import {
   startAt,
   stubDialog,
 } from './test/bff.ts'
-import { serverProfileHref } from './route.ts'
+import { instanceProfileHref } from './route.ts'
 
 beforeEach(() => startAt('#/profiles/server/default'))
 
@@ -41,7 +41,7 @@ afterEach(() => {
 
 /** The labels of the fields, in the order of section 5.1, card by card. */
 const CARDS: [string, string[]][] = [
-  ['server-network', ['Port', 'Bind to', 'Base URL', 'API key']],
+  ['server-network', ['Base URL', 'API key']],
   [
     'server-resources',
     [
@@ -194,7 +194,7 @@ test('1a.20 (2.6): while /api/instances fails, the page shows the id, the Overvi
       within(main).getByRole('heading', { level: 1, name: 'default' }),
       what,
     ).toBeTruthy()
-    for (const key of ['server-title', 'instance-server-title'])
+    for (const key of ['server-title', 'instance-profile-title'])
       expect(
         within(main).queryByRole('heading', { level: 2, name: en(key) }),
         `${what}: ${key}`,
@@ -440,7 +440,7 @@ test('1a.20: an unknown state is shown by its name in the header', async () => {
   ).toBeTruthy()
 })
 
-test('1a.22 (17a.10): no tab list; the Server profile section follows the header', async () => {
+test('1a.22 (17a.10): no tab list; the Instance profile section follows the header', async () => {
   const main = await loadedInstance()
   expect(within(main).queryByRole('tablist')).toBeNull()
   const headings = within(main)
@@ -448,7 +448,7 @@ test('1a.22 (17a.10): no tab list; the Server profile section follows the header
     .map((h) => `${h.tagName}:${h.textContent}`)
   expect(headings.slice(0, 2)).toEqual([
     'H1:default',
-    `H2:${en('instance-server-title')}`,
+    `H2:${en('instance-profile-title')}`,
   ])
 })
 
@@ -501,17 +501,22 @@ test('1a.25 (administrators only): every signed-in session gets the form with no
   expect(section.querySelector('.notice')).toBeNull()
   // 28: the form is the editable one: a box that is clear leaves its
   // textbox enabled (5.3).
-  const port = within(main).getByRole('textbox', { name: 'Port' })
-  expect(port.getAttribute('disabled'), 'Port is editable').toBeNull()
+  const threads = within(main).getByRole('textbox', { name: 'Batch threads' })
+  expect(
+    threads.getAttribute('disabled'),
+    'Batch threads is editable',
+  ).toBeNull()
 })
 
 test('1a.25: each control shows the value of the file (Network and Resources)', async () => {
   const main = await loaded()
-  const port = group(main, 'Port')
+  const batchGroup = group(main, 'Batch threads')
   expect(
-    checked(port.getByRole('checkbox', { name: en('field-default') })),
+    checked(batchGroup.getByRole('checkbox', { name: en('field-auto') })),
   ).toBe(false)
-  expect(value(port.getByRole('textbox', { name: 'Port' }))).toBe('8580')
+  expect(
+    value(batchGroup.getByRole('textbox', { name: 'Batch threads' })),
+  ).toBe('16')
 
   const url = group(main, 'Base URL')
   expect(
@@ -650,8 +655,6 @@ test('1a.25: unset values show their defaults, other values their own branch', a
       reply(
         200,
         serverDoc({
-          Port: null,
-          Hostname: null,
           OpencodeApiKey: '',
           Threads: 8,
           ModelsMemoryMargin: null,
@@ -668,17 +671,6 @@ test('1a.25: unset values show their defaults, other values their own branch', a
         }),
       ),
   })
-  const port = group(main, 'Port')
-  expect(
-    checked(port.getByRole('checkbox', { name: en('field-default') })),
-  ).toBe(true)
-  expect(value(port.getByRole('textbox', { name: 'Port' }))).toBe('9931')
-  const bind = group(main, 'Bind to')
-  expect(bind.getAllByRole('checkbox').map(checked)).toEqual([
-    true,
-    false,
-    false,
-  ])
   const key = group(main, 'API key')
   expect(checked(key.getByRole('checkbox', { name: en('field-no-key') }))).toBe(
     true,
@@ -819,7 +811,6 @@ test('1a.25: a set Base URL and Max models show their value, an unset API key No
           OpencodeBaseUrl: 'https://gw.example.net/v1',
           OpencodeApiKey: null,
           ModelsMax: 2,
-          Hostname: '',
         }),
       ),
   })
@@ -840,48 +831,20 @@ test('1a.25: a set Base URL and Max models show their value, an unset API key No
     checked(max.getByRole('checkbox', { name: en('field-default') })),
   ).toBe(false)
   expect(value(max.getByRole('textbox', { name: 'Max models' }))).toBe('2')
-  // An empty Hostname checks localhost, as null does.
-  expect(group(main, 'Bind to').getAllByRole('checkbox').map(checked)).toEqual([
-    true,
-    false,
-    false,
-  ])
 })
 
-test('1a.25: Bind to lists localhost, 0.0.0.0, the values no longer present, then the interfaces', async () => {
-  const main = await loaded()
-  const bind = group(main, 'Bind to')
-  const boxes = bind.getAllByRole('checkbox')
-  const rows = [
-    en('server-bind-localhost'),
-    en('server-bind-all'),
-    en('server-bind-gone', '10.0.0.9'),
-    'enp5s0 (192.168.1.20)',
-  ].map((name) => bind.queryByRole('checkbox', { name }))
-  expect(boxes).toHaveLength(rows.length)
-  rows.forEach((row, i) => expect(row, `row ${i}`).toBe(boxes[i]))
-  expect(boxes.map(checked)).toEqual([true, false, true, true])
-})
-
-test('1a.25: the log level is clamped to 0..5 and Bind to matches without case', async () => {
+test('1a.25: the log level is clamped to 0..5', async () => {
   for (const [level, shown] of [
     [9, 'DEBUG:5'],
     [-2, 'OUTPUT:0'],
   ] as const) {
     const main = await loaded({
-      serverProfile: () =>
-        reply(200, serverDoc({ LogVerbosity: level, Hostname: 'LocalHost' })),
+      serverProfile: () => reply(200, serverDoc({ LogVerbosity: level })),
     })
     expect(
       selected(within(main).getByRole('combobox', { name: 'Log level' })),
       String(level),
     ).toBe(shown)
-    const boxes = group(main, 'Bind to').getAllByRole('checkbox')
-    expect(boxes.map(checked), 'no gone row for LocalHost').toEqual([
-      true,
-      false,
-      false,
-    ])
     cleanup()
     vi.unstubAllGlobals()
   }
@@ -1179,26 +1142,20 @@ const TAB_PATH_INSTANCE = [
   en('boot-toggle'),
   // fe/briefs/12-instance-tags.md, section 5, as fe/briefs/15-tag-chips.md
   // section 3 leaves it: the field's About toggle, then the + button (the
-  // instances of this fixture have no tags, so the field shows no chip). The
-  // Server profile row of 17a.10 names no control: its instance has no server
-  // profile, so the row is the muted text, with no link.
+  // instances of this fixture have no tag, so the field shows no chip).
   about(en('instance-tags-own')),
   en('instance-tag-add'),
-  // 16 17d.6a: the section's switch to a free profile is the field's select
-  // and its button (the fake's pool has `default` free). The button is
-  // switched off until a profile is chosen, and keeps its stop.
-  en('instance-server-switch-label'),
-  en('instance-server-switch'),
-  // 17e.10a: the Model profiles section is the page's last: the `*` checkbox,
-  // then each row's id link and its switch, in the reply's order. The fixture
-  // answers the fake's default rows.
-  en('instance-models-all'),
-  'Qwen3-27B',
-  'Qwen3-27B',
-  'Coder-30B',
-  'Coder-30B',
-  'Old-Coder',
-  'Old-Coder',
+  // 26.13: the Instance profile section: the link of the profile the instance
+  // runs, then the switch to another one (the fixture's pool has a second
+  // profile). The button is switched off until a profile is chosen, and keeps
+  // its stop.
+  'default',
+  en('instance-profile-switch-label'),
+  en('instance-profile-switch'),
+  // 26.14: the Address section, the page's last: Host, Port, then Save address.
+  en('instance-address-host'),
+  en('instance-address-port'),
+  en('instance-address-save'),
 ]
 
 /** The server profile page's path (17a.5): the shell, Back, the Used by link,
@@ -1214,14 +1171,7 @@ const TAB_PATH_FORM = [
   // the bar's end; it is aria-disabled here (an instance uses this profile) and
   // aria-disabled keeps the stop (22 D4.2).
   ...[
-    [about('Port'), en('option-default'), 'Port'],
-    [
-      about('Bind to'),
-      en('server-bind-localhost'),
-      en('server-bind-all'),
-      en('server-bind-gone', '10.0.0.9'),
-      'enp5s0 (192.168.1.20)',
-    ],
+    // 26.16: no Port and no Bind to, the address is the instance's.
     [about('Base URL'), en('option-default')],
     [
       about('API key'),
@@ -1252,18 +1202,33 @@ const TAB_PATH_FORM = [
   en('server-profile-delete'),
 ]
 
-test('6 (17a.10, 17e.10a): Tab goes skip link, product link, Menu, theme switch, Sign out, nav links, the display name pencil, the run buttons, Start at boot and Instance tags, then the Model profiles checkbox and each row’s link and switch, and no control of a Server form', async () => {
-  const main = await loadedInstance()
+test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme switch, Sign out, nav links, the display name pencil, the run buttons, Start at boot and Instance tags, then the Instance profile link, switch and button and the Address fields and button, and no control of a Server form', async () => {
+  const main = await loadedInstance({
+    instances: [
+      {
+        id: 'default',
+        engine: 'llama.cpp',
+        state: 'active',
+        instanceProfile: 'default',
+        hostname: '127.0.0.1',
+      },
+      { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+    ],
+    instanceProfiles: [
+      { id: 'default', server: 'default', models: [], usedBy: ['default'] },
+      { id: 'coder', server: 'default', models: [], usedBy: [] },
+    ],
+  })
   // Start at boot is read on its own after the page opens (1c.45): the field
   // renders nothing until that answer lands (`value === undefined`), so the
   // tab path is taken once its checkbox is there, as InstanceTagChips C1.2
   // does. A snapshot taken at the run buttons is of a page still loading the
   // field, and reads 2 stops short.
   await within(main).findByRole('checkbox', { name: en('boot-toggle') })
-  // 17e.1: the Model profiles read is its own call, so the snapshot is taken
-  // once its table is there too.
-  await within(main).findByRole('table', {
-    name: en('instance-models-title'),
+  // 26.13: the switch shows once the instance profile pool answered, so the
+  // snapshot is taken once its select is there.
+  await within(main).findByRole('combobox', {
+    name: en('instance-profile-switch-label'),
   })
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_INSTANCE)
   expect(
@@ -1289,7 +1254,6 @@ test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of
 test('6: in a field the default box comes before its textbox, the About toggle after the label', async () => {
   const main = await loaded()
   for (const [label, box] of [
-    ['Port', en('field-default')],
     ['Base URL', en('field-default')],
     ['CPU threads', en('field-auto')],
     ['Batch threads', en('field-auto')],
@@ -1318,34 +1282,6 @@ test('6: in a field the default box comes before its textbox, the About toggle a
 })
 
 // ── Brief 16, 17a.10: the page loses the Server form ────────────────────
-
-/** The instance page's Server profile section, once the list answered. */
-async function profileSection(main: HTMLElement): Promise<HTMLElement> {
-  const h2 = await within(main).findByRole('heading', {
-    level: 2,
-    name: en('instance-server-title'),
-  })
-  return h2.parentElement!
-}
-
-/** The instance page's Model profiles section, once its read answered. */
-async function modelsSection(main: HTMLElement): Promise<HTMLElement> {
-  const h2 = await within(main).findByRole('heading', {
-    level: 2,
-    name: en('instance-models-title'),
-  })
-  return h2.closest('section') ?? h2.parentElement!
-}
-
-/** The Value list of a section. */
-function assetRows(section: HTMLElement): [string, string][] {
-  const dl = section.querySelector('dl.assets')
-  expect(dl, 'a Value list').not.toBeNull()
-  return [...dl!.querySelectorAll('dt')].map((dt, i) => [
-    (dt.textContent ?? '').trim(),
-    (dl!.querySelectorAll('dd')[i]?.textContent ?? '').trim(),
-  ])
-}
 
 /** The tags field: the page's one field, whose writes brief 15 guards. */
 function tagsField(main: HTMLElement): HTMLElement {
@@ -1388,83 +1324,9 @@ test('16 17a.10: the instance page reads and writes no server file, and shows no
   ).toEqual([])
 })
 
-test('16 17a.10 (as 17d.6a amends it): after the tags field, a section with h2 instance-server-title holds a Value row whose link reads instance-server-open with the list item’s serverProfile and leads to its page', async () => {
-  const main = await loadedInstance({
-    instances: [
-      {
-        id: 'default',
-        engine: 'llama.cpp',
-        state: 'active',
-        serverProfile: 'edge box',
-      },
-    ],
-  })
-  const section = await profileSection(main)
-  expect(assetRows(section)).toEqual([
-    [en('instance-server-title'), en('instance-server-open', 'edge box')],
-  ])
-  const link = within(section).getByRole('link', {
-    name: en('instance-server-open', 'edge box'),
-  })
-  expect(link.getAttribute('href')).toBe(serverProfileHref('edge box'))
-  expect(
-    before(tagsField(main), section),
-    'the section follows the tags field',
-  ).toBe(true)
-})
-
-test('16 17e.1 (the 17e check, decision 2): the Model profiles section is a section with its h2 and intro, after the Server profile section, and 17e.7a: the page offers no Restart of the section’s own, only the header’s', async () => {
-  const main = await loadedInstance()
-  const models = await modelsSection(main)
-  const server = await profileSection(main)
-  expect(
-    within(models).getByRole('heading', {
-      level: 2,
-      name: en('instance-models-title'),
-    }),
-    'the h2',
-  ).toBeTruthy()
-  expect(
-    within(models).getByText(en('instance-models-intro')),
-    'the intro',
-  ).toBeTruthy()
-  expect(
-    before(server, models),
-    'the section follows the Server profile section',
-  ).toBe(true)
-  const restarts = within(main).queryAllByRole('button', {
-    name: en('run-restart'),
-  })
-  expect(
-    restarts,
-    '17e.7a: the header’s RunButtons carry the page’s one Restart',
-  ).toHaveLength(1)
-  expect(models.contains(restarts[0]!), 'not in the section').toBe(false)
-})
-
-test('16 17a.10: an instance naming no server profile shows instance-server-none, muted, with no link', async () => {
-  const main = await loadedInstance({
-    instances: [
-      {
-        id: 'default',
-        engine: 'llama.cpp',
-        state: 'active',
-        serverProfile: null,
-      },
-    ],
-  })
-  const section = await profileSection(main)
-  expect(assetRows(section)).toEqual([
-    [en('instance-server-title'), en('instance-server-none')],
-  ])
-  expect(within(section).queryByRole('link'), 'no link').toBeNull()
-  const dd = section.querySelector('dl.assets dd')
-  expect(dd!.className, 'muted').toContain('muted')
-})
-
-test('16 17a.10: the row follows every list answer: a polled answer that gives the instance a profile turns the text into a link', async () => {
-  // The row follows the polls, and the polls run on fake seconds (IDLE_MS):
-  // the clock is faked, so the test steps onto the next read.
+test('16 17a.10 (as 26.13 amends it): the Instance profile section follows every list answer: a polled answer that gives the instance a profile adds the link named by its id', async () => {
+  // The section follows the polls, and the polls run on fake seconds
+  // (IDLE_MS): the clock is faked, so the test steps onto the next read.
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
     // The test owns the fake bff (loadedInstance() stubs one of its own), so
@@ -1474,27 +1336,29 @@ test('16 17a.10: the row follows every list answer: a polled answer that gives t
     render(<App />)
     const main = screen.getByRole('main')
     await within(main).findByRole('button', { name: en('run-stop') })
-    const section = await profileSection(main)
-    expect(assetRows(section)[0][1], 'the fixture names no profile').toBe(
-      en('instance-server-none'),
-    )
+    const section = (
+      await within(main).findByRole('heading', {
+        level: 2,
+        name: en('instance-profile-title'),
+      })
+    ).closest('section')!
+    expect(
+      within(section).queryAllByRole('link'),
+      'the fixture names no instance profile',
+    ).toHaveLength(0)
     bff.setInstances([
       {
         id: 'default',
         engine: 'llama.cpp',
         state: 'active',
-        serverProfile: 'edge-01',
+        instanceProfile: 'edge-01',
       },
     ])
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6_000)
     })
-    // 16 17d.6a: the link says "Open {0}", not the bare id.
-    const open = en('instance-server-open', 'edge-01')
-    await within(main).findByRole('link', { name: open })
-    expect(assetRows(await profileSection(main))).toEqual([
-      [en('instance-server-title'), open],
-    ])
+    const link = await within(section).findByRole('link', { name: 'edge-01' })
+    expect(link.getAttribute('href')).toBe(instanceProfileHref('edge-01'))
   } finally {
     vi.useRealTimers()
   }

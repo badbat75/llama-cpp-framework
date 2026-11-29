@@ -107,16 +107,18 @@ export const EN: Record<string, string> = {
   'nav-instance-profiles': 'Instance profiles',
   'nav-server-profiles': 'Server profiles',
   'server-profiles-title': 'Server profiles',
+  // Brief 26, 26.16: the port belongs to the instance, so the intro says no
+  // more about it, and what uses a server profile is an instance profile.
   'server-profiles-intro':
-    'Each server profile holds the llama-server settings of one instance: its port, its addresses, its tags and the rest. An instance runs one server profile, and a server profile serves one instance at a time.',
+    'Each server profile holds the llama-server settings an instance profile runs with: its devices, its tags and the rest. Several instance profiles may use the same one.',
   'server-profiles-loading': 'Loading the server profiles…',
   'server-profiles-failed': 'The server profiles could not be read.',
   'server-profiles-empty': 'There are no server profiles yet.',
   'server-profiles-column-name': 'Server profile',
-  'server-profiles-column-port': 'Port',
   'server-profiles-column-tags': 'Tags',
   'server-profiles-column-used-by': 'Used by',
-  'server-profiles-unused': 'No instance',
+  // 26.16: a server profile is used by instance profiles, not by instances.
+  'server-profiles-unused': 'No instance profile',
   // Brief 22, the 22D4 composition amendment (22 D4.23): the last column of
   // both profile lists, whose header is visually hidden and whose one cell
   // holds the row's trash can. The key is shared by the two lists.
@@ -125,8 +127,10 @@ export const EN: Record<string, string> = {
   // of each row of the Server profiles list, its reason when it cannot act, the
   // question of its confirm row, and the line the region says when it is done.
   'server-profiles-delete-row': 'Delete server profile {0}',
+  // 26.16: an instance profile names the server profile, so the reason names
+  // the instance profile that stands in the way.
   'server-profiles-delete-in-use':
-    'An instance uses it: give that instance another server profile to delete this one.',
+    'An instance profile uses it: give that instance profile another server profile to delete this one.',
   'server-profiles-delete-question':
     'Delete the server profile {0}? Its settings file is removed. This cannot be undone.',
   'server-profiles-deleted': 'The server profile {0} was deleted.',
@@ -201,6 +205,34 @@ export const EN: Record<string, string> = {
     'This instance profile already lists {0}.',
   'api-no-instance-profile-model':
     'This instance profile no longer lists {0}: it was removed elsewhere.',
+  // Brief 26 slice IP6f (26.13, 26.14, and the brief's item 12): the instance
+  // page's instance profile section, and its address section. The two sentences
+  // the brief names with no words of its own are `instance-profile-switched`,
+  // which keeps the shape of 17d's `instance-server-switched` it replaces, and
+  // the port check's `field-error-port`, whose range is 26.14's own (1 to
+  // 65535). `api-invalid-hostname` is the GUI's `client-unresolvable-host`
+  // (crates/core/strings/en_US.toml), as every `api-` key copies it.
+  'instance-profile-title': 'Instance profile',
+  'instance-profile-switch-label': 'Switch to',
+  'instance-profile-switch': 'Use this instance profile',
+  'instance-profile-switch-choose': 'Choose an instance profile',
+  'instance-profile-switch-hint':
+    'The instance reads its instance profile when it starts.',
+  'instance-profile-switched':
+    'This instance now uses the instance profile {0}.',
+  'instance-profile-switched-restart':
+    'This instance now uses the instance profile {0}: restart it to apply.',
+  'instance-address-title': 'Address',
+  'instance-address-host': 'Host',
+  'instance-address-host-hint':
+    'The address it listens on: 127.0.0.1 for this machine only, 0.0.0.0 for every interface.',
+  'instance-address-port': 'Port',
+  'instance-address-save': 'Save address',
+  'instance-address-saved': 'Saved: it listens on {0}:{1}.',
+  'instance-address-saved-restart': 'Saved: restart it to listen on {0}:{1}.',
+  'field-error-port': 'Enter a whole number from 1 to 65535.',
+  'api-invalid-hostname': 'The host name {0} does not resolve to an address.',
+  'api-address-in-use': 'The instance {0} already uses this address.',
   'instance-profile-models-title': 'Model profiles',
   'instance-profile-models-intro':
     'The models every instance running this profile serves, in this order. Open one to set where it runs and its memory.',
@@ -245,37 +277,13 @@ export const EN: Record<string, string> = {
   'server-profile-not-found': 'There is no server profile named {0}.',
   'server-folder-unused-default':
     'unset: the instance that runs this profile uses its own folder',
-  'instance-server-title': 'Server profile',
   'instance-server-none': 'None',
   // Brief 16 slice 17e: the instance page's Model profiles section. Every English
   // is the brief's section 2 table; `1a strings` in App.test.tsx pins these
   // against strings/en_US.json, so the sheet gains exactly 17e.11.
-  'instance-models-title': 'Model profiles',
-  'instance-models-intro':
-    'The model profiles this instance serves from its next start. A model profile switched off in the list of all model profiles is still served where you switch it on here.',
   'instance-models-loading': 'Loading the model profiles…',
-  'instance-models-failed':
-    'The model profiles of this instance could not be read.',
-  'instance-models-empty': 'There are no model profiles yet.',
-  'instance-models-all':
-    'serve every model profile switched on in the list, including new ones',
   // 16 17e.14 (the 17e amendment of 2026-11-25): the group label is the short
   // word, which fits the field's label column on one line.
-  'instance-models-all-label': 'Served profiles',
-  'instance-models-column-pool': 'In the list',
-  'instance-models-column-here': 'Served here',
-  'instance-models-saving': 'Saving…',
-  'instance-models-on': '{0} is served here from the next start.',
-  'instance-models-off': '{0} is no longer served here from the next start.',
-  'instance-models-on-restart':
-    '{0} is served here: restart the instance to apply.',
-  'instance-models-off-restart':
-    '{0} is no longer served here: restart the instance to apply.',
-  'instance-models-all-on':
-    'Every switched-on model profile is served here from the next start.',
-  'instance-models-all-off':
-    'Only the model profiles switched on below are served here from the next start.',
-  'instance-models-all-restart': 'Saved: restart the instance to apply.',
   // Brief 16 slice 17b: the create form on the pool list, and the delete of a
   // profile no instance runs on its page. `1a strings` in App.test.tsx pins
   // these against strings/en_US.json, so the sheet gains exactly 17b.10.
@@ -284,8 +292,6 @@ export const EN: Record<string, string> = {
   'server-profile-name': 'Name',
   'server-profile-name-hint':
     '1 to 32 characters: a-z, 0-9 and -, starting with a letter or a digit. It names the file server@<name>.ini and cannot be changed later.',
-  'server-profile-port-hint':
-    'The network port llama-server listens on. Filled in with the first port from 9931 up that no server profile uses; change it if you like. Two instances cannot run on the same address and port.',
   'create-button': 'Create',
   'create-cancel': 'Cancel',
   'create-creating': 'Creating…',
@@ -319,17 +325,17 @@ export const EN: Record<string, string> = {
   'instance-name': 'ID',
   'instance-new-id-hint':
     "1 to 32 characters: a-z, 0-9 and -, starting with a letter or a digit. It names the instance's service and cannot be changed later.",
-  'instance-new-server': 'Server profile',
-  'instance-new-server-hint':
-    'The server profile it runs: its port, addresses and settings. Only server profiles no other instance uses are listed.',
-  'instance-new-server-choose': 'Choose a server profile',
-  'instance-server-option': '{0} (port {1})',
   'instance-new-loading': 'Loading the server profiles…',
-  'instance-new-no-free':
-    'Every server profile is in use, or there is none. Create a server profile first.',
-  'instance-new-profiles-link': 'Server profiles',
+  // Brief 26, 26.15: the create form chooses an instance profile, and every
+  // one is listed, so no "free" rule.
+  'instance-new-instance-profile': 'Instance profile',
+  'instance-new-instance-profile-hint':
+    'The instance profile it runs: its server profile and its models. Several instances may run the same one.',
+  'instance-new-instance-profile-choose': 'Choose an instance profile',
+  'instance-new-profiles-link': 'Instance profiles',
+  'instance-new-no-instance-profile': 'Create an instance profile first.',
   'instance-new-note':
-    'The new instance serves no model profile and does not start at boot until you set them on its page.',
+    'The new instance gets the first free port from 8581, which its page can change. It does not start at boot until you set it there.',
   'instance-remove': 'Remove instance',
   'instance-remove-stop-first': 'Stop it first to remove it.',
   'instance-remove-question':
@@ -353,16 +359,6 @@ export const EN: Record<string, string> = {
   'restart-offer-sent':
     '{0} is restarting: its page shows when it is running again.',
   'save-saved-restart-ids': 'Saved: restart {0} to apply.',
-  'instance-server-open': 'Open {0}',
-  'instance-server-switch-label': 'Switch to',
-  'instance-server-switch-hint':
-    'Only server profiles no other instance uses are listed. The instance reads its server profile when it starts.',
-  'instance-server-switch': 'Use this server profile',
-  'instance-server-switching': 'Switching the server profile…',
-  'instance-server-switched': 'This instance now uses the server profile {0}.',
-  'instance-server-switched-restart':
-    'This instance now uses the server profile {0}: restart it to apply.',
-  'instance-server-no-free': 'No other server profile is free to switch to.',
   'api-client-not-authorized':
     'Not authorized: the system refused this request.',
   'api-client-unavailable':
@@ -386,10 +382,6 @@ export const EN: Record<string, string> = {
     "Settings of the GPU vendor's own libraries, passed to llama-server as environment variables at launch. They are not llama.cpp flags: nothing checks their values, and each one only affects its own backend.",
   'server-cuda-and-rocm': 'CUDA and ROCm',
   'server-port': 'Port',
-  'server-bind-to': 'Bind to',
-  'server-bind-localhost': 'localhost (only the computer running the server)',
-  'server-bind-all': '0.0.0.0 (all interfaces, LAN-reachable)',
-  'server-bind-gone': '{0} (no longer present)',
   'server-base-url': 'Base URL',
   'server-base-url-hint':
     'The address integrations use (opencode.json and Claude Code).\nDefault: built from host and port, with /v1 added for opencode.json; the default shown is that of the saved settings. Untick default to enter your own, for a proxy or gateway.',
@@ -644,8 +636,6 @@ export const EN: Record<string, string> = {
   // The Server page's model list keeps its switch and its word (16 17e), so
   // these two stay in the strings file with IP5: the Models list leaves them
   // (IP5.1), the Server page's list does not.
-  'model-profiles-status-on': 'On',
-  'model-profiles-status-off': 'Off',
   // Slice U17c (fe/briefs/17-ux-pass.md): the sortable headers' announcements, on
   // the filter's own status line.
   'model-profiles-sorted-asc': 'Sorted by {0}, A to Z.',
@@ -1409,6 +1399,15 @@ export type Instance = {
    * that has not asked for the verb sees it, and a test that wants Remove
    * writes it. */
   removable?: boolean | string | number
+  /** The instance profile its record runs (brief 26, 26.13 and IP4d): the name
+   * the instance page's instance profile section links, `null` when the record
+   * names none. The default fixtures leave it out, as they leave
+   * `serverProfile`. */
+  instanceProfile?: string | null | number
+  /** The host its record listens on (brief 26, 26.14), `null` when the record
+   * sets none: the page's address field is then empty. The default fixtures
+   * leave it out. */
+  hostname?: string | null | number
 }
 
 /**
@@ -1752,6 +1751,11 @@ export type ServerProfile = {
   engine?: string
   port?: number
   instance?: string | null
+  /** The instance profiles that name this server profile (brief 26, 26.16), in
+   * pool order. The contract does not name the field yet, so a test that wants
+   * the Used by cell writes it here and the pool of `instanceProfiles` beside
+   * it, and the cell passes reading either. */
+  usedBy?: string[]
 }
 
 /** The default server profile list: the `default` profile, with no tags. */
@@ -2284,7 +2288,16 @@ export function serverProfileDoc(
   values: Record<string, unknown> = {},
   extra: Record<string, unknown> = {},
 ) {
-  return serverDoc(values, { instance: 'default', ...extra })
+  // 26.16: the page reads `usedBy`, the instance profiles that name the
+  // profile; `instance` is the 17a field the list fixtures still carry, so a
+  // test that sets `instance` (null for a free profile) gets the `usedBy` it
+  // implies unless it names one itself.
+  const instance = 'instance' in extra ? extra.instance : 'default'
+  return serverDoc(values, {
+    instance,
+    usedBy: typeof instance === 'string' ? [instance] : [],
+    ...extra,
+  })
 }
 
 type Answer = Response | ((init?: RequestInit) => Response | Promise<Response>)
@@ -2641,6 +2654,30 @@ export type BffOptions = {
     body: unknown,
     id: string,
     profile: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * PUT /api/instances/{id}/profile (brief 26, 26.13): the reply to the n-th
+   * switch (from 1), given the parsed body `{"instanceProfile": <id>}` and the
+   * decoded instance id. Default 200 with the affected answer and nothing
+   * running, `{"running": [], "notConverged": []}`
+   * (fe/briefs/api-contract.md IP4d).
+   */
+  instanceProfileSwitch?: (
+    body: unknown,
+    id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * PUT /api/instances/{id}/address (brief 26, 26.14): the reply to the n-th
+   * save (from 1), given the parsed body `{"hostname", "port"}` and the decoded
+   * instance id. Default 200 with the affected answer and nothing running.
+   */
+  instanceAddress?: (
+    body: unknown,
+    id: string,
     n: number,
     init?: RequestInit,
   ) => Response | Promise<Response>
@@ -3109,6 +3146,36 @@ export function fakeBff(options: BffOptions = {}) {
         options.instanceLabel
           ? options.instanceLabel(body, id, n, init)
           : reply(204),
+      )
+    }
+    // The instance page's two writes of brief 26 sections 6: the instance
+    // profile switch (26.13) and the address (26.14). Both answer the affected
+    // pair, so the default says nothing runs.
+    const instanceProfileSwitch =
+      /^PUT \/api\/instances\/([^/]+)\/profile$/.exec(route)
+    if (instanceProfileSwitch) {
+      const id = decodeURIComponent(instanceProfileSwitch[1]!)
+      const n = calls.filter(
+        (c) => c.method === 'PUT' && c.path.endsWith('/profile'),
+      ).length
+      return Promise.resolve(
+        options.instanceProfileSwitch
+          ? options.instanceProfileSwitch(body, id, n, init)
+          : reply(200, { running: [], notConverged: [] }),
+      )
+    }
+    const instanceAddress = /^PUT \/api\/instances\/([^/]+)\/address$/.exec(
+      route,
+    )
+    if (instanceAddress) {
+      const id = decodeURIComponent(instanceAddress[1]!)
+      const n = calls.filter(
+        (c) => c.method === 'PUT' && c.path.endsWith('/address'),
+      ).length
+      return Promise.resolve(
+        options.instanceAddress
+          ? options.instanceAddress(body, id, n, init)
+          : reply(200, { running: [], notConverged: [] }),
       )
     }
     // An instance's model profiles (brief 16 slice 17e, served since 2d9a4c8):

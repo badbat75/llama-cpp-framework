@@ -455,40 +455,6 @@ export function CheckboxField({
   )
 }
 
-/**
- * A list of checkboxes, each with its own text; an error marks the checked
- * rows, which are the value.
- */
-export function CheckListField({
-  id,
-  label,
-  hint,
-  error,
-  rows,
-  onToggle,
-}: Common & {
-  rows: { value: string; text: string; checked: boolean; disabled: boolean }[]
-  onToggle: (row: number) => void
-}) {
-  return (
-    <GroupField id={id} label={label} hint={hint} error={error}>
-      <div className="check-list">
-        {rows.map((r, i) => (
-          <Check
-            key={r.value}
-            id={`${id}-row-${i}`}
-            text={r.text}
-            checked={r.checked}
-            disabled={r.disabled}
-            onChange={() => onToggle(i)}
-            aria={r.checked ? describes(id, error) : undefined}
-          />
-        ))}
-      </div>
-    </GroupField>
-  )
-}
-
 /** A path: a text input, the placeholder saying what an empty one means. The
  * text is typed by hand, so nothing spells, capitalizes, autocorrects it or
  * offers a value for it. The label is tied to the input, on a read-only page

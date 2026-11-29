@@ -194,7 +194,7 @@ async function openPage(
     })
     await within(main).findByRole('heading', {
       level: 2,
-      name: en('instance-server-title'),
+      name: en('instance-profile-title'),
     })
   }
   return { bff, main, field: group(main) }
@@ -214,7 +214,7 @@ function group(main: HTMLElement): HTMLElement {
 function serverTitle(main: HTMLElement): HTMLElement {
   return within(main).getByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
 }
 
@@ -386,11 +386,11 @@ function profileReads(p: Page) {
 
 test('15 C2.1: the page reads /api/profiles/server once when it opens (17d.6a) and exactly once for each further click of Add tag, and no time on typing, adding or the polls', async () => {
   const p = await openPage()
-  // 16 17d.6a: the Server profile section's switch reads the pool when the
-  // page opens, so the count starts there: what matters for the suggestions is
-  // that each opening of the pill adds exactly one read.
+  // 26.13 replaced 17d.6a's Server profile section: the Instance profile
+  // section reads the instance profile pool, so the page reads no server
+  // profile when it opens, and each opening of the pill adds exactly one read.
   const atOpen = profileReads(p).length
-  expect(atOpen, 'the page reads the pool once when it opens (17d.6a)').toBe(1)
+  expect(atOpen, 'the page reads no server profiles when it opens').toBe(0)
 
   const box = await openPill(p)
   expect(profileReads(p), 'one read for the opening').toHaveLength(atOpen + 1)

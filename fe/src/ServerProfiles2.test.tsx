@@ -179,7 +179,7 @@ async function signInInDialog(user: string) {
 
 // ── 17b.1: the create form opens ────────────────────────────────────────
 
-test('16 17b.1 (as 17b2.1 moves its place): the list page puts the server-profiles-new opener with the plus icon and aria-expanded false after the table, and pressing it opens right after it a form named by its h2, with the Name and Port fields and their hints, Create primary then Cancel, one empty status line, no alert, and the focus on Name', async () => {
+test('16 17b.1 (as 17b2.1 moves its place): the list page puts the server-profiles-new opener with the plus icon and aria-expanded false after the table, and pressing it opens right after it a form named by its h2, with the Name field and its hint (26.16: no Port), Create primary then Cancel, one empty status line, no alert, and the focus on Name', async () => {
   const { bff, main } = await loaded({ serverProfiles: ROWS })
   const t = within(main).getByRole('table')
   const intro = within(main).getByText(en('server-profiles-intro'))
@@ -236,14 +236,9 @@ test('16 17b.1 (as 17b2.1 moves its place): the list page puts the server-profil
     name.getAttribute('autocomplete'),
     'the browser does not fill a name',
   ).toBe('off')
-  const port = boxIn(form, en('server-port'))
-  expect(port.getAttribute('inputmode'), 'Port is a numeric keypad').toBe(
-    'numeric',
-  )
-  // The hints: in the DOM, shown by the field's About toggle (DESIGN 5.2).
+  // The hint: in the DOM, shown by the field's About toggle (DESIGN 5.2).
   for (const [label, key] of [
     [en('server-profile-name'), en('server-profile-name-hint')],
-    [en('server-port'), en('server-profile-port-hint')],
   ] as const) {
     const hint = within(form).getByText(key)
     expect(isHidden(hint), `${label}: the hint starts closed`).toBe(true)
@@ -270,37 +265,30 @@ test('16 17b.1 (as 17b2.1 moves its place): the list page puts the server-profil
   expect(listReads(bff), 'and reads nothing').toHaveLength(1)
 })
 
-test('16 17b.1: every time the form opens Port holds the smallest whole number from 9931 up that no row of the list the page last read has, a row with port 0 counting for nothing, computed with no request; the administrator may change or clear it', async () => {
-  const cases: [string, ServerProfile[], string][] = [
-    // The four lists of the criterion. The second carries a row whose file
-    // cannot be read (port 0), which counts for nothing.
-    ['no rows', [], '9931'],
-    [
-      '9931, 9932 and an unreadable file',
-      [row('a', 9931), row('b', 9932), row('c', 0)],
-      '9933',
-    ],
-    ['9931 and 9933', [row('a', 9931), row('b', 9933)], '9932'],
-    ['9930 only', [row('a', 9930)], '9931'],
-  ]
-  for (const [what, rows, want] of cases) {
-    const { bff, main } = await loaded({ serverProfiles: rows })
-    const form = await openForm(main)
-    const port = boxIn(form, en('server-port'))
-    expect(port.value, `${what}: Port holds ${want}`).toBe(want)
-    expect(
-      listReads(bff),
-      `${what}: the default asks for nothing`,
-    ).toHaveLength(1)
-    expect(posts(bff), `${what}: nothing is sent`).toHaveLength(0)
-    // The administrator may change it, and clear it: the check is on Create.
-    type(port, '9931')
-    expect(port.value, `${what}: it can be changed`).toBe('9931')
-    type(port, '')
-    expect(port.value, `${what}: it can be cleared`).toBe('')
-    cleanup()
-    vi.unstubAllGlobals()
-  }
+test('16 17b.1 (IP6f ruling 2026-11-29, 26.16): the create form holds the Name field alone: no Port control, no About toggle for one, and the body Create sends names no port', async () => {
+  const { bff, main } = await loaded({ serverProfiles: ROWS })
+  const form = await openForm(main)
+  expect(
+    [...form.querySelectorAll('input, select, textarea')].map((el) =>
+      el.getAttribute('id'),
+    ),
+    'one field',
+  ).toHaveLength(1)
+  expect(
+    within(form).queryAllByRole('textbox', { name: 'Port' }),
+    'no Port textbox',
+  ).toHaveLength(0)
+  expect(
+    within(form).queryAllByRole('button', { name: /Port/ }),
+    'no About Port toggle',
+  ).toHaveLength(0)
+  type(boxIn(form, en('server-profile-name')), 'edge-box')
+  press(buttonIn(form, 'create-button'))
+  await waitFor(() => expect(posts(bff)).toHaveLength(1))
+  expect(
+    Object.keys(posts(bff)[0]!.body as Record<string, unknown>).sort(),
+    'the body is the engine and the id',
+  ).toEqual(['engine', 'id'])
 })
 
 test('16 17b.1 (as 17b2.1 moves its place): the opener is there when the list is empty, after the empty text, and is not there while the list is loading or after a failed read', async () => {
@@ -311,8 +299,7 @@ test('16 17b.1 (as 17b2.1 moves its place): the opener is there when the list is
     before(within(empty.main).getByText(en('server-profiles-empty')), opener),
     'the opener is after the empty text (17b2.1)',
   ).toBe(true)
-  const form = await openForm(empty.main)
-  expect(boxIn(form, en('server-port')).value, 'and its default').toBe('9931')
+  await openForm(empty.main)
   cleanup()
   vi.unstubAllGlobals()
   // While the read is open.
@@ -346,7 +333,7 @@ test('16 17b.1 (as 17b2.1 moves its place): the opener is there when the list is
 
 // ── 17b.2: Cancel ───────────────────────────────────────────────────────
 
-test('16 17b.2: Cancel closes the form, clears its fields, its errors and its alert, and focuses the opener with aria-expanded false; pressing the opener again closes it too; opening fills Port with the default anew', async () => {
+test('16 17b.2: Cancel closes the form, clears its fields, its errors and its alert, and focuses the opener with aria-expanded false; pressing the opener again closes it too', async () => {
   const { main } = await loaded({
     serverProfiles: ROWS,
     serverProfileCreate: () =>
@@ -373,16 +360,12 @@ test('16 17b.2: Cancel closes the form, clears its fields, its errors and its al
   // Opening: empty, the default anew, no alert, no error.
   form = await openForm(main)
   expect(boxIn(form, en('server-profile-name')).value, 'Name is empty').toBe('')
-  expect(boxIn(form, en('server-port')).value, 'Port is the default').toBe(
-    '9932',
-  )
   expect(alertTexts(form), 'the alert is gone').toEqual([])
   expect(
     within(form).queryByText(en('field-error-required')),
     'no error',
   ).toBeNull()
   // An error, then the opener closes it and the next opening is clean.
-  type(boxIn(form, en('server-port')), '9999')
   press(buttonIn(form, 'create-button'))
   await within(form).findByText(en('field-error-required'))
   press(opener)
@@ -394,9 +377,6 @@ test('16 17b.2: Cancel closes the form, clears its fields, its errors and its al
     'the error is gone',
   ).toBeNull()
   expect(boxIn(form, en('server-profile-name')).value, 'Name is empty').toBe('')
-  expect(boxIn(form, en('server-port')).value, 'Port is the default anew').toBe(
-    '9932',
-  )
 })
 
 // ── 17b.3: client checks ────────────────────────────────────────────────
@@ -405,7 +385,6 @@ test('16 17b.3: Create with an empty Name shows field-error-required under Name,
   const { bff, main } = await loaded({ serverProfiles: ROWS })
   const form = await openForm(main)
   const name = boxIn(form, en('server-profile-name'))
-  const port = boxIn(form, en('server-port'))
   press(buttonIn(form, 'create-button'))
   const error = await within(form).findByText(en('field-error-required'))
   expect(before(name, error), 'the error is under the control').toBe(true)
@@ -414,58 +393,7 @@ test('16 17b.3: Create with an empty Name shows field-error-required under Name,
     en('field-error-required'),
   )
   expect(document.activeElement, 'the focus moves to Name').toBe(name)
-  expect(port.getAttribute('aria-invalid'), 'Port is not marked').toBeNull()
   expect(within(form).queryAllByRole('alert'), 'no alert').toHaveLength(0)
-  expect(posts(bff), 'nothing is sent').toHaveLength(0)
-})
-
-test('16 17b.3: Create with Port cleared, or a value that is not a whole number from 1 to 65535, shows field-error-number with 1 and 65535 under Port, marks and focuses it, and sends nothing', async () => {
-  const want = en('field-error-number', '1', '65535')
-  for (const value of ['', '9931.5', 'abc', '0', '65536', '-1']) {
-    const { bff, main } = await loaded({ serverProfiles: ROWS })
-    const form = await openForm(main)
-    const name = boxIn(form, en('server-profile-name'))
-    const port = boxIn(form, en('server-port'))
-    type(name, 'edge-box')
-    type(port, value)
-    press(buttonIn(form, 'create-button'))
-    const error = await within(form).findByText(want)
-    expect(before(port, error), `${value}: the error is under Port`).toBe(true)
-    expect(port.getAttribute('aria-invalid'), `${value}: Port is invalid`).toBe(
-      'true',
-    )
-    expect(described(port), `${value}: described by its error`).toContain(want)
-    expect(
-      name.getAttribute('aria-invalid'),
-      `${value}: Name is not marked`,
-    ).toBeNull()
-    expect(document.activeElement, `${value}: the focus moves to Port`).toBe(
-      port,
-    )
-    expect(posts(bff), `${value}: nothing is sent`).toHaveLength(0)
-    cleanup()
-    vi.unstubAllGlobals()
-  }
-})
-
-test('16 17b.3: with Name empty and Port cleared both are marked and each shows its own error, and the focus moves to Name, the first of them', async () => {
-  const { bff, main } = await loaded({ serverProfiles: ROWS })
-  const form = await openForm(main)
-  const name = boxIn(form, en('server-profile-name'))
-  const port = boxIn(form, en('server-port'))
-  type(port, '')
-  press(buttonIn(form, 'create-button'))
-  await within(form).findByText(en('field-error-number', '1', '65535'))
-  expect(
-    within(form).getByText(en('field-error-required')),
-    'Name speaks too',
-  ).toBeTruthy()
-  expect(name.getAttribute('aria-invalid'), 'Name is invalid').toBe('true')
-  expect(port.getAttribute('aria-invalid'), 'Port is invalid').toBe('true')
-  expect(
-    document.activeElement,
-    'the focus is on the first invalid field',
-  ).toBe(name)
   expect(posts(bff), 'nothing is sent').toHaveLength(0)
 })
 
@@ -489,30 +417,11 @@ test('16 17b.3: a client check moves the focus to the field after its error rend
     cleanup()
     vi.unstubAllGlobals()
   }
-  // Port cleared, Name filled: the focus goes to Port.
-  {
-    const { main } = await loaded({ serverProfiles: ROWS })
-    const form = await openForm(main)
-    const port = boxIn(form, en('server-port'))
-    const text = en('field-error-number', '1', '65535')
-    const at = watchFocus(port, form, text)
-    type(boxIn(form, en('server-profile-name')), 'edge-box')
-    type(port, '')
-    press(buttonIn(form, 'create-button'))
-    await within(form).findByText(text)
-    expect(at.focused, 'the focus landed on Port').toBe(true)
-    expect(at.inForm, 'the error was in the DOM when the focus landed').toBe(
-      true,
-    )
-    expect(at.described, 'Port named it when the focus landed').toContain(text)
-    cleanup()
-    vi.unstubAllGlobals()
-  }
 })
 
 // ── 17b.5: refusals ─────────────────────────────────────────────────────
 
-test('16 17b.4: a valid form sends POST /api/profiles/server with the engine, the trimmed Name and the port as a number; the status reads create-creating with both buttons aria-disabled and a second Create sends nothing; 201 goes to the reply’s page and its h1 takes the focus', async () => {
+test('16 17b.4: a valid form sends POST /api/profiles/server with the engine and the trimmed Name (26.16: no port); the status reads create-creating with both buttons aria-disabled and a second Create sends nothing; 201 goes to the reply’s page and its h1 takes the focus', async () => {
   const gate = deferred()
   const { bff, main } = await loaded({
     serverProfiles: ROWS,
@@ -520,7 +429,6 @@ test('16 17b.4: a valid form sends POST /api/profiles/server with the engine, th
   })
   const form = await openForm(main)
   type(boxIn(form, en('server-profile-name')), '  edge-box  ')
-  type(boxIn(form, en('server-port')), '9932')
   const create = buttonIn(form, 'create-button')
   const cancel = buttonIn(form, 'create-cancel')
   press(create)
@@ -542,7 +450,6 @@ test('16 17b.4: a valid form sends POST /api/profiles/server with the engine, th
   expect(posts(bff)[0]!.body, 'the body of the contract').toEqual({
     engine: 'llama.cpp',
     id: 'edge-box',
-    port: 9932,
   })
   gate.resolve(reply(201, { id: 'edge-box' }))
   await flushTasks()
@@ -607,11 +514,10 @@ test('16 17b.4: while the POST runs Cancel is aria-disabled and a click on it cl
 
 // ── 17b.5: refusals ─────────────────────────────────────────────────────
 
-/** A create form typed with `name` and `port`, Create pressed, answered `answer`. */
+/** A create form typed with `name`, Create pressed, answered `answer`. */
 async function refused(
   answer: () => Response | Promise<Response>,
   name = 'edge-box',
-  port = '9932',
 ) {
   const { bff, main } = await loaded({
     serverProfiles: ROWS,
@@ -619,12 +525,11 @@ async function refused(
   })
   const form = await openForm(main)
   type(boxIn(form, en('server-profile-name')), name)
-  type(boxIn(form, en('server-port')), port)
   press(buttonIn(form, 'create-button'))
   return { bff, main, form }
 }
 
-test('16 17b.5: a 422 with field id puts api-server-profile-bad-id under Name, marks it and focuses it, and a 422 with field port puts api-not-whole-number-in-range under Port, marks it and focuses it', async () => {
+test('16 17b.5: a 422 with field id puts api-server-profile-bad-id under Name, marks it and focuses it', async () => {
   // field id.
   {
     const { bff, form } = await refused(
@@ -648,39 +553,12 @@ test('16 17b.5: a 422 with field id puts api-server-profile-bad-id under Name, m
       'the field error is not the alert',
     ).toHaveLength(0)
     expect(
-      boxIn(form, en('server-port')).value,
-      'Port keeps what was typed',
-    ).toBe('9932')
-    expect(
       boxIn(form, en('server-profile-name')).value,
       'Name keeps it too',
     ).toBe('Edge Box')
     expect(posts(bff), 'one request').toHaveLength(1)
     cleanup()
     vi.unstubAllGlobals()
-  }
-  // field port. The args are the bff's `[key, text, min, max]`. The port typed
-  // is one the client check of 17b.3 accepts (a whole number of the range):
-  // anything else is refused in words before anything is sent, so no 422 with
-  // `field` port could ever arrive.
-  {
-    const args = ['port', '9932', '1', '65535']
-    const { form } = await refused(
-      () =>
-        reply(422, { key: 'not-whole-number-in-range', args, field: 'port' }),
-      'Edge Box',
-      '9932',
-    )
-    const text = en('api-not-whole-number-in-range', ...args)
-    const port = boxIn(form, en('server-port'))
-    const error = await within(form).findByText(text)
-    expect(before(port, error), 'the text is under Port').toBe(true)
-    expect(port.getAttribute('aria-invalid'), 'Port is marked').toBe('true')
-    expect(described(port), 'Port is described by it').toContain(text)
-    expect(document.activeElement, 'the focus is on Port').toBe(port)
-    expect(within(form).queryAllByRole('alert'), 'not the alert').toHaveLength(
-      0,
-    )
   }
 })
 
@@ -710,29 +588,6 @@ test('16 17b.5: a refusal with a field moves the focus there after its text rend
     expect(at.described, 'Name named it when the focus landed').toContain(text)
     cleanup()
     vi.unstubAllGlobals()
-  }
-  // field port: the focus goes to Port. The port typed is one the client check
-  // of 17b.3 accepts, so the reply can arrive.
-  {
-    const args = ['port', '9932', '1', '65535']
-    const text = en('api-not-whole-number-in-range', ...args)
-    const { main } = await loaded({
-      serverProfiles: ROWS,
-      serverProfileCreate: () =>
-        reply(422, { key: 'not-whole-number-in-range', args, field: 'port' }),
-    })
-    const form = await openForm(main)
-    const port = boxIn(form, en('server-port'))
-    const at = watchFocus(port, form, text)
-    type(boxIn(form, en('server-profile-name')), 'edge-box')
-    type(port, '9932')
-    press(buttonIn(form, 'create-button'))
-    await within(form).findByText(text)
-    expect(at.focused, 'the focus landed on Port').toBe(true)
-    expect(at.inForm, 'the text was in the DOM when the focus landed').toBe(
-      true,
-    )
-    expect(at.described, 'Port named it when the focus landed').toContain(text)
   }
 })
 
@@ -798,10 +653,6 @@ test('16 17b.5: field engine, 409 client-server-profile-exists, a 422 with an un
       boxIn(form, en('server-profile-name')).value,
       `${what}: Name keeps what was typed`,
     ).toBe('edge-box')
-    expect(
-      boxIn(form, en('server-port')).value,
-      `${what}: Port keeps what was typed`,
-    ).toBe('9932')
     expect(posts(bff), `${what}: one request`).toHaveLength(1)
     cleanup()
     vi.unstubAllGlobals()
@@ -851,7 +702,6 @@ test('16 17b.5: a 401 says session-ended-retry with a Sign in after it in the fo
   expect(boxIn(form, en('server-profile-name')).value, 'the name stays').toBe(
     'edge-box',
   )
-  expect(boxIn(form, en('server-port')).value, 'the port stays').toBe('9932')
   expect(document.activeElement, 'the focus returns to Create').toBe(
     buttonIn(form, 'create-button'),
   )

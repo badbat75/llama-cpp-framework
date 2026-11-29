@@ -89,14 +89,14 @@ function deleteButton(main: HTMLElement): HTMLElement {
   return within(main).getByRole('button', { name: en('server-profile-delete') })
 }
 
-/** The Server form's Port box: the page's own field, used to make the page
+/** The Server form's Batch threads box: the page's own field, used to make the page
  *  hold an edit. */
-function portBox(main: HTMLElement): HTMLInputElement {
-  const g = within(main).queryByRole('group', { name: en('server-port') })
+function batchBox(main: HTMLElement): HTMLInputElement {
+  const g = within(main).queryByRole('group', { name: 'Batch threads' })
   return (
     g
-      ? within(g).getByRole('textbox', { name: en('server-port') })
-      : within(main).getByRole('textbox', { name: en('server-port') })
+      ? within(g).getByRole('textbox', { name: 'Batch threads' })
+      : within(main).getByRole('textbox', { name: 'Batch threads' })
   ) as HTMLInputElement
 }
 
@@ -331,7 +331,7 @@ test('22 D4.10: the Delete’s state does not follow the form’s dirty state: a
     deleteButton(main).getAttribute('aria-disabled'),
     'active at rest',
   ).not.toBe('true')
-  fireEvent.change(portBox(main), { target: { value: '9999' } })
+  fireEvent.change(batchBox(main), { target: { value: '20' } })
   expect(
     deleteButton(main).getAttribute('aria-disabled'),
     '22 D4.10: still active with the page holding an edit',
@@ -343,7 +343,7 @@ test('22 D4.10: the Delete’s state does not follow the form’s dirty state: a
     deleteButton(used.main).getAttribute('aria-disabled'),
     'disabled at rest',
   ).toBe('true')
-  fireEvent.change(portBox(used.main), { target: { value: '9999' } })
+  fireEvent.change(batchBox(used.main), { target: { value: '20' } })
   expect(
     deleteButton(used.main).getAttribute('aria-disabled'),
     '22 D4.10: still disabled with the page holding an edit',

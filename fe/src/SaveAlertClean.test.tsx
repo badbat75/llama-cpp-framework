@@ -23,8 +23,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred, en, reply, stubDialog, type BffOptions } from './test/bff.ts'
 import {
   AS_LOADED,
-  BIND,
-  BIND_LOCALHOST,
   TOP_K,
   ID,
   LOG_LEVEL,
@@ -76,7 +74,7 @@ import {
 const MODE_DIRTY = 'false'
 /** The edit of the Server rows: Port typed to this, the loaded number typed
  * back makes the form clean. */
-const PORT_DIRTY = '8081'
+const PORT_DIRTY = '9'
 /** The 422 of 198h's Pooling row (142), and one on a field with nothing to
  * focus, answered `save-refused-at` (198a). */
 const POOLING_ARGS = ['pooling', 'mean', 'default, none, mean, cls, last, rank']
@@ -245,7 +243,7 @@ const SERVER_ROWS: Row[] = [
     mark: {
       label: PORT,
       kind: 'box',
-      text: en('field-error-number', '1', '65535'),
+      text: en('field-error-number', '1', '32'),
       keeps: false,
     },
   },
@@ -716,12 +714,6 @@ const webuiBox = clickMoves((main) =>
     { name: WEBUI_TOGGLE },
   ),
 )
-const bindRow = clickMoves((main) =>
-  within(within(main).getByRole('group', { name: BIND })).getByRole(
-    'checkbox',
-    { name: BIND_LOCALHOST },
-  ),
-)
 const toggleCheckbox = clickMoves(toggleBox)
 
 test('198d, the Server page: the alert goes when a text is typed back exactly, and when a checkbox is re-ticked, and stays while an edit is left', async () => {
@@ -743,7 +735,7 @@ test('198d, the Server page: the alert goes when a text is typed back exactly, a
   )
 })
 
-test('198d, the Server page: the alert goes with a select back on its loaded option, and with Bind to rows back as loaded, and stays while an edit is left', async () => {
+test('198d, the Server page: the alert goes with a select back on its loaded option, and stays while an edit is left', async () => {
   await routeGoes(
     () => serverLoaded(() => reply(500, {})),
     SERVER_PUT,
@@ -752,14 +744,6 @@ test('198d, the Server page: the alert goes with a select back on its loaded opt
     selectMoves(LOG_LEVEL, '2'),
     portText,
     "the select's loaded option",
-  )
-  await routeGoes(
-    () => serverLoaded(() => reply(500, {})),
-    SERVER_PUT,
-    serverStatus,
-    bindRow,
-    portText,
-    'the Bind to row back',
   )
 })
 
@@ -804,7 +788,7 @@ test('198d, the model profile page: the alert goes with a select back on its loa
 
 // ── 198f: the bar goes quiet, not loud ────────────────────────────────────
 
-test('198f, the Server page: 198h: after the 503, Port typed back. The focus stays on Port, no focusable control is removed, nothing is announced, the status line is empty and Save stays disabled; typing 8082 shows no alert', async () => {
+test('198f, the Server page: 198h: after the 503, Port typed back. The focus stays on Port, no focusable control is removed, nothing is announced, the status line is empty and Save stays disabled; typing 10 shows no alert', async () => {
   const { bff, main } = await serverLoaded(() =>
     reply(503, { key: 'client-unavailable', args: [] }),
   )
@@ -820,11 +804,11 @@ test('198f, the Server page: 198h: after the 503, Port typed back. The focus sta
   typeInput(port, PORT_LOADED)
   expectQuiet(main, status, port, was, UNAVAILABLE, 'the alert that went')
   expectNoAlert(status, 'the clean form')
-  // Port 8082: the form is dirty again, and the alert is not back (198h).
-  typeInput(port, '8082')
-  expectDirty(main, status, 'the form at 8082')
-  expectNotAnnounced(main, UNAVAILABLE, 'the form at 8082')
-  expectNoAlert(status, 'the form at 8082')
+  // Batch threads 10: the form is dirty again, and the alert is not back (198h).
+  typeInput(port, '10')
+  expectDirty(main, status, 'the form at 10')
+  expectNotAnnounced(main, UNAVAILABLE, 'the form at 10')
+  expectNoAlert(status, 'the form at 10')
 })
 
 test('198f, the model profile page: the alert going leaves the focus on the select just used, keeps every focusable control focusable, announces nothing, leaves the status line empty and keeps Save disabled', async () => {

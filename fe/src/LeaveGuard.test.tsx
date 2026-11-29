@@ -177,7 +177,7 @@ function type(input: HTMLElement, value: string) {
 
 /** A dirty form: Port changed from 8580 to 8581. */
 function editPort(main: HTMLElement) {
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
 }
 
 function saveButton(main: HTMLElement): HTMLElement {
@@ -287,7 +287,7 @@ heavyTest('warm-up: the app mounts and shows main', () => {
 
 test('1b.38b: a hash typed while dirty is put back, the page and its edits stay, the discard dialog opens with Keep editing focused', async () => {
   const { main } = await loaded()
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   type(port, 'abc')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
@@ -299,9 +299,9 @@ test('1b.38b: a hash typed while dirty is put back, the page and its edits stay,
   expect(window.location.hash, 'the address is the profile page again').toBe(
     '#/profiles/server/default',
   )
-  expect(box(main, 'Port'), 'the same form, not a remount').toBe(port)
+  expect(box(main, 'Batch threads'), 'the same form, not a remount').toBe(port)
   expect(port.value, 'the edit stays').toBe('abc')
-  expectError(port, en('field-error-number', '1', '65535'), 'the field error')
+  expectError(port, en('field-error-number', '1', '32'), 'the field error')
   expect(status(main).textContent, 'the bar status stays as it was').toBe(
     en('save-unsaved'),
   )
@@ -328,7 +328,7 @@ test('1b.38b: Back while dirty is put back, the form and the bar alert stay, and
   editPort(main)
   await save(main, bff)
   expectAlert(main, en('api-server-changed-elsewhere'))
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   const h1 = pageH1(main, 'default')
   await navReady()
   await pressBack()
@@ -337,8 +337,8 @@ test('1b.38b: Back while dirty is put back, the form and the bar alert stay, and
   expect(window.location.hash, 'the address is the profile page again').toBe(
     '#/profiles/server/default',
   )
-  expect(box(main, 'Port'), 'the same form, not a remount').toBe(port)
-  expect(port.value, 'the edit stays').toBe('8581')
+  expect(box(main, 'Batch threads'), 'the same form, not a remount').toBe(port)
+  expect(port.value, 'the edit stays').toBe('17')
   expectAlert(main, en('api-server-changed-elsewhere'), 'the bar alert stays')
   expect(status(main).textContent).toBe(en('save-unsaved'))
   expect(document.title).toBe(en('page-title', 'default'))
@@ -359,7 +359,7 @@ test('1b.38b: Back while dirty is put back, the form and the bar alert stay, and
 
 test('1b.38b: after a Sign out on the Overview, a typed hash to that hash on the instance page asks: no token is left over', async () => {
   const { main } = await loadedAfterSignOutOnOverview()
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   editPort(main)
   await typeHash('#/')
 
@@ -367,7 +367,7 @@ test('1b.38b: after a Sign out on the Overview, a typed hash to that hash on the
   expect(window.location.hash, 'the address is the profile page again').toBe(
     '#/profiles/server/default',
   )
-  expect(port.value, 'the edit is still there').toBe('8581')
+  expect(port.value, 'the edit is still there').toBe('17')
   expect(document.activeElement, 'Keep editing is focused first').toBe(
     keepButton(d),
   )
@@ -375,7 +375,7 @@ test('1b.38b: after a Sign out on the Overview, a typed hash to that hash on the
 
 test('1b.38b: after a Sign out on the Overview, Back to the Overview asks: the same token', async () => {
   const { main } = await loadedAfterSignOutOnOverview()
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   editPort(main)
   await pressBack()
 
@@ -383,14 +383,14 @@ test('1b.38b: after a Sign out on the Overview, Back to the Overview asks: the s
   expect(window.location.hash, 'the address is the profile page again').toBe(
     '#/profiles/server/default',
   )
-  expect(port.value, 'the edit is still there').toBe('8581')
+  expect(port.value, 'the edit is still there').toBe('17')
 })
 
 // ── 38c: Keep editing ───────────────────────────────────────────────────
 
 test('1b.38c: Keep editing keeps the address and the edits, puts the focus back on the field, and sends nothing', async () => {
   const { bff, main } = await loaded()
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   editPort(main)
   port.focus()
   await typeHash('#/profiles/model')
@@ -402,7 +402,7 @@ test('1b.38c: Keep editing keeps the address and the edits, puts the focus back 
   expect(window.location.hash, 'the address stays the instance page').toBe(
     '#/profiles/server/default',
   )
-  expect(port.value, 'the edit stays').toBe('8581')
+  expect(port.value, 'the edit stays').toBe('17')
   expect(document.activeElement, 'focus back on the field that had it').toBe(
     port,
   )
@@ -412,7 +412,7 @@ test('1b.38c: Keep editing keeps the address and the edits, puts the focus back 
 
 test('1b.38c (38a): Escape in the guard dialog is Keep editing, focus back on the field', async () => {
   const { bff, main } = await loaded()
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   editPort(main)
   port.focus()
   await typeHash('#/profiles/model')
@@ -422,7 +422,7 @@ test('1b.38c (38a): Escape in the guard dialog is Keep editing, focus back on th
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await flushTasks()
   expect(window.location.hash).toBe('#/profiles/server/default')
-  expect(port.value).toBe('8581')
+  expect(port.value).toBe('17')
   expect(document.activeElement, 'focus back on the field').toBe(port)
   expect(bff.to('PUT', PUT), 'nothing is sent').toHaveLength(0)
 })
@@ -584,16 +584,16 @@ test('1b.38e (33b): an edit made while the PUT runs leaves the form dirty, and a
   editPort(main)
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(bff.to('PUT', PUT)).toHaveLength(1))
-  type(box(main, 'Port'), '8582')
+  type(box(main, 'Batch threads'), '18')
   resolve(reply(200, { revision: 'r-2', running: false }))
   await within(main).findByText(en('save-unsaved'))
 
   await typeHash('#/profiles/model')
   const d = await discardDialog()
   expect(window.location.hash).toBe('#/profiles/server/default')
-  expect(box(main, 'Port').value).toBe('8582')
+  expect(box(main, 'Batch threads').value).toBe('18')
   await keep(d)
-  expect(box(main, 'Port').value).toBe('8582')
+  expect(box(main, 'Batch threads').value).toBe('18')
 })
 
 // ── 38f: while the session has ended ────────────────────────────────────
@@ -602,7 +602,7 @@ test('1b.38f (36a): a typed hash while the session has ended asks the same, and 
   const { bff, main } = await loaded({
     serverProfileSave: () => reply(401, { key: 'session-required', args: [] }),
   })
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   editPort(main)
   await save(main, bff)
   await within(main).findByText(en('session-ended'))
@@ -611,11 +611,11 @@ test('1b.38f (36a): a typed hash while the session has ended asks the same, and 
   await typeHash('#/profiles/model')
   const d = await discardDialog()
   expect(window.location.hash).toBe('#/profiles/server/default')
-  expect(port.value).toBe('8581')
+  expect(port.value).toBe('17')
   await keep(d)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(window.location.hash).toBe('#/profiles/server/default')
-  expect(port.value, 'the edits stay').toBe('8581')
+  expect(port.value, 'the edits stay').toBe('17')
   expectAlert(main, en('session-ended'), 'the session-ended alert stays')
   expect(document.activeElement, 'focus back on the field').toBe(port)
 })
@@ -678,7 +678,7 @@ test('1b.38g: the dialog opened by a link takes the latest hash asked for', asyn
 
 test('1b.38g: Keep editing after a second typed hash returns the focus to the field that had it when the first hashchange came', async () => {
   const { main } = await loaded()
-  const port = box(main, 'Port')
+  const port = box(main, 'Batch threads')
   editPort(main)
   port.focus()
   await typeHash('#/profiles/model')
@@ -699,6 +699,6 @@ test('1b.38h: a hash equal to the one shown fires no hashchange, asks nothing an
   await typeHash('#/profiles/server/default')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(window.location.hash).toBe('#/profiles/server/default')
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
   expect(status(main).textContent).toBe(en('save-unsaved'))
 })

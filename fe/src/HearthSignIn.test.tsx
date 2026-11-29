@@ -140,9 +140,9 @@ test('H7.1 guard: the sign-in dialog a save bar opens is exactly what it is toda
       name: en('server-network'),
     })
     const port = within(
-      within(main).getByRole('group', { name: 'Port' }),
-    ).getByRole('textbox', { name: 'Port' }) as HTMLInputElement
-    fireEvent.change(port, { target: { value: '8581' } })
+      within(main).getByRole('group', { name: 'Batch threads' }),
+    ).getByRole('textbox', { name: 'Batch threads' }) as HTMLInputElement
+    fireEvent.change(port, { target: { value: '17' } })
     fireEvent.click(
       within(main).getByRole('button', { name: en('save-button') }),
     )

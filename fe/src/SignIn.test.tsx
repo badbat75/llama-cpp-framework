@@ -269,9 +269,9 @@ test('1a.14b, 36: in the session-ended sign-in dialog the refusal shows inside i
       name: en('server-network'),
     })
     const port = within(
-      within(main).getByRole('group', { name: 'Port' }),
-    ).getByRole('textbox', { name: 'Port' }) as HTMLInputElement
-    type(port, '8581')
+      within(main).getByRole('group', { name: 'Batch threads' }),
+    ).getByRole('textbox', { name: 'Batch threads' }) as HTMLInputElement
+    type(port, '17')
     fireEvent.click(
       within(main).getByRole('button', { name: en('save-button') }),
     )
@@ -301,7 +301,7 @@ test('1a.14b, 36: in the session-ended sign-in dialog the refusal shows inside i
     expect(user.value).toBe('bob')
     expect(document.activeElement).toBe(user)
     // The page keeps its edit.
-    expect(port.value).toBe('8581')
+    expect(port.value).toBe('17')
     // Cancel closes the dialog.
     fireEvent.click(
       within(d).getByRole('button', { name: en('signin-cancel') }),

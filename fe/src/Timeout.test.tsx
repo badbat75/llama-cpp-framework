@@ -160,10 +160,9 @@ function type(input: HTMLElement, value: string) {
 }
 
 function portBox(main: HTMLElement): HTMLInputElement {
-  return within(within(main).getByRole('group', { name: 'Port' })).getByRole(
-    'textbox',
-    { name: 'Port' },
-  )
+  return within(
+    within(main).getByRole('group', { name: 'Batch threads' }),
+  ).getByRole('textbox', { name: 'Batch threads' })
 }
 
 function inactiveSet(main: HTMLElement): boolean[] {
@@ -186,7 +185,7 @@ function serverTitle(main: HTMLElement): HTMLElement {
     form ??
     within(main).getByRole('heading', {
       level: 2,
-      name: en('instance-server-title'),
+      name: en('instance-profile-title'),
     })
   )
 }
@@ -254,7 +253,7 @@ test('1c.47d, 47e: a save held to 120 000 ms shows save-timeout in the bar alert
         ? h.answer(init)
         : reply(200, { revision: 'r-2', running: false }),
   })
-  type(portBox(main), '8581')
+  type(portBox(main), '17')
   fireEvent.click(button(main, 'save-button'))
   await flush()
   expect(bff.to(...PUT)).toHaveLength(1)
@@ -271,7 +270,7 @@ test('1c.47d, 47e: a save held to 120 000 ms shows save-timeout in the bar alert
   expect(within(main).queryByText(en('save-failed')), 'not "Not saved"').toBe(
     null,
   )
-  expect(portBox(main).value, 'the edit is kept').toBe('8581')
+  expect(portBox(main).value, 'the edit is kept').toBe('17')
   expect(saveStatus(main).textContent, 'still dirty').toBe(en('save-unsaved'))
   expect(
     button(main, 'save-button').getAttribute('aria-disabled') ?? 'false',
@@ -288,7 +287,7 @@ test('1c.47d, 47e: a save held to 120 000 ms shows save-timeout in the bar alert
   expect(bff.to(...PUT)).toHaveLength(2)
   expect(bff.to(...PUT)[1]!.body, 'the same revision').toMatchObject({
     revision: 'r-1731628800-42',
-    values: { Port: 8581 },
+    values: { ThreadsBatch: 17 },
   })
 })
 

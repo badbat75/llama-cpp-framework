@@ -311,7 +311,6 @@ async function createForm(answer: () => Response) {
     within(form).getByRole('textbox', { name: en('server-profile-name') }),
     'edge-box',
   )
-  type(within(form).getByRole('textbox', { name: en('server-port') }), '9932')
   press(within(form).getByRole('button', { name: en('create-button') }))
   return { bff, main, form }
 }

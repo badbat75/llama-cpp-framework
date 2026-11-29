@@ -27,7 +27,6 @@ import {
 import Dialog from './Dialog.tsx'
 import { FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
-import { InstanceLink, type NameOf } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import {
@@ -36,7 +35,7 @@ import {
   RowDelete,
   useRowDelete,
 } from './RowDelete.tsx'
-import { serverProfileHref } from './route.ts'
+import { instanceProfileHref, serverProfileHref } from './route.ts'
 import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { Lines, Loading, LoadingText } from './Skeleton.tsx'
@@ -45,12 +44,9 @@ import { t } from './strings.ts'
 /** One row of the pool, as the page reads it. */
 type ServerProfile = {
   id: string
-  /** The port, null when the reply's is not a number (17a.4 reads it as 0,
-   *  which is not the same as a file naming no port). */
-  port: number | null
   tags: string[]
-  /** The instance that runs it, null when none does. */
-  instance: string | null
+  /** The instance profiles that name it, in the pool's order (26.16). */
+  usedBy: string[]
 }
 
 /** The row of a reply body, null when the item names nothing to open: an id
@@ -61,14 +57,12 @@ function rowOf(value: unknown): ServerProfile | null {
   if (typeof item.id !== 'string' || item.id === '') return null
   return {
     id: item.id,
-    port: typeof item.port === 'number' ? item.port : null,
     tags: Array.isArray(item.tags)
       ? item.tags.filter((tag): tag is string => typeof tag === 'string')
       : [],
-    instance:
-      typeof item.instance === 'string' && item.instance !== ''
-        ? item.instance
-        : null,
+    usedBy: Array.isArray(item.usedBy)
+      ? item.usedBy.filter((one): one is string => typeof one === 'string')
+      : [],
   }
 }
 
@@ -101,16 +95,11 @@ async function readServerPool(): Promise<Answer> {
 export default function ServerProfiles({
   onSignedOut,
   onRenewed,
-  nameOf,
 }: {
   /** The session a read says is gone. */
   onSignedOut: (reason: SignedOut) => void
   /** A sign-in in the form's dialog: true when the page stays. */
   onRenewed: (session: Session) => boolean
-  /** The name of an instance by its id (16 17f.4): the Used by cell says the
-   * word the menu uses, not the key, and keeps the id only when the name is
-   * shared (22 D4.37). */
-  nameOf: NameOf
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
@@ -168,7 +157,6 @@ export default function ServerProfiles({
           onRenewed={onRenewed}
           onReload={reload}
           onReread={reread}
-          nameOf={nameOf}
         />
       </section>
     </>
@@ -184,15 +172,11 @@ function Body({
   onRenewed,
   onReload,
   onReread,
-  nameOf,
 }: {
   answer: Answer | undefined
   onRenewed: (session: Session) => boolean
   onReload: () => void
   onReread: () => Promise<string[] | null>
-  /** The name of an instance by its id, with the shared-name rule the Used by
-   *  cell keeps (22 D4.37). */
-  nameOf: NameOf
 }) {
   const uid = useId()
   // The list's own lines, above the table (22 D4.6).
@@ -288,7 +272,6 @@ function Body({
             <thead>
               <tr>
                 <th scope="col">{t('server-profiles-column-name')}</th>
-                <th scope="col">{t('server-profiles-column-port')}</th>
                 <th scope="col">{t('server-profiles-column-tags')}</th>
                 <th scope="col">{t('server-profiles-column-used-by')}</th>
                 {/* The column of the row's actions (22 D4.23): its word is for
@@ -308,28 +291,21 @@ function Body({
                     <td>
                       <a href={serverProfileHref(p.id)}>{p.id}</a>
                     </td>
-                    {/* The port as text: 0 is the file that names none, and an
-                        empty cell says that better than a zero; a port that is
-                        not a number shows 0 (17a.4). */}
-                    <td>
-                      {p.port === null
-                        ? '0'
-                        : p.port === 0
-                          ? ''
-                          : String(p.port)}
-                    </td>
                     <td>{p.tags.join(', ')}</td>
                     <td>
-                      {p.instance === null ? (
+                      {p.usedBy.length === 0 ? (
                         <span className="muted">
                           {t('server-profiles-unused')}
                         </span>
                       ) : (
-                        // The name the menu uses, and the id it is the key of
-                        // right after the link (16 17f.4, as 22 D4.34 amends
-                        // it): two instances named alike are told apart, and
-                        // what a reader hears as the link is the name alone.
-                        <InstanceLink id={p.instance} nameOf={nameOf} />
+                        // The instance profiles that name it, each a link
+                        // named by its id (26.16).
+                        p.usedBy.map((one, n) => (
+                          <Fragment key={one}>
+                            {n > 0 && ', '}
+                            <a href={instanceProfileHref(one)}>{one}</a>
+                          </Fragment>
+                        ))
                       )}
                     </td>
                     {/* The row's actions (22 D4.23): the trash can alone, in
@@ -339,11 +315,11 @@ function Body({
                         domId={`${uid}-delete-${p.id}`}
                         name={t('server-profiles-delete-row', p.id)}
                         reason={
-                          p.instance === null
+                          p.usedBy.length === 0
                             ? null
                             : t('server-profiles-delete-in-use')
                         }
-                        disabled={p.instance !== null}
+                        disabled={p.usedBy.length > 0}
                         busy={del.deleting}
                         open={del.confirming === p.id}
                         onPress={() => del.open(p.id)}
@@ -352,7 +328,7 @@ function Body({
                   </tr>
                   {del.confirming === p.id && (
                     <ConfirmRow
-                      columns={5}
+                      columns={4}
                       question={t('server-profiles-delete-question', p.id)}
                       status={del.status}
                       alert={del.alert}
@@ -368,13 +344,13 @@ function Body({
           </table>
         </div>
       )}
-      <Create rows={rows} onRenewed={onRenewed} onReload={onReload} />
+      <Create onRenewed={onRenewed} onReload={onReload} />
       {/* The reasons the disabled − describe (22 D4.2): out of the cells, and
           after the list's own controls, so the line is all that stands above
           the table and the + keeps its place after the box. */}
       <DeleteReasons
         items={rows
-          .filter((p) => p.instance !== null)
+          .filter((p) => p.usedBy.length > 0)
           .map((p) => ({
             id: `${uid}-delete-${p.id}`,
             reason: t('server-profiles-delete-in-use'),
@@ -392,27 +368,6 @@ function Body({
       )}
     </>
   )
-}
-
-/** The range of the port a create accepts, the bounds the field's check names
- * in its words, and the first port of the default (17b.1, 17b.3). */
-const PORT_MIN = 1
-const PORT_MAX = 65535
-const PORT_DEFAULT_FROM = 9931
-
-/** The Port the form fills in: the smallest whole number of the default's
- * range that no row of the list the page last read uses, computed here with no
- * request; empty when every one is taken (17b.1). The file naming no port (0)
- * counts for nothing. */
-function defaultPort(rows: ServerProfile[]): string {
-  const taken = new Set<number>()
-  for (const row of rows) {
-    if (typeof row.port === 'number' && row.port > 0) taken.add(row.port)
-  }
-  for (let port = PORT_DEFAULT_FROM; port <= PORT_MAX; port++) {
-    if (!taken.has(port)) return String(port)
-  }
-  return ''
 }
 
 /** The create answers with the words of its own keys; each key is one literal
@@ -437,21 +392,18 @@ const CREATE_REFUSALS: RefusalTable = {
 }
 
 /** The create form in place (fe/DESIGN.md 5.2, 16 17b.1 to 17b.5): the opener
- * discloses a form right after it, whose Port holds the default of the rows
- * anew every time it opens. Everything the reader typed is the form's own, so
+ * discloses a form right after it, whose one field is the Name (26.16: the
+ * port is the instance's). Everything the reader typed is the form's own, so
  * closing it clears all of it. */
 function Create({
-  rows,
   onRenewed,
   onReload,
 }: {
-  rows: ServerProfile[]
   onRenewed: (session: Session) => boolean
   onReload: () => void
 }) {
   const uid = useId()
   const nameId = `${uid}-name`
-  const portId = `${uid}-port`
   const opener = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   // A create is in flight: the form stays open with it (17b review R1).
@@ -483,8 +435,6 @@ function Create({
       {open && (
         <CreateForm
           nameId={nameId}
-          portId={portId}
-          rows={rows}
           sendingRef={sendingRef}
           onClose={close}
           onRenewed={onRenewed}
@@ -495,20 +445,16 @@ function Create({
   )
 }
 
-/** The form itself, mounted while it is open: its Name, Port, the two buttons,
- * the status line and the alert place (17b.1). */
+/** The form itself, mounted while it is open: its Name, the two buttons, the
+ * status line and the alert place (17b.1). */
 function CreateForm({
   nameId,
-  portId,
-  rows,
   sendingRef,
   onClose,
   onRenewed,
   onReload,
 }: {
   nameId: string
-  portId: string
-  rows: ServerProfile[]
   /** Set while the POST runs, read by the close (17b review R1). */
   sendingRef: { current: boolean }
   onClose: () => void
@@ -518,8 +464,7 @@ function CreateForm({
   const uid = useId()
   const titleId = `${uid}-title`
   const [name, setName] = useState('')
-  const [port, setPort] = useState(() => defaultPort(rows))
-  const [errors, setErrors] = useState<{ id?: string; port?: string }>({})
+  const [errors, setErrors] = useState<{ id?: string }>({})
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
@@ -533,36 +478,21 @@ function CreateForm({
     document.getElementById(nameId)?.focus()
   }, [nameId])
 
-  /** The create, the client checks first (17b.3): an empty Name, and a Port
-   * that is no whole number of the range, each answer under their field; the
-   * focus goes to the first of them after its error rendered. */
+  /** The create, the client checks first (17b.3): an empty Name answers under
+   * its field, after its error rendered. */
   function create() {
     if (sendingRef.current) return
     const id = name.trim()
-    const text = port.trim()
-    const value = Number(text)
-    const next: { id?: string; port?: string } = {}
-    if (id === '') next.id = t('field-error-required')
-    if (
-      text === '' ||
-      !Number.isInteger(value) ||
-      value < PORT_MIN ||
-      value > PORT_MAX
-    )
-      next.port = t('field-error-number', String(PORT_MIN), String(PORT_MAX))
-    const field =
-      next.id !== undefined ? nameId : next.port !== undefined ? portId : null
-    if (field !== null) {
-      // The error is in the DOM, and names the field, before the focus lands (17b review D1).
-      flushSync(() => setErrors(next))
-      document.getElementById(field)?.focus()
+    if (id === '') {
+      flushSync(() => setErrors({ id: t('field-error-required') }))
+      document.getElementById(nameId)?.focus()
       return
     }
-    setErrors(next)
-    void send(id, value)
+    setErrors({})
+    void send(id)
   }
 
-  async function send(id: string, value: number) {
+  async function send(id: string) {
     sendingRef.current = true
     setSent(true)
     setAlert(null)
@@ -572,7 +502,7 @@ function CreateForm({
       answer = await call('/api/profiles/server', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ engine: 'llama.cpp', id, port: value }),
+        body: JSON.stringify({ engine: 'llama.cpp', id }),
       })
     } catch {
       answer = undefined
@@ -611,11 +541,6 @@ function CreateForm({
       // The text is in the DOM, and names the field, before the focus lands (17b review D1).
       flushSync(() => setErrors({ id: refusal.text }))
       document.getElementById(nameId)?.focus()
-      return
-    }
-    if (refusal !== undefined && refusal.field === 'port') {
-      flushSync(() => setErrors({ port: refusal.text }))
-      document.getElementById(portId)?.focus()
       return
     }
     setAlert({
@@ -668,20 +593,6 @@ function CreateForm({
           onValue={(v) => {
             setName(v)
             setErrors((e) => (e.id === undefined ? e : { ...e, id: undefined }))
-          }}
-        />
-        <CreateField
-          id={portId}
-          label={t('server-port')}
-          hint={t('server-profile-port-hint')}
-          error={errors.port}
-          value={port}
-          inputMode="numeric"
-          onValue={(v) => {
-            setPort(v)
-            setErrors((e) =>
-              e.port === undefined ? e : { ...e, port: undefined },
-            )
           }}
         />
         <div className="save-actions">

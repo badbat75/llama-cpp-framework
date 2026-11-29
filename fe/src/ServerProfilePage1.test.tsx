@@ -31,7 +31,7 @@ import {
   stubDialog,
   type BffOptions,
 } from './test/bff.ts'
-import { instanceHref } from './route.ts'
+import { instanceProfileHref } from './route.ts'
 
 const HASH = '#/profiles/server/default'
 const PUT = '/api/profiles/server/default'
@@ -165,7 +165,7 @@ test('16 17a.5: a link server-profile-back to #/profiles/server sits before the 
   expect(document.title).toBe(en('page-title', 'default'))
 })
 
-test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D2.8 gone, a dl.assets row server-profiles-column-used-by holds the document’s instance as a link to its page, before the h2', async () => {
+test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D2.8 gone, a dl.assets row server-profiles-column-used-by holds the document’s instance profiles as links to their pages (26.16), before the h2', async () => {
   const { main } = await loaded()
   expect(
     main.querySelector('div.page-status'),
@@ -181,8 +181,8 @@ test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D
   const link = within(dd as HTMLElement).getByRole('link', {
     name: 'default',
   })
-  expect(link.getAttribute('href'), 'to the instance page').toBe(
-    instanceHref('default'),
+  expect(link.getAttribute('href'), 'to the instance profile page').toBe(
+    instanceProfileHref('default'),
   )
   const h1 = within(main).getByRole('heading', { level: 1, name: 'default' })
   const h2 = within(main).getByRole('heading', {
@@ -193,7 +193,7 @@ test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D
   expect(before(dl!, h2), 'and precedes the Server section').toBe(true)
 })
 
-test('16 17a.5: a profile no instance runs shows server-profiles-unused in a muted row, with no link', async () => {
+test('16 17a.5: a profile no instance profile uses shows server-profiles-unused in a muted row, with no link', async () => {
   const { main } = await loaded({
     serverProfile: () => reply(200, serverProfileDoc({}, { instance: null })),
   })
@@ -296,7 +296,7 @@ test('16 17a.6: a 404 client-no-server-profile shows server-profile-not-found wi
 
 test('16 17a.7: Save sends PUT /api/profiles/server/<id> with today’s body, and nothing to the instance route', async () => {
   const { bff, main } = await loaded()
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-saved'))
   const saves = bff.to('PUT', PUT)
@@ -311,7 +311,7 @@ test('16 17a.7: Save sends PUT /api/profiles/server/<id> with today’s body, an
     'values',
   ])
   expect(body.revision, 'the revision that was read').toBe(serverDoc().revision)
-  expect(body.values.Port).toBe(8581)
+  expect(body.values.ThreadsBatch).toBe(17)
   expect(status(main).textContent).toBe(en('save-saved'))
 })
 
@@ -324,7 +324,7 @@ test('16 17a.7: a 422 whose field names no control of the form shows save-refuse
         args: ['qwen-27b', 'default', '30721', '24560'],
       }),
   })
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
   fireEvent.click(saveButton(main))
   const text = en(
     'api-model-profile-over-memory',
@@ -383,7 +383,7 @@ test('16 17a.8: a null defaults.ModelsDir or defaults.StateDir shows server-fold
 
 test('16 17a.9: with unsaved edits, a nav link, Back and a typed hash each ask with the discard dialog first, and the page stays', async () => {
   const { main } = await loaded()
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
   expect(asksBrowser(), 'dirty: the browser is asked too').toBe(true)
   // A nav link.
   fireEvent.click(navLink(en('nav-overview')))
@@ -391,7 +391,7 @@ test('16 17a.9: with unsaved edits, a nav link, Back and a typed hash each ask w
   fireEvent.click(within(d).getByRole('button', { name: en('discard-keep') }))
   await flushTasks()
   expect(window.location.hash, 'kept on the profile').toBe(HASH)
-  expect(box(main, 'Port').value, 'the edit is kept').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the edit is kept').toBe('17')
   // The page's own Back link.
   fireEvent.click(
     within(main).getByRole('link', { name: en('server-profile-back') }),
@@ -406,7 +406,7 @@ test('16 17a.9: with unsaved edits, a nav link, Back and a typed hash each ask w
   fireEvent.click(within(d).getByRole('button', { name: en('discard-keep') }))
   await flushTasks()
   expect(window.location.hash, 'put back').toBe(HASH)
-  expect(box(main, 'Port').value).toBe('8581')
+  expect(box(main, 'Batch threads').value).toBe('17')
 })
 
 test('16 17a.9: a clean page asks nothing: Back leaves at once, the browser is not asked, and no dialog opens', async () => {

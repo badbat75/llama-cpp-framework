@@ -14,21 +14,12 @@
 // id line (16 17f.3), which is where the id of the instance is the reader's
 // way to tell two tiles apart, and the list's link stays a plain link to the
 // instance page.
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import App from './App.tsx'
 import {
   en,
   fakeBff,
-  instanceName,
-  reply,
-  serverProfileDoc,
   startAt,
   type BffOptions,
   type Instance,
@@ -45,31 +36,6 @@ const NAMED: Instance[] = [
     label: 'Coding assistant',
   },
 ]
-const NAME = instanceName(NAMED[0]!)
-
-/** Two instances with the same label, told apart only by their ids. */
-const TWINS: Instance[] = [
-  ...NAMED,
-  {
-    id: 'staging',
-    engine: 'llama.cpp',
-    state: 'inactive',
-    port: 9932,
-    label: NAME,
-  },
-]
-
-/** One instance with no label and no port: its name IS its id (16 17f.1). */
-const AS_ID: Instance[] = [{ id: 'embed', engine: 'strata', state: 'failed' }]
-
-/** A server profile row used by `instance`. */
-const usedBy = (id: string, profile = 'qwen-27b') => ({
-  id: profile,
-  engine: 'llama.cpp',
-  port: 9931,
-  tags: [],
-  instance: id,
-})
 
 // ── The harness ───────────────────────────────────────────────────────────
 /** The app at `hash`, mounted on `NAMED` unless the test gives other
@@ -79,41 +45,6 @@ function app(hash: string, options: BffOptions = {}) {
   fakeBff({ instances: NAMED, ...options })
   render(<App />)
   return screen.getByRole('main')
-}
-
-/** The Server profiles list, its table read. */
-async function serverList(options: BffOptions = {}): Promise<HTMLElement> {
-  const main = app('#/profiles/server', {
-    serverProfiles: () => reply(200, [usedBy('default')]),
-    ...options,
-  })
-  return within(main).findByRole('table', {
-    name: en('server-profiles-title'),
-  }) as Promise<HTMLElement>
-}
-
-/** The row of one server profile. */
-const rowOf = (table: HTMLElement, id: string): HTMLElement =>
-  within(table).getByRole('row', { name: new RegExp(id) })
-
-/** The server profile page of `qwen-27b`, used by the profile's `instance`. */
-function pageOf(profile: string, options: BffOptions) {
-  return app(`#/profiles/server/${profile}`, options)
-}
-
-/** The Used by cell of the page's Value list, once the read has landed (the
- * row is there only with the read: ServerProfilePage.tsx). */
-async function pageUsedBy(main: HTMLElement): Promise<HTMLElement> {
-  await waitFor(() =>
-    expect(
-      main.querySelector('dl.assets'),
-      'the page Value list, with the read',
-    ).not.toBeNull(),
-  )
-  const dd = main.querySelector('dl.assets dd')
-  expect(dd, 'its Used by row').not.toBeNull()
-  await within(dd as HTMLElement).findByRole('link')
-  return dd as HTMLElement
 }
 
 beforeEach(() => {
@@ -127,103 +58,11 @@ afterEach(() => {
 
 // ── The Server profiles list ──────────────────────────────────────────────
 
-test('22 L2 D4.37: the list Used by link is the name alone, and no id stands beside it when no other instance has that name', async () => {
-  const table = await serverList()
-  const row = rowOf(table, 'qwen-27b')
-  const link = within(row).getByRole('link', { name: NAME })
-  expect(link.getAttribute('href'), 'the link is the instance page').toBe(
-    '#/instances/default',
-  )
-  expect(
-    link.textContent?.trim(),
-    'the words of the link are the name, the id is not inside it',
-  ).toBe(NAME)
-  expect(
-    row.querySelector('.instance-id'),
-    'one instance of this name: the id would only repeat what the name says (D4.37)',
-  ).toBeNull()
-})
-
-test('22 L2 D4.37: two instances of the same name: each Used by keeps the id of its own instance outside the name-only link', async () => {
-  const table = await serverList({
-    instances: TWINS,
-    serverProfiles: () =>
-      reply(200, [usedBy('default'), usedBy('staging', 'gemma-12b')]),
-  })
-  for (const [profile, id] of [
-    ['qwen-27b', 'default'],
-    ['gemma-12b', 'staging'],
-  ] as const) {
-    const row = rowOf(table, profile)
-    const link = within(row).getByRole('link', { name: NAME })
-    expect(
-      link.getAttribute('href'),
-      `the row of ${profile} leads to ${id}`,
-    ).toBe(`#/instances/${id}`)
-    expect(
-      link.textContent?.trim(),
-      `the link says the name alone, so two rows do not read as one link (${profile})`,
-    ).toBe(NAME)
-    const span = row.querySelector('.instance-id')
-    expect(
-      span,
-      `the shared name is told apart by the id (${profile})`,
-    ).not.toBeNull()
-    expect(span!.textContent, 'the id is the one of this row').toBe(
-      en('instance-id-shown', id),
-    )
-    expect(link.contains(span!), 'the id is not inside the link').toBe(false)
-  }
-})
-
-test('22 L2 D4.37: the Used by of an instance whose name is its id says it once: a link of the id, no id beside it', async () => {
-  const table = await serverList({
-    instances: AS_ID,
-    serverProfiles: () => reply(200, [usedBy('embed')]),
-  })
-  const row = rowOf(table, 'qwen-27b')
-  const link = within(row).getByRole('link', { name: 'embed' })
-  expect(link.textContent?.trim(), 'the name is the id').toBe('embed')
-  expect(
-    row.querySelector('.instance-id'),
-    'the id is not said twice',
-  ).toBeNull()
-})
-
-// ── The server profile page ───────────────────────────────────────────────
-
-test('22 L2 D4.37: the server profile page Used by is the name-only link, with no id beside it for a name no other instance has', async () => {
-  const main = pageOf('qwen-27b', {
-    serverProfile: () =>
-      reply(200, serverProfileDoc({}, { instance: 'default' })),
-  })
-  const cell = await pageUsedBy(main)
-  const link = within(cell).getByRole('link', { name: NAME })
-  expect(link.textContent?.trim(), 'the link is the name alone').toBe(NAME)
-  expect(
-    cell.querySelector('.instance-id'),
-    'the id follows the link only where names are shared (D4.37)',
-  ).toBeNull()
-})
-
-test('22 L2 D4.37: the server profile page Used by keeps the id when the instance shares its name', async () => {
-  const main = pageOf('qwen-27b', {
-    instances: TWINS,
-    serverProfile: () =>
-      reply(200, serverProfileDoc({}, { instance: 'staging' })),
-  })
-  const cell = await pageUsedBy(main)
-  const link = within(cell).getByRole('link', { name: NAME })
-  expect(
-    link.getAttribute('href'),
-    'the link is the page of the instance that uses this profile',
-  ).toBe('#/instances/staging')
-  const span = cell.querySelector('.instance-id')
-  expect(span, 'the shared name keeps its id on the page too').not.toBeNull()
-  expect(span!.textContent).toBe(en('instance-id-shown', 'staging'))
-})
-
-// ── The guard: D4.37 is about the Used by links ───────────────────────────
+// The Used by cell of the Server profiles list and the Used by row of its page
+// named instances until brief 26.16, which makes them instance profile links
+// named by their ids: the five tests of D4.37's name-only link there went with
+// it (the new cells are pinned in ServerProfiles1, ServerProfilePage1 and
+// ListColumns). What stays is the tile's guard below.
 
 test('22 L2 D4.37: the Overview tile of one instance of a name keeps its id line (16 17f.3 is not part of D4.37)', async () => {
   const main = app('#/')

@@ -70,7 +70,14 @@ const MODEL_LIST: ModelProfile[] = [
 ]
 
 function serverRow(id: string, instance: string | null): ServerProfile {
-  return { id, engine: 'llama.cpp', port: 8580, tags: [], instance }
+  return {
+    id,
+    engine: 'llama.cpp',
+    port: 8580,
+    tags: [],
+    instance,
+    usedBy: instance === null ? [] : [instance],
+  }
 }
 
 /** One profile an instance runs, one free: only the free row can act. */
@@ -152,7 +159,6 @@ const SERVERS: List = {
   valueKey: 'server-profiles-column-used-by',
   columns: [
     'server-profiles-column-name',
-    'server-profiles-column-port',
     'server-profiles-column-tags',
     'server-profiles-column-used-by',
     'profiles-column-actions',
@@ -734,7 +740,7 @@ test('22 D4.28 (as 22 IP5.2 amends the model list): no rule makes a table cell, 
 
 // ── 22 D4.34 as 22 D4.37 amends it: Used by on the server list ──────────
 
-test("22 D4.34 (as 22 D4.37 amends it): the Used by cell is one link of the instance's name and nothing after it, the id only where two instances share that name", async () => {
+test('22 D4.34 (as 26.16 amends it): the Used by cell is one link named by the instance profile’s id and nothing after it', async () => {
   const main = await SERVERS.open({ instances: LABELLED })
   const t = tableOf(main, SERVERS)
   const cell = cellsOf(rowOf(main, SERVERS, 'default'))[
@@ -745,21 +751,17 @@ test("22 D4.34 (as 22 D4.37 amends it): the Used by cell is one link of the inst
   const link = links[0]!
   expect(
     text(link),
-    'the link reads the name alone: the id is not part of the name a reader hears (2.4.4)',
-  ).toBe('Coding assistant')
-  expect(link.getAttribute('href'), 'to the instance page').toBe(
-    '#/instances/default',
+    'the link reads the instance profile’s id alone (2.4.4)',
+  ).toBe('default')
+  expect(link.getAttribute('href'), 'to the instance profile page').toBe(
+    '#/profiles/instance/default',
   )
-  // 22 D4.37: the id follows the link only where names are shared. This stub's
-  // instance list has one instance, so its name is unique and the cell is the
-  // link alone. The shared name is L2InstanceLink.test.tsx.
+  // 26.16: the instance links went, so no instance id stands beside the link.
   expect(
     cell.querySelector('.instance-id'),
-    '22 D4.37: no id beside a name no other instance shares',
+    '26.16: no instance id beside the link',
   ).toBeNull()
-  expect(shownText(cell), '22 D4.37: the cell is the name alone').toBe(
-    'Coding assistant',
-  )
+  expect(shownText(cell), '26.16: the cell is the id alone').toBe('default')
   // Muted plain text on the same line, when it is shown: the sheet keeps the
   // quiet colour, and drops the block that stacked the id under the name in a
   // cell (17f review D1, which 22 D4.34 replaces with the id outside the link).
@@ -781,7 +783,7 @@ test("22 D4.34 (as 22 D4.37 amends it): the Used by cell is one link of the inst
   ).toEqual([])
 })
 
-test("22 D4.34 (as 22 D4.37 amends it): the server profile page's Used by row keeps the same shape: the name as the link, and nothing after it where the name is unique", async () => {
+test('22 D4.34 (as 26.16 amends it): the server profile page’s Used by row keeps the same shape: the instance profile’s id as the link, and nothing after it', async () => {
   startAt('#/profiles/server/qwen-27b')
   fakeBff({
     serverProfile: () =>
@@ -792,19 +794,18 @@ test("22 D4.34 (as 22 D4.37 amends it): the server profile page's Used by row ke
   const main = screen.getByRole('main')
   const dd = (
     await within(main).findByRole('link', {
-      name: 'Coding assistant',
+      name: 'default',
     })
   ).closest('dd')
   expect(dd, "the Value list's Used by row").not.toBeNull()
   const links = within(dd as HTMLElement).queryAllByRole('link')
   expect(links, 'one link').toHaveLength(1)
-  expect(text(links[0]!), 'the link is the name alone').toBe('Coding assistant')
+  expect(text(links[0]!), 'the link is the id alone').toBe('default')
   expect(
     dd!.querySelector('.instance-id'),
-    '22 D4.37: no id beside a name no other instance shares',
+    '26.16: no instance id beside the link',
   ).toBeNull()
-  expect(
-    shownText(dd as HTMLElement),
-    '22 D4.37: the row is the name alone',
-  ).toBe('Coding assistant')
+  expect(shownText(dd as HTMLElement), '26.16: the row is the id alone').toBe(
+    'default',
+  )
 })

@@ -683,9 +683,9 @@ test('09 S1a.10: signed in with unsaved edits, a typed #/sign-in is asked about 
     name: en('server-network'),
   })
   const port = within(main).getByRole('textbox', {
-    name: en('server-port'),
+    name: 'Batch threads',
   }) as HTMLInputElement
-  fireEvent.change(port, { target: { value: '8581' } })
+  fireEvent.change(port, { target: { value: '17' } })
   await typeHash('#/sign-in')
   const dialog = await screen.findByRole('dialog')
   expect(

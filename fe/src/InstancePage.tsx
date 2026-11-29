@@ -33,8 +33,8 @@ import {
   HintToggle,
 } from './Field.tsx'
 import { Icon } from './Icon.tsx'
-import { InstanceModels } from './InstanceModels.tsx'
-import { InstanceServerSwitch } from './InstanceServerSwitch.tsx'
+import { InstanceAddress } from './InstanceAddress.tsx'
+import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
   errorText,
   findInstance,
@@ -58,7 +58,6 @@ import {
   settledText,
   type Action,
 } from './run.ts'
-import { serverProfileHref } from './route.ts'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import type { Runs } from './ServerForm.tsx'
@@ -165,13 +164,13 @@ export default function InstancePage({
   const [removed, setRemoved] = useState(false)
   // The Sign in whose dialog is open (43a, 45e).
   const [asking, setAsking] = useState<
-    'run' | 'boot' | 'tags' | 'label' | 'models' | 'server' | 'remove' | null
+    'run' | 'boot' | 'tags' | 'label' | 'profile' | 'address' | 'remove' | null
   >(null)
-  // The Model profiles control a write was made with, so the page puts the
-  // focus back on it when its dialog answers (17e.10a).
-  const modelsControl = useRef('')
-  // The same for the Server profile switch (16 17d.8).
-  const serverControl = useRef('')
+  // The control of the Instance profile section and of the Address section a
+  // write was made with, so the page puts the focus back on it when its dialog
+  // answers (26.13, 26.14).
+  const profileControl = useRef('')
+  const addressControl = useRef('')
   const [runs, setRuns] = useState<Runs>({ started: 0, settled: 0 })
   // Sign-ins in the page's dialogs (43b): after each one as another session, the
   // tags field is remounted (keyed by `rereads`), so it shows what the page reads
@@ -333,10 +332,10 @@ export default function InstancePage({
           ? `${uid}-tags-sign-in`
           : from === 'label'
             ? `${uid}-name-sign-in`
-            : from === 'models'
-              ? modelsControl.current
-              : from === 'server'
-                ? serverControl.current
+            : from === 'profile'
+              ? profileControl.current
+              : from === 'address'
+                ? addressControl.current
                 : from === 'remove'
                   ? `${uid}-remove-sign-in`
                   : `${uid}-sign-in`
@@ -362,10 +361,10 @@ export default function InstancePage({
           ? `${uid}-tags-${pillOpen ? 'box' : 'add'}`
           : from === 'label'
             ? `${uid}-name-save`
-            : from === 'models'
-              ? modelsControl.current
-              : from === 'server'
-                ? serverControl.current
+            : from === 'profile'
+              ? profileControl.current
+              : from === 'address'
+                ? addressControl.current
                 : from === 'remove'
                   ? 'confirm-remove'
                   : `${uid}-${clicked.current}`
@@ -518,50 +517,30 @@ export default function InstancePage({
               onSaved={reread}
               onDirty={trackTags}
             />
-            <section>
-              <h2>{t('instance-server-title')}</h2>
-              {/* The server profile the instance runs, from the list's item
-                  (16 17a.10): the form is on the profile's page, so this row
-                  only names it and leads there. */}
-              <dl className="assets">
-                <dt>{t('instance-server-title')}</dt>
-                {instance.serverProfile ? (
-                  <dd>
-                    <a href={serverProfileHref(instance.serverProfile)}>
-                      {t('instance-server-open', instance.serverProfile)}
-                    </a>
-                  </dd>
-                ) : (
-                  <dd className="muted">{t('instance-server-none')}</dd>
-                )}
-              </dl>
-              {/* The switch to another server profile of the pool (16 17d.6a):
-                  the free profiles, read when the section appears and after
-                  each switch. The page carries its own Restart in its head, so
-                  the switch shows no offer (17d.6a). */}
-              <InstanceServerSwitch
-                id={id}
-                fieldId={`${uid}-server`}
-                renewals={signIns.rereads + signIns.kept}
-                onSignIn={(control) => {
-                  serverControl.current = control
-                  setAsking('server')
-                }}
-                onSwitched={reread}
-              />
-            </section>
-            {/* The model profiles the instance serves (16 17e): its own read,
-                never the page's poll, and read again for every sign-in the page
-                answers, so it shows what the record holds for that session. */}
-            <InstanceModels
+            {/* The instance profile it runs and the switch to another one
+                (26.13), and the address it listens on (26.14): each its own
+                write, read back through the page's list. */}
+            <InstanceProfileSection
               id={id}
-              fieldId={`${uid}-models`}
+              fieldId={`${uid}-profile`}
+              current={instance.instanceProfile}
               renewals={signIns.rereads + signIns.kept}
               onSignIn={(control) => {
-                modelsControl.current = control
-                setAsking('models')
+                profileControl.current = control
+                setAsking('profile')
               }}
-              onSignedOut={onSignedOut}
+              onSwitched={reread}
+            />
+            <InstanceAddress
+              id={id}
+              fieldId={`${uid}-address`}
+              hostname={instance.hostname}
+              port={instance.port}
+              onSignIn={(control) => {
+                addressControl.current = control
+                setAsking('address')
+              }}
+              onSaved={reread}
             />
           </>
         )}

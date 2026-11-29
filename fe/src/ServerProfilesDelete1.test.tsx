@@ -59,7 +59,14 @@ function row(
   port = 8580,
   tags: string[] = [],
 ): ServerProfile {
-  return { id, engine: 'llama.cpp', port, tags, instance }
+  return {
+    id,
+    engine: 'llama.cpp',
+    port,
+    tags,
+    instance,
+    usedBy: instance === null ? [] : [instance],
+  }
 }
 
 /** One profile an instance runs, one free: only the free row's − can act. */
@@ -121,7 +128,7 @@ function rowOf(main: HTMLElement, id: string): HTMLElement {
 
 /** The Used by cell: the fourth, before the Actions column of 22 D4.23. */
 function usedByCell(main: HTMLElement, id: string): HTMLElement {
-  return cellsOf(rowOf(main, id))[3] as HTMLElement
+  return cellsOf(rowOf(main, id))[2] as HTMLElement
 }
 
 /** The Actions cell, the row's last (22 D4.23). */

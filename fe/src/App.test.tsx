@@ -485,11 +485,10 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
   // Slice IP5 (fe/briefs/22-model-sources.md, IP5.1 to IP5.7) adds the words of
   // the Status column, the list's switch answers, the off note, the page's
   // switch state texts and the delete-needs-off reason: a model profile has no
-  // switch, so all of them leave the strings file. Two stay: the Server page's
-  // model list is not IP5's page and still shows the switch's On/Off word
-  // (model-profiles-status-on, model-profiles-status-off, 16 17e), and
+  // switch, so all of them leave the strings file. One stayed:
   // api-model-profile-enabled is a reason the manager answers a delete, read by
-  // RowDelete.tsx for every list.
+  // RowDelete.tsx for every list (the Server page's model list, which showed
+  // the On/Off word, left with brief 26.13).
   const removed = [
     'server-read-only',
     'server-api-key-withheld',
@@ -522,6 +521,62 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'model-profile-off-short',
     'model-profile-switch-dirty',
     'api-model-profile-enabled',
+    // Brief 26, IP6f (26.13 and 26.15, the brief's item 14): the instance
+    // page's 17d server-profile section and its 17e model-profiles section
+    // leave, and the create form's server-profile select leaves with them.
+    'instance-server-title',
+    'instance-server-switch',
+    'instance-server-switch-label',
+    'instance-server-switch-hint',
+    'instance-server-switching',
+    'instance-server-switched',
+    'instance-server-switched-restart',
+    'instance-server-open',
+    'instance-models-title',
+    'instance-models-add',
+    'instance-models-add-title',
+    'instance-models-empty',
+    'instance-models-column-model',
+    'instance-models-column-enabled',
+    'instance-models-remove',
+    'instance-models-remove-title',
+    'instance-models-column-value',
+    'instance-models-default-value',
+    'instance-models-edit',
+    'instance-models-edited',
+    'instance-models-removed',
+    'instance-new-server',
+    'instance-new-server-hint',
+    'instance-new-server-loading',
+    'instance-new-server-failed',
+    'instance-new-no-free',
+    // 26.16: the server profiles list loses its Port column.
+    'server-profiles-column-port',
+    'server-profile-port-hint',
+    // Also unused by the code now (the 17e model list, the Bind to field).
+    'instance-models-intro',
+    'instance-models-failed',
+    'instance-models-all',
+    'instance-models-all-label',
+    'instance-models-column-pool',
+    'instance-models-column-here',
+    'instance-models-saving',
+    'instance-models-on',
+    'instance-models-off',
+    'instance-models-on-restart',
+    'instance-models-off-restart',
+    'instance-models-all-on',
+    'instance-models-all-off',
+    'instance-models-all-restart',
+    'instance-new-server-choose',
+    'instance-server-option',
+    'instance-server-no-free',
+    'server-bind-to',
+    'server-bind-localhost',
+    'server-bind-all',
+    'server-bind-gone',
+    'model-profiles-status-on',
+    'model-profiles-status-off',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

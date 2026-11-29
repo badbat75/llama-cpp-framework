@@ -5,14 +5,20 @@
 // to 17b.9). The file is GET /api/profiles/server/{id}: today's server document
 // plus `instance`, the instance that runs it, and the save and the delete go to
 // the same route.
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import Dialog from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
-import { InstanceLink, type NameOf } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
-import { modelProfileIdUnreadable } from './route.ts'
+import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
 import { deleteRow } from './RowDelete.tsx'
 import SignIn from './SignIn.tsx'
 import ServerForm, {
@@ -28,7 +34,7 @@ import { t } from './strings.ts'
 /** What the read gave: the document and who runs it, or the key of the message
  * saying why not. */
 type Answer =
-  | { doc: ServerDoc; instance: string | null }
+  | { doc: ServerDoc; usedBy: string[] }
   | {
       error:
         | 'client-not-authorized'
@@ -57,11 +63,12 @@ function isServerDoc(value: unknown): value is ServerDoc {
   )
 }
 
-/** The document's `instance`: the instance that runs the profile, null when the
- * document names none, which is a profile no instance runs (16 17a.5). */
-function usedBy(body: Record<string, unknown>): string | null {
-  const instance = body.instance
-  return typeof instance === 'string' && instance !== '' ? instance : null
+/** The document's `usedBy`: the instance profiles that name the profile, in
+ * the pool's order; none is a profile no instance profile uses (26.16). */
+function usedBy(body: Record<string, unknown>): string[] {
+  return Array.isArray(body.usedBy)
+    ? body.usedBy.filter((one): one is string => typeof one === 'string')
+    : []
 }
 
 async function readProfile(id: string): Promise<Answer> {
@@ -81,7 +88,7 @@ async function readProfile(id: string): Promise<Answer> {
       }
     }
     return isServerDoc(reply.body)
-      ? { doc: reply.body, instance: usedBy(reply.body) }
+      ? { doc: reply.body, usedBy: usedBy(reply.body) }
       : { error: 'failed' }
   } catch {
     return { error: 'failed' }
@@ -108,10 +115,9 @@ export default function ServerProfilePage({
   onRenewed: (session: Session) => boolean
   /** Told whether the form holds unsaved changes; false when it goes. */
   onDirty: (dirty: boolean) => void
-  /** The name of an instance by its id (16 17f.4): the Used by row says the
-   * word the menu uses, not the key, and keeps the id only when the name is
-   * shared (22 D4.37). */
-  nameOf: NameOf
+  /** The name of an instance by its id, for the form's restart offer (16
+   * 17d.1a). */
+  nameOf: (id: string) => string
   /** The app's instance list read again (16 17d.2a). */
   onInstances: () => void
 }) {
@@ -359,7 +365,7 @@ export default function ServerProfilePage({
   // 22 D4.10: the page's Delete, the first button of the Save bar's group. A
   // profile an instance runs keeps it there, switched off, with the list's
   // reason: never hidden.
-  const canDelete = read !== null && read.instance === null
+  const canDelete = read !== null && read.usedBy.length === 0
 
   /** The bar's Delete pressed (22 D4.10): it opens the confirm, and is the
    *  place Cancel and Escape bring the focus back to. The Delete of a profile
@@ -435,12 +441,18 @@ export default function ServerProfilePage({
               {/* The row's label is data of the list, so it keeps the list's own
                   "Used by" (22 D2.10). */}
               <dt>{t('server-profiles-column-used-by')}</dt>
-              {read.instance === null ? (
+              {read.usedBy.length === 0 ? (
                 <dd className="muted">{t('server-profiles-unused')}</dd>
               ) : (
-                // The name the menu uses, then the id it is the key of (16 17f.4).
+                // The instance profiles that name it, each a link named by
+                // its id (26.16).
                 <dd>
-                  <InstanceLink id={read.instance} nameOf={nameOf} />
+                  {read.usedBy.map((one, n) => (
+                    <Fragment key={one}>
+                      {n > 0 && ', '}
+                      <a href={instanceProfileHref(one)}>{one}</a>
+                    </Fragment>
+                  ))}
                 </dd>
               )}
             </dl>
@@ -631,7 +643,6 @@ function Body({
       <ServerForm
         id={id}
         doc={answer.doc}
-        instance={answer.instance}
         renewals={renewals}
         runs={NO_RUNS}
         pageDelete={pageDelete}

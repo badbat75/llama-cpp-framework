@@ -119,7 +119,7 @@ async function loaded(options: BffOptions = {}, hash = '#/instances/default') {
   expect(
     within(main).queryByRole('heading', {
       level: 2,
-      name: en('instance-server-title'),
+      name: en('instance-profile-title'),
     }),
     'the Server profile section is shown',
   ).not.toBeNull()
@@ -179,7 +179,7 @@ function serverTitle(main: HTMLElement): HTMLElement {
   // header's area is the Server profile section's.
   return within(main).getByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
 }
 
@@ -348,7 +348,7 @@ async function clickSave(
 
 /** A dirty form: Port changed from 8580 to 8581. */
 function editPort(main: HTMLElement) {
-  type(box(main, 'Port'), '8581')
+  type(box(main, 'Batch threads'), '17')
 }
 
 /** The page with the server form loaded, on the real clock. */
@@ -414,7 +414,9 @@ test('S1.1: the guard keys and boot-malformed on the Server save show save-faile
     await clickSave(main, bff)
     const alert = await within(main).findByText(en('save-failed'))
     expect(alert.closest('[role="alert"]'), what).not.toBeNull()
-    expect(box(main, 'Port').value, `${what}: the edit is kept`).toBe('8581')
+    expect(box(main, 'Batch threads').value, `${what}: the edit is kept`).toBe(
+      '17',
+    )
     expect(saveStatus(main).textContent, what).toBe(en('save-unsaved'))
     expect(within(main).queryByText(en('session-revoked')), what).toBeNull()
     expectSignedIn(`${what}: the session lives on`)
@@ -636,7 +638,7 @@ test('S1.6: a 403 session-not-administrator on the save is 36 row with session-r
   const ended = await within(main).findByText(en('session-revoked'))
   expect(ended.closest('[role="alert"]'), 'in the bars alert').not.toBeNull()
   expect(within(main).queryByText(en('session-ended'))).toBeNull()
-  expect(box(main, 'Port').value, 'the edit is kept').toBe('8581')
+  expect(box(main, 'Batch threads').value, 'the edit is kept').toBe('17')
   expect(saveStatus(main).textContent, 'the form stays dirty').toBe(
     en('save-unsaved'),
   )

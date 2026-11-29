@@ -60,6 +60,7 @@ import {
   type BffOptions,
   type Call,
   type Instance,
+  type InstanceProfile,
   type ServerProfile,
 } from './test/bff.ts'
 import { instanceHref } from './route.ts'
@@ -106,6 +107,13 @@ function profile(
 
 /** The pool the create form reads: two free profiles. */
 const POOL: ServerProfile[] = [profile('default', 8080), profile('lab', 9090)]
+
+/** The instance profile pool the create form reads (26.15): every one is
+ *  listed, none is "free" or taken. */
+const IPOOL: InstanceProfile[] = [
+  { id: 'default', server: 'default', models: [], usedBy: ['default'] },
+  { id: 'lab', server: 'lab', models: [], usedBy: [] },
+]
 
 /** The auto name of `STOPPED`: the engine and the port (17c.4a). */
 const LAB_NAME = en('instance-name-auto', 'llama.cpp', '9090')
@@ -160,7 +168,12 @@ async function overview(
   list: Instance[] = BOTH,
 ): Promise<{ bff: ReturnType<typeof fakeBff>; main: HTMLElement }> {
   startAt('#/')
-  const bff = fakeBff({ serverProfiles: POOL, ...options, instances: list })
+  const bff = fakeBff({
+    serverProfiles: POOL,
+    instanceProfiles: IPOOL,
+    ...options,
+    instances: list,
+  })
   render(<App />)
   const main = screen.getByRole('main')
   await within(main).findByRole('list')
@@ -193,9 +206,9 @@ function idBox(form: HTMLElement): HTMLInputElement {
   }) as HTMLInputElement
 }
 
-function serverSelect(form: HTMLElement): HTMLSelectElement {
+function profileSelect(form: HTMLElement): HTMLSelectElement {
   return within(form).getByRole('combobox', {
-    name: en('instance-new-server'),
+    name: en('instance-new-instance-profile'),
   }) as HTMLSelectElement
 }
 
@@ -220,7 +233,7 @@ function alertTexts(root: HTMLElement): string[] {
 /** Fills the form and presses Create: the ID typed, the profile chosen. */
 function fill(form: HTMLElement, id: string, server: string) {
   type(idBox(form), id)
-  fireEvent.change(serverSelect(form), { target: { value: server } })
+  fireEvent.change(profileSelect(form), { target: { value: server } })
   press(buttonIn(form, 'create-button'))
 }
 
@@ -230,7 +243,12 @@ function fill(form: HTMLElement, id: string, server: string) {
  */
 async function instancePage(options: BffOptions = {}, list: Instance[] = BOTH) {
   startAt(instanceHref(STOPPED.id))
-  const bff = fakeBff({ serverProfiles: POOL, ...options, instances: list })
+  const bff = fakeBff({
+    serverProfiles: POOL,
+    instanceProfiles: IPOOL,
+    ...options,
+    instances: list,
+  })
   render(<App />)
   const main = screen.getByRole('main')
   await within(main).findByRole('button', { name: en('run-stop') })
@@ -610,7 +628,7 @@ test('16 17c.1a: with no instance the + follows instances-empty, inside the same
   expect(main.querySelector('form'), 'no form').toBeNull()
 })
 
-test('16 17c.1a: the + opens the form on the line after it, named by its h3 instances-new-title, with the ID field and the Server profile select, their hints and the note, Create and Cancel, and no display name field', async () => {
+test('16 17c.1a: the + opens the form on the line after it, named by its h3 instances-new-title, with the ID field and the Instance profile select, their hints and the note, Create and Cancel, and no display name field', async () => {
   const { main } = await overview()
   const tiles = await within(main).findByRole('list')
   const add = addButton(main)
@@ -632,16 +650,16 @@ test('16 17c.1a: the + opens the form on the line after it, named by its h3 inst
   ).toBe(form)
   expect(h3.tagName, 'an h3').toBe('H3')
   const id = idBox(form)
-  const select = serverSelect(form)
+  const select = profileSelect(form)
   expect(
     form.querySelectorAll('input, select, textarea'),
-    'the ID and the Server profile, and nothing else to write: the form has no display name field',
+    'the ID and the Instance profile, and nothing else to write: the form has no display name field',
   ).toHaveLength(2)
   expect(described(id), 'the ID shows its hint').toContain(
     en('instance-new-id-hint'),
   )
   expect(described(select), 'the select shows its hint').toContain(
-    en('instance-new-server-hint'),
+    en('instance-new-instance-profile-hint'),
   )
   expect(within(form).getByText(en('instance-new-note')), 'the note')
   expect(buttonIn(form, 'create-button'), 'Create')
@@ -651,33 +669,14 @@ test('16 17c.1a: the + opens the form on the line after it, named by its h3 inst
 
 // ── 17c.2: the server profiles of the form ────────────────────────────────
 
-test('16 17c.2: the select starts on instance-new-server-choose with an empty value, then one option per free profile as instance-server-option, the id alone for port 0', async () => {
-  const { main } = await overview({
-    serverProfiles: [...POOL, profile('zero', 0)],
+test('16 17c.2: opening the form sends one GET of the instance profiles (26.15); while it runs the form says instance-new-loading in a role="status" in place of the select', async () => {
+  const gate = deferred()
+  const { bff, main } = await overview({
+    instanceProfiles: () => gate.promise,
   })
   const form = await openForm(main)
-  const select = serverSelect(form)
   expect(
-    [...select.options].map((o) =>
-      (o.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    ),
-    'the choice, then the free profiles in the reply order',
-  ).toEqual([
-    en('instance-new-server-choose'),
-    'default (port 8080)',
-    'lab (port 9090)',
-    'zero',
-  ])
-  expect(select.selectedIndex, 'it starts on the choice').toBe(0)
-  expect(select.options[0]!.value, 'the choice has no value').toBe('')
-})
-
-test('16 17c.2: opening the form sends one GET of the server profiles; while it runs the form says instance-new-loading in a role="status" in place of the select', async () => {
-  const gate = deferred()
-  const { bff, main } = await overview({ serverProfiles: () => gate.promise })
-  const form = await openForm(main)
-  expect(
-    sent(bff, 'GET').filter((c) => c.path === '/api/profiles/server').length,
+    sent(bff, 'GET').filter((c) => c.path === '/api/profiles/instance').length,
     'one read of the pool',
   ).toBe(1)
   expect(formStatus(form).textContent, 'the loading text').toBe(
@@ -687,42 +686,53 @@ test('16 17c.2: opening the form sends one GET of the server profiles; while it 
     within(form).queryByRole('combobox'),
     'no select while pending',
   ).toBeNull()
-  gate.resolve(reply(200, [...POOL]))
-  await within(form).findByRole('combobox', { name: en('instance-new-server') })
+  gate.resolve(reply(200, { rows: IPOOL }))
+  await within(form).findByRole('combobox', {
+    name: en('instance-new-instance-profile'),
+  })
   expect(
-    sent(bff, 'GET').filter((c) => c.path === '/api/profiles/server').length,
+    sent(bff, 'GET').filter((c) => c.path === '/api/profiles/instance').length,
     'still one read',
   ).toBe(1)
 })
 
-test('16 17c.2: when every server profile runs an instance the form shows instance-new-no-free and the instance-new-profiles-link to the pool, and Create is switched off', async () => {
-  const { main } = await overview({
-    serverProfiles: POOL.map((p) => profile(p.id, p.port ?? 0, 'default')),
-  })
+test('16 17c.2 (26.15 ruling 2026-11-29): with an empty instance profile pool the form shows instance-new-no-instance-profile in place of the select, then the link to the pool, and Create is aria-disabled; with profiles there is no link', async () => {
+  const { main } = await overview({ instanceProfiles: [] })
   const form = await openForm(main)
-  expect(within(form).queryByRole('combobox'), 'no select').toBeNull()
-  expect(within(form).getByText(en('instance-new-no-free')), 'the message')
-  expect(
-    within(form)
-      .getByRole('link', {
-        name: en('instance-new-profiles-link'),
-      })
-      .getAttribute('href'),
-    'to the pool',
-  ).toBe('#/profiles/server')
+  expect(within(form).queryAllByRole('combobox'), 'no select').toHaveLength(0)
+  const sentence = within(form).getByText(
+    en('instance-new-no-instance-profile'),
+  )
+  const link = within(form).getByRole('link', {
+    name: en('instance-new-profiles-link'),
+  })
+  expect(link.getAttribute('href')).toBe('#/profiles/instance')
+  expect(before(sentence, link), 'the sentence, then the link').toBe(true)
   expect(
     buttonIn(form, 'create-button').getAttribute('aria-disabled'),
     'Create switched off',
   ).toBe('true')
+  cleanup()
+  const full = await overview()
+  const form2 = await openForm(full.main)
+  expect(
+    within(form2).queryAllByRole('link', {
+      name: en('instance-new-profiles-link'),
+    }),
+    'a non-empty pool shows no link',
+  ).toHaveLength(0)
+  expect(
+    within(form2).queryAllByText(en('instance-new-no-instance-profile')),
+  ).toHaveLength(0)
 })
 
 // ── 17c.3: the client checks ──────────────────────────────────────────────
 
-test('16 17c.3: Create with an empty ID shows field-error-required under the ID, and with the empty option under the Server profile; nothing is sent', async () => {
+test('16 17c.3: Create with an empty ID shows field-error-required under the ID, and with the empty option under the Instance profile; nothing is sent', async () => {
   const { bff, main } = await overview()
   const form = await openForm(main)
   const id = idBox(form)
-  const select = serverSelect(form)
+  const select = profileSelect(form)
   press(buttonIn(form, 'create-button'))
   const errors = await within(form).findAllByText(en('field-error-required'))
   expect(errors, 'both fields ask').toHaveLength(2)
@@ -747,7 +757,7 @@ test('16 17c.3: Create with an empty ID shows field-error-required under the ID,
 
 // ── 17c.4: the request, and 17c.4a where it lands ─────────────────────────
 
-test('16 17c.4: Create sends POST /api/instances with the engine, the trimmed id and the server profile; while it runs the status says create-creating and both buttons are switched off', async () => {
+test('16 17c.4 (as 26.15 amends it): Create sends POST /api/instances with the engine, the trimmed id and the instance profile; while it runs the status says create-creating and both buttons are switched off', async () => {
   const gate = deferred()
   const { bff, main } = await overview({
     instanceCreate: () => gate.promise,
@@ -769,7 +779,7 @@ test('16 17c.4: Create sends POST /api/instances with the engine, the trimmed id
   expect(posts[0]!.body, 'the body of 17c.4').toEqual({
     engine: 'llama.cpp',
     id: 'lab',
-    serverProfile: 'lab',
+    instanceProfile: 'lab',
   })
   gate.resolve(reply(201, { id: 'lab' }))
 })
@@ -843,7 +853,7 @@ test('16 17c.4a: the Overview tile shows the new instance by the name InstanceLi
 
 // ── 17c.5: the create refusals ────────────────────────────────────────────
 
-test('16 17c.5: a refusal naming field id shows under the ID, one naming field serverProfile under the select, and one with no field in the alert; the form stays open with the values typed', async () => {
+test('16 17c.5: a refusal naming field id shows under the ID, and one with no field in the alert (26.15: the create names no field of the select); the form stays open with the values typed', async () => {
   const cases: [string, () => Response, string, string][] = [
     [
       '422 instance-bad-id',
@@ -852,15 +862,10 @@ test('16 17c.5: a refusal naming field id shows under the ID, one naming field s
       en('api-instance-bad-id', 'Lab'),
     ],
     [
-      '422 client-address-in-use',
-      () =>
-        reply(422, {
-          key: 'client-address-in-use',
-          args: ['other'],
-          field: 'serverProfile',
-        }),
-      'serverProfile',
-      en('api-client-address-in-use', 'other'),
+      '422 no-instance-profile-named',
+      () => reply(422, { key: 'no-instance-profile-named', args: ['lab'] }),
+      '',
+      en('api-no-instance-profile-named', 'lab'),
     ],
     [
       '409 instance-exists',
@@ -875,12 +880,9 @@ test('16 17c.5: a refusal naming field id shows under the ID, one naming field s
     fill(form, 'lab', 'lab')
     await within(main).findByText(text)
     const id = idBox(form)
-    const select = serverSelect(form)
+    const select = profileSelect(form)
     if (field === 'id') {
       expect(described(id), `${what}: under the ID`).toContain(text)
-      expect(alertTexts(form), `${what}: no alert`).toEqual([])
-    } else if (field === 'serverProfile') {
-      expect(described(select), `${what}: under the select`).toContain(text)
       expect(alertTexts(form), `${what}: no alert`).toEqual([])
     } else {
       expect(alertTexts(form), `${what}: the alert`).toEqual([text])
@@ -1120,7 +1122,7 @@ test('16 17c.7a: confirm-remove sends DELETE /api/instances/<id> saying confirm-
     'the pencil is gone',
   ).toBeNull()
   expect(
-    within(main).queryByText(en('instance-models-title')),
+    within(main).queryByText(en('instance-profile-title')),
     'the sections are gone',
   ).toBeNull()
   expect(
@@ -1254,7 +1256,7 @@ function nameOf(el: HTMLElement): string {
     .trim()
 }
 
-test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, then the +, and while the form is open the ID, the Server profile, Create and Cancel', async () => {
+test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, then the +, and while the form is open the ID, the Instance profile, Create and Cancel', async () => {
   const { main } = await overview({}, [STOPPED])
   const add = addButton(main)
   const names = tabbable().map(nameOf)
@@ -1278,7 +1280,7 @@ test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, t
     [
       en('instances-new'),
       en('instance-name'),
-      en('instance-new-server'),
+      en('instance-new-instance-profile'),
       en('create-button'),
       en('create-cancel'),
     ],
@@ -1290,7 +1292,10 @@ test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, t
 test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart, Remove, then Start at boot and the sections, and the confirm’s two buttons when it is open', async () => {
   const { main } = await instancePage({}, [{ ...STOPPED, serverProfile: null }])
   await within(main).findByRole('checkbox', { name: en('boot-toggle') })
-  await within(main).findByRole('table', { name: en('instance-models-title') })
+  await within(main).findByRole('heading', {
+    level: 2,
+    name: en('instance-profile-title'),
+  })
   const names = tabbable().map(nameOf)
   const at = names.indexOf(en('instance-name-edit'))
   expect(at, 'the pencil is a stop').toBeGreaterThan(-1)
@@ -1339,13 +1344,13 @@ const GAINS = [
   'instances-new-title',
   'instance-name',
   'instance-new-id-hint',
-  'instance-new-server',
-  'instance-new-server-hint',
-  'instance-new-server-choose',
-  'instance-server-option',
+  // 26.15: the Server profile select became the Instance profile select.
+  'instance-new-instance-profile',
+  'instance-new-instance-profile-hint',
+  'instance-new-instance-profile-choose',
   'instance-new-loading',
-  'instance-new-no-free',
   'instance-new-profiles-link',
+  'instance-new-no-instance-profile',
   'instance-new-note',
   'instance-remove',
   'instance-remove-stop-first',
@@ -1428,10 +1433,10 @@ test('16 17c.2: a 401 on the pool read shows session-ended-retry and a Sign in i
   // every later one, the read of the new session included, answers the pool.
   let reads = 0
   const { bff, main } = await overview({
-    serverProfiles: () =>
+    instanceProfiles: () =>
       ++reads === 1
         ? reply(401, { key: 'session-required', args: [] })
-        : reply(200, POOL),
+        : reply(200, { rows: IPOOL }),
   })
   const form = await openForm(main)
   expect(
@@ -1461,22 +1466,18 @@ test('16 17c.2: a 401 on the pool read shows session-ended-retry and a Sign in i
     'no Sign in left',
   ).toBeNull()
   expect(
-    sent(bff, 'GET').filter((c) => c.path === '/api/profiles/server').length,
+    sent(bff, 'GET').filter((c) => c.path === '/api/profiles/instance').length,
     'the pool read again for the new session',
   ).toBe(2)
   const select = (await within(form).findByRole('combobox', {
-    name: en('instance-new-server'),
+    name: en('instance-new-instance-profile'),
   })) as HTMLSelectElement
   expect(
     [...select.options].map((o) =>
       (o.textContent ?? '').replace(/\s+/g, ' ').trim(),
     ),
-    'the free profiles of the read',
-  ).toEqual([
-    en('instance-new-server-choose'),
-    'default (port 8080)',
-    'lab (port 9090)',
-  ])
+    'every instance profile of the read',
+  ).toEqual([en('instance-new-instance-profile-choose'), 'default', 'lab'])
   expect(
     buttonIn(form, 'create-button').getAttribute('aria-disabled'),
     'Create can act again',
@@ -1543,7 +1544,7 @@ test('16 17c.5: a 502 client-service-failed on the create says api-client-servic
     en('api-client-service-failed'),
   ])
   expect(idBox(form).value, 'the id typed stays').toBe('lab')
-  expect(serverSelect(form).value, 'the profile chosen stays').toBe('lab')
+  expect(profileSelect(form).value, 'the profile chosen stays').toBe('lab')
   expect(
     sent(bff, 'POST').filter((c) => c.path === '/api/instances').length,
     'one create',
@@ -1616,14 +1617,14 @@ test('16 17c.1a: the headings the bare rule moved keep the sheet’s own room: e
   const { main: page } = await instancePage()
   await within(page).findByRole('heading', {
     level: 2,
-    name: en('instance-models-title'),
+    name: en('instance-address-title'),
   })
   expect(
     tops(page),
     'the instance page’s section headings keep --space-6 above them',
   ).toEqual({
-    [en('instance-server-title')]: 'var(--space-6)',
-    [en('instance-models-title')]: 'var(--space-6)',
+    [en('instance-profile-title')]: 'var(--space-6)',
+    [en('instance-address-title')]: 'var(--space-6)',
   })
   const h3rule = TOP.filter((r) =>
     partsOf(r.sel).some(
@@ -1654,20 +1655,4 @@ test('16 17c.6a: below 480 px the Remove of the run row keeps no start margin, s
     reaches(remove, [...TOP, ...NARROW])['margin-inline-start'],
     'narrow: the margin goes, the row wraps anyway. The rule must outweigh the top-level .run-remove: a rule of the same specificity inside the block at index.css 648 sits BEFORE it in the sheet and loses',
   ).toBe('0')
-})
-
-test('16 17c.2: with no free server profile the Server profile field shows no hint for the select that is not there, and the ID keeps its own (17c review A4)', async () => {
-  const { main } = await overview({
-    serverProfiles: POOL.map((p) => profile(p.id, p.port ?? 0, 'default')),
-  })
-  const form = await openForm(main)
-  expect(within(form).getByText(en('instance-new-no-free')), 'the message')
-  expect(
-    within(form).queryByText(en('instance-new-server-hint')),
-    'no hint describing a control that is not there',
-  ).toBeNull()
-  expect(
-    within(form).getByText(en('instance-new-id-hint')),
-    'the ID keeps its hint',
-  )
 })

@@ -114,10 +114,6 @@ const NAV_HOST = '#nav ul[aria-labelledby="nav-host"]'
 // from the strings file it names a button of the text "undefined", so the state
 // fails until the slice lands, as it asks.
 const NAME_EDIT = `main button:has-text("${S['instance-name-edit']}")`
-// The instance page's server profile switch of 16 17d.6a, named by the key
-// 17d.11 adds: absent from the strings file it names a button of the text
-// "undefined", so the state fails until the slice lands, as it asks.
-const SWITCH_BUTTON = `main button:has-text("${S['instance-server-switch']}")`
 // The start of the GPU card's as-of line (brief 14 GD1.7): the sentence of
 // `model-profile-gpu-probed-at` up to its `{0}`, which the page fills with the
 // probe's moment in the browser's own locale, so no state can name the whole
@@ -354,19 +350,24 @@ const STATES = [
     // page, so the form's state is that page (the markers are the same: the h1
     // and the first field's label). key=shown: with the API key withheld from
     // the session the bff fails the whole read, and the form never shows.
+    // Brief 26 IP6f (26.16) takes the Port and Bind to fields off the page:
+    // the form's first field is now the base URL.
     name: 'server-profile',
     set: 'session=admin&key=shown',
     hash: '#/profiles/server/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
-      { selector: '[id$="-Port-label"]', text: S['server-port'] },
+      { selector: '[id$="-OpencodeBaseUrl-label"]', text: S['server-base-url'] },
     ],
   },
   {
     // Brief 16, 17a.10: the instance page as it is now, with no Server form:
     // its header, its tags field and the section naming its server profile.
     // 16 17f.1: the heading is the instance's name, which the stub's port spells
-    // out of the id.
+    // out of the id. Brief 26 IP6f (26.13): the section named by
+    // `instance-server-title` leaves and the instance profile section of 26.13
+    // stands in its place; the marker names the key 26.13 adds, so the state
+    // fails until the slice lands, as it asks.
     name: 'instance-page',
     set: 'session=admin',
     hash: '#/instances/default',
@@ -375,7 +376,32 @@ const STATES = [
       // 16 17f.4, as 17f2.2 rewrites it: the id rides right after the name and
       // the page says it does not change.
       { selector: 'p.instance-id', text: ID_FIXED(DEFAULT_ID) },
-      { selector: 'h2', text: S['instance-server-title'] },
+      { selector: 'h2', text: S['instance-profile-title'] },
+    ],
+  },
+  {
+    // Brief 26, slice IP6f (26.14, the brief's item 15): the instance page's
+    // address section, on the record that names its host and port (stub.py
+    // `hostname`/`port`). The markers name the keys 26.14 adds: absent from the
+    // strings file the h2 and the Save button name a text of "undefined", so the
+    // state fails until the slice lands, as it asks. The Port is the page's one
+    // numeric field; the fields and the button must sit whole at 320 px and at
+    // 200 % text.
+    name: 'instance-address',
+    set: 'session=admin',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: `main h2:has-text("${S['instance-address-title']}")` },
+      {
+        selector: 'main input[inputmode="numeric"]',
+        count: 1,
+        message: 'the Port field, the page\'s one numeric input (26.14)',
+      },
+      {
+        selector: `main button:has-text("${S['instance-address-save']}")`,
+        message: 'the Save button, after the two fields (26.14)',
+      },
     ],
   },
   {
@@ -416,8 +442,9 @@ const STATES = [
     // pencil on the instance page, on the name the stub's port spells. The
     // marker names the key 17f2.10 adds: absent from the strings file it names
     // a button of the text "undefined", so the state fails until the slice
-    // lands, as it asks. The box the click opens is the page's only form input:
-    // the tags field is chips, its pill closed.
+    // lands, as it asks. The box the click opens is named by the class the page
+    // carries (brief 26 IP6f puts the address section's inputs on the page, so
+    // "the page's only form input" no longer names the box).
     name: 'instance-name-edit',
     set: 'session=admin',
     hash: '#/instances/default',
@@ -425,59 +452,7 @@ const STATES = [
       { selector: '#page-heading', text: DEFAULT_NAME },
       { selector: NAME_EDIT, message: 'the pencil, right after the name' },
     ],
-    open: { click: NAME_EDIT, then: 'main form input' },
-  },
-  {
-    // Brief 16, slice 17e (17e.10, as its 17e check of 2026-11-25 amends it):
-    // the instance page's Model profiles section, on the stub's three rows
-    // (stub.py `INSTANCE_MODELS`), one of them the widest id of the pool. The
-    // markers name no class of the slice: the section's h2, its table's rows,
-    // the row switches and the section's checkbox beside the page's own Start
-    // at boot. The table box scrolls inside itself at 320 px and at 200 % text,
-    // and every control stays within 1 px of its row's centre.
-    name: 'instance-models',
-    set: 'session=admin',
-    hash: '#/instances/default',
-    expect: [
-      { selector: 'h2', text: S['instance-models-title'] },
-      { selector: 'main tbody tr', count: 3, message: 'one row per profile' },
-      {
-        selector: 'main [role="switch"]',
-        count: 3,
-        message: 'the switch of each row (17e.4a)',
-      },
-      {
-        selector: 'main input[type="checkbox"]',
-        count: 2,
-        message: "the section's checkbox, beside Start at boot",
-      },
-    ],
-  },
-  {
-    // Brief 16, slice 17d (as its 17d check of 2026-11-26 amends it, 17d.6a,
-    // 17d.10): the instance page's Server profile section with a free server
-    // profile to switch to, at rest. stub.py `pool=long` adds the widest row
-    // the rule allows, run by no instance (its id is LONG_POOL_ID, 32
-    // characters, port 9931), so the select has one option to cut after the id
-    // at 320 px (17c.11a) and the button sits under it. The button's text is
-    // the key 17d.11 adds: absent from the strings file it names a button of
-    // the text "undefined", so the state fails until the slice lands, as it
-    // asks. The page carries its own Restart in the head, so the section shows
-    // no offer (17d.6a).
-    name: 'instance-server-switch',
-    set: 'session=admin&pool=long',
-    hash: '#/instances/default',
-    expect: [
-      { selector: 'h2', text: S['instance-server-title'] },
-      {
-        selector: 'main select',
-        message: 'the switch’s select, in the field layout under the row',
-      },
-      {
-        selector: SWITCH_BUTTON,
-        message: 'the switch button, after the select',
-      },
-    ],
+    open: { click: NAME_EDIT, then: 'main .instance-name-form input' },
   },
   {
     // Brief 16, slice 17c (17c.1a, as the 17c check of 2026-11-25 amends it):
@@ -756,7 +731,7 @@ const STATES = [
       {
         selector: '#server-profile-delete[aria-disabled="true"]',
         message:
-          "the Save bar's Delete, switched off: an instance runs the profile",
+          "the Save bar's Delete, switched off: an instance profile names the profile (26.16)",
       },
     ],
     focus: {

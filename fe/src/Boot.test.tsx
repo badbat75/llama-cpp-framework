@@ -90,7 +90,7 @@ async function loaded(options: BffOptions = {}) {
   expect(
     within(main).queryByRole('heading', {
       level: 2,
-      name: en('instance-server-title'),
+      name: en('instance-profile-title'),
     }),
     'the Server profile section is shown',
   ).not.toBeNull()
@@ -153,7 +153,7 @@ function aboutBoot(main: HTMLElement): HTMLButtonElement {
 function serverTitle(main: HTMLElement): HTMLElement {
   return within(main).getByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
 }
 
@@ -210,10 +210,9 @@ function type(input: HTMLElement, value: string) {
 }
 
 function portBox(main: HTMLElement): HTMLInputElement {
-  return within(within(main).getByRole('group', { name: 'Port' })).getByRole(
-    'textbox',
-    { name: 'Port' },
-  )
+  return within(
+    within(main).getByRole('group', { name: 'Batch threads' }),
+  ).getByRole('textbox', { name: 'Batch threads' })
 }
 
 /** Signs in as `user` in the open sign-in dialog. */
@@ -954,13 +953,13 @@ test('1c.45 (17a.7): a Save on the server profile page sends the form only: revi
   // The boot field stayed on the instance page (17a.10) and the form moved
   // here, so what is left of 45 is that the two never travel together.
   const { bff, main } = await loadedProfile()
-  type(portBox(main), '8582')
+  type(portBox(main), '18')
   fireEvent.click(button(main, 'save-button'))
   await flush()
   const saves = bff.to('PUT', SERVER)
   expect(saves, 'the save of the profile page').toHaveLength(1)
   const values = (saves[0]!.body as { values: Record<string, unknown> }).values
-  expect(values.Port).toBe(8582)
+  expect(values.ThreadsBatch).toBe(18)
   expect(
     Object.keys(values).filter((k) => /boot|enabled/i.test(k)),
     'no boot value in the save',
@@ -1027,26 +1026,33 @@ function tabbable(main: HTMLElement): HTMLElement[] {
   )
 }
 
-test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Sign in, About Start at boot, the checkbox, the boot Sign in, About Instance tags, Add tag, then the Server profile link, its switch and its button', async () => {
+test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Sign in, About Start at boot, the checkbox, the boot Sign in, About Instance tags, Add tag, then the Instance profile link, its switch and its button', async () => {
   const { main } = await loaded({
     run: SESSION_ENDED,
     boot: boot(false, SESSION_ENDED),
     // 17a.10: the section names the profile the instance runs, so the fixture
     // has to name one for the link to exist.
-    instances: [{ ...INSTANCES[0]!, serverProfile: 'default' }, INSTANCES[1]!],
+    instances: [
+      { ...INSTANCES[0]!, instanceProfile: 'default' },
+      INSTANCES[1]!,
+    ],
+    instanceProfiles: [
+      { id: 'default', server: 'default', models: [], usedBy: ['default'] },
+      { id: 'coder', server: 'default', models: [], usedBy: [] },
+    ],
   })
   // 17a.10: the form is gone from this page, so the last stops are the section
   // that took its place: the link of the profile the instance runs, then the
   // 17d.6a switch to another one (the fake's pool has `default` free, so the
   // select and its button are there).
   const profileLink = within(main).getByRole('link', {
-    name: en('instance-server-open', 'default'),
+    name: 'default',
   })
   const profileSelect = within(main).getByRole('combobox', {
-    name: en('instance-server-switch-label'),
+    name: en('instance-profile-switch-label'),
   })
   const profileSwitch = within(main).getByRole('button', {
-    name: en('instance-server-switch'),
+    name: en('instance-profile-switch'),
   })
   // Brief 12, section 5, as brief 15 section 3 leaves it: the tags field
   // follows Start at boot, so its stops come before the Server form's first
@@ -1077,9 +1083,9 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
     ['Start at boot', bootBox(main)],
     ['About Instance tags', tagsAbout],
     ['Add tag', tagAdd],
-    ['Server profile link', profileLink],
-    ['Server profile switch', profileSelect],
-    ['Server profile switch button', profileSwitch],
+    ['Instance profile link', profileLink],
+    ['Instance profile switch', profileSelect],
+    ['Instance profile switch button', profileSwitch],
   ]
   expect(names(expected)).toEqual(expected.map(([n]) => n))
 
@@ -1098,9 +1104,9 @@ test('1c.46a: Tab goes the display name pencil, Start, Stop, Restart, the run Si
     ['boot Sign in', bootSignIns(main)[0]!],
     ['About Instance tags', tagsAbout],
     ['Add tag', tagAdd],
-    ['Server profile link', profileLink],
-    ['Server profile switch', profileSelect],
-    ['Server profile switch button', profileSwitch],
+    ['Instance profile link', profileLink],
+    ['Instance profile switch', profileSelect],
+    ['Instance profile switch button', profileSwitch],
   ]
   expect(names(expected)).toEqual(expected.map(([n]) => n))
 })

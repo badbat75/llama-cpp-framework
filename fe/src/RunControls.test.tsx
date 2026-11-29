@@ -187,7 +187,7 @@ function inactiveSet(main: HTMLElement): boolean[] {
 function serverTitle(main: HTMLElement): HTMLElement {
   return within(main).getByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
 }
 
@@ -278,10 +278,9 @@ function type(input: HTMLElement, value: string) {
 }
 
 function portBox(main: HTMLElement): HTMLInputElement {
-  return within(within(main).getByRole('group', { name: 'Port' })).getByRole(
-    'textbox',
-    { name: 'Port' },
-  )
+  return within(
+    within(main).getByRole('group', { name: 'Batch threads' }),
+  ).getByRole('textbox', { name: 'Batch threads' })
 }
 
 function h1(main: HTMLElement): HTMLElement {
@@ -562,7 +561,7 @@ test('1c.43b (17a.6): a sign-in as another user after a 401 on the profile read 
     // The 401 can only come from a save, so both cases edit one. The clean
     // case throws the edit away with Discard before signing in, so the
     // sign-in finds a form with nothing left to drop.
-    type(portBox(main), '8581')
+    type(portBox(main), '17')
     press(button(main, 'save-button'))
     await flush()
     if (!c.dirty) {
@@ -586,7 +585,7 @@ test('1c.43b (17a.6): a sign-in as another user after a 401 on the profile read 
       within(main).queryByText(en('server-edits-dropped')) !== null,
       `${c.what}: edits-dropped only when dirty`,
     ).toBe(c.dirty)
-    expect(portBox(main).value, c.what).toBe('8580')
+    expect(portBox(main).value, c.what).toBe('16')
     expect(portBox(main).disabled, `${c.what}: the form is editable`).toBe(
       false,
     )
@@ -607,7 +606,7 @@ test('1c.43b (17a.7): on the profile page, a sign-in from the save bar ends its 
   const { bff, main } = await loadedForm({
     serverProfileSave: () => reply(401, { key: 'session-required', args: [] }),
   })
-  type(portBox(main), '8581')
+  type(portBox(main), '17')
   const save = button(main, 'save-button')
   press(save)
   await flush()
@@ -630,7 +629,7 @@ test('1c.43b (17a.7): on the profile page, a sign-in from the save bar ends its 
     'and its Sign in',
   ).toEqual([])
   expect(document.activeElement).toBe(button(main, 'save-button'))
-  expect(portBox(main).value, 'the edit is kept').toBe('8581')
+  expect(portBox(main).value, 'the edit is kept').toBe('17')
   expect(saveStatus(main).textContent).toBe(en('save-unsaved'))
   expect(
     bff.to('PUT', '/api/profiles/server/default'),
@@ -781,7 +780,7 @@ test('1c.41a: a failed poll, or a list without the id, changes nothing on the pa
   expect(
     within(main).getByRole('heading', {
       level: 2,
-      name: en('instance-server-title'),
+      name: en('instance-profile-title'),
     }),
     'the Server profile section is still shown',
   ).toBeTruthy()
@@ -1627,9 +1626,9 @@ test('1c.44 (17a.7): a refused save on the profile page keeps the draft, the fie
   ).toHaveLength(0)
 })
 
-/** Saves a changed Port with `running: true`: the bar says restart to apply. */
+/** Saves a changed Batch threads with `running: ['default']` (the IP6f ruling): the bar says restart to apply. */
 async function savedRestart(main: HTMLElement) {
-  type(portBox(main), '8581')
+  type(portBox(main), '17')
   press(button(main, 'save-button'))
   await flush()
   // 16 17d.3a: the profile is the instance `default`'s (the fake's server
@@ -1639,14 +1638,15 @@ async function savedRestart(main: HTMLElement) {
   )
 }
 
-const RUNNING_SAVE = () => reply(200, { revision: 'r-2', running: true })
+const RUNNING_SAVE = () =>
+  reply(200, { revision: 'r-2', running: ['default'], notConverged: [] })
 
 test('1c.44a (17a.7): on the profile page, an edit after save-saved-restart ends it and an undo does not bring it back', async () => {
   const { main } = await loadedForm({ serverProfileSave: RUNNING_SAVE })
   await savedRestart(main)
-  type(portBox(main), '8582')
+  type(portBox(main), '18')
   expect(saveStatus(main).textContent).toBe(en('save-unsaved'))
-  type(portBox(main), '8581')
+  type(portBox(main), '17')
   expect(saveStatus(main).textContent, 'not back after an undo').toBe('')
 })
 
@@ -1689,7 +1689,7 @@ test('1c.46a: Tab reaches Start, Stop, Restart (inactive ones included), then th
   // here; what follows the run controls is the Server profile section.
   const section = within(main).getByRole('heading', {
     level: 2,
-    name: en('instance-server-title'),
+    name: en('instance-profile-title'),
   })
   expect(names, 'no Server form field on this page').not.toContain(
     `${en('field-about')} Port`,
