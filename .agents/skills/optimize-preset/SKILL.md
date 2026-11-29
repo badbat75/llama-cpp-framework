@@ -150,7 +150,8 @@ apply.
    fused `MUL_MAT_ID`), and the scheduler reallocates it every batch (`sched_graph_realloc ... n_same`
    climbing). So prefill gains come from tokens per expert (bigger `ubatch-size`), not from a smaller
    quantization, which halves the bytes but keeps the 13 667 kernels. Measured: 178.95 t/s at 128,
-   197.96 at 256, 218-224 at 512 on a ~10-20k prompt.
+   197.96 at 256, 218-224 at 512, 222-234 at 768 (same, for 6 GiB more buffer), so the batch line ends
+   at 512 on this model and the next lever is not a bigger one.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.
