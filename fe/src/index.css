@@ -1762,6 +1762,13 @@ legend.field-label {
   overflow-wrap: anywhere;
 }
 
+/* The Copy address button beside it (24 A4c, R6): the `.ot-add` margin that
+   spaces a list's + from the rows above it would lift the button off the
+   link's line, so inside a field's row it has none. */
+.field-control > .ot-add {
+  margin-top: 0;
+}
+
 /* A radio and its text (brief 22, its 22C2 review A2, 2026-11-26, DESIGN.md 5.2
    "Radio group"): the label stays the one click target wrapping the input, and
    is a box with the radio and its text `--space-2` apart. The text is an item

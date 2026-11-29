@@ -23,6 +23,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
@@ -375,4 +377,35 @@ test('24 A4b: an IPv6 zone id is percent-encoded in the href: fe80::1%eth0 is wr
   expect(addressLink(main)?.getAttribute('href')).toBe(
     'http://[fe80::1%25eth0]:8580/',
   )
+})
+
+// ── 24 A4c (designer R6): the Copy button sits on the link's centre ─────────
+
+test('24 A4c: in the address row the Copy button keeps no top margin: the row is a .field-control, and a rule of higher specificity than .ot-add sets margin-top: 0 for an .ot-add in it', async () => {
+  const { main } = await page(ITEM)
+  const button = copyButton(main)!
+  expect(
+    button.parentElement?.classList.contains('field-control'),
+    'the button sits in the address row, a .field-control',
+  ).toBe(true)
+  const css = readFileSync(
+    join(import.meta.dirname, 'index.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    sel: m[1]!.replace(/\s+/g, ' ').trim(),
+    body: m[2]!,
+  }))
+  const reset = rules.filter(
+    (r) =>
+      r.sel
+        .split(',')
+        .map((p) => p.trim())
+        .some((p) => /^\.field-control\s*>?\s*\.ot-add$/.test(p)) &&
+      /(^|;)\s*margin-top:\s*0\s*(;|$)/.test(r.body),
+  )
+  expect(
+    reset.map((r) => r.sel),
+    'a rule `.field-control > .ot-add { margin-top: 0 }` beats .ot-add’s var(--space-3), which pushed the button 12 px below the link’s centre',
+  ).not.toEqual([])
 })
