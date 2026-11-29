@@ -402,6 +402,18 @@ impl Backend {
         }
     }
 
+    /// Copy the instance profile `from` into a new profile `profile` (CP2): the
+    /// section of the source and every entry section, in the source's order,
+    /// appended to the pool. The manager's one verb: no client reads the source,
+    /// so its keys never leave the manager. The pool's record answers nothing
+    /// else: no instance runs the copy.
+    pub fn copy_instance_profile(&self, from: &str, profile: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.copy_instance_profile(from, profile),
+        }
+    }
+
     /// Remove the instance profile `profile` from the pool: the manager
     /// refuses one an instance runs, no client checks it here (IP7d).
     pub fn delete_instance_profile(&self, profile: &str) -> Result<(), ClientError> {
@@ -575,6 +587,16 @@ pub fn dirs_left_unset(kind: Kind, os: Os) -> bool {
 /// and its two keys as today.
 pub fn address_in_record(kind: Kind) -> bool {
     kind == Kind::Manager
+}
+
+/// Whether a model profile has a switch under `kind` (IP7f, ARCHITECTURE.md
+/// "Commands and their manager methods"): `Direct` (macOS) keeps the per-user
+/// pair `models.ini` and `models.ini.disabled` and moves a section between
+/// them, so `pai model-profile enable|disable` and the list's switched-off
+/// mark are its words. Under the manager the pool is one file, the manager
+/// refuses the switched-off file, and every one of these is retired.
+pub fn profile_has_switch(kind: Kind) -> bool {
+    kind == Kind::Direct
 }
 
 /// Where the instance's log is read from.
@@ -1116,6 +1138,49 @@ pub mod fake {
             self
         }
 
+        /// The fake with the instance profile `id` running `server_profile` and
+        /// listing `models` as entries: the state a finished hand-over leaves,
+        /// which is what the offer reads and what the manager's
+        /// `add_instance_profile_model` refuses a repeat of.
+        pub fn with_profile_entries(
+            self,
+            id: &str,
+            server_profile: &str,
+            models: &[&str],
+        ) -> FakeClient {
+            self.profiles.lock().unwrap().push(InstanceProfileInfo {
+                id: id.to_string(),
+                server_profile: server_profile.to_string(),
+                entries: models.iter().map(|m| m.to_string()).collect(),
+                revision: String::new(),
+            });
+            self
+        }
+
+        /// The fake with the instance profile `id` listing `model` as an entry
+        /// that holds `keys`, its section in the pool text answered as the
+        /// revision (what `GetInstanceProfile` answers, so a client reads the
+        /// entry's keys out of it): an entry the user may have edited.
+        pub fn with_profile_entry_keys(
+            self,
+            id: &str,
+            server_profile: &str,
+            model: &str,
+            keys: &[(&str, &str)],
+        ) -> FakeClient {
+            let keys: Vec<(String, String)> = keys
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            self.profiles.lock().unwrap().push(InstanceProfileInfo {
+                id: id.to_string(),
+                server_profile: server_profile.to_string(),
+                entries: vec![model.to_string()],
+                revision: pai_core::instance_profiles::set_entry_keys("", id, model, &keys),
+            });
+            self
+        }
+
         /// The fake with the manager's file `name` holding `text`.
         pub fn with_file(self, name: &str, text: &str) -> FakeClient {
             self.files
@@ -1265,6 +1330,32 @@ pub mod fake {
                 .cloned()
                 .ok_or_else(|| ClientError::NoInstanceProfile(profile.to_string()))
         }
+        /// The manager writes the pool section and refuses a name the pool
+        /// already has; the fake keeps both rules, so an import that needs a
+        /// profile of its own has to create it here as it has to there.
+        fn create_instance_profile(
+            &self,
+            profile: &str,
+            server_profile: &str,
+        ) -> Result<(), ClientError> {
+            self.record("create_instance_profile", profile);
+            if self
+                .profiles
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|p| p.id == profile)
+            {
+                return Err(ClientError::InstanceProfileExists(profile.to_string()));
+            }
+            self.profiles.lock().unwrap().push(InstanceProfileInfo {
+                id: profile.to_string(),
+                server_profile: server_profile.to_string(),
+                entries: vec![],
+                revision: String::new(),
+            });
+            Ok(())
+        }
         fn create_model_profile(
             &self,
             profile: &str,
@@ -1278,7 +1369,23 @@ pub mod fake {
             self.created
                 .lock()
                 .unwrap()
-                .push((profile.to_string(), from, values));
+                .push((profile.to_string(), from, values.clone()));
+            // The manager appends the new profile's section to `models.ini`, and
+            // `add_instance_profile_model` refuses a model that pool has no
+            // section for: the fake keeps its pool in step with its creates, so
+            // an entry of a profile the same fake created goes through here as
+            // it does with the manager. The section's text is the header and the
+            // call's keys: only the section's name is read.
+            let mut files = self.files.lock().unwrap();
+            let pool = files.entry("models.ini".to_string()).or_default();
+            if !pool.is_empty() && !pool.ends_with('\n') {
+                pool.push('\n');
+            }
+            pool.push_str(&format!("[{profile}]\n"));
+            for (key, value) in &values {
+                pool.push_str(&format!("{key} = {value}\n"));
+            }
+            drop(files);
             Ok(())
         }
         fn add_instance_profile_model(
@@ -1290,15 +1397,50 @@ pub mod fake {
             if let Some(e) = &self.fail_add_model {
                 return Err(e.clone());
             }
-            if let Some(p) = self
-                .profiles
+            // The manager's refusals, in its order (service.rs,
+            // `add_instance_profile_model`): no instance-profile pool section of
+            // that name is `NoInstanceProfile`; a model `models.ini` has no
+            // section for is the keyed `no-model-profile-named`, naming the
+            // model; a model the profile lists already is the keyed
+            // `instance-profile-model-listed`, naming the profile and the model,
+            // with nothing written. The import's entry move depends on both: it
+            // writes the pool BEFORE the entries, and skips the add of a model
+            // its rerun has already listed.
+            {
+                let profiles = self.profiles.lock().unwrap();
+                if !profiles.iter().any(|p| p.id == profile) {
+                    return Err(ClientError::NoInstanceProfile(profile.to_string()));
+                }
+            }
+            let holds = self
+                .files
                 .lock()
                 .unwrap()
-                .iter_mut()
-                .find(|p| p.id == profile)
-            {
-                p.entries.push(model.to_string());
+                .get("models.ini")
+                .map(|text| {
+                    pai_core::ini::parse_sections(text)
+                        .iter()
+                        .any(|section| section.id == model)
+                })
+                .unwrap_or(false);
+            if !holds {
+                return Err(ClientError::Invalid(pai_core::checks::Refusal {
+                    key: "no-model-profile-named",
+                    values: vec![model.to_string()],
+                }));
             }
+            let mut profiles = self.profiles.lock().unwrap();
+            let Some(p) = profiles.iter_mut().find(|p| p.id == profile) else {
+                return Err(ClientError::NoInstanceProfile(profile.to_string()));
+            };
+            if p.entries.iter().any(|entry| entry == model) {
+                return Err(ClientError::Invalid(pai_core::checks::Refusal {
+                    key: "instance-profile-model-listed",
+                    values: vec![profile.to_string(), model.to_string()],
+                }));
+            }
+            p.entries.push(model.to_string());
+            drop(profiles);
             Ok(Affected::default())
         }
         fn set_instance_profile_model(
@@ -1312,6 +1454,25 @@ pub mod fake {
             if let Some(e) = &self.fail_set_entry {
                 return Err(e.clone());
             }
+            // The manager's save, in its order: no pool section of that name is
+            // `NoInstanceProfile`, and an entry the profile does not list is the
+            // keyed `no-instance-profile-model`, so keys saved into an entry
+            // nobody added fail here as they do with the manager.
+            let mut profiles = self.profiles.lock().unwrap();
+            let Some(p) = profiles.iter_mut().find(|p| p.id == profile) else {
+                return Err(ClientError::NoInstanceProfile(profile.to_string()));
+            };
+            if !p.entries.iter().any(|entry| entry == model) {
+                return Err(ClientError::Invalid(pai_core::checks::Refusal {
+                    key: "no-instance-profile-model",
+                    values: [profile.to_string(), model.to_string()].to_vec(),
+                }));
+            }
+            // The pool text the entry read comes from: the entry's section now
+            // holds exactly `values` (`GetInstanceProfile`'s text, the revision).
+            p.revision =
+                pai_core::instance_profiles::set_entry_keys(&p.revision, profile, model, values);
+            drop(profiles);
             self.entries_set.lock().unwrap().push((
                 profile.to_string(),
                 model.to_string(),

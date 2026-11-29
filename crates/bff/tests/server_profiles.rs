@@ -154,6 +154,8 @@ struct Fixture {
     profiles: Result<Vec<ServerProfileInfo>, ClientError>,
     /// What `create_server_profile` answers.
     create: Result<(), ClientError>,
+    /// What `copy_server_profile` answers (CP2: `POST` with `from`).
+    copy: Result<(), ClientError>,
     /// What `delete_server_profile` answers.
     delete: Result<(), ClientError>,
     /// The text of each served file, by the manager's name of it.
@@ -183,6 +185,7 @@ impl Default for Fixture {
         Fixture {
             profiles: Ok(Vec::new()),
             create: Ok(()),
+            copy: Ok(()),
             delete: Ok(()),
             files: HashMap::new(),
             read_fail: None,
@@ -260,6 +263,12 @@ impl Fixture {
         self
     }
 
+    /// `copy_server_profile` answers `fail`.
+    fn copy_fails(mut self, fail: ClientError) -> Fixture {
+        self.copy = Err(fail);
+        self
+    }
+
     /// The shared sink of the writes that landed.
     fn writing(mut self, sink: Written) -> Fixture {
         self.written = Some(sink);
@@ -268,7 +277,8 @@ impl Fixture {
 }
 
 /// A manager that answers from a [`Fixture`] and logs every call (`profiles`,
-/// `create <engine> <id> <port>`, `delete <engine> <id>`, `read <name>`,
+/// `create <engine> <id> <port>`, `copy <engine> <from> <id>`,
+/// `delete <engine> <id>`, `read <name>`,
 /// `write-if <name>`, `status <id>`, `instances`).
 struct FakeManager {
     fixture: Fixture,
@@ -281,6 +291,7 @@ impl FakeManager {
             fixture: Fixture {
                 profiles: fixture.profiles.clone(),
                 create: fixture.create.clone(),
+                copy: fixture.copy.clone(),
                 delete: fixture.delete.clone(),
                 files: fixture.files.clone(),
                 read_fail: fixture.read_fail.clone(),
@@ -412,6 +423,15 @@ impl ManagerClient for FakeManager {
     fn delete_server_profile(&self, engine: &str, profile: &str) -> Result<(), ClientError> {
         self.record(format!("delete {engine} {profile}"));
         self.fixture.delete.clone()
+    }
+    fn copy_server_profile(
+        &self,
+        engine: &str,
+        from: &str,
+        profile: &str,
+    ) -> Result<(), ClientError> {
+        self.record(format!("copy {engine} {from} {profile}"));
+        self.fixture.copy.clone()
     }
     fn server_profiles(&self) -> Result<Vec<ServerProfileInfo>, ClientError> {
         self.record("profiles".into());
@@ -1162,6 +1182,7 @@ async fn a_create_the_bff_cannot_read_is_400_and_asks_nothing() {
         json!({"engine": ENGINE, "id": "big", "port": 8123.5}),
         json!({"engine": ENGINE, "id": "big", "port": true}),
         json!({"engine": ENGINE, "id": "big", "port": []}),
+        json!({"engine": ENGINE, "id": "big", "from": 7}),
     ];
     for body in bodies {
         let app = app_for(Fixture::pool(&[("default", 8080)]));
@@ -1179,6 +1200,10 @@ async fn a_create_the_bff_cannot_read_is_400_and_asks_nothing() {
             reply.body
         );
         app.assert_no_create(&format!("a body the bff cannot read: {body}"));
+        assert!(
+            !app.calls().iter().any(|c| c.starts_with("copy")),
+            "a body the bff cannot read asks no copy: {body}"
+        );
     }
 }
 
@@ -1198,6 +1223,90 @@ async fn a_create_of_an_existing_profile_is_409_naming_it() {
         &["big"],
     );
     app.session_of(&cookie).await.assert_signed_in_as("alice");
+}
+
+// ── Creating a profile as a copy (brief 26 §12 CP.0, ARCHITECTURE.md CP2) ──
+
+/// CP.0: `POST /api/profiles/server` `{"engine", "id", "from"}` copies the
+/// source: the manager's `CopyServerProfile` is asked with the body's engine,
+/// its source and the new name, for the signed-in user, and the answer is the
+/// create's 201 `{"id"}` of the new name. No file is read: the copy is one
+/// verb, the secret of the source never crossing the bff.
+#[tokio::test]
+async fn a_create_with_from_copies_the_source_and_answers_201() {
+    let app = app_for(Fixture::pool(&[("big", 8123), ("default", 8080)]));
+    let (reply, _) = app
+        .create(json!({"engine": ENGINE, "id": "team", "from": "big"}))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({"id": "team"}), "{}", reply.body);
+    assert_eq!(
+        app.calls(),
+        vec!["copy llama.cpp big team"],
+        "the copy verb, with the body's engine, source and new name"
+    );
+    assert_eq!(
+        principals_of(&app.principals),
+        vec![Some("alice".to_string())],
+        "the copy acts for the signed-in user"
+    );
+}
+
+/// CP.0: a body with no `from` is the create of the defaults as today, and a
+/// `from: null` is no source: the create verb is asked, the copy never.
+#[tokio::test]
+async fn a_create_with_no_from_creates_the_defaults() {
+    for body in [
+        json!({"engine": ENGINE, "id": "big", "port": 8123}),
+        json!({"engine": ENGINE, "id": "big", "port": 8123, "from": null}),
+    ] {
+        let app = app_for(Fixture::pool(&[("default", 8080)]));
+        let (reply, _) = app.create(body.clone()).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{body}: {}", reply.body);
+        assert_eq!(
+            app.calls(),
+            vec!["create llama.cpp big 8123"],
+            "{body}: the create verb, naming no source"
+        );
+    }
+}
+
+/// CP.0: the source has no file: the manager's `NoServerProfile` is 422
+/// `no-server-profile-named` naming it, marking the `from` field (the copy's
+/// control, not the create's `server` one), and the session lives on.
+#[tokio::test]
+async fn a_copy_of_a_source_the_manager_has_not_is_422_on_the_from_field() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123)]).copy_fails(ClientError::NoServerProfile("gone".into())),
+    );
+    let (reply, cookie) = app
+        .create(json!({"engine": ENGINE, "id": "team", "from": "gone"}))
+        .await;
+    reply.assert_refused("no-server-profile-named", &["gone"], "from");
+    app.session_of(&cookie).await.assert_signed_in_as("alice");
+}
+
+/// CP.0: the new name is one the engine has: the copy answers the create's
+/// 409 `client-server-profile-exists` naming it, and nothing was read.
+#[tokio::test]
+async fn a_copy_of_a_taken_name_is_409_naming_it() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123), ("team", 8124)])
+            .copy_fails(ClientError::ServerProfileExists("team".into())),
+    );
+    let (reply, _) = app
+        .create(json!({"engine": ENGINE, "id": "team", "from": "big"}))
+        .await;
+    reply.assert_error(
+        StatusCode::CONFLICT,
+        "client-server-profile-exists",
+        &["team"],
+    );
+    assert!(
+        !app.calls().iter().any(|c| c.starts_with("read")),
+        "a copy reads no file: {:?}",
+        app.calls()
+    );
 }
 
 // ── Deleting a profile ───────────────────────────────────────────────────

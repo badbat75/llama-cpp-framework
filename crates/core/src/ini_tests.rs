@@ -1114,3 +1114,25 @@ fn set_key_on_a_last_line_header_with_an_empty_body() {
         "the reader finds the key in `b`"
     );
 }
+
+/// IP7f review 5: a read error other than NotFound is an error, and nothing is
+/// written: a settings.ini that cannot be read must not be replaced by a file
+/// holding only the key.
+#[test]
+fn replace_key_on_an_unreadable_file_is_an_error_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.ini");
+    let bytes: &[u8] = b"[Settings]\nStartServerOnLaunch = true\n\xff\xfe\n";
+    fs::write(&path, bytes).unwrap();
+    assert!(replace_key(&path, "Settings", "ImportedDisabled", "abc").is_err());
+    assert_eq!(fs::read(&path).unwrap(), bytes, "the file is untouched");
+}
+
+/// The other side of it: a missing file is the normal first write.
+#[test]
+fn replace_key_on_a_missing_file_creates_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.ini");
+    replace_key(&path, "Settings", "ImportedDisabled", "abc").unwrap();
+    assert_eq!(read_section(&path, "Settings")["ImportedDisabled"], "abc");
+}

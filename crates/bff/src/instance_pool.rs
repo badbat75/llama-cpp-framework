@@ -22,7 +22,11 @@
 //! [{"instance", "key", "args"}]}`, the running instances the write left
 //! drifting from the pair they launched with and the instances it leaves not
 //! yet fitted. The create answers 201 `{"id"}` (no instance runs a new profile,
-//! so it renders nowhere) and the profile removal 204.
+//! so it renders nowhere) and the profile removal 204. The create takes ONE
+//! source: `server` names the engine's server profile for the new section,
+//! `from` copies an existing profile, section and entries, with one verb
+//! (brief 26 CP.0); the pair is 422 `instance-profile-bad-source` and asks the
+//! manager nothing.
 //!
 //! Only the entry's save carries a revision on the wire: [`revision`], a
 //! SHA-256 hex of the profile's OWN sections, so an edit of another profile
@@ -382,6 +386,14 @@ async fn read(
 /// not connected to); every rule of the name and of the server profile is the
 /// manager's, its refusal keeping its key and its args, the keys the contract
 /// renames mapped ([`refused_of`]).
+///
+/// With `from` (brief 26 CP.0) the new profile is a copy of `[<from>]` and of
+/// every `[<from>/<m>]` entry, in the source's order: one
+/// `CopyInstanceProfile` verb that reads nothing at the bff, answering the
+/// create's 201 `{"id"}` of the NEW name, with no affected answer (no instance
+/// runs a new profile, so it renders nowhere). `server` and `from` together name
+/// two sources for one create: 422 `instance-profile-bad-source`, and neither
+/// verb is asked (the form never sends the pair).
 async fn create(
     connect: Connect,
     write_timeout: Duration,
@@ -396,21 +408,50 @@ async fn create(
         Ok(body) => body,
         Err(rejection) => return body_refusal(&rejection, "instance-profile-malformed"),
     };
-    let Some(pair) = json_body(&headers, &body).as_ref().and_then(profile_of) else {
+    let Some(body) = json_body(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     };
-    let (id, server) = pair;
+    if names(&body, "server") && names(&body, "from") {
+        return reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "instance-profile-bad-source",
+            &[],
+            Some("values"),
+        );
+    }
+    let Some((id, source)) = profile_of(&body) else {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    };
     let (ask, answer) = (id.clone(), id);
-    write(
-        connect,
-        write_timeout,
-        &sessions,
-        &session,
-        identity.user,
-        move |client| client.create_instance_profile(&ask, &server),
-        move |_, _| (StatusCode::CREATED, axum::Json(json!({ "id": answer }))).into_response(),
-    )
-    .await
+    match source {
+        Source::Server(server) => {
+            write(
+                connect,
+                write_timeout,
+                identity.user,
+                move |client| client.create_instance_profile(&ask, &server),
+                created(answer),
+                |failure, sent| write_failure(&sessions, &session, failure, sent),
+            )
+            .await
+        }
+        Source::Copy(from) => {
+            write(
+                connect,
+                write_timeout,
+                identity.user,
+                move |client| client.copy_instance_profile(&from, &ask),
+                created(answer),
+                |failure, sent| copy_failure(&sessions, &session, failure, sent),
+            )
+            .await
+        }
+    }
+}
+
+/// The create's answer, for either source: 201 with the new profile's `id`.
+fn created(id: String) -> impl FnOnce((), bool) -> Response {
+    move |_, _| (StatusCode::CREATED, axum::Json(json!({ "id": id }))).into_response()
 }
 
 /// `DELETE /api/profiles/instance/{p}`: 204 with no body once the manager
@@ -482,11 +523,10 @@ async fn set_server(
     write(
         connect,
         write_timeout,
-        &sessions,
-        &session,
         identity.user,
         move |client| client.set_instance_profile_server(&id, &server),
         |touched, _| json_response(&affected_of(&touched)),
+        |failure, sent| write_failure(&sessions, &session, failure, sent),
     )
     .await
 }
@@ -519,11 +559,10 @@ async fn add_model(
     write(
         connect,
         write_timeout,
-        &sessions,
-        &session,
         identity.user,
         move |client| client.add_instance_profile_model(&id, &model),
         |touched, _| (StatusCode::CREATED, axum::Json(affected_of(&touched))).into_response(),
+        |failure, sent| write_failure(&sessions, &session, failure, sent),
     )
     .await
 }
@@ -545,11 +584,10 @@ async fn delete_entry(
     write(
         connect,
         write_timeout,
-        &sessions,
-        &session,
         identity.user,
         move |client| client.remove_instance_profile_model(&id, &model),
         |touched, _| json_response(&affected_of(&touched)),
+        |failure, sent| write_failure(&sessions, &session, failure, sent),
     )
     .await
 }
@@ -691,15 +729,17 @@ fn rows_of(touched: &Affected) -> Vec<Value> {
 /// leaves the task sending nothing and answers 503, and a limit that runs out
 /// once the call is sent answers 504, its outcome unknown. A limit that runs out
 /// once the call landed answers `success` with `true`, built from what the route
-/// asked for and never from a read it can no longer make.
+/// asked for and never from a read it can no longer make. A refusal is `failure`
+/// of the manager's failure and whether the call was sent: [`write_failure`] for
+/// the routes whose refusals are the pool's, [`copy_failure`] for the create
+/// that names a source.
 async fn write<T, S>(
     connect: Connect,
     write_timeout: Duration,
-    sessions: &Arc<Sessions>,
-    session: &str,
     user: String,
     ask: S,
     success: impl FnOnce(T, bool) -> Response,
+    failure: impl Fn(ClientError, bool) -> Response,
 ) -> Response
 where
     T: Send + Default + 'static,
@@ -718,7 +758,7 @@ where
     });
     match tokio::time::timeout(write_timeout, task).await {
         Ok(Ok(Ok(answer))) => success(answer, true),
-        Ok(Ok(Err(failure))) => write_failure(sessions, session, failure, state.sent()),
+        Ok(Ok(Err(refused))) => failure(refused, state.sent()),
         Err(_) => {
             let timed = state.timed_out();
             let landed = matches!(timed, TimedOut::Done);
@@ -778,9 +818,38 @@ fn own_bytes(profile: &Profile) -> String {
 
 // ── The bodies ───────────────────────────────────────────────────────────
 
-/// The create's body: `{"id", "server"}`, two strings. Any other shape is none.
-fn profile_of(body: &Value) -> Option<(String, String)> {
-    Some((one_string(body, "id")?, one_string(body, "server")?))
+/// The create's body: `{"id", "server"}` for a new profile reading the engine's
+/// server profile, `{"id", "from"}` for a copy of the instance profile `from`
+/// (brief 26 CP.0), and `null` for either is the key left out. Any other shape
+/// is none, so a source of another type reaches no manager.
+fn profile_of(body: &Value) -> Option<(String, Source)> {
+    let id = one_string(body, "id")?;
+    let from = match body.get("from") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_str()?.to_string()),
+    };
+    Some((
+        id,
+        match from {
+            Some(from) => Source::Copy(from),
+            None => Source::Server(one_string(body, "server")?),
+        },
+    ))
+}
+
+/// Where the create's new profile comes from: the engine's server profile, named
+/// in the new section's `ServerProfile`, or a copy of another instance profile,
+/// its section and its entries.
+enum Source {
+    Server(String),
+    Copy(String),
+}
+
+/// `true` when the body's `key` is there with a value that is not `null`: a
+/// source named, of whichever type (its type answers the malformed body, its
+/// presence the pair of sources).
+fn names(body: &Value, key: &str) -> bool {
+    matches!(body.get(key), Some(value) if !value.is_null())
 }
 
 /// The entry save's `values`: an object whose every value is a string, as
@@ -905,6 +974,29 @@ fn refused_of(status: StatusCode, refusal: &Refusal) -> Response {
         _ => None,
     };
     reply(status, key, &args, field)
+}
+
+/// The answer to a copy the manager refused: a source the pool has no section
+/// for is 422 `no-instance-profile-named` naming it and marking the `from`
+/// field, the copy's control. The 404 [`write_failure`] answers for that key
+/// names a profile of the path's name, which is not what is missing here. A
+/// name the pool has is the create's 409 `instance-profile-name-taken` marking
+/// `id`, and the rest are the pool's write failures ([`write_failure`]).
+fn copy_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::NoInstanceProfile(source) => reply(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no-instance-profile-named",
+            &[source.as_str()],
+            Some("from"),
+        ),
+        other => write_failure(sessions, session, other, write_asked),
+    }
 }
 
 /// The refusals whose first value is the entry key the form marks: the entry's

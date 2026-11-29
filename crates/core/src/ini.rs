@@ -185,7 +185,11 @@ pub fn read_section(path: &Path, section: &str) -> BTreeMap<String, String> {
 
 /// Replace one key inside the named section.
 pub fn replace_key(path: &Path, section: &str, key: &str, value: &str) -> std::io::Result<()> {
-    let content = fs::read_to_string(path).unwrap_or_default();
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
     let out = text::replace_key(&content, section, key, value);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

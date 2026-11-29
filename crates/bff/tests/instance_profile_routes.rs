@@ -231,6 +231,7 @@ struct Fixture {
     list: Result<Vec<InstanceProfileInfo>, ClientError>,
     profile: Result<InstanceProfileInfo, ClientError>,
     create: Result<(), ClientError>,
+    copy: Result<(), ClientError>,
     remove_profile: Result<(), ClientError>,
     set_server: Result<Affected, ClientError>,
     add: Result<Affected, ClientError>,
@@ -261,6 +262,7 @@ impl Default for Fixture {
                 revision: String::new(),
             }),
             create: Ok(()),
+            copy: Ok(()),
             remove_profile: Ok(()),
             set_server: Ok(affected()),
             add: Ok(affected()),
@@ -327,6 +329,12 @@ impl Fixture {
         self
     }
 
+    /// `copy_instance_profile` answers `fail` (CP2: `POST` with `from`).
+    fn copy_fails(mut self, fail: ClientError) -> Fixture {
+        self.copy = Err(fail);
+        self
+    }
+
     /// `delete_instance_profile` answers `fail`.
     fn remove_profile_fails(mut self, fail: ClientError) -> Fixture {
         self.remove_profile = Err(fail);
@@ -373,7 +381,8 @@ impl Fixture {
 
 /// A manager that answers from a [`Fixture`] and logs every call
 /// (`instance-profiles`, `instance-profile <p>`, `create-profile <p> <sp>`,
-/// `delete-profile <p>`, `set-server <p> <sp>`, `add-model <p> <m>`,
+/// `copy-instance-profile <from> <p>`, `delete-profile <p>`,
+/// `set-server <p> <sp>`, `add-model <p> <m>`,
 /// `remove-model <p> <m>`, `set-entry <p> <m>`, `instances`, `read <name>`),
 /// landing the writes it accepts in the pool's text.
 struct FakeManager {
@@ -391,6 +400,7 @@ impl FakeManager {
                 list: fixture.list.clone(),
                 profile: fixture.profile.clone(),
                 create: fixture.create.clone(),
+                copy: fixture.copy.clone(),
                 remove_profile: fixture.remove_profile.clone(),
                 set_server: fixture.set_server.clone(),
                 add: fixture.add.clone(),
@@ -535,6 +545,10 @@ impl ManagerClient for FakeManager {
             self.set_pool(&text);
         }
         answer
+    }
+    fn copy_instance_profile(&self, from: &str, profile: &str) -> Result<(), ClientError> {
+        self.record(format!("copy-instance-profile {from} {profile}"));
+        self.answered(&self.fixture.copy)
     }
     fn delete_instance_profile(&self, profile: &str) -> Result<(), ClientError> {
         self.record(format!("delete-profile {profile}"));
@@ -1517,6 +1531,113 @@ async fn a_server_profile_the_node_has_not_is_422_on_the_server_field() {
     );
     let (reply, _) = app.create(r#"{"id": "gamma", "server": "missing"}"#).await;
     reply.assert_refused("no-server-profile-named", &["missing"], "server");
+}
+
+// ── The create as a copy (brief 26 §12 CP.0, ARCHITECTURE.md CP2) ────────
+
+/// CP.0: `POST /api/profiles/instance` `{"id", "from"}` copies the source:
+/// the manager's `CopyInstanceProfile` is asked with the source and the new
+/// name, as the signed-in user, and the answer is the create's 201 `{"id"}`
+/// and nothing else: no instance runs the copy, so it answers no affected
+/// answer and asks no create.
+#[tokio::test]
+async fn the_copy_create_answers_201_with_the_new_id() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app.create(r#"{"id": "gamma", "from": "alpha"}"#).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "id": "gamma" }), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("copy-instance-profile alpha gamma"),
+        Some("alice".to_string()),
+        "the copy is asked as the signed-in user, so the manager checks the group"
+    );
+    app.assert_no_call("create-profile", "a body naming a source asks no create");
+}
+
+/// CP.0: `server` and `from` together name two sources: 422
+/// `instance-profile-bad-source` with no args, and the manager is asked
+/// nothing at all (the form never sends both, and neither verb runs).
+#[tokio::test]
+async fn a_create_naming_both_sources_is_422_instance_profile_bad_source() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app
+        .create(r#"{"id": "gamma", "server": "big", "from": "alpha"}"#)
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    let doc = reply.json();
+    assert_eq!(doc["key"], "instance-profile-bad-source", "{}", reply.body);
+    assert_eq!(doc["args"], json!([]), "{}", reply.body);
+    // The contract leaves the field open: brief 26 CP.0 marks `values`,
+    // ARCHITECTURE.md CP.0 names none, and the form shows this refusal in the
+    // alert (CP.3), so the field names no control of the form.
+    let field = doc["field"].as_str().unwrap_or_default();
+    assert!(
+        field.is_empty() || field == "values",
+        "bad-source marks an unexpected field: {}",
+        reply.body
+    );
+    app.assert_no_call("create-profile", "the pair of sources reaches no create");
+    app.assert_no_call(
+        "copy-instance-profile",
+        "the pair of sources reaches no copy",
+    );
+}
+
+/// CP.0: the source has no section in the pool: the manager's
+/// `NoInstanceProfile` is 422 `no-instance-profile-named` naming it, marking
+/// the `from` field (the copy's control, not the 404 the page answers for a
+/// profile of that name).
+#[tokio::test]
+async fn a_copy_of_a_source_the_pool_has_not_is_422_on_the_from_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .copy_fails(ClientError::NoInstanceProfile("gone".into())),
+    );
+    let (reply, _) = app.create(r#"{"id": "gamma", "from": "gone"}"#).await;
+    reply.assert_refused("no-instance-profile-named", &["gone"], "from");
+}
+
+/// CP.0: the new name is one the pool has: the copy answers the create's 409
+/// `instance-profile-name-taken` naming it, marking the `id` field, and the
+/// pool is left as it was.
+#[tokio::test]
+async fn a_copy_of_a_taken_name_is_409_instance_profile_name_taken_on_the_id_field() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .copy_fails(ClientError::InstanceProfileExists("beta".into())),
+    );
+    let (reply, _) = app.create(r#"{"id": "beta", "from": "alpha"}"#).await;
+    reply.assert_error_field(
+        StatusCode::CONFLICT,
+        "instance-profile-name-taken",
+        &["beta"],
+        "id",
+    );
+    assert_eq!(app.pool(), pool(), "a refused copy writes no profile");
+}
+
+/// CP.0: a `from` that is not text is a body nothing can be made of: refused
+/// as malformed, with neither verb asked.
+#[tokio::test]
+async fn a_copy_source_that_is_not_text_reaches_no_manager() {
+    let app = app_for(Fixture::default().with_pool());
+    let (reply, _) = app.create(r#"{"id": "gamma", "from": 7}"#).await;
+    reply.assert_malformed();
+    app.assert_no_call(
+        "create-profile",
+        "no create for a body that is not the shape",
+    );
+    app.assert_no_call(
+        "copy-instance-profile",
+        "no copy for a body that is not the shape",
+    );
 }
 
 /// A create body nothing can be made of is refused as a malformed body, with

@@ -30,7 +30,10 @@
 //! too slow (a retried create is then 409 and a retried delete 404, so the
 //! ambiguity is visible), 502 `client-other` for anything else, 404
 //! `client-no-server-profile` for a name the manager refuses or a file it does
-//! not have, and 409 for the two refusals of a write.
+//! not have, and 409 for the two refusals of a write. A create that names
+//! `from` copies that profile with one verb (brief 26 CP.0), and its missing
+//! source is 422 `no-server-profile-named` marking `from`, not the 404 of a
+//! name ([`copy_failure`]).
 
 use crate::instance_pool::save_answer;
 use crate::origin::body_refusal;
@@ -168,6 +171,12 @@ fn rows_json(rows: &[ServerProfileInfo]) -> Value {
 /// and the session lives on. A time limit answers 503 `client-unavailable` while
 /// the call was never handed over the manager, and 504 `client-timeout` once it
 /// was, the write's outcome unknown, as on the pool's save.
+///
+/// With `from` (brief 26 CP.0) the new profile is a copy of `server@<from>.ini`:
+/// one `CopyServerProfile` verb, no read, so the source's `OpencodeApiKey` never
+/// crosses the bff. A source the engine has not got is 422
+/// `no-server-profile-named` marking the `from` field ([`copy_failure`]), and
+/// the answer is the create's 201 of the NEW name.
 async fn create(
     connect: Connect,
     write_timeout: Duration,
@@ -217,7 +226,8 @@ async fn create(
         }
     };
     let user = identity.user;
-    let (engine, id) = (requested.engine, requested.id);
+    let (engine, id, from) = (requested.engine, requested.id, requested.from);
+    let copy = from.is_some();
     let answer = id.clone();
     let state = Arc::new(WriteState::new());
     let mine = state.clone();
@@ -228,7 +238,10 @@ async fn create(
         if !mine.may_write() {
             return Ok(());
         }
-        client.create_server_profile(&engine, &id, port)?;
+        match from {
+            Some(from) => client.copy_server_profile(&engine, &from, &id),
+            None => client.create_server_profile(&engine, &id, port),
+        }?;
         mine.landed();
         Ok(())
     });
@@ -236,6 +249,7 @@ async fn create(
         Ok(Ok(Ok(()))) => {
             (StatusCode::CREATED, axum::Json(json!({ "id": answer }))).into_response()
         }
+        Ok(Ok(Err(failure))) if copy => copy_failure(&sessions, &session, failure, state.sent()),
         Ok(Ok(Err(failure))) => write_failure(&sessions, &session, failure, state.sent()),
         Err(_) => timeout_answer(
             state.timed_out(),
@@ -245,15 +259,17 @@ async fn create(
     }
 }
 
-/// What a create asks for: the engine, the profile's name, and the port as a
-/// whole number, `None` when the body names none (a body with no `port` and one
-/// with `port: null` are both the file with no `Port` line). Any other shape,
-/// and any value of a type the read never gives, is None: the web UI sends the
-/// engine and the name as strings and the port as a number.
+/// What a create asks for: the engine, the profile's name, the port as a whole
+/// number, `None` when the body names none (a body with no `port` and one
+/// with `port: null` are both the file with no `Port` line), and the profile to
+/// copy as `from`, `None` for the defaults. Any other shape, and any value of a
+/// type the read never gives, is None: the web UI sends the engine and the name
+/// as strings and the port as a number.
 struct Requested {
     engine: String,
     id: String,
     port: Option<i64>,
+    from: Option<String>,
 }
 
 fn requested(body: &Value) -> Option<Requested> {
@@ -264,7 +280,16 @@ fn requested(body: &Value) -> Option<Requested> {
         None | Some(Value::Null) => None,
         Some(value) => Some(value.as_i64()?),
     };
-    Some(Requested { engine, id, port })
+    let from = match top.get("from") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_str()?.to_string()),
+    };
+    Some(Requested {
+        engine,
+        id,
+        port,
+        from,
+    })
 }
 
 /// 422 `not-whole-number-in-range` for a port, with the check's own args (the
@@ -543,6 +568,26 @@ fn write_failure(
             error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
         }
         _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The answer to a copy the manager refused. A source with no file is 422
+/// `no-server-profile-named` naming it and marking the `from` field: the 404
+/// [`write_failure`] answers for `NoServerProfile` names a profile of the name
+/// the body asked for, and here that name is the NEW profile, which is not
+/// there yet. The rest are the create's failures ([`write_failure`]): a name
+/// the engine has is its 409, the refusal of the signed-in user its 403.
+fn copy_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::NoServerProfile(source) => {
+            refused("no-server-profile-named", &[source], "from")
+        }
+        other => write_failure(sessions, session, other, write_asked),
     }
 }
 

@@ -134,6 +134,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- Before dictating an order of manager calls in a brief, read the manager's refusals for each call: IP7f's "entries before models.ini" was refused by add_instance_profile_model (no-model-profile-named), and a fake that accepts what the manager refuses hides it (2026-11-29).
 - `git add <paths> && git commit` commits the WHOLE index, including a file another agent staged (a `git rm`): IP6d's commit carried IP4f's deletion of crates/bff/src/instance_profiles.rs and broke main. Commit with `git commit -- <paths>` (only those paths) and check `git show --stat HEAD` before pushing (2026-11-29).
 - A wait loop `while pgrep -f "title X"` matches its own `bash -c` command line and never ends: wait on the PID (`while kill -0 <pid>`) instead (2026-11-29).
 

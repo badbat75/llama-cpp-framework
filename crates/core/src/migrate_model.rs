@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 
 /// The instance profile the migration makes for the models no instance's
 /// render holds, of the only server profile they could have been set against.
-const UNASSIGNED: &str = "unassigned";
+pub const UNASSIGNED: &str = "unassigned";
 
 /// The files as they are now. `instance_profiles` is `instance-profiles.ini` as
 /// it stands: a crash between the profile write and the record write leaves it
@@ -95,6 +95,32 @@ pub fn migrate_model(old: &OldFiles) -> NewFiles {
             })
             .collect(),
     }
+}
+
+/// The moved keys of the merged pool: each model profile that carries any,
+/// with its keys, in the order the sections and their keys have them. Named:
+/// the bare tuple trips clippy::type_complexity.
+pub type MovedKeys = Vec<(String, Vec<(String, String)>)>;
+
+/// The migration's `models.ini` out of the two pool files alone: merged, with
+/// every moved key out of it, beside the moved keys of each section that
+/// carries any ([`MovedKeys`]). The `[`UNASSIGNED`]` entries those keys go to
+/// are not answered: a client that has the two pool files and none of the
+/// records reuses this part of the migration and writes the entries it can
+/// (`pai config import`, IP7f).
+pub fn merged_pool(on: &str, off: &str) -> (String, MovedKeys) {
+    let merged = strip_placement_keys(&merge_pool(on, off));
+    let mut moved: MovedKeys = Vec::new();
+    for section in ini::parse_sections(&merged) {
+        if section.id == "*" {
+            continue;
+        }
+        let keys = moved_keys(on, off, &section.id);
+        if !keys.is_empty() {
+            moved.push((section.id, keys));
+        }
+    }
+    (merged, moved)
 }
 
 /// The two pool files as one: every section of the switched-off file the

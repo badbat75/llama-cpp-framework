@@ -393,6 +393,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   region up to its FIRST `#[cfg(test)]` line, so code added after that (the e2e phases) is out of its
   scope, and the gate it reads is the `#[...]` block directly above the item (doc comments are dropped,
   so an attribute under a doc comment is seen, one under a `let` is not).
+- The app's fake mirrors the manager's refusal that a profile the pool has no section
+  for is `NoInstanceProfile`, and NOT the one that a MODEL the pool has no section for
+  is `no-model-profile-named` (`manager/service.rs`'s `add_instance_profile_model`): a
+  test that pins entry verbs BEFORE the `models.ini` write passes on the fake and is
+  refused by the real manager. Report the pair, change no test.
 - Manager verbs, refusals and records: e2e phases are `pub(crate) fn`, each run by its own isolated
   `#[test]` of `src/tests/mod.rs` (TS2b); the configurator's are still called in sequence by ONE
   `#[test]` (`ui_bindings.rs`, whose `save_flow::run` is one of them). Create/remove verbs have no test
@@ -547,6 +552,14 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A shared per-route write helper stays under clippy's 7-argument limit: fold the success status into the
   `success(T, landed)` closure and take `landed` from the one captured `state.timed_out()` (calling
   `timed_out()` twice is idempotent but reads twice; capture once).
+- A bff fake that records a verb as `format!("copy <from> <profile>")` and is read by an `actor_of(..)`
+  that matches with `starts_with`: the test's expected pair is the CLIENT's argument order, and a red
+  reading `no call "copy gamma alpha": [.. "copy alpha gamma"]` with no other call in the list is the
+  test inverting a copy (the client's signature, the trait doc, the CLI's pin and the sibling bff file
+  all agree on `from` first). Production cannot answer both words: report the witness pair, change nothing.
+- A 422 key the bff answers has NO bff test tying it to `fe/src/strings/en_US.json` (there is none), so a
+  refusal key the form never sends (CP2's `instance-profile-bad-source`, the pair of sources) ships with no
+  text: the UI falls back to the generic line. Say so in the report for the fe slice, add no string yourself.
 - A bff suite's copied `assert_error(status, key, args)` asserts the body EQUALS `{"key","args"}`: a test
   calling it with `&[]` and then asserting `doc["args"] == [..]` and a `field` is a self-contradictory
   pair no response satisfies (IP4c: `instance_profile_routes.rs` 1387 against 1389-1390). Report it,

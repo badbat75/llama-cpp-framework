@@ -4924,7 +4924,15 @@ stays a render rule for an entry that leaves it unset.
      mark retired under the manager; `pai config import` appends a user's `presets.ini.disabled` to
      `models.ini` (moved keys stripped into the `unassigned` entry, as the migration does) and never
      writes `models.ini.disabled`. Done when: the import test shows the appended sections and no
-     write of the disabled file; macOS's tests of enable and disable still pass.
+     write of the disabled file; macOS's tests of enable and disable still pass. **Completion
+     marker** (architect, 2026-11-29): `settings.ini` `ImportedDisabled = <sha256 of presets.ini
+     followed by presets.ini.disabled>` (both files, so a user with only `presets.ini` is not
+     counted as marked; an edit of either re-offers), written only after the pool and every entry
+     landed, and kept by `settings.ini`'s save. The import is offered while it differs. On a
+     re-offered run a listed entry that already holds keys is left alone and a listed empty one (add
+     landed, set refused) gets its keys, so edits survive and a half-done run recovers;
+     `ini::replace_key` refuses any read error but NotFound (chosen over re-offering on a missing
+     entry, which overwrites edits, and a manager verb, which is more than a one-time import needs).
 8. **IP7b** (`pai-app` bench, after IP7c): a sweep of a moved key writes and restores the entry
    `[<p>/<m>]` of the instance profile `default` runs (read from `Instances`), through
    `SetInstanceProfileModel`; a stay key goes to the model profile as today. The pending file

@@ -86,6 +86,31 @@ fn sweep_config_e2e() {
     );
 }
 
+/// IP7f review 5: a settings save (the configurator's and `pai`'s share
+/// `settings::save`) keeps a key it does not know, `ImportedDisabled`, the
+/// import's marker: losing it brings the import back at every start.
+#[test]
+fn settings_save_keeps_the_import_marker_e2e() {
+    isolated("tests::settings_save_keeps_the_import_marker_e2e", || {
+        let dir = tempfile::tempdir().expect("tempdir");
+        pai_core::paths::redirect_for_tests(dir.path());
+        let path = crate::paths::settings_ini();
+        crate::settings::save(&crate::settings::Settings::default()).expect("first save");
+        pai_core::ini::replace_key(&path, "Settings", "ImportedDisabled", "abc123")
+            .expect("marker");
+        let mut cfg = crate::settings::load();
+        cfg.log_rotate = !cfg.log_rotate;
+        crate::settings::save(&cfg).expect("second save");
+        assert_eq!(
+            pai_core::ini::read_section(&path, "Settings")
+                .get("ImportedDisabled")
+                .map(String::as_str),
+            Some("abc123"),
+            "the save dropped the marker"
+        );
+    });
+}
+
 #[test]
 fn config_import_e2e() {
     // ── The per-user config handed to the manager (migration.rs) ─────────

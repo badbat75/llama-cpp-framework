@@ -423,10 +423,12 @@ instance-profile-model-listed = "The instance profile {0} lists the model profil
 no-instance-profile-model = "The instance profile {0} has no entry for the model profile {1}: add it first."
 
 # What the instance profile verbs print (slice IP7d): the affected answer of
-# every write that re-renders the pool, and the two confirmations.
+# every write that re-renders the pool, and the confirmations of the create
+# (its two sources, CP2) and the delete.
 instance-profile-running = "The instance {0} runs this profile: restart it to apply (pai control restart --instance {0})."
 instance-profile-not-converged = "The instance {0} is not on the new text yet: {1}"
 instance-profile-created = "The instance profile {0} reads the server profile {1}."
+instance-profile-copied = "The instance profile {0} is a copy of {1}."
 instance-profile-deleted = "The instance profile {0} is gone."
 placement-needs-equals = "{0}: a placement change is key=value"
 no-free-port = "No free port at or above {0}: the node holds every port up to {1}."

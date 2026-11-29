@@ -7,8 +7,9 @@ use pai_core::paths;
 /// `model-profile delete <typo>` errors instead of a false "Removed", and
 /// `model-profile disable|enable` is the same move the Models tab's switch makes: a
 /// case-insensitive lookup acting on the STORED id, opencode.json untouched
-/// (only the Integrations tab's Save writes it). The default test backend keeps
-/// the model profile files at the per-user paths, under the redirect.
+/// (only the Integrations tab's Save writes it). The switch is the direct
+/// backend's (IP7f): the commands run in a `Backend::Direct` scope, where the
+/// pool is the per-user pair of files under the redirect.
 pub(crate) fn model_profile_commands_e2e() {
     use pai_app::model_profiles;
     let dir = tempfile::tempdir().expect("tempdir");
@@ -28,7 +29,9 @@ pub(crate) fn model_profile_commands_e2e() {
         let argv: Vec<&str> = std::iter::once("pai").chain(args.iter().copied()).collect();
         let cli = crate::cli::Cli::try_parse_from(&argv)
             .unwrap_or_else(|e| panic!("pai {}: {e}", args.join(" ")));
-        crate::cli::run(cli)
+        crate::server_control::fake::scoped(crate::server_control::Backend::Direct, || {
+            crate::cli::run(cli)
+        })
     };
 
     assert!(

@@ -189,7 +189,13 @@ pub fn save(cfg: &Settings) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    ini::atomic_write(&path, &render(cfg))
+    // A key the configurator does not own survives the save: the import's
+    // marker (`migration.rs`), whose loss would offer the import again.
+    let mut out = render(cfg);
+    if let Some(marker) = ini::read_section(&path, "Settings").get("ImportedDisabled") {
+        out = ini::text::set_key(&out, "Settings", "ImportedDisabled", marker);
+    }
+    ini::atomic_write(&path, &out)
 }
 
 /// Render the whole settings.ini body. Like server.ini, the file is fully

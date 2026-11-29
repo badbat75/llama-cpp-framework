@@ -620,12 +620,23 @@ pub enum InstanceProfileCmd {
     List,
     /// One profile as the pool has it: its section and its entry sections.
     Show { id: String },
-    /// Add a profile, reading the server profile --server names.
+    /// Add a profile: `--server` names the server profile it reads, `--from`
+    /// makes it a copy of an instance profile that is there (CP2). Exactly one
+    /// of the two, as one create takes one source.
     Create {
         id: String,
         /// The engine's server profile the instance reads.
-        #[arg(long, value_name = "PROFILE")]
-        server: String,
+        #[arg(
+            long,
+            value_name = "PROFILE",
+            required_unless_present = "from",
+            conflicts_with = "from"
+        )]
+        server: Option<String>,
+        /// The instance profile to copy: its server profile and every model
+        /// with its entry.
+        #[arg(long, value_name = "PROFILE", required_unless_present = "server")]
+        from: Option<String>,
     },
     /// Remove a profile. The manager refuses one an instance runs.
     Delete { id: String },
@@ -1187,8 +1198,12 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
     match c {
         ModelProfileCmd::List => {
             let listed = model_profiles::load_listed();
+            // Under the manager a model profile has no switch state (IP7f):
+            // the pool is one file, so no row carries the switched-off mark and
+            // no line names the switched-off file.
+            let switched = server_control::profile_has_switch(server_control::backend().kind());
             println!("models.ini: {}", config_path(ConfigFile::Models).display());
-            if listed.iter().any(|l| !l.enabled) {
+            if switched && listed.iter().any(|l| !l.enabled) {
                 println!(
                     "{}",
                     strings::fill(
@@ -1201,7 +1216,7 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
                 println!("{}", strings::t("no-model-profiles-defined"));
             }
             for l in listed {
-                let off = if l.enabled {
+                let off = if !switched || l.enabled {
                     String::new()
                 } else {
                     strings::t("model-profile-off-mark")
@@ -1786,6 +1801,13 @@ fn search_report(query: &str, hits: &[crate::hf::SearchHit]) -> Vec<String> {
 }
 
 fn set_model_profile_enabled(id: &str, enabled: bool) -> Result<()> {
+    // The switch is retired under the manager (IP7f): its pool is one file and
+    // the manager refuses `models.ini.disabled`, so there is nothing to move a
+    // section to, said before anything is read or written. macOS (`Direct`)
+    // keeps the per-user pair of files and the switch as today.
+    if !server_control::profile_has_switch(server_control::backend().kind()) {
+        bail!("{}", strings::t("model-profile-switch-retired"));
+    }
     let l = find_listed(id)?;
     let real_id = l.model_profile.id;
     if l.enabled == enabled {
@@ -1848,12 +1870,24 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             }
             Ok(())
         }
-        InstanceProfileCmd::Create { id, server } => {
-            b.create_instance_profile(&id, &server).map_err(refused)?;
-            println!(
-                "{}",
-                strings::fill("instance-profile-created", &[&id, &server])
-            );
+        InstanceProfileCmd::Create { id, server, from } => {
+            // One create takes one source: the parse refuses the pair and the
+            // absence, so a command that runs names exactly one of the two
+            // (CP2: brief 26 CP.0, the same rule the bff answers 422 for).
+            let line = match (server, from) {
+                (Some(server), None) => {
+                    b.create_instance_profile(&id, &server).map_err(refused)?;
+                    strings::fill("instance-profile-created", &[&id, &server])
+                }
+                (None, Some(from)) => {
+                    // The manager's copy, byte for byte through its own verb:
+                    // the CLI reads no pool, so the source's keys never cross.
+                    b.copy_instance_profile(&from, &id).map_err(refused)?;
+                    strings::fill("instance-profile-copied", &[&id, &from])
+                }
+                _ => unreachable!("the parse leaves exactly one source"),
+            };
+            println!("{line}");
             Ok(())
         }
         InstanceProfileCmd::Delete { id } => {
@@ -2350,10 +2384,11 @@ pub(crate) fn cli_control_e2e() {
 }
 
 /// E2E phase (an isolated test of `src/tests/mod.rs`): `server
-/// set` and `model-profile enable` / `disable` write the manager's files through the
-/// seam and nothing under the per-user config directory, and a write the
-/// manager refuses fails the command with the refusal's own text, which
-/// `main` prints on stderr before exiting non-zero.
+/// set` writes the manager's files through the seam and nothing under the
+/// per-user config directory, a write the manager refuses fails the command
+/// with the refusal's own text, which `main` prints on stderr before exiting
+/// non-zero, and `model-profile enable` / `disable` are retired under the
+/// manager (IP7f): refused with their cli.toml text, before any write.
 #[cfg(test)]
 pub(crate) fn cli_config_e2e() {
     use crate::server_control::fake::{self, FakeClient};
@@ -2400,15 +2435,38 @@ pub(crate) fn cli_config_e2e() {
         );
         nothing_per_user("server set");
 
-        log.lock().unwrap().clear();
-        run(cli(&["x", "model-profile", "disable", "Qwen3.8-27B"])).expect("model-profile disable");
-        assert_eq!(
-            fake::writes(&log),
-            ["write_file models.ini.disabled", "write_file models.ini"]
-        );
-        assert!(!file("models.ini").contains("[Qwen3.8-27B]"));
-        assert!(file("models.ini.disabled").contains("[Qwen3.8-27B]"));
-        nothing_per_user("model-profile disable");
+        // IP7f: the model profile switch is retired under the manager:
+        // `model-profile enable|disable` is refused with its cli.toml text,
+        // before any write. macOS (Direct) keeps the switch: its tests are in
+        // `tests/model_profile.rs`.
+        for (verb, id) in [("disable", "Qwen3.8-27B"), ("enable", "Qwen3.8-Flash-Next")] {
+            log.lock().unwrap().clear();
+            let label = format!("model-profile {verb}");
+            match run(cli(&["x", "model-profile", verb, id])) {
+                Ok(()) => panic!("{label}: retired under the manager, succeeded"),
+                Err(err) => {
+                    let key = "model-profile-switch-retired";
+                    let text = strings::t(key);
+                    assert!(!text.starts_with(key), "cli.toml has no {key}");
+                    let msg = format!("{err:#}");
+                    assert!(
+                        msg.contains(&text),
+                        "{label}: {msg} carries the retired text"
+                    );
+                }
+            }
+            assert_eq!(
+                fake::writes(&log),
+                Vec::<String>::new(),
+                "{label}: refused before any write"
+            );
+            assert!(
+                file("models.ini").contains("[Qwen3.8-27B]")
+                    && file("models.ini.disabled").contains("[Qwen3.8-Flash-Next]"),
+                "{label}: the manager's files unchanged"
+            );
+            nothing_per_user(&label);
+        }
     });
 
     // The key withheld from this caller: `server set` saves back a file
@@ -2464,31 +2522,31 @@ pub(crate) fn cli_config_e2e() {
     }
 
     // Refused: the command fails with the refusal's text, nothing written.
+    // IP7f retired `model-profile enable` under the manager, so the only
+    // write of this loop reaching the manager is the `server set` save.
     let refusal = pai_core::checks::Refusal {
         key: "not-whole-number-in-range",
         values: ["Port", "99999", "1", "65535"].map(String::from).to_vec(),
     };
     for e in [ClientError::Invalid(refusal), ClientError::NotAuthorized] {
-        for args in [
-            &["x", "server", "set", "--log-verbosity", "3"][..],
-            &["x", "model-profile", "enable", "Qwen3.8-Flash-Next"][..],
-        ] {
-            let mut c = seeded();
-            c.fail_write = Some(e.clone());
-            let files = c.files.clone();
-            let before = files.lock().unwrap().clone();
-            let label = format!("{args:?} {e:?}");
-            match fake::scoped(fake::backend(c), || run(cli(args))) {
-                Ok(()) => panic!("{label}: succeeded"),
-                Err(err) => assert!(
-                    format!("{err:#}").contains(&e.text()),
-                    "{label}: {err:#} carries {:?}",
-                    e.text()
-                ),
-            }
-            assert_eq!(*files.lock().unwrap(), before, "{label}: nothing changed");
-            nothing_per_user(&label);
+        // The one command: IP7f retired `model-profile enable`, whose write
+        // used to be the row's second element.
+        let args = ["x", "server", "set", "--log-verbosity", "3"];
+        let mut c = seeded();
+        c.fail_write = Some(e.clone());
+        let files = c.files.clone();
+        let before = files.lock().unwrap().clone();
+        let label = format!("{args:?} {e:?}");
+        match fake::scoped(fake::backend(c), || run(cli(&args))) {
+            Ok(()) => panic!("{label}: succeeded"),
+            Err(err) => assert!(
+                format!("{err:#}").contains(&e.text()),
+                "{label}: {err:#} carries {:?}",
+                e.text()
+            ),
         }
+        assert_eq!(*files.lock().unwrap(), before, "{label}: nothing changed");
+        nothing_per_user(&label);
     }
 }
 

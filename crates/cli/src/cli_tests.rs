@@ -1784,6 +1784,8 @@ const IP7D_ENTRY: [(&str, &str); 2] = [("n-gpu-layers", "20"), ("tensor-split", 
 const IP7D_PROFILE: &str = "ip7dp";
 const IP7D_SERVER: &str = "ip7dsrv";
 const IP7D_MODEL: &str = "ip7dmodel";
+/// The profile `instance-profile create --from` copies (CP2).
+const IP7D_SOURCE: &str = "ip7dsrc";
 
 /// One `set_instance_profile_model` call, as the fake recorded it: the
 /// command's whole entry and the text it sent as the revision.
@@ -2002,6 +2004,14 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         self.call(&format!(
             "create_instance_profile {profile} {server_profile}"
         ));
+        self.refused()
+    }
+    fn copy_instance_profile(
+        &self,
+        from: &str,
+        profile: &str,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.call(&format!("copy_instance_profile {from} {profile}"));
         self.refused()
     }
     fn delete_instance_profile(&self, profile: &str) -> Result<(), pai_core::client::ClientError> {
@@ -2309,6 +2319,98 @@ fn ip7d_create_over_an_existing_profile_names_it() {
     .expect_err("refused");
     assert!(
         format!("{e:#}").contains(&ClientError::InstanceProfileExists(IP7D_PROFILE.into()).text()),
+        "{e:#}"
+    );
+}
+
+// ── create as a copy (CP2: brief 26 §12 CP.0, ARCHITECTURE.md) ──────
+
+/// CP2: `pai instance-profile create <p> --from <q>` copies: the manager's
+/// `CopyInstanceProfile` is asked with the source first and the new profile
+/// second, as `CopyInstanceProfile(from, profile)` reads, and no create.
+#[test]
+fn ip7d_create_from_a_source_copies_it() {
+    let c = Ip7dManager::new();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--from",
+            IP7D_SOURCE,
+        ],
+    )
+    .expect("create --from");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "copy_instance_profile {IP7D_SOURCE} {IP7D_PROFILE}"
+        )]
+    );
+}
+
+/// CP2: `--from` stands on its own: the create parses without `--server`.
+#[test]
+fn ip7d_create_from_needs_no_server_profile() {
+    use clap::Parser;
+    let parsed = Cli::try_parse_from([
+        "pai",
+        "instance-profile",
+        "create",
+        IP7D_PROFILE,
+        "--from",
+        IP7D_SOURCE,
+    ]);
+    assert!(parsed.is_ok(), "create --from does not parse");
+    assert!(
+        Cli::try_parse_from(["pai", "instance-profile", "create", IP7D_PROFILE]).is_err(),
+        "a create naming no source is a usage error"
+    );
+}
+
+/// CP2: `--from` beside `--server` names two sources, and one create takes
+/// one: a usage error, so the CLI never sends the pair the bff refuses 422
+/// `instance-profile-bad-source`.
+#[test]
+fn ip7d_create_refuses_a_source_beside_a_server_profile() {
+    use clap::Parser;
+    assert!(
+        Cli::try_parse_from([
+            "pai",
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--server",
+            IP7D_SERVER,
+            "--from",
+            IP7D_SOURCE,
+        ])
+        .is_err(),
+        "both sources at once is a usage error"
+    );
+}
+
+/// CP2: the source is not in the pool: the manager's refusal is the words the
+/// command answers, its key untouched.
+#[test]
+fn ip7d_create_from_a_source_that_is_not_there_names_it() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new().refusing(ClientError::NoInstanceProfile(IP7D_SOURCE.into()));
+    let e = ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            IP7D_PROFILE,
+            "--from",
+            IP7D_SOURCE,
+        ],
+    )
+    .expect_err("refused");
+    assert!(
+        format!("{e:#}").contains(&ClientError::NoInstanceProfile(IP7D_SOURCE.into()).text()),
         "{e:#}"
     );
 }
@@ -3074,4 +3176,40 @@ fn ip7e_every_verb_with_no_manager_says_so() {
             "{verb:?}: {e:#}"
         );
     }
+}
+
+// ── IP7f: the list's switched-off mark retired under the manager ────
+
+/// IP7f: under the manager a model profile has no switch state, so
+/// `model-profile list` prints both pool files' rows plain: no row carries
+/// the switched-off mark, and no line names the switched-off file. The CLI
+/// prints to stdout, so the words are seen through the child capture
+/// (`ip7d_out`): the two rows are day-one guards, the two absences are this
+/// slice's reds.
+#[test]
+fn ip7f_model_profile_list_under_the_manager_prints_no_switched_off_mark() {
+    let out = ip7d_out(
+        "cli::tests::ip7f_model_profile_list_under_the_manager_prints_no_switched_off_mark",
+        || {
+            Ip7dManager::new()
+                .with_file("models.ini", "[ip7f-on]\nmodel = /models/ip7f-on.gguf\n")
+                .with_file(
+                    "models.ini.disabled",
+                    "[ip7f-off]\nmodel = /models/ip7f-off.gguf\n",
+                )
+        },
+        &["model-profile", "list"],
+    );
+    let Some(out) = out else { return };
+    for row in ["[ip7f-on]", "[ip7f-off]"] {
+        assert!(out.contains(row), "{row} is not in the list:\n{out}");
+    }
+    assert!(
+        !out.contains("(off"),
+        "IP7f: the switched-off mark is retired under the manager:\n{out}"
+    );
+    assert!(
+        !out.contains("switched off:"),
+        "IP7f: the list names the switched-off file:\n{out}"
+    );
 }
