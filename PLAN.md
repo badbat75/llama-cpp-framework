@@ -1442,33 +1442,35 @@ Slices:
   - `ctx 524288 ubatch 512 parallel 2`: ROCm0 32 624 = 6 530 free + (25 130 = 13 188 model + 4 469
     context + **7 472 compute**) + 963 fragments; ROCm1 = 12 088 free + (17 344 = 12 862 + 4 458 + 23).
     All the compute is on ROCm0. Prefill of a 28 310-token prompt **182.57 t/s**, decode 24.05.
-  - `ctx 262144 ubatch 128 parallel 1`: **compute 2 314 MiB**, host 195 MiB, prefill **247.90 t/s**,
-    decode **19.67** on 128 tokens. So the batch does not scale past 128 here, and 128 is 3.2x
-    cheaper in buffers.
+  - `ctx 262144 ubatch 128`: **compute 2 314 MiB**, host 195 MiB, prefill **247.90 t/s** on a 4 877-token
+    prompt, decode **19.67**. The rate follows the prompt length more than the batch: a 28 310-token
+    prompt at `ubatch 512` gave **182.57 t/s** in the same hour, and a 10 106-token one at `ubatch 128`
+    with 18 blocks on the second card gave **178.95**.
   - The reserve graph is `min(n_ctx, n_ubatch)` tokens (`llama_context` ctor,
     `src/llama-context.cpp:812`), so KV follows `n_ctx` (the sum of the slots) and the reserve
     follows the batch: `parallel` is not a memory lever, and neither is the context once the batch is
     the smaller term.
   - Per token the model reads ~3.05 GiB of expert weights (8 of 128 experts, 24 blocks). 28 310 tokens
     = 86 TB. 182.57 t/s over two cards is **555 GB/s per card** of a 1 330 GB/s peak, and the
-    247.9 t/s at ubatch 128 is 755 GB/s: the ceiling for a single stream sits near 250-350 t/s, so
-    the prefill of 20k tokens is 60-80 s, and that is what the placement can buy.
+    247.9 t/s is 755 GB/s: the single stream sits at 44-64% of one card's peak, so the bytes per token
+    are the wall and the placement has little left.
   - Applied after that: `ctx-size 262144` (KV 156 + 141 MiB, measured, per card) and `no-host = true`,
     then `ubatch-size 768` **failed at 22:59:30**: the reserve asked **19 832 MiB** on ROCm0 (not the
     ~11.2 GiB predicted from the 512 ratio), `cudaMalloc failed: out of memory`,
     `failed to allocate compute pp buffers`. The reserve is not linear in the batch
-    (128 = 2 314, 512 = 7 472, 768 = 19 832), and prefill is not faster with it (247.90 vs 182.57).
-  - The widened override (blocks 0..17 on ROCm1) then **measured slower**: prefill 178.95-190 t/s at
-    ubatch 128 against the 247.90 of the all-on-one-card shape, graph splits 583 to 595. The reason is
-    arithmetic: a token walks the blocks in order, so the cards' weight reads never overlap, and the
-    only split that puts both cards on one token (`split-mode tensor`) is refused for this arch.
-    190 t/s is 653 GB/s on the busy card, 247.90 is 852 GB/s of a 1 330 GB/s peak: the single-card
-    shape is at ~64% of peak, so placement has little left, and the bytes per token (~3.2 GiB,
-    48 logical layers x 8 of 128 experts) are the wall.
-  - Shape applied for the next start: `ubatch-size 256` (the only point under the reserve cliff,
-    2 314 MiB at 128, 7 472 at 512) and **no `override-tensor`** (the measured-best placement), on top
-    of `ctx-size 262144`, `parallel 2`, `no-host = true`, `load-on-startup = true` (the user's).
-    Predicted ROCm0 13 188 model + 156 KV + ~4 700 compute + ~1 270 host-bypass = ~19.3 GiB of 32.6.
+    (128 = 2 314, 512 = 7 472, 768 = 19 832).
+  - Then `ubatch-size 256` with the override **removed** failed too (23:14:06), and this is the useful
+    lesson: with `split-mode layer` and no override **all 25 581 MiB of weights land on ROCm0**
+    (`load_tensors: ROCm0 25 581.33, ROCm1 469.33`), KV 2 287 MiB, so only 4 756 MiB of 32 624 stay
+    free and the reserve cannot be allocated (6 984 MiB without pipeline parallelism, 19 290 with it,
+    which is enabled when no tensor override is set). The override is a **capacity requirement** for
+    this model, not an optimization: it must leave the first card room for the reserve.
+  - Shape applied for the next start: **override blocks 0..17 on ROCm1** (`ROCm0 6 991.82, ROCm1
+    19 058.84` measured at 23:04) plus **`ubatch-size 256`** (the only point under the reserve cliff),
+    on top of `ctx-size 262144`, `parallel 2`, `no-host = true`, `load-on-startup = true` (the user's).
+    Predicted ROCm0 6 992 model + 2 287 KV + 6 984 compute + 963 fragments = ~17.2 GiB of 32.6.
+  - With `parallel 2` a second request starves the first: 457 tokens of prefill at 36 t/s and 483 at
+    20.5 t/s while a 28k prompt held the batch. A single client stream wants `parallel 1`.
   - To try after: `flash-attn` (the engine advises it with `-sm layer` for large `n_pp`), the
     quantization (only Q8_0 is on disk, 4.25 bpw, already below Q4_K_M's ~5 bpw at `n_embd` 2304, so
     Q3_K_M ~20.5 GiB is ~2.6 GiB/token and ~+23%, a ~13 GiB class ~1.6 GiB/token and ~+100%), and

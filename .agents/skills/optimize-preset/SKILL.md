@@ -123,13 +123,19 @@ apply.
    `override-tensor=^blk\.(1[01]|[0-9])\.ffn_.*_exps\.weight$=ROCm1` (no `,` in the rule: the
    framework splits rules on `,`). An override also counts as a tensor override, so pipeline
    parallelism is off and the reserve halves.
-   **That split buys no speed, and costs** (measured 2026-11-29, same batch of 128 tokens): all the
-   weights on one card **247.90 t/s** of prefill, the experts of 18 blocks on the second card
-   **178.95 t/s** (graph splits 583 to 595). A token walks the blocks in order, so the two cards'
-   weight reads do not overlap; only a per-tensor cut puts both cards on the same token, and the
-   engine refuses that for a looped arch. So an override is a **capacity** tool (a model that does
-   not fit on one card), not a speed tool: the cheapest prefill shape is all the weights on the fast
-   card, the second card for KV, the projector and other slots.
+   **An override is a capacity tool here, not a speed one** (measured 2026-11-29): with `split-mode
+   layer` and no override, all the model's weights land on the first card (Inkling: 25 581 MiB of
+   25.9 GiB), leaving ~4.7 GiB of 32.6, so the compute buffer cannot be allocated at all (6 984 MiB
+   asked at `ubatch-size 256`, 19 290 MiB with pipeline parallelism on). Prefill speed does not
+   follow the placement: a 28 310-token prompt ran at 182.57 t/s with 12 blocks on the second card
+   and `ubatch 512`, a 10 106-token prompt at 178.95 with 18 blocks and `ubatch 128`, so the batch and
+   the split are noise next to the prompt length (a 4 877-token prompt measured 247.90). A token
+   walks the blocks in order, so the cards' weight reads never overlap; only a per-tensor cut puts
+   both cards on the same token, and the engine refuses that for a looped arch. So: split the
+   experts to make the model **fit**, then tune the batch for speed.
+   With `parallel 2` a second concurrent request starves the first: 457 tokens of prefill at 36 t/s
+   and 483 at 20.5 t/s while a 28k prompt held the batch, against ~180 for the long one alone. For a
+   single client stream `parallel 1` is the honest setting.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.
