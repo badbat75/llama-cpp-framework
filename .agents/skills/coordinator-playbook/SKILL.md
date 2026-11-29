@@ -80,6 +80,11 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `strings /usr/lib/private-ai/libllama.so.1 | grep -o 'inkling[a-z0-9_]*' | sort -u` (the arch key, e.g.
   `inkling2_loop`) and the same in `libmtmd.so.1` for a vision projector (`inkling2v`); `llama-server`
   itself carries no arch names.
+- Reading a GGUF header by hand: string lengths are **u64** (the engine's reader, `ggml/src/gguf.cpp`,
+  and the repo's `crates/core/src/gguf_shape.rs` both read u64 at v3, whatever the spec says), the
+  counts are `n_tensors` then `n_kv`, and metadata arrays of numbers are skipped with one seek, so
+  `tokenizer.ggml.merges` (424 413 strings) costs nothing. A u32 reader desyncs on the first key and
+  reports wild counts.
 - `~/.config/opencode/opencode.json` has no writer today (`pai` only keeps `OpencodeBaseUrl` and
   `OpencodeApiKey` in `server@<id>.ini`, and llama-server runs with no `--api-key`): a new model needs a
   hand-added entry whose key is the model profile's section name, with `limit.context` the per-slot

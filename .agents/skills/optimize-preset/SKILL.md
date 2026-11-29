@@ -108,6 +108,17 @@ apply.
    which puts ~half of every tensor on each card and, per `src/llama-context.cpp:590`, turns
    pipeline parallelism off by itself: in layer mode a looped model has all its looped weights on
    one card, so pipeline parallelism has no second stage and only doubles the buffers.
+   **Both other split modes are closed for a looped arch on ROCm** (measured 2026-11-29): `tensor`
+   is refused per architecture (`LLAMA_SPLIT_MODE_TENSOR not implemented for architecture
+   'inkling2_loop'`: a whitelist, `llm_arch_supports_sm_tensor`, `src/llama-model.cpp:419`), and
+   `row` needs the backend to export `ggml_backend_split_buffer_type` (`make_gpu_buft_list`,
+   `src/llama-model.cpp:1383`), which only SYCL and Hexagon do, so on CUDA/ROCm it silently
+   degrades to whole tensors. The only all-GPU split left is **`override-tensor` per tensor**: in a
+   MoE the routed experts are nearly all the bytes (Inkling: 24 786 MiB of the 25 581 MiB of
+   blocks, a uniform 1 032.8 MiB per block), so move whole blocks' experts to the second card,
+   `override-tensor=^blk\.(1[01]|[0-9])\.ffn_.*_exps\.weight$=ROCm1` (no `,` in the rule: the
+   framework splits rules on `,`). An override also counts as a tensor override, so pipeline
+   parallelism is off and the reserve halves.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.
