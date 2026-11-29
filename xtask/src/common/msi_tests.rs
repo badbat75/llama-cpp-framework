@@ -61,6 +61,59 @@ fn component_of<'a, 'i>(node: Node<'a, 'i>) -> Node<'a, 'i> {
         .expect("inside a Component")
 }
 
+/// The folder a `Shortcut` lands in: WiX names it with the Shortcut's own
+/// `Directory` attribute, or with the `Directory` of the component holding
+/// it (the shape the Start Menu shortcut uses).
+fn shortcut_dir<'a, 'i>(s: Node<'a, 'i>) -> Option<&'a str> {
+    s.attribute("Directory").or_else(|| {
+        s.ancestors()
+            .find(|n| n.is_element() && n.tag_name().name() == "Component")
+            .and_then(|c| c.attribute("Directory"))
+    })
+}
+
+/// The framework's one `Shortcut` that lands in the folder `dir`.
+fn shortcut_in<'a, 'i>(doc: &'a Document<'i>, dir: &str) -> Node<'a, 'i> {
+    let found: Vec<_> = elements(doc, "Shortcut")
+        .into_iter()
+        .filter(|s| shortcut_dir(*s) == Some(dir))
+        .collect();
+    assert_eq!(found.len(), 1, "one Shortcut in folder {dir}");
+    found[0]
+}
+
+/// The component's key path: the one child marked `KeyPath="yes"`.
+fn key_path<'a, 'i>(component: Node<'a, 'i>) -> Node<'a, 'i> {
+    let found: Vec<_> = component
+        .children()
+        .filter(|n| n.is_element() && n.attribute("KeyPath") == Some("yes"))
+        .collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "one key path in Component {:?}",
+        component.attribute("Id")
+    );
+    found[0]
+}
+
+/// The one `Feature` that installs the component `id` (the component
+/// nested in it, or a `ComponentRef` naming it, at any depth).
+fn feature_for_component<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i> {
+    let found: Vec<_> = elements(doc, "Feature")
+        .into_iter()
+        .filter(|f| {
+            f.descendants().any(|n| {
+                n.is_element()
+                    && matches!(n.tag_name().name(), "Component" | "ComponentRef")
+                    && n.attribute("Id") == Some(id)
+            })
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "one feature installs component {id}");
+    found[0]
+}
+
 /// Whether the component `id` is installed by the feature `Main`:
 /// nested in it, referenced by it, or in a group it references.
 fn in_main_feature(doc: &Document, id: &str) -> bool {
@@ -330,9 +383,9 @@ fn the_msi_carries_no_trace_of_the_retired_gui() {
 fn the_start_menu_shortcut_opens_the_web_ui() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
-    let shortcuts = elements(&doc, "Shortcut");
-    assert_eq!(shortcuts.len(), 1, "one Start Menu shortcut");
-    let s = shortcuts[0];
+    // The count moved to `the_two_shortcuts_are_the_only_icons`: DS1 adds
+    // the desktop icon beside this one.
+    let s = shortcut_in(&doc, "StartMenuDir");
     assert_eq!(s.attribute("Target"), Some("[BINFOLDER]pai.exe"));
     assert_eq!(s.attribute("Arguments"), Some("web"));
     assert_eq!(s.attribute("Show"), Some("minimized"));
@@ -344,6 +397,178 @@ fn the_start_menu_shortcut_opens_the_web_ui() {
             !text.to_lowercase().contains("config"),
             "the shortcut's {attr} names the configurator: {text}"
         );
+    }
+}
+
+/// DS1: the desktop icon is the Start Menu shortcut in the user's desktop
+/// folder: `pai.exe` with `web`, minimized so the console it runs from
+/// never covers the desktop, and named the same.
+#[test]
+fn the_desktop_shortcut_opens_the_web_ui_minimized() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let start = shortcut_in(&doc, "StartMenuDir");
+    let desk = shortcut_in(&doc, "DesktopFolder");
+    for (attr, want) in [
+        ("Target", "[BINFOLDER]pai.exe"),
+        ("Arguments", "web"),
+        ("Show", "minimized"),
+        ("WorkingDirectory", "BINFOLDER"),
+        ("Icon", "llama.ico"),
+    ] {
+        assert_eq!(
+            desk.attribute(attr),
+            Some(want),
+            "the desktop shortcut's {attr}"
+        );
+    }
+    let name = desk
+        .attribute("Name")
+        .expect("the desktop shortcut has a Name");
+    assert_eq!(name, "Private AI Framework", "the icon's words");
+    assert_eq!(
+        desk.attribute("Name"),
+        start.attribute("Name"),
+        "the desktop icon is named as the Start Menu one"
+    );
+    for attr in ["WorkingDirectory", "Icon"] {
+        assert_eq!(
+            desk.attribute(attr),
+            start.attribute(attr),
+            "the desktop shortcut's {attr} is the Start Menu one's"
+        );
+    }
+}
+
+/// DS1: the desktop folder is a WiX standard directory, the way
+/// `ProgramMenuFolder` is for the Start Menu icon (WiX's
+/// `StandardDirectoryType` names `DesktopFolder`): Windows Installer
+/// resolves it to the current user's desktop, and to the All Users desktop
+/// when the package runs per-machine (`DesktopFolder` property).
+#[test]
+fn the_desktop_folder_is_a_standard_directory() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    assert!(
+        elements(&doc, "StandardDirectory")
+            .into_iter()
+            .any(|d| d.attribute("Id") == Some("DesktopFolder")),
+        "no StandardDirectory Id=\"DesktopFolder\""
+    );
+}
+
+/// DS1: ICE38 and ICE43: a component installed under the user's profile,
+/// and any component with a non-advertised shortcut, must use a registry
+/// value under HKCU as its key path, and each icon needs a value of its
+/// own: sharing one makes the second icon a component Windows Installer
+/// already sees as installed for the next user.
+#[test]
+fn the_desktop_shortcut_component_is_per_user() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let start = component_of(shortcut_in(&doc, "StartMenuDir"));
+    let desk = component_of(shortcut_in(&doc, "DesktopFolder"));
+    assert_ne!(
+        desk.attribute("Id"),
+        start.attribute("Id"),
+        "the desktop icon is not its own component"
+    );
+    let key = key_path(desk);
+    assert_eq!(
+        key.tag_name().name(),
+        "RegistryValue",
+        "ICE38: the key path is not a registry value"
+    );
+    assert_eq!(key.attribute("Root"), Some("HKCU"), "ICE38: HKCU");
+    assert_eq!(key.attribute("Key"), Some(r"Software\private-ai"));
+    assert_ne!(
+        key.attribute("Name"),
+        key_path(start).attribute("Name"),
+        "the desktop key path reuses the Start Menu's value"
+    );
+    assert_ne!(
+        key.attribute("Name"),
+        Some("SystemPath"),
+        "the desktop key path reuses the PATH entry's value"
+    );
+}
+
+/// DS1: the desktop icon goes with its component on uninstall (the Shortcut
+/// row is removed with the component), and the component asks to remove no
+/// folder: `DesktopFolder` is the Public Desktop, not ours, and a
+/// `RemoveFolder` there could delete it should it be empty. The Start Menu
+/// component, whose folder is the product's own, keeps its `RemoveFolder` on
+/// `StartMenuDir`.
+#[test]
+fn the_desktop_shortcut_is_removed_on_uninstall() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let desk = component_of(shortcut_in(&doc, "DesktopFolder"));
+    assert!(
+        children(desk, "RemoveFolder").is_empty(),
+        "the desktop component removes a folder on uninstall: the Public Desktop is not ours"
+    );
+    let start = component_of(shortcut_in(&doc, "StartMenuDir"));
+    let removed: Vec<_> = children(start, "RemoveFolder")
+        .into_iter()
+        .filter(|r| r.attribute("On") == Some("uninstall"))
+        .collect();
+    assert_eq!(
+        removed.len(),
+        1,
+        "the Start Menu component keeps its RemoveFolder"
+    );
+    let target = removed[0]
+        .attribute("Directory")
+        .unwrap_or_else(|| start.attribute("Directory").unwrap_or_default());
+    assert_eq!(
+        target, "StartMenuDir",
+        "the Start Menu folder removed on uninstall"
+    );
+}
+
+/// DS1: the desktop icon is in a feature that is on by default (`Level="1"`),
+/// like the Start Menu's, so a plain install puts the icon there.
+#[test]
+fn the_desktop_shortcut_installs_by_default() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let desk = component_of(shortcut_in(&doc, "DesktopFolder"));
+    let id = desk
+        .attribute("Id")
+        .expect("the desktop component has an Id");
+    let feature = feature_for_component(&doc, id);
+    assert_eq!(feature.attribute("Level"), Some("1"), "on by default");
+}
+
+/// DS1: the two icons are the only shortcuts the framework's MSI creates,
+/// one in each folder (llama.cpp's MSI creates none:
+/// `the_engine_msi_holds_nothing_of_the_framework`).
+#[test]
+fn the_two_shortcuts_are_the_only_icons() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let mut dirs: Vec<String> = elements(&doc, "Shortcut")
+        .into_iter()
+        .map(|s| shortcut_dir(s).unwrap_or_default().to_string())
+        .collect();
+    dirs.sort();
+    assert_eq!(dirs, ["DesktopFolder", "StartMenuDir"], "{dirs:?}");
+}
+
+/// DS1: the removal page's summary names everything the uninstall takes
+/// away, so it names the desktop icon beside the programs, the PATH entry
+/// and the Start Menu shortcut.
+#[test]
+fn the_removal_dialog_names_the_desktop_icon() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let body = control_in(&doc, "LlamaRemoveDlg", "Text")
+        .attribute("Text")
+        .expect("the summary has a Text");
+    let lower = body.to_lowercase();
+    for word in ["program", "path entry", "start menu", "desktop"] {
+        assert!(lower.contains(word), "{body:?} names no {word}");
     }
 }
 
@@ -1294,6 +1519,20 @@ fn control<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i> {
         .filter(|c| c.attribute("Id") == Some(id))
         .collect();
     assert_eq!(found.len(), 1, "one Control {id}");
+    found[0]
+}
+
+/// The one `Control` with this id inside the `Dialog` with this id.
+fn control_in<'a, 'i>(doc: &'a Document<'i>, dialog: &str, id: &str) -> Node<'a, 'i> {
+    let dlg = elements(doc, "Dialog")
+        .into_iter()
+        .find(|d| d.attribute("Id") == Some(dialog))
+        .unwrap_or_else(|| panic!("no Dialog {dialog}"));
+    let found: Vec<_> = children(dlg, "Control")
+        .into_iter()
+        .filter(|c| c.attribute("Id") == Some(id))
+        .collect();
+    assert_eq!(found.len(), 1, "one Control {id} in Dialog {dialog}");
     found[0]
 }
 

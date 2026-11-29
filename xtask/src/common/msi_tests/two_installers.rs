@@ -479,8 +479,9 @@ fn the_engine_installs_into_program_files_llama_cpp() {
     }
 }
 
-/// Nothing of the framework is in llama.cpp's MSI: no pai executable and no
-/// service (the instances' services are the manager's, created at run time).
+/// Nothing of the framework is in llama.cpp's MSI: no pai executable, no
+/// service (the instances' services are the manager's, created at run
+/// time), no PATH entry and no shortcut (the two icons are the framework's).
 #[test]
 fn the_engine_msi_holds_nothing_of_the_framework() {
     let text = engine_text();
@@ -498,6 +499,9 @@ fn the_engine_msi_holds_nothing_of_the_framework() {
         "a ServiceInstall"
     );
     assert!(elements(&doc, "Environment").is_empty(), "a PATH entry");
+    // DS1: the two icons are the framework's, llama.cpp's MSI creates no
+    // shortcut at all.
+    assert!(elements(&doc, "Shortcut").is_empty(), "a Shortcut");
 }
 
 /// `HKLM\Software\llama.cpp`: `InstallDir` (where pai-manager finds

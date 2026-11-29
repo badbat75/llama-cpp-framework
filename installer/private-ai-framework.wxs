@@ -138,6 +138,14 @@
       <!-- Not ALL CAPS: a public property under the Start Menu trips ICE90. -->
       <Directory Id="StartMenuDir" Name="Private AI Framework" />
     </StandardDirectory>
+    <!--
+      The desktop, for the desktop icon: WiX's StandardDirectoryType names
+      DesktopFolder, and Windows Installer resolves it to the current user's
+      desktop, and to the All Users desktop when the package runs per-machine,
+      as this one does. The Id is WiX's own, mixed case, so no public property
+      names the folder (ICE90).
+    -->
+    <StandardDirectory Id="DesktopFolder" />
 
     <!--
       The payload, harvested at build time: one component per file, its GUID
@@ -307,6 +315,24 @@
       <RegistryValue Root="HKCU" Key="Software\private-ai" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
+    <!--
+      Optional: the desktop icon "Private AI Framework", the Start Menu one in
+      the desktop folder: the same `pai web` (it reads [Bff] Listen at each
+      click), Show="minimized", named the same. Each icon is its own component
+      with an HKCU value of its own as key path: ICE38 and ICE43 want a registry
+      value for a component with a non-advertised shortcut, and sharing one
+      value would make the second icon a component Windows Installer already
+      counts as installed for the next user. As the Start Menu one, the value
+      lands in the installing user's hive and goes again on uninstall. No
+      RemoveFolder: the desktop folder is the Public Desktop, not the
+      product's, and the shortcut goes with its component.
+    -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder">
+      <Shortcut Id="DesktopIcon" Name="Private AI Framework" Description="Open the Private AI Framework web UI"
+                Target="[BINFOLDER]pai.exe" Arguments="web" Show="minimized" WorkingDirectory="BINFOLDER" Icon="llama.ico" />
+      <RegistryValue Root="HKCU" Key="Software\private-ai" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
     <!-- ── Features: the CustomizeDlg tree ── -->
     <Feature Id="Main" Title="Private AI Framework (required)"
              Description="The pai command line, the manager and the web service."
@@ -328,6 +354,11 @@
              Description="Create a Start Menu shortcut that opens the web UI."
              Level="1" AllowAdvertise="no">
       <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+    <Feature Id="DesktopFeature" Title="Desktop icon"
+             Description="Create a desktop icon that opens the web UI."
+             Level="1" AllowAdvertise="no">
+      <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
     <!-- ── Custom actions ── -->
@@ -492,7 +523,7 @@
         <Control Id="Title" Type="Text" X="15" Y="15" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Title}Remove Private AI Framework" />
         <Control Id="Text" Type="Text" X="25" Y="60" Width="320" Height="40" NoPrefix="yes"
-                 Text="Click Remove to remove Private AI Framework v$(var.Version) from this computer: the programs, the PATH entry and the Start Menu shortcut." />
+                 Text="Click Remove to remove Private AI Framework v$(var.Version) from this computer: the programs, the PATH entry, the Start Menu shortcut and the desktop icon." />
         <Control Id="UserDataText" Type="Text" X="25" Y="105" Width="320" Height="60" NoPrefix="yes" Hidden="yes"
                  ShowCondition="LLAMA_USERDATA_FOUND"
                  Text="Your settings, benchmark results and logs, and an earlier install's server settings and model profiles, are in&#13;&#10;[PRIVATE_AI_USERDATA_DIR]&#13;&#10;They are kept unless you tick the box below, so a later install finds them again." />
