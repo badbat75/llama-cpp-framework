@@ -27,12 +27,12 @@ director), accepted by the user (2026-11-15, revised 2026-11-21 and 2026-11-22),
 
 | Component | What it is | Runs as | Guide |
 | --- | --- | --- | --- |
-| `pai-manager` (`crates/manager`) | The `private-ai-manager` service: lists, starts, stops the engine instances, reads and writes their files, runs every content check, decides who may do what. Keeps no state of its own: the service manager's state is the truth | root (Linux), LocalSystem (Windows); not on macOS | [crates/config/README.md](crates/config/README.md#through-the-manager-linux-windows) "Through the manager" |
+| `pai-manager` (`crates/manager`) | The `private-ai-manager` service: lists, starts, stops the engine instances, reads and writes their files, runs every content check, decides who may do what. Keeps no state of its own: the service manager's state is the truth | root (Linux), LocalSystem (Windows); not on macOS | [crates/config/README.md](crates/README.md#through-the-manager-linux-windows) "Through the manager" |
 | Engine instances | One OS service per instance id: `llama.cpp@<id>.service` (template unit shipped by the `llama.cpp` package), `llama.cpp_<id>` on Windows (created by the manager). Each runs `pai-manager run-instance <id>`, which reads `server@<id>.ini` and execs llama-server | `private-ai` (Linux, in `render`, `video`), `NT SERVICE\llama.cpp_<id>` (Windows) | `PLAN.md` step 1, [installer/AGENTS.md](installer/AGENTS.md) |
 | `pai-bff` (`crates/bff`) + `fe/` | The web service: the API and the embedded React web UI. Plain HTTP on the address `[Bff] Listen`, any ip:port (the administrator's choice, 2026-11-17), every request under a `Host` guard, sign-in checked by the manager | `private-ai-bff` (static system user, sandboxed), `NT SERVICE\private-ai-bff` | [crates/bff/README.md](crates/bff/README.md), `PLAN.md` step 10 |
 | `pai-config` (`crates/config`) | The Slint GUI; a thin client of the manager on Linux and Windows, spawns llama-server itself on macOS | the desktop user | [crates/config/AGENTS.md](crates/config/AGENTS.md) |
-| `pai` (`crates/cli`) | The same operations headless | the user | [crates/config/README.md](crates/config/README.md) |
-| `pai-core`, `pai-app` | Shared libraries: paths, INI, checks (`checks.rs`), the manager client (`client.rs`); the configurator's logic without a GUI | (linked) | [crates/config/README.md](crates/config/README.md) |
+| `pai` (`crates/cli`) | The same operations headless | the user | [crates/README.md](crates/README.md) |
+| `pai-core`, `pai-app` | Shared libraries: paths, INI, checks (`checks.rs`), the manager client (`client.rs`); the configurator's logic without a GUI | (linked) | [crates/README.md](crates/README.md) |
 
 Packages (R12, `PLAN.md` step 11): the engine is its own package at its own version (`llama.cpp`
 with the instance unit, the runtimes `llama.cpp-rocm|cuda|vulkan`; on Windows llama.cpp's own MSI,
@@ -286,7 +286,7 @@ as 504; the
 built rule turns on one fact, settled by one atomic shared by the handler and its blocking task: while
 the write was never asked a time limit or a dead stream is 503 `client-unavailable` (the task then
 never writes, the file is what it was), from the moment the write was sent it is 504
-`client-timeout` (the outcome unknown). `crates/bff/README.md` and `crates/config/README.md` "Through
+`client-timeout` (the outcome unknown). `crates/bff/README.md` and `crates/README.md` "Through
 the manager" carry the built shapes; `fe/briefs/api-contract.md` keeps two lines the code settled: the
 checks named there are `pai-core` `server_cfg::check`, and a done write with a failed status read is
 a 200 `running: true`.
@@ -446,7 +446,7 @@ wait up to the budget while snapshots are written. (iii) The first real run time
 `SAVE_BUDGET` and the 300 s limits from it.
 
 Then the docs agent updates "Conversation snapshots" and "Through the manager" in
-`crates/config/README.md`, `installer/AGENTS.md` (the preshutdown timeout) and the contract line.
+`crates/README.md`, `installer/AGENTS.md` (the preshutdown timeout) and the contract line.
 
 **Then, slice 9d** (user, 2026-11-16): the restore at the instance's start (boot and the web's Start
 included), which also fixes the Linux restore the desktop user cannot read; it loads the last model at
@@ -5136,8 +5136,10 @@ end of this section and blocks no release.
 ### What exists (checked 2026-11-27)
 
 - **Workspace**: `crates/config` (`pai-config`, Slint, the tray, the e2e tests that need Slint debug
-  info) is a member in `Cargo.toml`, and only it links Slint. `crates/config/README.md` holds every
-  crate's source map and conventions; `crates/config/AGENTS.md` the GUI's checklists.
+  info) is a member in `Cargo.toml`, and only it links Slint. Every crate's source map and conventions
+  moved to `crates/README.md` (GR1, 2026-11-29), which now holds the config files, the manager contract and
+  the `pai` command line; `crates/config/README.md` keeps the GUI's own; `crates/config/AGENTS.md` the GUI's
+  checklists.
 - **Shared code**: `pai-app` holds the configurator's logic for the GUI and the CLI. `pai-core`'s
   `crates/core/strings/en_US.toml` is the GUI's strings file, shipped as
   `share/strings/en_US.toml` with the GUI component (`components.rs` 401); `cli.toml` is the CLI's.

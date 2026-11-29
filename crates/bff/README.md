@@ -283,7 +283,7 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
   ([installer/AGENTS.md](../../installer/AGENTS.md)): the bff has no right of its own on either OS.
   A guarded call of a signed-in route goes as the `As` form of the method naming that user, which the
   manager answers for this account alone and for a user it finds a member of `pai` at that call
-  ("Through the manager" in [crates/config/README.md](../config/README.md#through-the-manager-linux-windows)).
+  ("Through the manager" in [crates/README.md](../README.md#through-the-manager-linux-windows)).
   The two calls of `/api/instances` passed the pipe in CI (run 43651545466); its `Instances` call,
   `Authenticate`, sign-in's call, and an `As` call have not crossed it, and the refusals are
   type-checked only.
@@ -399,7 +399,7 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the Node inf
 | `engines` | `pai_core::versions::installed` of the versions folder, read at every request, so an engine upgrade shows without a restart of the service |
 | `os` | `{"name", "version", "kernel"}` of the manager's `NodeInfo` (os-release's `NAME` and `VERSION_ID`, the kernel release), each a string or `null` |
 | `vulkan` | The manager's Vulkan word: `ok`, `none` (no loader or no GPU driver) or `failed` (the child timed out, crashed or printed what does not parse) |
-| `gpus` | One `{"pci", "vendor", "name", "driver", "version", "vulkan": {"driver", "info"}\|null}` per GPU in the manager's order (at most 32), sent as the manager answered them: the bff renames, caps and judges nothing ([crates/config/README.md](../config/README.md#through-the-manager-linux-windows), `NodeInfo`) |
+| `gpus` | One `{"pci", "vendor", "name", "driver", "version", "vulkan": {"driver", "info"}\|null}` per GPU in the manager's order (at most 32), sent as the manager answered them: the bff renames, caps and judges nothing ([crates/README.md](../README.md#through-the-manager-linux-windows), `NodeInfo`) |
 
 - **The versions are the packages' own files**, one per package at `versions/<package>`
   ([docs/build-packaging.md](../../docs/build-packaging.md)): the engine's `llama.cpp` and one per
@@ -463,7 +463,7 @@ the authenticator (`session::Authenticator` in `crates/bff/src/session.rs`) on a
 The shipped one, `SystemAuthenticator`, opens a client per check through the same `Connect` as the
 bff's other routes and calls the manager's `Authenticate` (PAM service `private-ai` on Linux,
 `LogonUserW` on Windows: "Through the manager" in
-[crates/config/README.md](../config/README.md#through-the-manager-linux-windows)), which answers
+[crates/README.md](../README.md#through-the-manager-linux-windows)), which answers
 only the bff's account: on Linux the uid of `private-ai-bff`, on Windows its service SID, so on a
 shipped install the web service is the one that asks. The check has `SIGN_IN_TIMEOUT` (10 s) to
 answer: a manager that cannot be reached, or does not answer by the bound, is 503
@@ -512,14 +512,14 @@ so an id the record does not list, and a section naming no profile, are 404 with
 shipped record has `[default]` with `ServerProfile = default`, so the shipped instance's file is
 `server@default.ini`, and a save there is judged as a profile in use (a `server@<x>.ini` no
 section names as its profile is a spare profile, judged against nothing,
-[crates/config/README.md](../config/README.md#through-the-manager-linux-windows)).
+[crates/README.md](../README.md#through-the-manager-linux-windows)).
 Then it asks the manager for `ReadFileAs` of that name naming the
 session's user, through the same connect and 5 s timeout as `/api/instances` (3de9283): the route
 connects as `Sessions::current`, never a name taken from the request. The manager answers a
 principal for the bff's account alone, checks that user's membership of `pai` at every call (its own
 lookup, never polkit, never a cached answer) and never withholds a principal's read
 ("Through the manager" in
-[crates/config/README.md](../config/README.md#through-the-manager-linux-windows)). So on a shipped
+[crates/README.md](../README.md#through-the-manager-linux-windows)). So on a shipped
 install the read is no longer refused for the bff's own account, which has no right of its own: the
 right is the pair (the bff's account, a current `pai` member). The bff keeps no role per session and
 withholds nothing on its own: every session is a member of the group `pai`, sign-in refuses anyone
@@ -673,7 +673,7 @@ membership of `pai` at every call, so a refusal of that user is 403 `session-not
 the session, as on the instance's Server read. The create and the delete are the manager's `configure`
 writes, and its own rules for them, what file it writes and with what mode and group, when a name is
 taken, when a profile is in use and what a record it cannot read answers, are "Through the manager" in
-[crates/config/README.md](../config/README.md#through-the-manager-linux-windows).
+[crates/README.md](../README.md#through-the-manager-linux-windows).
 
 ### The list
 

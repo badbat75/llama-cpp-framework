@@ -68,7 +68,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 - One page states a fact in full; the others carry one line and point there. The full statements:
   - who may configure: `installer/AGENTS.md`'s pipe bullet (the READMEs carry one line each);
-  - a manager method's arguments and reply: "Through the manager" of `crates/config/README.md` (the
+  - a manager method's arguments and reply: "Through the manager" of `crates/README.md` (the
     D-Bus signature and the pipe JSON), which `installer/AGENTS.md`'s pipe bullet and
     `crates/bff/README.md` point to;
   - the node's device list: the manager's shape (D-Bus `(t probed_at, a(ssstt) devices, t ram_mib,
@@ -84,7 +84,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
     `hf::save_model_profile`), the value rules (`checks::model_profile_values`: float, enum,
     `spec-type`, JSON, min <= max) and the MoE cache floor (`model_profiles::validate_moe_cache_floor`,
     save only, needs the GGUF): all in the "manager runs every content check" bullet of
-    `crates/config/README.md`. The `pai server set` paragraph under its command block, the Models tab's
+    `crates/README.md`. The `pai server set` paragraph under its command block, the Models tab's
     "Ids are unique across both files" bullet and the root README's headless line point there; `limits`
     in `crates/bff/README.md` follows `checks::server_int_range` (no `LogVerbosity` in it).
   - the save-time address check, in that same bullet: host must resolve or run; the port is judged only
@@ -95,7 +95,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
     by `server_cfg.rs` tests): `build-packaging.md`'s "No config file is shipped" paragraph alone;
     `AGENTS.md`, the READMEs and `PLAN.md` only name the file;
   - a setting that is the service manager's own state (start at login, start at boot): "Through the
-    manager" of `crates/config/README.md`; `AGENTS.md`, the README and `installer/AGENTS.md`'s test plan
+    manager" of `crates/README.md`; `AGENTS.md`, the README and `installer/AGENTS.md`'s test plan
     carry one line each;
   - the CI-only minimal build (`configure --minimal`): "The minimal build" of `build-compiling.md`;
     `build-pipeline.md` (Options), `build-packaging.md` (file names), `build-macos.md` and the `release`
@@ -119,13 +119,16 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   names the record. The shape the role playbooks follow is in the read-only reference copies
   `/mnt/data/git/project_agents_structure/.agents/skills/*/SKILL.md` (the intro line, `## How to` with
   subsections, `## Pitfalls`); it has no designer copy.
-- "The README" for a manager fact is `crates/config/README.md` (its "Through the manager" bullets per
-  method, its source map per file): there is no `crates/manager/README.md`. A manager piece no method
+- "The README" for a manager fact is `crates/README.md` (its "Through the manager" bullets per
+  method, its source map per file): there is no `crates/manager/README.md`. It also holds the config
+  files table, the `pai` command line, the conventions and the test topology shared by the crates (GR1,
+  2026-11-29); `crates/config/README.md` keeps what draws the window (the tabs, the Slint rows, the GUI's
+  conventions and e2e tests), so a cross-crate fact never goes back there. A manager piece no method
   calls yet goes in the source map row, saying which slice will call it.
-- The bff's rows say what a route answers and link to `crates/config/README.md` for what the manager
+- The bff's rows say what a route answers and link to `crates/README.md` for what the manager
   does: keep that split. The server profile pool's five routes are `crates/bff/README.md`'s
   `## The server profile pool` (the list, the create, the document and the save, the delete), and the
-  manager's three verbs are their own bullets in `crates/config/README.md`'s "Through the manager",
+  manager's three verbs are their own bullets in `crates/README.md`'s "Through the manager",
   beside the `SetServerProfile` pair.
 - A planned bff route's contract lives in full in `ARCHITECTURE.md` (its slice entry, e.g. IP4's route
   list, settled 2026-11-28 at 60188bde): `fe/briefs/api-contract.md` copies it, marked **proposed**, and
@@ -224,7 +227,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - When a rule about who may configure changes, grep `Administrators`, `administrator` and `pai` in every
   `.md`: `AGENTS.md` (the Windows and the Linux machine-tree bullets), `installer/AGENTS.md` (the pipe
   bullet, the features bullet, the group's own bullet, "What CI covers", the test plan steps),
-  `crates/config/README.md` ("Through the manager"), `crates/bff/README.md`, the root `README.md`,
+  `crates/README.md` ("Through the manager"), `crates/bff/README.md`, the root `README.md`,
   `docs/build-packaging.md`, `ARCHITECTURE.md`, `fe/DESIGN.md`, `fe/briefs/`. The manager's side is
   pinned by `cargo test -p pai-manager -- an_admin_member_controls_but_configures_only_in_pai` (the
   Windows decisions compile and run on Linux: `manager.rs` keeps `mod windows` unconditional, the Win32
@@ -252,7 +255,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   the "In memory only" lockout bullet, the web UI's "The bff does not serve yet" bullet, plus the
   sentence naming the calls the bff makes to the manager. Replace the forward-looking wording in all
   five, and mark any dated hand-check whose replies no longer hold with the commit it predates. Files
-  outside our scope repeat them and lag: `ARCHITECTURE.md`'s bff row, `crates/config/README.md`'s
+  outside our scope repeat them and lag: `ARCHITECTURE.md`'s bff row, `crates/README.md`'s
   source-map manager row, `fe/briefs/api-contract.md`, `fe/briefs/01-server.md`, `PLAN.md`'s step 10
   note: report them.
 - A sign-in reply-shape change is repeated in nine places of the bff README: the route table's two
@@ -284,26 +287,27 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   "Closed at <sha>:", because a line above cites it as "open point 4 below".
 - A `[Server]` key is listed in five places: `crates/bff/README.md` (the read's `values` bullet, the save
   paragraph, "What has run"), `fe/briefs/api-contract.md` (the GET's `values`, the PUT's `values`, the
-  `server_cfg::check` bullet, the 422 row's `field` rule) and `crates/config/README.md` (the Server
-  tab's field list, the checks bullet). Count the keys from `FIELDS` in `crates/bff/src/server.rs` and
+  `server_cfg::check` bullet, the 422 row's `field` rule), `crates/config/README.md` (the Server tab's
+  field list) and `crates/README.md` (the checks bullet). Count the keys from `FIELDS` in `crates/bff/src/server.rs` and
   grep the contract's count in words.
-- The save-time address check repeats in six places: the checks bullet of `crates/config/README.md`, the
+- The save-time address check repeats in six places: the checks bullet of `crates/README.md`, the
   bff README's "Running it" bullet, its 422 row, its "server file of an instance" lead, the `paths.rs`
   and `bff_cfg.rs` source-map rows, and the `AGENTS.md` machine-tree sentence.
-- The memory rule's wording repeats in three files: `crates/config/README.md` (the checks bullet, the
-  `SetModelProfile` and `SetServerProfile` bullets, the Server tab's `Devices` bullet, the
-  `..\core\src\devices.rs` source-map row), `crates/bff/README.md` (the switch's paragraph, the two save
+- The memory rule's wording repeats in four files: `crates/README.md` (the checks bullet, the
+  `SetModelProfile` and `SetServerProfile` bullets, the `..\core\src\devices.rs` source-map row),
+  `crates/config/README.md` (the Server tab's `Devices` bullet), `crates/bff/README.md` (the switch's paragraph, the two save
   422 rows, the association-routes 422 row) and `fe/briefs/api-contract.md` (the `Devices` value bullet,
   the 422 `field` rule, the switch route, the server-profile save's bullet, the resource-checks bullet).
   Grep `pool_usable`, `the node's GPU` and `the MiB the node has`.
 - The instance's snapshot folder (`instance_state_dir()/<id>`, `launch::with_instance_defaults`) is in
   five sentences: `AGENTS.md` (the Windows and the Linux machine-tree bullets), `build-packaging.md`
   (the Windows folder paragraph, the shipped `server@default.ini` paragraph) and
-  `crates/config/README.md` (the models-dir bullet, the snapshots card, the "Models and snapshots by
-  default" row).
-- After any models-folder change, grep `/var/lib/private-ai/.llama.cpp` (root `AGENTS.md`, three cells
-  of `crates/config/README.md`, `fe/briefs/configurator-inventory.md`; the dated `fe/briefs/02-models.md`
-  Q&A and the example model paths in `02-models.md` and `api-contract.md` still carry the old one).
+  `crates/README.md` (the models-dir bullet) and `crates/config/README.md` (the snapshots card, the
+  "Models and snapshots by default" row).
+- After any models-folder change, grep `/var/lib/private-ai/.llama.cpp` (root `AGENTS.md`, cells of
+  `crates/README.md` and `crates/config/README.md`, `fe/briefs/configurator-inventory.md`; the dated
+  `fe/briefs/02-models.md` Q&A and the example model paths in `02-models.md` and `api-contract.md` still
+  carry the old one).
   Today's Linux models default is `/var/lib/llama.cpp/models` (`paths::instance_models_dir`, the
   engine's tmpfiles.d entry, filled by `launch::with_instance_defaults`).
 - The Windows installer's facts repeat in: `installer/AGENTS.md` (all, with the test plan),
@@ -311,7 +315,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `build-pipeline.md` (intro, Options, re-run table, OS table, "Where things land", footguns), the
   README (intro, features, steps, tree, config table, command table, Packaging), `AGENTS.md` (overview,
   the conventions on `%ProgramData%`), the `release` skill (steps 3 and 8, the names table),
-  `crates/config/README.md` ("Through the manager", the source map's manager row),
+  `crates/README.md` ("Through the manager", the source map's manager row),
   `crates/config/AGENTS.md` (log source) and `crates/bff/README.md`. Per-product build files are named
   from the staging dir (`stage.with_extension`): `build\windows\staging\<product>.license.rtf`,
   `.wix-obj\`.
@@ -324,13 +328,13 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   scripts are in `system_files.rs` (`deb_scripts`, `rpm_scriptlets`, one function per package), its rpm
   `Requires(<tag>)` in `package.rs`. A unit's package is named in four places: `build-packaging.md`
   (Holds table, paths table, system files heading and row), the README package table, and the manager
-  row of `crates/config/README.md`'s source map. `components.rs` splits Linux and macOS alike: fix the
+  row of `crates/README.md`'s source map. `components.rs` splits Linux and macOS alike: fix the
   path tables of `build-packaging.md` AND `build-macos.md`, and the README's package table.
  - An instance's readiness rule (RS) is stated once, in `build-packaging.md`'s system files table: the
    `llama.cpp@.service` row (the `ExecStartPost= wait-ready`, the 2 s poll, the 10-min deadline, the
    `TimeoutStartSec=11min` backstop, `activating (start-post)`), the `llama.cpp.target` row beside it,
    and the ordering paragraph under the table (`After=` only, and what it does not give). The manager
-   verb goes in `crates/config/README.md`'s manager source-map row beside `save-slots`, the package
+   verb goes in `crates/README.md`'s manager source-map row beside `save-slots`, the package
    relation in the relations table's `llama.cpp` rows, and the README package table names the target
    only.
 - A maintainer-script change is described in `build-packaging.md`'s "When" table (Removal, Purge rows),
@@ -368,7 +372,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   covers" (the run list, its "no green run has executed them"), the Open checks' `PaiGroup` item ("have
   never run") and `AGENTS.md`'s Map bullet (the id beside "what that leaves unchecked"): grep "latest
   green run", "no green run", "have never run", "no Windows run has" beside the ids.
-- When a manager protocol changes, the same change moves FOUR numbers on `crates/config/README.md`: the
+- When a manager protocol changes, the same change moves FOUR numbers on `crates/README.md`: the
   `As` bullet's count of guarded methods and its signature list, its `Version` protocol number and what
   each added, and the source map's manager row ("the `As` form of each of the N guarded methods"). Grep
   `guarded method`, `protocol ` and the count in words. `ARCHITECTURE.md`'s protocol table and its word
@@ -377,7 +381,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   number answers them as an unknown method: grep `protocol ` for a sentence that implies the number is
   the proof.
 - A reply widened in place (a pair added to a reply with no `PROTOCOL` bump) touches four places: the
-  manager's bullet in `crates/config/README.md` (both signatures, the strict decode, and the sentence
+  manager's bullet in `crates/README.md` (both signatures, the strict decode, and the sentence
   saying `PROTOCOL` does not name the pair, beside the same sentence for the pool and instance verbs),
   the pipe and D-Bus module headers (the coder's), the device bullet and route row of
   `crates/bff/README.md`, and the route of `fe/briefs/api-contract.md`. The suite that pins a widened
@@ -391,7 +395,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   widest spread of them all: grep the OLD signature in every `.md` and `.rs` (the decode and its
   signature assertion of `crates/core/src/client/dbus.rs`, its header comment too, the doc and test
   assertions of `crates/manager/src/manager/dbus.rs`, the `Instances()` paragraph and the source-map row
-  of `crates/config/README.md`), and count the tuple yourself, the prose has been wrong before.
+  of `crates/README.md`), and count the tuple yourself, the prose has been wrong before.
 - A read with a bound of its own breaks two absolute sentences in `crates/bff/README.md`: "The reads of
   the router keep the 5 s `MANAGER_TIMEOUT`" (grep `keep the 5 s`) and "The limits the service runs
   with, 5 s of read and 15 s of write" in "What has run" (grep `limits the service runs with`), whose
@@ -428,7 +432,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `pai_core::devices` (`parse`, `DeviceOption`); `pai-app`'s `hf_fit.rs` and `devices.rs` re-export every
   name, so a doc naming those modules for the arithmetic is still true, while a source-map row that says
   the file HOLDS the parser is not: name the crate that does. The rows are in
-  `crates/config/README.md`'s source layout; `ARCHITECTURE.md`'s are the architect's.
+  `crates/README.md`'s source layout; `ARCHITECTURE.md`'s are the architect's.
 - The release process (`.agents/skills/release/SKILL.md`) lists every package file per OS and the upload
   globs: when `components.rs`, `msi::file_name` or `macos_pkg::file_name` change a name, fix it there too.
 - When a package starts shipping defaults copied "only when missing", recheck every flow keyed on a file
@@ -445,7 +449,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A Windows manager message key is named only in `installer/AGENTS.md`'s manager bullet: grep `cli.toml`'s
   old key in every `.md` after a rename.
 - A renamed heading renames its anchor: grep `#<old-slug>` in every `.md` (the root README links into
-  `crates/config/README.md`) before and after.
+  `crates/README.md`) before and after.
 - When a `PLAN.md` step closes, grep `step <N>` (not only `PLAN.md step <N>`) in every `.md` and in
   `.github/workflows/*.yml` comments, and point to the file that now holds it.
 - Before citing a `PLAN.md` slice for a bff route, check the slice lists that route.
@@ -487,6 +491,13 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - `cargo run -p docs-site -- --check` is for `docs/` only: `tools/site` builds pages from `docs/`
   (`tools/site/src/main.rs`), so a change to the root `README.md`, `AGENTS.md`, `ARCHITECTURE.md` or a
   crate README needs no check.
+- Nothing checks a link out of a crate README (the site builds `docs/` alone and turns a link out of
+  `docs/` into a GitHub URL). After moving text between files at different depths, a Python pass over
+  every tracked `.md` settles it: resolve each `](path)` against the file's own dir with `os.path.normpath`
+  (GitHub does, so `../../docs/x.md` from `crates/config/` is right and `../../../docs/x.md` is not), and
+  each `#slug` against the target's headings. Skip fenced blocks and inline code first, so a documented
+  example is not read as a link. One miss stays by design: a `](#6-linux-against-windows)` in
+  `docs/AGENTS.md` and the `write-docs` skill, naming a section of a model guide from outside its file.
 - An upstream npm claim is reproducible offline: copy the package's `package.json` and
   `package-lock.json` to a scratch dir under `/tmp/opencode` and run `npm ci --dry-run` there (the
   lock-sync check fails before any fetch, writes nothing; `--offline` is not a `npm ci` flag on npm 9).
@@ -750,3 +761,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - `npx prettier --check fe/briefs/<file>` warns by design: `fe/.prettierignore` lists `briefs/` and
   `DESIGN.md`, and an explicit path skips the ignore, so the project's `npm --prefix fe run format:check`
   is the one that decides, and the briefs' long table rows and hand-wrapped prose are not to be "fixed".
+- Splitting one README into two at different depths rewrites every path and anchor in the moved text by
+  hand: a blanket `` `src\ `` to `` `config\src\ `` broke the sentence naming each crate's own
+  `src\tests\mod.rs` and the manager's `src\manager\service_tests.rs`, and the same sweep left
+  `..\app\build.rs` naming a GUI file. Check each path against `ls crates/<crate>/src` and re-run the
+  link pass; a `sed` on lines the `read` tool truncated edits bytes nobody saw.

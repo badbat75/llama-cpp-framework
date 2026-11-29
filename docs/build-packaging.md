@@ -467,7 +467,7 @@ instance `default` therefore exists from the first install, named by the record.
 from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai-config` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
 `~/.config/llama.cpp/` and `~/.local/share/llama.cpp/` there at its first start
-([Migration from 2.4](../crates/config/README.md#migration-from-24)).
+([Migration from 2.4](../crates/README.md#migration-from-24)).
 
 **The services' system files are in `core`, beside `pai-manager`, the instance unit and the target in `llama.cpp`, and the web service's unit and user in `bff`** (`xtask/src/linux/system_files.rs`,
 installed 0644, overwritten on every upgrade, the PAM service apart; local changes go in a drop-in, `systemctl edit`):
