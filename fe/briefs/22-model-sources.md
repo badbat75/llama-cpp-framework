@@ -19,6 +19,10 @@ criteria per run fails):
 | **22C** | 22 C.1 to 22 C.10 | The New model profile form on the list: a name, then a model file, a Hugging Face repo, or a copy of another profile | 22P |
 | **22E** | 22 E.1 to 22 E.7 | The picker on the profile page's Assets card, saved with the page | 22P, and the bff accepting `model`, `hf-repo` and `hf-file` in the save (section 0: a bff change first) |
 
+*Re-triaged 2026-11-29 (brief 24 section 4):* 22P is built and the bff's save takes `model`, `hf-repo` and
+`hf-file` (`model-profile-model-not-listed`), so 22E can run as written; the Assets card is still
+the model profile page's (IP5 kept those keys there).
+
 Order: 22D now; 22P and 22C once M2 and M3 are served (22C may share 22P's run if the coordinator
 prefers, 22 criteria then is too many: keep two runs); 22E last. A tester on 22C or 22E reads sections
 0, 1, 2 and 22 P.1 to 22 P.3 (the picker's shape) and its own criteria.

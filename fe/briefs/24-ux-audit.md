@@ -273,3 +273,85 @@ Measured with `build/ux-review/a2.js` in Chromium, Firefox and WebKit, after `np
 
 The DOM of the UX check's states is unchanged (the difference shows only during a write), so the
 full check was not rerun. A2 accepted.
+
+## 4. Re-triage after the instance profiles (designer, 2026-11-29)
+
+Read on main with `fe/dist` built (IP6 and CP closed), against the stub at 1280 px
+(`build/ux-review/cp3/count.js`). Each item is done, obsolete or still open; a still-open item is
+rewritten below with its acceptance items. The **23 A.n.m** ids of the open ones are kept, so a test
+names them as before. Sizes: S (one file, about 5 tests), M (two or three files, about 12 tests), L
+(a bff or several pages).
+
+| Item | Verdict | Why |
+|---|---|---|
+| A3 | done, except A3.2 | The Models list's Used by column (IP5, `ModelProfiles.tsx` 600 to 625) lists the instance profiles; "what serves" is now an instance profile, not an instance. The filter still matches only the id and the model file (`matches`, 270). |
+| A4 | still open, rewritten | The Address section (26.14) edits host and port, but nothing shows the address as a link, copies it, or puts it on the tile. |
+| A5 | still open, unchanged | Node info shows no GPU memory; only the GPU card of a profile page dates the probe. |
+| A6 | still open, deferred | The model profile page now has 8 cards and 59 controls (about 4 250 px), the entry page 8 cards: the jump list reaches each card in one step. A search pays only once a page grows again; after 2.99.1. |
+| A7 | still open, unchanged | The instance page has no back link (the profile pages do). |
+| A8 | still open, unchanged | No page binds Ctrl+S. |
+| A9 | still open, rewritten | The empty texts name no action and no failed read offers Read again; the Overview now has its + (17c). |
+| A10 | still open, folded into A5 | Node info's read time is the same line as A5's probe time. |
+| K1, K2 | still open, unchanged | Only Assets collapses; brief 23 is unbuilt. Its criteria stand; the entry page (26.10) joins K1 as the third page, with the model profile page's ids. |
+| 22E | still open, unblocked | The bff's model profile save now takes `model`, `hf-repo` and `hf-file` (`crates/bff/src/model_profiles.rs` 479 to 500, `model-profile-model-not-listed`), so its section 0 prerequisite is met. Brief 22 22E stands as written. |
+
+### A3.2 (S)
+
+- **23 A3.2** The Models list's filter also matches the ids in each row's `usedBy`, letter case
+  aside: typing `office` keeps the rows an instance profile `office` lists. The filter's status line
+  counts them as today.
+
+### A4, revised (M)
+
+The address is the instance's (26.14), so it reads from the instance record (`hostname`, `port`).
+
+- **23 A4.1** The instance page's header gains, after the Port line, an Address line: a link
+  `http://<host>:<port>/` opening in a new tab, where a host of `127.0.0.1`, `::1`, `localhost`,
+  `0.0.0.0` or `::` is shown as the host name the page was loaded from (`location.hostname`). Beside it,
+  a 40 px icon button `instance-address-copy` ("Copy address", Lucide `copy`); its status line says
+  `instance-address-copied` ("Copied.") or `instance-address-copy-failed` ("Not copied: select the
+  address and copy it.") when the clipboard refuses
+  ([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages)).
+- **23 A4.2** When the host is a loopback one (`127.0.0.1`, `::1`, `localhost`) and the page was loaded
+  from another host, the line shows `instance-address-local` ("Reachable only from the server machine
+  itself.") instead of the link and the copy button.
+- **23 A4.3** The Overview tile's Port row becomes Address with the same link text (no copy button),
+  so a user reaches the chat in one click from the Overview (principle 7).
+- **23 A4.4** After an address save (26.14) the line shows the saved address.
+- Acceptance: the link's text and `href` for each host case; copy success and refusal; the loopback
+  line; the tile's link; no sideways scroll at 320 px with a 39-character IPv6 host
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)).
+
+### A5 with A10 (M)
+
+- **23 A5.1** and **23 A5.2** as written above, read from `GET /api/node/devices` beside
+  `GET /api/node`; a GPU of `/api/node` with no matching probe row shows no Memory row.
+- **23 A10.1** The page's facts line reads `node-read-at` ("Read at {0}", local time) under the `h1`,
+  with a secondary button `read-again` ("Read again") that reads both routes again, keeps the page,
+  and says `node-read-again-done` ("Read again at {0}.") in a status line.
+
+### A7 (S)
+
+- **23 A7.1** as written above (the back link to the Overview before the title row, Tab order back
+  link then pencil).
+
+### A8 (S)
+
+- **23 A8.1** as written above, on every page with the Save bar: the model profile page, the entry
+  page (26.11) and the server profile page.
+
+### A9, revised (S)
+
+- **23 A9.1** The empty texts name their next step, each followed by its list's existing `+`:
+  `server-profiles-empty` "There are no server profiles yet: add one with the + below.",
+  `model-profiles-empty` "There are no model profiles yet: add one with the + below.",
+  `instance-profiles-empty` "There are no instance profiles yet: add one with the + below.",
+  `instances-empty` "No instances are configured: add one with the + below."
+- **23 A9.2** A failed list read (`server-profiles-failed`, `model-profiles-load-failed`,
+  `instance-profiles-failed`, the instances failure) is followed by `read-again` ("Read again"), which
+  repeats the read; the focus goes to the page's `h1` once the read answers.
+
+## 5. Recommended order (designer, 2026-11-29)
+
+A7, A9 and A3.2 together (S, one run); then A4 (M); then K1 then K2 (brief 23); then A5 with A10
+(M); then A8 (S); then 22E (L, brief 22); A6 after 2.99.1.
