@@ -952,3 +952,23 @@ fn installers_windows_checks_the_pai_group_and_its_members_outlive_repair_and_un
         );
     }
 }
+
+/// CI1: the runner image's MSVC STL (VS 18, STL 14.52) refuses a Clang older
+/// than 22 ("STL1000: Unexpected compiler version"), and `xtask configure`
+/// picks the Clang on PATH or in `Program Files\LLVM`. The workflow makes the
+/// Clang that configure finds a new enough one: before the configure step it
+/// brings LLVM up to date and checks `clang --version` itself. The mechanism
+/// (choco, winget) and the version number stay the coder's, so the pin does
+/// not go stale: the step's presence and its place before configure.
+#[test]
+fn ci1_the_workflow_brings_clang_up_before_configure() {
+    let text = workflow();
+    let configure = after(&text, 0, "xtask -- configure", "xtask configure");
+    let before = text[..configure].to_lowercase();
+    assert!(
+        before.contains("llvm") && before.contains("clang --version"),
+        "{WORKFLOW}: no step before `xtask configure` upgrades LLVM and checks \
+         `clang --version`, so configure takes the runner's old Clang and the MSVC STL \
+         refuses it (STL1000)"
+    );
+}

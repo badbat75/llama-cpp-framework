@@ -3,8 +3,9 @@
 # first compile of llama.cpp's and the framework's MSIs, then the automatable
 # steps of the installer test plan (installer/AGENTS.md): the framework alone
 # refused, both installed, their folders, services and web service checked, a
-# repair of each, a silent uninstall of both and what is left. The MSIs and
-# every msiexec log are uploaded, pass or fail. Pinned as text by
+# repair of each, a second repair of the engine with the instance record
+# standing (the IP8 pair rule), a silent uninstall of both and what is left.
+# The MSIs and every msiexec log are uploaded, pass or fail. Pinned as text by
 # xtask/src/ci_windows.rs.
 #
 # Started by hand only: every run needs the user's go-ahead (PLAN.md step 12).
@@ -57,6 +58,24 @@ jobs:
           wix --version
           wix extension list -g
           exit 0
+
+      - name: Bring LLVM (Clang) up to date
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The runner's own Clang is too old for its MSVC STL, which refuses
+          # Clang older than 22 (STL1000), and xtask configure takes the Clang in
+          # Program Files\LLVM. The chocolatey package is the current LLVM release.
+          choco upgrade llvm -y --no-progress
+          if ($LASTEXITCODE -notin 0, 1641, 3010) { throw "choco upgrade llvm failed ($LASTEXITCODE)" }
+          $llvm = "$env:ProgramFiles\LLVM\bin"
+          $env:PATH = "$llvm;$env:PATH"
+          Add-Content -Path $env:GITHUB_PATH -Value $llvm
+          $version = (& "$llvm\clang.exe" --version | Select-Object -First 1)
+          Write-Host $version
+          clang --version
+          if ($version -notmatch 'version (\d+)\.' -or [int]$Matches[1] -lt 22) {
+            throw "Clang is older than 22 after the LLVM upgrade ($version): the MSVC STL refuses it (STL1000)"
+          }
 
       - name: xtask configure (minimal)
         run: |
@@ -138,7 +157,7 @@ jobs:
             if ($path -ne $want) { throw "$svc PathName '$($s.PathName)', expected $want" }
             if ($s.StartName -ne $e.Account) { throw "$svc StartName '$($s.StartName)', expected $($e.Account)" }
           }
-          foreach ($file in 'server@default.ini', 'models.ini', 'assignments.ini', 'instances.ini') {
+          foreach ($file in 'server@default.ini', 'models.ini', 'instance-profiles.ini', 'instances.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "no $file in ProgramData\llama.cpp\config" }
           }
           $version = $null
@@ -174,7 +193,7 @@ jobs:
           $config = "$env:ProgramData\llama.cpp\config"
           $marker = '; ci-repair-marker'
           Remove-Item -LiteralPath "$config\models.ini"
-          Remove-Item -LiteralPath "$config\assignments.ini"
+          Remove-Item -LiteralPath "$config\instance-profiles.ini"
           Remove-Item -LiteralPath "$config\instances.ini"
           Add-Content -LiteralPath "$config\server@default.ini" -Value $marker
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp.log`""
@@ -185,12 +204,28 @@ jobs:
             (Get-Service $svc).WaitForStatus('Running', '00:00:30')
           }
           if (-not (Test-Path "$config\models.ini")) { throw 'the repair did not restore the deleted models.ini' }
-          if (-not (Test-Path "$config\assignments.ini")) { throw 'the repair did not restore the deleted assignments.ini' }
+          if (-not (Test-Path "$config\instance-profiles.ini")) { throw 'the repair did not restore the deleted instance-profiles.ini' }
           if (-not (Test-Path "$config\instances.ini")) { throw 'the repair did not restore the deleted instances.ini' }
           if (-not (Select-String -LiteralPath "$config\server@default.ini" -SimpleMatch $marker -Quiet)) { throw 'the repair overwrote the changed server@default.ini' }
           if (Test-Path "$env:ProgramData\llama.cpp\instances.running") { throw 'the repair left ProgramData\llama.cpp\instances.running' }
           # The repairs leave the local group pai and the runner's membership in it.
           Get-LocalGroupMember -Group pai -Member $env:USERNAME
+
+      - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
+          $config = "$env:ProgramData\llama.cpp\config"
+          # The pair rule: the pool instance-profiles.ini copies only as the
+          # record's pair, so a repair that finds the record standing and the
+          # pool deleted leaves the pool missing (a pool of its own would hand
+          # the migration a written [default] with no entries).
+          Remove-Item -LiteralPath "$config\instance-profiles.ini"
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp-pair.log`""
+          if ($p.ExitCode -ne 0) { throw "the second repair of llama.cpp exited $($p.ExitCode)" }
+          if (Test-Path "$config\instance-profiles.ini") { throw 'the second repair copied instance-profiles.ini alone, beside the standing record' }
+          if (-not (Test-Path "$config\instances.ini")) { throw 'the second repair removed the standing record' }
 
       - name: Uninstall both and check what is left (test plan steps 12, 13, 14)
         timeout-minutes: 20
