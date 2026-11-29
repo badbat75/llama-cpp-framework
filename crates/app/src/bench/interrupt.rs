@@ -22,6 +22,8 @@ struct Held {
     key: String,
     restore: String,
     marker: PathBuf,
+    /// `<profile>/<model>`: the entry holding the original, for a moved key.
+    entry: Option<String>,
 }
 
 #[derive(Default)]
@@ -43,12 +45,13 @@ pub fn gate() -> MutexGuard<'static, State> {
 }
 
 /// Call before the key changes, once its marker is on disk.
-pub fn hold(model_profile: &str, key: &str, restore: &str, marker: PathBuf) {
+pub fn hold(model_profile: &str, key: &str, restore: &str, marker: PathBuf, entry: Option<String>) {
     gate().held.push(Held {
         model_profile: model_profile.to_string(),
         key: key.to_string(),
         restore: restore.to_string(),
         marker,
+        entry,
     });
 }
 
@@ -76,13 +79,23 @@ pub fn install() -> Result<(), String> {
 }
 
 /// Returns the exit code. A key that cannot be put back keeps its marker.
-fn restore(state: &mut State) -> i32 {
+pub(super) fn restore(state: &mut State) -> i32 {
     let mut code = 130;
     for h in state.held.iter().rev() {
-        match super::sweep::write_key(&h.model_profile, &h.key, &h.restore) {
+        match super::sweep::write_key_at(&h.model_profile, &h.key, &h.restore, h.entry.as_deref()) {
             Ok(()) => {
                 let _ = std::fs::remove_file(&h.marker);
-                println!("{} = {} (models.ini).", h.key, h.restore);
+                println!(
+                    "{}",
+                    strings::fill(
+                        "sweep-key-restored",
+                        &[
+                            &h.key,
+                            &h.restore,
+                            &super::sweep::place_label(h.entry.as_deref())
+                        ]
+                    )
+                );
             }
             Err(e) => {
                 println!(

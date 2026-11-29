@@ -51,6 +51,7 @@
 //! no handler survives: a kill -9, a crash, a power cut.
 
 use crate::strings;
+use pai_core::checks;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -770,7 +771,10 @@ pub fn pending_path(stamp: &str) -> PathBuf {
 /// The marker's content, written BEFORE any leg runs: it carries the value to
 /// restore if the sweep never reaches its own cleanup.
 pub fn header_json(opts: &Opts, original: &str, stamp: &str) -> String {
+    let (file, entry) = marker_place(&opts.model_profile, opts.key.as_deref());
     serde_json::json!({
+        "file": file,
+        "entry": entry,
         "kind": "sweep",
         "stamp": stamp,
         "mode": opts.plan.mode.as_str(),
@@ -782,6 +786,34 @@ pub fn header_json(opts: &Opts, original: &str, stamp: &str) -> String {
         "reps": opts.plan.reps,
     })
     .to_string()
+}
+
+/// Where the original of `key` lives (IP7b): the file and, for a moved key,
+/// the entry `<profile>/<model>` of the instance profile `default` runs now;
+/// models.ini for the rest. Written into the marker, and what the restore
+/// goes back to.
+fn marker_place(model_profile: &str, key: Option<&str>) -> (&'static str, Option<String>) {
+    match key.map(|k| place_of(model_profile, k)) {
+        Some(Ok(Some(entry))) => ("instance-profiles.ini", Some(entry)),
+        _ => ("models.ini", None),
+    }
+}
+
+/// The entry holding `key`'s original, `None` for a stay key; an error when
+/// the routing of a moved key is broken.
+fn place_of(model_profile: &str, key: &str) -> Result<Option<String>, String> {
+    if !checks::placement_key(key) {
+        return Ok(None);
+    }
+    entry_of(model_profile).map(|(profile, _, _)| Some(format!("{profile}/{model_profile}")))
+}
+
+/// The words for where a restore went.
+pub(super) fn place_label(entry: Option<&str>) -> String {
+    match entry {
+        Some(e) => strings::fill("sweep-place-entry", &[&"instance-profiles.ini", &e]),
+        None => "models.ini".to_string(),
+    }
 }
 
 /// What a marker says about its sweep.
@@ -861,10 +893,15 @@ pub fn run(opts: &Opts) -> Result<String, String> {
         return Err(problem);
     }
 
+    // A moved key whose routing is broken fails here, before any marker.
+    let entry = match &opts.key {
+        Some(key) => place_of(&opts.model_profile, key)?,
+        None => None,
+    };
     let original = match (&opts.key, &opts.restore_to) {
         (None, _) => String::new(),
         (Some(_), Some(v)) => v.clone(),
-        (Some(key), None) => current_value(&opts.model_profile, key),
+        (Some(key), None) => read_original(&opts.model_profile, key)?,
     };
     let was_running = server_control::backend().is_running();
     super::interrupt::note_server(was_running);
@@ -922,7 +959,13 @@ pub fn run(opts: &Opts) -> Result<String, String> {
         let marker = pending_path(&stamp);
         std::fs::write(&marker, header_json(opts, &original, &stamp))
             .map_err(|e| strings::fill("cannot-write", &[&marker.display(), &e]))?;
-        super::interrupt::hold(&opts.model_profile, key, &original, marker.clone());
+        super::interrupt::hold(
+            &opts.model_profile,
+            key,
+            &original,
+            marker.clone(),
+            entry.clone(),
+        );
         println!(
             "{}",
             strings::fill(
@@ -975,9 +1018,9 @@ pub fn run(opts: &Opts) -> Result<String, String> {
             println!("\n[{}/{}] {key} = {value}", i + 1, values.len());
         }
         let started = Instant::now();
-        let written = match set {
-            Some(set) => write_value(&opts.model_profile, set, value),
-            None => Ok(()),
+        let written = match (&opts.key, set) {
+            (Some(key), Some(set)) => write_value(&opts.model_profile, key, set, value),
+            _ => Ok(()),
         };
         let leg = match written.and_then(|()| prepare_server(opts.plan.mode, port)) {
             Ok(()) => measure(opts, value, &campaign),
@@ -1012,9 +1055,9 @@ pub fn run(opts: &Opts) -> Result<String, String> {
             .map(|i| legs[i].value.clone())
             .unwrap_or_else(|| original.clone()),
     };
-    let restore = match set {
-        Some(set) => write_value(&opts.model_profile, set, &applied),
-        None => Ok(()),
+    let restore = match (&opts.key, set) {
+        (Some(key), Some(set)) => write_value(&opts.model_profile, key, set, &applied),
+        _ => Ok(()),
     };
     let server = restore_server(was_running);
     // The key is back: this sweep's marker goes, and so do older ones of the
@@ -1028,7 +1071,13 @@ pub fn run(opts: &Opts) -> Result<String, String> {
                 let _ = std::fs::remove_file(path);
             }
         }
-        println!("\n{key} = {applied} (models.ini).");
+        println!(
+            "\n{}",
+            strings::fill(
+                "sweep-key-restored",
+                &[&key, &applied, &place_label(entry.as_deref())]
+            )
+        );
     }
 
     let summary = render_summary(&Summary {
@@ -1095,7 +1144,8 @@ fn leg_label(opts: &Opts, value: &str) -> Option<String> {
 /// sweep of that key. Returns the current value and the marker.
 pub fn hold_key(model_profile: &str, key: &str) -> Result<(String, PathBuf), String> {
     setter(key)?;
-    let original = current_value(model_profile, key);
+    let original = read_original(model_profile, key)?;
+    let (file, entry) = marker_place(model_profile, Some(key));
     let stamp = format!("{}-{key}", super::stamp(super::now_secs()));
     let dir = super::bench_dir();
     std::fs::create_dir_all(&dir)
@@ -1106,23 +1156,40 @@ pub fn hold_key(model_profile: &str, key: &str) -> Result<(String, PathBuf), Str
         "stamp": stamp,
         "preset": model_profile,
         "key": key,
+        "file": file,
+        "entry": entry,
         "restore": original,
         "override": true,
     });
     std::fs::write(&marker, header.to_string())
         .map_err(|e| strings::fill("cannot-write", &[&marker.display(), &e]))?;
-    super::interrupt::hold(model_profile, key, &original, marker.clone());
+    super::interrupt::hold(model_profile, key, &original, marker.clone(), entry);
     Ok((original, marker))
 }
 
 /// Write one key of `model_profile` (`unset` removes it).
 pub fn set_key(model_profile: &str, key: &str, value: &str) -> Result<(), String> {
-    write_value(model_profile, setter(key)?, value)
+    write_value(model_profile, key, setter(key)?, value)
 }
 
 /// `set_key` for the interrupt handler, which already holds the gate.
+#[cfg(test)]
 pub(super) fn write_key(model_profile: &str, key: &str, value: &str) -> Result<(), String> {
-    write_unlocked(model_profile, setter(key)?, value)
+    write_key_at(model_profile, key, value, None)
+}
+
+/// `write_key` into the entry `<profile>/<model>` the marker recorded, when it
+/// recorded one, whatever `default` routes to now.
+pub(super) fn write_key_at(
+    model_profile: &str,
+    key: &str,
+    value: &str,
+    entry: Option<&str>,
+) -> Result<(), String> {
+    match entry.and_then(|e| e.split_once('/')) {
+        Some((profile, model)) => write_entry(profile, model, key, value),
+        None => write_unlocked(model_profile, key, setter(key)?, value),
+    }
 }
 
 /// The plan one leg runs: the caller's, pinned to the swept model profile.
@@ -1178,20 +1245,84 @@ fn load_one(id: &str) -> Result<model_profiles::ModelProfile, String> {
 /// The key's value as the file has it right now, or `unset` when the section
 /// does not carry it. Read from the INI rather than from the parsed model profile so
 /// the restore puts back exactly what was there.
+#[cfg(test)]
 fn current_value(model_profile: &str, key: &str) -> String {
-    server_control::read_section(ConfigFile::Models, model_profile)
+    read_original(model_profile, key).unwrap_or_else(|_| UNSET.to_string())
+}
+
+/// `current_value` that fails when a moved key's routing is broken, so no
+/// `unset` original is recorded for a key nothing can put back.
+fn read_original(model_profile: &str, key: &str) -> Result<String, String> {
+    let keys: std::collections::BTreeMap<String, String> = if checks::placement_key(key) {
+        entry_of(model_profile)?.2.into_iter().collect()
+    } else {
+        server_control::read_section(ConfigFile::Models, model_profile)
+    };
+    Ok(keys
         .get(key)
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| UNSET.to_string())
+        .unwrap_or_else(|| UNSET.to_string()))
 }
 
-fn write_value(model_profile: &str, set: Setter, value: &str) -> Result<(), String> {
+type Entry = (String, String, Vec<(String, String)>);
+
+/// The entry `[<p>/<m>]` of the instance profile `default` runs (IP7b): the
+/// profile, the pool text it was read from and the entry's keys.
+fn entry_of(model_profile: &str) -> Result<Entry, String> {
+    let instance = server_control::backend()
+        .instances()
+        .map_err(|e| e.text())?
+        .into_iter()
+        .find(|i| i.id == "default")
+        .ok_or_else(|| strings::t("client-no-instance"))?;
+    let profile = instance
+        .instance_profile
+        .ok_or_else(|| strings::t("client-no-instance-profile"))?;
+    let (pool, keys) = entry_in(&profile, model_profile)?;
+    Ok((profile, pool, keys))
+}
+
+/// The pool text and the keys of the entry `[<profile>/<model>]`. A model the
+/// profile does not list is the keyed `no-instance-profile-model`.
+fn entry_in(profile: &str, model: &str) -> Result<(String, Vec<(String, String)>), String> {
+    let detail = server_control::backend()
+        .instance_profile_detail(profile)
+        .map_err(|e| e.text())?;
+    if !detail.entries.iter().any(|m| m == model) {
+        return Err(strings::fill(
+            "no-instance-profile-model",
+            &[&profile, &model],
+        ));
+    }
+    let keys = ini::section_keys(&detail.revision, &format!("{profile}/{model}"));
+    Ok((detail.revision, keys))
+}
+
+/// Save the entry whole with `key` set, or removed for `unset`.
+fn write_entry(profile: &str, model: &str, key: &str, value: &str) -> Result<(), String> {
+    let (pool, mut keys) = entry_in(profile, model)?;
+    keys.retain(|(k, _)| k != key);
+    if value != UNSET {
+        keys.push((key.to_string(), value.to_string()));
+    }
+    server_control::backend()
+        .set_instance_profile_model(profile, model, &keys, &pool)
+        .map(|_| ())
+        .map_err(|e| e.text())
+}
+
+fn write_value(model_profile: &str, key: &str, set: Setter, value: &str) -> Result<(), String> {
     let _gate = super::interrupt::gate();
-    write_unlocked(model_profile, set, value)
+    write_unlocked(model_profile, key, set, value)
 }
 
-fn write_unlocked(model_profile: &str, set: Setter, value: &str) -> Result<(), String> {
+fn write_unlocked(model_profile: &str, key: &str, set: Setter, value: &str) -> Result<(), String> {
+    if checks::placement_key(key) {
+        // A moved key lives in the entry, models.ini is not touched.
+        let (profile, _, _) = entry_of(model_profile)?;
+        return write_entry(&profile, model_profile, key, value);
+    }
     // Re-read rather than mutate one cached copy: the sweep may run for an hour
     // and the rest of the section belongs to whoever edited it last.
     let mut p = load_one(model_profile)?;
@@ -1426,16 +1557,19 @@ pub(crate) fn sweep_config_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let user_model_profiles = crate::paths::models_ini();
     std::fs::create_dir_all(user_model_profiles.parent().unwrap()).expect("config dir");
-    std::fs::write(&user_model_profiles, "[Qwen3.8-27B]\nctx-size = 4096\n")
-        .expect("user models.ini");
+    std::fs::write(
+        &user_model_profiles,
+        "[Qwen3.8-27B]\nspec-draft-n-max = 4\n",
+    )
+    .expect("user models.ini");
     let log = fake::log();
     let c = FakeClient::new(&log, InstanceState::Inactive).with_file(
         "models.ini",
-        "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\nctx-size = 172032\n",
+        "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\nspec-draft-n-max = 6\n",
     );
     fake::scoped(fake::backend(c), || {
-        assert_eq!(current_value("Qwen3.8-27B", "ctx-size"), "172032");
-        assert_eq!(current_value("Qwen3.8-27B", "ubatch-size"), UNSET);
+        assert_eq!(current_value("Qwen3.8-27B", "spec-draft-n-max"), "6");
+        assert_eq!(current_value("Qwen3.8-27B", "spec-draft-n-min"), UNSET);
     });
     assert!(
         log.lock()
