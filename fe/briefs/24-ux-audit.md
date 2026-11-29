@@ -386,3 +386,43 @@ The address is the instance's (26.14), so it reads from the instance record (`ho
 
 A7, A9 and A3.2 together (S, one run); then A4 (M); then K1 then K2 (brief 23); then A5 with A10
 (M); then A8 (S); then 22E (L, brief 22); A6 after 2.99.1.
+
+## 6. LIC2: the About page names the licence and the source (designer, 2026-11-29)
+
+The framework is AGPL-3.0-or-later since slice LIC (user, 2026-11-26; `LICENSE` is the GNU AGPL
+version 3 text, every crate's `Cargo.toml` says `AGPL-3.0-or-later`), and the web UI is a network
+service, so it offers its users the source ([AGPL v3 section 13](https://www.gnu.org/licenses/agpl-3.0.html#section13)).
+The engine llama.cpp stays MIT and is not named here.
+
+- **LIC2.1 Where.** Two rows join the About page's list (`About.tsx`, the `dl.assets`), after the
+  operating system row, in this order: License, then Source code. They show only when the versions
+  read succeeded, like the rows above them (the texts are constant, but a page that failed to read
+  keeps its one sentence).
+- **LIC2.2 The texts.**
+
+| Key | English |
+|---|---|
+| `about-license` | `License` |
+| `about-license-name` | `GNU AGPL v3 or later` |
+| `about-source` | `Source code` |
+| `about-source-link` | `github.com/badbat75/llama-cpp-framework` |
+
+  "License" is spelled as the licence's own title spells it, the strings file being `en_US`.
+- **LIC2.3 The links.** `about-license-name` is a link to
+  `https://www.gnu.org/licenses/agpl-3.0.html` (the FSF's page of the text `LICENSE` holds);
+  `about-source-link` is a link to `https://github.com/badbat75/llama-cpp-framework` (`git remote -v`,
+  origin). Each link's accessible name is its visible text
+  ([2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name), [2.4.4](https://www.w3.org/TR/WCAG22/#link-purpose-in-context):
+  the row's `dt` gives the context). Both open in a new tab with `target="_blank"
+  rel="noopener noreferrer"`, as A4's address link does, with no new-tab text (A4 ruling: advisory,
+  G201). The URLs are constants in the code, not user text; the link texts are strings.
+- **LIC2.4 The version.** The link goes to the repository, not to a tag or commit: the page already
+  names the version in its first row, the release tags carry each version's source, and the build
+  knows no commit (`GET /api/version` answers the version only), while a link to a tag that does not
+  exist yet (an untagged build: the remote's newest tag is `2.4.0`) would be a broken link. See the
+  question below.
+- **LIC2.5 Acceptance.** The two rows, in that order, after the OS row; each link's text, `href`,
+  `target` and `rel`; the rows absent while loading and after a failed read; no sideways scroll at
+  320 px (the URL text wraps: [1.4.10](https://www.w3.org/TR/WCAG22/#reflow)); `en_US.json` gains
+  exactly the four keys. The UX check's existing `about` state covers the page; no new state.
+- **Out of scope:** the engine's licence, a third-party notices page, the CLI's `--version` text.

@@ -377,7 +377,7 @@ test('20 N.9: the last list of the nav has no label and holds one item, the Abou
 
 // ── 20 N.10: keyboard and menu ──────────────────────────────────────────────
 
-test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance links in the manager order, Node info, Model profiles, About, and no label takes a stop', async () => {
+test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance links in the manager order, Node info, Model profiles, About, then the page’s two LIC2 links, and no label takes a stop', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
   navigate('#/about')
   const h1 = await screen.findByRole('heading', {
@@ -390,7 +390,7 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
   // alone, so the visible text IS the name (brief 20 decision 5 is closed).
   expect(
     tabbable().map(shown),
-    'the tab order of 20 N.10, About last, the page adding no stop',
+    'the tab order of 20 N.10, About last in the shell, the page adding only its two LIC2 links',
   ).toEqual([
     en('skip-to-content'),
     en('app-name'),
@@ -406,6 +406,10 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-about'),
+    // 24 LIC2: the page's own stops are the two links of its License and
+    // Source code rows, after the shell.
+    en('about-license-name'),
+    en('about-source-link'),
   ])
   expect(
     tabbable().filter((el) => el.closest('.nav-label') !== null).length,

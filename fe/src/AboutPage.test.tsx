@@ -175,7 +175,7 @@ test('18 AN.2: arriving at #/about sends one GET /api/version of the page own, b
 
 // ── 18 AN.2 and AN.3: the two lines, read off GET /api/version ──────────────
 
-test('18 AN.2: the reply of section 0 shows one list, class assets, of exactly two rows: the app name with the version, and the operating system joined', async () => {
+test('18 AN.2 (as 24 LIC2 amends it): the reply of section 0 shows one list, class assets, of four rows: the app name with the version, the operating system joined, the License and the Source code', async () => {
   const { main } = await open()
   await settled(main)
   const on = lists(main)
@@ -184,9 +184,11 @@ test('18 AN.2: the reply of section 0 shows one list, class assets, of exactly t
     on[0]!.classList.contains('assets'),
     'the Value list, class assets, no new class',
   ).toBe(true)
-  expect(rows(on[0]!), 'the two rows, in this order').toEqual([
+  expect(rows(on[0]!), 'the four rows, in this order').toEqual([
     [en('app-name'), VERSION_HOST.version as string],
     [en('system-os'), `${OS.name} ${OS.version}`],
+    [en('about-license'), en('about-license-name')],
+    [en('about-source'), en('about-source-link')],
   ])
   expect(
     ddClasses(on[0]!)[0],
@@ -236,7 +238,8 @@ test.each(OS_ANSWERS)(
       'DD',
     )
     const on = lists(main)[0]!
-    expect(rows(on).length, 'the two rows stay').toBe(2)
+    // 24 LIC2: the License and Source code rows follow the OS row.
+    expect(rows(on).length, 'the four rows stay').toBe(4)
     expect(rows(on)[1], 'the operating system row').toEqual([
       en('system-os'),
       shown,
@@ -270,9 +273,11 @@ test.each(UNKNOWN_VERSIONS)(
     expect(rows(on), 'the framework line reads Unknown').toEqual([
       [en('app-name'), en('about-version-unknown')],
       [en('system-os'), `${OS.name} ${OS.version}`],
+      [en('about-license'), en('about-license-name')],
+      [en('about-source'), en('about-source-link')],
     ])
     expect(
-      ddClasses(on),
+      ddClasses(on).slice(0, 2),
       'Unknown muted and not mono, the operating system kept mono',
     ).toEqual([
       [true, false],
@@ -281,7 +286,7 @@ test.each(UNKNOWN_VERSIONS)(
   },
 )
 
-test('18 AN.2: the page is text: its only focusable element is the h1 the page took the focus on', async () => {
+test('18 AN.2 (as 24 LIC2 amends it): the page is text: its focusable elements are the h1 the page took the focus on and the two links of the License and Source code rows', async () => {
   const { main, h1 } = await open()
   await settled(main)
   await waitFor(() =>
@@ -297,8 +302,8 @@ test('18 AN.2: the page is text: its only focusable element is the h1 the page t
   )
   expect(
     focusable.map((el) => el.tagName),
-    'no link, no control, and the h1 as the only tabindex',
-  ).toEqual(['H1'])
+    'the h1 as the only tabindex, the two LIC2 links and no control',
+  ).toEqual(['H1', 'A', 'A'])
 })
 
 // ── 18 AN.4: the failures ───────────────────────────────────────────────────

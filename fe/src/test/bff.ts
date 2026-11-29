@@ -1286,6 +1286,11 @@ export const EN: Record<string, string> = {
   // About page, and the boot state that comes with the instances list.
   'nav-about': 'About',
   'about-title': 'About',
+  // Brief 24 (LIC2): the licence and the source on the About page.
+  'about-license': 'License',
+  'about-license-name': 'GNU AGPL v3 or later',
+  'about-source': 'Source code',
+  'about-source-link': 'github.com/badbat75/llama-cpp-framework',
   'about-loading': 'Loading the versions…',
   'about-failed': 'The versions could not be read.',
   'about-version': 'Version',

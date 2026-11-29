@@ -587,7 +587,7 @@ test('13 N.6: signed out at #/about there is no nav, so no About entry', async (
 
 // ── 13 N.11: the order, and the menu ────────────────────────────────────────
 
-test('13 N.11: at #/about the Tab path is the shell and its links with About last, and the page adds no stop of its own', async () => {
+test('13 N.11: at #/about the Tab path is the shell and its links with About last, and the page adds only the two links of its License and Source code rows (24 LIC2)', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   navigate('#/about')
   const h1 = await screen.findByRole('heading', {
@@ -613,6 +613,10 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-about'),
+    // 24 LIC2: the page's own stops are the two links of its License and
+    // Source code rows, after the shell.
+    en('about-license-name'),
+    en('about-source-link'),
   ])
   expect(
     tabbable().filter((el) => nameOf(el) === en('nav-about')).length,
