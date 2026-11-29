@@ -99,6 +99,25 @@ fn macos_packages_the_engine_with_vulkan_and_the_framework_without_services() {
     assert_eq!(of_product(None, false), vec![Cli, Core, Llama, Vulkan]);
 }
 
+/// No `-config` package in any set, full or minimal: the GUI is retired
+/// (ARCHITECTURE.md, "Removing pai-config", slice GR5), so the
+/// framework's receipts are `cli` and `core` alone.
+#[test]
+fn macos_packages_no_config_component() {
+    for (product, minimal) in [
+        (None, false),
+        (Some(Product::Framework), false),
+        (Some(Product::Framework), true),
+        (None, true),
+    ] {
+        for c in of_product(product, minimal) {
+            assert_ne!(c.suffix(), "config", "{c:?}");
+            assert!(!c.package().contains("config"), "{}", c.package());
+            assert!(!identifier(c).contains("config"), "{}", identifier(c));
+        }
+    }
+}
+
 /// Every installed path to its package: the engine's tree to `llama.cpp`
 /// but its `lib/`, which is the Vulkan runtime (MoltenVK and the loader),
 /// the framework's tree as before.
@@ -156,7 +175,6 @@ fn a_staged_macos_tree_splits_into_engine_and_framework_packages() {
     put(&format!("{ENGINE}/lib/libvulkan.1.dylib"));
     put(&icd_manifest());
     put(&format!("{FRAMEWORK}/share/strings/cli.toml"));
-    put(&format!("{FRAMEWORK}/share/strings/en_US.toml"));
     put(&format!(
         "{FRAMEWORK}/share/benchmarks/specs/standard-1.1.ini"
     ));
@@ -315,7 +333,9 @@ fn install_lays_the_engine_down_before_the_framework() {
 
 /// The running check sees a program of either tree (a llama-server from
 /// the engine's `bin/` above all) and nothing else. Read as an extended
-/// regular expression, as BSD pgrep does, by grep -E here.
+/// regular expression, as BSD pgrep does, by grep -E here. A `pai-config`
+/// of an older install matches too, as it must: the running check blocks
+/// an install while it runs, and the reinstall removes its files.
 #[test]
 fn the_running_check_covers_both_trees() {
     use std::io::Write;
@@ -337,8 +357,9 @@ fn the_running_check_covers_both_trees() {
     };
     for line in [
         format!("{ENGINE}/bin/llama-server --port 8080"),
-        format!("{FRAMEWORK}/bin/pai-config gui"),
+        format!("{ENGINE}/bin/llama-bench"),
         format!("{FRAMEWORK}/bin/pai bench run"),
+        format!("{FRAMEWORK}/bin/pai-config"),
     ] {
         assert!(matches(&line), "{pattern} misses {line}");
     }

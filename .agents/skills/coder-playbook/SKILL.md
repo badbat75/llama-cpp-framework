@@ -989,6 +989,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - In fe tests, `quiet()` waits for the fake bff's calls to stop, not for React renders: a page that fetches in steps across renders can mount half-read. Read everything the page needs in one promise chain before it mounts (IP6c, 2026-11-28).
 - A `fe/ux/stub.py` started by hand for a probe outlives the run when it is launched detached (`&`, `nohup`, `setsid`): three were found orphaned under systemd on 2026-11-28, holding ports. Start it in the foreground of a `timeout 120` script with a `trap` that kills it, or note its PID and kill it before you report.
 
+- A whole-file text pin (GR4: the `.wxs` lowercased carries no `pai-config` nor `configurator`) reads the comments, the dialog text AND the manager's `ServiceInstall Description` too. The pinned shortcut shape: `<Shortcut Id="ConfigShortcut"` (the Id stays, `names_lint` pins the literal), `Target="[BINFOLDER]pai.exe"`, `Arguments="web"`, `Show="minimized"`. The macOS reinstall's removed path is the last token of one `sudo rm` line (`/usr/local/bin/pai`, the symlink: `rm` drops the link, not its target, so the reinstall check is `-L`).
+- A test file the tester wrote may not be `cargo fmt` clean; `cargo fmt -p <crate> --check` then names a test file. A line join and a line split change no byte of any assertion, so reflowing the test is not weakening it; report it.
+
 ### The shared tree
 
 - `pkill -f PATTERN` and `pgrep -af PATTERN` also match the shell running them.

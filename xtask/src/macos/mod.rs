@@ -17,7 +17,7 @@ pub mod prereq;
 use crate::common::configurator;
 use anyhow::Result;
 
-/// `build framework`: the framework, pai-config and pai copied next to
+/// `build framework`: the framework, its programs copied next to
 /// llama-server.
 pub fn build_config() -> Result<()> {
     let cfg = config::load()?;

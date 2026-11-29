@@ -20,16 +20,16 @@ use anyhow::{bail, Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// `build framework`: pai-config, in the VS environment as it always
-/// was. Not copied anywhere: the package phase stages it straight from
-/// cargo's release dir.
+/// `build framework`: the framework's programs, in the VS environment as
+/// they always were. Not copied anywhere: the package phase stages them
+/// straight from cargo's release dir.
 pub fn build_config() -> Result<()> {
     let cfg = WinConfig::load()?;
     vs_env(&cfg)?;
     let target = crate::common::configurator::build(&cfg.llama_cpp_dir, cfg.build_jobs)?;
     ui::ok(format!(
-        "pai-config build complete: {}",
-        target.join("release").join("pai-config.exe").display()
+        "framework build complete: {}",
+        target.join("release").display()
     ));
     ui::say("");
     Ok(())

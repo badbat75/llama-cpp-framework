@@ -137,9 +137,10 @@ fn scripts_and_dist_sources_name_only_the_new_dist_root_variable() {
     );
 }
 
-/// The MSI installs `pai-config.exe` into `private-ai`, records it under
-/// `HKLM\Software\private-ai`, and shows "Private AI Framework" as the product,
-/// the Apps list entry and the Start menu shortcut.
+/// The MSI installs `pai.exe` into `private-ai`, records it under
+/// `HKLM\Software\private-ai`, and shows "Private AI Framework" as the
+/// product, the Apps list entry and the Start menu shortcut, which opens
+/// the web UI (`pai.exe` with `Arguments="web"`, minimized).
 #[test]
 fn the_msi_installs_and_registers_the_new_names() {
     let wxs = read(WXS);
@@ -149,8 +150,10 @@ fn the_msi_installs_and_registers_the_new_names() {
         r#"<RegistryKey Root="HKLM" Key="Software\private-ai""#,
         r#"Root="HKCU" Key="Software\private-ai""#,
         r#"<RegistryValue Name="DisplayName" Type="string" Value="Private AI Framework "#,
-        r#"<Shortcut Id="ConfigShortcut" Name="Private AI Framework""#,
-        r#"Target="[BINFOLDER]pai-config.exe""#,
+        r#"<Shortcut Id="ConfigShortcut""#,
+        r#"Target="[BINFOLDER]pai.exe""#,
+        r#"Arguments="web""#,
+        r#"Show="minimized""#,
         r#"[LocalAppDataFolder]private-ai""#,
     ] {
         assert!(wxs.contains(want), "the .wxs has no {want}");
@@ -161,9 +164,12 @@ fn the_msi_installs_and_registers_the_new_names() {
     );
 }
 
-/// The MSI's process stopper reads the new registry key and knows the new
-/// executable. (The prerequisites script no longer reads the installed tree:
-/// `the_prerequisites_report_sets_no_installed_bin_aside` in the MSI tests.)
+/// The MSI's process stopper reads the new registry key, knows the new
+/// executable, and stops `pai-config` for the sake of an older install
+/// whose GUI MajorUpgrade removes. (The prerequisites script no longer
+/// reads the installed tree:
+/// `the_prerequisites_report_sets_no_installed_bin_aside` in the MSI
+/// tests.)
 #[test]
 fn the_windows_scripts_find_the_new_install() {
     let stopper = read("installer/msi-stop-processes.ps1");

@@ -1,8 +1,8 @@
 //! Package phase on Windows (cargo run -p xtask -- package [llama|framework]):
 //! two MSIs, each staged on its own under build\windows\staging\: llama.cpp's
 //! (the llama.cpp build, the GPU runtimes the backends load, copied out of the
-//! dists, and its defaults) and the framework's (pai-config, pai, pai-manager,
-//! pai-bff), built into .\dist\ with the WiX Toolset pinned in
+//! dists, and its defaults) and the framework's (pai, pai-manager, pai-bff),
+//! built into .\dist\ with the WiX Toolset pinned in
 //! installer\wix-toolset.psd1 and validated. installer\AGENTS.md says what
 //! each MSI does with its tree.
 

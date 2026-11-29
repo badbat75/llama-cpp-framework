@@ -273,16 +273,20 @@ fn sddl_reads_aliases_hex_and_protection() {
     assert_eq!(dacl("D:P(A;OICIIO;FA;;;BU)").granted(USERS), 0);
 }
 
-// ── Staging: the manager beside the configurator ─────────────────────
+// ── Staging: the framework's programs ────────────────────────────────
 
-/// `pai-manager.exe` is installed in `bin\` beside `pai-config.exe`:
-/// the manager's service runs it (`serve`), and so do the instances'
-/// services (`run-instance <id>`), by the path of the running manager.
+/// The staged executables are the manager, the command line and the
+/// web service: the manager's service runs it (`serve`), and so do the
+/// instances' services (`run-instance <id>`), by the path of the running
+/// manager. No `pai-config.exe`: the GUI is retired (ARCHITECTURE.md,
+/// "Removing pai-config", slice GR4).
 #[test]
-fn cargo_exes_stage_the_manager_beside_the_configurator() {
-    for exe in ["pai-config.exe", "pai-manager.exe"] {
-        assert!(CARGO_EXES.contains(&exe), "{exe} not in {CARGO_EXES:?}");
-    }
+fn cargo_exes_stage_the_manager_the_cli_and_the_web_service() {
+    assert_eq!(CARGO_EXES, ["pai-manager.exe", "pai.exe", "pai-bff.exe"]);
+    assert!(
+        !CARGO_EXES.contains(&"pai-config.exe"),
+        "the package still stages the retired GUI: {CARGO_EXES:?}"
+    );
 }
 
 /// The Windows package phase stages the list above, not one
@@ -298,6 +302,49 @@ fn the_windows_package_stages_every_cargo_exe() {
         !package.contains(r#"r"cargo-target\release\pai-config.exe""#),
         "xtask/src/windows/package.rs still stages pai-config.exe alone"
     );
+}
+
+/// The MSI carries no trace of the retired GUI: the text names no
+/// `pai-config` and no configurator, in a component, a dialog, a
+/// description or a comment (ARCHITECTURE.md, "Removing pai-config",
+/// slice GR4). An install over an older version loses the old
+/// `pai-config.exe` to MajorUpgrade, which removes the previous product
+/// first.
+#[test]
+fn the_msi_carries_no_trace_of_the_retired_gui() {
+    let text = read(WXS);
+    for gone in ["pai-config", "configurator"] {
+        assert!(
+            !text.to_lowercase().contains(gone),
+            "private-ai-framework.wxs still names {gone}"
+        );
+    }
+}
+
+/// The Start Menu shortcut opens the web UI: `pai.exe` with argument
+/// `web`, `Show="minimized"` so the console never covers the desktop
+/// (`pai web` reads `[Bff] Listen` at each click). Its Name and
+/// Description come from the MSI's own text and name the web UI, never
+/// the retired configurator.
+#[test]
+fn the_start_menu_shortcut_opens_the_web_ui() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let shortcuts = elements(&doc, "Shortcut");
+    assert_eq!(shortcuts.len(), 1, "one Start Menu shortcut");
+    let s = shortcuts[0];
+    assert_eq!(s.attribute("Target"), Some("[BINFOLDER]pai.exe"));
+    assert_eq!(s.attribute("Arguments"), Some("web"));
+    assert_eq!(s.attribute("Show"), Some("minimized"));
+    for attr in ["Name", "Description"] {
+        let text = s
+            .attribute(attr)
+            .unwrap_or_else(|| panic!("the shortcut has no {attr}"));
+        assert!(
+            !text.to_lowercase().contains("config"),
+            "the shortcut's {attr} names the configurator: {text}"
+        );
+    }
 }
 
 /// Already true: the build phase compiles the manager with the
@@ -605,13 +652,14 @@ fn bin_is_appended_to_the_machine_path_until_uninstall() {
 }
 
 /// The graceful stop runs `pai.exe control stop-and-close` (the
-/// conversation snapshot, then llama-server, then the GUI's close), and
-/// falls back to `pai-config.exe` when there is no `pai.exe` (an older
-/// install, whose GUI binary still had the command), only when `pai.exe`
-/// is missing. No fallback to the 2.4 configurator: llama.cpp's MSI,
-/// installed first, removes a 2.4 install, so none is left to stop.
+/// conversation snapshot, then llama-server, then the web UI's console
+/// window). The fallback to `pai-config.exe` serves only an upgrade:
+/// this MSI ships no GUI (slice GR4), and an older install's running GUI
+/// must be stopped before MajorUpgrade removes its files. No fallback to
+/// the 2.4 configurator: llama.cpp's MSI, installed first, removes a 2.4
+/// install, so none is left to stop.
 #[test]
-fn the_graceful_stop_runs_pai_then_an_older_installs_configurator() {
+fn the_graceful_stop_runs_pai_and_an_older_install_s_gui() {
     let stopper = read("installer/msi-stop-processes.ps1");
     let assignments: Vec<&str> = stopper
         .lines()
@@ -638,7 +686,9 @@ fn the_graceful_stop_runs_pai_then_an_older_installs_configurator() {
 }
 
 /// A `pai` running from the installed `bin\` (a benchmark in a console)
-/// holds `pai.exe` like the GUI holds its exe: it is stopped with them.
+/// holds `pai.exe`: it is stopped with the framework's other programs.
+/// `pai-config` stays in the list for an upgrade: an older install's GUI
+/// must be stopped before MajorUpgrade removes its files.
 #[test]
 fn the_process_stopper_stops_a_running_pai() {
     let stopper = read("installer/msi-stop-processes.ps1");
@@ -658,11 +708,12 @@ fn the_process_stopper_stops_a_running_pai() {
     assert!(names.contains(&"pai-config"), "{get}");
 }
 
-/// The framework's MSI replaces only its own executables: the two a user
-/// runs (`pai`, `pai-config`) are the stopper's, the two services
-/// (`pai-manager`, `pai-bff`) the SCM's. llama-server is not in the
-/// framework's `bin\` any more: it is llama.cpp's, in its own install
-/// folder, run by the instance services, which the framework's
+/// The framework's MSI replaces only its own executables: the one a user
+/// runs (`pai`) and the legacy GUI of an older install (`pai-config`,
+/// stopped only so MajorUpgrade can remove its files) are the stopper's,
+/// the two services (`pai-manager`, `pai-bff`) the SCM's. llama-server is
+/// not in the framework's `bin\` any more: it is llama.cpp's, in its own
+/// install folder, run by the instance services, which the framework's
 /// `pai-manager uninstall-services` and llama.cpp's own MSI stop. Nor is
 /// release 2.4's configurator: llama.cpp's MSI removes a 2.4 install
 /// before this one runs. So the stopper names exactly `pai` and
@@ -703,8 +754,8 @@ fn the_process_stopper_stops_only_the_framework_s_user_programs() {
     );
 }
 
-/// Already true, kept so: the process stopper stops the configurator
-/// and `pai`, never the manager, whose service the SCM stops
+/// Already true, kept so: the process stopper stops the user's programs,
+/// never the manager, whose service the SCM stops
 /// (ServiceControl); and it stays immediate, before InstallValidate.
 #[test]
 fn the_process_stopper_leaves_the_manager_to_the_scm() {

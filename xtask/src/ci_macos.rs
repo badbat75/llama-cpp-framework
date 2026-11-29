@@ -258,11 +258,12 @@ fn installers_macos_runs_the_minimal_phases_in_order() {
     }
 }
 
-/// The package step checks what `pkgbuild` wrote: the four `.pkg` of a
+/// The package step checks what `pkgbuild` wrote: the three `.pkg` of a
 /// minimal build, by name (the engine's carries `-minimal`), and no
-/// `llama.cpp-vulkan` one.
+/// `llama.cpp-vulkan` one. No `-config` package: the GUI is retired
+/// (ARCHITECTURE.md, "Removing pai-config", slice GR5).
 #[test]
-fn installers_macos_checks_the_four_minimal_packages() {
+fn installers_macos_checks_the_three_minimal_packages() {
     let text = workflow();
     let package = after(&text, 0, "xtask -- package", "xtask package");
     let install = after(&text, package, "xtask -- install", "xtask install");
@@ -270,7 +271,6 @@ fn installers_macos_checks_the_four_minimal_packages() {
     for needle in [
         "llama.cpp-v",
         "-minimal-arm64.pkg",
-        "private-ai-framework-config-v",
         "private-ai-framework-cli-v",
         "private-ai-framework-core-v",
         "llama.cpp-vulkan",
@@ -280,6 +280,10 @@ fn installers_macos_checks_the_four_minimal_packages() {
             "the package check between package and install does not name `{needle}`"
         );
     }
+    assert!(
+        !between.contains("private-ai-framework-config-v"),
+        "the package check still names the retired -config package"
+    );
 }
 
 /// `xtask install` runs as the runner's user: it calls `sudo installer`
@@ -300,7 +304,8 @@ fn installers_macos_runs_xtask_install_without_sudo() {
 /// After the first install: the engine's and the framework's executables
 /// run from their installed prefixes, `pai` reports the root `Cargo.toml`'s
 /// version, the `/usr/local/bin` links point into the prefixes, and
-/// `pkgutil --pkgs` lists the four receipts.
+/// `pkgutil --pkgs` lists the three receipts. No `pai-config` and no
+/// `config` receipt: the GUI is retired (slice GR5).
 #[test]
 fn installers_macos_checks_the_installed_products() {
     let text = workflow();
@@ -316,11 +321,9 @@ fn installers_macos_checks_the_installed_products() {
         "Cargo.toml",
         "/usr/local/bin/llama-server",
         "/usr/local/bin/pai",
-        "/usr/local/bin/pai-config",
         "readlink",
         "pkgutil --pkgs",
         "org.privateai.llama.cpp",
-        "org.privateai.framework.config",
         "org.privateai.framework.cli",
         "org.privateai.framework.core",
     ] {
@@ -329,13 +332,18 @@ fn installers_macos_checks_the_installed_products() {
             "no check between the install and the reinstall names `{needle}`"
         );
     }
+    assert!(
+        !text.contains("pai-config"),
+        "the workflow still names the retired pai-config"
+    );
 }
 
 /// A reinstall of the same version, the "upgrade over the same version" of
 /// `PLAN.md` step 12. The files are there before it, so seeing them after
 /// proves nothing: an installed file is removed first (as root: the trees
 /// are root's) and checked back after the reinstall, with both
-/// `--version` checks again.
+/// `--version` checks again. The removed file is the framework's `pai`:
+/// the GUI it used to remove is retired (slice GR5).
 #[test]
 fn installers_macos_reinstall_restores_a_removed_file() {
     let text = workflow();
@@ -359,6 +367,10 @@ fn installers_macos_reinstall_restores_a_removed_file() {
         .last()
         .unwrap()
         .trim_matches(|c| c == '"' || c == '\'');
+    assert_eq!(
+        path, "/usr/local/bin/pai",
+        "the reinstall must restore the framework's pai, not {path}"
+    );
     let rest = &text[reinstall..];
     assert!(
         rest.contains(&format!("-e {path}"))

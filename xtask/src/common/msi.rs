@@ -8,12 +8,7 @@
 /// The cargo workspace's executables that `xtask package` copies from
 /// cargo's release dir into `staging\bin\` on Windows.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const CARGO_EXES: &[&str] = &[
-    "pai-config.exe",
-    "pai.exe",
-    "pai-manager.exe",
-    "pai-bff.exe",
-];
+pub const CARGO_EXES: &[&str] = &["pai-manager.exe", "pai.exe", "pai-bff.exe"];
 
 use crate::common::util;
 use crate::Product;

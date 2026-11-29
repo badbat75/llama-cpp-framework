@@ -1,4 +1,4 @@
-# Builds the four macOS .pkg on GitHub's Apple Silicon runner and tests them
+# Builds the three macOS .pkg on GitHub's Apple Silicon runner and tests them
 # there: the CI-only minimal llama.cpp (`xtask configure --minimal`, Metal
 # only, no Vulkan SDK), `pkgbuild` of the engine's and the framework's
 # packages, an install with `xtask install`, the installed trees checked, and
@@ -60,12 +60,11 @@ jobs:
           ls -l dist/
           version=$(awk '/^\[workspace\.package\]/ {f = 1; next} /^\[/ {f = 0} f && $1 == "version" {gsub(/"/, "", $3); print $3; exit}' Cargo.toml)
           [[ -n "$version" ]] || { echo "no [workspace.package] version in Cargo.toml" >&2; exit 1; }
-          # A minimal build packages four: the engine's carries -minimal,
+          # A minimal build packages three: the engine's carries -minimal,
           # and there is no llama.cpp-vulkan runtime.
           engine=(dist/llama.cpp-v*-minimal-arm64.pkg)
           [[ ${#engine[@]} -eq 1 && -f "${engine[0]}" ]] || { echo "expected one dist/llama.cpp-v<release>-minimal-arm64.pkg: ${engine[*]}" >&2; exit 1; }
-          for f in "dist/private-ai-framework-config-v$version-arm64.pkg" \
-                   "dist/private-ai-framework-cli-v$version-arm64.pkg" \
+          for f in "dist/private-ai-framework-cli-v$version-arm64.pkg" \
                    "dist/private-ai-framework-core-v$version-arm64.pkg"; do
             [[ -f "$f" ]] || { echo "no $f" >&2; exit 1; }
           done
@@ -73,7 +72,7 @@ jobs:
             echo "a minimal build packaged a llama.cpp-vulkan runtime" >&2; exit 1
           fi
           n=$(find dist -maxdepth 1 -name '*.pkg' | wc -l | tr -d ' ')
-          [[ "$n" -eq 4 ]] || { echo "expected 4 .pkg in dist/, found $n" >&2; exit 1; }
+          [[ "$n" -eq 3 ]] || { echo "expected 3 .pkg in dist/, found $n" >&2; exit 1; }
 
       - name: xtask install
         run: |
@@ -89,14 +88,14 @@ jobs:
           pai=$(/opt/private-ai/bin/pai --version)
           echo "$pai"
           [[ "$pai" == "pai $version" ]] || { echo "pai --version says '$pai', Cargo.toml '$version'" >&2; exit 1; }
-          for link in /usr/local/bin/llama-server:/opt/llama.cpp/bin/ /usr/local/bin/pai:/opt/private-ai/bin/ /usr/local/bin/pai-config:/opt/private-ai/bin/; do
+          for link in /usr/local/bin/llama-server:/opt/llama.cpp/bin/ /usr/local/bin/pai:/opt/private-ai/bin/; do
             path=${link%%:*}; prefix=${link#*:}
             target=$(readlink "$path") || { echo "$path is not a link" >&2; exit 1; }
             echo "$path -> $target"
             [[ "$target" == "$prefix"* ]] || { echo "$path points to $target, not into $prefix" >&2; exit 1; }
           done
           pkgs=$(pkgutil --pkgs)
-          for id in org.privateai.llama.cpp org.privateai.framework.config org.privateai.framework.cli org.privateai.framework.core; do
+          for id in org.privateai.llama.cpp org.privateai.framework.cli org.privateai.framework.core; do
             grep -qx "$id" <<< "$pkgs" || { echo "pkgutil --pkgs does not list $id" >&2; exit 1; }
           done
 
@@ -104,10 +103,12 @@ jobs:
         run: |
           set -euo pipefail
           # The files are there before the reinstall: one is removed so that
-          # seeing it afterwards proves the reinstall laid it down again.
-          sudo rm /opt/private-ai/bin/pai-config
+          # seeing it afterwards proves the reinstall laid it down again. The
+          # file is the /usr/local/bin/pai link (rm drops the link, not its
+          # target): the install recreates the link per executable.
+          sudo rm /usr/local/bin/pai
           cargo run -p xtask -- install
-          [[ -x /opt/private-ai/bin/pai-config ]] || { echo "the reinstall did not restore /opt/private-ai/bin/pai-config" >&2; exit 1; }
+          [[ -L /usr/local/bin/pai ]] || { echo "the reinstall did not restore the /usr/local/bin/pai link" >&2; exit 1; }
           /opt/llama.cpp/bin/llama-server --version
           /opt/private-ai/bin/pai --version
 

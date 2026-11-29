@@ -1,11 +1,11 @@
 //! Package phase on macOS (cargo run -p xtask -- package [llama|framework]):
 //! the engine's two .pkg files (llama.cpp and its Vulkan runtime) and the
-//! framework's three (pai-config, pai, core with the strings every program
+//! framework's two (the command line, core with the strings every program
 //! prints), or one product's (common/macos_pkg.rs and common/components.rs
 //! say which file goes where; ROCm and CUDA do not exist here). Stages two
 //! trees: the engine's /opt/llama.cpp (llama.cpp's executables, libraries
 //! and backends in bin/, the bundled Vulkan loader and MoltenVK in lib/) and
-//! the framework's /opt/private-ai (pai-config and pai in bin/, its data in
+//! the framework's /opt/private-ai (pai in bin/, its data in
 //! share/), a symlink per executable in /usr/local/bin, the MoltenVK driver
 //! manifest in /usr/local/share/vulkan/icd.d, and builds them with pkgbuild
 //! into ./dist/. A component package states no dependencies: `xtask install`

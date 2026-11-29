@@ -154,16 +154,16 @@
         <Exclude Files="$(var.StagingDir)\bin\pai-bff.exe" />
       </Files>
       <!-- Read-only: the benchmark method, share\benchmarks\specs (every
-           published standard-<X.Y>.ini) and share\benchmarks\prompts, and the
-           configurator's language files and the CLI's cli.toml, share\strings.
-           pai-config finds them from its own path, bin\..\share. -->
+           published standard-<X.Y>.ini) and share\benchmarks\prompts, and
+           the CLI's cli.toml, share\strings. Every program finds it from
+           its own path, bin\..\share. -->
       <Files Directory="SHAREFOLDER" Include="$(var.StagingDir)\share\**" />
     </ComponentGroup>
 
     <!--
       HKLM\Software\private-ai (64-bit view, as the package is x64): InstallDir,
-      read by the configurator (startup.rs) and by
-      scripts\00-install-prerequisites.ps1. InstallDir carries a trailing backslash
+      read by the framework's programs (`app::startup`) and by the
+      process stopper below. InstallDir carries a trailing backslash
       here (an MSI directory property always does); every reader joins paths
       onto it.
     -->
@@ -200,7 +200,7 @@
       <File Id="PaiManagerExe" Source="$(var.StagingDir)\bin\pai-manager.exe" KeyPath="yes" />
       <ServiceInstall Id="ManagerService" Name="private-ai-manager"
                       DisplayName="Private AI Framework manager"
-                      Description="Runs the llama-server instances of Private AI Framework as services and serves the configurator."
+                      Description="Runs the llama-server instances of Private AI Framework as services and serves the web service and the pai command line."
                       Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="serve">
         <!-- Restarted on every failure after 5 s; the count goes back to
              zero after a day without one. Util's ServiceConfig, not the
@@ -289,7 +289,10 @@
     </Component>
 
     <!--
-      Optional: Start Menu "Private AI Framework", in the ALL-USERS Start Menu
+      Optional: Start Menu "Private AI Framework", opening the web UI:
+      `pai web` reads [Bff] Listen from the framework's bff.ini at each
+      click, and Show="minimized" keeps the console it runs from covering
+      the desktop. In the ALL-USERS Start Menu
       (ProgramMenuFolder resolves there in a per-machine package). The key
       path is an HKCU value, the documented pattern for a non-advertised
       shortcut: ICE38/ICE43 require it, because the validator counts the
@@ -298,15 +301,15 @@
       uninstalls, a one-DWORD leftover in the installer's hive, nothing else).
     -->
     <Component Id="StartMenuShortcut" Directory="StartMenuDir">
-      <Shortcut Id="ConfigShortcut" Name="Private AI Framework" Description="Private AI Framework configurator"
-                Target="[BINFOLDER]pai-config.exe" WorkingDirectory="BINFOLDER" Icon="llama.ico" />
+      <Shortcut Id="ConfigShortcut" Name="Private AI Framework" Description="Open the Private AI Framework web UI"
+                Target="[BINFOLDER]pai.exe" Arguments="web" Show="minimized" WorkingDirectory="BINFOLDER" Icon="llama.ico" />
       <RemoveFolder Id="RemoveStartMenuDir" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\private-ai" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <!-- ── Features: the CustomizeDlg tree ── -->
     <Feature Id="Main" Title="Private AI Framework (required)"
-             Description="The pai-config configurator, the pai command line, the manager and the web service."
+             Description="The pai command line, the manager and the web service."
              Level="1" AllowAbsent="no" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER" Display="expand">
       <ComponentGroupRef Id="Payload" />
       <ComponentRef Id="MachineRegistration" />
@@ -322,7 +325,7 @@
       <ComponentRef Id="SystemPath" />
     </Feature>
     <Feature Id="StartMenuFeature" Title="Start Menu shortcut"
-             Description="Create a Start Menu shortcut to pai-config."
+             Description="Create a Start Menu shortcut that opens the web UI."
              Level="1" AllowAdvertise="no">
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
@@ -338,7 +341,7 @@
     <Property Id="LlamaStopProcessesPs" Value="$(var.StopProcessesCmd)" Hidden="yes" />
 
     <!--
-      Stop the configurator and pai (installer\msi-stop-processes.ps1)
+      Stop the framework's user programs (installer\msi-stop-processes.ps1)
       on every run that replaces or removes files: a first install or an
       upgrade (NOT Installed: the install being replaced is the one
       InstallDir names), a removal, a repair. Not on a feature change,
@@ -459,7 +462,7 @@
         <Control Id="Title" Type="Text" X="135" Y="15" Width="225" Height="30" Transparent="yes" NoPrefix="yes"
                  Text="{\WixUI_Font_Bigger}Private AI Framework v$(var.Version)" />
         <Control Id="Description" Type="Text" X="135" Y="45" Width="225" Height="185" Transparent="yes" NoPrefix="yes"
-                 Text="This installs Private AI Framework with the pai-config configurator, the pai command line, the manager service and the web service.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
+                 Text="This installs Private AI Framework with the pai command line, the manager service and the web service.&#13;&#10;&#13;&#10;Needed, not included:&#13;&#10;- llama.cpp v$(var.LlamaCppMin) or newer, from its own installer: install it first&#13;&#10;- Visual C++ Redistributable x64: always required&#13;&#10;- the GPU drivers llama.cpp's installer names" />
       </Dialog>
 
       <!--
