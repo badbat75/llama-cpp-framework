@@ -9,7 +9,10 @@
 //! once, as enabled, with the copy `models.ini` holds: the id matched without
 //! case, as the configurator's list does. A file the manager says is not there
 //! is an empty group, so a machine with no model profile file answers an empty list
-//! and not an error.
+//! and not an error. Under the manager the disabled file is retired (IP7f,
+//! 1724495d): its sections went into `models.ini` at the manager's start and no
+//! write serves its name, so the second group is empty there; the pair is live
+//! only where the configurator runs llama-server itself (macOS).
 //!
 //! llama-server's global `[*]` section is not a model profile: it is the defaults
 //! every model profile starts from, so it is never a row: moved to the disabled
@@ -21,12 +24,13 @@
 //! spells it, `model` the section's `model` key as the file holds it (the
 //! inline comment ended by the file's parser, `""` when the section has no
 //! such key), `engine` the engine whose model profile file holds the section and
-//! `engineAvailable` that engine in `GET /api/instances`: llama.cpp, the only
-//! engine there is. `usedBy` is the ids of the instance profiles whose entries
-//! list that model, in the pool's order (the design's IP4, "Model profiles"):
-//! the Models page's Used by cell and its delete minus read it. The instances
-//! are read with the same connect, so a machine whose records are unreachable
-//! fails the list rather than answering rows with an empty `usedBy`.
+//! `engineAvailable` literal true: llama.cpp is the only engine there is, and
+//! the engine list that would decide it (`GET /api/engines`) is not served.
+//! `usedBy` is the ids of the instance profiles whose entries list that model,
+//! in the pool's order (the design's IP4, "Model profiles"): the Models page's
+//! Used by cell and its delete minus read it. The instances are read with the
+//! same connect, so a machine whose records are unreachable fails the list
+//! rather than answering rows with an empty `usedBy`.
 //!
 //! Every failure is `{"key": <strings key>, "args": []}`, never the manager's
 //! detail: 401 `session-required` with no session (the manager is not even
@@ -43,9 +47,10 @@
 //! profile's model, relayed from the manager's `ModelInfoAs`; see
 //! [`model_info`].
 //! `POST /api/profiles/model` creates one model profile, a copy of one the pool
-//! holds or a new one from a pick, and it is born switched off and listed by no
-//! instance profile; see [`create`]. `DELETE /api/profiles/model/{id}` removes one
-//! the pool holds switched off and listed by no instance profile; see [`remove`].
+//! holds or a new one from a pick: its section lands in `models.ini`, listed by
+//! no instance profile, so it renders nowhere; see [`create`].
+//! `DELETE /api/profiles/model/{id}` removes one
+//! the pool holds and no instance profile lists; see [`remove`].
 
 use crate::hf::{self, Hf};
 use crate::origin::body_refusal;
@@ -329,11 +334,12 @@ fn not_found(id: &str) -> Response {
 ///
 /// The write is then one call of one connect made for the session's user, under
 /// `write_timeout`, the write's own limit: the manager is the one that checks
-/// the name, the values and both pool files, being the one that writes, and its
+/// the name, the values and the pool, being the one that writes, and its
 /// refusals are answered by [`create_failure`]. It writes the section at the end
-/// of `models.ini.disabled`: the list's row for the new model profile is
-/// `enabled: false`, and a create never overwrites a name
-/// either file holds, which is what makes a retried create answer 409.
+/// of `models.ini`: the list's row for the new model profile is `enabled: true`
+/// with an empty `usedBy` (no instance profile lists it, so it renders in no
+/// launch), and a create never overwrites a name the pool holds, which is what
+/// makes a retried create answer 409.
 ///
 /// The time limit's answer turns on one fact, the server file's save's rule:
 /// while the call was never handed over the manager it is 503

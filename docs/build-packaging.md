@@ -186,12 +186,15 @@ llama.cpp needs no framework rebuild.
 **llama.cpp's MSI ships its defaults and copies them into `%ProgramData%\llama.cpp\config\` only
 when missing**, never over a file, on install, repair and upgrade alike, and leaves them on uninstall
 (`NeverOverwrite`, `Permanent`). They are `crates/core/defaults/windows/`: a `server@default.ini`
-holding only `[Server]` `Port = 9931` and `Hostname = localhost`, an empty `models.ini`, an
-`assignments.ini` giving the instance `default` every model profile, and `instances.ini`, the
-instance record: one `[default]` section with `ServerProfile = default`, the settings it runs,
-`server@default.ini`. As on Linux the manager reads the server file with pai's defaults for every
-other key and rewrites it in pai's template at its first write. The instance `default` therefore
-exists from the engine's install.
+holding only `[Server]` (the manager resolves the folders), an empty `models.ini`, the instance
+profile pool `instance-profiles.ini` with one `[default]` section naming `ServerProfile = default`,
+and `instances.ini`, the instance record: one `[default]` section with `InstanceProfile = default`
+and the address it listens on, `Hostname = localhost` and `Port = 9931`. The record and the pool copy
+as a pair: the pool only when `instances.ini` is missing, so an installed record is never left
+without the pool the data model reads (IP8, c828957d: `installer/llama.cpp.wxs`'s
+`LLAMA_INSTANCE_RECORD_FOUND` AppSearch). As on Linux the manager reads the server file with pai's
+defaults for every other key and rewrites it in pai's template at its first write. The instance
+`default` therefore exists from the engine's install.
 
 **The framework's MSI installs the `private-ai-manager` service.** It is `pai-manager.exe serve` as
 LocalSystem, started at boot and restarted after a failure; it runs each instance as its own
@@ -367,7 +370,7 @@ been run for real.
 | `/usr/lib/private-ai/.kpack/` | `llama.cpp-rocm` | hipBLASLt's `blas_lib_*` and RCCL's `rccl_lib_*` archives; ROCm looks in `<libdir>/../.kpack`, so they cannot sit at the top |
 | `/usr/share/private-ai/benchmarks/` | `cli` | The benchmark method |
 | `/usr/share/private-ai/strings/` | `config`; `cli.toml` in `core` | The GUI's `en_US.toml`, and `cli.toml`, the text every program prints |
-| `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, `assignments.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing |
+| `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, the instance profile pool `instance-profiles.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing (the pool only with a missing record) |
 | `/usr/share/private-ai/llama.cpp/versions/` | Each its own: `llama.cpp`, `llama.cpp-cuda`, `llama.cpp-rocm`, `llama.cpp-vulkan` | `versions/<package>`: one file per package, named after it, holding that package's version on one line (empty for an SDK outside the dist layout, which is no version). The web service reads the folder for `GET /api/node` ([crates/bff/README.md](../crates/bff/README.md#the-node)) |
 | `/usr/share/private-ai/licenses/<component>/` | Each its own (`llama/` for `llama.cpp`) | The licence texts and their `README.txt` |
 | `/usr/share/` | `config`; `doc/<package>/copyright` in each | The desktop entry `org.privateai.Config.desktop` ("Private AI Framework" in the menu), its icon, the copyright file |
@@ -432,16 +435,18 @@ still wins over RUNPATH. That no file is opened under the dists or the build tre
 (extracting the `.deb`, `strace` of a generation per backend, not recorded) with a `$ORIGIN`-relative
 RUNPATH; it has not been repeated with the absolute one.
 
-**The one config file shipped is `core`'s PAM service (below); `llama.cpp` ships its defaults.** The server and model profile files
-(`server@<profile>.ini`, named by the `ServerProfile` of the instance's section, `models.ini`, `models.ini.disabled`) and the instance records (`assignments.ini`,
-which profiles each instance is given, and `instances.ini`, which server profile it runs) are the
+**The one config file shipped is `core`'s PAM service (below); `llama.cpp` ships its defaults.** The server profile files
+(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool), the model profile pool
+(`models.ini`), the instance profile pool (`instance-profiles.ini`) and the instance record (`instances.ini`,
+which instance profile each instance runs and the address it listens on) are the
 engine's, in `/etc/llama.cpp/`
 (`paths::engine_config_dir`), which only the manager writes; the framework's own (`bff.ini`) are in
 `/etc/private-ai/`. systemd creates both at the manager's start (`ConfigurationDirectory=`).
 `llama.cpp` holds, read-only in `/usr/share/private-ai/llama.cpp/`, `server@default.ini`, an
-empty `models.ini`, `assignments.ini` giving the instance `default` every model profile, and
-`instances.ini` with one `[default]` section naming `ServerProfile = default`. The server file
-holds starting values only, a `[Server]` section with `Port`, `Hostname` and `ModelsDir` (the
+empty `models.ini`, the instance profile pool `instance-profiles.ini` with one `[default]` section
+naming `ServerProfile = default`, and `instances.ini` with one `[default]` section naming
+`InstanceProfile = default` and the address `Hostname = localhost` and `Port = 9931`. The server file
+holds starting values only, a `[Server]` section with `ModelsDir` (the
 shared `/var/lib/llama.cpp/models`, 0755, which the engine's tmpfiles.d entry
 `usr/lib/tmpfiles.d/llama.cpp.conf` creates): it sets no `StateDir`, so each instance keeps its
 snapshots in a folder of its own, `paths::instance_state_dir()` with the instance's id, the folder
@@ -452,7 +457,12 @@ The manager reads it with pai's defaults for every other key and rewrites it in 
 at its first write (`server_cfg.rs` tests, which also check that the manager accepts it). Its scripts copy each into `/etc/llama.cpp/` only
 when it is missing, never over a file, so an upgrade leaves what the user or the manager wrote and
 dpkg asks nothing: `server@default.ini` 0640 `root:private-ai` when that group exists, else 0644,
-`models.ini`, `assignments.ini` and `instances.ini` 0644, none of them holding a secret. The
+`models.ini`, `instances.ini` and `instance-profiles.ini` 0644, none of them holding a secret. The
+record and the pool go as a pair: the pool is copied only when `instances.ini` is missing, because a
+pool alone hands the manager's migration a written `[default]` with no entries, and `migrate_model`
+keeps a profile already written while it strips the moved keys out of `models.ini`, so `default`'s
+placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are
+copied under `$DPKG_ROOT`, the server file 0644 there, the host's groups not asked for. The
 instance `default` therefore exists from the first install, named by the record. No file is moved
 from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai-config` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
@@ -633,3 +643,13 @@ leave out the runtime of a GPU the machine does not have. `--dry-run` prints the
   `xtask/src/linux/install.rs`). A runtime gets none: it comes out of an SDK, which the build does not
   change.
 - `sudo` is added when not root, here and on macOS.
+
+**Going back before the instance profile data model.** The manager's start migrates the engine's
+files once, backing up each file it changes as `<name>.2.99.0` before writing anything
+(`ensure_backup`, `BACKUP_SUFFIX` in `crates/manager/src/manager/service.rs`, each written once):
+`instances.ini` and `models.ini` with the text the start writes, the retired `assignments.ini` and
+`models.ini.disabled` with their own bytes, and those two then removed. A plain downgrade of the
+framework's `.deb`s leaves the new files and the rendered `launch@<id>.ini` in place, so the way back
+is: stop the instances, copy each `<name>.2.99.0` back over `<name>`, remove `instance-profiles.ini`
+and every `launch@<id>.ini`, install the previous framework `.deb`s (the `.deb` command above allows a
+downgrade), start the instances. From `ARCHITECTURE.md` (IP9); not run on a machine.

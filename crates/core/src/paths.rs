@@ -110,7 +110,7 @@ pub fn system_config_dir() -> PathBuf {
 }
 
 /// The engine's machine-wide config directory, where the instance files
-/// live (`server@<id>.ini`, `models.ini`, `models.ini.disabled`):
+/// live (`server@<id>.ini`, `models.ini`, `instance-profiles.ini`, `instances.ini`):
 /// `/etc/llama.cpp` on Linux, `%ProgramData%\llama.cpp\config` on Windows,
 /// `system_config_dir()` on macOS. Under
 /// the test override it is `<override>/engine-config` on every OS, a sibling

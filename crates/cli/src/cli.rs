@@ -51,9 +51,10 @@ pub enum BenchCmd {
     /// Measured by the same engine the Benchmark tab uses, each finished leg a
     /// run of one bench.db campaign. Without --key the model profile is measured as
     /// models.ini has it, and the file is not touched. With --key and
-    /// --values each value is written to models.ini and the key is put back
-    /// afterwards; a live sweep restarts llama-server per value, because the
-    /// key rides the child's launch args.
+    /// --values each value is written to the file that holds the key (models.ini,
+    /// or the instance profile's entry `[<profile>/<model>]` for a placement key,
+    /// IP7b) and the key is put back afterwards; a live sweep restarts
+    /// llama-server per value, because the key rides the child's launch args.
     // Boxed for the reason `ServerSet` is: one payload-carrying variant next to
     // the small ones would otherwise blow clippy's size threshold as the flags
     // grow. clap unwraps the Box itself, so the CLI surface is unchanged.
@@ -494,8 +495,8 @@ pub enum ModelProfileCmd {
         /// model), `mmproj` and `draft`. The folders a Hugging Face download
         /// leaves empty under ModelsDir's models / mmprojs / mtps / dflashs go
         /// too; nothing outside them, and never a folder with content. A file
-        /// another model profile references (in models.ini or models.ini.disabled)
-        /// is refused, before anything is deleted, unless --even-if-shared.
+        /// another model profile references (in the model profile pool) is
+        /// refused, before anything is deleted, unless --even-if-shared.
         #[arg(long, value_name = "WHICH", value_delimiter = ',')]
         delete_files: Vec<FileKind>,
         /// Delete a picked file even when another model profile references it (that
@@ -504,10 +505,19 @@ pub enum ModelProfileCmd {
         even_if_shared: bool,
     },
     /// Switch a model profile on: move it back into models.ini, so llama-server
-    /// offers it again (after a restart).
+    /// offers it again (after a restart). The switch is live only where the
+    /// configurator runs llama-server itself (macOS).
+    ///
+    /// Under the manager this answers `model-profile-switch-retired` (IP7f): the
+    /// pool is one file, and a model profile is on when an instance profile's
+    /// entry lists it, so it is kept out of a run with `pai instance-profile
+    /// remove`.
     Enable { id: String },
     /// Switch a model profile off: park it in models.ini.disabled, unchanged, where
-    /// llama-server no longer sees it.
+    /// llama-server no longer sees it. The switch is live only where the
+    /// configurator runs llama-server itself (macOS).
+    ///
+    /// Under the manager this answers `model-profile-switch-retired`, as on Enable.
     Disable { id: String },
     /// Download a GGUF from Hugging Face with llama.cpp's own downloader and
     /// create a model profile for it. Lists the repo's quantizations first; the files

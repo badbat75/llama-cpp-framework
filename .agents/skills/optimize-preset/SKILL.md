@@ -26,8 +26,10 @@ bench.db. Never claim a number you did not measure; never apply a value that onl
 ## 1. Establish the baseline
 
 ```bash
-pai model-profile list            # ids, model paths, switched-off ones
+pai model-profile list            # ids, model paths, which instance profiles list each
 pai model-profile show <id>       # the section as INI
+pai instance-profile list         # each profile: its server profile, the models it lists
+pai instance-profile show <p>     # the pool: the [<p>] section and its [<p>/<model>] entries
 pai server show                 # Threads, ThreadsBatch, env knobs
 pai bench query campaigns --db benchmarks/bench.db
 pai bench query summary --db benchmarks/bench.db --model <name> \
@@ -35,8 +37,19 @@ pai bench query summary --db benchmarks/bench.db --model <name> \
 ```
 
 Config lives in the manager's tree: `/etc/llama.cpp/` on Linux, `%ProgramData%\llama.cpp\config\`
-on Windows (type-checked only there): `server@default.ini` and `models.ini`, root-owned, so a
-hand edit needs the administrator's rights; `settings.ini` is the per-user file.
+on Windows (type-checked only there): `server@default.ini`, `models.ini` (the model profiles: the
+model's own keys) and the instance profile pool `instance-profiles.ini` (the placement and memory
+keys, in the entry `[<profile>/<model>]`), root-owned, so a hand edit needs the administrator's
+rights; `settings.ini` is the per-user file, `instances.ini` is written only through the manager.
+**A model profile has no switch under the manager** (IP7f, 1724495d): it is on for an instance when
+the instance profile lists it. `pai model-profile enable|disable` answers its retirement text; keep
+a model out of a run with `pai instance-profile remove <p> <m>` and give it back with `add`.
+The `models.ini.disabled` pair is a per-user tree's only (macOS, where the configurator runs the
+engine itself).
+**A sweep of a placement or memory key writes the entry of the instance profile the instance
+`default` runs, not `models.ini`** (IP7b, `crates/app/src/bench/sweep.rs` `write_entry`): back up
+`instance-profiles.ini` too, and the model must be listed there (`no-instance-profile-model`
+refuses a sweep of a model the profile does not list).
 **Back up before any edit**: `sudo cp /etc/llama.cpp/models.ini /etc/llama.cpp/models.ini.bak-$(date +%Y%m%d-%H%M%S)` (the write lands in the root-owned tree, so it needs root too).
 
 Ask the user (once, only what is unknown):
@@ -146,7 +159,9 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   and end a single such value with one (`'16,50;'`): without a `;` the spec splits on
   `,` and sweeps `16` and `50`. `unset` removes the key for a leg. Ranges: `2..8`.
 - Not every preset key is sweepable (`mmproj-device` is refused, `mmproj-offload` is
-  not; the refusal lists the sweepable keys): set the key in models.ini, then run a
+  not; the refusal lists the sweepable keys): set the key where it lives (the entry
+  `[<profile>/<model>]` of `instance-profiles.ini` for a placement key, `models.ini` for the
+  rest), then run a
   one-leg sweep of a sweepable key (its current value) into the same campaign; the run
   records every key, so `bench query runs --show <key>` tells the legs apart even though
   their labels look alike. Launch-line levers are not preset keys at all: `Threads` and
@@ -277,7 +292,8 @@ the repo's database; on this machine it does.)
   `while pgrep -f <pattern>` wait loop spin forever.
 - Never drop or reorder `device` on a multi-GPU preset without meaning to.
 - `spec-type = draft-mtp` on a model without MTP layers fails to load.
-- One preset at a time; do not touch other presets or server.ini without asking.
+- One preset at a time; do not touch other presets, `models.ini`, `instance-profiles.ini` or
+  server.ini without asking.
 - When another session may use the GPUs, wrap every GPU job (sweep, standalone server,
   profiler) in `flock` on one agreed lock file and, after taking it, wait until no other
   process holds `/dev/kfd` open (`ls -l /proc/*/fd` lists it): an unwrapped job still
@@ -291,7 +307,8 @@ the repo's database; on this machine it does.)
 1. Present a table: candidate, prefill and decode (short and long prompt, mean +- sd),
    free VRAM per card after prefill, context reached. Recommend one; the user decides
    when the trade is speed vs margin or context.
-2. Apply the chosen values to models.ini (back up first), restart, run one confirming
+2. Apply the chosen values to models.ini and, for a placement or memory key, to the entry of the
+   instance profile that lists the model (back both up first), restart, run one confirming
    long-prompt measurement and the memory readout.
 3. `pai bench answer <campaign> "<conclusion with the numbers>"`, and
    `bench publish <campaign> --to benchmarks/bench.db` when the runs went to the

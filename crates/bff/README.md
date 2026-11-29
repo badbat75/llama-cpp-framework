@@ -7,14 +7,15 @@ beside the sign-in is for a signed-in user: the framework version, this host's n
 runtime versions its packages installed, the node's compute devices ([below](#the-node)), the manager's
 instances with their state, the run verbs, the start-at-boot flag, an instance's tags, an instance's label
 ([below](#the-label-of-an-instance)), an instance's server file read and saved, the model profile
-list and one model profile, read and saved (the model profile switch route is served with no caller
-since IP5, 0d855368), the server profile pool: its list, a new profile, one profile read and saved,
+list and one model profile, read and saved (a model profile is on when an instance profile's entry
+lists it: the switch route went with the association routes, IP4f 3a378163), the server profile pool:
+its list, a new profile, one profile read and saved,
 and its delete
 ([below](#the-server-profile-pool)), the instance profile pool: its list, a new profile, one profile
 read, its server profile switched, one model entry of it read, saved and removed, and its delete
-([below](#the-instance-profile-pool)), and an instance's associations: its server profile switched, and
-its model profiles listed and assigned, one at a time or as the whole pool
-([below](#the-association-routes)), and an instance created and its record removed
+([below](#the-instance-profile-pool)), and an instance's own pair: the instance profile it runs
+switched and the address it listens on written, the instance page's two new sections (IP6f, de3f9d3f),
+and an instance created and its record removed
 ([below](#creating-and-removing-an-instance)), and the node's model files and a Hugging Face repo's
 GGUF files listed ([below](#the-hugging-face-file-listing)), and a model profile's model source
 checked at a save; the manager checks its sign-in: the password and the
@@ -145,23 +146,18 @@ runtime (axum).
 | `PUT /api/instances/{id}/boot` | `{"enabled": <bool>}` in, `{"enabled"}` out, read back from the manager on the same connect, for a signed-in user: 400 `boot-malformed` for a body that is not that JSON, the other answers as the verbs |
 | `PUT /api/instances/{id}/tags` | `{"tags": [<text>, ...]}` in, 204 with no body once the manager wrote the instance's own list, for a signed-in user: 400 `tags-malformed` for a body that is not that list, 422 `server-bad-tags` (`field: "tags"`) for a list the manager's rule refuses ([below](#the-tags-of-an-instance)) |
 | `PUT /api/instances/{id}/label` | `{"label": <text>}` in, 204 with no body once the manager wrote the instance's name beside its id, the empty text clearing it, for a signed-in user: 400 `instance-malformed` for a body that is not that object, 422 `instance-bad-label` and `comment-markers` (`field: "label"`) for a text the manager's rule refuses, 409 `instance-label-taken` `[label, other-id]`, no `field`, when another instance holds the label ([below](#the-label-of-an-instance)) |
-| `PUT /api/instances/{id}/profiles/server` | `{"serverProfile": "<profile>"}` in, `{"running"}` out, for a signed-in user: the record now names that `server@<profile>.ini` as the file the instance runs, nothing started, stopped or restarted ([below](#the-association-routes)) |
-| `GET /api/instances/{id}/profiles/model` | `{"all", "profiles"}` for a signed-in user: the model profile pool's rows as this instance's section of `assignments.ini` makes them, each with `value`, `viaAll` and `effective` ([below](#the-association-routes)) |
-| `PUT /api/instances/{id}/profiles/model/{profile}` | `{"value": "on"|"off"|"none"|"inherit"}` in, `{"effective", "running"}` out, for a signed-in user: the one key of the instance's section of `assignments.ini`, `effective` read back after the write ([below](#the-association-routes)) |
-| `PUT /api/instances/{id}/profiles/model` | `{"all": "inherit"|"none"}` in, `{"running"}` out, for a signed-in user: the `*` of that section, the whole pool ([below](#the-association-routes)) |
-| `GET /api/profiles/model` | The model profile rows for a signed-in user, llama-server's global `[*]` never among them: `[{"id": "<model profile id>", "engine": "llama.cpp", "engineAvailable": true, "enabled": <bool>, "model": "<model file>", "assignments": [{"instance", "value", "viaAll", "effective"}, ...]}]` ([below](#the-model-profile-routes)) |
-| `POST /api/profiles/model` | `{"id", "from"}` or `{"id", "values"}` in: a new model profile, switched off, 201 `{"id"}`, for a signed-in user, under the write's 15 s ([below](#the-create-and-the-delete)) |
-| `DELETE /api/profiles/model/{id}` | 204 with no body once the manager removed a model profile that is switched off and assigned nothing, for a signed-in user, under the write's 15 s ([below](#the-create-and-the-delete)) |
-| `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision"}` ([below](#the-model-profile-page)) |
-| `PUT /api/profiles/model/{id}` | The model profile page's save of the keys that changed: `{"revision", "values"}` in, `{"revision", "running", "restart"}` out, for a signed-in user, the section rewritten in place in the file that holds it ([below](#the-save)) |
-| `PUT /api/profiles/model/{id}/enabled` | `{"enabled": <bool>}` in, `{"enabled", "running", "restart"}` out, for a signed-in user: the model profile switched on or off ([below](#the-model-profile-routes)) |
-| `GET /api/profiles/server` | The node's server profiles, the manager's rows in its order, for a signed-in user: `[{"id", "engine", "port", "tags", "instance"}]`, `instance` the id of the instance using the profile, `null` when none does ([below](#the-server-profile-pool)) |
-| `POST /api/profiles/server` | `{"engine", "id", "port"}` in: a new profile of the defaults, 201 `{"id"}`, for a signed-in user ([below](#the-server-profile-pool)) |
-| `GET /api/profiles/server/{id}` | The profile's own `server@<id>.ini` as the instance route's document, gaining `instance` and a `defaults.StateDir` of the instance that runs it, for a signed-in user ([below](#the-server-profile-pool)) |
+| `GET /api/profiles/model` | The model profile rows for a signed-in user, llama-server's global `[*]` never among them: `[{"id": "<model profile id>", "engine": "llama.cpp", "engineAvailable": true, "enabled": <bool>, "model": "<model file>", "usedBy": [<instance profile id>, ...]}]` ([below](#the-model-profile-routes)) |
+| `POST /api/profiles/model` | `{"id", "from"}` or `{"id", "values"}` in: a new model profile, 201 `{"id"}`, for a signed-in user, under the write's 15 s ([below](#the-create-and-the-delete)) |
+| `DELETE /api/profiles/model/{id}` | 204 with no body once the manager removed a model profile no instance profile lists, for a signed-in user, under the write's 15 s; a listed one is 409 `model-profile-assigned` `[id, "<a>, <b>"]` ([below](#the-create-and-the-delete)) |
+| `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy"}` ([below](#the-model-profile-page)) |
+| `PUT /api/profiles/model/{id}` | The model profile page's save of the keys that changed: `{"revision", "values"}` in, `{"revision", "running", "notConverged"}` out, for a signed-in user, the section rewritten in place in `models.ini` ([below](#the-save)) |
+| `GET /api/profiles/server` | The node's server profiles, the manager's rows in its order, for a signed-in user: `[{"id", "engine", "port", "tags", "instance", "usedBy"}]`, `instance` the id of the instance running the profile, `null` when none does, `usedBy` the instance profiles naming it ([below](#the-server-profile-pool)) |
+| `POST /api/profiles/server` | `{"engine", "id", "port"}` in: a new profile of the defaults, 201 `{"id"}`, for a signed-in user. `from` beside `port` copies `server@<from>.ini` byte for byte; a source that is not there is 422 `no-server-profile-named` with `field: "from"` ([below](#the-server-profile-pool)) |
+| `GET /api/profiles/server/{id}` | The profile's own `server@<id>.ini` as the instance route's document, gaining `instance`, `usedBy` and a `defaults.StateDir` of the instance that runs it, for a signed-in user ([below](#the-server-profile-pool)) |
 | `PUT /api/profiles/server/{id}` | The form's save of that file, `{"revision", "values"}` in, `{"revision", "running"}` out with the state of the instance using the profile, for a signed-in user ([below](#the-server-profile-pool)) |
 | `DELETE /api/profiles/server/{id}` | 204 with no body once the manager removed a profile no instance names, for a signed-in user ([below](#the-server-profile-pool)) |
 | `GET /api/profiles/instance` | `{"rows": [{"id", "server", "models": [<model id>, ...], "usedBy": [<instance id>, ...]}]}`: the pool's rows in the pool's own order, the entry model ids in the file's order, as the signed-in user. `usedBy` is computed by the bff from the instance rows' `instanceProfile`, no verb answering it ([below](#the-instance-profile-pool)) |
-| `POST /api/profiles/instance` | `{"id", "server"}` in, two strings: 201 `{"id"}`, as the signed-in user, under the write's 15 s. A body that is not those two strings is 400 `instance-profile-malformed`, the manager not connected to; every rule of the name and of the server profile is the manager's ([below](#the-instance-profile-pool)) |
+| `POST /api/profiles/instance` | `{"id", "server"}` in, two strings: 201 `{"id"}`, as the signed-in user, under the write's 15 s. `{"id", "from"}` copies the profile `<from>`, its `[<from>]` section and every `[<from>/<model>]` entry: 201 `{"id"}`. A body that is not those two strings is 400 `instance-profile-malformed`, the manager not connected to; `server` with `from` is 422 `instance-profile-bad-source`; a source the pool does not hold is 422 `no-instance-profile-named` with `field: "from"`. Every rule of the name and of the server profile is the manager's ([below](#the-instance-profile-pool)) |
 | `GET /api/profiles/instance/{id}` | `{"id", "server", "models": [{"id": <model id>, "keys": <n>}], "usedBy", "revision"}`: the profile's page, `models` one row per entry with the count of its keys, `revision` the SHA-256 hex of the profile's own sections, both read out of the pool text `GetInstanceProfile` answers; a pool with no such section is 404 `no-instance-profile-named`, answered from that text before the record is asked ([below](#the-instance-profile-pool)) |
 | `DELETE /api/profiles/instance/{id}` | 204 with no body once the manager took the profile away, as the signed-in user: 409 `instance-profile-in-use` naming an instance that runs it, 404 `no-instance-profile-named` ([below](#the-instance-profile-pool)) |
 | `PUT /api/profiles/instance/{id}/server` | `{"server"}` in: 200 with the affected answer `{"running", "notConverged"}`. No revision: the switch is one set-like change, the manager refusing it on its own. The instances the new server profile does not fit are rows of `notConverged`, not a refusal; a name that is not on the node is 422 `no-server-profile-named` with `field: "server"` ([below](#the-instance-profile-pool)) |
@@ -210,15 +206,15 @@ the four calls the manager answers without authorization. What the bff calls bey
 the session's user, what a signed-in route makes ([below](#the-server-file-of-an-instance)), the tags
 write ([below](#the-tags-of-an-instance)), the label write ([below](#the-label-of-an-instance)), the
 pool's create, delete, document and save
-([below](#the-server-profile-pool)), the three association writes with the reads of `assignments.ini`
-and of the two model profile files ([below](#the-association-routes)), the instance's create and
+([below](#the-server-profile-pool)), the model profile list, create, delete and save with the reads of
+the model profile pool and of the instance profile pool ([below](#the-model-profile-routes)), the
+instance's create and
 removal ([below](#creating-and-removing-an-instance)) with its instance profile and its address
-([below](#the-instances-profile-and-address)), and the model profile list,
-switch and save on one connect as the user ([below](#the-model-profile-routes)), and the instance
-profile pool's eight verbs on one connect as the user, the record `Instances` riding the same connect
+([below](#the-instances-profile-and-address)), and the instance
+profile pool's verbs on one connect as the user, the record `Instances` riding the same connect
 for `usedBy` ([below](#the-instance-profile-pool))
-(`crates/bff/src/lib.rs`). The association routes ask `Instances` and `Status` as well, on a connect
-of the bff's own account ([below](#the-association-routes)).
+(`crates/bff/src/lib.rs`). The server profile list and document ride the instance profile pool read for
+their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-server-profile-pool)).
 
 | Status | Body | When |
 | --- | --- | --- |
@@ -272,10 +268,11 @@ of the bff's own account ([below](#the-association-routes)).
 - **A new connection per request**, so a manager started after the bff is seen at the next request.
   The connect and the calls run on a blocking thread under one 5 s timeout (`MANAGER_TIMEOUT` in
   `lib.rs`) that covers the connect. The routes that write a file, the server save, the model profile
-  switch and save, the pool's create, save and delete, the instance's create and removal, the run verbs, the start at
-  boot write, the tags write, the label write and the three association writes, run under the longer
+  create, delete and save, the pool's create, save and delete, the instance profile pool's writes, the
+  instance's create, removal, profile and address writes, the run verbs, the start at
+  boot write, the tags write and the label write, run under the longer
   `WRITE_TIMEOUT`
-  ([below](#saving-the-server-file), [below](#the-association-routes)).
+  ([below](#saving-the-server-file), [below](#the-instance-profile-pool)).
 - **Under `PRIVATE_AI_DATA_ROOT` it dials nothing** and answers 503 `client-unavailable`, so a test never
   reaches the real manager.
 - **Reaching it**: on Linux the system bus (`org.privateai.Manager1`), whose policy lets every user
@@ -694,6 +691,13 @@ included, stays behind a read of it.
 | 503 | `client-unavailable` | no manager, or no full answer within 5 s |
 | 502 | `client-other` | anything else, never the manager's detail |
 
+Each row also carries `usedBy`, the instance profiles whose section names the profile, in the pool's
+own order: no verb answers that, the bff reads the instance profile pool as the signed-in user on the
+same connect and pairs the two (IP4g, IP8 c828957d). A pool that cannot be read leaves every row
+answering `[]`, the rows being a line the pages can live without; a refusal of the signed-in user is
+the 403 above and ends the session. The document of one profile answers `usedBy` the same way, beside
+`instance`.
+
 ### The create
 
 `POST /api/profiles/server` takes `{"engine", "id", "port"}` and answers 201 `{"id"}`. The body is read
@@ -710,6 +714,12 @@ digit); a port outside `checks::server_int_range("Port")` is 422 `not-whole-numb
 out before the call is handed over, is 503 `client-unavailable`, nothing written. A 15 s that runs out
 after it, or a manager lost after it, is 504 `client-timeout` with the outcome unknown and the session
 kept: a retried create is then 409, which is how the ambiguity shows.
+
+With `from` (brief 26 CP.0, CP2 1724495d) the new profile is a copy of `server@<from>.ini`: one
+`CopyServerProfile` verb, no read, so the source's `OpencodeApiKey` never crosses the bff, and a `port`
+of the body is checked and then lost with the copy. A source the engine has not got is 422
+`no-server-profile-named` (`field: "from"`), where the create's own 404 names the NEW profile, and the
+success answer is the create's 201.
 
 ### The document and the save
 
@@ -745,66 +755,57 @@ never removed on a record read failure. The 503 and 504 are the create's. A retr
 
 ## The model profile routes
 
-`GET /api/profiles/model`, `GET /api/profiles/model/{id}`, `PUT /api/profiles/model/{id}` and
-`PUT /api/profiles/model/{id}/enabled`
-(`crates/bff/src/model_profiles.rs`, built 2026-11-17; the fifth, the model's facts
+`GET /api/profiles/model`, `GET /api/profiles/model/{id}` and `PUT /api/profiles/model/{id}`
+(`crates/bff/src/model_profiles.rs`, built 2026-11-17; the third of the page's reads, the model's facts
 `GET /api/profiles/model/{id}/model-info`, [below](#the-model-info); the create and the delete, 76163d1, [below](#the-create-and-the-delete); `PLAN.md` step 10 items 11, 11b, 11c and 11e, the
 designs "The switch on and off (item 11b)" and "Saving a preset from the web" in `ARCHITECTURE.md`):
 the Model profiles page's list, the read, the save and the delete of one model profile, and
 the model source a save carries. Since IP5 (0d855368) the web UI has no on/off switch and the page owns no
-placement key, so the switch route is served with no caller ([below](#the-switch)) and the save carries no
-placement key ([below](#the-save)). The design removes the route with the 17d and 17e ones (IP4,
-`ARCHITECTURE.md`), the plan's open work (`PLAN.md` step 10). All of them are behind
+placement key, so the save carries no placement key ([below](#the-save)). IP4f (3a378163) retired the
+switch route with the association routes: a model profile is on for an instance when an instance
+profile's entry lists it, and its delete is refused while one does ([below](#the-create-and-the-delete)).
+All of them are behind
 sign-in and all of them ask `private-ai-manager` on **one connect as the signed-in user**, so it is
 that user's own membership of `pai`, re-checked by the
 manager at the call, that answers: 401 `session-required` with no session (the manager is not
 connected to, nothing is written), 403 `session-not-administrator` and the end of the session when
-the manager refuses that user. Since the association routes (2d9a4c8) the list reads the manager's
-record `assignments.ini` on the same connect, for each row's `assignments`, and the switch and the
-save read it once their writes land, for the instances they offer to restart: the record is described
-with [the association routes](#the-association-routes).
+the manager refuses that user. The list reads the instance profile pool on the same connect, for each
+row's `usedBy` ([below](#the-instance-profile-pool)), and the save reports the manager's own answer of
+its write, the instances left running and the ones left unfitted.
 
-What they read and write is the manager's pair of model profile files, `models.ini` and
-`models.ini.disabled` in the engine's config directory (`paths::engine_config_dir`:
-`/etc/llama.cpp/` on Linux, `%ProgramData%\llama.cpp\config\` on Windows): the same files the
-configurator's Models tab and `pai model-profile` read and write, and the one the engine reads the enabled
-sections of. The disabled file is never read by the engine. The two names are constants in the code:
+What they read is the manager's model profile pool `models.ini` in the engine's config directory
+(`paths::engine_config_dir`: `/etc/llama.cpp/` on Linux, `%ProgramData%\llama.cpp\config\` on Windows),
+the same file the configurator's Models tab and `pai model-profile` read, and the one the engine reads
+the sections of. The manager's start folds the switched-off pool of an earlier install into it and
+removes `models.ini.disabled`, and a write of that name is refused as a name it does not serve (IP7f,
+1724495d): the bff's list still reads the file, whose sections land after the others as switched-off
+rows, and on a migrated node there are none. The two names are constants in the code:
 the `{id}` of the URL is a section name, matched in any letter case, never a path.
 
 ### The list
 
 One read of each file, and one row per section except llama-server's global `[*]`,
-`[{"id", "engine", "engineAvailable", "enabled", "model", "assignments"}]`:
+`[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`:
 
 - `id` as the file spells it; `engine` the engine whose model profile file holds the section (`llama.cpp`,
   the only engine today) and `engineAvailable` true for every row, there being no engines route to
   check it against.
 - `model` is the section's `model` key as the file holds it, no path resolution and no existence
   check, `""` when the section has no such key: every row carries a string.
-- **`assignments`** is the instances this model profile is given to, as the record of
-  `assignments.ini` speaks of it: one entry per section of the record that the manager lists, the
-  instance as the record spells it, sorted by instance with the letter case aside, each entry
-  `{"instance", "value", "viaAll", "effective"}`: `value` the section's key of its own, or the `*` as
-  that section spells it when it has none, `viaAll` when the `*` speaks for the model profile,
-  `effective` where the render gives it to the instance, the three as
-  [`pai_core::assign::rows`](#the-association-routes) resolves them. A section that says nothing of
-  the model profile, with the `*` and without it, is no entry: a model profile no instance is given
-  carries `[]`, and a section naming an instance the manager does not list says nothing about a
-  machine that no longer has it. The record and the manager's list are asked on the same connect as
-  the two files, so the list carries four calls. A machine with no `assignments.ini` is no failure:
-  every row answers `[]`. A record read that fails, and an instances list answered as a failure,
-  fail the whole list, never answering empty `assignments` lists, which would tell the page that no
-  instance serves anything.
+- **`usedBy`** (IP4e, answered by IP8 c828957d) is the ids of the instance profiles whose entry
+  sections list this model, in the pool's own order: no verb answers it, the bff reads the instance
+  profile pool on the same connect and looks at each profile's entries ([below](#the-instance-profile-pool)).
+  A model profile no instance profile lists carries `[]`. The pool is read as the signed-in user, so a
+  refusal of that user is the 403 below, and a pool that cannot be read fails the list, never answering
+  rows with an empty `usedBy`, which would tell the page that nothing serves the model.
 - The order is the GUI's: the switched-on sections, then the switched-off ones, each group in file
   order; an id in both files is listed once, as on. The web UI does not sort.
 - llama-server's global `[*]` is not a model profile, it is the defaults every model profile starts from, so it is
-  never a row, in either file, and the sections beside it keep their place. The switch answers 404
-  for it ([below](#the-switch)).
+  never a row, in either file, and the sections beside it keep their place.
 - A missing file is an empty group, not an error: no `models.ini` answers `[]`.
 - **What the page makes of it** (IP5, 0d855368): the Models list has no on/off switch, and its Used by cell reads
-  the row's `usedBy`, an array of instance profile ids. This list does not answer `usedBy` yet (IP4 open), so
-  every row reads "No instance profile" and its delete minus can act, the bff's delete being the one that
-  refuses ([below](#the-create-and-the-delete)).
+  the row's `usedBy`, an array of instance profile ids. Its delete minus acts on a row with an empty
+  `usedBy`: the bff's delete is the one that refuses a listed profile ([below](#the-create-and-the-delete)).
 
 | Status | Body | When |
 | --- | --- | --- |
@@ -812,86 +813,27 @@ One read of each file, and one row per section except llama-server's global `[*]
 | 401 | `session-required` | no session, the manager not asked |
 | 403 | `session-not-administrator` | the manager refused the call for that user; the session ends |
 | 503 | `client-unavailable` | no manager, or one that outlives the bff's 5 s read deadline |
-| 502 | `client-other` | anything else, never the manager's detail: among them a record of `assignments.ini` the manager answers as unreadable, and an instances list answered as a failure |
+| 502 | `client-other` | anything else, never the manager's detail: among them an instance profile pool the manager answers as unreadable |
 
 ### The switch
 
-**Served with no caller** since IP5 (0d855368): the Models list has no on/off switch and neither has the model
-profile page, so nothing in `fe/` asks this route; the design removes it, 404 (IP4, `ARCHITECTURE.md`).
-What it does:
-
-The body is `{"enabled": true|false}`. Both files are read, the section is looked for in each, and
-if it is in neither, or the name is llama-server's global `[*]`, the answer is 404
-`no-model-profile-named` and nothing is written. Otherwise the section moves, unchanged. Every manager call
-of the move, the two reads, the record, the two writes, the read back and the states, runs under one bound, the
-write's 15 s `WRITE_TIMEOUT` ([above](#saving-the-server-file)), not the reads' 5 s:
-
-- **The file the model profile lands in is written first**, because a model profile in both files reads as
-  enabled: switching off writes `models.ini.disabled` and then `models.ini`, switching on writes
-  `models.ini` and then the disabled file.
-- Each write is a compare and swap (`write_file_if`) expecting the text read in this very request,
-  so a write by the configurator, the CLI or a second page in between is refused and nothing moves.
-- A `models.ini.disabled` that does not exist cannot be swapped (the swap refuses a missing file):
-  it is created by a plain `write_file`, carrying the header the configurator writes for that file
-  (`DISABLED_FILE_HEADER` in `crates/app/src/model_profiles.rs`, kept equal by the test
-  `the_disabled_header_is_the_configurators_one`). A new `models.ini` needs no header.
-- An id already where it is asked for answers 200 and writes nothing.
-- The answer is not what the bff computed: after the writes, `models.ini` is read again and
-  `enabled` is whether the section is in it. Once both writes landed the move stands: a limit that
-  runs out on that read back, or on the states asked after it, and a read back that fails, answer the
-  switch's 200, `enabled` the value the move produced and `running` true. A finished move is not a
-  timeout.
-- **`restart` is the instances the page is offered to restart, and `running` is that list not being
-  empty**: the record of `assignments.ini` is read once, and the ids kept are its sections the model
-  profile is effective on, in the pool as it stands before the move or as the move leaves it (an
-  explicit `on`, or an `inherit` following the pool's own state on either side), whose state is
-  `active` or `activating`, sorted. An id the manager does not list is left out before its state is
-  asked, a section naming an instance that is gone being a stale record, not a machine, and no state
-  is asked at all, and no list, for a model profile effective nowhere: a profile no instance is given
-  restarts nothing, and a machine with no record at all says nothing about who serves one, so it
-  names no instance and asks no state. An id already where it was asked for names the instances it is
-  effective on now, with nothing written.
-- A state that cannot be read answers `running` true with `restart: []`, the safe answer after a move
-  that stands: at most it costs a needless restart. It is the page's "restart to apply" note: the
-  switch starts, stops and restarts nothing.
-
-The moved text goes through the manager's content checks, the configurator's own
-(`crates/core/src/checks.rs`, run by `check_contents` in `crates/manager/src/manager/service.rs`):
-`models_file` for `models.ini`, `models_disabled_file` for the disabled one, then
-`model_profile_ids_free`, which keeps a section that is new to a file from taking an id the other file
-holds, so ids stay unique across the pair. A refusal is 422 with the check's key, its values and
-`field`, the model profile key for the form to mark: `load-on-startup` for both
-`load-on-startup-*` keys, `model` for `model-profile-no-model` and `model-profile-model-missing`
-(their args name the model profile, the latter's also the instance and the file, never a key),
-`tensor-split` for `tensor-split-format` (its args are the whole value), the key named in the check's
-args for the others (so `device-bad-name` marks `device`: its args are the key and the entry), and no
-`field` for a refusal about the model profile's name (`invalid-model-profile-id`,
-`model-profile-name-taken`) or about the GPU memory of the cards the instance's server profile names
-(`model-profile-over-memory`, its args the model profile, an instance and two memory figures, none of
-them a key). The destination is
-written first, so a refusal leaves both files as they were.
-
-| Status | Body | When |
-| --- | --- | --- |
-| 200 | `{"enabled", "running", "restart"}` | the move stands, or there was nothing to do, or the limit ran out on the read back and the states after both writes landed: `enabled` the value the move produced, `running` true and `restart: []` when the states cannot be read |
-| 400 | `model-profiles-malformed` | a body that is not `{"enabled": <bool>}`, or not JSON, the manager not asked |
-| 401 | `session-required` | no session, the manager not connected to |
-| 403 | `session-not-administrator` | the manager refused the read or the write for that user; the session ends |
-| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`, not a model profile, for which nothing is moved. `args: [id]` when the id is a name a model profile can carry at all; `args: []` for one the id check refuses (a newline, a bracket, a path, the global `*`) and for a run of dots |
-| 409 | `model-profile-changed-elsewhere` | a compare and swap found its file changed, nothing moved. When it answers the second write the model profile is in both files: it reads on, and the next switch of that model profile mends it |
-| 413 | `payload-too-large` | a body over the bff's 64 KiB limit ([above](#saving-the-server-file)) |
-| 422 | `{"key", "args", "field"}` | the manager refused the moved section, nothing written |
-| 503 | `client-unavailable` | no manager, with no write asked yet |
-| 504 | `client-timeout` | from the moment a write was asked and its outcome is unknown, the rule the server save shares ([above](#saving-the-server-file)): the handler and its task settle the one atomic state together, so a limit that runs out before any write is 503 and the files are what they were, and one that runs out after both writes landed is the 200 above |
-| 502 | `client-other` | anything else, never the manager's detail |
+**Retired**: IP4f (3a378163) removed `PUT /api/profiles/model/{id}/enabled` with the association routes
+(`ARCHITECTURE.md`'s IP4). A model profile is on for an instance when an instance profile's entry lists
+it ([below](#the-instance-profile-pool)), so no route moves a profile between files, and the manager's
+start folds an earlier install's switched-off pool into `models.ini` and refuses a write of
+`models.ini.disabled` as a name it does not serve (IP7f, 1724495d). `pai model-profile enable` and
+`disable` refuse under the manager with `model-profile-switch-retired`, which points at taking the
+model out of the instance profile; macOS, where the configurator runs the engine itself, keeps the
+per-user pair of files and the switch.
 
 ### The create and the delete
 
 `POST /api/profiles/model` and `DELETE /api/profiles/model/{id}` (`model_profiles.rs` `create` and
 `remove`, 76163d1, slice MP2; the design "(3) The bff routes" in `ARCHITECTURE.md`) call the manager's
 `CreateModelProfileAs` and `DeleteModelProfileAs` (823a7c3: [crates/config/README.md](../config/README.md))
-on one connect as the signed-in user, under the write's 15 s (`WRITE_TIMEOUT`). The create is served as
-an API with no page of its own; the delete is the minus on the profile's row in the Models list and the
+on one connect as the signed-in user, under the write's 15 s (`WRITE_TIMEOUT`). The create is the Models
+list's **New model profile** form (22C1, 22C2, `fe/src/NewModelProfile.tsx`); the delete is the minus on
+the profile's row in the Models list and the
 **Delete** in the page's Save bar (22D, e1eea89, 28a028f, 22D4 eb042d8,
 [above](#the-web-ui-fe)). The session rules are the pool's: 401 `session-required` with no
 session and the manager not connected to; 403 `session-not-administrator` ending the session; 503
@@ -901,26 +843,28 @@ unknown and the session kept; 502 `client-other` for anything else.
 
 The create takes `{"id", "from"}` (a copy of the pool's model profile `from`) or `{"id", "values"}`,
 `values` being `{"model"}` or `{"hf-repo"}` with an optional `"hf-file"`, and answers 201 `{"id"}`. The
-new section lands at the end of `models.ini.disabled`, so the list shows it `enabled: false` with no
-assignments. Each text is trimmed of spaces and tabs at the ends. The bff checks only the shape: a body
-that is not JSON of the right type, a field beside the three, both or neither of `from` and `values`,
-a `values` key outside its three or in another combination, a non-string, an empty text or a control
+new section lands at the end of `models.ini`, and no instance profile lists it, so it joins no
+instance's render and the list shows it with an empty `usedBy`; a copy leaves out the keys of the entry
+(`checks::PLACEMENT_KEYS`), which belong to the instance profile that lists the model. Each text is
+trimmed of spaces and tabs at the ends. The bff checks only the shape: a body that is not JSON of the
+right type, a field beside the three, both or neither of `from` and `values`, a `values` key outside
+its three or in another combination, a non-string, an empty text or a control
 character other than a tab is 400 `model-profiles-malformed`, the manager not asked; a body too large
 is 413 `payload-too-large`. Every other rule is the manager's: 409 `model-profile-name-taken` `[id]`
 with no `field`; 422 `{"key", "args", "field"}` for the rest, `field` being `id` for
 `invalid-model-profile-id`, `from` for `no-model-profile-named`, `values` for
-`model-profile-no-model` and `model-profile-bad-source`, and the key itself for `comment-markers`.
+`model-profile-no-model` and `model-profile-bad-source`, and the key itself for `comment-markers` and
+for `model-profile-placement-key` (a key of the entry among the `values`, IP4f).
 
 The delete answers 204 with no body. The manager judges it on the state under its lock: 404
-`no-model-profile-named` `[id]` for a name neither file holds; 409 `model-profile-enabled` `[id]` for
-one switched on; 409 `model-profile-assigned` `[id, instances]` for one an instance's section of
-`assignments.ini` names; any other refusal 422 with its key and args. A retried create after a 504 is
+`no-model-profile-named` `[id]` for a name `models.ini` does not hold; 409 `model-profile-assigned`
+`[id, "<a>, <b>"]` for a model an instance profile's entry lists, the args the profile ids sorted
+(IP4f: the guard reads the pool, the retired `model-profile-enabled` of the switch is gone); any other
+refusal 422 with its key and args. A retried create after a 504 is
 the 409 and a retried delete the 404, which is how the ambiguity shows. The page's rule is one thing since
 IP5 (0d855368, `fe/src/modelProfileDelete.ts`): a model profile an instance profile lists is not deletable,
 `usedBy` being that list, and `fe/src/RowDelete.tsx` reads 409 `model-profile-assigned` as the refusal that
-keeps it. With the list answering no `usedBy` (IP4 open) the row's minus and the page's **Delete** act on every
-profile, so a switched-on one meets the 409 `model-profile-enabled` here, and IP5 took that key's words out of
-`fe/src/strings/en_US.json`: the list answers with its generic "The request did not go through. Try again."
+keeps it.
 Tests:
 `crates/bff/tests/model_profile_create.rs`.
 
@@ -935,13 +879,14 @@ placement, Hardware config and Resource / context cards are off the page, every 
 with them; there is no on/off switch, and the page asks [the model info](#the-model-info) and the node's devices
 for nothing. Its head carries the list's Used by row
 (`usedBy`: "No instance profile" muted, or one link per instance profile) and under it a note saying the
-placement lives in the instance profile's entry, with a link to the first of them. The read answers no `usedBy`
-(IP4 open), so today the row is muted, the note carries no link, and the links land on the not-found page until
-the instance profile pages exist (IP6, `fe/briefs/26-instance-profiles.md`). This route only reads. One connect as the
+placement lives in the instance profile's entry, with a link to the first of them. The read
+answers `usedBy` as the list's rows do (IP4e, c6a1eec3, the list's `usedBy` bullet above), so
+each link of the row goes to its instance profile's page (IP6b, c1f6be46) and the note's to the
+entry of this model in the first of them (IP6c, b6080ec3). This route only reads. One connect as the
 session's user, one read of each file, under the reads'
 5 s `MANAGER_TIMEOUT`. The `{id}` is a section name, matched in any letter case, never a path, and
 the enabled file is read first: a section in both files answers the `models.ini` copy, as the list
-does the same id. The answer is exactly seven fields:
+does the same id. The answer is exactly eight fields:
 
 - `id`, `engine`, `engineAvailable`: the list row's, the id as the file spells it.
 - `enabled`: which of the two files the section was found in. The page shows nothing of it since IP5 (0d855368):
@@ -964,13 +909,16 @@ does the same id. The answer is exactly seven fields:
   file's final line break, the blank lines after the section's last line. The save consumes it: the
   page sends it back at the `PUT` and a revision that is no longer the section's is 409
   ([below](#the-save)).
+- `usedBy`: the list row's, filled in once the section is found: the pool is read on the same
+  connect, and the 404 of no such section asks it nothing
+  (`a_read_of_no_such_section_asks_the_pool_nothing`).
 
 | Status | Body | When |
 | --- | --- | --- |
-| 200 | the seven fields | the read answered |
+| 200 | the eight fields | the read answered |
 | 401 | `session-required` | no session, the manager not connected to |
 | 403 | `session-not-administrator` | the manager refused the read for that user; the session ends, as the list's |
-| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`, never a model profile. `args` as the switch's ([above](#the-switch)): `[id]` for a name a model profile can carry at all, `[]` for one the id check refuses and for a run of dots |
+| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`, never a model profile. `args` is `[id]` for a name a model profile can carry at all, `[]` for one the id check refuses and for a run of dots |
 | 503 | `client-unavailable` | no manager, one that went away during the read, or one that outlives the 5 s deadline |
 | 502 | `client-other` | anything else, never the manager's detail |
 
@@ -982,7 +930,7 @@ no connect to the manager.
 
 `PUT /api/profiles/model/{id}` (`model_profiles.rs` `save`, 3eb24b2, the design "Saving a preset from the web" in
 `ARCHITECTURE.md`) is the model profile page's save: `{"revision", "values"}` in, `{"revision", "running",
-"restart"}` out. `values` is an object of the keys the page touched, a string the text to write and `null` the
+"notConverged"}` out (the affected answer, as the instance's writes answer it, IP4e). `values` is an object of the keys the page touched, a string the text to write and `null` the
 key to remove, and the section is rewritten in place: the keys the body does not list, the comments
 and the rest of the file stand. The keys the body may touch are `checks::WEB_MODEL_PROFILE_KEYS`: the
 GPU distribution keys `device`, `split-mode` and `tensor-split` joined them at 66b2bb3 (the design's
@@ -1009,9 +957,10 @@ The body is read in full before a file is opened, and is refused whole:
 - A value holding a `;` or a `#` (`checks::comment_markers`): 422 `comment-markers`, the keys in
   `args` sorted, the first of them as `field`.
 
-Then one connect as the signed-in user reads `models.ini` and `models.ini.disabled` (the reads'
+Then one connect as the signed-in user reads `models.ini` and, when the section is not in it, the
+retired `models.ini.disabled` (the reads'
 5 s), the file order the list's, and answers the first section of that name in the pair; llama-server's
-global `[*]` is no model profile, so 404 `no-model-profile-named` as the switch's. The section's revision
+global `[*]` is no model profile, so 404 `no-model-profile-named`. The section's revision
 ([above](#the-model-profile-page)) must equal the body's, else 409 `model-profile-changed-elsewhere` with nothing
 written: the page's copy is stale.
 
@@ -1020,30 +969,26 @@ body's map, through `ini::text::set_key` and `text::remove_key`: the key line in
 spelling, a line that already holds the value left byte for byte, a key the section holds twice
 collapsed onto its first occurrence. The whole new text goes to the manager as a compare and swap
 against the text that was read, so a file that changed in between is the same 409. The manager runs
-its content checks on the write, and its refusal is the 422 shape of the switch ([above](#the-switch)):
+its content checks on the write, and its refusal is the 422 shape of the other writes:
 its key, its args, and `field`, the key for the form to mark. One line is exempt from its
 comment-marker check (26f5413, decision c1): a key line a section of either file holds byte for
 byte, id, key and raw value, so an untouched commented line carried over whole is no refusal. A body
 whose edits leave the text as it is writes nothing and answers 200.
 
-The 200 carries the section's revision as the file now holds it, `restart` and `running`:
-the record of `assignments.ini` is read once the write stands, and `restart` is its sections the
-model profile is effective on in the pool as the save leaves it (an explicit `on`, or an `inherit`
-following the profile's own state), whose state is `active` or `activating`, sorted; `running` is
-that list not being empty. A section naming an instance the manager does not list is left out before
-its state is asked, and a model profile served nowhere, a switched-off profile no instance is
-explicitly given among them, asks no state at all. A machine with no record at all says nothing about
-who serves a profile: `restart: []`, `running` false, and no state and no instance list asked. A
-state that cannot be read answers `running` true with `restart: []`,
-the safe answer after a write that stands, as the switch's.
+The 200 carries the section's revision as the file now holds it, beside the manager's own answer of its
+write (`Affected`, IP4e): `running` the ids of the running instances the write left drifting, so their
+launch no longer matches the files, and `notConverged` the instances the write leaves not yet fitted,
+each `{"instance", "key", "args"}` with the manager's key. A write that renders nothing, a profile no
+instance profile lists among them, answers both empty, and a limit that runs out after the write landed
+answers the same.
 
 | Status | Body | When |
 | --- | --- | --- |
-| 200 | `{"revision", "running", "restart"}` | the write landed and the manager accepted it, the revision the section as the file now holds it; also a body that asked for the text the file already holds, nothing written; and a limit that ran out after the write landed, `running` true and `restart: []` |
+| 200 | `{"revision", "running", "notConverged"}` | the write landed and the manager accepted it, the revision the section as the file now holds it, `running` and `notConverged` the manager's answer of its write; also a body that asked for the text the file already holds, nothing written; and a limit that ran out after the write landed, both empty |
 | 400 | `model-profiles-malformed` | the body is not a model profile save, the manager not asked |
 | 401 | `session-required` | no session, the manager not asked |
 | 403 | `session-not-administrator` | the manager refused the read or the write for that user; the session ends |
-| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`. `args` as the switch's ([above](#the-switch)) |
+| 404 | `no-model-profile-named` | neither file has that section, or the name is llama-server's global `*`. `args` as the page read's |
 | 409 | `model-profile-changed-elsewhere` | the body's revision is not the section's, or the compare and swap found its file changed: nothing written |
 | 413 | `payload-too-large` | a body over the bff's 64 KiB limit ([above](#saving-the-server-file)) |
 | 422 | `{"key", "args", "field"}` | the bff's comment-marker check of a value, or the manager's refusal of the new file, among them `model-profile-model-missing` (args the model profile, the instance and the file, `field` `model`: a file the new render puts in effect on an instance is not on the node), `model-profile-over-memory` (args the model profile, the instance, the MiB it needs and the MiB those GPUs have, no `field`: a model profile the write makes larger does not fit the usable memory of the GPUs the instance's server profile names, 5fb7b0e), `device-bad-name` (args the key and the entry, `field` the key: a `device`, `device-draft` or `mmproj-device` entry llama.cpp's parser throws on, judged on the value the preset reader sees, never against the node's probe) and `tensor-split-format` (args the whole value, `field` `tensor-split`: weights the engine's parser throws on); `override-no-pattern`, `override-no-device`, and on a changed line `override-tensor-space` (a space at the ends of a rule's pattern or device) and `override-bad-device` (a device not of letters, digits and `_`, or the CPU not spelled `CPU`), args the rule's position first, `field` `override-tensor`; `model-profile-device-outside` (args the model profile, the instance, the key and the device, 4cfa909: see [the device bound](#the-device-bound)), `model-profile-placement-key` (args and `field` the key: a key of `checks::PLACEMENT_KEYS` left in the section, the manager's check above) |
@@ -1082,11 +1027,13 @@ instance the profile is effective on (4cfa909, L4; `pai-core` `checks::devices_o
 a buffer type such as `CUDA_Host` judged as a device name like any other, so refused unless `Devices`
 names it. Names compare case-insensitively; `CPU` and `none` name no GPU and pass; an unset `Devices`
 refuses nothing and `Devices = none` refuses every GPU; a `[*]` value counts for the sections that
-inherit it. It runs at a model profile save, an assignment, a server profile switch and a server
-profile save that narrows `Devices`, and only a pair newly outside is refused, so a profile already
-outside does not block an unrelated write. The answer is 422 `model-profile-device-outside`, args the
-model profile, the instance, the key and the device; through the save its `field` is `args[2]`, the
-key (`field_of` in `model_profiles.rs`).
+inherit it. It runs in the fit of the pair a re-rendering write renders: a model profile save, an
+instance profile's entry save, a server profile switch and a server profile save that narrows
+`Devices`, and only a pair newly outside is refused, so a profile already outside does not block an
+unrelated write. The answer is 422 `model-profile-device-outside`, args the
+model profile, the instance, the key and the device; through the model profile save its `field` is `args[2]`, the
+key (`field_of` in `model_profiles.rs`), and the entry's save answers the key with no `field`, the fe
+naming it in the section's alert (`fe/src/InstanceProfilePage.tsx`).
 
 ### The model info
 
@@ -1095,10 +1042,11 @@ tensor list 6570557 slice J1; the design "Layers, MoE and tensor placement on th
 page" in `ARCHITECTURE.md`) relays the manager's `ModelInfoAs` asked as the signed-in user on one
 connect: the layer facts of the GGUF file the model profile names
 ([crates/config/README.md](../config/README.md), the `ModelInfo` bullet, says how the manager finds and
-reads it). No page reads it since IP5 (0d855368): the model's facts line (block count, MoE,
-experts, or the reason there are none) and the GPU distribution card's Blocks mode (LS1, d6181ff,
-`fe/src/gpuBlocks.ts`) went with the cards that moved, and the instance profile's entry is where they land (IP6,
-`fe/briefs/26-instance-profiles.md`): the route is served. The 200 is always one shape, each part `null` where the
+reads it). The model profile page stopped reading it with IP5 (0d855368), whose save took the
+placement cards away, and the instance profile's entry page reads it today (IP6c b6080ec3,
+`fe/src/InstanceProfileModelEntry.tsx`, [below](#the-web-ui-fe)): the GPU and Tensor cards need the
+block count and the tensor list for the Blocks mode (LS1, d6181ff, `fe/src/gpuBlocks.ts`). The 200 is
+always one shape, each part `null` where the
 manager answered none:
 
     {"model": "<the resolved path>",
@@ -1126,19 +1074,25 @@ read moves the session's idle deadline, as a user read does.
 
 ### A model profile in both files
 
-An id in both files is listed once, as on. Switching it off writes the disabled file (its section is
-already there, unchanged, which that file's check accepts) and takes it out of `models.ini`: the
-state is mended. The global `*` is the one name that can never be in that state through these
-routes: it is not a model profile, the list has no row for it in either file and the switch answers 404
-with nothing written, so only the configurator, which still lists `[*]` as a model profile and switches it
-off (`PLAN.md` 11b), can put it in the disabled file, from which the model-profile-id check then refuses to
-move it back. Read from the code on 2026-11-17, not tested: `PLAN.md` 11b lists the missing tests,
+An id in both files is listed once, as on, with the copy `models.ini` holds. Under the manager that
+state is a leftover of an earlier install: the manager's start merges the switched-off pool into
+`models.ini` (its sections appended after the switched-on ones) and removes `models.ini.disabled`,
+and a write of that name is refused, so nothing moves a section into it (IP7f, 1724495d). Where the
+configurator runs the engine itself, on macOS, the per-user pair stays and its switch keeps the rule:
+an id in both reads as on, and switching off writes the disabled file first, whose check accepts the
+section that is already there, mending the state. The global `*` is the one name that can never reach
+that state through these routes: it is not a model profile, the list has no row for it in either file
+and the page read and the save answer 404 for it, so only the configurator, which still lists `[*]` as a model profile
+and switches it off (`PLAN.md` 11b), can put it in the disabled file, from which the model-profile-id
+check then refuses to move it back. Read from the code on 2026-11-17, not tested: `PLAN.md` 11b lists
+the missing tests,
 and the plain write that creates a new disabled file (racing a file that appeared in between) is its
 other leftover.
 
 ### What has run
 
-The bff's own tests only: `tests/model_profiles.rs`, `tests/model_profiles_switch.rs` and `tests/server.rs`, whose
+The bff's own tests only, at the time: `tests/model_profiles.rs`, `tests/model_profiles_switch.rs` (retired
+with the switch, IP4f) and `tests/server.rs`, whose
 fake manager answers a compare and swap only when the expected text is what it answered for that file
 in that
 test, and records every write, so the order of the two writes and the text of each are pinned.
@@ -1161,7 +1115,8 @@ set, the comment-marker 422 and its `field`, the revision compare and the compar
 edits in key order and the untouched commented line, and the 200 that writes nothing; both rerun green
 2026-11-17 on the tree at c919ccd (`cargo test -p pai-bff --test model_profile_save --lib`), the save
 suite at 48 and the whole bff (434) green again at 16e6693 (its report). The pool list's
-`assignments`, and the `restart` of the switch and of the save, are pinned in those same suites: 28,
+`assignments`, and the `restart` of the switch and of the save, were pinned in those same suites
+(the field, the switch and those tests went with IP4f, 3a378163): 28,
 52 and 55 tests, beside the body module's 24, green with the whole bff (583 tests, the count of the
 `#[test]` and `#[tokio::test]` attributes of the crate's 21 targets) at 2d9a4c8 (the suite's report,
 not a rerun here): the list's four calls and the record's refusals, and which
@@ -1220,7 +1175,7 @@ back, the 10 min window (a tagged call leaving the bare repository's cache alone
 a `value` carrying `hf-file` only for a tag that names several candidates; beside them the model-files
 rows relayed as the manager answered them, asked as the signed-in user, with the 401 that asks nothing,
 the 403 that ends the session, the 503 of no manager and of an answer past the bound, and the 502 with no
-detail. The source keys of a save (M3b) are pinned in `tests/model_profile_save.rs` (73 test attributes
+detail. The source keys of a save (M3b) are pinned in `tests/model_profile_save.rs` (68 test attributes
 on this tree, a count, not a run). **Nothing here has been called against
 a real manager**: no signed-in route has (the real install of 2.99.1 on Ubuntu 26.04 answered
 `/api/version` and `/api/instances` (that read of 2026-11-14 predates the `Instances` call, which no
@@ -1275,19 +1230,22 @@ the device list it is gated by a session and `Sessions::current` moves that sess
 `GET`/`PUT`/`DELETE /api/profiles/instance/{id}/models/{model}` (`crates/bff/src/instance_pool.rs`,
 IP4c, built 2026-11-28, e69b8f98, on the manager's verbs of IP4a (d044867d) and IP4b (4db952c7);
 `ARCHITECTURE.md` IP4, copied by [`fe/briefs/api-contract.md`](../../fe/briefs/api-contract.md)):
-the pool's list, one profile's page, one model entry of it, the create, the removal, the server
-switch. All nine are behind sign-in and every one of them asks `private-ai-manager` on **one connect
+the pool's list, one profile's page, one model entry of it read, saved and removed, the create (of the
+defaults, or a copy of a profile the pool holds), the removal and the server switch. All nine are
+behind sign-in and every one of them asks `private-ai-manager` on **one connect
 as the signed-in user**, so the gate is the model profile pool's: 401 `session-required` with no
 session (the manager not connected to), 403 `session-not-administrator` and the end of the session
-when the manager refuses that user, the reads included, a read being a verb of the same guard. No
-page calls them yet: the pages are the open work of `PLAN.md` step 10, and the fe's stub
-(`fe/src/test/bff.ts`) answers all nine so a page built on it is testable today.
+when the manager refuses that user, the reads included, a read being a verb of the same guard. The
+pages are the pool's list, one profile's page and one entry of it, served since IP6 (IP6a c1a0500d,
+IP6b 2083c50c, IP6c b6080ec3: [below](#the-web-ui-fe)); the fe's stub
+(`fe/src/test/bff.ts`) answers all nine.
 
 What they read and write is the manager's record `instance-profiles.ini` in the engine's config
 directory (`paths::instance_profiles_ini`, beside `instances.ini`): one `[<p>]` section per profile,
 naming the server profile it binds, and one `[<p>/<m>]` entry per model profile the profile is given,
-carrying that pair's keys. The manager is the only writer, and every value here is one of its eight
-verbs (`InstanceProfiles`, `GetInstanceProfile`, `CreateInstanceProfile`, `DeleteInstanceProfile`,
+carrying that pair's keys. The manager is the only writer, and every value here is one of its nine
+verbs (`InstanceProfiles`, `GetInstanceProfile`, `CreateInstanceProfile`, `CopyInstanceProfile`,
+`DeleteInstanceProfile`,
 `AddInstanceProfileModel`, `RemoveInstanceProfileModel`, `SetInstanceProfileModel`,
 `SetInstanceProfileServer`, each with its `As` form): the bff opens no file, the entry key counts and
 the revision being read out of the pool text `GetInstanceProfile` answers, parsed with
@@ -1322,108 +1280,26 @@ as on the server profile pool.
   there 422 `no-model-profile-named` with `field: "model"`, a profile an instance runs 409
   `instance-profile-in-use` naming that instance. A refusal carries `{"key", "args"}` and, when it is
   of a value of the body, `field`, never the manager's detail.
-- **`crates/bff/tests/instance_profile_routes.rs` is 46 tests** over the nine routes on the same fake
-  manager as the other suites: the shape of each answer, `usedBy` computed from the record, the
+- **`crates/bff/tests/instance_profile_routes.rs` is 51 tests** over the nine routes on the same fake
+  manager as the other suites: the shape of each answer, including the create from `from` (the copy of
+  a source, the 422 naming the source, the 422 of a body naming both sources), `usedBy` computed from
+  the record, the
   revision of the entry's save and its 409, the 404 answered before the record is asked, the 422 with
   a `field` and the 409 without one, the 503 of a write never handed over and the 504 of one that was.
   **Nothing here has been called against a real manager.**
 
 ## The association routes
 
-`PUT /api/instances/{id}/profiles/server`, `GET /api/instances/{id}/profiles/model`,
-`PUT /api/instances/{id}/profiles/model/{profile}` and `PUT /api/instances/{id}/profiles/model`
-(`crates/bff/src/instance_profiles.rs`, 2d9a4c8, `PLAN.md` step 10 item 13a, `ARCHITECTURE.md`'s
-slice 15): the server profile one instance runs on, and the model profiles it is given. All four sit
-behind sign-in, and the write with the file reads go on a connect **as the signed-in user**, so it is
-that user's own membership of `pai`, re-checked by the manager at the call, that answers: 401
-`session-required` with no session (no manager connected to, nothing written), 403
-`session-not-administrator` and the end of the session when the manager refuses that user. Each reads
-the session with `Sessions::current`, so each moves the idle deadline, unlike the four polled reads
-([above](#the-session)). No page uses them yet.
-
-What they write is the manager's record `assignments.ini`, in the engine's config directory beside the
-two model profile files: one section per instance, one key per model profile, and the key `*` for the
-whole pool. The words are `on`, `off`, `inherit` (follow the pool's own switch) and `none` (no key:
-the model profile is given to the instance by nothing), and a `*` of `inherit` gives every model
-profile of the pool while `none` takes the key away; an explicit key wins over the `*`, and a word
-the render does not know is an absent key. The bff never renders: the row's fields come from
-[`pai_core::assign::rows`](../core/src/assign.rs), the one rule the manager's render of
-`models@<id>.ini` follows, pinned to it.
-
-The record of the instances (`Instances`) and the states behind `running` are asked on a connect of
-the bff's **own** account, as `GET /api/instances` does: a refusal there is 502
-`client-not-authorized` and the session lives on, the service refusing the service, not the user. The
-three writes and every file read go on the user's connect under the write's 15 s `WRITE_TIMEOUT`
-([above](#saving-the-server-file)), and the read of the pool under the reads' 5 s, so a write that
-takes longer than 5 s is answered at 15 s. These four routes never answer 504: a manager that
-outlives the limit, before a write or after one, is 503 `client-unavailable`. The model profile switch
-and save keep their own 504, the answer of a write whose outcome is unknown
-([above](#the-switch)).
-
-**`PUT /api/instances/{id}/profiles/server`** with `{"serverProfile": <name>}` is the manager's
-`SetServerProfile`: the instance's section of `instances.ini` names the `server@<name>.ini` it reads
-at its next start. The record is read first, on the bff's own connect, so an id it does not name is
-404 with nothing written. Nothing is started, stopped or restarted, and the server profile pool is
-untouched: a name the pool lacks is the manager's 404 `client-no-server-profile`, a profile another
-instance holds its 409 `client-server-profile-in-use`, and a port or a host the write makes unusable
-the 422 `client-address-in-use` or `client-unresolvable-host`, each with `field: "serverProfile"`.
-Since 5fb7b0e the switch also refuses what the target's GPUs cannot hold: a model profile of the
-instance's render that fits the cards the profile it runs today names and not the ones the target
-names is 422 `model-profile-over-memory` `[profile, instance, needed MiB, available MiB]`, nothing
-written, with the same `field: "serverProfile"` the route's other 422 refusals carry (its 404, 409
-and 503 refusals name no field). A profile already over is no news, and a target with no card to
-measure (`Devices` of `none`, or ids the probe knows none of) judges nothing. The answer is
-`{"running"}`, the instance's state read after the write: true only when the record
-named another profile (a record naming none is a change) and the instance is up, the page's offer to
-restart an instance whose record changed under it. A record that already names that profile answers
-false and asks no state, and a record, or a state, that cannot be read is the safe true.
-
-**`GET /api/instances/{id}/profiles/model`** is the pool seen from one instance: the list's rows in
-the list's own order ([above](#the-model-profile-routes)), each with `value`, `viaAll` and `effective`
-as its instance's section gives it, beside `all`, the section's `*` as the page shows it (`inherit`
-when the section carries the key, `none` when it does not). Four calls on one connect: the instances
-list, then
-`assignments.ini`, `models.ini` and `models.ini.disabled` as the user, so an id the record does not
-name is 404 with no file read. An instance with no section answers `all: "none"` and every row
-`value: "none"` with `viaAll` and `effective` false.
-
-**`PUT /api/instances/{id}/profiles/model/{profile}`** with `{"value": <word>}` writes one key of
-that section and **`PUT /api/instances/{id}/profiles/model`** with `{"all": inherit|none}` writes its
-`*`, the whole pool; the `*` route answers only `{"running"}`. The word is the bff's own check, before
-any call: outside the four (the per-profile route) or the two (the `*` route) it is 422
-`model-profile-bad-value` with the word in `args` and `field` `value` or `all`, and the path's `*`,
-llama-server's global section, is 404 `no-model-profile-named` with the manager asked nothing. Both
-answer on one rule:
-- `running` is the instance's state, asked only when the write changed the model profiles the
-  instance is given: the ids effective on it before and after are compared, and the same set answers
-  false with no state asked, whatever the instance's state.
-- the per-profile route answers `effective` too, that row read back from the record the manager
-  wrote, so the page sees what the word left the model profile on (a record that cannot be read back
-  leaves the text the write would have left, the manager's own rule for the key). No revision is sent
-  and 409 never answers: the last write wins, as on the tags.
-- a record that cannot be read back leaves the write standing with its after side unknown, and
-  `running` true, the safe answer.
-
-| Status | Body | When |
-| --- | --- | --- |
-| 200 | `{"running"}`, plus `effective` on the per-profile write | the write landed, or nothing changed; and a record unreadable before the write, or one that cannot be read back after it, `running` true |
-| 400 | `server-profile-malformed`, `assignment-malformed` | the body is not `{"serverProfile": <string>}` on the server route, and not `{"value"}` / `{"all"}` with a string on the model ones, the manager not asked (the JSON body rule of the server save, [above](#saving-the-server-file)) |
-| 401 | `session-required` | no session, no manager connected to, nothing written |
-| 403 | `session-not-administrator` | the manager refused the user's connect, read or write; the session ends |
-| 404 | `client-no-instance` | the record of the instances does not name the id, nothing written, no file read |
-| 404 | `no-model-profile-named` | the path's `*` is not a model profile (`args: ["*"]`, the manager asked nothing), or the manager refused a model profile its pool does not hold (`args` the name) |
-| 404 | `client-no-server-profile` | the server profile the body names is not in the pool, `args` the name |
-| 409 | `client-server-profile-in-use` | another instance holds that server profile, `args` the profile and the instance |
-| 422 | `model-profile-bad-value` | a word the route does not write, `args` the word, `field` `value` or `all`, before any call |
-| 422 | `client-address-in-use`, `client-unresolvable-host` | the server profile the write selects makes the instance's address unusable (`args` the port) or its host unresolvable (`args` the host), `field` `serverProfile` |
-| 422 | `{"key", "args", "field"}` | the manager's check refused the file it was asked to write, nothing written: among them `load-on-startup-over-max` and, since 5fb7b0e, `model-profile-over-memory` on the server route, `field` `serverProfile` there and no `field` on the model ones |
-| 502 | `client-not-authorized` | the manager refused the record of the instances, asked before the write, on the bff's own account; the session lives on, nothing written. A refused state read after a write that stands is `running` true |
-| 502 | `client-other` | anything else, never the manager's detail |
-| 503 | `client-unavailable` | no manager, or one that outlives the route's limit, the reads' 5 s and the writes' 15 s |
-
-The four routes, their principals and every status key are `tests/instance_profiles.rs` (49 tests),
-green at 2d9a4c8 (the tester's report, not a rerun here). **Nothing
-here has been called against a real manager.**
+**Retired**: IP4f (3a378163) removed the four routes that wrote the record `assignments.ini`,
+`PUT /api/instances/{id}/profiles/server`, `GET|PUT /api/instances/{id}/profiles/model` and
+`PUT /api/instances/{id}/profiles/model/{profile}`, with the manager's verbs and the record: the
+router answers them 404. The instance profile pool is their place: the server profile an instance runs
+is the `ServerProfile` of the instance profile its record names
+([below](#the-instances-profile-and-address)), the model profiles it serves are that profile's entries
+([above](#the-instance-profile-pool)), and the address it listens on sits in the record beside the
+profile. The manager's start folds an install's `assignments.ini` into the pool and the record, backs
+it up as `assignments.ini.2.99.0` and removes the file, and a write of that name is refused as a name
+it does not serve (IP7f, 1724495d).
 
 ## Creating and removing an instance
 
@@ -1432,9 +1308,10 @@ user, under the write's 15 s ([above](#the-instances-from-the-manager)). The man
 writer of the records, and it is the one that does the work: a create appends the section of
 `instances.ini` (naming the instance profile and the port it was given, IP4b, 4db952c7), writes the
 render `models@<id>.ini` off the pool, and drops the leftovers of a
-same-named instance removed before the manager existed; a removal stops asking the service manager
-about the instance, and removes its `assignments.ini` section, its render and its record section,
-leaving the server profile it named in the pool. (`CreateInstance` / `RemoveInstance`, their checks
+same-named instance removed before the manager existed; a removal takes the instance's unit, the whole
+pair it renders (`models@<id>.ini` beside `launch@<id>.ini`) with the record of the pair its launch
+left, and its record section, the record last, the pool and the server profile it named staying
+(IP3c: the pair is one state). (`CreateInstance` / `RemoveInstance`, their checks
 and their order: `crates/config/README.md` "Through the manager (Linux, Windows)".)
 
 | Route | Answers |
@@ -1532,11 +1409,14 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 | --- | --- | --- |
 | `#/` | The Overview: the version (`/api/version`, a fixed message on any failure) and the instances (`/api/instances`) as a table of instance, each a link to its page, and state (the five known states as Running, Stopped, Starting, Stopping, Failed; another as `Unknown (<name>)`), with an engine column only when they run on more than one engine; a message when there is none. The section is named by the host the shell read. Each tile carries its facts with the list, no read of its own: the port, the tags, and a Start at boot row from `boot`, absent when that is `null` (fe slice 12 T1, boot from 13 N.1). Each tile ends with the instance page's run buttons (Start, Stop, Restart, the ones its state cannot use disabled, the names carrying the instance, the run logic shared with the instance page in `fe/src/run.ts`, A1 ffa71ac): one write at a time per tile, the outcome in a status or alert line under them with a link to the instance page, an accepted write whose state has not settled saying it was sent, a 504 reading the list again at once, and a 409 `instance-no-model-profiles` saying the instance has no model profile to serve. Both reads are 401 with no session, so an unsigned visitor has nothing to show (user, 2026-11-19; the sign-in-only shell the web UI shows here is `fe/briefs/09-signin-only.md`, slices S1a and S1b) | signed in; otherwise the sign-in form in its place |
 | `#/sign-in` | The sign-in form (`POST /api/session`) | anyone |
-| `#/instances/<id>` | The instance's id, engine and state (from `/api/instances`, kept live), Start, Stop and Restart (`POST /api/instances/<id>/start`, `/stop`, `/restart`; a 409 `instance-no-model-profiles` says the instance has no model profile to serve, A1 ffa71ac), Start at boot (`GET` and `PUT /api/instances/<id>/boot`, both behind the session), the tags field (`PUT /api/instances/<id>/tags`, 12 T1), and a pencil after the heading, named for editing the display name, whose Save sends `PUT /api/instances/<id>/label` (f70d631, 16 17f.5 to 17f.9, 17f2 4c53fb5: the field opens with the label, a text that trims to the label the instance has sends nothing, an empty one clears it and the focus goes back to the pencil, a 504 says the write is not confirmed; 17f's **Rename** is gone). The Server section names the server profile the record gives the instance, as a link to that profile's page: the Server form is on the profile's page, not here (17a.10, 098c177) | signed in; otherwise the sign-in form in its place |
-| `#/profiles/model` | The model profiles of every engine (`GET /api/profiles/model`) as a table of four columns, Model profile, Engine (with "(not available)" when its engine is not), Used by and Actions (`fe/src/ModelProfiles.tsx`), the rows in the list's order, filterable and sortable. No on/off switch since IP5 (0d855368): the route is served with no caller ([above](#the-switch)). The Used by cell reads the row's `usedBy`, and the list answers none (IP4 open), so every row reads `No instance profile` (`model-profiles-unused`). Each row ends with a 40 px minus named `Delete model profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): inert (`aria-disabled`, drawn inactive) with the reason `An instance profile uses it: remove it from that instance profile to delete this one.` while `usedBy` names one, the one rule of `fe/src/modelProfileDelete.ts` the page shares (IP5.3, IP5.6); pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/model/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `model-profile-assigned` naming the profile and the instances, 404 `no-model-profile-named` saying it is gone, a 504 `Not confirmed:` read again to see whether it went), the focus landing on the next row's minus; a 409 `model-profile-enabled` has no words of its own since IP5, so the row says the generic "The request did not go through. Try again." ([above](#the-create-and-the-delete)) | signed in; otherwise the sign-in form in its place |
-| `#/profiles/model/<id>` | One model profile, read once from `GET /api/profiles/model/<id>`, reached from the row's id link in that table (`fe/src/ModelProfilePage.tsx`): the way back to the list, the id as the heading, the summary line naming the engine and the model file, and the head's Used by row (IP5.4: `No instance profile` muted, or one link per instance profile) with, under it, the note that where the model runs, its context and its memory are set per model in each instance profile that lists it, plus a **Placement in {0}** link to the first of them (`model-profile-placement-elsewhere`, `model-profile-placement-link`: `usedBy` answers empty today, so the row is muted and the note carries no link, and the links land on the not-found page until the instance profile pages exist, IP6, `fe/briefs/26-instance-profiles.md`). The page's cards are the model's own keys, IP5.5: the rows of its eight cards whose key is in `checks::MODEL_PROFILE_STAY_KEYS`, mirrored by `STAY_KEYS` in `fe/src/ModelProfileCards.tsx` (the model source, the `mmproj` and `model-draft` picks, the sampling, chat and reasoning, embeddings, `cache-reuse`, the image tokens, the speculation bounds), so every placement key of `checks::PLACEMENT_KEYS` is off the page, among them the GPU list `device`, `split-mode`, `tensor-split` and its rule rows, `n-gpu-layers`, `n-cpu-moe`, `moe-cache-mib`, the context and the batches, the cache types, the draft and vision devices, the memory fit, `load-on-startup`. The model's facts line is gone with them, so the page asks [the model info](#the-model-info) and `GET /api/node/devices` for nothing, and there is no on/off switch (22 D4.9, A2 b3b1446 and `fe/src/modelProfileSwitch.ts` are gone). The card fields, the rule rows (`fe/src/TensorPlacement.tsx`) and the Blocks mode (`fe/src/gpuBlocks.ts`) stay in the code, filtered out by `STAY_KEYS`, drawn by no page until the instance profile's entry exists (IP6). A save sends `PUT /api/profiles/model/<id>` with the page's revision and the keys that changed (2h.2, 9ea579d) and never a placement key (IP5.7). The Save bar is the settings section's last child, sticky to the viewport's bottom edge (22 L2.B1, the user's ruling of 2026-11-26, reversing 22 D2.5 and D2.6), its group ordered Discard, Save changes, Delete (22 D4.30, L2.A2): **Delete model profile** (`model-profile-delete`) last of them, switched off with the reason of `fe/src/modelProfileDelete.ts` while `usedBy` names one (IP5.6); pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/model/<id>`, and the page becomes the paragraph that says it is gone (e1eea89, 28a028f, 22D4 eb042d8, `fe/briefs/22-model-sources.md` 22 D.1 to 22 D.7 and 22 D4.9 to 22 D4.14); a refusal whose read again took the Delete away leaves its words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
-| `#/profiles/server` | The server profile pool (`fe/src/ServerProfiles.tsx`, 17a, 17b): the pool read once each time the page opens from `GET /api/profiles/server`, one row per profile in the reply's order, the id a link to its page, the port, the tags, and the instance that runs it a link to that page, the rows not sorted. At the end of the list a 40 px `+` (e73d922, 17b2.1) discloses the **Create** form in place: the new profile's id and port, sent as `POST /api/profiles/server`, a 201 opening the new profile's page, and a 503 or 504 reading the list again to say whether the profile landed (17b.4, 17b.5). Each row ends with a 40 px minus named `Delete server profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): it is switched off (`aria-disabled`, drawn inactive) while an instance runs the profile, and its reason `An instance uses it: give that instance another server profile to delete this one.` shows as a line under the minus on hover and on focus; pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/server/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `client-server-profile-in-use` naming the instance, 404 `client-no-server-profile` saying it is gone, a 504 `Not confirmed:` read again to see whether it went) | signed in; otherwise the sign-in form in its place |
-| `#/profiles/server/<id>` | One server profile's page (`fe/src/ServerProfilePage.tsx`, 17a.5 to 17a.9, 17b.6 to 17b.9): the way back, the id as the heading, and the whole Server form of that profile, read from `GET /api/profiles/server/<id>` (the server document plus `instance`) and saved as `PUT` there. Under the heading a definition row says **Used by**: `Unused` as muted text, or the instance as a link to its page, carrying the name the menu uses (22 D2.10). The Save bar at the end of the form starts its group with **Delete server profile** (22 D4.10): switched off while an instance runs the profile, its reason `An instance uses it: give that instance another server profile to delete this one.` a visible line under the bar's buttons; pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/server/<id>` (22 D2.8, 22D4 eb042d8); a 409 `client-server-profile-in-use` read again leaves the words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
+| `#/instances/<id>` | The instance's id, engine and state (from `/api/instances`, kept live), Start, Stop and Restart (`POST /api/instances/<id>/start`, `/stop`, `/restart`; a 409 `instance-no-model-profiles` says the instance has no model profile to serve, A1 ffa71ac), Start at boot (`GET` and `PUT /api/instances/<id>/boot`, both behind the session), the tags field (`PUT /api/instances/<id>/tags`, 12 T1), and a pencil after the heading, named for editing the display name, whose Save sends `PUT /api/instances/<id>/label` (f70d631, 16 17f.5 to 17f.9, 17f2 4c53fb5: the field opens with the label, a text that trims to the label the instance has sends nothing, an empty one clears it and the focus goes back to the pencil, a 504 says the write is not confirmed; 17f's **Rename** is gone). The Server section names the server profile the record gives the instance, as a link to that profile's page: the Server form is on the profile's page, not here (17a.10, 098c177). Under it, the **Instance profile** section names the instance profile the record gives the instance, as a link, with a select of every other profile of the pool and a button that writes the choice through `PUT /api/instances/<id>/profile` (26.13, IP6f de3f9d3f), and the **Address** section is the host and the port of the record, each checked before it sends and written by `PUT /api/instances/<id>/address` (26.14); each answers the affected answer and says a restart is needed when `running` names the instance. 17d's Server profile switch and 17e's Model profiles section are gone with them, the instance profile carrying both | signed in; otherwise the sign-in form in its place |
+| `#/profiles/model` | The model profiles of every engine (`GET /api/profiles/model`) as a table of four columns, Model profile, Engine (with "(not available)" when its engine is not), Used by and Actions (`fe/src/ModelProfiles.tsx`), the rows in the list's order, filterable and sortable. No on/off switch since IP5 (0d855368): the switch route is retired ([above](#the-switch)). The Used by cell reads the row's `usedBy`, the instance profiles listing the model, answered by the list since IP8 (c828957d), and `No instance profile` (`model-profiles-unused`) when it is empty. Each row ends with a 40 px minus named `Delete model profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): inert (`aria-disabled`, drawn inactive) with the reason `An instance profile uses it: remove it from that instance profile to delete this one.` while `usedBy` names one, the one rule of `fe/src/modelProfileDelete.ts` the page shares (IP5.3, IP5.6); pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/model/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `model-profile-assigned` naming the profile and the instance profiles, 404 `no-model-profile-named` saying it is gone, a 504 `Not confirmed:` read again to see whether it went), the focus landing on the next row's minus ([above](#the-create-and-the-delete)). At the end of the list a `+` named **New model profile** (`fe/src/NewModelProfile.tsx`, 22C1, 22C2) discloses the create form: the Name, and the **Start from** picker of three choices, a model file on this node read from `GET /api/node/model-files`, a Hugging Face repo's file read from `GET /api/hf/files`, or a copy of a profile the pool holds (CP3 67b52e46), sent as `POST /api/profiles/model` with `{id, values}` or `{id, from}` ([above](#the-create-and-the-delete)) | signed in; otherwise the sign-in form in its place |
+| `#/profiles/model/<id>` | One model profile, read once from `GET /api/profiles/model/<id>`, reached from the row's id link in that table (`fe/src/ModelProfilePage.tsx`): the way back to the list, the id as the heading, the summary line naming the engine and the model file, and the head's Used by row (IP5.4: `No instance profile` muted, or one link per instance profile) with, under it, the note that where the model runs, its context and its memory are set per model in each instance profile that lists it, plus a **Placement in {0}** link to the first of them (`model-profile-placement-elsewhere`, `model-profile-placement-link`: `usedBy` is answered (IP8 c828957d) so the row names the profiles, and the links land on the entry page of that profile ([below](#the-instance-profile-pool)), IP6, `fe/briefs/26-instance-profiles.md`). The page's cards are the model's own keys, IP5.5: the rows of its eight cards whose key is in `checks::MODEL_PROFILE_STAY_KEYS`, mirrored by `STAY_KEYS` in `fe/src/ModelProfileCards.tsx` (the model source, the `mmproj` and `model-draft` picks, the sampling, chat and reasoning, embeddings, `cache-reuse`, the image tokens, the speculation bounds), so every placement key of `checks::PLACEMENT_KEYS` is off the page, among them the GPU list `device`, `split-mode`, `tensor-split` and its rule rows, `n-gpu-layers`, `n-cpu-moe`, `moe-cache-mib`, the context and the batches, the cache types, the draft and vision devices, the memory fit, `load-on-startup`. The model's facts line is gone with them, so the page asks [the model info](#the-model-info) and `GET /api/node/devices` for nothing, and there is no on/off switch (22 D4.9, A2 b3b1446 and `fe/src/modelProfileSwitch.ts` are gone). The card fields, the rule rows (`fe/src/TensorPlacement.tsx`) and the Blocks mode (`fe/src/gpuBlocks.ts`) stay in the code, filtered out by `STAY_KEYS` here, and drawn by the instance profile's entry page (IP6c b6080ec3, [below](#the-instance-profile-pool)). A save sends `PUT /api/profiles/model/<id>` with the page's revision and the keys that changed (2h.2, 9ea579d) and never a placement key (IP5.7). The Save bar is the settings section's last child, sticky to the viewport's bottom edge (22 L2.B1, the user's ruling of 2026-11-26, reversing 22 D2.5 and D2.6), its group ordered Discard, Save changes, Delete (22 D4.30, L2.A2): **Delete model profile** (`model-profile-delete`) last of them, switched off with the reason of `fe/src/modelProfileDelete.ts` while `usedBy` names one (IP5.6); pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/model/<id>`, and the page becomes the paragraph that says it is gone (e1eea89, 28a028f, 22D4 eb042d8, `fe/briefs/22-model-sources.md` 22 D.1 to 22 D.7 and 22 D4.9 to 22 D4.14); a refusal whose read again took the Delete away leaves its words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
+| `#/profiles/server` | The server profile pool (`fe/src/ServerProfiles.tsx`, 17a, 17b): the pool read once each time the page opens from `GET /api/profiles/server`, one row per profile in the reply's order, the id a link to its page, the tags, and the instance profiles that name it each a link to its page (IP6f, de3f9d3f, 26.16: the port is the instance's, so the list lost its port column), the rows not sorted. At the end of the list a 40 px `+` (e73d922, 17b2.1) discloses the **Create** form in place: its one field is the name (26.16), sent as `POST /api/profiles/server` as `{engine, id}`, and the **Start from** fieldset (CP3 67b52e46) sends `{engine, id, from}` to copy a profile of the pool; a 201 opens the new profile's page, and a 503 or 504 reading the list again to say whether the profile landed (17b.4, 17b.5). Each row ends with a 40 px minus named `Delete server profile <id>` (`fe/src/RowDelete.tsx`, 22D4 eb042d8): it is switched off (`aria-disabled`, drawn inactive) while an instance profile names the profile, and its reason `An instance profile uses it: give that instance profile another server profile to delete this one.` shows as a line under the minus on hover and on focus; pressing it opens a confirm as a row of the table right after the row, whose **Delete** sends `DELETE /api/profiles/server/<id>`; the row leaves the list when it lands, every row's minus going inactive with the write, and a refusal reads the list again and puts its words on the line above the table (409 `client-server-profile-in-use` naming the instance, 404 `client-no-server-profile` saying it is gone, a 504 `Not confirmed:` read again to see whether it went) | signed in; otherwise the sign-in form in its place |
+| `#/profiles/server/<id>` | One server profile's page (`fe/src/ServerProfilePage.tsx`, 17a.5 to 17a.9, 17b.6 to 17b.9): the way back, the id as the heading, and the whole Server form of that profile, read from `GET /api/profiles/server/<id>` (the server document plus `instance`) and saved as `PUT` there. Under the heading a definition row says **Used by**: `No instance profile` as muted text, or the instance profiles that name the profile, each a link to its page (22 D2.10, 26.16). The Save bar at the end of the form starts its group with **Delete server profile** (22 D4.10): switched off while an instance profile names the profile, its reason `An instance profile uses it: give that instance profile another server profile to delete this one.` a visible line under the bar's buttons; pressing it opens the confirm under them, whose **Delete** sends `DELETE /api/profiles/server/<id>` (22 D2.8, 22D4 eb042d8); a 409 `client-server-profile-in-use` read again leaves the words in a paragraph of the bar's own | signed in; otherwise the sign-in form in its place |
+| `#/profiles/instance` | The instance profile pool (`fe/src/InstanceProfiles.tsx`, IP6a c1a0500d, 26.2): the pool read once each time the page opens from `GET /api/profiles/instance`, one row per profile in the reply's order, the id a link to its page, its server profile a link to that page, the model count, and the instances that run it, the columns not sorting (below 480 px the Server profile column folds into the name cell as a muted second line). The list's `+` at the end of the list discloses the create form (26.4): the name, a select of the node's server profiles read with the list, and the **Start from** fieldset (CP3 67b52e46), sent as `POST /api/profiles/instance` with `{id, server}` or `{id, from}`. Each row ends with the shared trash can (26.3): switched off with its reason while `usedBy` names an instance, its **Delete** sending `DELETE /api/profiles/instance/<id>` | signed in; otherwise the sign-in form in its place |
+| `#/profiles/instance/<id>` | One instance profile (`fe/src/InstanceProfilePage.tsx`, IP6b 2083c50c, 26.5 to 26.8 and 26.12): the way back to the list, the id as the heading, the row of the instances that run it, the **Server profile** section naming the profile it runs as a link with a switch to every other profile of the pool (`PUT /api/profiles/instance/<id>/server`, no revision), and the **Model profiles** section listing the entries in the file's order with their placement count, each id a link to its entry page, the add of a model profile the node has (`POST .../models`) and the remove of one (`DELETE .../models/<model>`, the row's minus). A write that answers `running` names the instances leaves the restart offer under it (26.12); `notConverged` names why an instance is not fitted | signed in; otherwise the sign-in form in its place |
+| `#/profiles/instance/<id>/models/<model>` | One model's placement entry of one instance profile (`fe/src/InstanceProfileModelEntry.tsx`, IP6c b6080ec3, 26.9 to 26.12): read from `GET /api/profiles/instance/<id>/models/<model>`, its cards the model profile page's cards narrowed to the placement keys that moved there (`fe/src/EntryCards.tsx`), the GPU and Tensor cards reading `GET /api/node/devices` and the model's facts `GET /api/profiles/model/<model>/model-info`, the model profile behind the entry lending its `mmproj` and draft file to the rules that follow them, and the server profile the instance profile names saying which GPUs the entry may use. The save sends `PUT` there with the read's `revision` and the keys that changed, a stale one being 409 `stale-revision`; there is no Delete, the entry is removed on the profile's page | signed in; otherwise the sign-in form in its place |
 | `#/node` | Node info (`fe/src/NodePage.tsx`, fe slice AN5, `fe/briefs/18-about-node-info.md`), read again at every arrival from `GET /api/node` (an engine upgrade does not restart the web service): the host name, the operating system and kernel, the framework's version, one section per installed engine with its version and a row per GPU runtime package (the three known suffixes by their own word, any other as sent; a `null` version as Unknown, an engine with no runtime as None, CPU only, `engines: []` as a paragraph that there is no engine), then one block per GPU (vendor, PCI address, driver, Vulkan driver). When the reply carries `nodeInfo` (the manager did not answer), the OS and kernel show as Unknown and the GPU section is a paragraph saying the manager did not answer or could not read them. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
 | `#/about` | The framework's version and the operating system with its version (`fe/src/About.tsx`, fe slice AN5), read again at every arrival from `GET /api/version`. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
 | anything else | Not found | anyone |
@@ -1556,14 +1436,16 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
   browser's own prompt; Back, Forward and a typed address do not ask yet.
 - **Every model profile call of the contract is served**: the page's read, its save and its delete
   ([above](#the-save), [above](#the-create-and-the-delete)), the model info read
-  ([above](#the-model-info)), and the Model profiles page's list and switch
-  ([above](#the-model-profile-routes)). The fe asks neither the switch nor the model info since IP5 (0d855368):
-  its list and its page have no switch and draw no card that reads the model's facts. The fe has no page that
-  creates a model profile, and no page
-  picks a model source: the file pick and the Hugging Face pick (M4) are open `PLAN.md` work. The fe is tested against that contract with mocked
+  ([above](#the-model-info)), and the Model profiles page's list and its create form
+  ([above](#the-model-profile-routes)). The fe has no on/off switch since IP5 (0d855368), and the
+  model info is read by the instance profile's entry page, not by the model profile's (IP6c). The
+  list's **New model profile** form picks the model file from `GET /api/node/model-files` and a
+  Hugging Face file from `GET /api/hf/files` (22C1, 22C2), and starts from a profile the pool holds
+  (22C2, 5d7c6dd9). The fe is tested against that contract with mocked
   replies only, never against a real bff, so what those pages show takes a run on a machine. Everything the
   instance page makes is served: the
-  server read and its save ([above](#the-server-file-of-an-instance)), the run verbs and
+  server read and its save ([above](#the-server-file-of-an-instance)), the instance profile switch and
+  the address write ([below](#the-instances-profile-and-address)), the run verbs and
   the boot read and write ([above](#running-it)); the bff serves `/api/session` and the manager
   checks the sign-in, so the pages behind it open: on a shipped install an instance page's server
   read is answered for a signed-in `pai` member, the manager having checked them at that call
@@ -1610,8 +1492,8 @@ of one instance, and the five new keys of the list, over the same fake (IP4d, 87
 `tests/instance_profile_routes.rs` drives the nine routes of the instance profile pool
 ([above](#the-instance-profile-pool)) over the same fake, whose `Instances` rows make `usedBy` and
 whose own compare answers a stale revision (IP4c, e69b8f98); `tests/model_profiles.rs`,
-`tests/model_profiles_switch.rs`, `tests/model_profile_read.rs` and `tests/model_profile_save.rs` drive the model profile list,
-the switch, the section read and the save over the same fake manager, whose
+`tests/model_profile_read.rs`, `tests/model_profile_save.rs` and `tests/model_profile_create.rs` drive the model
+profile list, the section read, the save and the create and the delete over the same fake manager, whose
 compare and swap lands only when the `expected` text is what the fake answered for that file in that
 test (a missing file answers `Changed`, as the real manager does) and every write is recorded as
 `(name, contents, expected)`, so the order of the two writes, the whole text of each and the channel

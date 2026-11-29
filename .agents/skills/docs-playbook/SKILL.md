@@ -269,14 +269,19 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   in every `.md`. The gate is `Sessions::peek`: the version, the instances and `GET boot` are gated and
   connect as the bff's own account, so the session section's "each use moves the deadline" bullet must
   name the polled reads that leave it where it was.
-- The association routes are one shape in three files: `crates/bff/README.md` (the intro's served list,
-  the route table's rows, the instances row's `serverProfile`, the pool's `assignments`, the switch's
-  and save's `restart`, and a `## The association routes` of their own), `AGENTS.md` (the overview's
-  served list, and BOTH machine-tree bullets' "which clients read and never write" of `assignments.ini`
-  and `instances.ini`), and `fe/briefs/api-contract.md` (its route table, the served block, and its
-  numbered "Open now" list). Grep the route name and `assignments.ini` in all three. In the contract a
-  closed open point KEEPS its number and starts "Closed at <sha>:", because a line above cites it as
-  "open point 4 below".
+- The instance profile data model (IP4f 3a378163, IP7f 1724495d, IP8 c828957d) is one rule spread over
+  the docs: a model profile reaches an instance through the instance profile's `[<p>/<m>]` entry. So the
+  names it retired must never read as live, and each is repeated in six files: the four association
+  routes, `PUT /api/profiles/model/{id}/enabled`, `pai model-profile enable|disable` (it answers
+  `model-profile-switch-retired`), the record `assignments.ini`, `models.ini.disabled` under the manager
+  (live only where the configurator runs the engine itself, macOS), and the row fields `assignments` and
+  `enabled` as a switch. Grep them in `crates/bff/README.md` (intro, route table, `### The switch`,
+  `## The association routes`, "A model profile in both files", "What has run"), `AGENTS.md` (the
+  overview and BOTH machine-tree bullets), `fe/briefs/api-contract.md`, `installer/AGENTS.md` and its
+  `TEST-PLAN.md` (the shipped defaults, the folded files), `.agents/skills/optimize-preset/SKILL.md`.
+  Keep a dated block as history with an inline "(retired with ..., <sha>)": a "What has run" count
+  belongs to the commit it cites. In the contract a closed open point KEEPS its number and starts
+  "Closed at <sha>:", because a line above cites it as "open point 4 below".
 - A `[Server]` key is listed in five places: `crates/bff/README.md` (the read's `values` bullet, the save
   paragraph, "What has run"), `fe/briefs/api-contract.md` (the GET's `values`, the PUT's `values`, the
   `server_cfg::check` bullet, the 422 row's `field` rule) and `crates/config/README.md` (the Server
@@ -377,6 +382,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   the pipe and D-Bus module headers (the coder's), the device bullet and route row of
   `crates/bff/README.md`, and the route of `fe/briefs/api-contract.md`. The suite that pins a widened
   reply keeps its own count, so the "What has run" number is what moves: quote the commit's own counts.
+- A field a route adds to a document repeats in three spots of `crates/bff/README.md`: the route table's
+  row for that route, the section's "The answer is exactly N fields" lead, and its 200 row ("the N
+  fields"). `usedBy` joined the model profile page's eight at IP4e c6a1eec3 (the route fills it from the
+  pool, the 404 asking it nothing); the dated "What has run" record of the commit that pinned the seven
+  (36a892d) stays a dated fact.
 - A row widened with a string key (`label` on the instance row, `a(sssqasas)` for `a(sssqasass)`) is the
   widest spread of them all: grep the OLD signature in every `.md` and `.rs` (the decode and its
   signature assertion of `crates/core/src/client/dbus.rs`, its header comment too, the doc and test
@@ -481,7 +491,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `package-lock.json` to a scratch dir under `/tmp/opencode` and run `npm ci --dry-run` there (the
   lock-sync check fails before any fetch, writes nothing; `--offline` is not a `npm ci` flag on npm 9).
 - For an anchor, a small Python `re` pass over `](#...)` against the headings of the same file settles
-  it. The site turns a link out of `docs/` into a GitHub URL, so an anchor into a README is GitHub's slug
+  it: keep the hyphen when you build the slug (GitHub's rule), a pass that strips `[^a-z0-9 ]` reports a
+  false miss on every heading with a hyphen (`## The web UI and pai-bff`). `crates/bff/README.md` repeats
+  its headings (`### The list`, `### The create`, `### The delete`, one per pool), so the bare slug is
+  the FIRST of them: link a unique heading, or name the section in words. The site turns a link out of
+  `docs/` into a GitHub URL, so an anchor into a README is GitHub's slug
   (`### Migration from 2.4` is `#migration-from-24`): check it in the built site (`--out <dir>`).
 - `cargo test -p pai-bff` prints one block per suite and the tail shows only the last: scope it with
   `cargo test -p pai-bff --test model_profiles --test model_profiles_switch` and grep `test result`. A
@@ -514,6 +528,13 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `require('<repo>/fe/ux/node_modules/playwright')` in a script under `/tmp`:
   `page.pdf({preferCSSPageSize: true, printBackground: true})`, count pages with
   `re.findall(rb'/Type\s*/Page[^s]', pdf)`, look at `pdftoppm -r 60 -png`.
+- Never run `cargo doc` on a crate that depends on `pai-app` (`pai-cli`, `pai-bff`): it re-runs
+  `crates/app/build.rs`, which needs the llama.cpp clone, and a failed run poisons the cached
+  fingerprint so the next `cargo test -p pai-cli` dies with "llama-arch.cpp: No such file". The clone is
+  where the RECORDED build root puts it, read from `build/linux/config-build.toml`
+  (`llama_cpp_dir`, here `~/.cache/private-ai/build-linux/llama.cpp`), not the `$PWD/build/linux/llama.cpp`
+  `AGENTS.md` writes for the default root. Restore with
+  `PRIVATE_AI_LLAMA_CPP_DIR=<that clone> cargo test -p pai-cli --lib`.
 - `cargo clean -p <crate>` with no `--release`/`--profile` removes only that crate's dev-profile
   artifacts in the configured target dir; `-n` is a safe dry run (shown by `cargo clean -n -v`).
 
@@ -646,9 +667,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `ModelsDir` and no `StateDir`.
 - The bff's 504 means only a write's **unknown** outcome: a write that landed is a 200 with
   `running: true` even when the limit ran out on the read back.
-- The association routes are the only writes that never answer 504: the answer needs the state read, so a
-  write that outlives the 15 s is 503 `client-unavailable` (the model profile switch and save keep their
-  504).
+- The retired association routes were the only writes that never answered 504: their answer needed the
+  state read, so a write that outlived the 15 s was 503 `client-unavailable` (IP4f, 3a378163, removed
+  them). Every write served now ends in `timeout_answer` (504 once handed over, 503 before): the model
+  profile save and create, the server profile save, the instance profile pool's writes, the instance
+  create, remove, profile, address, tags and label.
 - `DefaultBodyLimit` (`lib.rs`) only caps: the 413 is the `Bytes` rejection a write handler turns into
   `payload-too-large` after `sessions.current`, so no session is 401 whatever the body. Every write's
   503/504 follows `server.rs` `timeout_answer` and `state.sent()` (504 once handed over).
