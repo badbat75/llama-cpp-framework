@@ -290,19 +290,19 @@ pub fn of_product(product: Option<Product>) -> Vec<Component> {
 /// raised when anything but llama.cpp's code changes on the same release
 /// (the patches, the build options, the package's scripts or files), back
 /// to 1 at every new llama.cpp release.
-pub const LLAMA_CPP_REVISION: u32 = 2;
+pub const LLAMA_CPP_REVISION: u32 = 1;
 
 /// The version of the llama.cpp package built from release `llama_build`
-/// (`v1.0.0`): `1:1.0.0+pai<LLAMA_CPP_REVISION>`. The package we ship is at
+/// (`v1.1.0`): `1:1.1.0+pai<LLAMA_CPP_REVISION>`. The package we ship is at
 /// our own build revision, so its version is the minimum we accept.
 pub fn llama_cpp_version(llama_build: &str) -> String {
     llama_cpp_min(llama_build)
 }
 
 /// The lowest llama.cpp package version a framework package built against
-/// release `llama_build` (`v1.0.0`) accepts: `1:1.0.0+pai<LLAMA_CPP_REVISION>`,
+/// release `llama_build` (`v1.1.0`) accepts: `1:1.1.0+pai<LLAMA_CPP_REVISION>`,
 /// the release with the epoch (Ubuntu 26.04 ships its own `llama.cpp` at
-/// `8681+dfsg-1`, which ranks above `1.0.0` without an epoch, Debian Policy
+/// `8681+dfsg-1`, which ranks above `1.1.0` without an epoch, Debian Policy
 /// 5.6.12) and our build revision (an engine of an earlier revision of the
 /// same release lacks what this framework was built against).
 pub fn llama_cpp_min(llama_build: &str) -> String {

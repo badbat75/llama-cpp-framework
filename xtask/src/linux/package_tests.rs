@@ -205,15 +205,15 @@ const OLD: &str = concat!("llama-cpp", "-framework");
 /// `components::llama_cpp_version` and `llama_cpp_min` give them for
 /// llama.cpp v1.0.0 (pinned equal by
 /// `the_engine_version_fixtures_are_the_derived_ones`).
-const ENGINE: &str = "1:1.0.0+pai2";
-const ENGINE_MIN: &str = "1:1.0.0+pai2";
+const ENGINE: &str = "1:1.0.0+pai1";
+const ENGINE_MIN: &str = "1:1.0.0+pai1";
 
 /// The engine's version as rpm spells its epoch-version-release: epoch 1,
-/// version 1.0.0, the build revision as the release (`1:1.0.0-pai2`). The
+/// version 1.0.0, the build revision as the release (`1:1.0.0-pai1`). The
 /// engine's own spec carries exactly this in `Epoch:`/`Version:`/`Release:`
 /// and in its `Provides`, and every framework `Requires: llama.cpp >=`
 /// line names it: rpm reads that value as an EVR, and the engine package
-/// is `1:1.0.0-pai2`, not the deb spelling. The one literal stands for
+/// is `1:1.0.0-pai1`, not the deb spelling. The one literal stands for
 /// the EVR of the engine's spec, pinned equal to it by
 /// `the_rpm_spec_carries_the_engine_epoch_and_build_revision`. rpm orders
 /// the deb spelling above the EVR, so a Requires that copies it names a
@@ -222,7 +222,7 @@ const ENGINE_MIN: &str = "1:1.0.0+pai2";
 /// "1:1.0.0+pai2"))}'`, which is -1, and
 /// `rpm --eval '%{lua:print(rpm.vercmp("1:1.0.0-pai2", "1:1.0.0-pai1"))}'`,
 /// which is 1, so the EVR form does order the build revisions.
-const ENGINE_EVR: &str = "1:1.0.0-pai2";
+const ENGINE_EVR: &str = "1:1.0.0-pai1";
 
 /// A spec's epoch-version-release as rpm joins the header's tags:
 /// `Version:` and `Release:`, with `Epoch:` in front when it is there.
@@ -654,7 +654,7 @@ fn an_rpm_obsoletes_and_provides_the_old_package_of_its_component() {
     let rpm = rpm_relations(&f);
     for want in [
         format!("Obsoletes:      {OLD}-llama < 2.4.1"),
-        format!("Provides:       {OLD}-llama = 1:1.0.0-pai2"),
+        format!("Provides:       {OLD}-llama = 1:1.0.0-pai1"),
         "Conflicts:      llama-cpp".to_string(),
     ] {
         assert!(rpm.lines().any(|l| l == want), "{want} missing:\n{rpm}");
@@ -1362,7 +1362,7 @@ fn the_rpm_spec_lists_the_usr_layout() {
         "Name:           llama.cpp",
         "Epoch:          1",
         "Version:        1.0.0",
-        "Release:        pai2",
+        "Release:        pai1",
         "License:        MIT",
         "Conflicts:      llama-cpp",
     ] {
@@ -1997,8 +1997,8 @@ fn the_engine_deb_carries_its_epoch_and_requires_nothing_of_the_framework() {
     let lines: Vec<&str> = text.lines().collect();
     for want in [
         "Package: llama.cpp".to_string(),
-        "Version: 1:1.0.0+pai2".to_string(),
-        format!("Provides: {OLD}-llama (= 1:1.0.0+pai2)"),
+        "Version: 1:1.0.0+pai1".to_string(),
+        format!("Provides: {OLD}-llama (= 1:1.0.0+pai1)"),
         format!("Replaces: {OLD}, {OLD}-llama"),
         format!("Conflicts: {OLD}, {OLD}-llama, llama.cpp-tools"),
     ] {
@@ -2027,7 +2027,7 @@ fn the_engine_deb_carries_its_epoch_and_requires_nothing_of_the_framework() {
 /// the release as `Version`, and our build revision as `Release`
 /// (rpm-spec(5): Release is "the downstream packaging revision of a
 /// software version", which `+pai<N>` is; rpm-version(7): a release may
-/// hold letters, and `-` is the separator, so `pai2` and not `+pai2`).
+/// hold letters, and `-` is the separator, so `pai1` and not `+pai1`).
 /// A framework package keeps no epoch and Release 1, and its
 /// `Requires: llama.cpp >=` names that same epoch-version-release of the
 /// engine's spec; the `.deb` Depends of the same fields keeps Debian's
@@ -2062,7 +2062,7 @@ fn the_rpm_spec_carries_the_engine_epoch_and_build_revision() {
             "Name:           llama.cpp",
             "Epoch:          1",
             "Version:        1.0.0",
-            "Release:        pai2",
+            "Release:        pai1",
         ],
         "{spec}"
     );
@@ -2093,7 +2093,7 @@ fn the_rpm_spec_carries_the_engine_epoch_and_build_revision() {
     );
     let core_lines: Vec<&str> = core_spec.lines().collect();
     assert!(
-        core_lines.contains(&"Requires:       llama.cpp >= 1:1.0.0-pai2"),
+        core_lines.contains(&"Requires:       llama.cpp >= 1:1.0.0-pai1"),
         "{core_spec}"
     );
     for l in core_spec.lines().filter(|l| l.starts_with("Requires:")) {
