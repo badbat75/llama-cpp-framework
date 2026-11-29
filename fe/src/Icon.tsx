@@ -56,6 +56,8 @@ export type IconName =
   // 16 17f2.1 (fe/briefs/16-server-profiles-and-instances.md): the pencil that
   // opens the display name form, right after the page heading.
   | 'pencil'
+  // 23 A4.1: the Copy address button of the instance page's Address line.
+  | 'copy'
 
 /** The children of the svg, the shapes of the brief's list, in its order. */
 const SHAPES: Record<IconName, ReactNode> = {
@@ -93,6 +95,12 @@ const SHAPES: Record<IconName, ReactNode> = {
     <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
   ),
   square: <rect width="18" height="18" x="3" y="3" rx="2" />,
+  copy: (
+    <>
+      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    </>
+  ),
   'rotate-cw': (
     <>
       <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />

@@ -38,6 +38,7 @@ import {
   settledText,
   type Action,
 } from './run.ts'
+import { addressOf } from './instanceAddress.ts'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Loading, Lines } from './Skeleton.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
@@ -717,8 +718,25 @@ function Tile({
         <dl className="tile-facts">
           {port > 0 && (
             <div>
-              <dt>{t('server-port')}</dt>
-              <dd>{port}</dd>
+              <dt>{t('instance-address-title')}</dt>
+              <dd>
+                {(() => {
+                  // 23 A4.3: the same link as the page's, with no copy button.
+                  const address = addressOf(instance.hostname, port)
+                  if (address === null) return null
+                  return 'url' in address ? (
+                    <a
+                      href={address.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {address.url}
+                    </a>
+                  ) : (
+                    t('instance-address-local')
+                  )
+                })()}
+              </dd>
             </div>
           )}
           {tags.length > 0 && (

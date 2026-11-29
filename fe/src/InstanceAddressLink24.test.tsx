@@ -1,0 +1,305 @@
+// Brief 24 (fe/briefs/24-ux-audit.md, "A4, revised"): 23 A4.1 (the instance
+// page's Address line: a link `http://<host>:<port>/` in a new tab, the host
+// shown as the page's own host name when the record says loopback or wildcard,
+// and a 40 px Copy address button with its status), 23 A4.2 (a loopback host
+// seen from another machine says it is reachable only from the server), 23 A4.3
+// (the Overview tile's Port row is an Address row with the same link, no copy
+// button) and 23 A4.4 (an address save shows the saved address). The page's
+// own host name is read from `location.hostname`, which these tests stand in
+// for with `vi.stubGlobal('location', ...)` (jsdom's own is fixed: `localhost`).
+//
+// Assumptions the brief leaves open, named here: an IPv6 host is written with
+// brackets in the link, as a URL needs; a record with no host counts as a
+// loopback host; the link opens with `target="_blank"` and `rel` holding
+// `noopener`. The 40 px of the button, the 320 px reflow with a 39-character
+// IPv6 host and the icon's look are the designer's UX check
+// (`instance-address-line` of fe/ux/check.js).
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import App from './App.tsx'
+import {
+  before,
+  en,
+  fakeBff,
+  reply,
+  startAt,
+  type BffOptions,
+  type Instance,
+} from './test/bff.ts'
+
+beforeEach(() => startAt('#/instances/default'))
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(navigator, 'clipboard')
+  startAt('')
+})
+
+const ITEM: Instance = {
+  id: 'default',
+  engine: 'llama.cpp',
+  state: 'active',
+  port: 8580,
+  hostname: '10.0.0.9',
+}
+
+/** The page as another machine's browser would load it: `hostname` is what
+ *  `location.hostname` answers. */
+function loadedFrom(hostname: string) {
+  const real = window.location
+  vi.stubGlobal(
+    'location',
+    new Proxy(real, {
+      get(target, key) {
+        if (key === 'hostname') return hostname
+        const value = Reflect.get(target, key) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    }),
+  )
+}
+
+async function page(item: Instance, options: BffOptions = {}) {
+  startAt('#/instances/default')
+  const bff = fakeBff({ instances: [item], ...options })
+  render(<App />)
+  const main = screen.getByRole('main')
+  await within(main).findByRole('button', { name: en('run-stop') })
+  return { bff, main }
+}
+
+/** The address line's link: the one that opens `http`. */
+function addressLink(main: HTMLElement): HTMLAnchorElement | null {
+  return main.querySelector<HTMLAnchorElement>('a[href^="http"]')
+}
+
+function copyButton(main: HTMLElement): HTMLElement | null {
+  return within(main).queryByRole('button', { name: 'Copy address' })
+}
+
+// ── 23 A4.1: the link, per host ─────────────────────────────────────────────
+
+const CASES: [string, string, string | undefined, string][] = [
+  // [what, record host, the page's host, the link]
+  ['an address', '10.0.0.9', 'gpu-box.lan', 'http://10.0.0.9:8580/'],
+  ['a name', 'gpu-box.lan', 'other.lan', 'http://gpu-box.lan:8580/'],
+  ['an IPv6 address', '2001:db8::1', 'other.lan', 'http://[2001:db8::1]:8580/'],
+  ['0.0.0.0', '0.0.0.0', 'gpu-box.lan', 'http://gpu-box.lan:8580/'],
+  ['::', '::', 'gpu-box.lan', 'http://gpu-box.lan:8580/'],
+  [
+    '127.0.0.1 seen from itself',
+    '127.0.0.1',
+    undefined,
+    'http://localhost:8580/',
+  ],
+  [
+    'localhost seen from itself',
+    'localhost',
+    undefined,
+    'http://localhost:8580/',
+  ],
+]
+
+for (const [what, host, from, link] of CASES) {
+  test(`23 A4.1: ${what}: the Address line is a link of the text and the href ${link}, opening a new tab, after the Port line`, async () => {
+    if (from !== undefined) loadedFrom(from)
+    const { main } = await page({ ...ITEM, hostname: host })
+    const a = addressLink(main)
+    expect(a, 'a link to http').not.toBeNull()
+    expect(a!.textContent, 'its text').toBe(link)
+    expect(a!.getAttribute('href'), 'its href').toBe(link)
+    expect(a!.getAttribute('target'), 'a new tab').toBe('_blank')
+    expect(a!.getAttribute('rel') ?? '', 'no opener').toContain('noopener')
+    const port = main.querySelector('.instance-header .port')
+    expect(port, 'the Port line stays').not.toBeNull()
+    expect(a!.closest('.instance-header'), 'in the page header').not.toBeNull()
+    expect(before(port!, a!), 'after the Port line').toBe(true)
+  })
+}
+
+// ── 23 A4.1: Copy address ───────────────────────────────────────────────────
+
+function stubClipboard(writeText: (text: string) => Promise<void>) {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  })
+}
+
+function statusText(
+  main: HTMLElement,
+  wanted: string,
+): HTMLElement | undefined {
+  return within(main)
+    .queryAllByRole('status')
+    .find((el) => el.textContent?.trim() === wanted)
+}
+
+test('23 A4.1: Copy address is an icon button beside the link: it copies the link text and the status line says Copied.', async () => {
+  const writeText = vi.fn(() => Promise.resolve())
+  stubClipboard(writeText)
+  const { main } = await page(ITEM)
+  const button = copyButton(main)
+  expect(button, 'the button, named instance-address-copy').not.toBeNull()
+  expect(button!.tagName, 'a button').toBe('BUTTON')
+  const icon = button!.querySelector('svg.icon')
+  expect(icon, 'an icon').not.toBeNull()
+  expect(icon!.getAttribute('aria-hidden'), 'a decorative one').toBe('true')
+  expect(before(addressLink(main)!, button!), 'beside the link, after it').toBe(
+    true,
+  )
+  fireEvent.click(button!)
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+  expect(writeText.mock.calls[0]).toEqual(['http://10.0.0.9:8580/'])
+  await waitFor(() =>
+    expect(statusText(main, 'Copied.'), 'the status says it').toBeDefined(),
+  )
+  expect(
+    statusText(main, 'Not copied: select the address and copy it.'),
+  ).toBeUndefined()
+})
+
+test('23 A4.1: when the clipboard refuses, or the browser has none, the status line says Not copied: select the address and copy it.', async () => {
+  stubClipboard(() => Promise.reject(new Error('denied')))
+  const first = await page(ITEM)
+  fireEvent.click(copyButton(first.main)!)
+  await waitFor(() =>
+    expect(
+      statusText(first.main, 'Not copied: select the address and copy it.'),
+      'the refusal is said',
+    ).toBeDefined(),
+  )
+  expect(statusText(first.main, 'Copied.')).toBeUndefined()
+  cleanup()
+  Reflect.deleteProperty(navigator, 'clipboard')
+  const second = await page(ITEM)
+  fireEvent.click(copyButton(second.main)!)
+  await act(async () => {})
+  await waitFor(() =>
+    expect(
+      statusText(second.main, 'Not copied: select the address and copy it.'),
+      'no clipboard is a refusal too',
+    ).toBeDefined(),
+  )
+})
+
+// ── 23 A4.2: a loopback host seen from another machine ──────────────────────
+
+for (const host of ['127.0.0.1', '::1', 'localhost']) {
+  test(`23 A4.2: a record on ${host} loaded from another host shows instance-address-local in place of the link and the copy button`, async () => {
+    loadedFrom('gpu-box.lan')
+    const { main } = await page({ ...ITEM, hostname: host })
+    expect(
+      within(main).queryAllByText(
+        'Reachable only from the server machine itself.',
+      ),
+      'the line',
+    ).toHaveLength(1)
+    expect(addressLink(main), 'no link').toBeNull()
+    expect(copyButton(main), 'no copy button').toBeNull()
+  })
+}
+
+test('23 A4.2: the line is not shown to a page loaded from the loopback host itself, nor for an address another machine can reach', async () => {
+  const own = await page({ ...ITEM, hostname: '127.0.0.1' })
+  expect(
+    within(own.main).queryAllByText(
+      'Reachable only from the server machine itself.',
+    ),
+    'seen from itself',
+  ).toHaveLength(0)
+  cleanup()
+  loadedFrom('gpu-box.lan')
+  const lan = await page({ ...ITEM, hostname: '10.0.0.9' })
+  expect(
+    within(lan.main).queryAllByText(
+      'Reachable only from the server machine itself.',
+    ),
+    'a reachable address',
+  ).toHaveLength(0)
+})
+
+// ── 23 A4.3: the Overview tile ──────────────────────────────────────────────
+
+test('23 A4.3: the Overview tile has an Address row, no Port row, whose value is the same link, and no copy button', async () => {
+  startAt('#/')
+  fakeBff({ instances: [{ ...ITEM, port: 9090, hostname: 'gpu-box.lan' }] })
+  render(<App />)
+  const main = screen.getByRole('main')
+  const tile = (
+    await waitFor(() => {
+      const found = main.querySelector('a.tile-id')
+      if (found === null) throw new Error('no tile yet')
+      return found
+    })
+  ).closest('li') as HTMLElement
+  const rows = [...tile.querySelectorAll('dl.tile-facts > div')].map(
+    (row) =>
+      [
+        (row.querySelector('dt')?.textContent ?? '').trim(),
+        row.querySelector('dd'),
+      ] as const,
+  )
+  expect(
+    rows.map(([term]) => term),
+    'Address replaces Port',
+  ).toContain('Address')
+  expect(rows.map(([term]) => term)).not.toContain('Port')
+  const dd = rows.find(([term]) => term === 'Address')![1]!
+  const link = dd.querySelector('a')
+  expect(link, 'the value is a link').not.toBeNull()
+  expect(link!.textContent).toBe('http://gpu-box.lan:9090/')
+  expect(link!.getAttribute('href')).toBe('http://gpu-box.lan:9090/')
+  expect(link!.getAttribute('target'), 'a new tab').toBe('_blank')
+  expect(
+    within(tile).queryAllByRole('button', { name: 'Copy address' }),
+    'no copy button on the tile',
+  ).toHaveLength(0)
+})
+
+// ── 23 A4.4: after an address save ──────────────────────────────────────────
+
+test('23 A4.4: after an address save the Address line shows the saved address', async () => {
+  const bff = fakeBff({
+    instances: [ITEM],
+    instanceAddress: () => {
+      bff.setInstances([{ ...ITEM, hostname: '10.0.0.77', port: 9100 }])
+      return reply(200, { running: [], notConverged: [] })
+    },
+  })
+  render(<App />)
+  const main = screen.getByRole('main')
+  await within(main).findByRole('button', { name: en('run-stop') })
+  expect(addressLink(main)!.textContent).toBe('http://10.0.0.9:8580/')
+  const section = (
+    await within(main).findByRole('heading', {
+      level: 2,
+      name: en('instance-address-title'),
+    })
+  ).closest('section') as HTMLElement
+  fireEvent.change(
+    within(section).getByRole('textbox', { name: en('instance-address-host') }),
+    { target: { value: '10.0.0.77' } },
+  )
+  fireEvent.change(
+    within(section).getByRole('textbox', { name: en('instance-address-port') }),
+    { target: { value: '9100' } },
+  )
+  fireEvent.click(
+    within(section).getByRole('button', { name: en('instance-address-save') }),
+  )
+  await waitFor(() =>
+    expect(addressLink(main)?.textContent, 'the saved address').toBe(
+      'http://10.0.0.77:9100/',
+    ),
+  )
+})

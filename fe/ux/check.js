@@ -563,6 +563,27 @@ const STATES = [
     ],
   },
   {
+    // Brief 24 (24 A4.1, the acceptance list's 320 px line): the instance page
+    // with a 39-character IPv6 host, so the check reads the Address line, its
+    // link and the 40 px Copy address button at 320 px and at 200 % text, where
+    // the line must wrap with no sideways scroll. The keys are A4's, so until
+    // they land the button's marker names a text of "undefined", as asked.
+    name: 'instance-address-line',
+    set: 'session=admin&addr=ipv6',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      {
+        selector: 'main a[href^="http://[2001:0db8"]',
+        message: 'the Address line: a link to the instance, the IPv6 host in brackets',
+      },
+      {
+        selector: `main button[aria-label="${S['instance-address-copy']}"], main button:has(.visually-hidden:text-is("${S['instance-address-copy']}"))`,
+        message: 'the Copy address button beside the link',
+      },
+    ],
+  },
+  {
     // Brief 24 (24 A9.1): the Instance profiles list with no row, so the check
     // reads the empty sentence that names the next step, then the list's +.
     name: 'list-empty',
@@ -1797,7 +1818,7 @@ async function probed(page, state, width) {
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

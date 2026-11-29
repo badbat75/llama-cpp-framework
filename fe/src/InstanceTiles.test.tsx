@@ -23,6 +23,8 @@ const ITEM = {
   engine: 'llama.cpp',
   state: 'active',
   port: 8080,
+  // 24 A4.3: the Port row is the Address row, `http://<host>:<port>/`.
+  hostname: '10.0.0.9',
   tags: ['edge', 'v2', 'gpu'],
   instanceTags: ['v2', 'gpu'],
   boot: true,
@@ -120,23 +122,23 @@ async function openOverview(items: () => unknown[]) {
 
 // ── T1.2: the three rows, in order ──────────────────────────────────────
 
-test('12 T1.2 (as 17b.1 amends it): the tile has Port, Tags and Start at boot in this order, all three with the first render (13 N.1: the row is there with the tile)', async () => {
+test('12 T1.2 (as 17b.1 amends it): the tile has Address (24 A4.3, once Port), Tags and Start at boot in this order, all three with the first render (13 N.1: the row is there with the tile)', async () => {
   const { tile } = await openOverview(() => [ITEM])
   // The Tags value is the tile's list of chips read as its items (17b.1).
   expect(await rows(tile, 3), 'the three rows come with the tile').toEqual([
-    [en('server-port'), '8080'],
+    ['Address', 'http://10.0.0.9:8080/'],
     [en('instance-tags'), 'edge, v2, gpu'],
     [en('boot-label'), en('instances-boot-on')],
   ])
 })
 
-test('12 T1.2 (as 17b.1 amends it): the Port and Tags rows are there when the item carries no boot', async () => {
+test('12 T1.2 (as 17b.1 amends it): the Address and Tags rows are there when the item carries no boot', async () => {
   const { tile } = await openOverview(() => [{ ...ITEM, boot: null }])
   expect(
     await rows(tile, 2),
     'a null boot keeps the two rows (13 N.1)',
   ).toEqual([
-    [en('server-port'), '8080'],
+    ['Address', 'http://10.0.0.9:8080/'],
     [en('instance-tags'), 'edge, v2, gpu'],
   ])
 })
@@ -145,8 +147,8 @@ test('12 T1.2 (as 17b.1 amends it): the Port and Tags rows are there when the it
 
 describe('12 T1.3: no row for a port or tags that are not there', () => {
   const cases: [string, () => unknown[], string][] = [
-    ['port 0', () => [{ ...ITEM, port: 0 }], en('server-port')],
-    ['port absent', () => [{ ...ITEM, port: undefined }], en('server-port')],
+    ['port 0', () => [{ ...ITEM, port: 0 }], 'Address'],
+    ['port absent', () => [{ ...ITEM, port: undefined }], 'Address'],
     ['tags empty', () => [{ ...ITEM, tags: [] }], en('instance-tags')],
     ['tags absent', () => [{ ...ITEM, tags: undefined }], en('instance-tags')],
   ]

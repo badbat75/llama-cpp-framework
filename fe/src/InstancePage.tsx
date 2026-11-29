@@ -33,6 +33,7 @@ import {
   HintToggle,
 } from './Field.tsx'
 import { Icon } from './Icon.tsx'
+import { addressOf } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
 import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
@@ -430,6 +431,7 @@ export default function InstancePage({
                   {t('instance-port', String(instance.port))}
                 </p>
               )}
+              <AddressLine hostname={instance.hostname} port={instance.port} />
               <p>
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
@@ -563,6 +565,48 @@ export default function InstancePage({
           />
         </Dialog>
       )}
+    </>
+  )
+}
+
+/** The Address line of the header (23 A4.1, A4.2): a link in a new tab and the
+ * Copy address button, with the status line that says how the copy went; or,
+ * for a host only the server machine reaches, the sentence that says so. */
+function AddressLine({
+  hostname,
+  port,
+}: {
+  hostname: string | null
+  port: number
+}) {
+  const [copy, setCopy] = useState('')
+  const address = addressOf(hostname, port)
+  if (address === null) return null
+  if (!('url' in address)) return <p>{t('instance-address-local')}</p>
+  const { url } = address
+  const copyUrl = () => {
+    const done = (ok: boolean) =>
+      setCopy(
+        ok ? t('instance-address-copied') : t('instance-address-copy-failed'),
+      )
+    if (navigator.clipboard === undefined) return done(false)
+    navigator.clipboard.writeText(url).then(
+      () => done(true),
+      () => done(false),
+    )
+  }
+  return (
+    <>
+      <p>
+        <a href={url} target="_blank" rel="noopener noreferrer">
+          {url}
+        </a>{' '}
+        <button type="button" className="ot-add" onClick={copyUrl}>
+          <Icon name="copy" />
+          <span className="visually-hidden">{t('instance-address-copy')}</span>
+        </button>
+      </p>
+      <p role="status">{copy}</p>
     </>
   )
 }

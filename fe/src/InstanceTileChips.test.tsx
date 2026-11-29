@@ -463,7 +463,8 @@ test('17b.1 (rule, 15 section 10 R5): a tile chip is not focusable and carries n
     }
     // 23 A1.1: the tile ends with its run row, whose three verbs are the
     // tile's own tab stops. Outside that row the id link stays the tile's
-    // only control: a chip adds nothing focusable.
+    // only control besides the Address row's link (24 A4.3): a chip adds
+    // nothing focusable.
     const row = tile.lastElementChild as HTMLElement
     expect(
       within(row).getAllByRole('button'),
@@ -473,8 +474,11 @@ test('17b.1 (rule, 15 section 10 R5): a tile chip is not focusable and carries n
       Array.from(
         tile.querySelectorAll('a, button, input, select, textarea'),
       ).filter((c) => !row.contains(c)),
-      `${item.id}: outside the run row the id link is the tile's only control`,
-    ).toEqual([tile.querySelector('a.tile-id')])
+      `${item.id}: outside the run row the id link and the Address link are the tile's only controls`,
+    ).toEqual([
+      tile.querySelector('a.tile-id'),
+      ...tile.querySelectorAll('dl.tile-facts a[href^="http"]'),
+    ])
   }
 })
 

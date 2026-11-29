@@ -321,6 +321,23 @@ The address is the instance's (26.14), so it reads from the instance record (`ho
 - Acceptance: the link's text and `href` for each host case; copy success and refusal; the loopback
   line; the tile's link; no sideways scroll at 320 px with a 39-character IPv6 host
   ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)).
+- Rulings (designer, 2026-11-29, on the tester's open points):
+  - An IPv6 host is written in brackets in both the link text and the `href`
+    (`http://[fd00::5]:8080/`), as [RFC 3986 3.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2)
+    requires. `location.hostname` already comes bracketed for an IPv6 page host
+    ([URL standard, host serializing](https://url.spec.whatwg.org/#host-serializing)), so the code
+    must not add a second pair. The copy button copies the same text.
+  - A record whose `hostname` is `null` or empty counts as loopback. With no host, the instance
+    falls back to the server profile's `Hostname` (`launch::with_record_address`), and llama-server's
+    default is `127.0.0.1` ([its README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md),
+    `--host`). The row does not carry the profile's value, so this is the safe reading: at worst the
+    page says "only from the server machine" for an instance that listens wider.
+  - The link opens in a new tab with `target="_blank" rel="noopener noreferrer"`, both on the page
+    and on the tile. It adds no "new tab" text or icon: that is advisory
+    ([G201](https://www.w3.org/WAI/WCAG22/Techniques/general/G201)), not AA, and here the target is
+    a chat the user expects in its own tab.
+  - The tile's row label is "Address" and reuses `instance-address-title`. The page's Address line
+    uses the same key, so no new string is needed.
 
 ### A5 with A10 (M)
 

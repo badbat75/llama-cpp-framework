@@ -72,6 +72,10 @@ STATE = {
     # check.js): `listread=empty` answers the instance profile list with no row,
     # `listread=failed` answers the model profile list's read with a 500.
     "listread": "ok",
+    # Brief 24 (24 A4.1, the state `instance-address-line` of check.js):
+    # `addr=ipv6` gives the instance the widest host the line takes, a
+    # 39-character IPv6 address; the default is the loopback host.
+    "addr": "loopback",
 }
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -162,6 +166,13 @@ LONG_POOL_ROW = {
     "tags": LONG_OWN,
     "instance": None,
 }
+
+# The host of the instance the stub lists, by `addr` (24 A4.1).
+ADDR_HOSTS = {
+    "loopback": "127.0.0.1",
+    "ipv6": "2001:0db8:85a3:0000:0000:8a2e:0370:7334",  # 39 characters
+}
+
 
 def server_used_by(pid):
     # 26.16 (IP6f review R18): the instance profiles whose `server` names the
@@ -626,7 +637,7 @@ class Handler(SimpleHTTPRequestHandler):
             tags, profile = OWN_TAGS[STATE["tags"]]
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": "127.0.0.1", "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": STATE["removable"] == "1"}])
+            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": STATE["removable"] == "1"}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.

@@ -226,6 +226,11 @@ export const EN: Record<string, string> = {
   'instance-profile-switched-restart':
     'This instance now uses the instance profile {0}: restart it to apply.',
   'instance-address-title': 'Address',
+  // Brief 24 (24 A4.1, A4.2): the address line of the instance page's header.
+  'instance-address-copy': 'Copy address',
+  'instance-address-copied': 'Copied.',
+  'instance-address-copy-failed': 'Not copied: select the address and copy it.',
+  'instance-address-local': 'Reachable only from the server machine itself.',
   'instance-address-host': 'Host',
   'instance-address-host-hint':
     'The address it listens on: 127.0.0.1 for this machine only, 0.0.0.0 for every interface.',
@@ -384,7 +389,6 @@ export const EN: Record<string, string> = {
   'server-sdk-intro':
     "Settings of the GPU vendor's own libraries, passed to llama-server as environment variables at launch. They are not llama.cpp flags: nothing checks their values, and each one only affects its own backend.",
   'server-cuda-and-rocm': 'CUDA and ROCm',
-  'server-port': 'Port',
   'server-base-url': 'Base URL',
   'server-base-url-hint':
     'The address integrations use (opencode.json and Claude Code).\nDefault: built from host and port, with /v1 added for opencode.json; the default shown is that of the saved settings. Untick default to enter your own, for a proxy or gateway.',

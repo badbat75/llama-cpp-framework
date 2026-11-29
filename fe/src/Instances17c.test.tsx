@@ -830,7 +830,7 @@ test('16 17c.4a: the Overview tile shows the new instance by the name InstanceLi
   const items = within(tiles).getAllByRole('listitem')
   expect(items, 'two tiles').toHaveLength(2)
   const tile = items[1]!
-  const link = within(tile).getByRole('link')
+  const link = tile.querySelector('a.tile-id') as HTMLElement
   expect(link.getAttribute('href'), 'the tile links to the page').toBe(
     instanceHref(STOPPED.id),
   )
@@ -1267,10 +1267,11 @@ test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, t
   // on in a visually hidden span (24 A1.3, Instances.tsx 736, pinned by
   // OverviewRun.test.tsx 456-481).
   expect(
-    names.slice(at - 4, at),
-    'the tile comes last, before the +: its link and its three run buttons',
+    names.slice(at - 5, at),
+    'the tile comes last, before the +: its link, the Address link of 24 A4.3 and its three run buttons',
   ).toEqual([
     `${LAB_NAME}${en('instance-id-said', STOPPED.id)}`,
+    'http://localhost:9090/',
     `${en('run-start')} ${LAB_NAME}`,
     `${en('run-stop')} ${LAB_NAME}`,
     `${en('run-restart')} ${LAB_NAME}`,
@@ -1300,26 +1301,30 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
   const at = names.indexOf(en('instance-name-edit'))
   expect(at, 'the pencil is a stop').toBeGreaterThan(-1)
   expect(
-    names.slice(at, at + 5),
-    'the head: the pencil, the three verbs, Remove last',
+    names.slice(at, at + 7),
+    'the head: the pencil, the Address link and Copy address (24 A4.1), the three verbs, Remove last',
   ).toEqual([
     en('instance-name-edit'),
+    'http://localhost:9090/',
+    en('instance-address-copy'),
     en('run-start'),
     en('run-stop'),
     en('run-restart'),
     en('instance-remove'),
   ])
-  expect(names.slice(at + 5, at + 7), 'Start at boot follows the head').toEqual(
+  expect(names.slice(at + 7, at + 9), 'Start at boot follows the head').toEqual(
     [`${en('field-about')} ${en('boot-label')}`, en('boot-toggle')],
   )
   const group = await openConfirm(main)
   const open = tabbable().map(nameOf)
   const opened = open.indexOf(en('instance-name-edit'))
   expect(
-    open.slice(opened, opened + 7),
+    open.slice(opened, opened + 9),
     'the group’s two buttons are the stops right after Remove, and the boot field follows them',
   ).toEqual([
     en('instance-name-edit'),
+    'http://localhost:9090/',
+    en('instance-address-copy'),
     en('run-start'),
     en('run-stop'),
     en('run-restart'),

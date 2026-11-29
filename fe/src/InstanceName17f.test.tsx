@@ -85,7 +85,9 @@ afterEach(() => {
 test('16 17f.1: the name of an item is its label when it is a non-empty string, instance-name-auto with the engine and the port when the port is above 0, and the id when there is neither', async () => {
   const { main } = await open('#/')
   await screen.findByRole('heading', { level: 2, name: en('instances-title') })
-  const links = within(await tilesList(main)).getAllByRole('link')
+  const links = [
+    ...(await tilesList(main)).querySelectorAll<HTMLElement>('a.tile-id'),
+  ]
   expect(
     links.map((a) => shownText(a)),
     'the visible text of each tile link is the name of its item, in the list ' +
@@ -111,7 +113,9 @@ test('16 17f.1: the reader takes a label that is missing, null, the empty string
   ]
   const { main } = await open('#/', { instances: itemsAnswer(() => shapes) })
   await screen.findByRole('heading', { level: 2, name: en('instances-title') })
-  const links = within(await tilesList(main)).getAllByRole('link')
+  const links = [
+    ...(await tilesList(main)).querySelectorAll<HTMLElement>('a.tile-id'),
+  ]
   const auto = en('instance-name-auto', 'llama.cpp', '9931')
   expect(
     links.slice(0, 4).map((a) => shownText(a)),
