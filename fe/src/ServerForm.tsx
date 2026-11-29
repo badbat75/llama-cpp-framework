@@ -11,6 +11,7 @@ import { flushSync } from 'react-dom'
 import { call, isRecord } from './api.ts'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
+import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
   CheckboxField,
@@ -86,6 +87,32 @@ type Draft = {
 }
 
 type Key = keyof Draft
+
+/** The five cards of the form in page order (23 K.13): the ids the memory of
+ * `pai-cards:server-profile` keeps. */
+const CARD_IDS = ['network', 'resources', 'advanced', 'snapshots', 'sdk']
+
+/** The card each key sits in, for the focus moves that open it first (K.15). */
+const CARD_OF: Record<Key, string> = {
+  OpencodeBaseUrl: 'network',
+  OpencodeApiKey: 'network',
+  Threads: 'resources',
+  ThreadsBatch: 'resources',
+  ModelsMax: 'resources',
+  ModelsMemoryMargin: 'resources',
+  ModelsDir: 'resources',
+  Webui: 'advanced',
+  WebuiMcpProxy: 'advanced',
+  LogVerbosity: 'advanced',
+  SaveStateOnShutdown: 'snapshots',
+  StateDir: 'snapshots',
+  RocblasUseHipblaslt: 'sdk',
+  RocmHostMemoryGtt: 'sdk',
+  RocprofAttach: 'sdk',
+  CudaAllreduce: 'sdk',
+  CudaDisableGraphs: 'sdk',
+  AttnRotDisable: 'sdk',
+}
 
 /** The switch that enables a dependent field (5.3). */
 const SWITCH_OF: Partial<Record<Key, Key>> = {
@@ -473,8 +500,21 @@ export default function ServerForm({
   // 2h.4b's 198c).
   const askReload = useAsk(dirty, onReload, () => element('reload')?.focus())
 
-  /** Focus on a field: its control, else its default box, else its switch (34b). */
+  // 23 K.13: the cards fold, all open on a first arrival, and the last layout is
+  // remembered for the page kind; a save keeps it as it is.
+  const memory = useCardMemory('server-profile', CARD_IDS, [])
+  /** The props that make a card of this form collapsible. */
+  const folding = (id: string) => ({
+    open: memory.isOpen(id),
+    onToggle: () => memory.toggle(id),
+    bodyId: `${fid}-${id}-card`,
+  })
+
+  /** Focus on a field: its control, else its default box, else its switch
+   * (34b), the card that holds it opened first (23 K.15). */
   function focusField(key: string) {
+    const card = CARD_OF[key as Key]
+    if (card !== undefined) memory.open(card)
     const control = element(`${key}-control`)
     if (control !== null && !control.disabled) {
       control.focus()
@@ -613,7 +653,8 @@ export default function ServerForm({
 
   return (
     <>
-      <Card title={t('server-network')}>
+      <CardControls memory={memory} />
+      <Card title={t('server-network')} {...folding('network')}>
         <DefaultBoxField
           id={`${fid}-OpencodeBaseUrl`}
           label={t('server-base-url')}
@@ -637,7 +678,7 @@ export default function ServerForm({
           onText={text('OpencodeApiKey')}
         />
       </Card>
-      <Card title={t('server-resources')}>
+      <Card title={t('server-resources')} {...folding('resources')}>
         <DefaultBoxField
           id={`${fid}-Threads`}
           label={t('server-cpu-threads')}
@@ -697,7 +738,7 @@ export default function ServerForm({
           onChange={(s) => edit('ModelsDir', s)}
         />
       </Card>
-      <Card title={t('server-advanced')}>
+      <Card title={t('server-advanced')} {...folding('advanced')}>
         <CheckboxField
           id={`${fid}-Webui`}
           label={t('server-web-ui')}
@@ -727,7 +768,11 @@ export default function ServerForm({
           onChange={(s) => edit('LogVerbosity', s)}
         />
       </Card>
-      <Card title={t('server-snapshots')} intro={t('server-snapshots-intro')}>
+      <Card
+        title={t('server-snapshots')}
+        intro={t('server-snapshots-intro')}
+        {...folding('snapshots')}
+      >
         <CheckboxField
           id={`${fid}-SaveStateOnShutdown`}
           label={t('server-save-on-shutdown')}
@@ -748,7 +793,11 @@ export default function ServerForm({
           onChange={(s) => edit('StateDir', s)}
         />
       </Card>
-      <Card title={t('server-sdk')} intro={t('server-sdk-intro')}>
+      <Card
+        title={t('server-sdk')}
+        intro={t('server-sdk-intro')}
+        {...folding('sdk')}
+      >
         <div className="subgroup">
           <h4>{'CUDA'}</h4>
           <p className="intro">{t('server-cuda-nothing')}</p>

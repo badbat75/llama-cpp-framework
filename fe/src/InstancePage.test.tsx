@@ -1167,6 +1167,9 @@ const TAB_PATH_FORM = [
   en('server-profile-back'),
   // 17a.5: the one Value row, the instance that runs this profile.
   'default',
+  // 23 K.14, K.1: the Cards group, then each card's toggle before its fields.
+  en('cards-expand-all'),
+  en('cards-collapse-all'),
   // 22 L2.B1 (the user's ruling of 2026-11-26) moved the bar to the end of the
   // form: its stops close the path, below (test 6 had them there, 22 D2.5 put
   // them at the top, L2.B1 moved them back). 22 D4.30 puts the page's Delete at
@@ -1174,24 +1177,28 @@ const TAB_PATH_FORM = [
   // aria-disabled keeps the stop (22 D4.2).
   ...[
     // 26.16: no Port and no Bind to, the address is the instance's.
-    [about('Base URL'), en('option-default')],
+    [en('server-network'), about('Base URL'), en('option-default')],
     [
       about('API key'),
       en('field-no-key'),
       en('server-api-key'),
       en('field-show'),
     ],
-    [about('CPU threads'), en('field-auto')],
+    [en('server-resources'), about('CPU threads'), en('field-auto')],
     [about('Batch threads'), en('field-auto'), 'Batch threads'],
     [about('Max models'), en('option-default')],
     [about('Memory margin'), en('option-default'), 'Memory margin'],
     [about('Models folder'), 'Models folder'],
-    [about('Web UI'), en('server-web-ui-toggle')],
+    [en('server-advanced'), about('Web UI'), en('server-web-ui-toggle')],
     [about('Web UI MCP proxy'), en('server-mcp-proxy-toggle')],
     [about('Log level'), 'Log level'],
-    [about('Save on shutdown'), en('server-save-on-shutdown-toggle')],
+    [
+      en('server-snapshots'),
+      about('Save on shutdown'),
+      en('server-save-on-shutdown-toggle'),
+    ],
     [about('Snapshot folder'), 'Snapshot folder'],
-    [about('hipBLASLt'), 'hipBLASLt'],
+    [en('server-sdk'), about('hipBLASLt'), 'hipBLASLt'],
     // 25 GT2.5: the new checkbox, between hipBLASLt and Profiler attach.
     [about('Host memory as GTT'), en('server-rocm-gtt-toggle')],
     [about('Profiler attach'), en('server-profiler-attach-toggle')],

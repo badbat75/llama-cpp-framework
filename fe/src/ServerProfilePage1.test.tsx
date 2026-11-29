@@ -109,7 +109,12 @@ function status(main: HTMLElement): HTMLElement {
   })
   const all = within(main)
     .getAllByRole('status')
-    .filter((s) => before(h2, s))
+    .filter(
+      (s) =>
+        before(h2, s) &&
+        s.closest('[role="group"]')?.getAttribute('aria-label') !==
+          en('cards-controls-label'),
+    )
   expect(all, 'one status line after the h2').toHaveLength(1)
   return all[0]!
 }

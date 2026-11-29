@@ -232,7 +232,12 @@ function saveStatus(main: HTMLElement): HTMLElement {
   const h2 = serverTitle(main)
   const all = within(main)
     .getAllByRole('status')
-    .filter((s) => before(h2, s))
+    .filter(
+      (s) =>
+        before(h2, s) &&
+        s.closest('[role="group"]')?.getAttribute('aria-label') !==
+          en('cards-controls-label'),
+    )
   expect(all, 'one status line in the Server section').toHaveLength(1)
   return all[0]!
 }

@@ -808,7 +808,7 @@ const STATES = [
     ],
     open: {
       click: '#server-profile-delete',
-      then: 'main [role="group"]',
+      then: 'main .confirm-group',
     },
   },
   {
@@ -1162,6 +1162,22 @@ const STATES = [
     set: 'session=admin',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: `main [role="group"] button:has-text("${S['cards-collapse-all']}")`,
+        then: `main [role="group"] [role="status"]:has-text("${S['cards-all-collapsed']}")`,
+      },
+    ],
+  },
+  {
+    // Brief 23 (23 K.17, K2's state): the server profile page with Collapse all
+    // pressed, the same markers as `model-profile-collapsed`, so the check reads
+    // the five cards closed at 320 px and at 200 % text. The keys are K1's, and
+    // the group is K2's: until it stands on this page the click finds nothing.
+    name: 'server-profile-collapsed',
+    set: 'session=admin&key=shown',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
     opens: [
       {
         click: `main [role="group"] button:has-text("${S['cards-collapse-all']}")`,

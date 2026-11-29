@@ -133,6 +133,17 @@ function saveButton(main: HTMLElement): HTMLElement {
   return within(main).getByRole('button', { name: en('save-button') })
 }
 
+/** Expand all and Collapse all (23 K.14), in the Cards group. */
+function controls(main: HTMLElement) {
+  const g = within(main).getByRole('group', {
+    name: en('cards-controls-label'),
+  })
+  return {
+    expand: within(g).getByRole('button', { name: en('cards-expand-all') }),
+    collapse: within(g).getByRole('button', { name: en('cards-collapse-all') }),
+  }
+}
+
 function discardButton(main: HTMLElement): HTMLElement {
   return within(main).getByRole('button', { name: en('save-discard') })
 }
@@ -153,9 +164,18 @@ function sectionStatuses(main: HTMLElement): HTMLElement[] {
     level: 2,
     name: en('server-title'),
   })
-  return within(main)
-    .queryAllByRole('status')
-    .filter((s) => before(h2, s))
+  return (
+    within(main)
+      .queryAllByRole('status')
+      // 23 K.14: the Cards group holds a status of its own (empty at rest,
+      // CollapsibleCards2.test.tsx): the section's statuses here are the bar's.
+      .filter(
+        (s) =>
+          before(h2, s) &&
+          s.closest('[role="group"]')?.getAttribute('aria-label') !==
+            en('cards-controls-label'),
+      )
+  )
 }
 
 /** True when the control cannot be used: disabled, or aria-disabled. */
@@ -2322,6 +2342,9 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
   await within(nav).findByRole('link', { name: 'coder' })
   const about = (label: string) =>
     within(main).getByRole('button', { name: `${en('field-about')} ${label}` })
+  // 23 K.1, K.14: the Cards group, then each card's toggle before its fields.
+  const toggle = (titleKey: string) =>
+    within(main).getByRole('button', { name: en(titleKey) })
   const expected: [string, HTMLElement][] = [
     // 17a.5: on this page the stops open with the back link and the Used by
     // row; the run buttons and Start at boot stayed on the instance page.
@@ -2331,12 +2354,16 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
     ],
     ['Used by link', within(main).getByRole('link', { name: 'default' })],
     // 26.16: no Port and no Bind to, the address is the instance's.
+    ['Expand all', controls(main).expand],
+    ['Collapse all', controls(main).collapse],
+    ['Network toggle', toggle('server-network')],
     ['About Base URL', about('Base URL')],
     ['Base URL default', check(main, 'Base URL', en('field-default'))],
     ['About API key', about('API key')],
     ['No key', check(main, 'API key', en('field-no-key'))],
     ['API key', apiKey(main)],
     ['Show', show(main)],
+    ['Resources toggle', toggle('server-resources')],
     ['About CPU threads', about('CPU threads')],
     ['CPU threads auto', check(main, 'CPU threads', en('field-auto'))],
     ['About Batch threads', about('Batch threads')],
@@ -2352,6 +2379,7 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
     ['Memory margin', box(main, 'Memory margin')],
     ['About Models folder', about('Models folder')],
     ['Models folder', box(main, 'Models folder')],
+    ['Advanced toggle', toggle('server-advanced')],
     ['About Web UI', about('Web UI')],
     ['Web UI', check(main, 'Web UI', en('server-web-ui-toggle'))],
     ['About Web UI MCP proxy', about('Web UI MCP proxy')],
@@ -2361,6 +2389,7 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
     ],
     ['About Log level', about('Log level')],
     ['Log level', select(main, 'Log level')],
+    ['Snapshots toggle', toggle('server-snapshots')],
     ['About Save on shutdown', about('Save on shutdown')],
     [
       'Save on shutdown',
@@ -2368,6 +2397,7 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
     ],
     ['About Snapshot folder', about('Snapshot folder')],
     ['Snapshot folder', box(main, 'Snapshot folder')],
+    ['SDK toggle', toggle('server-sdk')],
     ['About hipBLASLt', about('hipBLASLt')],
     ['hipBLASLt', select(main, 'hipBLASLt')],
     // 25 GT2.5: the new checkbox sits between hipBLASLt and Profiler attach.
