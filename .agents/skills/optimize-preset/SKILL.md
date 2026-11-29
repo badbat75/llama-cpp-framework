@@ -143,15 +143,19 @@ apply.
    batch is paid there, in full, even though only 8 experts are used per token. The same model with
    the experts of 0..11 overridden instead wants only 7 472 MiB at 512, so the split depth moves the
    reserve too: measure each shape, do not carry a number across shapes.
-   **The prefill is dispatch bound, not bandwidth bound** (measured 2026-11-29 with `rocm-smi
-   --showuse` sampled during a prefill): both cards read 99% busy while the weight traffic is
-   `3.05 GiB/token x 199 t/s` = 650 GB/s, 25% of the 2 660 GB/s the two cards offer. The graph has
-   `nodes = 13667` per batch because this arch builds one node per expert (128 per block, not one
-   fused `MUL_MAT_ID`), and the scheduler reallocates it every batch (`sched_graph_realloc ... n_same`
-   climbing). So prefill gains come from tokens per expert (bigger `ubatch-size`), not from a smaller
-   quantization, which halves the bytes but keeps the 13 667 kernels. Measured: 178.95 t/s at 128,
-   197.96 at 256, 218-224 at 512, 222-234 at 768 (same, for 6 GiB more buffer), so the batch line ends
-   at 512 on this model and the next lever is not a bigger one.
+   **The split was the prefill bottleneck, not the kernels** (measured 2026-11-29/30): the two-card
+   shape (`split-mode layer` + override of blocks 0..17) ran 186-234 t/s with both cards 99% busy at
+   650 GB/s of 2 660 and the graph cut into `splits = 595` per batch; the same model on ONE card
+   (`device = ROCm0`, no override, IQ4_NL, `ubatch 384`) ran a 12 743-token prompt at 792-1013 t/s,
+   3.4-4.4x, with `splits = 2` and a 9 664 MiB reserve. The MoE graph is fused (`build_moe_ffn` calls
+   `ggml_mul_mat_id`, `src/llama-graph.cpp:1935`) and `flash_attn` was already enabled, so the cost
+   was the per-batch crossings of the split, not per-expert kernels. **Measure the single-card
+   fallback before tuning any two-card MoE shape.** The batch curve 178.95 t/s at 128, 197.96 at 256,
+   218-224 at 512 belongs to that split layout, not to the model. A smaller quantization only helps
+   by making the single-card shape FIT (IQ4_NL 16 331 weights vs Q8_0 25 581: only the former leaves
+   room for the 9 664 reserve), which is worth 4x, far above its ~5% as a same-shape swap.
+   `ubatch 512` does not fit the single-card shape at `parallel 2` (12 885 MiB asked, OOM at
+   00:16): 384 does, with ~2 GiB of headroom.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute. `f16` is not universally available on gfx1201 (R9700):

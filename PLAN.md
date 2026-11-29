@@ -1478,6 +1478,16 @@ Slices:
     (`cached n_tokens = 10106, memory_seq_rm [10106, end)`), so the 2-minute prefill is paid once per
     prefix, not per request. Pipeline parallelism is not a lever here: with the loop on one card there
     is no second stage.
+- Resolution 2026-11-30: the bottleneck was the SPLIT, not the kernels. The IQ4_NL on ONE card
+  (`device = ROCm0`, no override, `ubatch 384`) ran a 12 743-token prompt at 792-1013 t/s (3.4-4.4x
+  the two-card 186-234), `splits` 595 -> 2, reserve 9 664 MiB. The earlier "one node per expert, no
+  fused MUL_MAT_ID" reading was wrong: `build_moe_ffn` calls `ggml_mul_mat_id`
+  (`src/llama-graph.cpp:1935`) and `flash_attn` was already enabled ("required for quantized V
+  cache"). `ubatch 512` OOMs on one card (12 885 MiB asked, 00:16); 384 fits with ~2 GiB headroom.
+  Q8_0 cannot take the single-card shape (25 581 weights + 9 664 + 4 607 KV > 32 624), so its
+  two-card entry stays ~200 t/s. The starvation line above repeated at 00:17:40 (concurrent slot at
+  8.24 t/s decode while the 12.7k prompt held the batch). The merged skill notes supersede the
+  dispatch-bound paragraph there.
 - IK2, the estimator: the full-GPU memory estimate the manager checks before applying a profile models
   a layer split over `n_layer_all + 1` positions (`crates/app/src/gpu_split.rs`), which is not what
   llama.cpp does for a looped architecture, so the manager accepted this entry as fitting. Read the
