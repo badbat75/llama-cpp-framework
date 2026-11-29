@@ -1488,6 +1488,47 @@ Done when: inkling starts and answers a completion on the two cards with its cam
 and the estimate refuses a looped entry whose real split does not fit, pinned by a test.
 
 
+### 17. The instance entry page cannot remove a key
+
+Found 2026-11-29 while the user configured the `inkling` instance from the web UI: on
+`#/profiles/instance/inkling/models/Inkling-2-Mini-Q8_0`, turning the model's `load-on-startup` off
+answers "Not saved: The request was refused (model-profiles-malformed)" and writes nothing (the
+manager's journal records no `set_instance_profile_model` at that moment).
+
+The two sides of one contract disagree. `fe/src/ModelProfileCards.tsx` `selectSend` answers `null`
+for the state a select's `absent` names, because removing the key is how a select is turned off, and
+`fe/src/InstanceProfileModelEntry.tsx` sends `{...loaded.values, ...changes}`;
+`crates/bff/src/instance_pool.rs` `values_of` takes `value.as_str()` only, so one `null` refuses the
+whole body with 422 `model-profiles-malformed`. The model profile's own save already reads
+`Value::Null` as the key's removal (`parse_body`, `model_profiles.rs`), so the two routes differ on a
+rule `fe/briefs/api-contract.md` never states: its instance profile routes table says only that a
+body with no revision is 422 `model-profiles-malformed`.
+
+- Fix: `values_of` takes `null` as the removal, the empty value the manager's
+  `SetInstanceProfileModel` reads as "remove", and any other non-string is still 422; a bff test
+  sends `{"values": {"load-on-startup": null}, "revision": <the read's>}` and expects the key gone
+  and the new revision answered; the contract table's line says it.
+- The workaround that unblocked the user, and stays useful: `pai instance-profile placement
+  <profile> <model> key=` removes a key through the manager.
+
+Done when the entry page turns a select back to its absent state, the bff test pins the `null`, and
+the contract line names it.
+
+### 18. `pai model-profile download` refuses the engine's first state
+
+Found 2026-11-29, the user asking for the IQ4_NL quantization of Inkling-2-Mini: the command answers
+`llama-server download protocol error: unexpected child state 'loading'` before a byte, and no model
+profile is created. The installed engine (v1.1.0, build 12774) sends
+`cmd_child_to_router:state:{"state":"loading","payload":{"stages":["text_model"],...}}` first and the
+download state after it; `crates/app/src/hf.rs:1032` requires `state == "downloading"`, and
+`hf_tests.rs:1270` pins `loading` as an error, so the test changes with the fix. The engine's order is
+the protocol now: read `loading` as progress and keep reading until `downloading`, or skip a state the
+command does not know.
+
+Done when `pai model-profile download` fetches a quantization and creates its model profile against
+the installed engine, pinned by a test.
+
+
 ## Waiting for the user
 
 - **ROCm host memory as GTT, confirmed under load on Strata 2026-11-24** (found by the strata-framework agent, 2026-11-24; the user
