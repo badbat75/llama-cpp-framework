@@ -17,6 +17,7 @@ use pai_core::isolated::isolated;
 
 mod deps_lint;
 mod lock_walk;
+mod mod_readers;
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -126,15 +127,6 @@ fn restore_reads_the_instance_state_dir_e2e() {
     isolated(
         "tests::restore_reads_the_instance_state_dir_e2e",
         crate::slot_state::restore_reads_the_instance_state_dir_e2e,
-    );
-}
-
-#[test]
-fn api_key_withheld_e2e() {
-    // ── opencode.json's apiKey when the manager withheld it (integrations.rs)
-    isolated(
-        "tests::api_key_withheld_e2e",
-        crate::integrations::api_key_withheld_e2e,
     );
 }
 

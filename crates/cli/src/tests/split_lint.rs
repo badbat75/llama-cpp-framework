@@ -107,7 +107,8 @@ fn stop_and_close_still_closes_the_gui() {
 #[test]
 fn the_strings_name_pai_for_commands() {
     let mut hits = Vec::new();
-    for file in ["cli.toml", "en_US.toml"] {
+    {
+        let file = "cli.toml";
         let text = read(&format!("core/strings/{file}"));
         for (n, line) in text.lines().enumerate() {
             for cmd in [
@@ -136,7 +137,8 @@ fn the_strings_name_pai_for_commands() {
 #[test]
 fn the_strings_never_name_the_retired_command() {
     let mut hits = Vec::new();
-    for file in ["cli.toml", "en_US.toml"] {
+    {
+        let file = "cli.toml";
         let text = read(&format!("core/strings/{file}"));
         for (n, line) in text.lines().enumerate() {
             if line.contains("pai preset") {

@@ -15,24 +15,15 @@ fn parse(args: &[&str]) -> Result<ManagerCommand, ArgsError> {
 #[test]
 fn the_two_resource_refusals_carry_their_next_step() {
     use crate::manager::service::ManagerError;
-    const GUI_OVER_MEMORY: &str = "`{0}` does not fit the GPU memory of instance `{1}`: it needs {2} MiB, the node has {3} MiB. To make it fit, lower its Context size, or pick a smaller K-cache type or V-cache type.";
     const CLI_OVER_MEMORY: &str = "`{0}` does not fit the GPU memory of instance `{1}`: it needs {2} MiB, the node has {3} MiB. To make it fit, lower its ctx-size, or pick a smaller cache-type-k or cache-type-v.";
-    const GUI_MODEL_MISSING: &str = "`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or pick another Model file for the profile.";
     const CLI_MODEL_MISSING: &str = "`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or set the profile's model to another file.";
-    for (name, file, over_memory, model_missing) in [
-        (
+    {
+        let (name, file, over_memory, model_missing) = (
             "cli.toml",
             include_str!("../../core/strings/cli.toml"),
             CLI_OVER_MEMORY,
             CLI_MODEL_MISSING,
-        ),
-        (
-            "en_US.toml",
-            include_str!("../../core/strings/en_US.toml"),
-            GUI_OVER_MEMORY,
-            GUI_MODEL_MISSING,
-        ),
-    ] {
+        );
         let table = crate::strings::parse(file);
         assert_eq!(
             table
@@ -59,7 +50,7 @@ fn the_two_resource_refusals_carry_their_next_step() {
         .expect("the refusal crosses the wire");
     assert_eq!(
         back.text(),
-        "`qwen` does not fit the GPU memory of instance `default`: it needs 1446 MiB, the node has 512 MiB. To make it fit, lower its Context size, or pick a smaller K-cache type or V-cache type."
+        "`qwen` does not fit the GPU memory of instance `default`: it needs 1446 MiB, the node has 512 MiB. To make it fit, lower its ctx-size, or pick a smaller cache-type-k or cache-type-v."
     );
 }
 
@@ -96,8 +87,7 @@ fn parse_args_refuses_the_vulkan_probe_with_an_argument() {
 /// The subcommand is hidden: the manager spawns it, nobody types it, so the
 /// usage the manager prints for a bad command line (and the refusal of an
 /// unknown command, which repeats it) must not offer it. The manager is a
-/// command line, so its usage lives in the CLI's file: `en_US.toml` carries
-/// no `manager-*` key at all (the 16 of them are in `cli.toml`).
+/// command line, so its usage lives in the CLI's file, `cli.toml`.
 #[test]
 fn the_usage_never_offers_the_hidden_subcommand() {
     let table = crate::strings::parse(include_str!("../../core/strings/cli.toml"));

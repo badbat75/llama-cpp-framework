@@ -8,6 +8,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 ## How to
 
 - Run every ad-hoc script under a hard timeout: `timeout 120 python3 - <<'EOF'`, never a bare `python3 -` heredoc. Two rewrite scripts with backtracking regexes outlived their run and spun at 100% CPU for 13.5 h (2026-11-26); prefer plain string edits to multi-line regexes over whole files.
+- Merging one strings file into another (GR2): enumerate the keys production code asks (the literals after
+  `strings::t(`/`fill(`/`key(`, each source cut at its first `#[cfg(test)]`) and move each `key = "text"` line
+  verbatim; the keys only the deleted modules asked stay behind (135 asked, 112 moved, 23 dead with them).
+  Check the merged file parses (`tomllib`) and that no moved line carries an em-dash.
 
 ### Working in the shared tree
 
@@ -88,6 +92,11 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 - Capture a loop's output before judging it: `out=$(eval "$c" 2>&1); code=$?`, then print `exit=$code`
   and the warning count. Judge from `FAILED`/`panicked`/`error`.
+- Deleting a file the tests `include_str!` (GR2 deleted `crates/core/strings/en_US.toml`, 22 such pins):
+  `cargo test --no-run` can answer `Finished` and exit 0 off the cached compilation, replaying stale
+  warnings, because a missing dep-info entry does not dirty the fingerprint. Measure that red with
+  `cargo clippy -p <crate> --all-targets` (fresh fingerprints, it names every `couldn't read`), and prove
+  production green with the same command WITHOUT `--all-targets`.
 - Enumerate a crate's test targets with `--no-fail-fast`.
 - `isolated` (core's `isolated.rs`) re-runs the child test with `--exact <path> --include-ignored`: a TS2
   phase test is `#[ignore]`d so it fails nothing in the suite alone, and `--exact` without

@@ -352,10 +352,7 @@ fn placeholders(text: &str) -> usize {
 
 #[test]
 fn every_error_key_is_in_both_strings_files_with_its_placeholders() {
-    for file in [
-        include_str!("../strings/cli.toml"),
-        include_str!("../strings/en_US.toml"),
-    ] {
+    for file in [include_str!("../strings/cli.toml")] {
         let table = crate::strings::parse(file);
         for (key, n) in KEYS {
             let text = table.get(key).unwrap_or_else(|| panic!("{key} missing"));
@@ -366,10 +363,10 @@ fn every_error_key_is_in_both_strings_files_with_its_placeholders() {
 
 #[test]
 fn every_error_renders_its_own_text() {
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
+    let gui = crate::strings::parse(include_str!("../strings/cli.toml"));
     let fill = |key: &str, arg: &str| {
         gui.get(key)
-            .unwrap_or_else(|| panic!("{key} missing from en_US.toml"))
+            .unwrap_or_else(|| panic!("{key} missing from cli.toml"))
             .replace("{0}", arg)
     };
     for (error, expected) in [
@@ -387,13 +384,13 @@ fn every_error_renders_its_own_text() {
         (
             ClientError::NoServerProfile("big".into()),
             gui.get("client-no-server-profile")
-                .expect("client-no-server-profile in en_US.toml")
+                .expect("client-no-server-profile in cli.toml")
                 .clone(),
         ),
         (
             ClientError::ServerProfileInUse("big".into(), "lan-2".into()),
             gui.get("client-server-profile-in-use")
-                .expect("client-server-profile-in-use in en_US.toml")
+                .expect("client-server-profile-in-use in cli.toml")
                 .replace("{0}", "big")
                 .replace("{1}", "lan-2"),
         ),
@@ -434,10 +431,10 @@ fn a_server_profile_that_exists_decodes_to_its_own_error() {
         !matches!(e, ClientError::Other(_)),
         "a known reply must not land in Other: {e:?}"
     );
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
+    let gui = crate::strings::parse(include_str!("../strings/cli.toml"));
     let text = gui
         .get("client-server-profile-exists")
-        .expect("client-server-profile-exists in en_US.toml")
+        .expect("client-server-profile-exists in cli.toml")
         .replace("{0}", "big");
     assert_eq!(e.text(), text, "{e:?}");
     assert!(e.text().contains("big"), "the text names the profile");
@@ -446,21 +443,9 @@ fn a_server_profile_that_exists_decodes_to_its_own_error() {
 /// The address-in-use sentence names the holder of the address and
 /// nothing beside it: no lead-in, so it reads the same for a competing
 /// instance and for the web service, whose name is longer than any
-/// instance's. The GUI's file, byte for byte.
+/// instance's. The strings file, byte for byte.
 #[test]
-fn the_address_in_use_text_of_the_gui_file_names_only_the_holder() {
-    assert_eq!(
-        crate::strings::parse(include_str!("../strings/en_US.toml"))
-            .get("client-address-in-use")
-            .expect("client-address-in-use in en_US.toml"),
-        "{0} already uses that address and port."
-    );
-}
-
-/// The same sentence in the CLI's file, byte for byte: the two files say
-/// the same thing, only the GUI's is read by `text()` here.
-#[test]
-fn the_address_in_use_text_of_the_cli_file_names_only_the_holder() {
+fn the_address_in_use_text_names_only_the_holder() {
     assert_eq!(
         crate::strings::parse(include_str!("../strings/cli.toml"))
             .get("client-address-in-use")

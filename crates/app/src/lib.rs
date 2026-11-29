@@ -19,8 +19,6 @@ pub mod hf_fit;
 pub mod http;
 #[cfg(any(target_os = "linux", windows))]
 pub mod hwmon;
-pub mod integrations;
-pub mod kv_cache;
 pub mod linked_files;
 pub mod migration;
 pub mod model_profiles;
@@ -35,7 +33,6 @@ pub mod sha256;
 pub mod slot_state;
 pub mod startup;
 pub mod tensor_override;
-pub mod tensor_picker;
 
 #[cfg(test)]
 mod tests;

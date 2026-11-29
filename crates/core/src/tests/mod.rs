@@ -14,6 +14,7 @@
 use crate::isolated::isolated;
 
 mod redirect_lint;
+mod strings_lint;
 
 #[test]
 fn instance_paths_e2e() {

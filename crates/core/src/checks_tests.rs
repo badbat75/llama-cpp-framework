@@ -115,11 +115,9 @@ fn placeholders(text: &str) -> usize {
 #[test]
 fn every_refusal_key_is_known_and_in_both_strings_files() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     for key in EXPECTED_KEYS.iter().chain([&MOE_TENSOR]) {
         assert!(KEYS.contains(key), "{key} missing from checks::KEYS");
         assert!(cli.contains_key(*key), "{key} missing from cli.toml");
-        assert!(gui.contains_key(*key), "{key} missing from en_US.toml");
     }
 }
 
@@ -130,10 +128,10 @@ fn every_refusal_key_is_known_and_in_both_strings_files() {
 #[test]
 fn the_instance_keys_are_keyed_refusals_with_the_id() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     for key in INSTANCE_KEYS {
         assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-        for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        {
+            let (name, table) = ("cli.toml", &cli);
             let text = table
                 .get(key)
                 .unwrap_or_else(|| panic!("{key} missing from {name}"));
@@ -159,7 +157,6 @@ fn the_instance_keys_are_keyed_refusals_with_the_id() {
 #[test]
 fn the_renamed_keys_resolve_with_their_text() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     for (key, text) in [
         (
             "invalid-model-profile-id",
@@ -175,7 +172,8 @@ fn the_renamed_keys_resolve_with_their_text() {
         ),
         ("no-model-profile-named", "no model profile named `{0}`"),
     ] {
-        for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        {
+            let (name, table) = ("cli.toml", &cli);
             assert_eq!(
                 table.get(key).map(String::as_str),
                 Some(text),
@@ -190,7 +188,6 @@ fn the_renamed_keys_resolve_with_their_text() {
         "no-preset-named",
     ] {
         assert!(!cli.contains_key(old), "{old} still in cli.toml");
-        assert!(!gui.contains_key(old), "{old} still in en_US.toml");
     }
 }
 
@@ -198,7 +195,7 @@ fn the_renamed_keys_resolve_with_their_text() {
 fn the_new_number_key_takes_the_key_the_text_and_the_bounds() {
     for file in [
         include_str!("../strings/cli.toml"),
-        include_str!("../strings/en_US.toml"),
+        include_str!("../strings/cli.toml"),
     ] {
         let table = crate::strings::parse(file);
         let text = table
@@ -224,7 +221,7 @@ fn the_comment_markers_text_names_the_characters_not_a_path() {
     const WANT: &str = "{0} contains ';' or '#', which starts a comment in the INI format and cuts the value short; use a value without those characters";
     for file in [
         include_str!("../strings/cli.toml"),
-        include_str!("../strings/en_US.toml"),
+        include_str!("../strings/cli.toml"),
     ] {
         let table = crate::strings::parse(file);
         let text = table.get("comment-markers").expect("comment-markers");
@@ -852,7 +849,6 @@ fn hf_repo_and_hf_file_take_no_comment_marker() {
 #[test]
 fn the_model_profile_create_and_delete_keys_are_keyed_refusals() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     let profile = "Swift-1.5-Qwen3.8-27B";
     for (key, values) in [
         ("model-profile-bad-source", vec![profile.to_string()]),
@@ -863,7 +859,8 @@ fn the_model_profile_create_and_delete_keys_are_keyed_refusals() {
         ),
     ] {
         assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-        for (file, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        {
+            let (file, table) = ("cli.toml", &cli);
             let text = table
                 .get(key)
                 .unwrap_or_else(|| panic!("{key} missing from {file}"));
@@ -893,12 +890,12 @@ fn the_model_profile_create_and_delete_keys_are_keyed_refusals() {
 #[test]
 fn the_switch_refusal_key_is_retired() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     assert!(
         !KEYS.contains(&"model-profile-enabled"),
         "model-profile-enabled is still a check key"
     );
-    for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+    {
+        let (name, table) = ("cli.toml", &cli);
         assert!(
             !table.contains_key("model-profile-enabled"),
             "model-profile-enabled still has a text in {name}"
@@ -1605,13 +1602,13 @@ fn every_tensor_split_of_the_named_shape_is_taken() {
 #[test]
 fn the_gpu_distribution_keys_are_known_and_worded() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     for (key, values) in [
         ("device-bad-name", vec!["device", " ROCm1"]),
         ("tensor-split-format", vec!["3,x"]),
     ] {
         assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-        for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        {
+            let (name, table) = ("cli.toml", &cli);
             let text = table
                 .get(key)
                 .unwrap_or_else(|| panic!("{key} missing from {name}"));
@@ -1923,7 +1920,6 @@ fn a_model_profile_already_in_both_files_still_saves() {
 #[test]
 fn the_second_cut_refusal_keys_are_known_and_worded() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     for (key, values, n) in [
         ("not-a-number", vec!["temp", "NaN"], 2),
         (
@@ -1939,7 +1935,8 @@ fn the_second_cut_refusal_keys_are_known_and_worded() {
         ),
     ] {
         assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-        for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        {
+            let (name, table) = ("cli.toml", &cli);
             let text = table
                 .get(key)
                 .unwrap_or_else(|| panic!("{key} missing from {name}"));
@@ -1963,13 +1960,13 @@ fn the_second_cut_refusal_keys_are_known_and_worded() {
 #[test]
 fn the_server_profile_keys_are_known_and_worded() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     for (key, values) in [
         ("unknown-engine", vec!["vllm"]),
         ("server-profile-bad-id", vec!["../x"]),
     ] {
         assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-        for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+        {
+            let (name, table) = ("cli.toml", &cli);
             let text = table
                 .get(key)
                 .unwrap_or_else(|| panic!("{key} missing from {name}"));
@@ -1997,11 +1994,11 @@ fn the_server_profile_keys_are_known_and_worded() {
 #[test]
 fn the_model_file_refusal_key_is_known_and_worded() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     let key = "model-profile-model-missing";
     let values = vec!["big", "default", "/models/big-00002-of-00003.gguf"];
     assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-    for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+    {
+        let (name, table) = ("cli.toml", &cli);
         let text = table
             .get(key)
             .unwrap_or_else(|| panic!("{key} missing from {name}"));
@@ -2028,11 +2025,11 @@ fn the_model_file_refusal_key_is_known_and_worded() {
 #[test]
 fn the_over_memory_refusal_key_is_known_and_worded() {
     let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
-    let gui = crate::strings::parse(include_str!("../strings/en_US.toml"));
     let key = "model-profile-over-memory";
     let values = vec!["qwen3.8-27b", "lan-2", "1446", "512"];
     assert!(KEYS.contains(&key), "{key} missing from checks::KEYS");
-    for (name, table) in [("cli.toml", &cli), ("en_US.toml", &gui)] {
+    {
+        let (name, table) = ("cli.toml", &cli);
         let text = table
             .get(key)
             .unwrap_or_else(|| panic!("{key} missing from {name}"));
@@ -2058,12 +2055,9 @@ fn the_over_memory_refusal_key_is_known_and_worded() {
 /// four values the rule passes is the GUI's, whole.
 #[test]
 fn the_over_memory_refusal_says_the_next_step_in_both_files() {
-    const GUI: &str = "`{0}` does not fit the GPU memory of instance `{1}`: it needs {2} MiB, the node has {3} MiB. To make it fit, lower its Context size, or pick a smaller K-cache type or V-cache type.";
     const CLI: &str = "`{0}` does not fit the GPU memory of instance `{1}`: it needs {2} MiB, the node has {3} MiB. To make it fit, lower its ctx-size, or pick a smaller cache-type-k or cache-type-v.";
-    for (name, file, expected) in [
-        ("en_US.toml", include_str!("../strings/en_US.toml"), GUI),
-        ("cli.toml", include_str!("../strings/cli.toml"), CLI),
-    ] {
+    {
+        let (name, file, expected) = ("cli.toml", include_str!("../strings/cli.toml"), CLI);
         let table = crate::strings::parse(file);
         assert_eq!(
             table
@@ -2075,7 +2069,7 @@ fn the_over_memory_refusal_says_the_next_step_in_both_files() {
     }
     assert_eq!(
             refusal("model-profile-over-memory", &["qwen3.8-27b", "lan-2", "1446", "512"]).text(),
-            "`qwen3.8-27b` does not fit the GPU memory of instance `lan-2`: it needs 1446 MiB, the node has 512 MiB. To make it fit, lower its Context size, or pick a smaller K-cache type or V-cache type."
+            "`qwen3.8-27b` does not fit the GPU memory of instance `lan-2`: it needs 1446 MiB, the node has 512 MiB. To make it fit, lower its ctx-size, or pick a smaller cache-type-k or cache-type-v."
         );
 }
 
@@ -2086,12 +2080,9 @@ fn the_over_memory_refusal_says_the_next_step_in_both_files() {
 /// renders with the three values the rule passes is the GUI's, whole.
 #[test]
 fn the_model_missing_refusal_says_the_next_step_in_both_files() {
-    const GUI: &str = "`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or pick another Model file for the profile.";
     const CLI: &str = "`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or set the profile's model to another file.";
-    for (name, file, expected) in [
-        ("en_US.toml", include_str!("../strings/en_US.toml"), GUI),
-        ("cli.toml", include_str!("../strings/cli.toml"), CLI),
-    ] {
+    {
+        let (name, file, expected) = ("cli.toml", include_str!("../strings/cli.toml"), CLI);
         let table = crate::strings::parse(file);
         assert_eq!(
             table
@@ -2107,7 +2098,7 @@ fn the_model_missing_refusal_says_the_next_step_in_both_files() {
                 &["big", "default", "/models/big-00002-of-00003.gguf"]
             )
             .text(),
-            "`big` names a model file that is not there: `/models/big-00002-of-00003.gguf` is missing for instance `default`. Put the file at that path on the server machine, or pick another Model file for the profile."
+            "`big` names a model file that is not there: `/models/big-00002-of-00003.gguf` is missing for instance `default`. Put the file at that path on the server machine, or set the profile's model to another file."
         );
 }
 

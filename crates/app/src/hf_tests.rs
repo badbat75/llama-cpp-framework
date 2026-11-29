@@ -890,10 +890,8 @@ fn a_download_into_a_writable_folder_is_accepted_and_leaves_nothing() {
 /// dialog and `pai model-profile download`), with the folder's slot.
 #[test]
 fn the_unwritable_folder_refusal_is_in_both_strings_files() {
-    for (name, text) in [
-        ("en_US.toml", include_str!("../../core/strings/en_US.toml")),
-        ("cli.toml", include_str!("../../core/strings/cli.toml")),
-    ] {
+    {
+        let (name, text) = ("cli.toml", include_str!("../../core/strings/cli.toml"));
         let line = text
             .lines()
             .find(|l| l.starts_with("download-folder-not-writable ="))

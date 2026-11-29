@@ -305,8 +305,7 @@ pub struct ModelProfile {
     /// `parallel` pinned the default is OFF and each slot owns `ctx-size /
     /// parallel` cells. On, every slot may grow into the whole context (the
     /// pool is shared first come first served), which is what keeps a pinned
-    /// `parallel` from dividing the context a single request may use
-    /// (`integrations::effective_ctx`).
+    /// `parallel` from dividing the context a single request may use.
     pub kv_unified: Option<bool>,
     /// Per-slot context cap (--kv-unified-per-slot N, server only, v0.4.0
     /// #24124). `None` = omit the key, no cap. Two effects, both in
@@ -675,7 +674,7 @@ pub struct ModelProfile {
 /// which read like llama.cpp's defaults but were not, and `parallel = 4` in
 /// particular is not inert: pinning it turns OFF the unified KV cache that
 /// llama-server's auto mode enables, quartering the context a single request may
-/// use (see `integrations::effective_ctx`).
+/// use.
 ///
 /// The four values that are not `None` are the ones with nothing to omit: the form
 /// binds `jinja` and `mmproj-offload` to plain checkboxes and `reasoning` /

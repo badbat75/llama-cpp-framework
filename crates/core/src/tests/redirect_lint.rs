@@ -111,7 +111,7 @@ fn a_temp_dir_guard_outlives_every_write_under_it() {
     let root = crates();
     let mut files = Vec::new();
     rust_files(&root.join("core"), &mut files);
-    for name in ["app", "cli", "config", "manager", "bff"] {
+    for name in ["app", "cli", "manager", "bff"] {
         rust_files(&root.join(name), &mut files);
     }
     let mut bad = Vec::new();

@@ -817,6 +817,18 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - A source lint that walks `read_dir(<crate>/src)` is non-recursive, so it skips that crate's `src/tests/`
   (the lib's own unit tests): for a rule about the production code that is exactly the scope, and the
   test's comment says so.
+- A module-readers scan takes its path roots PER CRATE (`pai_app` for `pai-cli`, `crate|super|self` for
+  `pai-app`: `pai-manager` and `pai-bff` read `pai-core` alone) and skips only `app/src/lib.rs`, because
+  `cli/src/lib.rs` is a real reader through `pub use pai_app::{..}`. A path form needs the char after the
+  name (`:` `,` `;` `}` space): a bare `use crate::integrations;` has no `::`, and a design line "X uses
+  Y" that survives only as a doc-comment mention is NO reader, so report the orphan, do not fix the lint.
+- `paths::strings_dir()` in a tree build is `crates/core/strings/` (the test binary has no `share/strings`
+  beside it), so a strings pin needs no data-root phase, and the test build merges `cli.toml` with the
+  reader's table (the reader wins): the default-reader pin is `t(<gui-only key>) == <key>`, and the key
+  chosen must be one NO surviving reader fills, so the coder's move cannot turn the pin into a tautology.
+- Deleting a strings file is a COMPILE red at every `include_str!("../strings/<file>")` in tests (core
+  `strings.rs`/`checks_tests.rs`/`client_tests.rs`, `app/src/hf_tests.rs`, `manager/src/manager_tests.rs`)
+  plus a runtime red where a lint READS it by path (`cli/src/tests/split_lint.rs`): list them, patch none.
 - A source lint reading `include_str!` of a SIBLING file scans that file's test module too, so a new test
   of yours that calls the seam adds a call site and reddens the lint as collateral: split the read at
   `"\n#[cfg(test)]\nmod tests"` (the repo's own idiom) before parsing, and say so in the amended lint.
@@ -1980,6 +1992,17 @@ frozen list.
   `Port` → `with_instance_defaults` → `render_for`) with no path access. `render_for` always writes the
   `Port = ` and `Hostname = ` lines (a hint when unset), so an address pin must come from the shipped
   files, never from "the render carries no such line".
+ - Retiring a component of `common/components.rs`: pin the LISTS, not a lookup. `of()` falls back to
+   `Component::Llama`, so a call naming the retired variant answers the engine and never reddens; pin
+   `of_product(Some(Product::Framework))`, the `package()` name list (plus a
+   `!names.contains(<retired package>)` assert), and that a stray package of the retired name in `dist/` is
+   picked by nothing (`newest_in`). `linux/package_tests.rs`'s `CARGO_OUTPUTS` is the shared fixture of the
+   framework's build outputs: retire the executable there once and every `missing_input` check reddens
+   naming it: that is the red for the input checks, `a_missing_framework_executable_is_named` and BD1.
+ - A text pin needs the production file's code only: cut at `"\n#[cfg(test)]\nmod tests"`, else the pin's
+   own literals and assert messages satisfy the rule it pins and it passes vacuously (the same cut for an
+   `include_str!("../linux/package.rs")` pin in another file, so a fixture that stages the retired file
+   cannot green it).
 
 ### The web UI (fe/)
 
@@ -2156,3 +2179,20 @@ frozen list.
   child's own, `paths::instance_models_dir()` = `<root>/engine-models`), and pin the folder
   target where files really move: `model-profile delete --delete-files`, whose empty-folder
   pruning is bounded by the ModelsDir it is handed.
+
+### A seam the OS sits behind, and the real binary (GR2b, 2026-11-29)
+
+- Pin a Windows-only leg from Linux in a unit test that reads its OWN module with
+  `include_str!("login.rs").split("\n#[cfg(test)]\nmod tests")` and `gate_lint::strip_comments`:
+  the literals (`HKEY_CURRENT_USER`, `ShellExecuteW`) and the `#[cfg(windows)]` gate in front of
+  `impl <Seam> for` are green on Linux, and the test's own literals are cut by the split. A doc
+  comment naming a key does not count, so the doc says `HKCU`.
+- A phase in a module needs `#[cfg(test)]` (clippy `dead_code` in the plain lib build: its only
+  caller is under `tests/`), and `include_str!("main.rs")` from `src/<module>.rs` takes the SIBLING
+  `src/main.rs`, not `../main.rs`.
+- Adding a top-level `Command` variant needs a `// <SLICE> STUB` arm (the match is non-exhaustive
+  without it) AND the word in the command list `crates/cli/tests/pai_binary.rs` pins, in enum order.
+- A test that spawns the real `pai` pins every root resolved from the environment:
+  `PRIVATE_AI_DATA_ROOT` moves `paths::home_dir()` to the temp dir, but a module reading
+  `XDG_CONFIG_HOME` (the autostart entry) resolves the developer's own `~/.config`, so set that
+  variable on the child too.

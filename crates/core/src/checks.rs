@@ -9,8 +9,8 @@ use crate::ini::{self, INT_ANY, INT_NON_NEGATIVE, INT_POSITIVE};
 use crate::strings;
 use std::ops::RangeInclusive;
 
-/// Why a file was refused: a key of the strings files (`cli.toml` and
-/// `en_US.toml`) and the values of its `{0}`, `{1}`.
+/// Why a file was refused: a key of the strings file (`cli.toml`) and the
+/// values of its `{0}`, `{1}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     pub key: &'static str,

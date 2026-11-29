@@ -1037,7 +1037,6 @@ dependencies = [
 name = "pai-app"
 version = "2.99.1"
 dependencies = [
- "anyhow",
  "base64",
  "ctrlc",
  "image",

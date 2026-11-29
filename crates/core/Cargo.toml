@@ -11,11 +11,10 @@ publish = false
 path = "src/lib.rs"
 doctest = false
 
-# `test-support`: the helpers the other crates' tests use (`paths::os_path`) and
-# the strings table a test reads (the GUI's file over `cli.toml`). Their
-# dev-dependencies turn it on; no shipped build has it. It carries `tempfile`:
-# a crate that turns the feature on does not see the dev-dependency, and
-# `isolated` makes its child's data root with it.
+# `test-support`: the helpers the other crates' tests use (`paths::os_path`).
+# Their dev-dependencies turn it on; no shipped build has it. It carries
+# `tempfile`: a crate that turns the feature on does not see the dev-dependency,
+# and `isolated` makes its child's data root with it.
 [features]
 test-support = ["dep:tempfile"]
 

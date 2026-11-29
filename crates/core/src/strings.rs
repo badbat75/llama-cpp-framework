@@ -1,47 +1,41 @@
-//! The GUI's text: one TOML file per language, `<language>.toml` under
+//! The text every program shows: one TOML file, `cli.toml`, under
 //! `paths::strings_dir()`, read once, at the first lookup, so changing a text
-//! needs no rebuild. A flat table of `key = "text"`; `ui/strings.slint` calls
-//! these through the `Strings` global, Rust calls `t` and `fill` directly.
+//! needs no rebuild. A flat table of `key = "text"`; Rust calls `t` and `fill`
+//! directly.
 //!
-//! A process reads one file, chosen once at the entry point (`main`, `set_reader`).
-//! The GUI reads its language. A CLI command reads `cli.toml` and only that, which
-//! holds everything the CLI prints: not a language and never translated, so no
-//! language file can change CLI output. Only `--help` is literal, in `cli.rs`. A
-//! test has no entry point: it reads the GUI's file over `cli.toml`, so the keys
-//! only the CLI has are found too.
+//! The file is not a language and never translated, so nothing a user edits can
+//! change what a command prints. Only `--help` is literal, in `cli.rs`. A test
+//! reads the same file, so a key it asks must live there.
 //!
 //! A key the table does not hold is returned as it is: a miss shows on screen as
 //! the key. An unreadable or malformed file is an empty table, every text then
-//! being such a miss. `tests/binding_lint.rs` checks the keys of both files
-//! against `ui/*.slint` and `src/`.
+//! being such a miss. `tests/strings_lint.rs` checks the keys every crate's
+//! production code asks against the file.
 
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::OnceLock;
 
-/// The language the GUI shows. A second one is a new file plus a change here.
-pub const GUI_LANGUAGE: &str = "en_US";
-/// What a CLI command reads, whatever the GUI shows.
+/// The one file every program reads.
 const CLI_FILE: &str = "cli";
 
-/// Which of the files this process reads.
+/// Which file this process reads. There is one, so the entry point's choice is
+/// the same as the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reader {
-    Gui,
     Cli,
 }
 
 static READER: OnceLock<Reader> = OnceLock::new();
 
 /// Called once by `main`, before any text is looked up. Only tests run without
-/// it, and they read the GUI's file.
+/// it, and they read the same file.
 pub fn set_reader(reader: Reader) {
     let _ = READER.set(reader);
 }
 
 pub fn file_stem(reader: Reader) -> &'static str {
     match reader {
-        Reader::Gui => GUI_LANGUAGE,
         Reader::Cli => CLI_FILE,
     }
 }
@@ -63,18 +57,9 @@ fn lookup<'a>(table: &'a HashMap<String, String>, key: &'a str) -> &'a str {
 fn table() -> &'static HashMap<String, String> {
     static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let read = |stem: &str| {
-            let file = crate::paths::strings_dir().join(format!("{stem}.toml"));
-            parse(&std::fs::read_to_string(file).unwrap_or_default())
-        };
-        let table = read(file_stem(READER.get().copied().unwrap_or(Reader::Gui)));
-        #[cfg(any(test, feature = "test-support"))]
-        let table = {
-            let mut merged = read(CLI_FILE);
-            merged.extend(table);
-            merged
-        };
-        table
+        let stem = file_stem(READER.get().copied().unwrap_or(Reader::Cli));
+        let file = crate::paths::strings_dir().join(format!("{stem}.toml"));
+        parse(&std::fs::read_to_string(file).unwrap_or_default())
     })
 }
 
@@ -103,7 +88,7 @@ fn substitute(text: &str, args: &[&dyn Display]) -> String {
     out
 }
 
-/// The text of `key` in the language shown.
+/// The text of `key`, as the file holds it.
 pub fn t(key: &str) -> String {
     lookup(table(), key).to_string()
 }
@@ -143,7 +128,8 @@ mod tests {
     /// systemd unit `private-ai-manager.service` keeps its name.
     #[test]
     fn the_strings_name_the_product_and_the_executables_by_their_new_names() {
-        for file in ["en_US.toml", "cli.toml"] {
+        {
+            let file = "cli.toml";
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("strings")
                 .join(file);
@@ -164,16 +150,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn the_window_title_is_the_display_name() {
-        let gui = parse(include_str!("../strings/en_US.toml"));
-        assert_eq!(gui["window-title"], "Private AI Framework: Config");
-        assert_eq!(
-            gui["window-title-versioned"],
-            "Private AI Framework: Config v{0}"
-        );
     }
 
     #[test]
@@ -208,13 +184,11 @@ mod tests {
     /// asked. The offer says what is true on both: administrator rights.
     #[test]
     fn the_import_offer_asks_for_administrator_rights_on_every_os() {
-        let gui = parse(include_str!("../strings/en_US.toml"));
         let cli = parse(include_str!("../strings/cli.toml"));
         let expected =
             "Your server settings and model profiles are in your own folder; the service \
                         reads its own copy in {0}. Copy yours there? Files already there are \
                         kept. Copying needs administrator rights.";
-        assert_eq!(gui["import-offer-body"], expected);
         assert_eq!(cli["import-offer-body"], expected);
         assert!(!expected.to_lowercase().contains("password"));
     }
@@ -225,7 +199,6 @@ mod tests {
     /// the start when pai-config launches, its texts unchanged.
     #[test]
     fn the_start_at_boot_texts_say_when_the_system_starts() {
-        let gui = parse(include_str!("../strings/en_US.toml"));
         let cli = parse(include_str!("../strings/cli.toml"));
         let get = |table: &HashMap<String, String>, file: &str, key: &str| {
             table
@@ -234,32 +207,12 @@ mod tests {
                 .clone()
         };
         assert_eq!(
-            get(&gui, "en_US.toml", "start-at-boot-toggle"),
-            "start llama-server when the system starts"
-        );
-        assert_eq!(
-            get(&gui, "en_US.toml", "start-at-boot-on"),
-            "llama-server will start when the system starts."
-        );
-        assert_eq!(
-            get(&gui, "en_US.toml", "start-at-boot-off"),
-            "llama-server will no longer start when the system starts."
-        );
-        let hint = get(&gui, "en_US.toml", "start-at-boot-hint");
-        assert!(hint.contains("system starts"), "{hint:?}");
-        assert!(!hint.contains("pai-config launches"), "{hint:?}");
-        assert_eq!(
             get(&cli, "cli.toml", "server-boot-on"),
             "llama-server starts when the system starts."
         );
         assert_eq!(
             get(&cli, "cli.toml", "server-boot-off"),
             "llama-server does not start when the system starts."
-        );
-        // macOS: unchanged.
-        assert_eq!(
-            get(&gui, "en_US.toml", "start-llama-server-toggle"),
-            "start llama-server when pai-config launches"
         );
     }
 
@@ -273,10 +226,8 @@ mod tests {
         const NO_MODEL: &str =
             "`{0}` names no model file: every model profile needs a `model` path";
         const OVER_MAX: &str = "{0} enabled model profiles would load on startup, but the server loads at most {1} models at once (ModelsMax) and would not start. Turn Load on startup off on another one, or raise ModelsMax";
-        for (name, file) in [
-            ("en_US.toml", include_str!("../strings/en_US.toml")),
-            ("cli.toml", include_str!("../strings/cli.toml")),
-        ] {
+        {
+            let (name, file) = ("cli.toml", include_str!("../strings/cli.toml"));
             let table = parse(file);
             assert_eq!(lookup(&table, "model-profile-no-model"), NO_MODEL, "{name}");
             assert_eq!(
