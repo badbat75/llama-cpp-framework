@@ -4952,6 +4952,25 @@ stays a render rule for an entry that leaves it unset.
      already written (`profile_is_written`, `crates/core/src/migrate_model.rs:176`) while it strips
      the moved keys from `models.ini`, so `default`'s placement keys would be lost.
      `server@default.ini` and `models.ini` keep their copy-when-missing.
+   - **The MSI repair (CI run 46247199213, decided 2026-11-29).** A component's condition is judged
+     only at its first install; a repair reinstalls an installed component whose key file is
+     missing, so `msiexec /f` restores a deleted `instance-profiles.ini` beside a standing record.
+     `msidbComponentAttributesTransitive` is rejected: on a reinstall whose condition turned False
+     it *removes* the component, which would delete the live pool on every repair after the first
+     install, and `Permanent` is documented only for uninstall (Component table, Attributes and
+     Condition, https://learn.microsoft.com/en-us/windows/win32/msi/component-table; "Using
+     Transitive Components", https://learn.microsoft.com/en-us/windows/win32/msi/using-transitive-components).
+     **Accepted instead:** the repair restoring a deleted pool, on a tree this MSI installed fresh,
+     brings back `[default] ServerProfile = default` beside a migrated record, which is harmless.
+     **The trap is closed in the migration, on every OS:** `migrate_model` recomputes a written
+     profile that has **no entries** when the record section of the same id still has no
+     `InstanceProfile` (a shipped default landing on an unmigrated tree, say after the restore
+     command), and keeps every other written profile as today. A crash-recovery profile with
+     entries is kept; one with none means the render held no model, so recomputing gives the same.
+     The tester pins: the CI repair step expects the restored pool's default bytes and
+     `instances.ini` unchanged; `migrate_model` units for an unmigrated record plus an empty
+     shipped `[default]` (the entries carry the moved keys, nothing lost) and for a crash-recovery
+     profile with entries (kept byte for byte).
    - Done when: the package tests list the four files and no `assignments.ini`; the postinst text
      copies the pair under one `instances.ini` test; a fresh-install test tree starts with a render
      equal to today's fresh install, at `localhost:9931`; the Windows CI install test checks the

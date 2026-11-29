@@ -9,11 +9,11 @@
 # stopped here never reaches it. Impersonated, which is what it needs: the
 # configurator and pai run as the desktop user, who can stop them.
 #
-# The order matters. `pai control stop-and-close` is the GRACEFUL leg (an
+# The order matters. `pai control stop` is the GRACEFUL leg (an
 # older install, without pai.exe, has the command in its configurator): it
 # writes the conversation snapshot first (Server tab, Conversation
-# snapshots), then stops llama-server, then signals the GUI to close. A plain
-# kill would lose that snapshot. Whatever is still alive afterwards is killed.
+# snapshots), then stops llama-server. A plain kill would lose that snapshot.
+# Whatever is still alive afterwards, an older install's GUI included, is killed.
 #
 # What is stopped: processes named pai / pai-config whose image lies under the
 # installed bin\, plus those whose image path cannot be read (another user's,
@@ -47,11 +47,8 @@ try {
     if (Test-Path -LiteralPath $exe) {
         # The snapshot of a long conversation is several GiB of sequential IO:
         # give it minutes, not seconds, before falling back to the kill.
-        $p = Start-Process -FilePath $exe -ArgumentList 'control', 'stop-and-close' -WindowStyle Hidden -PassThru
+        $p = Start-Process -FilePath $exe -ArgumentList 'control', 'stop' -WindowStyle Hidden -PassThru
         if ($p -and -not $p.WaitForExit(300000)) { $p | Stop-Process -Force }
-        # The GUI exits on the close signal, a moment after the command returns.
-        $deadline = (Get-Date).AddSeconds(10)
-        while (@(Get-Ours).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
     }
 
     Get-Ours | Stop-Process -Force

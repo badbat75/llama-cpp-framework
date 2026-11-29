@@ -381,21 +381,6 @@ RUST_MIN_STACK = "8388608"
 # MSVC link.exe; rustc only made rust-lld the default on linux-gnu.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld.exe"
-
-# /force:multiple is what lld costs here, and it is not optional: Skia links
-# ICU STATICALLY (skunicode_icu.lib) while the windows crate imports the
-# SYSTEM one (icuuc.dll), so every uloc_* symbol is defined twice. MSVC
-# link.exe has always accepted that silently (LNK4006, second definition
-# ignored); lld refuses it, and this flag restores link.exe's behaviour for
-# exactly that case rather than inventing a new one.
-#
-# It only bites the TEST binary: the second ICU arrives through
-# i-slint-backend-testing, a dev-dependency (-> i-slint-common -> fontique ->
-# windows), so `cargo build` links with no duplicates at all and the flag is
-# inert there. The cost to accept knowingly: rustflags are not per-profile,
-# so a genuine duplicate symbol in the SHIPPED binary would also be accepted
-# instead of caught. Drop this the day the two ICUs stop colliding.
-rustflags = ["-Clink-arg=/force:multiple"]
 "#
     );
     let p = dir.join("config.toml");

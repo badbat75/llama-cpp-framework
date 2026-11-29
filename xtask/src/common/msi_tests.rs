@@ -651,10 +651,12 @@ fn bin_is_appended_to_the_machine_path_until_uninstall() {
     assert_eq!(feature.attribute("Level"), Some("1"), "on by default");
 }
 
-/// The graceful stop runs `pai.exe control stop-and-close` (the
-/// conversation snapshot, then llama-server, then the web UI's console
-/// window). The fallback to `pai-config.exe` serves only an upgrade:
-/// this MSI ships no GUI (slice GR4), and an older install's running GUI
+/// The graceful stop runs `pai.exe control stop` (GR7b: the snapshot of the
+/// conversation first, then llama-server, through the manager: `control` is
+/// any interactive user's). `stop-and-close` is retired with the GUI it
+/// closed, so the word is nowhere in the script, comments included, and no
+/// wait is left for a GUI's exit (the final Stop-Process ends an older GUI).
+/// The fallback to `pai-config.exe` serves only an upgrade: this MSI ships no GUI (slice GR4), and an older install's running GUI
 /// must be stopped before MajorUpgrade removes its files. No fallback to
 /// the 2.4 configurator: llama.cpp's MSI, installed first, removes a 2.4
 /// install, so none is left to stop.
@@ -680,8 +682,16 @@ fn the_graceful_stop_runs_pai_and_an_older_install_s_gui() {
         .find(|l| l.contains("Start-Process"))
         .expect("the graceful stop's Start-Process");
     assert!(
-        start.contains("-FilePath $exe -ArgumentList 'control', 'stop-and-close'"),
+        start.contains("-FilePath $exe -ArgumentList 'control', 'stop' -WindowStyle"),
         "{start}"
+    );
+    assert!(
+        !stopper.contains("stop-and-close"),
+        "the script still names the retired `stop-and-close`"
+    );
+    assert!(
+        !stopper.contains("$deadline"),
+        "the script still waits for a GUI's exit: `control stop` sends no close signal"
     );
 }
 

@@ -1047,3 +1047,22 @@ fn ci1_the_workflow_brings_clang_up_before_configure() {
          refuses it (STL1000)"
     );
 }
+
+/// GR7b: the generated `.cargo/config.toml` (the literal in
+/// `windows/configure.rs`) carries no `/force:multiple`. Its only reason was
+/// Slint's Skia, which linked ICU statically beside the `windows` crate's
+/// system one; with Slint gone, a duplicate symbol in the shipped binary must be
+/// caught, not accepted, so neither the flag nor a comment that justifies it
+/// is left.
+#[test]
+fn gr7b_the_generated_cargo_config_has_no_force_multiple() {
+    let text = read("xtask/src/windows/configure.rs");
+    assert!(
+        !text.contains("force:multiple"),
+        "xtask/src/windows/configure.rs still writes (or justifies) `/force:multiple`"
+    );
+    assert!(
+        !text.contains("rustflags"),
+        "the generated config still sets rustflags, whose only content was the flag"
+    );
+}
