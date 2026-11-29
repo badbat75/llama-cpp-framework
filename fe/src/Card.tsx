@@ -1,12 +1,18 @@
 // A card of a form (fe/DESIGN.md, section 5.2): a section with an h3 and an
-// optional intro.
+// optional intro. A collapsible card (fe/briefs/23-collapsible-cards.md, 23 K.1)
+// holds a toggle in its h3, with the card's About after it, and keeps its intro
+// and fields in a body that is `hidden` while the card is closed.
 import type { ReactNode } from 'react'
+import { Icon } from './Icon.tsx'
 
 export default function Card({
   title,
   intro,
   headingId,
   headingExtra,
+  open,
+  onToggle,
+  bodyId,
   children,
 }: {
   title: string
@@ -23,8 +29,43 @@ export default function Card({
    * stand beside the heading, so a card without it keeps the heading as the
    * card's own first child. */
   headingExtra?: ReactNode
+  /** Collapsible: whether the body shows, what the toggle does and the body's
+   * id. A card with no `onToggle` renders as it always has. */
+  open?: boolean
+  onToggle?: () => void
+  bodyId?: string
   children: ReactNode
 }) {
+  if (onToggle !== undefined) {
+    const expanded = open === true
+    return (
+      <section className="card">
+        {/* The heading is named by the toggle alone: the card's About inside it
+            is a control of its own and not a part of the card's title. */}
+        <h3
+          id={headingId}
+          tabIndex={headingId === undefined ? undefined : -1}
+          aria-labelledby={`${bodyId}-toggle`}
+        >
+          <button
+            type="button"
+            id={`${bodyId}-toggle`}
+            aria-expanded={expanded}
+            aria-controls={bodyId}
+            onClick={onToggle}
+          >
+            <span>{title}</span>
+            <Icon name="chevron-down" />
+          </button>
+          {headingExtra}
+        </h3>
+        <div id={bodyId} hidden={!expanded}>
+          {intro !== undefined && <p className="intro">{intro}</p>}
+          {children}
+        </div>
+      </section>
+    )
+  }
   const heading = (
     <h3 id={headingId} tabIndex={headingId === undefined ? undefined : -1}>
       {title}

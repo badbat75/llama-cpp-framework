@@ -68,8 +68,10 @@ const URL = 'https://huggingface.co/org/repo'
 const ENGINE = 'llama.cpp'
 /** H11a.9: the selectors of the two things the slice styles. */
 const SUMMARY_SEL = '.model-profile-summary'
-const TOGGLE_SEL = '.assets-card h3 button'
-const CHEVRON_SEL = ".assets-card h3 button[aria-expanded='true'] .icon"
+// 23 K.2 generalised the Assets toggle's rule to every card: the rule's own
+// selector is the coder's, so the toggle is read through the cascade and the
+// chevron's rule by the part of its selector that names the open state.
+const CHEVRON_PART = "[aria-expanded='true'] .icon"
 /** The card headings in the page order of 83: Assets, then the nine of 2e. */
 const CARD_TITLES = cardHeadings()
 /** The nine 2e cards: the jump list's entries after Assets. */
@@ -351,17 +353,18 @@ test('H11a.3: the Assets card is a section.card.assets-card: its h3 holds the to
   ])
 })
 
-test('H11a.4: the card mounts closed, opens on a click, and mounts closed again: a view state is never remembered', async () => {
+test('H11a.4 (as 23 K.4 and K.5 amend it): the card mounts closed with nothing stored, opens on a click, and the choice is remembered: the second mount finds it open', async () => {
   const first = await form()
   expectClosed('H11a.4: closed on mount')
   fireEvent.click(toggleOf())
   expectOpen('H11a.4: the click opened it')
-  // A second mount of the page: the state of the first one is not kept
-  // (section 0: no storage for a view state).
+  // A second mount of the page reads `pai-cards:model-profile` (23 K.5): the
+  // brief 08 rule of no storage for a view state is the one K1 replaces.
   cleanup()
   startAt(HASH)
+  localStorage.setItem('pai-cards:model-profile', '[]')
   await form()
-  expectClosed('H11a.4: closed on the second mount')
+  expectOpen('H11a.4: open on the second mount, as the memory says')
   expect(first.main.isConnected, 'the first page is gone').toBe(false)
 })
 
@@ -809,7 +812,13 @@ const fits = (c: El, el: El): boolean =>
 /** Does this selector part reach this chain's element? Its LAST compound fits
  * the element; the compounds before it are walked up the chain. */
 const matchesChain = (els: El[], raw: string): boolean => {
-  const chain = chainOf(raw)
+  // A `:not(.x)` holds for the elements of these chains (none carries the
+  // class a card's toggle excludes: `.about`), and counts as one class in
+  // `specOf`, as the browser counts it; the compound is read without it.
+  const chain = chainOf(raw).map((c) => ({
+    ...c,
+    text: c.text.replace(/:not\([^)]*\)/g, ''),
+  }))
   if (chain.length === 0) return false
   if (chain.some((c) => c.text.includes('[') || c.text.includes(':')))
     return false
@@ -864,7 +873,7 @@ const claim = (els: El[], p: string): { rule: Rule; spec: Spec } | null => {
 
 /** The look H11a.9 asks for, as property and value, and the selector that owns
  * each one. */
-const LOOK: [string, string, [string, string][]][] = [
+const LOOK: [string, string | null, [string, string][]][] = [
   [
     'summary',
     SUMMARY_SEL,
@@ -876,11 +885,11 @@ const LOOK: [string, string, [string, string][]][] = [
   ],
   [
     'toggle',
-    TOGGLE_SEL,
+    // No selector is pinned: 23 K.2 makes the rule every card's.
+    null,
     [
       ['display', 'flex'],
-      ['width', '100%'],
-      ['justify-content', 'space-between'],
+      ['justify-content', 'flex-start'],
       ['align-items', 'center'],
       ['min-height', '32px'],
       ['padding', 'var(--space-1) 0'],
@@ -899,15 +908,29 @@ test('H11a.9: .model-profile-summary carries the margin, the muted colour and th
     expect(prop(rule.body, p), `${SUMMARY_SEL}: ${p}`).toBe(val)
 })
 
-test('H11a.9: .assets-card h3 button carries the eleven declarations of the brief', () => {
-  const rule = bySel(TOGGLE_SEL, 'the Assets disclosure')
-  for (const [p, val] of LOOK[1][2])
-    expect(prop(rule.body, p), `${TOGGLE_SEL}: ${p}`).toBe(val)
+test('H11a.9 (as 23 K.2 generalises it): the toggle of a card is as wide as its title and chevron: no rule claims width: 100% for it, and its content starts at the left', () => {
+  const width = claim(CHAINS.toggle!, 'width')
+  expect(
+    width === null ? '' : prop(width.rule.body, 'width'),
+    'K.2: not the full width of the card',
+  ).not.toBe('100%')
+  const place = claim(CHAINS.toggle!, 'justify-content')
+  expect(
+    place === null ? '' : prop(place.rule.body, 'justify-content'),
+    'K.2: the chevron right after the title, not at the far end',
+  ).not.toBe('space-between')
 })
 
 test('H11a.9: the chevron turns with the state and nothing eases it', () => {
-  const rule = bySel(CHEVRON_SEL, 'the chevron of an open Assets card')
-  expect(prop(rule.body, 'rotate'), `${CHEVRON_SEL}: rotate`).toBe('180deg')
+  const rule = single(
+    topLevel().filter((r) =>
+      listItems(r.sel).some(
+        (part) => part.endsWith(CHEVRON_PART) && part.includes('h3'),
+      ),
+    ),
+    'the chevron of an open card',
+  )
+  expect(prop(rule.body, 'rotate'), 'rotate').toBe('180deg')
   expect(
     prop(rule.body, 'transition'),
     'H11a.9: no transition: the state is the moment, not an animation',
@@ -919,10 +942,11 @@ test('H11a.9: the cascade: the summary keeps its three declarations over the p r
     for (const [p, val] of look) {
       const won = claim(CHAINS[name]!, p)
       expect(won, `${p}: the rule that owns it`).not.toBeNull()
-      expect(
-        listItems(won!.rule.sel),
-        `${p}: the highest claim on it (specificity, then source order)`,
-      ).toEqual([sel])
+      if (sel !== null)
+        expect(
+          listItems(won!.rule.sel),
+          `${p}: the highest claim on it (specificity, then source order)`,
+        ).toEqual([sel])
       expect(prop(won!.rule.body, p), `${p}: its value`).toBe(val)
     }
   }

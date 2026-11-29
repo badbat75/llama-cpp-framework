@@ -1127,8 +1127,10 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     (`fe/briefs/23-collapsible-cards.md`): the cards of the two long forms collapse, each card's state
     remembered per page kind, Expand all and Collapse all before the first card. Decided (user,
     2026-11-23): cards start open (Assets closed), only the model profile and server profile pages.
-    Slices K1 (pattern, model profile page, controls; after 2j's last part) and K2 (server profile
-    page).
+    K1 built 2026-11-29 (the pattern, the controls, the model profile page and the instance profile
+    entry page, brief 23 revised the same day; nits left: `keep()` writes storage inside a setState
+    updater, the card id recovered from the heading id by slicing, both control buttons use
+    chevron-down). Next K2 (server profile page).
     Then (user, 2026-11-21): the Hugging Face token is handled through authentication, for gated and
     private repos and downloads: the architect designs it with item 13's machine-wide state (options:
     "Sign in with Hugging Face" OAuth from the web UI, or a token an administrator enters; stored once by

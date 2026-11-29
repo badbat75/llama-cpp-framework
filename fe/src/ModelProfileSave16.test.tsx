@@ -376,6 +376,9 @@ test('2h.197 (22 D2.5): Tab from the top reaches the back link, then the save ba
     en('model-profile-back'),
     en('model-profile-jump-label'),
     ...TITLES,
+    // 23 K.7, K.8: Expand all and Collapse all stand before the Assets toggle.
+    en('cards-expand-all'),
+    en('cards-collapse-all'),
     ASSETS,
   ]
   expect(

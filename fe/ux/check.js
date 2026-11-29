@@ -1152,6 +1152,37 @@ const STATES = [
     ],
   },
   {
+    // Brief 23 (23 K.10, K1's state): the model profile page with Collapse all
+    // pressed, so the check reads every card closed (each toggle
+    // `aria-expanded="false"`, the status line `cards-all-collapsed`) at 320 px
+    // and at 200 % text, where the toggles wrap their titles with no sideways
+    // scroll. The keys are K1's, so until they land the button's text is
+    // "undefined" and the chain finds nothing, as it asks.
+    name: 'model-profile-collapsed',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: `main [role="group"] button:has-text("${S['cards-collapse-all']}")`,
+        then: `main [role="group"] [role="status"]:has-text("${S['cards-all-collapsed']}")`,
+      },
+    ],
+  },
+  {
+    // Brief 23 (23 K.18, K1's state): the entry page, the same markers.
+    name: 'instance-profile-entry-collapsed',
+    set: 'session=admin',
+    hash: ENTRY,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: `main [role="group"] button:has-text("${S['cards-collapse-all']}")`,
+        then: `main [role="group"] [role="status"]:has-text("${S['cards-all-collapsed']}")`,
+      },
+    ],
+  },
+  {
     name: 'about',
     // 18 AN.2 and AN.3: the framework's version and the operating system, read
     // again at every arrival, in one list of two rows. The host's engines and
@@ -1815,6 +1846,8 @@ async function probed(page, state, width) {
  *  for instuse=race, and a state that
  *  ran before them leaves none of them behind for the pages after it. A hash
  *  change does not reload the app, so every state starts from a blank page. */
+const CARDS_FORGOTTEN = new WeakSet()
+
 async function load(page, state, base) {
   const found = []
   for (const q of [
@@ -1825,6 +1858,21 @@ async function load(page, state, base) {
     if (!res.ok) {
       found.push(`set request: ${res.status} ${res.statusText}`)
     }
+  }
+  // 23 K.5: a card's open state is remembered in `pai-cards:*` keys of the
+  // origin's storage, and the text pass runs every state in one browser
+  // context, so a Collapse all of one state would leak into the next: the keys
+  // are forgotten before each page's scripts run.
+  if (!CARDS_FORGOTTEN.has(page)) {
+    CARDS_FORGOTTEN.add(page)
+    await page.addInitScript(() => {
+      try {
+        for (const key of Object.keys(localStorage))
+          if (key.startsWith('pai-cards:')) localStorage.removeItem(key)
+      } catch {
+        // No storage, nothing to forget.
+      }
+    })
   }
   await page.goto('about:blank')
   // A `hold` state: the stub keeps its reads open for seconds, so the network

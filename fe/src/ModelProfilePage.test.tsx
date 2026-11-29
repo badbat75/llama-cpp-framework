@@ -1013,6 +1013,10 @@ test('2d.67: the model profile is read once on open and once on each route chang
   ).toEqual([
     en('model-profile-jump-label'),
     ...cardHeadings(),
+    // 23 K.7: the two controls of the cards, then every card's own buttons,
+    // each card's toggle first (`cardButtons`).
+    en('cards-expand-all'),
+    en('cards-collapse-all'),
     en('model-profile-assets'),
     ...cardButtons(),
     ...saveBarTabStops(),

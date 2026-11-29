@@ -388,9 +388,11 @@ test('H6a.4 with H6b.5: the three table-header keys are gone, only the two boot 
   for (const [key, text] of Object.entries(strings))
     expect(text.toLowerCase(), key).not.toContain('tile')
 
-  // the Rust strings file the GUI shares: no word of the shape either
+  // the Rust strings file the CLI reads (the GUI's `en_US.toml` left with
+  // slice GR2, the CLI's `cli.toml` is the one that stays): no word of the
+  // shape either
   const gui = readFileSync(
-    join(import.meta.dirname, '../../crates/core/strings/en_US.toml'),
+    join(import.meta.dirname, '../../crates/core/strings/cli.toml'),
     'utf8',
   ).toLowerCase()
   expect(gui).not.toContain('tile')

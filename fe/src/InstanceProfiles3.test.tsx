@@ -255,7 +255,11 @@ function card(main: HTMLElement, titleKey: string): HTMLElement {
  *  D4.31 review A2), the way the model page's GPU and Tensor cards do, so a
  *  child selector would miss the two (the HearthAssets census' shape). */
 function cardTitles(main: HTMLElement): string[] {
-  return [...main.querySelectorAll('.card h3')].map((h) => text(h))
+  // 23 K.1: a card's h3 holds the toggle (its title) and, beside it, the
+  // card's About: the title is the toggle's text.
+  return [...main.querySelectorAll('.card h3')].map((h) =>
+    text(h.querySelector('button[aria-expanded]') ?? h),
+  )
 }
 
 /** The jump list, wherever the page puts it, and its titles in order. */

@@ -815,9 +815,11 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.field-control a: min-width: 0',
     '.full-value: min-width: 0',
     '.field-label: min-height: var(--control-h)',
-    // H11a.9 (brief 08-hearth-h10-h11): the Assets disclosure's touch-target
-    // floor, a floor and not a box.
-    '.assets-card h3 button: min-height: 32px',
+    // H11a.9 (brief 08-hearth-h10-h11), generalised to every card by 23 K.2:
+    // the toggle's touch-target floor, a floor and not a box.
+    '.card h3 button:not(.about): min-height: 32px',
+    // 23 K.10 R1: the toggle's title span shrinks, so a long title wraps.
+    '.card h3 button:not(.about) span: min-width: 0',
     '.assets dt: min-width: 0',
     '.assets dd: min-width: 0',
     '.about: min-height: 24px',

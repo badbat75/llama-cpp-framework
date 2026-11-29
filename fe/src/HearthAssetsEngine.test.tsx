@@ -299,10 +299,16 @@ describe('H11b.4: the tab order', () => {
       // off the page, so nothing stands between the back link and the jumps.
       en('model-profile-jump-label'),
       ...TITLES,
+      // 23 K.7, K.8: Expand all and Collapse all, then the Assets toggle.
+      en('cards-expand-all'),
+      en('cards-collapse-all'),
       ASSETS,
+      // 23 K.1: the next card's toggle follows (the jump titles are the cards'
+      // in page order, Assets first).
+      TITLES[1],
       // 22 IP5.5: no card left on this page carries a card-level About
       // (22 D4.31's cards are the GPU and device cards, which moved), so the
-      // stop right after the Assets toggle is the first field’s About of 91.
+      // stop right after that toggle is the first field’s About of 91.
       fieldAboutToggles()[0],
     ]
     expect(names.slice(0, head.length), 'the page start, H11b.4').toEqual(head)

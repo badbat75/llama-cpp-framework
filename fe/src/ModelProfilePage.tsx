@@ -39,11 +39,13 @@ import {
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
+import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
   applied,
   fieldControl,
   fieldTakesFocus,
+  cardIdOfKey,
   focusFailure,
   focusField,
   type CheckedRow,
@@ -64,6 +66,7 @@ import ModelProfileCards, {
   numberError,
   numberSend,
   numberStates,
+  pageCards,
   pageCheckboxRows,
   pageDeviceRows,
   pageEditableRows,
@@ -723,10 +726,18 @@ function Content({
   // the form mounts, and a save keeps the state it is in: no storage, no
   // memory of a page that is gone.
   const [jumpOpen, setJumpOpen] = useState(false)
-  // H11a.4 (fe/briefs/08-hearth-h10-h11.md): the Assets card is closed every
-  // time the form mounts, on the same rule as the jump list: no storage for a
-  // view state, and a save keeps the state it is in.
-  const [assetsOpen, setAssetsOpen] = useState(false)
+  // 23 K.3 to K.5: the cards fold, Assets closed on a first arrival, and the
+  // last layout is remembered for the page kind; a save keeps it as it is.
+  const memory = useCardMemory(
+    'model-profile',
+    ['assets', ...pageCards().map((card) => card.id)],
+    ['assets'],
+  )
+  /** Opens the card holding a field before the focus goes to it (23 K.6). */
+  function reveal(key: string) {
+    const card = cardIdOfKey(pageCards(), key)
+    if (card !== undefined) memory.open(card)
+  }
   // The field a save refusal marked (142).
   const fields = useFieldErrors<string>()
   // A second Save while one runs sends nothing (137).
@@ -811,10 +822,9 @@ function Content({
   function jump(id: string) {
     const h3 = document.getElementById(id)
     if (h3 === null) return
-    const assets = id === cardHeadingId('assets')
     flushSync(() => {
       setJumpOpen(false)
-      if (assets) setAssetsOpen(true)
+      memory.show(id.slice(cardHeadingId('').length))
     })
     h3.focus()
     h3.scrollIntoView()
@@ -948,6 +958,7 @@ function Content({
         )
       })
       const first = failures[0]!
+      reveal(first[0].key)
       focusFailure(
         first[0],
         ruleLocked(first[0], draft, loaded.values, boxed, factsRead(undefined)),
@@ -1033,7 +1044,10 @@ function Content({
           alerts.setAlert({ text: at ?? placement ?? t('save-refused', text) })
           if (field !== undefined) fields.set({ [field]: text })
         })
-        if (field !== undefined) focusField(field)
+        if (field !== undefined) {
+          reveal(field)
+          focusField(field)
+        }
         return
       }
       case 'failed':
@@ -1262,6 +1276,7 @@ function Content({
             heading (a details summary would lose the role, section 0) and the
             jump target of 196 keeps its id. The body carries hidden, not a
             class: it has no rail of the 1280 px kind (section 0). */}
+        <CardControls memory={memory} />
         <section className="card assets-card">
           {/* H11a.5: a native button, so Enter and Space come with it, and the
               focus it is pressed with stays on it: the body holds nothing
@@ -1271,13 +1286,13 @@ function Content({
               type="button"
               id="model-profile-assets-toggle"
               aria-controls="model-profile-assets-body"
-              aria-expanded={assetsOpen}
+              aria-expanded={memory.isOpen('assets')}
               onClick={(e) => {
                 e.currentTarget.focus()
-                setAssetsOpen((open) => !open)
+                memory.toggle('assets')
               }}
             >
-              {t('model-profile-assets')}
+              <span>{t('model-profile-assets')}</span>
               {/* Section 0 of the brief: the chevron follows the text, and the
                   stylesheet turns it with the state. */}
               <Icon name="chevron-down" />
@@ -1286,7 +1301,7 @@ function Content({
           {/* The read-only note of 195 stays outside the body: a closed card
               hides the rows, not the words that say why. */}
           <p className="intro">{t('model-profile-assets-read-only')}</p>
-          <div id="model-profile-assets-body" hidden={!assetsOpen}>
+          <div id="model-profile-assets-body" hidden={!memory.isOpen('assets')}>
             <dl className="assets">
               {assetRows(doc).map((row) => (
                 <Fragment key={row.label}>
@@ -1312,6 +1327,7 @@ function Content({
           onTick={tickBoxed}
           onBoxText={textBoxed}
           errors={fields.errors}
+          cards={memory}
         />
         {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
             D2.6): the Save bar is the settings section's last child, after

@@ -679,6 +679,12 @@ export const EN: Record<string, string> = {
   'model-profile-start-from': 'Start from',
   'model-source-file': 'A model file',
   'model-source-copy': 'A copy of another model profile',
+  // Brief 23 (K1, 23 K.7): the controls of the collapsible cards.
+  'cards-controls-label': 'Cards',
+  'cards-expand-all': 'Expand all',
+  'cards-collapse-all': 'Collapse all',
+  'cards-all-expanded': 'Every card is open.',
+  'cards-all-collapsed': 'Every card is closed.',
   // Brief 26 section 12 (CP.4): every profile kind can be created as a copy.
   'server-source-defaults': "llama-server's defaults",
   'server-source-copy': 'A copy of another server profile',
@@ -3348,6 +3354,15 @@ export async function quiet(
 /** Puts the page on `hash` before it renders (no hashchange event). */
 export function startAt(hash: string) {
   window.history.replaceState(null, '', `/${hash}`)
+  // 23 K.5: the cards' open state is remembered in `pai-cards:*` keys of the
+  // storage, which a jsdom file keeps from one test to the next: each test
+  // starts on the defaults, as a first arrival does. The theme's key stays.
+  try {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('pai-cards:')) localStorage.removeItem(key)
+  } catch {
+    // No storage, nothing to forget.
+  }
 }
 
 /** Moves the rendered page to `hash`, as a click on a link does. */

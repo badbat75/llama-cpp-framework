@@ -374,7 +374,8 @@ function controlsOf(
  * select named by its label. The page-wide path is the list of
  * test/modelProfileCards.ts, which the whole-page test of 91 reads. */
 function cardTabStops(values: Record<string, string>): string[] {
-  const stops: string[] = []
+  // 23 K.1: the card's own toggle is the first stop of its section.
+  const stops: string[] = [en(CARD)]
   for (const f of FIELDS) {
     stops.push(`${en('field-about')} ${f.label}`)
     if (!groupOn(f, values)) continue
@@ -876,7 +877,10 @@ test.each(CASES)(
       expect(
         stops,
         `${en(CARD)} (${what}): a read that enables no group leaves only the About toggles`,
-      ).toEqual(FIELDS.map((f) => `${en('field-about')} ${f.label}`))
+      ).toEqual([
+        en(CARD),
+        ...FIELDS.map((f) => `${en('field-about')} ${f.label}`),
+      ])
   },
 )
 
@@ -885,7 +889,14 @@ test.each(CASES)(
 test('2e.90a: each of the five groups of 112 is drawn as the Server page subgroup: one div.subgroup, a direct child of the card section, holding exactly its h4 and then the role=group division named by that h4', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   const el = card(main)
-  const subs = [...el.children].filter(
+  // 23 K.1: the intro and the fields are inside the card's body div, the one
+  // its toggle controls, so the subgroups are that div's children.
+  const body = document.getElementById(
+    within(el)
+      .getByRole('button', { name: en(CARD) })
+      .getAttribute('aria-controls')!,
+  )!
+  const subs = [...body.children].filter(
     (c) => c.tagName === 'DIV' && c.classList.contains('subgroup'),
   )
   expect(subs.length, `${en(CARD)}: one div.subgroup per group of 112`).toBe(
@@ -902,8 +913,8 @@ test('2e.90a: each of the five groups of 112 is drawn as the Server page subgrou
     ).toContain('subgroup')
     expect(
       sub!.parentElement,
-      `${g.heading}: the .subgroup is a direct child of the card section`,
-    ).toBe(el)
+      `${g.heading}: the .subgroup is a direct child of the card's body (23 K.1)`,
+    ).toBe(body)
     const kids = [...sub!.children]
     expect(
       kids.length,
@@ -1458,8 +1469,8 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
   // two selects; the three groups the rule leaves off add no stop (91).
   expect(
     stops.length,
-    `${en(CARD)}: one toggle per field, and the box and the input of the six fields of the two enabled groups`,
-  ).toBe(FIELDS.length + 12)
+    `${en(CARD)}: the card's toggle (23 K.1), one toggle per field, and the box and the input of the six fields of the two enabled groups`,
+  ).toBe(1 + FIELDS.length + 12)
   const toggles = FIELDS.map((f) => `${en('field-about')} ${f.label}`)
   expect(
     stops.filter((n) => n.startsWith(`${en('field-about')} `)),

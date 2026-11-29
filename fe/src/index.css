@@ -1893,20 +1893,26 @@ legend.field-label {
   }
 }
 
-/* The disclosure in the Assets card's heading (08-hearth-h10-h11.md H11a.9):
-   the label at one end of the heading and its chevron at the other, on the
-   heading's own font and with no box of its own: the card is the box, so no
-   border, no fill and no side padding, the text starting where the heading's
-   does. min-height is the floor of the touch target (2.5.8), a floor and not
-   a box, so the heading grows with a title that wraps (1.4.12). The three
-   parts of the selector are the cascade pin of the acceptance test: the
-   global button rule sets the min-height, the padding and the font, and this
-   rule, later and with two more parts, carries the heading's button. */
-.assets-card h3 button {
+/* The toggle in a card's heading (08-hearth-h10-h11.md H11a.9, generalised to
+   every card by 23-collapsible-cards.md K.2): the title with its chevron right
+   after it, on the heading's own font and with no box of its own: the card is
+   the box, so no border, no fill and no side padding, the text starting where
+   the heading's does. It is as wide as its title and chevron (a long title
+   wraps inside it, the chevron beside the last line), and min-height is the
+   floor of the touch target (2.5.8), a floor and not a box. The card's About
+   stands after it in the same heading, so the heading is a wrapping row. */
+.card h3:has(> button) {
   display: flex;
-  width: 100%;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-2);
+}
+
+.card h3 button:not(.about) {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--space-2);
   min-height: 32px;
   padding: var(--space-1) 0;
   border: 0;
@@ -1916,11 +1922,43 @@ legend.field-label {
   text-align: left;
 }
 
+/* The title may shrink and break anywhere (23 K.10, the UX check's R1): at 320
+   px and 200 % text a one-word title is wider than the card, and the span lets
+   it break so the chevron stays beside it inside the card. A closed card's
+   heading keeps no bottom margin (R4): the body it would space is hidden. */
+.card h3 button:not(.about) span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.card h3:has(> button:first-child[aria-expanded='false']) {
+  margin-bottom: 0;
+}
+
 /* The chevron turns with the state (H11a.9), and nothing is animated: no
-   transition, so prefers-reduced-motion has nothing to stop (section 0). The
-   attribute and the class are not a part of the cascade pin of the test: the
-   icon it names sits inside the button and nothing competes with it. */
-.assets-card h3 button[aria-expanded='true'] .icon {
+   transition, so prefers-reduced-motion has nothing to stop. */
+.card h3 button[aria-expanded='true'] .icon {
+  rotate: 180deg;
+}
+
+/* Expand all and Collapse all (23 K.7, K.10): a wrapping row, one button per
+   line when they do not fit. The second one's chevron points up. */
+.cards-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+/* The two buttons are rows with the icon centred beside the words, as the run
+   buttons are (R3). */
+.cards-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cards-controls button:last-of-type .icon {
   rotate: 180deg;
 }
 

@@ -277,6 +277,9 @@ export function cardButtons(): string[] {
   return MODEL_PROFILE_CARDS.flatMap((card) => {
     const about = cardAboutToggle(card)
     return [
+      // 23 K.1: each card's own toggle, the first button of its h3 (Assets'
+      // is the page's, listed by the caller).
+      ...(card.heading === 'model-profile-assets' ? [] : [en(card.heading)]),
       ...(about === null ? [] : [about]),
       ...card.fields.map(
         (field) => `${en('field-about')} ${labelText(fieldLabel(field))}`,
@@ -501,6 +504,9 @@ export function controlEnabled(
 export function fieldTabStops(values: Record<string, string>): string[] {
   const stops: string[] = []
   for (const card of MODEL_PROFILE_CARDS) {
+    // 23 K.1, K.8: every card's toggle is a stop before its About and fields;
+    // Assets' is the one `pageTopTabStops` ends with.
+    if (card.heading !== 'model-profile-assets') stops.push(en(card.heading))
     const about = cardAboutToggle(card)
     if (about !== null) stops.push(about)
     for (const field of card.fields) {
@@ -538,6 +544,9 @@ export function pageTopTabStops(): string[] {
     en('model-profile-back'),
     en('model-profile-jump-label'),
     ...cardHeadings(),
+    // 23 K.7, K.8: Expand all and Collapse all, then the Assets toggle.
+    en('cards-expand-all'),
+    en('cards-collapse-all'),
     en('model-profile-assets'),
   ]
 }

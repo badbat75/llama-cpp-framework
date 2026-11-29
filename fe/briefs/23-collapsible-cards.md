@@ -3,8 +3,9 @@
 The user, 2026-11-23 (translated): "the assets section opens collapsed; I don't mind it, it could be
 applied to every section of the portal. Could you also add collapse-all and expand-all controls."
 Criteria are numbered **23 K.n**, and test names cite them that way. There are two parts, built in
-order: **K1** (the pattern, the model profile page and the controls; 12 criteria) and **K2** (the
-server profile page; 5 criteria).
+order: **K1** (the pattern, the controls, the model profile page and the instance profile's entry
+page; 13 criteria) and **K2** (the server profile page; 5 criteria). *Revised 2026-11-29* after IP5
+and IP6: section 0a says what changed; the criteria below are the revised ones.
 
 ## 0. What exists (read on main, 2026-11-23)
 
@@ -26,10 +27,32 @@ server profile page; 5 criteria).
 - The only `localStorage` user is the theme (`theme.ts`, key `pai-theme`, every access in try/catch).
 - The GUI (`pai-config`) shows each tab's groups always open, so here the web is first.
 
+## 0a. What changed since (read on main, 2026-11-29)
+
+Measured with the UX stub (`build/ux-review/a4/k.js`), page height at 1280 / 320 px:
+
+| Page | Cards | Height | Jump list |
+|---|---|---|---|
+| Model profile (`#/profiles/model/<id>`) | Assets + 7 (`embeddings`, `kv-cache`, `chat-reasoning`, `sampling-overrides`, `advanced`, `vision`, `speculative-decoding`) | 4 252 / 6 194 | yes |
+| Entry (`#/profiles/instance/<p>/models/<m>`, 26.10) | 8 (`gpu`, `tensor`, `hardware`, `resource-context`, `kv-cache`, `advanced`, `vision`, `speculative-decoding`) | 4 585 / 6 634 | yes |
+| Server profile | 5 | 2 583 / 3 909 | no |
+| Instance page | 0 (2 `h2` sections) | 1 126 / 1 478 | no |
+| Instance profile page | 0 (2 `h2` sections) | 875 / 1 176 | no |
+
+- IP5 moved the placement cards (GPU, tensor, hardware, resource/context) to the entry page; both
+  pages render their cards through the one `ProfileCard` (`ModelProfileCards.tsx` 2691;
+  `EntryCards.tsx` filters `CARDS` by `ENTRY_KEYS`), so the pattern lands on both in one change.
+- A card's `h3` now also holds its About (`headingExtra`, 22 D4.31 review A2), beside the title.
+- The entry page moves the focus from code in its jump list (`jump`, `InstanceProfileModelEntry.tsx`
+  681), on Save (`focusField`) and to a tensor rule (873). The GPU weights check is now there too.
+- The instance page and the instance profile page stay short (two sections, under 1 500 px at
+  320 px): decision 1 keeps them open.
+
 ## 1. Decisions (preferences unless they cite a source)
 
-1. **Only the cards of the two long forms collapse**: the model profile page (Assets and its 11
-   cards) and the server profile page (its 5 cards). The user, asked, confirmed this on 2026-11-23 (Q2) after
+1. **Only the cards of the long forms collapse**: the model profile page (Assets and its 7 cards),
+   the entry page (its 8 cards; it took the model page's placement cards, so the user's Q2 answer
+   follows them) and the server profile page (its 5 cards). The user, asked, confirmed this on 2026-11-23 (Q2) after
    first suggesting "every section of the portal". The instance page (header with the run controls, tags,
    server profile, and later the model profiles), the Overview, the lists, About and Node info stay
    as they are. They are one screen or a table, and the instance header is a live state with
@@ -41,7 +64,8 @@ server profile page; 5 criteria).
    settings card closed by default hides the values an administrator opens the page to read, and
    Save's refusals would keep opening cards. Collapse all, remembered, gives anyone who prefers the
    closed page exactly that at the next arrival. The memory is per viewer and per page kind
-   (`pai-cards:model-profile`, `pai-cards:server-profile`), not per profile: one layout for every
+   (`pai-cards:model-profile`, `pai-cards:instance-profile-entry`, `pai-cards:server-profile`), not
+   per profile: one layout for every
    model profile. Storage is a convenience: it is read and written in try/catch, and the defaults
    apply when it is empty, unreadable or blocked.
 3. **The H11a pattern, not `<details>`**: the `h3` keeps its heading role and holds the toggle
@@ -69,24 +93,28 @@ server profile page; 5 criteria).
 
 Reused: every card title, `model-profile-assets`.
 
-## 3. K1: the pattern, the model profile page, the controls (12)
+## 3. K1: the pattern, the controls, the model profile page and the entry page (13)
 
 **23 K.1 The card.** `Card` takes, when it is collapsible, `open`, `onToggle` and a `bodyId`. Its `h3`
-(id and `tabindex="-1"` as today) holds only a `button[type="button"]` with `aria-expanded`,
-`aria-controls` = `bodyId`, the title, then `svg.icon` `chevron-down` (`aria-hidden`). The intro and
+(id and `tabindex="-1"` as today) holds a `button[type="button"]` with `aria-expanded`,
+`aria-controls` = `bodyId`, the title, then `svg.icon` `chevron-down` (`aria-hidden`); a card's
+About (`headingExtra`) follows that button inside the `h3`, never inside it (no control nests in
+another). The intro and
 the fields are inside `div#<bodyId>`, which carries `hidden` when the card is closed. A `Card` with
 none of these props renders as today (the server profile page until K2).
 
 **23 K.2 The look.** The toggle is the Assets toggle's (`fe/DESIGN.md` 5.2): no border or fill, the
-heading's font, full width, at least 32 px high, the chevron at the far end, turned 180 degrees when
-open, with no transition. `index.css` generalises the Assets rule to every card toggle rather than
+heading's font, as wide as its title and chevron, at least 32 px high, the chevron right after the
+title, turned 180 degrees when open, with no transition; the About keeps its place beside it. This
+replaces the Assets toggle's full width and far-end chevron, so a card's About still stands beside
+its title. `index.css` generalises the Assets rule to every card toggle rather than
 adding a second one. Under forced colours it reads as a control by its text and chevron.
 
-**23 K.3 The model profile page.** All 12 cards are collapsible: Assets plus the 11 of `CARDS`, each
-keyed by its `id` (Assets: `assets`). The Assets card keeps its intro outside the body (H11a: the
+**23 K.3 The model profile page.** All 8 cards are collapsible: Assets plus the 7 the page renders
+from `CARDS`, each keyed by its `id` (Assets: `assets`). The Assets card keeps its intro outside the body (H11a: the
 closed card still says why it only reads). For the others, the intro goes with the body.
 
-**23 K.4 The defaults.** With nothing stored, Assets is closed and the 11 others are open.
+**23 K.4 The defaults.** With nothing stored, Assets is closed and the 7 others are open.
 
 **23 K.5 The memory.** Every toggle, Expand all and Collapse all writes to
 `localStorage['pai-cards:model-profile']` the JSON array of the ids of the cards now closed, in
@@ -95,19 +123,20 @@ not an array of strings, or a read or write that throws, means the defaults; ids
 know are ignored. Save, Discard, Reload and a sign-in leave every card as it is.
 
 **23 K.6 Opened before the focus.** The jump list, a client check that fails on Save, a 422 naming a
-field (`focusField`), and the GPU weights check (`ModelProfilePage.tsx` 1417) each open the card
+field (`focusField`), and on the entry page the GPU weights check and the move to a tensor rule
+(`InstanceProfileModelEntry.tsx` 873) each open the card
 holding the target in the same commit (`flushSync`), then move the focus. The opened state is stored
 as any toggle is. A refusal naming no field opens nothing.
 
 **23 K.7 The controls.** After the summary line and the engine notice, before the Assets card, sits
 a `div[role="group"]` named `cards-controls-label` (`aria-label`) holding two secondary buttons:
 `cards-expand-all` with `chevron-down`, then `cards-collapse-all` with a `chevron-down` turned 180
-degrees. Each is always active. Expand all opens all 12 cards, and Collapse all closes them. The
+degrees. Each is always active. Expand all opens all 8 cards, and Collapse all closes them. The
 focus stays on the pressed button. A visually hidden `p[role="status"]` in the group then reads
 `cards-all-expanded` or `cards-all-collapsed`, and is emptied by the next toggle of a single card.
 
 **23 K.8 Keyboard.** Tab order: the jump list's controls, Expand all, Collapse all, then the Assets
-toggle and the cards in page order. A card's toggle is a Tab stop and takes Enter and Space (native
+toggle and the cards in page order, each card's toggle then its About. A card's toggle is a Tab stop and takes Enter and Space (native
 `button`); a closed card's fields are not in the Tab order. Closing a card leaves the focus on its
 toggle.
 
@@ -138,11 +167,17 @@ K.5. Tests that read a card's fields right after the page loads keep passing, si
 open by default. Tests that find a card by its `h3` text now find a heading holding a button with
 that text. `fe/ux/check.js` gains `model-profile-collapsed` (`#/profiles/model/<id>`, Collapse all
 pressed, markers: every toggle has `aria-expanded="false"` and the status reads
-`cards-all-collapsed`), seen at 320 px and 200 %.
+`cards-all-collapsed`), seen at 320 px and 200 %, and `instance-profile-entry-collapsed` (the entry
+page, the same markers).
 
-**K1 and 2j.** K1 edits `Card.tsx`, `ModelProfileCards.tsx` (the `CARDS` render, around 2495) and
-`ModelProfilePage.tsx`. 2j's TP2 and TP3 are editing `TensorPlacement.tsx` and the model profile
-tests now, so K1's tester starts once the last 2j part is committed.
+**23 K.18 The entry page.** Its 8 cards are collapsible as in K.1 and K.2, keyed by their `CARDS`
+ids, all open by default, remembered in `localStorage['pai-cards:instance-profile-entry']` with the
+rules of K.5 (in `CARDS` order). The controls of K.7 sit after the summary line (26.9), before the
+first card, and act on the 8 cards; K.6, K.8 to K.11 apply as written (K.11's Assets id aside). Tests
+that change: the entry page's tests that find a card by its `h3` text (`InstanceProfiles*.test.tsx`).
+
+K1 edits `Card.tsx`, `ModelProfileCards.tsx` (`ProfileCard`, 2691), `ModelProfilePage.tsx` and
+`InstanceProfileModelEntry.tsx`. The 2j wait is over (2j is committed).
 
 ## 4. K2: the server profile page (5)
 
@@ -164,7 +199,8 @@ server form's tests that find a card by its `h3`.
 
 ## 5. Out of scope
 
-- Collapsing the instance page, the Overview, the lists, About or Node info (decision 1).
+- Collapsing the instance page, the instance profile page, the Overview, the lists, About or Node
+  info (decision 1; each is under 1 500 px at 320 px).
 - A per-profile memory; a memory on the server (it would need a per-user store that the bff does not
   have: `fe/DESIGN.md` 2.1 "per-user state with no home yet").
 - Marking a closed card that holds unsaved edits (U17e marks changed fields; that may add a count on

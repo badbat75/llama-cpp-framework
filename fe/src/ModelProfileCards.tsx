@@ -41,6 +41,7 @@
 import { useState } from 'react'
 import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
+import type { CardMemory } from './CardControls.tsx'
 import {
   CheckboxField,
   DefaultBoxField,
@@ -2661,6 +2662,9 @@ export type CardsProps = {
    * rules, the page's rows. A page that only shows the file passes none: the
    * rules show nothing, as the GPUs' fieldset does. */
   tensor?: TensorCardProps
+  /** Which cards are open (fe/briefs/23-collapsible-cards.md): a page that
+   * folds its cards passes its memory; without it the cards stay as they are. */
+  cards?: CardMemory
 }
 
 /** One card of the list, with its own About open state: the toggle sits in the
@@ -2686,10 +2690,15 @@ export function ProfileCard({
     errors,
     gpu,
     tensor,
+    cards,
   } = page
   return (
     <Card
       title={card.title}
+      // 23 K.1: a page that folds its cards gives each its toggle and body.
+      open={cards?.isOpen(card.id)}
+      onToggle={cards === undefined ? undefined : () => cards.toggle(card.id)}
+      bodyId={`${headingId}-body`}
       // 196: the heading is this card's jump target, so it carries the id
       // and the tabindex -1 of the rule.
       headingId={headingId}

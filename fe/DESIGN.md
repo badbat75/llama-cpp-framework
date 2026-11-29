@@ -445,8 +445,10 @@ Each is one React component, reused by every page.
     except the Assets card's model source picker (brief 22, 22E), which a page check or refusal on
     `model`, `hf-repo` or `hf-file` opens the card for, as a jump does.
     Closed on every arrival, no storage; Save and Discard leave it as it is; a jump to it opens it
-    in the same commit as the list's close. **Since brief 23 (K1, K2), every card of the two long
-    forms** (the model profile page's 12 and the server profile page's 5) uses this pattern: open by
+    in the same commit as the list's close. **Since brief 23 (K1, K2), every card of the three long
+    forms** (the model profile page's 8, the instance profile entry page's 8 and the server profile
+    page's 5) uses this pattern, with the chevron right after the title and the card's About after
+    the toggle inside the `h3` (brief 23 K.1, K.2, revised 2026-11-29): open by
     default (Assets closed), the closed card ids remembered per page kind in
     `localStorage['pai-cards:<page>']` (try/catch, defaults when empty or blocked), the intro inside
     the body except for Assets, and the card opened in a `flushSync` before any focus moves into it

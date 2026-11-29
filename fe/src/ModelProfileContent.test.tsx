@@ -130,13 +130,17 @@ function text(el: Element): string {
   return (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
-/** H11a.4: the Assets card is closed on mount and its rows sit behind
- * `hidden`, which closes the role queries to them, so every test that reads the
- * description list opens the card first. */
+/** H11a.4: the Assets card is closed on mount when nothing is stored, and its
+ * rows sit behind `hidden`, which closes the role queries to them, so every
+ * test that reads the description list opens the card first. 23 K.5 remembers
+ * the choice from one mount to the next (a test that mounts the page twice
+ * finds it open the second time), so the card is opened only when it is
+ * closed. */
 function openCard(card: HTMLElement): void {
   const toggle = card.querySelector('h3 button')
   expect(toggle, 'H11a.3: the disclosure in the card h3').not.toBeNull()
-  fireEvent.click(toggle as HTMLElement)
+  if (toggle!.getAttribute('aria-expanded') !== 'true')
+    fireEvent.click(toggle as HTMLElement)
 }
 
 function terms(card: HTMLElement): HTMLElement[] {
@@ -551,9 +555,16 @@ test('2d.79: a screen reader: the h1 is the id at level 1, the Engine row of the
   expect(
     within(main)
       .queryAllByRole('status')
-      .filter((s) => s.closest('.save-bar') === null)
+      .filter(
+        (s) =>
+          s.closest('.save-bar') === null &&
+          // 23 K.7: the group of Expand all and Collapse all holds a status
+          // of its own, empty at rest (CollapsibleCards1 pins it).
+          s.closest('[role="group"]')?.getAttribute('aria-label') !==
+            en('cards-controls-label'),
+      )
       .map(text),
-    'no status region outside the save bar (IP5.4, IP5.5)',
+    'no status region outside the save bar and the cards group (IP5.4, IP5.5)',
   ).toEqual([])
   expect(
     [...main.querySelectorAll('[role="alert"], [role="log"], [aria-live]')],

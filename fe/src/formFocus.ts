@@ -8,6 +8,7 @@
 import {
   fieldId,
   unlockControl,
+  type CardFields,
   type CheckboxRow,
   type NumberRow,
   type TextRow,
@@ -124,6 +125,23 @@ export function focusMarked(marks: Partial<Record<string, string>>) {
       control.focus()
       return
     }
+}
+
+/** The id of the card whose rows hold `key` (23 K.6): the card a focus move has
+ * to open first. The GPUs fieldset composes `tensor-split` with `device`, so
+ * the two share the GPU card. */
+export function cardIdOfKey(
+  cards: CardFields[],
+  key: string,
+): string | undefined {
+  const wanted = key === 'tensor-split' ? 'device' : key
+  return cards.find((card) =>
+    card.rows.some(
+      (row) =>
+        row.key === wanted ||
+        (row.kind === 'group' && row.rows.some((one) => one.key === wanted)),
+    ),
+  )?.id
 }
 
 /** The rows a save checks: the kind `checkRows` answers. */

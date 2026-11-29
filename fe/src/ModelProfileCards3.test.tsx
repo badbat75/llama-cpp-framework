@@ -1314,7 +1314,10 @@ test("2e.91, 2h.170: Tab in main reaches the back link, the save bar of 22 D2.5,
     expect(
       mainTabbable(cardOf(main, cardKey)).length,
       `${en(cardKey)}: ${EDITABLE_CARDS.includes(cardKey) ? 'its About toggles and every control' : 'only its About toggles'}`,
-    ).toBe(fields.length + (EDITABLE_CARDS.includes(cardKey) ? stops : 0))
+    ).toBe(
+      // 23 K.1: the card's own toggle is a stop of its section.
+      1 + fields.length + (EDITABLE_CARDS.includes(cardKey) ? stops : 0),
+    )
   }
 })
 

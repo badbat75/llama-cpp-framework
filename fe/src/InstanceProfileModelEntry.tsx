@@ -23,9 +23,13 @@ import {
   type ModelInfoRead,
 } from './api.ts'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
+import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
+import { cardHeadingId } from './ModelProfileCards.tsx'
 import EntryCards, {
+  cardIds,
   cardJumps,
+  cardOf,
   checkRows,
   checkboxDirty,
   checkboxError,
@@ -675,13 +679,25 @@ function Content({
 
   const status = phase === 'saving' ? 'saving' : dirty ? 'unsaved' : phase
 
+  // 23 K.18: the cards fold, all open on a first arrival, and the last layout
+  // is remembered for the page kind; a save keeps it as it is.
+  const memory = useCardMemory('instance-profile-entry', cardIds(), [])
+  /** Opens the card holding a field before the focus goes to it (23 K.6). */
+  function reveal(key: string) {
+    const card = cardOf(key)
+    if (card !== undefined) memory.open(card)
+  }
+
   /** A jump button goes to the card whose title it carries: the list it was
    * picked from closes first (H10.4), then the card's heading takes the focus.
    * No hash is written. */
   function jump(id: string) {
     const h3 = document.getElementById(id)
     if (h3 === null) return
-    flushSync(() => setJumpOpen(false))
+    flushSync(() => {
+      setJumpOpen(false)
+      memory.show(id.slice(cardHeadingId('').length))
+    })
     h3.focus()
     h3.scrollIntoView?.()
   }
@@ -1131,9 +1147,18 @@ function Content({
       })
       const first = failures[0]
       if (first === undefined) {
-        if (weightsBad) focusField('tensor-split')
-        else focusMarked(marked)
-      } else focusFailure(first[0], locked(first[0]))
+        if (weightsBad) {
+          reveal('tensor-split')
+          focusField('tensor-split')
+        } else {
+          // The Tensor card's rules carry the marks left (21 T.11).
+          memory.open('tensor')
+          focusMarked(marked)
+        }
+      } else {
+        reveal(first[0].key)
+        focusFailure(first[0], locked(first[0]))
+      }
       return
     }
     if (!dirty) return
@@ -1193,6 +1218,7 @@ function Content({
         if (answer.field === 'override-tensor') {
           const marked = otRefusal(answer.key, answer.args, answer.text)
           flushSync(() => fields.set(marked))
+          memory.open('tensor')
           focusMarked(marked)
           return
         }
@@ -1219,7 +1245,10 @@ function Content({
           )
           if (field !== undefined) fields.set({ [field]: answer.text })
         })
-        if (field !== undefined) focusField(field)
+        if (field !== undefined) {
+          reveal(field)
+          focusField(field)
+        }
         return
       }
       case 'failed':
@@ -1312,7 +1341,9 @@ function Content({
             ))}
           </ul>
         </nav>
+        <CardControls memory={memory} />
         <EntryCards
+          cards={memory}
           values={shownValues}
           loaded={loadedValues}
           onEdit={edit}

@@ -29,6 +29,7 @@ import {
   type SelectRow,
   type TextRow,
 } from './ModelProfileCards.tsx'
+import { cardIdOfKey } from './formFocus.ts'
 import { t } from './strings.ts'
 
 export {
@@ -134,6 +135,16 @@ function entryCards(): CardFields[] {
   return CARDS.map((card) => ({ ...card, rows: entryRows(card.rows) })).filter(
     (card) => card.rows.some((row) => onEntry(row) && row.kind !== 'note'),
   )
+}
+
+/** The ids of the cards the page draws, in page order (23 K.5). */
+export function cardIds(): string[] {
+  return entryCards().map((card) => card.id)
+}
+
+/** The card holding the field of `key`, for the focus moves of 23 K.6. */
+export function cardOf(key: string): string | undefined {
+  return cardIdOfKey(entryCards(), key)
 }
 
 /** The jump list of 196, in card order: each card's heading id and the title
