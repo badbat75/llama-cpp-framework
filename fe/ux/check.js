@@ -1225,6 +1225,28 @@ const STATES = [
     ],
   },
   {
+    // Brief 24 (24 A5.1, A5.2, A10.1): Node info with the GPU memory section:
+    // the probe's three rows (two identical cards and the first seen again by
+    // Vulkan, the last with a long name), each a label, the free text and a
+    // meter, with the As of line under the section's heading and the page's
+    // Read at line with its Read again, so the check reads the meter's fill
+    // against its track in both themes and the rows at 320 px and 200 % text.
+    // The keys are A5's: until they land the markers read "undefined" or
+    // find nothing.
+    name: 'node-gpu-memory',
+    set: 'session=admin&node=ok&probe=node',
+    hash: '#/node',
+    expect: [
+      { selector: '#page-heading', text: S['node-title'] },
+      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      { selector: '[role="meter"]', count: 3 },
+      {
+        selector: `main button:has-text("${S['read-again']}")`,
+        message: 'Read again, under the heading, beside the Read at line',
+      },
+    ],
+  },
+  {
     name: 'node-down',
     // 18 AN.13: the manager did not answer, so `os`, `vulkan` and `gpus` are
     // null: the top and the engine lists stay (2) and the notice says why.
@@ -1867,7 +1889,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

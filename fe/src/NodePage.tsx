@@ -3,7 +3,8 @@
 // /api/node at every arrival, since an engine upgrade does not restart the web
 // service. The read asks the manager, which may spawn its Vulkan child, so the
 // skeleton (17a.4) is seen.
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { readGpuProbe, type GpuProbe } from './GpuSplit.tsx'
 import {
   readNode,
   type NodeBackend,
@@ -14,6 +15,7 @@ import {
   type NodeVulkan,
 } from './node.ts'
 import PageHeading from './PageHeading.tsx'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import type { SignedOut } from './session.ts'
 import { t } from './strings.ts'
@@ -210,6 +212,111 @@ function GpuSection({ node }: { node: NodeInfo }) {
   )
 }
 
+/** A moment as the page writes it: local time, to the minute. */
+function shown(moment: Date): string {
+  return moment.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
+/** A sentence that holds a moment as a `time` element, the moment as sent in
+ * its `datetime`: the text is split on its one placeholder. */
+function WithTime({
+  text,
+  iso,
+  at,
+}: {
+  text: string
+  iso: string
+  at: string
+}) {
+  const [before, after] = text.split('{0}')
+  return (
+    <>
+      {before}
+      <time dateTime={iso}>{at}</time>
+      {after}
+    </>
+  )
+}
+
+/** One row of the memory section (23 A5.1): the card's id and name, the text of
+ * its free and total MiB, and a meter of the used part named by that label. */
+function MemoryRow({
+  id,
+  name,
+  freeMib: free,
+  totalMib: total,
+}: GpuProbe['devices'][number]) {
+  const labelId = useId()
+  const label = name === null ? id : t('node-gpu-memory-device', id, name)
+  if (free === null || total === null)
+    return (
+      <div>
+        <p>{label}</p>
+      </div>
+    )
+  const used = Math.min(total, Math.max(0, total - free))
+  return (
+    <div>
+      <p id={labelId}>{label}</p>
+      <p>{t('node-gpu-memory', String(free), String(total))}</p>
+      <div
+        role="meter"
+        aria-labelledby={labelId}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={used}
+      >
+        <span style={{ width: `${total === 0 ? 0 : (used / total) * 100}%` }} />
+      </div>
+    </div>
+  )
+}
+
+/** The probe's memory (23 A5.1, as the match ruling of 2026-11-29 revises it):
+ * its own section after the GPUs, one row per probe row that is not the CPU, in
+ * the probe's order; the words for a probe with none, and the page's failure
+ * with Read again for a read that answered nothing. */
+function MemorySection({
+  probe,
+  onRead,
+}: {
+  probe: GpuProbe | null
+  onRead: () => Promise<void>
+}) {
+  return (
+    <>
+      <h2>{t('node-gpu-memory-title')}</h2>
+      {probe === null ? (
+        <>
+          <p>{t('node-failed')}</p>
+          <ReadAgain onRead={onRead} />
+        </>
+      ) : (
+        <>
+          {probe.probedAt !== null &&
+            !Number.isNaN(Date.parse(probe.probedAt)) && (
+              <p>
+                <WithTime
+                  text={t('node-gpus-probed')}
+                  iso={probe.probedAt}
+                  at={shown(new Date(probe.probedAt))}
+                />
+              </p>
+            )}
+          {probe.devices.length === 0 ? (
+            <p>{t('node-gpu-memory-none')}</p>
+          ) : (
+            probe.devices.map((row) => <MemoryRow key={row.id} {...row} />)
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
 export default function NodePage({
   onSignedOut,
 }: {
@@ -219,21 +326,73 @@ export default function NodePage({
 }) {
   // undefined while the read is open, null when it has nothing to show.
   const [node, setNode] = useState<NodeInfo | null | undefined>(undefined)
+  // The probe of the engine's devices, null when its read answered nothing
+  // (23 A5.1), and the moment both reads were made (23 A10.1).
+  const [probe, setProbe] = useState<GpuProbe | null>(null)
+  const [readAt, setReadAt] = useState(() => new Date())
+  const [said, setSaid] = useState('')
+
+  // The page is there: a read that lands after it left touches nothing, and
+  // raises no sign-out (the dead page's 401 is nobody's).
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  // A read runs: the page's Read again sends no second one.
+  const reading = useRef(false)
+  const [busy, setBusy] = useState(false)
+
+  /** Both routes, read together. A reread that fails keeps what the page last
+   * read (the node, and the probe where the probe's read failed); `true` when
+   * it brought a new node and the page took it, with the moment it says. */
+  const read = async (again: boolean): Promise<Date | null> => {
+    const [r, devices] = await Promise.all([readNode(), readGpuProbe()])
+    if (!mounted.current) return null
+    if (r.ended) {
+      onSignedOut(r.revoked ? 'revoked' : 'ended')
+      return null
+    }
+    if (again && r.node === null) return null
+    const now = new Date()
+    setNode(r.node)
+    setProbe((last) => (again && devices === null ? last : devices))
+    setReadAt(now)
+    return now
+  }
 
   useEffect(() => {
-    let live = true
-    readNode().then((r) => {
-      if (!live) return
+    void Promise.all([readNode(), readGpuProbe()]).then(([r, devices]) => {
+      if (!mounted.current) return
       if (r.ended) {
         onSignedOut(r.revoked ? 'revoked' : 'ended')
         return
       }
       setNode(r.node)
+      setProbe(devices)
+      setReadAt(new Date())
     })
-    return () => {
-      live = false
-    }
   }, [onSignedOut])
+
+  /** Read again (23 A10.1): the page stays on screen while both routes are read,
+   * a second press while one runs sends none, and a status line says when it is
+   * done, never after a read that failed. */
+  const readAgain = async () => {
+    if (reading.current) return
+    reading.current = true
+    setBusy(true)
+    setSaid('')
+    try {
+      const now = await read(true)
+      if (mounted.current && now !== null)
+        setSaid(t('node-read-again-done', shown(now)))
+    } finally {
+      reading.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
 
   return (
     <>
@@ -244,9 +403,33 @@ export default function NodePage({
         <Loading text={t('node-loading')} shape={<Lines n={6} />} />
       ) : node === null ? (
         // Nobody acted to bring the failure about, so it is no alert (13 N.10).
-        <p>{t('node-failed')}</p>
+        <>
+          <p>{t('node-failed')}</p>
+          <ReadAgain
+            onRead={async () => {
+              await readAgain()
+              focusHeading()
+            }}
+          />
+        </>
       ) : (
         <>
+          <p>
+            <WithTime
+              text={t('node-read-at')}
+              iso={readAt.toISOString()}
+              at={shown(readAt)}
+            />
+          </p>
+          <button
+            type="button"
+            className="secondary"
+            aria-disabled={busy ? true : undefined}
+            onClick={() => void readAgain()}
+          >
+            {t('read-again')}
+          </button>
+          <p role="status">{said}</p>
           <dl className="assets">
             <dt>{t('node-host')}</dt>
             <Value value={node.name} />
@@ -264,6 +447,7 @@ export default function NodePage({
           ))}
           <h2>{t('node-gpus')}</h2>
           <GpuSection node={node} />
+          <MemorySection probe={probe} onRead={readAgain} />
         </>
       )}
     </>

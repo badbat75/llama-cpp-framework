@@ -169,8 +169,11 @@ function gpuSection(main: HTMLElement): HTMLElement[] {
     name: en('node-gpus'),
   })
   const out: Element[] = []
-  for (let el = h2.nextElementSibling; el; el = el.nextElementSibling)
+  // The GPU blocks end at the next h2: 24 A5.1's GPU memory section follows.
+  for (let el = h2.nextElementSibling; el; el = el.nextElementSibling) {
+    if (el.tagName === 'H2') break
     out.push(el)
+  }
   // Every element of main is an HTMLElement: the page builds it in the document.
   return out as HTMLElement[]
 }
@@ -620,7 +623,7 @@ test('18 AN.8: inside a good reply an engine without a name, and a backend witho
   ])
 })
 
-test('18 AN.8: the page is text: its only focusable element is the h1 the page took the focus on', async () => {
+test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements are the h1 the page took the focus on and the Read again buttons', async () => {
   const { main, h1 } = await open()
   await settled(main)
   await waitFor(() =>
@@ -629,10 +632,18 @@ test('18 AN.8: the page is text: its only focusable element is the h1 the page t
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   )
+  // 24 A10.1: Read again under the h1; the default fixture's probe read fails,
+  // so the GPU memory section (24 A5.1) carries a second one (A9.2).
   expect(
     focusable.map((el) => el.tagName),
-    'no link, no control, and the h1 as the only tabindex',
-  ).toEqual(['H1'])
+    'no link, no input, the h1 as the only tabindex, and only buttons besides',
+  ).toEqual(['H1', 'BUTTON', 'BUTTON'])
+  expect(
+    focusable
+      .filter((el) => el.tagName === 'BUTTON')
+      .map((el) => el.textContent?.trim()),
+    'the buttons are Read again',
+  ).toEqual(['Read again', 'Read again'])
 })
 
 test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono and muted', async () => {
@@ -643,8 +654,12 @@ test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono
     for (const c of Array.from(el.classList)) classes.add(c)
   expect(
     [...classes].sort(),
-    'the classes of the page (13 N.12 held, no new class for brief 18)',
-  ).toEqual(['assets', 'mono', 'muted'].filter((c) => classes.has(c)).sort())
+    'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again)',
+  ).toEqual(
+    ['assets', 'mono', 'muted', 'secondary']
+      .filter((c) => classes.has(c))
+      .sort(),
+  )
 })
 
 // ── 18 AN.9: the states ────────────────────────────────────────────────────

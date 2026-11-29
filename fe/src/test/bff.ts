@@ -1301,6 +1301,14 @@ export const EN: Record<string, string> = {
   'node-gpu-title': 'GPU {0}: {1}',
   'node-gpu-title-unnamed': 'GPU {0}',
   'node-gpu-vendor': 'Vendor',
+  // Brief 24 (24 A5.1, A10.1): the probe's memory and the page's freshness.
+  'node-gpu-memory-title': 'GPU memory',
+  'node-gpu-memory-device': '{0}: {1}',
+  'node-gpu-memory': '{0} MiB free of {1} MiB',
+  'node-gpu-memory-none': "No GPU was found by the engine's probe.",
+  'node-gpus-probed': 'As of {0}',
+  'node-read-at': 'Read at {0}',
+  'node-read-again-done': 'Read again at {0}.',
   'node-gpu-pci': 'PCI address',
   'node-gpu-driver': 'Driver',
   'node-driver-in-kernel':

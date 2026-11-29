@@ -76,6 +76,11 @@ STATE = {
     # `addr=ipv6` gives the instance the widest host the line takes, a
     # 39-character IPv6 address; the default is the loopback host.
     "addr": "loopback",
+    # Brief 24 (24 A5.1, the state `node-gpu-memory` of check.js): `probe=node`
+    # answers the probe with rows named as the node's own GPUs, so the Node
+    # info page can match them; the default probe's names are the profile
+    # page's.
+    "probe": "default",
 }
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -438,6 +443,18 @@ MODEL_INFO = {
     "reason": None,
 }
 
+# The probe of `probe=node` (the Node info page's GPU memory section, 24 A5.1):
+# two identical cards by their ids, the first one seen again by Vulkan with its
+# own free figure, and the widest name the check measures at 320 px.
+DEVICES_NODE = {
+    "probedAt": "2026-11-20T09:14:03Z",
+    "devices": [
+        {"id": "ROCm0", "name": "AMD Radeon AI PRO R9700", "backend": "ROCm", "totalMib": 32624, "freeMib": 32420},
+        {"id": "ROCm1", "name": "AMD Radeon AI PRO R9700", "backend": "ROCm", "totalMib": 32624, "freeMib": 30100},
+        {"id": "Vulkan0", "name": "AMD Radeon AI PRO R9700 (RADV GFX1201) with a name as long as a probe can make it", "backend": "Vulkan", "totalMib": 32624, "freeMib": 31900},
+    ],
+}
+
 # GET /api/node/devices (brief 14, GD): the engine's probe, in probe order, the
 # CPU left out. The names are the long ones a real probe answers with: the
 # widest row is the one the check measures at 320 px and at 200 % text, where a
@@ -618,6 +635,8 @@ class Handler(SimpleHTTPRequestHandler):
         # The host's GPUs, for the model profile page's GPU distribution card
         # (brief 14): the probe the manager caches, with the moment it ran.
         if p == "/api/node/devices":
+            if STATE["probe"] == "node":
+                return self.json(200, DEVICES_NODE)
             return self.json(200, DEVICES)
         if p == "/api/session":
             if STATE["session"] == "out":

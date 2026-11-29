@@ -341,8 +341,22 @@ The address is the instance's (26.14), so it reads from the instance record (`ho
 
 ### A5 with A10 (M)
 
-- **23 A5.1** and **23 A5.2** as written above, read from `GET /api/node/devices` beside
-  `GET /api/node`; a GPU of `/api/node` with no matching probe row shows no Memory row.
+- **23 A5.1, revised 2026-11-29 (the match ruling).** The two reads share no key: a GPU of
+  `GET /api/node` carries `pci` (`pai_core::host::GpuDriver`, `0000:03:00.0`) and no backend id; a row
+  of `GET /api/node/devices` carries `id`, `name`, `backend`, `totalMib` and `freeMib`
+  (`pai_core::devices::DeviceOption`, parsed from `--list-devices`) and no PCI address. A name match
+  fails on this node (two identical R9700s, and each card once per backend with its own free figure),
+  so the meters do **not** go into the GPU sections. They form their own section after the GPUs:
+  `h2` `node-gpu-memory-title` ("GPU memory"), then `node-gpus-probed` ("As of {0}", local time of
+  `probedAt`), then one row per probe row that is not the CPU, in the probe's order: the label
+  `node-gpu-memory-device` ("{0}: {1}", the `id` and the `name`, e.g. "ROCm0: AMD Radeon AI PRO
+  R9700"), `node-gpu-memory` ("{0} MiB free of {1} MiB") and the meter of the original A5.1, named by
+  the label. One card seen by two backends is two rows (Vulkan0 and ROCm0): each is what
+  `--device` with that id gets, and their free figures differ for real. Identical cards are told
+  apart by their ids, never merged. With `devices` empty the section shows `node-gpu-memory-none`
+  ("No GPU was found by the engine's probe."); with the read failed, the section shows the page's
+  read failure and Read again (A9.2). Folding a meter into its GPU section waits for the probe to
+  carry a PCI address (a bff and manager change, not this slice).
 - **23 A10.1** The page's facts line reads `node-read-at` ("Read at {0}", local time) under the `h1`,
   with a secondary button `read-again` ("Read again") that reads both routes again, keeps the page,
   and says `node-read-again-done` ("Read again at {0}.") in a status line.

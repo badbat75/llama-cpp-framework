@@ -1962,6 +1962,48 @@ legend.field-label {
   rotate: 180deg;
 }
 
+/* The memory meters of Node info (24 A5.1, A5.2): the track is --line with a
+   --control border and the fill --accent, which keeps 3:1 against the track in
+   both themes (1.4.11); the numbers beside it are text, so colour is never the
+   only carrier (1.4.1). */
+[role='meter'] {
+  height: var(--space-3);
+  border: var(--border-w) solid var(--control);
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+
+[role='meter'] > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* A memory row of Node info (24 A5 R1): one block per device, its label as bold
+   as a GPU section's title, a --space-1 gap inside the block and --space-4
+   before the next one. */
+div:has(> [role='meter']) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+}
+
+div:has(> [role='meter']) > p {
+  margin: 0;
+}
+
+div:has(> [role='meter']) > p:first-child {
+  font-weight: 700;
+}
+
+/* The Read at row of Node info keeps --space-3 before the host list (24 A5
+   R2). */
+p[role='status']:has(+ dl.assets) {
+  margin-bottom: var(--space-3);
+}
+
 /* Value list (DESIGN.md 5.2): settings shown as text, as a description list
    (02-models.md 2d.7). The label sits in the fields' 200 px column from 720 px
    up and above its value below. A value wraps anywhere: a server path has no
