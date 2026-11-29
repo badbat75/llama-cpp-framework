@@ -1435,6 +1435,34 @@ Slices:
   the load log, sweep `ubatch-size` and `ctx-size` for speed, record the campaign in
   `benchmarks/bench.db`. `n-cpu-moe` stays the fallback; the entry's placement is still the
   2026-11-27 estimate until the campaign runs.
+- IK1b, what the two loads of 2026-11-29 measured, all of it from the journal of `llama.cpp@inkling`.
+  The shape **works**: `offloaded 49/49 layers to GPU`, `load_tensors: ROCm0 13 188, ROCm1 12 862,
+  ROCm_Host 469 MiB`, KV 4 352 MiB per card, load 30 s, `n_ctx_seq 262144`. The card balance, one
+  number per line:
+  - `ctx 524288 ubatch 512 parallel 2`: ROCm0 32 624 = 6 530 free + (25 130 = 13 188 model + 4 469
+    context + **7 472 compute**) + 963 fragments; ROCm1 = 12 088 free + (17 344 = 12 862 + 4 458 + 23).
+    All the compute is on ROCm0. Prefill of a 28 310-token prompt **182.57 t/s**, decode 24.05.
+  - `ctx 262144 ubatch 128 parallel 1`: **compute 2 314 MiB**, host 195 MiB, prefill **247.90 t/s**,
+    decode **19.67** on 128 tokens. So the batch does not scale past 128 here, and 128 is 3.2x
+    cheaper in buffers.
+  - The reserve graph is `min(n_ctx, n_ubatch)` tokens (`llama_context` ctor,
+    `src/llama-context.cpp:812`), so KV follows `n_ctx` (the sum of the slots) and the reserve
+    follows the batch: `parallel` is not a memory lever, and neither is the context once the batch is
+    the smaller term.
+  - Per token the model reads ~3.05 GiB of expert weights (8 of 128 experts, 24 blocks). 28 310 tokens
+    = 86 TB. 182.57 t/s over two cards is **555 GB/s per card** of a 1 330 GB/s peak, and the
+    247.9 t/s at ubatch 128 is 755 GB/s: the ceiling for a single stream sits near 250-350 t/s, so
+    the prefill of 20k tokens is 60-80 s, and that is what the placement can buy.
+  - Applied after that, to measure next: `ctx-size 262144` (KV 256 MiB + 5.5 MiB of windows, 131 per
+    card), `ubatch-size 768`, `no-host = true` (the pp128 run left 195 MiB on the host, the pp512 one
+    1 266 MiB, so this moves ~1.2 GiB onto ROCm0: the skill's +9% prefill on MoE). Predicted ROCm0
+    13 188 + 131 + ~11 200 + ~1 270 + 963 = ~26.8 GiB of 32.6. If the reserve grows past the
+    14.6 MiB/token of the 512 case, fall to `ubatch-size 512`, then to the proven 128.
+  - To try after: `ubatch-size` 512/1024, the override balance (blocks 0..11 vs 0..15 vs 0..17 on
+    ROCm1: ROCm1 has 16 GiB free, ROCm0 is the tight card), `flash-attn` (the engine advises it with
+    `-sm layer` for large `n_pp`), and a smaller quantization (only Q8_0 is on disk, 4.25 bpw, which
+    is already below Q4_K_M's ~5 bpw for this `n_embd` 2304, so IQ4_XS or Q3_K_M is the only gain).
+    Pipeline parallelism is not a lever here: with the loop on one card there is no second stage.
 - IK2, the estimator: the full-GPU memory estimate the manager checks before applying a profile models
   a layer split over `n_layer_all + 1` positions (`crates/app/src/gpu_split.rs`), which is not what
   llama.cpp does for a looped architecture, so the manager accepted this entry as fitting. Read the
