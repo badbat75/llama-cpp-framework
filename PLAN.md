@@ -1453,16 +1453,24 @@ Slices:
     = 86 TB. 182.57 t/s over two cards is **555 GB/s per card** of a 1 330 GB/s peak, and the
     247.9 t/s at ubatch 128 is 755 GB/s: the ceiling for a single stream sits near 250-350 t/s, so
     the prefill of 20k tokens is 60-80 s, and that is what the placement can buy.
-  - Applied after that, to measure next: `ctx-size 262144` (KV 256 MiB + 5.5 MiB of windows, 131 per
-    card), `ubatch-size 768`, `no-host = true` (the pp128 run left 195 MiB on the host, the pp512 one
-    1 266 MiB, so this moves ~1.2 GiB onto ROCm0: the skill's +9% prefill on MoE). Predicted ROCm0
-    13 188 + 131 + ~11 200 + ~1 270 + 963 = ~26.8 GiB of 32.6. If the reserve grows past the
-    14.6 MiB/token of the 512 case, fall to `ubatch-size 512`, then to the proven 128.
-  - To try after: `ubatch-size` 512/1024, the override balance (blocks 0..11 vs 0..15 vs 0..17 on
-    ROCm1: ROCm1 has 16 GiB free, ROCm0 is the tight card), `flash-attn` (the engine advises it with
-    `-sm layer` for large `n_pp`), and a smaller quantization (only Q8_0 is on disk, 4.25 bpw, which
-    is already below Q4_K_M's ~5 bpw for this `n_embd` 2304, so IQ4_XS or Q3_K_M is the only gain).
-    Pipeline parallelism is not a lever here: with the loop on one card there is no second stage.
+  - Applied after that: `ctx-size 262144` (KV 156 + 141 MiB, measured, per card) and `no-host = true`,
+    then `ubatch-size 768` **failed at 22:59:30**: the reserve asked **19 832 MiB** on ROCm0 (not the
+    ~11.2 GiB predicted from the 512 ratio), `cudaMalloc failed: out of memory`,
+    `failed to allocate compute pp buffers`. The reserve is not linear in the batch
+    (128 = 2 314, 512 = 7 472, 768 = 19 832), and prefill is not faster with it (247.90 vs 182.57).
+  - Shape applied for the next start, all at measured-safe size: `ctx-size 262144`,
+    `ubatch-size 128` (the fastest point measured), `no-host = true`, `parallel 2`, and the override
+    widened to **blocks 0..17 on ROCm1** (18 x 1 032.8 = 18 590 MiB): predicted ROCm0 6 991 model +
+    156 KV + ~2 314 compute + ~1 270 host-bypass = ~11.4 GiB of 32.6, ROCm1 19 059 + 141 + 345 mmproj
+    = ~20.9 GiB, both well inside. The point is to cut the per-card weight traffic (1.28 GiB on
+    ROCm0, 1.85 on ROCm1) from 3.05 GiB/token, so a 20k prompt should prefill under the 80 s the
+    single-card 250 t/s implies. If it loads, read `load_tensors` (expect ~7 000 / ~19 000) and the
+    prefill `tokens per second`.
+  - To try after: `ubatch-size 256` (the only untested point under the cliff), the override balance
+    0..15 / 0..17 / 0..23, `flash-attn` (the engine advises it with `-sm layer` for large `n_pp`), and
+    a smaller quantization (only Q8_0 is on disk, 4.25 bpw, already below Q4_K_M's ~5 bpw for this
+    `n_embd` 2304, so IQ4_XS or Q3_K_M is the only gain). Pipeline parallelism is not a lever here:
+    with the loop on one card there is no second stage.
 - IK2, the estimator: the full-GPU memory estimate the manager checks before applying a profile models
   a layer split over `n_layer_all + 1` positions (`crates/app/src/gpu_split.rs`), which is not what
   llama.cpp does for a looped architecture, so the manager accepted this entry as fitting. Read the

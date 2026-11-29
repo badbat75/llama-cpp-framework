@@ -99,11 +99,15 @@ apply.
    split over `n_layer_all + 1` positions, so it passes a looped entry that does not fit
    (`PLAN.md` step 16, IK2): for a looped model trust the load log, not the check.
    The `compute pp` reserve scales with **`ubatch-size`** (the reserve graph is
-   `min(n_ctx, n_ubatch)` tokens, `src/llama-context.cpp:812`) and with the FULL-context layers:
-   for Inkling `global layers x heads x per-slot ctx x ubatch x 2 B` = 4 x 24 x 262144 x 512 x 2
-   = 23.4 GiB, the log asked 26.6 GiB (computed, same order). So `ubatch-size 128` divides it by
-   4, and `ctx-size` (per slot) by 2 each step. `--fit on` is NO help when `n-gpu-layers` is set:
-   the tracker aborts (`common_fit_params: n_gpu_layers already set by user to 999, abort`).
+   `min(n_ctx, n_ubatch)` tokens, `src/llama-context.cpp:812`) and with the FULL-context layers, but
+   it does **not** scale linearly, so never size it from a ratio: measured on Inkling-2-Mini-Q8_0
+   (48 logical layers, 583 graph splits per ubatch, two cards), the compute buffer on the busy card is
+   `128 tokens = 2 314 MiB`, `512 = 7 472 MiB`, `768 = 19 832 MiB` (OOM). Prefill did not scale with
+   it either: **247.90 t/s at 128, 182.57 at 512**. A bigger batch is an experiment that costs a
+   restart, so read the number from the log, one point per setting. `ctx-size` moves the KV
+   (`n_ctx` cells x full-context layers x bytes) and the reserve only when it drops under the batch.
+   `--fit on` is NO help when `n-gpu-layers` is set: the tracker aborts
+   (`common_fit_params: n_gpu_layers already set by user to 999, abort`).
    An all-GPU shape (no `n-cpu-moe`) needs `split-mode = tensor` with an even `tensor-split`,
    which puts ~half of every tensor on each card and, per `src/llama-context.cpp:590`, turns
    pipeline parallelism off by itself: in layer mode a looped model has all its looped weights on
