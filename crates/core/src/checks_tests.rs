@@ -2662,3 +2662,50 @@ fn a_model_profile_carrying_a_placement_key_is_refused() {
         "an empty file is refused"
     );
 }
+
+/// UL1a (the generated-ids amendment): a label of the fallback form
+/// `<engine> :<digits>` is refused `instance-bad-label`, so a label never
+/// reads as another instance's `llama.cpp :9000` display. The rule is on the
+/// trimmed text, any digits (a port is not asked), and the refusal carries the
+/// trimmed label like the other refusals of this check.
+#[test]
+fn ul1a_instance_label_refuses_the_engine_port_fallback_form() {
+    for text in [
+        "llama.cpp :9000",
+        "llama.cpp :8581",
+        "llama.cpp :0",
+        "llama.cpp :70000",
+    ] {
+        let r = instance_label(text).expect_err(&format!("{text:?}"));
+        assert_eq!(r.key, "instance-bad-label", "{text:?}: {r:?}");
+        assert!(KEYS.contains(&r.key), "{} missing from checks::KEYS", r.key);
+        assert_eq!(
+            Refusal::decode(&r.encode()),
+            Some(r.clone()),
+            "wire round trip: {r:?}"
+        );
+        assert_eq!(r.values, vec![text.to_string()], "{r:?}");
+    }
+    // The rule judges the trimmed text, the one the file would hold.
+    let r = instance_label(" llama.cpp :1 ").expect_err("the form, spaced");
+    assert_eq!(r.key, "instance-bad-label", "{r:?}");
+    assert_eq!(r.values, vec!["llama.cpp :1".to_string()], "{r:?}");
+}
+
+/// UL1a, day-one guard: the rule reserves exactly the fallback form. An
+/// ordinary label, and texts that only nearly read as a fallback (no space, a
+/// space after the colon, the engine alone, the engine inside a name) are
+/// accepted.
+#[test]
+fn ul1a_labels_outside_the_fallback_form_are_accepted() {
+    for text in [
+        "Coding box",
+        "embedding",
+        "llama.cpp",
+        "llama.cpp:9000",
+        "llama.cpp : 9000",
+        "my llama.cpp box",
+    ] {
+        assert_eq!(instance_label(text), Ok(()), "{text:?}");
+    }
+}

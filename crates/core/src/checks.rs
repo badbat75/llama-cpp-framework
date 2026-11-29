@@ -1080,8 +1080,12 @@ pub const LABEL_MAX: usize = 64;
 /// (the caller removes the key) or 1 to [`LABEL_MAX`] characters with no
 /// control character and no `;` or `#` ([`comment_markers`]: the INI reader
 /// cuts a value at one of those). The key lives on one line of
-/// `instances.ini`, so a control character is a second line. Each refusal
-/// carries the trimmed text, the one the file would have held.
+/// `instances.ini`, so a control character is a second line. The trimmed
+/// text must also not have the display fallback form `<engine> :<digits>`,
+/// so a label never reads as another instance's `llama.cpp :8581` display
+/// (ARCHITECTURE.md, "Amendment: generated ids, instances named by label or
+/// engine:port", the uniqueness of the fallback name). Each refusal carries
+/// the trimmed text, the one the file would have held.
 pub fn instance_label(text: &str) -> Result<(), Refusal> {
     let label = text.trim_matches([' ', '\t']);
     if label.is_empty() {
@@ -1091,6 +1095,14 @@ pub fn instance_label(text: &str) -> Result<(), Refusal> {
         return Err(Refusal::new("comment-markers", &[&label]));
     }
     if label.chars().count() > LABEL_MAX || label.chars().any(char::is_control) {
+        return Err(Refusal::new("instance-bad-label", &[&label]));
+    }
+    let fallback_form = |label: &str| {
+        label.rsplit_once(" :").is_some_and(|(engine, port)| {
+            !engine.is_empty() && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+        })
+    };
+    if fallback_form(label) {
         return Err(Refusal::new("instance-bad-label", &[&label]));
     }
     Ok(())

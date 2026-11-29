@@ -17,6 +17,10 @@ pub mod hf;
 // The node's own host: its total RAM and the CPUs the manager may use.
 pub mod host;
 pub mod http;
+// Generated ids (8 lowercase hex digits, drawn against the ids of the kind)
+// and the display name of an instance (ARCHITECTURE.md, "Amendment: generated
+// ids", UL1a / UR1).
+pub mod ids;
 // The instance profiles: `instance-profiles.ini`, its `[<p>]` sections and its
 // `[<p>/<m>]` entries (ARCHITECTURE.md, "Instance profiles").
 pub mod ini;
