@@ -184,7 +184,7 @@ fn the_engine_holds_llama_cpp_and_nothing_of_the_framework() {
         // The engine's defaults, copied into /etc/llama.cpp when missing.
         "usr/share/private-ai/llama.cpp/server@default.ini",
         "usr/share/private-ai/llama.cpp/models.ini",
-        "usr/share/private-ai/llama.cpp/assignments.ini",
+        "usr/share/private-ai/llama.cpp/instance-profiles.ini",
         "usr/share/private-ai/llama.cpp/instances.ini",
     ] {
         assert_eq!(of(rel), Component::Llama, "{rel}");
@@ -678,7 +678,7 @@ fn no_macos_package_ships_the_instance_record() {
     ] {
         for needle in [
             "instances.ini",
-            "assignments.ini",
+            "instance-profiles.ini",
             "models.ini",
             "server@default.ini",
             "usr/share/private-ai/llama.cpp",

@@ -1599,8 +1599,26 @@ async fn unset_keys_are_null_in_the_shipped_file() {
     let mut expected = KEYS.to_vec();
     expected.sort();
     assert_eq!(keys, expected, "exactly the server keys");
-    assert_eq!(values["Port"], json!(9931));
-    assert_eq!(values["Hostname"], json!("localhost"));
+    // IP8: the shipped file carries no address. An instance's address is the
+    // `Hostname` and `Port` of its `[default]` section of `instances.ini`, so
+    // the file the Server page reads sets only the shared models folder: both
+    // address keys read unset, and the page starts a save from the schema's own
+    // port (`server_cfg::DEFAULT_PORT`, pinned in `defaults.Port` below).
+    assert_eq!(
+        values["Port"],
+        Value::Null,
+        "the shipped file sets no port: the address is the instance record's"
+    );
+    assert_eq!(
+        values["Hostname"],
+        Value::Null,
+        "the shipped file sets no hostname: the address is the instance record's"
+    );
+    assert_eq!(
+        doc["defaults"]["Port"],
+        json!(pai_core::server_cfg::DEFAULT_PORT),
+        "the unset port still starts the form at the schema's port, not at nothing"
+    );
     assert_eq!(values["ModelsDir"], json!("/var/lib/llama.cpp/models"));
     for key in [
         "Threads",
@@ -1891,7 +1909,8 @@ async fn the_revision_follows_the_file_text() {
 /// printed as 16 hex digits: the published vectors for the secret
 /// `00 01 .. 0f`, all 64 of which the `siphasher` implementation reproduces.
 /// The empty file is vector 0 of that list. The shipped file's vector is the
-/// hash of its bytes: no `StateDir` line, the file ending with `ModelsDir`.
+/// hash of its bytes: the IP8 file, with no `StateDir` line and no address (the
+/// address is `instances.ini`'s), the file ending with `ModelsDir`.
 #[tokio::test]
 async fn the_revision_is_the_keyed_hash_of_the_text() {
     assert!(
@@ -1907,7 +1926,7 @@ async fn the_revision_is_the_keyed_hash_of_the_text() {
     );
     let cases: [(&str, &str); 4] = [
         ("", "726fdb47dd0e0e31"),
-        (SHIPPED, "109d822d77ca2d4d"),
+        (SHIPPED, "da5a65f0609de2c1"),
         (WITH_KEY, "188192ef2476e7f0"),
         ("[Server]\nPort = 8580\n", "5124e870d1b0bbad"),
     ];

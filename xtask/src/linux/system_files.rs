@@ -107,8 +107,8 @@ pub fn files() -> Vec<(&'static str, String)> {
             include_str!("../../../crates/core/defaults/models.ini").to_string(),
         ),
         (
-            "usr/share/private-ai/llama.cpp/assignments.ini",
-            include_str!("../../../crates/core/defaults/assignments.ini").to_string(),
+            "usr/share/private-ai/llama.cpp/instance-profiles.ini",
+            include_str!("../../../crates/core/defaults/instance-profiles.ini").to_string(),
         ),
         (
             "usr/share/private-ai/llama.cpp/instances.ini",
@@ -588,14 +588,20 @@ fn start_recorded_instances(indent: &str) -> String {
 /// Copies each shipped default into [`ENGINE_ETC`] when it is missing, never
 /// over an existing file: the server file 0640 with the group private-ai
 /// once that group exists (the core package creates it), else 0644 root:root
-/// until the manager's first write; the model profiles, the assignment and
-/// the instance record 0644, as none of them holds a secret. With `chroot` (the
-/// `.deb`), every path is under `$DPKG_ROOT` and a chroot install asks the
-/// host for no group: the server file is copied 0644 there.
+/// until the manager's first write; the model profiles and the instance
+/// record 0644, as none of them holds a secret. The record and the instance
+/// profile pool go as a pair: the pool is copied only when the record is
+/// missing, because a pool alone hands the migration a written `[default]`
+/// with no entries, and `migrate_model` keeps a profile already written
+/// (`profile_is_written`) while it strips the moved keys from `models.ini`,
+/// so `default`'s placement keys are lost (ARCHITECTURE.md IP8). With
+/// `chroot` (the `.deb`), every
+/// path is under `$DPKG_ROOT` and a chroot install asks the host for no
+/// group: the server file is copied 0644 there.
 fn copy_missing_defaults(indent: &str, chroot: bool) -> String {
     let server = "server@default.ini";
     let model_profiles = "models.ini";
-    let assignments = "assignments.ini";
+    let pool = "instance-profiles.ini";
     let instances = "instances.ini";
     let (root, host) = if chroot {
         ("$DPKG_ROOT", r#"[ -z "$DPKG_ROOT" ] && "#)
@@ -616,11 +622,11 @@ fn copy_missing_defaults(indent: &str, chroot: bool) -> String {
          {indent}if [ ! -e {etc}/{model_profiles} ]; then\n\
          {indent}\tinstall -m 0644 {share}/{model_profiles} {etc}/{model_profiles}\n\
          {indent}fi\n\
-         {indent}if [ ! -e {etc}/{assignments} ]; then\n\
-         {indent}\tinstall -m 0644 {share}/{assignments} {etc}/{assignments}\n\
-         {indent}fi\n\
          {indent}if [ ! -e {etc}/{instances} ]; then\n\
          {indent}\tinstall -m 0644 {share}/{instances} {etc}/{instances}\n\
+         {indent}\tif [ ! -e {etc}/{pool} ]; then\n\
+         {indent}\t\tinstall -m 0644 {share}/{pool} {etc}/{pool}\n\
+         {indent}\tfi\n\
          {indent}fi\n"
     )
 }

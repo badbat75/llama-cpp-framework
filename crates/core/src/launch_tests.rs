@@ -662,3 +662,112 @@ fn the_service_launch_applies_the_instance_defaults() {
         "the defaults are filled after they are used:\n{body}"
     );
 }
+
+// ── The shipped defaults of a fresh install (IP8) ──────────────────
+// The files the engine's package ships, read as they stand checked in
+// (`crates/core/defaults/`). The address of the fresh install answers
+// from the record, not from the server profile, and the render the
+// launch produces over the shipped pair stands at localhost:9931,
+// where the fresh install renders.
+
+/// The keys of the section `id` of `text`.
+fn shipped_section(text: &str, id: &str) -> std::collections::BTreeMap<String, String> {
+    crate::ini::parse_sections(text)
+        .into_iter()
+        .find(|s| s.id == id)
+        .unwrap_or_else(|| panic!("[{id}]"))
+        .keys
+}
+
+/// The shipped default server file answers no address, and the shipped
+/// record carries it: the instance `default` names the instance profile
+/// `default` and listens on `Hostname = localhost`, `Port = 9931`.
+#[test]
+fn the_shipped_defaults_put_the_address_in_the_record() {
+    let server = include_str!("../defaults/server@default.ini");
+    let keys = shipped_section(server, "Server");
+    for key in ["Hostname", "Port"] {
+        assert!(
+            !keys.contains_key(key),
+            "the server profile answers no {key}: {server}"
+        );
+    }
+    let record = include_str!("../defaults/instances.ini");
+    let keys = shipped_section(record, "default");
+    assert_eq!(
+        keys.get("InstanceProfile").map(String::as_str),
+        Some("default"),
+        "{record}"
+    );
+    assert_eq!(
+        keys.get("Hostname").map(String::as_str),
+        Some("localhost"),
+        "{record}"
+    );
+    assert_eq!(
+        keys.get("Port").map(String::as_str),
+        Some("9931"),
+        "{record}"
+    );
+}
+
+/// The render a fresh install starts with, through the real seams: the
+/// shipped record is put at `paths::instances_ini()` of the redirected
+/// data root, the shipped server file (no address, pinned by the test
+/// above) is fed to `server_cfg::from_text`, and `with_record_address`,
+/// the very function the launch reads the record through, puts the
+/// record's address over it, so this cannot pass while that code is
+/// wrong. The launch's instance defaults are filled in (the manager's
+/// `launch_render` chain). Isolated data-root phase (TS2):
+/// `with_record_address` reads `paths::instances_ini()`, process-wide,
+/// which a plain unit test of this file must not touch.
+#[test]
+fn a_fresh_install_renders_the_default_instance_at_localhost_9931() {
+    crate::isolated::isolated(
+        "launch::tests::a_fresh_install_renders_the_default_instance_at_localhost_9931",
+        || {
+            let record = crate::paths::instances_ini();
+            std::fs::create_dir_all(record.parent().expect("engine config dir"))
+                .expect("engine config dir");
+            std::fs::write(&record, include_str!("../defaults/instances.ini"))
+                .expect("instances.ini");
+            let server = include_str!("../defaults/server@default.ini");
+            let cfg = with_record_address(crate::server_cfg::from_text(server), "default");
+            // The launch fills an unset ModelsDir with the engine's shared
+            // folder (the tmpfiles.d entry the package creates).
+            const ENGINE: &str = "llama.cpp";
+            let models = Path::new("/var/lib").join(ENGINE).join("models");
+            let state = Path::new("/var/lib/private-ai/state").join("default");
+            let cfg = with_instance_defaults(cfg, true, &models, &state);
+            let text = crate::server_cfg::render_for(&cfg, true);
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            assert!(
+                lines.contains(&"Hostname = localhost"),
+                "the fresh install listens on localhost:\n{text}"
+            );
+            assert!(
+                lines.contains(&"Port = 9931"),
+                "the fresh install listens on the 9931:\n{text}"
+            );
+            // The record's host needs its own leg: the render's hostname
+            // default is localhost, the record's shipped value, so the pair
+            // above cannot show the record's host LANDS (a helper ignoring
+            // the record renders localhost all the same). Swap the record's
+            // host for one no default produces, and the render must follow.
+            let shipped = include_str!("../defaults/instances.ini");
+            let swapped = shipped.replace("Hostname = localhost", "Hostname = 10.0.0.5");
+            assert_ne!(
+                swapped, shipped,
+                "the shipped record carries the host this leg swaps"
+            );
+            std::fs::write(&record, &swapped).expect("swapped instances.ini");
+            let cfg = with_record_address(crate::server_cfg::from_text(server), "default");
+            let text = crate::server_cfg::render_for(&cfg, true);
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            assert!(
+                lines.contains(&"Hostname = 10.0.0.5"),
+                "the record's host lands in the render:\n{text}"
+            );
+        },
+    );
+}

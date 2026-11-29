@@ -134,6 +134,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+- `git add <paths> && git commit` commits the WHOLE index, including a file another agent staged (a `git rm`): IP6d's commit carried IP4f's deletion of crates/bff/src/instance_profiles.rs and broke main. Commit with `git commit -- <paths>` (only those paths) and check `git show --stat HEAD` before pushing (2026-11-29).
 - A wait loop `while pgrep -f "title X"` matches its own `bash -c` command line and never ends: wait on the PID (`while kill -0 <pid>`) instead (2026-11-29).
 
 - A growing log is not progress. Every 30 minutes also check that the agent's Write and Edit calls land in the repository (`grep -oE "(Write|Edit) [^ ]+" <log>` plus `git status`). IP6c's coder made 91 reads in 85 minutes, wrote nothing but a package.json in a private /tmp copy, and its log kept growing. For a front-end coder on a large module, brief it to work in the repository, start writing within 10 tool calls, and read only the line ranges it needs (2026-11-28).

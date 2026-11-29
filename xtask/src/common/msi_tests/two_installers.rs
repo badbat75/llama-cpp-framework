@@ -19,8 +19,8 @@ const FRAMEWORK_UPGRADE_CODE: &str = "F21D044C-04F5-478D-8F0A-A9B940DB23C3";
 const DEFAULTS: [&str; 4] = [
     "server@default.ini",
     "models.ini",
-    "assignments.ini",
     "instances.ini",
+    "instance-profiles.ini",
 ];
 
 pub(super) fn engine_text() -> String {
@@ -201,69 +201,85 @@ fn each_product_has_its_own_wxs() {
     }
 }
 
-/// The engine's defaults on Windows: `server@default.ini` with the starting
-/// values that hold on any machine (port, host) and an empty `models.ini`.
-/// No Linux path, and no ModelsDir or StateDir: an INI value is not
-/// expanded, so `%ProgramData%` could not be written portably; the manager
-/// resolves them (assumed: a manager slice of its own).
+/// The engine's defaults on Windows: `server@default.ini` with a
+/// `[Server]` section and no keys (IP8: the address is not here, the
+/// fresh install's `Hostname` and `Port` stand in the instance record)
+/// and an empty `models.ini`. No Linux path, and no ModelsDir or
+/// StateDir: an INI value is not expanded, so `%ProgramData%` could not
+/// be written portably; the manager resolves them (assumed: a manager
+/// slice of its own).
 #[test]
 fn the_engine_defaults_on_windows_hold_only_portable_starting_values() {
     let d = engine_defaults();
-    let names: Vec<&str> = d.iter().map(|(n, _)| *n).collect();
-    assert_eq!(names, DEFAULTS);
-    let server = &d[0].1;
+    let mut names: Vec<&str> = d.iter().map(|(n, _)| *n).collect();
+    names.sort();
+    let mut want: Vec<&str> = DEFAULTS.to_vec();
+    want.sort();
+    assert_eq!(names, want);
+    let server = &d
+        .iter()
+        .find(|(n, _)| *n == "server@default.ini")
+        .expect("server@default.ini")
+        .1;
     assert!(server.is_ascii(), "{server}");
     let keys: Vec<&str> = server
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with(';') && !l.starts_with('#'))
         .collect();
-    assert_eq!(
-        keys,
-        ["[Server]", "Port = 9931", "Hostname = localhost"],
-        "{server}"
-    );
+    assert_eq!(keys, ["[Server]"], "{server}");
     assert!(!server.contains("/var/lib"), "{server}");
-    assert_eq!(d[1].1, "", "models.ini is empty");
+    assert_eq!(
+        d.iter()
+            .find(|(n, _)| *n == "models.ini")
+            .expect("models.ini")
+            .1,
+        "",
+        "models.ini is empty"
+    );
 }
 
-/// The engine's defaults on Windows carry the default assignment as well:
-/// `assignments.ini` with the one section of the instance `default` and the
-/// key `* = inherit`, so a fresh install and an upgrade serve on `default`
-/// exactly what `models.ini` serves, with nothing to move by hand. Checked in
-/// as `crates/core/defaults/windows/assignments.ini`, beside the other
-/// Windows defaults; the manager owns the file, the installer only copies it.
+/// The engine's defaults on Windows carry the instance profile pool as
+/// well: `instance-profiles.ini`, one section for the profile `default`
+/// with the key `ServerProfile = default` and no model entries, so a
+/// fresh install and an upgrade have an instance profile `default`
+/// running the server profile `default`, with nothing to write by hand;
+/// the record beside it names it in `InstanceProfile` (the IP8 pair).
+/// Checked in as `crates/core/defaults/windows/instance-profiles.ini`,
+/// beside the other Windows defaults; the manager owns the file, the
+/// installer only copies it.
 #[test]
-fn the_engine_ships_the_default_assignment_on_windows() {
-    let want = read("crates/core/defaults/windows/assignments.ini");
+fn the_engine_ships_the_instance_profile_pool_on_windows() {
+    let want = read("crates/core/defaults/windows/instance-profiles.ini");
     let text = engine_defaults()
         .into_iter()
-        .find(|(n, _)| *n == "assignments.ini")
-        .expect("assignments.ini among the engine's defaults")
+        .find(|(n, _)| *n == "instance-profiles.ini")
+        .expect("instance-profiles.ini among the engine's defaults")
         .1;
     assert_eq!(text, want);
-    // The header tells the administrator what the file is in the product's
-    // current words: the instance is given model profiles.
-    assert_eq!(
-        text.lines().next().unwrap_or_default(),
-        "; Which model profiles each llama.cpp instance is given, one section per instance.",
-        "{text}"
-    );
-    assert!(!text.contains("; Which presets"), "{text}");
     let keys: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with(';') && !l.starts_with('#'))
         .collect();
-    assert_eq!(keys, ["[default]", "* = inherit"], "{text}");
+    assert_eq!(keys, ["[default]", "ServerProfile = default"], "{text}");
+    assert!(!text.contains("preset"), "an old name: {text}");
+    assert!(!text.contains('\u{2014}'), "no em-dash:\n{text}");
     assert!(text.is_ascii(), "{text}");
+    assert_eq!(
+        text,
+        read("crates/core/defaults/instance-profiles.ini"),
+        "the pool is one text on both systems"
+    );
 }
 
 /// The engine's Windows defaults carry the instance record as well:
-/// `instances.ini`, one section for the instance `default` with the key
-/// `ServerProfile = default`, so a fresh install and an upgrade have an
-/// instance `default` running the server profile `default`, with nothing to
-/// write by hand. Checked in as
+/// `instances.ini`, one section for the instance `default` with the keys
+/// `InstanceProfile = default`, `Hostname = localhost` and `Port = 9931`,
+/// so a fresh install and an upgrade have an instance `default` running
+/// the instance profile `default` and listening on localhost:9931, with
+/// nothing to write by hand (IP8: the address stands in the record, not
+/// in the server file). Checked in as
 /// `crates/core/defaults/windows/instances.ini`, beside the other Windows
 /// defaults, with the same text as the Linux file: the manager owns the
 /// record, the installer only copies it.
@@ -276,25 +292,29 @@ fn the_engine_ships_the_default_instance_record_on_windows() {
         .expect("instances.ini among the engine's defaults")
         .1;
     assert_eq!(text, want);
-    // The header says what the file is and who owns it, in the words of the
-    // file beside it.
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(
-        lines.first().copied().unwrap_or_default(),
-        "; What each llama.cpp instance is, one section per instance: the server profile it runs.",
-        "{text}"
+    // The file carries a header, as its siblings do.
+    assert!(
+        text.lines().next().unwrap_or_default().starts_with("; "),
+        "the record carries a header: {text}"
     );
-    assert_eq!(
-        lines.get(1).copied().unwrap_or_default(),
-        "; pai-manager owns this file: it lists the instances from it, the launch reads ServerProfile.",
-        "{text}"
-    );
-    let keys: Vec<&str> = text
+    // The keys, order left out: the section, the profile it runs, and
+    // the address the instance listens on.
+    let mut keys: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with(';') && !l.starts_with('#'))
         .collect();
-    assert_eq!(keys, ["[default]", "ServerProfile = default"], "{text}");
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "Hostname = localhost",
+            "InstanceProfile = default",
+            "Port = 9931",
+            "[default]"
+        ],
+        "{text}"
+    );
     assert!(!text.contains("preset"), "an old name: {text}");
     assert!(!text.contains('\u{2014}'), "no em-dash:\n{text}");
     assert!(text.is_ascii(), "{text}");
@@ -662,6 +682,89 @@ fn the_engine_defaults_are_copied_into_config_only_when_missing() {
         let id = c.attribute("Id").expect("component Id");
         assert!(in_main_feature(&doc, id), "{id} not in Main");
     }
+}
+
+/// The pair rule (ARCHITECTURE.md IP8): the pool `instance-profiles.ini`
+/// copies only as the record's pair. The search property
+/// `LLAMA_INSTANCE_RECORD_FOUND` is set by a FileSearch of `instances.ini`
+/// in the engine's config folder, and the pool's component stands only
+/// while that property is unset: a pool of its own on a tree the migration
+/// has not run keeps the migrated profile's placement keys out of it. The
+/// record's own component carries no condition: a fresh install writes the
+/// pair, the pool's condition keys on the record and never the other way
+/// round, and the property is Secure so a full-UI repair sees server-side
+/// what the search found.
+#[test]
+fn the_engine_ships_the_default_pool_only_as_the_record_s_pair() {
+    let text = engine_text();
+    let doc = Document::parse(&text).expect("llama.cpp.wxs is XML");
+    // The search: one property, set from the record's file in the engine's
+    // config folder. The bracketed standard-folder path is how both wxs
+    // reach a well-known folder (the framework's searches the user data
+    // with [LocalAppDataFolder]), and it names the config folder the
+    // layout roots at CommonAppDataFolder.
+    let props: Vec<_> = elements(&doc, "Property")
+        .into_iter()
+        .filter(|p| p.attribute("Id") == Some("LLAMA_INSTANCE_RECORD_FOUND"))
+        .collect();
+    assert_eq!(props.len(), 1, "one Property LLAMA_INSTANCE_RECORD_FOUND");
+    assert_eq!(
+        props[0].attribute("Secure"),
+        Some("yes"),
+        "reaches the execute sequence"
+    );
+    let searches = children(props[0], "DirectorySearch");
+    assert_eq!(searches.len(), 1, "one DirectorySearch under the property");
+    assert_eq!(
+        searches[0].attribute("Path"),
+        Some(r"[CommonAppDataFolder]llama.cpp\config"),
+        "the search looks in %ProgramData%\\llama.cpp\\config"
+    );
+    let files = children(searches[0], "FileSearch");
+    assert_eq!(files.len(), 1, "one FileSearch under the DirectorySearch");
+    assert_eq!(
+        files[0].attribute("Name"),
+        Some("instances.ini"),
+        "the search looks for the record"
+    );
+    // The pool's component stands only while the record is missing, and it
+    // is the pool's file, not the record's.
+    let pool = by_id(&doc, "Component", "DefaultInstanceProfilesIni");
+    assert_eq!(
+        pool.attribute("Condition"),
+        Some("NOT LLAMA_INSTANCE_RECORD_FOUND"),
+        "the pool copies only as the record's pair"
+    );
+    let pool_files = children(pool, "File");
+    assert_eq!(pool_files.len(), 1, "the pool is the component's key file");
+    assert_eq!(
+        pool_files[0].attribute("Name").or_else(|| pool_files[0]
+            .attribute("Source")
+            .and_then(|s| s.rsplit('\\').next())),
+        Some("instance-profiles.ini"),
+        "the conditioned component carries the pool"
+    );
+    // The record's component is unconditioned: on a fresh install the pair
+    // is written, so the record's component never stands on the pool.
+    let record = by_id(&doc, "Component", "DefaultInstancesIni");
+    assert_eq!(
+        record.attribute("Condition"),
+        None,
+        "the record's component is unconditioned"
+    );
+    let record_files = children(record, "File");
+    assert_eq!(
+        record_files.len(),
+        1,
+        "the record is the component's key file"
+    );
+    assert_eq!(
+        record_files[0].attribute("Name").or_else(|| record_files[0]
+            .attribute("Source")
+            .and_then(|s| s.rsplit('\\').next())),
+        Some("instances.ini"),
+        "the unconditioned component carries the record"
+    );
 }
 
 // ── llama.cpp's MSI: removal ─────────────────────────────────────────────

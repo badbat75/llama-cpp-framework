@@ -11,7 +11,7 @@ const BFF_UNIT: &str = "usr/lib/systemd/system/private-ai-bff.service";
 const BFF_SYSUSERS: &str = "usr/lib/sysusers.d/private-ai-bff.conf";
 const DEFAULT_SERVER: &str = "usr/share/private-ai/llama.cpp/server@default.ini";
 const DEFAULT_MODELS: &str = "usr/share/private-ai/llama.cpp/models.ini";
-const DEFAULT_ASSIGNMENTS: &str = "usr/share/private-ai/llama.cpp/assignments.ini";
+const DEFAULT_INSTANCE_PROFILES: &str = "usr/share/private-ai/llama.cpp/instance-profiles.ini";
 const DEFAULT_INSTANCES: &str = "usr/share/private-ai/llama.cpp/instances.ini";
 /// RS2: the target every instance is ordered before, and the link that
 /// pulls it into the boot transaction (the package's own
@@ -82,31 +82,37 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> &'a str {
 #[test]
 fn the_system_files_go_to_their_directories_in_their_packages() {
     let got: Vec<(&str, String)> = files();
-    let paths: Vec<&str> = got.iter().map(|(p, _)| *p).collect();
-    assert_eq!(
-        paths,
-        [
-            MANAGER_UNIT,
-            INSTANCE_UNIT,
-            TARGET_UNIT,
-            DBUS_POLICY,
-            POLKIT_POLICY,
-            POLKIT_RULES,
-            SYSUSERS,
-            BFF_UNIT,
-            BFF_SYSUSERS,
-            DEFAULT_SERVER,
-            DEFAULT_MODELS,
-            DEFAULT_ASSIGNMENTS,
-            DEFAULT_INSTANCES,
-            TMPFILES
-        ]
-    );
+    // Order in `files` is not a fact worth pinning; the set is.
+    let mut paths: Vec<&str> = got.iter().map(|(p, _)| *p).collect();
+    paths.sort();
+    let mut want: Vec<&str> = vec![
+        MANAGER_UNIT,
+        INSTANCE_UNIT,
+        TARGET_UNIT,
+        DBUS_POLICY,
+        POLKIT_POLICY,
+        POLKIT_RULES,
+        SYSUSERS,
+        BFF_UNIT,
+        BFF_SYSUSERS,
+        DEFAULT_SERVER,
+        DEFAULT_MODELS,
+        DEFAULT_INSTANCE_PROFILES,
+        DEFAULT_INSTANCES,
+        TMPFILES,
+    ];
+    want.sort();
+    assert_eq!(paths, want);
     for (path, text) in &got {
         let owner = match *path {
             BFF_UNIT | BFF_SYSUSERS => Component::Bff,
-            INSTANCE_UNIT | DEFAULT_SERVER | DEFAULT_MODELS | DEFAULT_ASSIGNMENTS
-            | DEFAULT_INSTANCES | TMPFILES | TARGET_UNIT => Component::Llama,
+            INSTANCE_UNIT
+            | DEFAULT_SERVER
+            | DEFAULT_MODELS
+            | DEFAULT_INSTANCE_PROFILES
+            | DEFAULT_INSTANCES
+            | TMPFILES
+            | TARGET_UNIT => Component::Llama,
             _ => Component::Core,
         };
         assert_eq!(components::of(path), owner, "{path}");
@@ -117,8 +123,13 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
             POLKIT_POLICY => polkit_policy(),
             POLKIT_RULES => polkit_rules(),
             BFF_UNIT => bff_unit(),
-            BFF_SYSUSERS | DEFAULT_SERVER | DEFAULT_MODELS | DEFAULT_ASSIGNMENTS
-            | DEFAULT_INSTANCES | TMPFILES | TARGET_UNIT => text.clone(),
+            BFF_SYSUSERS
+            | DEFAULT_SERVER
+            | DEFAULT_MODELS
+            | DEFAULT_INSTANCE_PROFILES
+            | DEFAULT_INSTANCES
+            | TMPFILES
+            | TARGET_UNIT => text.clone(),
             _ => sysusers(),
         };
         assert_eq!(*text, want, "{path}");
@@ -1784,7 +1795,7 @@ fn the_system_files_and_scripts_name_the_core_package() {
                 TARGET_UNIT,
                 DEFAULT_SERVER,
                 DEFAULT_MODELS,
-                DEFAULT_ASSIGNMENTS,
+                DEFAULT_INSTANCE_PROFILES,
                 DEFAULT_INSTANCES,
                 TMPFILES,
             ]
@@ -1880,15 +1891,18 @@ const RECORD: &str = "/run/llama.cpp.instances";
 const ENGINE_ETC: &str = "/etc/llama.cpp";
 /// Where the engine's package ships the defaults, read-only.
 const ENGINE_DEFAULTS: &str = "/usr/share/private-ai/llama.cpp";
-/// The sandbox's stand-in for the shipped server file (the real one is
-/// pinned by `the_engine_ships_its_defaults_read_only`).
-const SHIPPED_SERVER: &str = "[Server]\nPort = 9931\nHostname = 127.0.0.1\n";
-/// The sandbox's stand-in for the shipped default assignment (the real
-/// text is pinned by `the_engine_ships_the_default_assignment`).
-const SHIPPED_ASSIGNMENTS: &str = "[default]\n* = inherit\n";
-/// The sandbox's stand-in for the shipped instance record (the real text
-/// is pinned by `the_engine_ships_the_instance_record`).
-const SHIPPED_INSTANCES: &str = "[default]\nServerProfile = default\n";
+/// The sandbox's stand-in for the shipped server file: the starting
+/// values a fresh install needs, no address (the real one is pinned by
+/// `the_engine_ships_its_defaults_read_only`).
+const SHIPPED_SERVER: &str = "[Server]\nModelsDir = /var/lib/llama.cpp/models\n";
+/// The sandbox's stand-in for the shipped instance profile pool (the
+/// real text is pinned by `the_engine_ships_the_instance_profile_pool`).
+const SHIPPED_INSTANCE_PROFILES: &str = "[default]\nServerProfile = default\n";
+/// The sandbox's stand-in for the shipped instance record: the instance
+/// `default`, its instance profile, and the address it listens on (the
+/// real text is pinned by `the_engine_ships_the_instance_record`).
+const SHIPPED_INSTANCES: &str =
+    "[default]\nInstanceProfile = default\nHostname = localhost\nPort = 9931\n";
 
 /// What `systemctl list-units --plain --no-legend --state=active
 /// 'llama.cpp@*.service'` printed on a machine with an instance running
@@ -1999,7 +2013,11 @@ exit 0
         std::fs::create_dir_all(&share).unwrap();
         std::fs::write(share.join("server@default.ini"), SHIPPED_SERVER).unwrap();
         std::fs::write(share.join("models.ini"), "").unwrap();
-        std::fs::write(share.join("assignments.ini"), SHIPPED_ASSIGNMENTS).unwrap();
+        std::fs::write(
+            share.join("instance-profiles.ini"),
+            SHIPPED_INSTANCE_PROFILES,
+        )
+        .unwrap();
         std::fs::write(share.join("instances.ini"), SHIPPED_INSTANCES).unwrap();
         Sandbox { dir }
     }
@@ -2543,52 +2561,61 @@ fn the_engine_ships_its_defaults_read_only() {
             .any(|l| l.trim() == concat!("ModelsDir = /var/lib/llama", ".cpp/models")),
         "the shared models folder is kept: {server}"
     );
+    // IP8: the address is not here. A fresh install's `Hostname` and
+    // `Port` stand in the instance record, so this file carries none.
+    for key in ["Hostname", "Port"] {
+        assert!(
+            !server
+                .lines()
+                .any(|l| l.trim_start().starts_with(&format!("{key} = "))),
+            "the shipped file sets no {key}, the record answers it: {server}"
+        );
+    }
     assert_eq!(file(DEFAULT_MODELS), "");
     for path in [DEFAULT_SERVER, DEFAULT_MODELS] {
         assert_eq!(components::of(path), Component::Llama, "{path}");
     }
 }
 
-/// The engine ships the default assignment beside them: `assignments.ini`,
-/// one section for the instance `default` with the key `* = inherit`, so a
-/// fresh install and an upgrade serve on `default` exactly what
-/// `models.ini` serves, with nothing to move by hand. Checked in as
-/// `crates/core/defaults/assignments.ini`, beside the other shipped
-/// defaults (the manager owns the file: `pai-core`'s `assign` module pins
-/// what the keys mean).
+/// Alongside them the engine ships the instance profile pool:
+/// `instance-profiles.ini`, one section for the profile `default` with the
+/// key `ServerProfile = default` and no model entries, so a fresh install
+/// and an upgrade have an instance profile `default` running the server
+/// profile `default`, with nothing to write by hand; the record beside it
+/// names it in `InstanceProfile`. Checked in as
+/// `crates/core/defaults/instance-profiles.ini`, beside the other shipped
+/// defaults (the manager owns the file: `pai-core`'s `instance_profiles`
+/// pins what the sections and entries mean).
 #[test]
-fn the_engine_ships_the_default_assignment() {
+fn the_engine_ships_the_instance_profile_pool() {
     let checked_in = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../crates/core/defaults/assignments.ini");
+        .join("../crates/core/defaults/instance-profiles.ini");
     let want = std::fs::read_to_string(&checked_in)
         .unwrap_or_else(|e| panic!("{}: {e}", checked_in.display()));
-    let text = file(DEFAULT_ASSIGNMENTS);
+    let text = file(DEFAULT_INSTANCE_PROFILES);
     assert_eq!(text, want);
-    // The header tells the administrator what the file is in the product's
-    // current words: the instance is given model profiles.
-    assert_eq!(
-        text.lines().next().unwrap_or_default(),
-        "; Which model profiles each llama.cpp instance is given, one section per instance.",
-        "{text}"
-    );
-    assert!(!text.contains("; Which presets"), "{text}");
     let keys: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with(';') && !l.starts_with('#'))
         .collect();
-    assert_eq!(keys, ["[default]", "* = inherit"], "{text}");
-    assert_eq!(components::of(DEFAULT_ASSIGNMENTS), Component::Llama);
+    assert_eq!(keys, ["[default]", "ServerProfile = default"], "{text}");
+    assert!(!text.contains("preset"), "an old name: {text}");
+    assert!(!text.contains('\u{2014}'), "no em-dash:\n{text}");
+    assert!(!text.contains('\r'), "LF, as its siblings: {text:?}");
+    assert!(text.is_ascii(), "{text}");
+    assert_eq!(components::of(DEFAULT_INSTANCE_PROFILES), Component::Llama);
 }
 
 /// The engine ships the instance record beside them: `instances.ini`, one
-/// section for the instance `default` with the key
-/// `ServerProfile = default`, so a fresh install and an upgrade have an
-/// instance `default` running the server profile `default`, with nothing
-/// to write by hand. Checked in as `crates/core/defaults/instances.ini`,
-/// beside the other shipped defaults: the manager owns the file, it lists
-/// the instances from it and the launch reads the `ServerProfile` of the
-/// section (`pai-core`'s `paths::instance_ids` pins what the file means).
+/// section for the instance `default` with the keys `InstanceProfile =
+/// default`, `Hostname = localhost` and `Port = 9931`, so a fresh install
+/// and an upgrade have an instance `default` running the instance profile
+/// `default` and listening on localhost:9931, with nothing to write by
+/// hand (IP8: the address stands in the record, not in the server file).
+/// Checked in as `crates/core/defaults/instances.ini`, beside the other
+/// shipped defaults: the manager owns the file, it lists the instances
+/// from it (`pai-core`'s `paths::instance_ids` pins what the file means).
 #[test]
 fn the_engine_ships_the_instance_record() {
     let checked_in = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -2597,26 +2624,30 @@ fn the_engine_ships_the_instance_record() {
         .unwrap_or_else(|e| panic!("{}: {e}", checked_in.display()));
     let text = file(DEFAULT_INSTANCES);
     assert_eq!(text, want);
-    // The header says what the file is and who owns it, in the words of
-    // the file beside it: the copy in /etc/llama.cpp is the
+    // The file carries a header: the copy in /etc/llama.cpp is the
     // administrator's and the manager's, never overwritten.
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(
-        lines.first().copied().unwrap_or_default(),
-        "; What each llama.cpp instance is, one section per instance: the server profile it runs.",
-        "{text}"
+    assert!(
+        text.lines().next().unwrap_or_default().starts_with("; "),
+        "the record carries a header: {text}"
     );
-    assert_eq!(
-        lines.get(1).copied().unwrap_or_default(),
-        "; pai-manager owns this file: it lists the instances from it, the launch reads ServerProfile.",
-        "{text}"
-    );
-    let keys: Vec<&str> = text
+    // The keys, order left out: the section, the profile it runs, and
+    // the address the instance listens on.
+    let mut keys: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with(';') && !l.starts_with('#'))
         .collect();
-    assert_eq!(keys, ["[default]", "ServerProfile = default"], "{text}");
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "Hostname = localhost",
+            "InstanceProfile = default",
+            "Port = 9931",
+            "[default]"
+        ],
+        "{text}"
+    );
     assert!(!text.contains("preset"), "an old name: {text}");
     assert!(!text.contains('\u{2014}'), "no em-dash:\n{text}");
     assert!(!text.contains('\r'), "LF, as its siblings: {text:?}");
@@ -2657,8 +2688,11 @@ fn grouped(log: &[String], file: &str) -> bool {
 /// when it is missing: the directory 0755, `server@default.ini` 0640
 /// with the group private-ai when that group exists (the instances run
 /// as its user; the file may later hold a secret), `models.ini` 0644;
-/// so the instance `default` exists from the first install. The copy
-/// comes before the recorded instances start again.
+/// the record `instances.ini` and the pool `instance-profiles.ini` go
+/// as a pair, the pool only when the record is missing (IP8: the two
+/// files name one another). So the instance `default` exists from the
+/// first install. The copy comes before the recorded instances start
+/// again.
 #[test]
 fn the_engine_postinst_copies_the_defaults_when_missing() {
     let postinst = deb(Component::Llama, "postinst");
@@ -2687,13 +2721,13 @@ fn the_engine_postinst_copies_the_defaults_when_missing() {
         );
         assert_eq!(mode(&etc.join("models.ini")), 0o644, "{args:?}");
         assert_eq!(
-            std::fs::read_to_string(etc.join("assignments.ini"))
+            std::fs::read_to_string(etc.join("instance-profiles.ini"))
                 .ok()
                 .as_deref(),
-            Some(SHIPPED_ASSIGNMENTS),
-            "{args:?}: {log:?}"
+            Some(SHIPPED_INSTANCE_PROFILES),
+            "the pool of the pair is copied with the record: {args:?}: {log:?}"
         );
-        assert_eq!(mode(&etc.join("assignments.ini")), 0o644, "{args:?}");
+        assert_eq!(mode(&etc.join("instance-profiles.ini")), 0o644, "{args:?}");
         assert_eq!(
             std::fs::read_to_string(etc.join("instances.ini"))
                 .ok()
@@ -2708,11 +2742,12 @@ fn the_engine_postinst_copies_the_defaults_when_missing() {
             log[start].contains("has-default=yes"),
             "the defaults are copied before the instances start: {log:?}"
         );
-        let copied = installs(&log, "assignments.ini")
-            .unwrap_or_else(|| panic!("the default assignment is not copied: {args:?}: {log:?}"));
+        let copied = installs(&log, "instance-profiles.ini").unwrap_or_else(|| {
+            panic!("the instance profile pool is not copied: {args:?}: {log:?}")
+        });
         assert!(
             copied < start,
-            "the default assignment is copied before the instances start: {log:?}"
+            "the instance profile pool is copied before the instances start: {log:?}"
         );
         // The record is read by the manager when it lists the instances,
         // which systemd asks for as they start, so it is in place first.
@@ -2749,16 +2784,16 @@ fn without_the_group_the_server_file_is_copied_world_readable() {
     );
     assert_eq!(mode(&ini), 0o644, "{log:?}");
     assert!(!grouped(&log, "server@default.ini"), "{log:?}");
-    // The assignment is not a secret and has no group of its own: 0644
-    // with or without the group private-ai.
-    let assign = sb.etc().join("assignments.ini");
+    // The pool of the pair is not a secret and has no group of its
+    // own: 0644 with or without the group private-ai.
+    let pool = sb.etc().join("instance-profiles.ini");
     assert_eq!(
-        std::fs::read_to_string(&assign).ok().as_deref(),
-        Some(SHIPPED_ASSIGNMENTS),
+        std::fs::read_to_string(&pool).ok().as_deref(),
+        Some(SHIPPED_INSTANCE_PROFILES),
         "{log:?}"
     );
-    assert_eq!(mode(&assign), 0o644, "{log:?}");
-    assert!(!grouped(&log, "assignments.ini"), "{log:?}");
+    assert_eq!(mode(&pool), 0o644, "{log:?}");
+    assert!(!grouped(&log, "instance-profiles.ini"), "{log:?}");
     // The record is not a secret either: 0644 with or without the group,
     // and the instances' user reads it through the directory.
     let record = sb.etc().join("instances.ini");
@@ -2774,8 +2809,10 @@ fn without_the_group_the_server_file_is_copied_world_readable() {
 /// What the administrator or the manager wrote is never touched: an
 /// upgrade copies only the default that is missing, and leaves every
 /// existing file, its content and its mode, as it was (so dpkg asks
-/// nothing: the files are no conffiles). Nothing is moved from the
-/// framework's /etc/private-ai.
+/// nothing: the files are no conffiles). The pool is copied only when
+/// the record is missing (the IP8 pair): a record in place leaves a
+/// missing pool missing. Nothing is moved from the framework's
+/// /etc/private-ai.
 #[test]
 fn the_engine_postinst_never_overwrites_the_configuration() {
     use std::os::unix::fs::PermissionsExt;
@@ -2793,8 +2830,11 @@ fn the_engine_postinst_never_overwrites_the_configuration() {
     )
     .unwrap();
     std::fs::write(etc.join("models.ini.disabled"), disabled).unwrap();
-    let assignments = "[default]\nQwen3.8-27B = inherit\n[gpu1]\n* = inherit\n";
-    std::fs::write(etc.join("assignments.ini"), assignments).unwrap();
+    // The pool of the pair stands with the manager's entries while the
+    // record is missing: the pair copy fills the record and leaves the
+    // pool that stands.
+    let pool = "[default]\nServerProfile = default\n[gpu1]\nServerProfile = small\n";
+    std::fs::write(etc.join("instance-profiles.ini"), pool).unwrap();
     let log = sb.run(&postinst, &["configure", "1:1.0.0+pai1"], true, None);
     assert_eq!(
         std::fs::read_to_string(etc.join("server@default.ini")).unwrap(),
@@ -2820,10 +2860,18 @@ fn the_engine_postinst_never_overwrites_the_configuration() {
         Some(SHIPPED_INSTANCES),
         "the missing record is copied: {log:?}"
     );
-    // A second run copies nothing over what is now there.
+    assert_eq!(
+        std::fs::read_to_string(etc.join("instance-profiles.ini")).unwrap(),
+        pool,
+        "the pair never overwrites the pool that stands: {log:?}"
+    );
+    // A second run copies nothing over what is now there, and with the
+    // record in place the pool is not copied on its own: the pair rule
+    // copies it only when the record is missing.
     std::fs::write(etc.join("models.ini"), "[Qwen3.8-27B]\nmodel = /m/q.gguf\n").unwrap();
-    let record = "[default]\nServerProfile = big\n[gpu1]\nServerProfile = default\n";
+    let record = "[default]\nInstanceProfile = default\n[gpu1]\nInstanceProfile = default\n";
     std::fs::write(etc.join("instances.ini"), record).unwrap();
+    std::fs::remove_file(etc.join("instance-profiles.ini")).unwrap();
     let log = sb.run(&postinst, &["configure", "1:1.0.0+pai1"], true, None);
     assert_eq!(
         std::fs::read_to_string(etc.join("models.ini")).unwrap(),
@@ -2838,6 +2886,10 @@ fn the_engine_postinst_never_overwrites_the_configuration() {
         std::fs::read_to_string(etc.join("instances.ini")).unwrap(),
         record,
         "the record the manager wrote is never overwritten: {log:?}"
+    );
+    assert!(
+        !etc.join("instance-profiles.ini").exists(),
+        "the record stands, so the pool is not copied beside it: {log:?}"
     );
     for text in deb_scripts(Component::Llama)
         .into_iter()
@@ -2861,7 +2913,7 @@ fn the_engine_postrm_keeps_the_configuration_on_remove_and_purges_it() {
         "server@gpu1.ini",
         "models.ini",
         "models.ini.disabled",
-        "assignments.ini",
+        "instance-profiles.ini",
         "instances.ini",
     ];
     let fill = |sb: &Sandbox| {
@@ -2885,8 +2937,9 @@ fn the_engine_postrm_keeps_the_configuration_on_remove_and_purges_it() {
 /// The `.rpm` does the same in %posttrans, which runs after the whole
 /// transaction (the core's user exists by then): each default copied
 /// when missing (`server@default.ini` 0640 with the group, `models.ini`
-/// 0644), never over an existing file, before the recorded instances
-/// start. rpm has no purge: nothing removes /etc/llama.cpp on erase.
+/// 0644, the record and the pool as the IP8 pair), never over an
+/// existing file, before the recorded instances start. rpm has no
+/// purge: nothing removes /etc/llama.cpp on erase.
 #[test]
 fn the_engine_rpm_copies_the_defaults_when_missing_and_keeps_them() {
     let text = rpm_scriptlets(Component::Llama);
@@ -2914,13 +2967,13 @@ fn the_engine_rpm_copies_the_defaults_when_missing_and_keeps_them() {
     );
     assert_eq!(mode(&etc.join("models.ini")), 0o644);
     assert_eq!(
-        std::fs::read_to_string(etc.join("assignments.ini"))
+        std::fs::read_to_string(etc.join("instance-profiles.ini"))
             .ok()
             .as_deref(),
-        Some(SHIPPED_ASSIGNMENTS),
-        "{log:?}"
+        Some(SHIPPED_INSTANCE_PROFILES),
+        "the pool of the pair is copied with the record: {log:?}"
     );
-    assert_eq!(mode(&etc.join("assignments.ini")), 0o644, "{log:?}");
+    assert_eq!(mode(&etc.join("instance-profiles.ini")), 0o644, "{log:?}");
     assert_eq!(
         std::fs::read_to_string(etc.join("instances.ini"))
             .ok()
@@ -2933,11 +2986,11 @@ fn the_engine_rpm_copies_the_defaults_when_missing_and_keeps_them() {
     let start =
         call(&log, &["start", "llama.cpp@default.service"]).unwrap_or_else(|| panic!("{log:?}"));
     assert!(log[start].contains("has-default=yes"), "{log:?}");
-    let copied = installs(&log, "assignments.ini")
-        .unwrap_or_else(|| panic!("the default assignment is not copied: {log:?}"));
+    let copied = installs(&log, "instance-profiles.ini")
+        .unwrap_or_else(|| panic!("the instance profile pool is not copied: {log:?}"));
     assert!(
         copied < start,
-        "the default assignment is copied before the instances start: {log:?}"
+        "the instance profile pool is copied before the instances start: {log:?}"
     );
     let copied = installs(&log, "instances.ini")
         .unwrap_or_else(|| panic!("the instance record is not copied: {log:?}"));
@@ -2947,10 +3000,14 @@ fn the_engine_rpm_copies_the_defaults_when_missing_and_keeps_them() {
     );
 
     std::fs::write(etc.join("server@default.ini"), "[Server]\nPort = 8080\n").unwrap();
-    std::fs::write(etc.join("assignments.ini"), "[default]\n* = on\n").unwrap();
+    std::fs::write(
+        etc.join("instance-profiles.ini"),
+        "[default]\nServerProfile = default\n[gpu1]\nServerProfile = on\n",
+    )
+    .unwrap();
     std::fs::write(
         etc.join("instances.ini"),
-        "[default]\nServerProfile = big\n",
+        "[default]\nInstanceProfile = big\n",
     )
     .unwrap();
     sb.run(&posttrans, &[], true, None);
@@ -2960,13 +3017,13 @@ fn the_engine_rpm_copies_the_defaults_when_missing_and_keeps_them() {
         "never overwritten"
     );
     assert_eq!(
-        std::fs::read_to_string(etc.join("assignments.ini")).unwrap(),
-        "[default]\n* = on\n",
-        "the assignment is never overwritten"
+        std::fs::read_to_string(etc.join("instance-profiles.ini")).unwrap(),
+        "[default]\nServerProfile = default\n[gpu1]\nServerProfile = on\n",
+        "the pool is never overwritten"
     );
     assert_eq!(
         std::fs::read_to_string(etc.join("instances.ini")).unwrap(),
-        "[default]\nServerProfile = big\n",
+        "[default]\nInstanceProfile = big\n",
         "the record is never overwritten"
     );
 
@@ -2993,7 +3050,11 @@ fn a_chroot_install_copies_and_purges_the_defaults_inside_dpkg_root() {
     std::fs::create_dir_all(&share).unwrap();
     std::fs::write(share.join("server@default.ini"), SHIPPED_SERVER).unwrap();
     std::fs::write(share.join("models.ini"), "").unwrap();
-    std::fs::write(share.join("assignments.ini"), SHIPPED_ASSIGNMENTS).unwrap();
+    std::fs::write(
+        share.join("instance-profiles.ini"),
+        SHIPPED_INSTANCE_PROFILES,
+    )
+    .unwrap();
     std::fs::write(share.join("instances.ini"), SHIPPED_INSTANCES).unwrap();
     let etc = root.join(ENGINE_ETC.trim_start_matches('/'));
 
@@ -3013,11 +3074,11 @@ fn a_chroot_install_copies_and_purges_the_defaults_inside_dpkg_root() {
         "{log:?}"
     );
     assert_eq!(
-        std::fs::read_to_string(etc.join("assignments.ini"))
+        std::fs::read_to_string(etc.join("instance-profiles.ini"))
             .ok()
             .as_deref(),
-        Some(SHIPPED_ASSIGNMENTS),
-        "the default assignment is copied inside the root: {log:?}"
+        Some(SHIPPED_INSTANCE_PROFILES),
+        "the instance profile pool is copied inside the root: {log:?}"
     );
     assert_eq!(
         std::fs::read_to_string(etc.join("instances.ini"))
@@ -3032,7 +3093,7 @@ fn a_chroot_install_copies_and_purges_the_defaults_inside_dpkg_root() {
     let log = sb.run_chroot(&deb(Component::Llama, "postrm"), &["purge"], &root);
     assert!(!etc.exists(), "the chroot's /etc/llama.cpp purged: {log:?}");
     assert!(share.join("server@default.ini").is_file(), "{log:?}");
-    assert!(share.join("assignments.ini").is_file(), "{log:?}");
+    assert!(share.join("instance-profiles.ini").is_file(), "{log:?}");
     assert!(
         share.join("instances.ini").is_file(),
         "the purge keeps the read-only copy: {log:?}"

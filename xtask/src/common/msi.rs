@@ -101,8 +101,8 @@ pub fn engine_defaults() -> Vec<(&'static str, String)> {
             include_str!("../../../crates/core/defaults/windows/models.ini").to_string(),
         ),
         (
-            "assignments.ini",
-            include_str!("../../../crates/core/defaults/windows/assignments.ini").to_string(),
+            "instance-profiles.ini",
+            include_str!("../../../crates/core/defaults/windows/instance-profiles.ini").to_string(),
         ),
         (
             "instances.ini",

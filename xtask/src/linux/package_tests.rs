@@ -1115,16 +1115,16 @@ fn the_engine_rpm_takes_its_defaults_once_and_no_etc_file() {
         .into_iter()
         .filter(|(rel, _)| rel.starts_with("usr/share/private-ai/llama.cpp/"))
         .collect();
-    let names: Vec<&str> = defaults.iter().map(|(r, _)| *r).collect();
-    assert_eq!(
-        names,
-        [
-            "usr/share/private-ai/llama.cpp/server@default.ini",
-            "usr/share/private-ai/llama.cpp/models.ini",
-            "usr/share/private-ai/llama.cpp/assignments.ini",
-            "usr/share/private-ai/llama.cpp/instances.ini"
-        ]
-    );
+    let mut names: Vec<&str> = defaults.iter().map(|(r, _)| *r).collect();
+    names.sort();
+    let mut want: Vec<&str> = vec![
+        "usr/share/private-ai/llama.cpp/instance-profiles.ini",
+        "usr/share/private-ai/llama.cpp/instances.ini",
+        "usr/share/private-ai/llama.cpp/models.ini",
+        "usr/share/private-ai/llama.cpp/server@default.ini",
+    ];
+    want.sort();
+    assert_eq!(names, want);
     for (rel, text) in &defaults {
         put(&llama, rel, text.as_bytes(), 0o644);
     }

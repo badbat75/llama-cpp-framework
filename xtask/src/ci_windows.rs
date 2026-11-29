@@ -274,7 +274,7 @@ fn installers_windows_checks_the_installed_products() {
         "ProgramData",
         "server@default.ini",
         "models.ini",
-        "assignments.ini",
+        "instance-profiles.ini",
         "instances.ini",
         "127.0.0.1:8590/api/version",
     ] {
@@ -305,9 +305,10 @@ fn installers_windows_repairs_before_uninstalling() {
 
 /// Test plan step 7: the engine's defaults are copied back only when missing.
 /// The files exist before the repair, so seeing them after it proves nothing:
-/// `models.ini`, `assignments.ini` and `instances.ini` are deleted before the
-/// repair (they must come back) and `server@default.ini` changed (the change
-/// must stay).
+/// `models.ini` and the pair `instances.ini` with its pool
+/// `instance-profiles.ini` are deleted before the repair (they must come
+/// back: the record is missing, so the pair copies) and
+/// `server@default.ini` changed (the change must stay).
 #[test]
 fn installers_windows_repair_restores_a_deleted_default_and_keeps_a_changed_one() {
     let text = workflow();
@@ -317,7 +318,7 @@ fn installers_windows_repair_restores_a_deleted_default_and_keeps_a_changed_one(
         .expect("no msiexec /f repair after the install");
     let step_start = text[..repair].rfind("\n      - ").unwrap_or(install);
     let before_repair = &text[step_start..repair];
-    for name in ["models.ini", "assignments.ini", "instances.ini"] {
+    for name in ["models.ini", "instances.ini", "instance-profiles.ini"] {
         assert!(
             before_repair.contains("Remove-Item") && before_repair.contains(name),
             "{name} is not deleted before the repair"
@@ -329,6 +330,53 @@ fn installers_windows_repair_restores_a_deleted_default_and_keeps_a_changed_one(
             .any(|w| before_repair.contains(w))
             && before_repair.contains("server@default.ini"),
         "server@default.ini is not changed before the repair"
+    );
+}
+
+/// Test plan step 7, the pair rule of ARCHITECTURE.md IP8: the pool copies
+/// only as the record's pair. A second repair with the record
+/// `instances.ini` present and only the pool `instance-profiles.ini`
+/// deleted must leave the pool missing: a pool of its own on a migrated
+/// tree loses the migrated profile's placement keys, so the repair brings
+/// it back only when it brings the record back (the case above).
+#[test]
+fn installers_windows_repair_leaves_the_pool_missing_beside_a_record() {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let repairs = switches(&text, install, "/f");
+    assert!(
+        repairs.len() >= 3,
+        "the pair rule needs a second repair of the engine: {} /f after the install, the first repair's two included",
+        repairs.len()
+    );
+    let second = *repairs.last().unwrap();
+    // The case's setup sits between the first repair's engine and
+    // framework pair and the second repair: the pool is deleted there, and
+    // the record is not (its deletion before the first repair is the case
+    // above, before these offsets).
+    let setup = &text[repairs[1]..second];
+    assert!(
+        setup.contains("Remove-Item") && setup.contains("instance-profiles.ini"),
+        "the pool is not deleted before the second repair"
+    );
+    for line in setup.lines() {
+        assert!(
+            !(line.contains("Remove-Item") && line.contains("instances.ini")),
+            "the second case deletes the record: {line}"
+        );
+    }
+    // After the second repair: a check naming the pool that throws when it
+    // is there. The restore checks of the first repair are the negated
+    // `-not (Test-Path ...)`; the pair rule is the bare one, on its line.
+    let uninstall = *switches(&text, second, "/x")
+        .first()
+        .expect("no msiexec /x after the second repair");
+    let checks = &text[second..uninstall];
+    assert!(
+        checks.lines().any(|l| l.contains("Test-Path")
+            && l.contains("instance-profiles.ini")
+            && !l.contains("-not")),
+        "nothing after the second repair throws when the pool came back"
     );
 }
 
