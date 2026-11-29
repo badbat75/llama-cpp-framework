@@ -223,15 +223,21 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
           $config = "$env:ProgramData\llama.cpp\config"
-          # The pair rule: the pool instance-profiles.ini copies only as the
-          # record's pair, so a repair that finds the record standing and the
-          # pool deleted leaves the pool missing (a pool of its own would hand
-          # the migration a written [default] with no entries).
+          # A component condition counts only at the first install, so a repair
+          # restores the pool beside the standing record, and that is harmless:
+          # on a migrated tree the empty shipped [default] is left as it is, and
+          # on an unmigrated one the migration recomputes it. The pool is still
+          # the shipped default here (fresh install), so its hash is the default
+          # bytes the repair must bring back.
+          $poolHash = (Get-FileHash -LiteralPath "$config\instance-profiles.ini" -Algorithm SHA256).Hash
+          $recordHash = (Get-FileHash -LiteralPath "$config\instances.ini" -Algorithm SHA256).Hash
           Remove-Item -LiteralPath "$config\instance-profiles.ini"
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp-pair.log`""
           if ($p.ExitCode -ne 0) { throw "the second repair of llama.cpp exited $($p.ExitCode)" }
-          if (Test-Path "$config\instance-profiles.ini") { throw 'the second repair copied instance-profiles.ini alone, beside the standing record' }
+          if (-not (Test-Path "$config\instance-profiles.ini")) { throw 'the second repair did not restore instance-profiles.ini' }
           if (-not (Test-Path "$config\instances.ini")) { throw 'the second repair removed the standing record' }
+          if ((Get-FileHash -LiteralPath "$config\instance-profiles.ini" -Algorithm SHA256).Hash -ne $poolHash) { throw 'the restored instance-profiles.ini is not the default file' }
+          if ((Get-FileHash -LiteralPath "$config\instances.ini" -Algorithm SHA256).Hash -ne $recordHash) { throw 'the second repair changed the standing record' }
 
       - name: Uninstall both and check what is left (test plan steps 12, 13, 14)
         timeout-minutes: 20

@@ -333,27 +333,23 @@ fn installers_windows_repair_restores_a_deleted_default_and_keeps_a_changed_one(
     );
 }
 
-/// Test plan step 7, the pair rule of ARCHITECTURE.md IP8: the pool copies
-/// only as the record's pair. A second repair with the record
-/// `instances.ini` present and only the pool `instance-profiles.ini`
-/// deleted must leave the pool missing: a pool of its own on a migrated
-/// tree loses the migrated profile's placement keys, so the repair brings
-/// it back only when it brings the record back (the case above).
+/// Test plan step 7, the MSI repair of ARCHITECTURE.md IP8 (IP8b, decided
+/// 2026-11-29): a component's condition is judged at its first install only, so
+/// a second repair of the engine with the record `instances.ini` standing and
+/// only the pool `instance-profiles.ini` deleted RESTORES the pool, with the
+/// default file's bytes, and leaves the record as it was (a hash before and
+/// after). `migrate_model` closes the trap on a tree not migrated yet.
 #[test]
-fn installers_windows_repair_leaves_the_pool_missing_beside_a_record() {
+fn installers_windows_repair_restores_the_pool_beside_a_record() {
     let text = workflow();
     let install = after(&text, 0, "xtask -- install", "xtask install");
     let repairs = switches(&text, install, "/f");
     assert!(
         repairs.len() >= 3,
-        "the pair rule needs a second repair of the engine: {} /f after the install, the first repair's two included",
+        "the second repair of the engine is missing: {} /f after the install",
         repairs.len()
     );
     let second = *repairs.last().unwrap();
-    // The case's setup sits between the first repair's engine and
-    // framework pair and the second repair: the pool is deleted there, and
-    // the record is not (its deletion before the first repair is the case
-    // above, before these offsets).
     let setup = &text[repairs[1]..second];
     assert!(
         setup.contains("Remove-Item") && setup.contains("instance-profiles.ini"),
@@ -365,9 +361,19 @@ fn installers_windows_repair_leaves_the_pool_missing_beside_a_record() {
             "the second case deletes the record: {line}"
         );
     }
-    // After the second repair: a check naming the pool that throws when it
-    // is there. The restore checks of the first repair are the negated
-    // `-not (Test-Path ...)`; the pair rule is the bare one, on its line.
+    let hashes = |t: &str, name: &str| {
+        t.lines()
+            .filter(|l| l.contains("Get-FileHash") && l.contains(name))
+            .count()
+    };
+    assert!(
+        hashes(setup, "instances.ini") >= 1,
+        "the record's hash is not taken before the second repair"
+    );
+    assert!(
+        hashes(setup, "instance-profiles.ini") >= 1 || setup.contains("defaults"),
+        "the default bytes of the pool are not known before the second repair"
+    );
     let uninstall = *switches(&text, second, "/x")
         .first()
         .expect("no msiexec /x after the second repair");
@@ -375,8 +381,17 @@ fn installers_windows_repair_leaves_the_pool_missing_beside_a_record() {
     assert!(
         checks.lines().any(|l| l.contains("Test-Path")
             && l.contains("instance-profiles.ini")
-            && !l.contains("-not")),
-        "nothing after the second repair throws when the pool came back"
+            && l.contains("-not")
+            && l.contains("throw")),
+        "nothing after the second repair throws when the pool did not come back"
+    );
+    assert!(
+        hashes(checks, "instances.ini") >= 1 && hashes(checks, "instance-profiles.ini") >= 1,
+        "the record's and the pool's bytes are not compared after the second repair"
+    );
+    assert!(
+        !checks.contains("alone, beside the standing record"),
+        "the old pair-rule check is still there"
     );
 }
 

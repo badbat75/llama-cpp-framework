@@ -907,3 +907,68 @@ fn ip1_the_record_keeps_the_comments_and_the_key_order() {
         new.instances
     );
 }
+
+/// IP8b: the shipped `[default]` with no entries, landing on a tree whose
+/// record section of the same id still lacks `InstanceProfile` (an MSI repair
+/// that restored the pool onto a tree not migrated yet), is recomputed: the
+/// profile carries the entries and the moved keys the render held, and the
+/// profile is still written once.
+#[test]
+fn ip8b_an_empty_written_profile_beside_an_unmigrated_record_is_recomputed() {
+    let mut old = fixture();
+    old.instance_profiles = "[default]\nServerProfile = default\n".to_string();
+    let done = migrate_model(&old);
+    assert_eq!(
+        entry_map(&done.instance_profiles, "default", "alpha"),
+        alpha_moved(),
+        "the shipped empty profile was kept, so the moved keys of `default` were lost: {:?}",
+        done.instance_profiles
+    );
+    let defaults = ids(&done.instance_profiles)
+        .iter()
+        .filter(|i| *i == "default")
+        .count();
+    assert_eq!(defaults, 1, "{:?}", done.instance_profiles);
+}
+
+/// IP8b: a written profile WITH entries is kept byte for byte, an edit of an
+/// entry's key included, whether the record is migrated or not (crash
+/// recovery, and the user's edits after it).
+#[test]
+fn ip8b_a_written_profile_with_entries_is_kept_beside_an_unmigrated_record() {
+    let new = migrate_model(&fixture());
+    let mut old = fixture();
+    old.models = new.models.clone();
+    old.instance_profiles =
+        "[default]\nServerProfile = default\n[default/alpha]\nn-gpu-layers = 7\n".to_string();
+    let done = migrate_model(&old);
+    assert_eq!(
+        section_of(&done.instance_profiles, "default/alpha"),
+        section_of(&old.instance_profiles, "default/alpha"),
+        "an entry on disk was recomputed: {:?}",
+        done.instance_profiles
+    );
+    assert_eq!(
+        section_of(&done.instance_profiles, "default"),
+        section_of(&old.instance_profiles, "default"),
+        "a profile with entries was recomputed: {:?}",
+        done.instance_profiles
+    );
+}
+
+/// IP8b: the shipped empty `[default]` beside a MIGRATED record (the repair
+/// on a migrated tree, harmless) is left as it is.
+#[test]
+fn ip8b_an_empty_written_profile_beside_a_migrated_record_is_kept() {
+    let old = OldFiles {
+        models: String::new(),
+        models_disabled: String::new(),
+        instance_profiles: "[default]\nServerProfile = default\n".to_string(),
+        assignments: String::new(),
+        instances: "[default]\nInstanceProfile = default\nHostname = localhost\nPort = 9931\n"
+            .to_string(),
+        server_profiles: servers(),
+    };
+    let done = migrate_model(&old);
+    assert_eq!(done.instance_profiles, old.instance_profiles);
+}

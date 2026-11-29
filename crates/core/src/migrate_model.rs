@@ -203,6 +203,15 @@ fn profile_is_written(text: &str, id: &str) -> bool {
     ini::text::section_text(text, id).is_some()
 }
 
+/// True when the profiles file lists at least one entry `[<id>/<model>]` of
+/// the profile `id`.
+fn profile_has_entries(text: &str, id: &str) -> bool {
+    let prefix = format!("{id}/");
+    ini::parse_sections(text)
+        .iter()
+        .any(|s| s.id.starts_with(&prefix))
+}
+
 /// The instance profile's own keys, as the record of the instance `id` has
 /// them: a profile of the instance's own id, naming the instance's server
 /// profile.
@@ -224,7 +233,14 @@ fn instance_profile_file(old: &OldFiles) -> String {
             held.push(id.to_lowercase());
         }
         if profile_is_written(&old.instance_profiles, &section.id) {
-            continue;
+            // An empty profile beside a record not migrated yet is the shipped
+            // default an MSI repair restored (IP8b): recomputed, in place of the
+            // empty one. Every other written profile stays as it is.
+            let empty = !profile_has_entries(&old.instance_profiles, &section.id);
+            if !(empty && !section.keys.contains_key("InstanceProfile")) {
+                continue;
+            }
+            out = ini::text::delete_section(&out, &section.id).unwrap_or(out);
         }
         let server = section
             .keys
