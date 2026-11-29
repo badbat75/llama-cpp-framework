@@ -123,11 +123,20 @@ apply.
    `override-tensor=^blk\.(1[01]|[0-9])\.ffn_.*_exps\.weight$=ROCm1` (no `,` in the rule: the
    framework splits rules on `,`). An override also counts as a tensor override, so pipeline
    parallelism is off and the reserve halves.
+   **That split buys no speed, and costs** (measured 2026-11-29, same batch of 128 tokens): all the
+   weights on one card **247.90 t/s** of prefill, the experts of 18 blocks on the second card
+   **178.95 t/s** (graph splits 583 to 595). A token walks the blocks in order, so the two cards'
+   weight reads do not overlap; only a per-tensor cut puts both cards on the same token, and the
+   engine refuses that for a looped arch. So an override is a **capacity** tool (a model that does
+   not fit on one card), not a speed tool: the cheapest prefill shape is all the weights on the fast
+   card, the second card for KV, the projector and other slots.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
    context, not half: measure, do not compute.
 3. **`ubatch-size`.** Prefill only (+5% from 512 to 1024 on dense, +3% from 512 to 768 on
-   Flash-Next), decode unaffected; it costs compute buffer on EVERY card, and the slope
+   Flash-Next), decode unaffected; it costs compute buffer on EVERY card (with `split-mode = layer`
+   the pp graph lands on the card that runs it: 7 472 MiB on the card holding the blocks, 23 MiB on
+   the other, Inkling 2026-11-29), and the slope
    depends on the model (~0.5 MiB per ubatch token per device on the dense 27B, ~1.0 to
    1.15 on Flash-Next): take it from the `compute buffer size` lines of the last load,
    not from a constant. On MoE with experts in RAM a larger ubatch is paid in experts
