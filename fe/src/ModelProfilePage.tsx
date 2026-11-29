@@ -40,6 +40,14 @@ import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { DiscardDialog } from './Dialog.tsx'
+import {
+  applied,
+  fieldControl,
+  fieldTakesFocus,
+  focusFailure,
+  focusField,
+  type CheckedRow,
+} from './formFocus.ts'
 import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
 import ModelProfileCards, {
@@ -52,7 +60,6 @@ import ModelProfileCards, {
   checkboxState,
   deviceSend,
   deviceState,
-  fieldId,
   fieldPlace,
   numberError,
   numberSend,
@@ -68,7 +75,6 @@ import ModelProfileCards, {
   specTypeEntries,
   textError,
   textSend,
-  unlockControl,
 } from './ModelProfileCards.tsx'
 import { factsRead } from './GpuSplit.tsx'
 import {
@@ -497,20 +503,6 @@ function Body({
  * against now, and what the bar says about it. */
 type Loaded = { revision: string; values: Record<string, string> }
 
-/** The values of the read with the sent keys applied: a key sent as `null` is
- * gone (138), and the rest stay as the read gave them. */
-function applied(
-  values: Record<string, string>,
-  sent: Record<string, string | null>,
-): Record<string, string> {
-  const next = { ...values }
-  for (const [key, value] of Object.entries(sent)) {
-    if (value === null) delete next[key]
-    else next[key] = value
-  }
-  return next
-}
-
 /** The check keys a model profile save answers (2h's 150): the text of each,
  * and the field each names when the reply does not. One literal t() call per
  * key. */
@@ -654,125 +646,6 @@ async function sendModelProfileSave(
   }
   return saveAnswer(reply, (key) => modelProfileKey(key, id), REFUSALS)
 }
-
-/** The control with the given id, when this page renders it. */
-function controlWithId(
-  id: string,
-): HTMLInputElement | HTMLSelectElement | null {
-  const control = document.getElementById(id)
-  return control instanceof HTMLInputElement ||
-    control instanceof HTMLSelectElement
-    ? control
-    : null
-}
-
-/** The GPUs fieldset's checkboxes, in the order they are on screen: the
- * checked rows first, in the split order (brief 14 GD1.5). */
-function gpuBoxes(onlyChecked: boolean): HTMLInputElement[] {
-  return [
-    ...document.querySelectorAll<HTMLInputElement>('input[data-gpu-box]'),
-  ].filter((box) => !onlyChecked || box.checked)
-}
-
-/** The weight fields that show, in the order they are on screen. */
-function gpuWeightFields(): HTMLInputElement[] {
-  return [
-    ...document.querySelectorAll<HTMLInputElement>('input[data-gpu-weight]'),
-  ]
-}
-
-/** The controls the field of a GPU key answers to, in the order the focus is
- * put on them (GD1.11, GD2.6, GD2.7): a checked checkbox for `device`, a marked
- * weight field, then any one, then a checked checkbox, then the split mode
- * select, for `tensor-split`. The fieldset has no control of the cards' kind,
- * so the keys name it, not a field of the table. */
-function gpuFieldControls(
-  key: string,
-): (HTMLInputElement | HTMLSelectElement)[] {
-  if (key === 'device')
-    return [...gpuBoxes(true), ...gpuBoxes(false)].slice(0, 1)
-  if (key !== 'tensor-split') return []
-  const marked = gpuWeightFields().filter(
-    (input) => input.getAttribute('aria-invalid') === 'true',
-  )
-  const mode = controlWithId(`${fieldId('split-mode')}-control`)
-  return [
-    ...marked,
-    ...gpuWeightFields(),
-    ...gpuBoxes(true),
-    ...(mode === null ? [] : [mode]),
-  ]
-}
-
-/** The controls of the field a refusal names, in the order the focus is put on
- * them: the control, the box that ticks it on, and for the GPUs fieldset's two
- * keys, its checkboxes and weight fields. */
-function fieldControls(key: string): (HTMLInputElement | HTMLSelectElement)[] {
-  const id = fieldId(key)
-  const found = [
-    controlWithId(`${id}-control`),
-    controlWithId(`${id}-box`),
-  ].filter((control) => control !== null)
-  return found.length === 0 ? gpuFieldControls(key) : found
-}
-
-/** The control of the field a refusal names, when this page renders it: a key
- * of the Assets card, or one 2h shows nowhere, has no control here (143). */
-function fieldControl(
-  key: string,
-): HTMLInputElement | HTMLSelectElement | null {
-  return fieldControls(key)[0] ?? null
-}
-
-/** Puts the focus on the marked field's control (142). A disabled control
- * takes no focus, so the field's next one is tried: the default box, first in
- * the field (144). With no enabled control the focus stays where it is. */
-function focusField(key: string) {
-  for (const control of fieldControls(key)) {
-    if (!control.disabled) {
-      control.focus()
-      return
-    }
-  }
-}
-
-/** Puts the focus on the first control the page marked, in the order the
- *  controls are on screen (21 T.11, 21 T.12: the first failing one). The marks
- *  are keyed as the card keys its Field Errors, and `otControlElementId` gives
- *  the id of the control each one marks. A mark names a control the page
- *  renders, so one of them answers. */
-
-/** Whether the field of a key can be worked on: its control is enabled, or the
- *  box that ticks it on is. A field the page cannot edit has no control and no
- *  box at all, so nothing to mark and nowhere to go. */
-function fieldTakesFocus(key: string): boolean {
-  return fieldControls(key).some((control) => !control.disabled)
-}
-
-/** The rows the save of its own check reads: the kind `checkRows` answers. */
-type CheckedRow = ReturnType<typeof checkRows>[number]
-
-/** Puts the focus where a check of the save sends the user (142, and 176's
- * "what the page sends, it checks"): the marked field's control when the field
- * is enabled, and for a field a rule of 176 locks the control that rule
- * follows, the one control that unlocks it. A disabled control takes no focus,
- * so with no enabled control the focus stays where it is. */
-function focusFailure(row: CheckedRow, locked: boolean) {
-  if (locked) {
-    const id = unlockControl(row)
-    const control = id === undefined ? null : controlWithId(id)
-    if (control !== null && !control.disabled) {
-      control.focus()
-      return
-    }
-  }
-  focusField(row.key)
-}
-
-/** A block count as the number a blocks control applies (brief 19, 19 G.6 and
- * 19 G.7): a whole number, trimmed; a slider's value is always one, and a typed
- * text that is not (``, `x`, `2.5`, `-1`) applies nothing. The clamp to the
- * places is `setBlocks`'s. */
 
 /** The loaded model profile as a form: the settings of 2e, the two Embeddings
  * controls of 2h.1, the number fields of 2h.4 and the KV cache card of 2h.5
