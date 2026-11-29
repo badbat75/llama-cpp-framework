@@ -154,7 +154,12 @@ apply.
    at 512 on this model and the next lever is not a bigger one.
 2. **KV cache type.** `f16` decodes faster deep in context and has smaller compute
    buffers; `q8_0` only to reach a context `f16` cannot fit. It fits ~66% of q8_0's
-   context, not half: measure, do not compute.
+   context, not half: measure, do not compute. **On gfx1201 (R9700) `f16` does not work at all**
+   (measured 2026-11-29): the f16 path calls hipBLASLt, whose bundled Tensile library has no
+   `BSS_BH_Bias` kernel for this target, so the engine loops on
+   `hipModuleLoad failed ... TensileLibrary_..._gfx1201.co: no kernel image is available for
+   execution on the device`, then `named symbol not found`, `Clearing modules and retrying`, forever.
+   Keep `q8_0` (or `q4_0`) on this GPU and do not spend a restart on `f16`.
 3. **`ubatch-size`.** Prefill only (+5% from 512 to 1024 on dense, +3% from 512 to 768 on
    Flash-Next), decode unaffected; it costs compute buffer on EVERY card (with `split-mode = layer`
    the pp graph lands on the card that runs it: 7 472 MiB on the card holding the blocks, 23 MiB on
