@@ -138,23 +138,17 @@ fn fields<'a>(
     }
 }
 
-/// The GUI's desktop entry, its icon and the app id go with it: `run()` on
-/// Linux stages no `.desktop` file, no icon and no `usr/share/applications`
-/// or `usr/share/icons` tree (the `.ico` stays for the Windows MSIs, which
-/// GR4 owns). Read from the code, as the phase needs a build.
+/// The GUI's launcher goes with it: `package.rs` names no `pai-config` launcher
+/// or icon, the app id `org.privateai.Config`, and no `StartupWMClass`. The web
+/// UI's launcher (`org.privateai.Web`, DS2) is the one entry it stages. Read
+/// from the code, as the phase needs a build.
 #[test]
-fn no_linux_package_stages_a_desktop_entry_or_an_icon() {
+fn no_linux_package_stages_the_configurators_launcher_or_icon() {
     let code = include_str!("package.rs")
         .split("\n#[cfg(test)]\nmod tests")
         .next()
         .expect("the file's code");
-    for gone in [
-        "desktop_entry",
-        "stage_icon",
-        "usr/share/applications",
-        "usr/share/icons",
-        "org.privateai.Config",
-    ] {
+    for gone in ["org.privateai.Config", "Exec=pai-config", "StartupWMClass"] {
         assert!(
             !code.contains(gone),
             "package.rs still names {gone}: the GUI's files are staged by nothing"
@@ -1651,6 +1645,16 @@ fn the_bff_requires_core_exactly_and_systemd_for_its_scriptlets() {
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
         .collect();
+    // DS2: the launcher runs `pai web` and `pai` is the cli package's, so the
+    // bff RECOMMENDS the cli (a weak dependency, the Requires stay as they were).
+    let recommends: Vec<String> = lines
+        .iter()
+        .filter(|l| l.starts_with("Recommends:"))
+        .cloned()
+        .collect();
+    assert_eq!(recommends.len(), 1, "{rpm}");
+    assert!(recommends[0].contains("private-ai-framework-cli"), "{rpm}");
+    lines.retain(|l| !l.starts_with("Recommends:"));
     lines.sort();
     let mut want = vec![
         format!("Requires: private-ai-framework-core = {FW}"),
@@ -1662,9 +1666,18 @@ fn the_bff_requires_core_exactly_and_systemd_for_its_scriptlets() {
     ];
     want.sort();
     assert_eq!(lines, want, "{rpm}");
-    assert_eq!(
-        deb_relations(&f),
-        (String::new(), String::new(), String::new())
+    let (recommends, breaks, conflicts) = deb_relations(&f);
+    assert!(
+        recommends.contains("private-ai-framework-cli"),
+        "{recommends:?}"
+    );
+    assert_eq!((breaks, conflicts), (String::new(), String::new()));
+    let depends = depends_line(&f, "libc6");
+    let text = deb_control(&f, "amd64", "Someone <a@b.c>", "1234", &depends);
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("Recommends:") && l.contains("private-ai-framework-cli")),
+        "the bff's control has no Recommends of the cli:\n{text}"
     );
 }
 
@@ -2463,4 +2476,86 @@ fn bd1_the_package_takes_the_binaries_from_the_recorded_root() {
         "the framework's executables are all under the recorded root"
     );
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+// ── DS2: the web UI's app-menu launcher ─────────────────────────────
+
+/// The launcher is the Start Menu shortcut of Windows for the app menu: the
+/// product's display name, `pai web` (which reads [Bff] Listen at each click),
+/// no terminal, and the icon named for the web UI. It names no configurator.
+#[test]
+fn ds2_the_desktop_entry_opens_the_web_ui() {
+    let text = desktop_entry();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.first().copied(), Some("[Desktop Entry]"), "{text}");
+    for line in [
+        "Type=Application",
+        "Name=Private AI Framework",
+        "Exec=pai web",
+        "Icon=org.privateai.Web",
+        "Terminal=false",
+    ] {
+        assert!(lines.contains(&line), "{line} missing:\n{text}");
+    }
+    assert!(text.is_ascii(), "a literal system file, ASCII: {text}");
+    for gone in [
+        "pai-config",
+        "org.privateai.Config",
+        "StartupWMClass",
+        "llama-cpp",
+    ] {
+        assert!(!text.contains(gone), "{gone} in:\n{text}");
+    }
+}
+
+/// A two-frame .ico: a 48-pixel PNG first, a 256-pixel one second, so the
+/// largest is not the first. Frames are PNG headers only: the cut copies bytes.
+fn two_frame_ico() -> Vec<u8> {
+    let png = |px: u32| {
+        let mut p = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        p.extend(px.to_be_bytes());
+        p.extend(px.to_be_bytes());
+        p.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        p
+    };
+    let (small, large) = (png(48), png(256));
+    let mut ico = vec![0, 0, 1, 0, 2, 0];
+    let first = 6 + 2 * 16;
+    ico.extend([48, 48, 0, 0, 1, 0, 32, 0]);
+    ico.extend((small.len() as u32).to_le_bytes());
+    ico.extend((first as u32).to_le_bytes());
+    ico.extend([0, 0, 0, 0, 1, 0, 32, 0]);
+    ico.extend((large.len() as u32).to_le_bytes());
+    ico.extend(((first + small.len()) as u32).to_le_bytes());
+    ico.extend(&small);
+    ico.extend(&large);
+    ico
+}
+
+/// The icon is the largest PNG frame of resources/llama.ico, staged under the
+/// hicolor theme at its pixel size and named as the desktop entry's `Icon=`.
+#[test]
+fn ds2_the_icon_is_the_largest_png_frame_under_the_web_ui_name() {
+    let dir = std::env::temp_dir().join(format!("xtask-icon-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ico = two_frame_ico();
+    let ico_path = dir.join("llama.ico");
+    std::fs::write(&ico_path, &ico).unwrap();
+    let stage = dir.join("stage");
+
+    let staged = stage_icon(&ico_path, &stage).unwrap();
+    let want = stage.join("usr/share/icons/hicolor/256x256/apps/org.privateai.Web.png");
+    assert_eq!(staged.as_deref(), Some(want.as_path()));
+    let bytes = std::fs::read(&want).expect("the staged PNG");
+    assert_eq!(
+        &bytes[16..20],
+        256u32.to_be_bytes(),
+        "the largest frame, not the first"
+    );
+    assert!(bytes.starts_with(b"\x89PNG"));
+    // No PNG frame at all: nothing staged, not an error.
+    std::fs::write(&ico_path, [0, 0, 1, 0, 0, 0]).unwrap();
+    assert_eq!(stage_icon(&ico_path, &stage).unwrap(), None);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -218,6 +218,14 @@ fn rpm_spec(f: &Fields, license: &str, libraries: &str, root: &Path) -> String {
         (LIBEXEC_DIR, format!("/{LIBEXEC_DIR}")),
         (LIB_DIR, format!("/{LIB_DIR}")),
         ("usr/share/private-ai", "/usr/share/private-ai".to_string()),
+        (
+            "usr/share/applications",
+            "/usr/share/applications/org.privateai.Web.desktop".to_string(),
+        ),
+        (
+            "usr/share/icons",
+            "/usr/share/icons/hicolor/*/apps/org.privateai.Web.png".to_string(),
+        ),
     ] {
         if root.join(dir).is_dir() {
             files.push_str(&line);
@@ -766,6 +774,20 @@ pub fn run(
         }
     }
 
+    // ── Desktop entry, icon ─────────────────────────────────────────────
+    if framework {
+        let apps = stage.join("usr/share/applications");
+        std::fs::create_dir_all(&apps)?;
+        std::fs::write(apps.join("org.privateai.Web.desktop"), desktop_entry())?;
+
+        let icon = stage_icon(&repo.join("resources/llama.ico"), &stage)?;
+        if icon.is_none() {
+            ui::warn(
+                "No PNG frame in resources/llama.ico: the desktop entry ships without an icon",
+            );
+        }
+    }
+
     // ── The services' system files ──────────────────────────────────────
     system_files::stage(&stage)?;
 
@@ -1164,6 +1186,11 @@ fn deb_relations(f: &Fields) -> (String, String, String) {
         breaks.push(format!("{} (<< {v})", c.package()));
         breaks.push(format!("{} (>> {v})", c.package()));
     }
+    // DS2: the launcher runs `pai web`, and `pai` is the cli package's: a weak
+    // dependency, so the web service installs without the command line.
+    if f.component == Component::Bff {
+        recommends.push(Component::Cli.package().to_string());
+    }
     // RS2: the instance unit's `ExecStartPost= ... wait-ready` carries no `-`
     // prefix, so a unit of this package beside a manager with no `wait-ready`
     // would fail every start: the engine breaks a framework core below the
@@ -1328,6 +1355,9 @@ fn rpm_relations(f: &Fields) -> String {
             evr_text(evr(min))
         ));
     }
+    if f.component == Component::Bff {
+        lines.push(format!("Recommends:     {}", Component::Cli.package()));
+    }
     for (c, v) in f.runtimes {
         lines.push(format!("Recommends:     {} = {v}", c.package()));
         lines.push(format!("Conflicts:      {} < {v}", c.package()));
@@ -1358,6 +1388,70 @@ fn rpm_relations(f: &Fields) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// The web UI's launcher, installed as
+/// `usr/share/applications/<app id>.desktop`: the display name, the
+/// executable (`pai web`, which reads [Bff] Listen at each click) and the icon.
+fn desktop_entry() -> String {
+    "[Desktop Entry]\n\
+     Type=Application\n\
+     Name=Private AI Framework\n\
+     Comment=Open the Private AI Framework web UI\n\
+     Exec=pai web\n\
+     Icon=org.privateai.Web\n\
+     Terminal=false\n\
+     Categories=Utility;\n"
+        .to_string()
+}
+
+/// The icon is the largest PNG frame of resources/llama.ico (the same image
+/// the Windows build uses), cut out of the container: an .ico is a directory
+/// of 16-byte entries (size at +8, offset at +12, little endian) after a
+/// 6-byte header, followed by the frames, and its large frames are plain PNG
+/// files. Returns the staged PNG, or None when there is none.
+fn stage_icon(ico: &Path, stage: &Path) -> Result<Option<PathBuf>> {
+    let Ok(data) = std::fs::read(ico) else {
+        return Ok(None);
+    };
+    let u16le = |o: usize| {
+        data.get(o..o + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let u32le = |o: usize| {
+        data.get(o..o + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let count = u16le(4).unwrap_or(0);
+    // A PNG's IHDR holds width big endian at byte 16: the largest picture is
+    // the widest one, not the longest file.
+    let width = |off: usize| {
+        data.get(off + 16..off + 20)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+            .unwrap_or(0)
+    };
+    let (mut px, mut best_size, mut best_off) = (0, 0, 0);
+    for i in 0..count {
+        let (Some(size), Some(off)) = (u32le(6 + i * 16 + 8), u32le(6 + i * 16 + 12)) else {
+            continue;
+        };
+        if data.get(off..off + 4) == Some(b"\x89PNG") && width(off) > px {
+            px = width(off);
+            best_size = size;
+            best_off = off;
+        }
+    }
+    if best_size == 0 {
+        return Ok(None);
+    }
+    let png = stage.join(format!(
+        "usr/share/icons/hicolor/{px}x{px}/apps/org.privateai.Web.png"
+    ));
+    std::fs::create_dir_all(png.parent().unwrap())?;
+    let end = (best_off + best_size).min(data.len());
+    std::fs::write(&png, &data[best_off..end])?;
+    ui::dim(format!("Icon: {px}x{px} from resources/llama.ico"));
+    Ok(Some(png))
 }
 
 fn build_deb(

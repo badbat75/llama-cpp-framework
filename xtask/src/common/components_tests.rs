@@ -793,3 +793,26 @@ fn split_keeps_every_file_once_and_symlinks_as_symlinks() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// DS2: the app-menu launcher and its icon travel with the web service they
+/// open, in the `-bff` package (deb and rpm), at the paths the desktop and the
+/// hicolor icon theme read.
+#[test]
+fn ds2_the_launcher_and_its_icon_go_to_the_bff_package() {
+    for rel in [
+        "usr/share/applications/org.privateai.Web.desktop",
+        "usr/share/icons/hicolor/256x256/apps/org.privateai.Web.png",
+    ] {
+        assert_eq!(of(rel), Component::Bff, "{rel}");
+    }
+}
+
+/// DS2: the icon's directory is named from the frame's real width, so any
+/// `<N>x<N>` hicolor size of the web UI's icon goes to the `-bff` package.
+#[test]
+fn ds2_the_icon_goes_to_the_bff_package_at_any_size() {
+    for px in ["16x16", "48x48", "128x128", "256x256", "512x512"] {
+        let rel = format!("usr/share/icons/hicolor/{px}/apps/org.privateai.Web.png");
+        assert_eq!(of(&rel), Component::Bff, "{rel}");
+    }
+}

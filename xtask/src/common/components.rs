@@ -119,8 +119,12 @@ pub fn of(rel: &str) -> Component {
     if path.starts_with("usr/local/share/vulkan/") {
         return Component::Vulkan;
     }
-    // The web service, its unit and the sysusers.d entry of its user.
+    // The web service, its unit and the sysusers.d entry of its user, and the
+    // app-menu launcher that opens its web UI with the icon it names.
     if path == "usr/libexec/private-ai/pai-bff"
+        || path == "usr/share/applications/org.privateai.Web.desktop"
+        || (path.starts_with("usr/share/icons/hicolor/")
+            && path.ends_with("/apps/org.privateai.Web.png"))
         || path == "usr/lib/systemd/system/private-ai-bff.service"
         || path == "usr/lib/sysusers.d/private-ai-bff.conf"
     {
