@@ -1400,6 +1400,40 @@ packages is a new privileged verb, so it sits with the helper of step 14's "mana
 (the group `pai`) and how the node is reached before the web UI is installed.
 
 
+### 16. Inkling-2-Mini on the two R9700s, and the looped-model estimate
+
+Opened 2026-11-29 by the first real load of the `inkling` instance (llama.cpp v1.1.0 b12774,
+`inkling2_loop`, 128 experts, 24 blocks with `loop.start 6`, `loop.end 18`, `loop.count 3`). It failed
+in the compute buffers, not in the weights:
+
+- `split-mode layer` with `tensor-split 1,1` and `n-gpu-layers 999` put all 48 blocks (25 581 MiB) on
+  ROCm0: ROCm1 received only the output layer (469 MiB) and 469 MiB stayed on `ROCm_Host`. A looped
+  model cannot be balanced by a layer split, because 36 of the 48 logical layers run the same 12
+  physical blocks and a layer split hands each card a contiguous logical range, so the loop's weights
+  live on one card.
+- KV as configured (`ctx-size 524288`, `parallel 2`, q8_0): 8 704 MiB (262 144 cells, 8 global layers)
+  plus 255 MiB of sliding-window cache, split 4 352 MiB per card. Usable VRAM per card: 32 624 MiB.
+- Pipeline parallelism was on (`n-gpu-layers` > `n_layer_all`, split layer, `offload_kqv`, no tensor
+  overrides: `src/llama-context.cpp:590`): it asked 52 050 MiB of compute buffer on device 0, retried
+  without it and asked 26 641 MiB, and the load died with `failed to allocate compute pp buffers`.
+
+Slices:
+
+- IK1, the placement campaign for the `inkling` entry, with the `optimize-preset` procedure: `n-cpu-moe`
+  moves whole blocks' experts to RAM and, being a tensor override, also switches pipeline parallelism
+  off (the reserve halves: 52 050 to 26 641 MiB measured), and `batch-size` / `ubatch-size` set the
+  reserve's size. Find a shape that starts on the two cards, measure prefill and decode, record the
+  campaign in `benchmarks/bench.db`. The entry's placement is still the 2026-11-27 estimate.
+- IK2, the estimator: the full-GPU memory estimate the manager checks before applying a profile models
+  a layer split over `n_layer_all + 1` positions (`crates/app/src/gpu_split.rs`), which is not what
+  llama.cpp does for a looped architecture, so the manager accepted this entry as fitting. Read the
+  `*.loop.*` keys with the model info (`ModelInfoAs`), account for the loop in the split, and name it
+  in the check's reason.
+
+Done when: inkling starts and answers a completion on the two cards with its campaign in `bench.db`,
+and the estimate refuses a looped entry whose real split does not fit, pinned by a test.
+
+
 ## Waiting for the user
 
 - **ROCm host memory as GTT, confirmed under load on Strata 2026-11-24** (found by the strata-framework agent, 2026-11-24; the user
