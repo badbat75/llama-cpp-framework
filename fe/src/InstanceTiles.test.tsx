@@ -126,7 +126,7 @@ test('12 T1.2 (as 17b.1 amends it): the tile has Address (24 A4.3, once Port), T
   const { tile } = await openOverview(() => [ITEM])
   // The Tags value is the tile's list of chips read as its items (17b.1).
   expect(await rows(tile, 3), 'the three rows come with the tile').toEqual([
-    ['Address', 'http://10.0.0.9:8080/'],
+    ['Address', 'http://10.0.0.9:8080'],
     [en('instance-tags'), 'edge, v2, gpu'],
     [en('boot-label'), en('instances-boot-on')],
   ])
@@ -138,7 +138,7 @@ test('12 T1.2 (as 17b.1 amends it): the Address and Tags rows are there when the
     await rows(tile, 2),
     'a null boot keeps the two rows (13 N.1)',
   ).toEqual([
-    ['Address', 'http://10.0.0.9:8080/'],
+    ['Address', 'http://10.0.0.9:8080'],
     [en('instance-tags'), 'edge, v2, gpu'],
   ])
 })

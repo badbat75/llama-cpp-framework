@@ -15,9 +15,20 @@ function bare(host: string): string {
   return host.replace(/^\[|\]$/g, '').toLowerCase()
 }
 
-/** A host as a URL writes it: an IPv6 literal in brackets. */
-function bracketed(host: string): string {
-  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+/** A host name or an IPv4 address: letters, digits, `.`, `-` and `_`. */
+const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/
+
+/** An IPv6 literal, in brackets or not, with an optional zone id. */
+const IPV6 = /^\[?([0-9A-Fa-f:.]+)(%[A-Za-z0-9._~-]+)?\]?$/
+
+/** The host as a URL writes it, or `null` when it is no host (a path, a
+ * userinfo, a query, a space): an IPv6 literal in brackets, its zone id written
+ * `%25` as RFC 6874 has it. */
+function urlHost(host: string): string | null {
+  if (NAME.test(host)) return host
+  const v6 = IPV6.exec(host)
+  if (v6 === null || (v6[1]!.match(/:/g) ?? []).length < 2) return null
+  return `[${v6[1]}${v6[2] === undefined ? '' : `%25${v6[2].slice(1)}`}]`
 }
 
 export type InstanceAddressLink = { url: string } | { local: true }
@@ -29,10 +40,10 @@ export function addressOf(
 ): InstanceAddressLink | null {
   if (port <= 0) return null
   const pageHost = window.location.hostname
-  const record = bare(hostname ?? '')
+  const given = (hostname ?? '').trim()
+  const record = bare(given)
   const loopback = record === '' || LOOPBACK.includes(record)
   if (loopback && !LOOPBACK.includes(bare(pageHost))) return { local: true }
-  const host =
-    loopback || WILDCARD.includes(record) ? pageHost : (hostname ?? '').trim()
-  return { url: `http://${bracketed(host)}:${port}/` }
+  const host = urlHost(loopback || WILDCARD.includes(record) ? pageHost : given)
+  return host === null ? null : { url: `http://${host}:${port}/` }
 }

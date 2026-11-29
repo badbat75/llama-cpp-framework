@@ -1754,6 +1754,14 @@ legend.field-label {
   min-width: 0;
 }
 
+/* The instance page's address link (23 A4.1, 24 A4b R5): a URL has no break
+   point, so the link breaks inside the row at 320 px (1.4.10), and the row
+   centers it on the 40 px Copy button beside it. */
+.field-control a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A radio and its text (brief 22, its 22C2 review A2, 2026-11-26, DESIGN.md 5.2
    "Radio group"): the label stays the one click target wrapping the input, and
    is a box with the radio and its text `--space-2` apart. The text is an item

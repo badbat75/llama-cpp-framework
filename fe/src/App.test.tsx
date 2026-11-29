@@ -553,6 +553,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     // 26.16: the server profiles list loses its Port column.
     'server-profiles-column-port',
     'server-profile-port-hint',
+    // 24 A4b: the address replaces the header's Port line.
+    'instance-port',
     // Also unused by the code now (the 17e model list, the Bind to field).
     'instance-models-intro',
     'instance-models-failed',

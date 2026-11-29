@@ -1271,7 +1271,7 @@ test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, t
     'the tile comes last, before the +: its link, the Address link of 24 A4.3 and its three run buttons',
   ).toEqual([
     `${LAB_NAME}${en('instance-id-said', STOPPED.id)}`,
-    'http://localhost:9090/',
+    'http://localhost:9090',
     `${en('run-start')} ${LAB_NAME}`,
     `${en('run-stop')} ${LAB_NAME}`,
     `${en('run-restart')} ${LAB_NAME}`,

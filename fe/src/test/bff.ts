@@ -600,7 +600,6 @@ export const EN: Record<string, string> = {
   // Brief 12 (fe/briefs/12-instance-tags.md, slice T1): the instance's port on
   // its page, and its own tags. Each English is section 2's, verbatim; the tile's
   // Port row reuses server-port, its Tags row instance-tags.
-  'instance-port': 'Port {0}',
   'instance-tags': 'Tags',
   'instance-tags-own': 'Instance tags',
   // Brief 15 (fe/briefs/15-tag-chips.md, slice C1): the tags as chips. Each

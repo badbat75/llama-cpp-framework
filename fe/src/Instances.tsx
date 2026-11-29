@@ -730,7 +730,7 @@ function Tile({
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      {address.url}
+                      {address.url.replace(/\/$/, '')}
                     </a>
                   ) : (
                     t('instance-address-local')

@@ -426,11 +426,6 @@ export default function InstancePage({
           <>
             <div className="instance-header">
               <p className="engine">{t('instance-engine', instance.engine)}</p>
-              {instance.port > 0 && (
-                <p className="port">
-                  {t('instance-port', String(instance.port))}
-                </p>
-              )}
               <AddressLine hostname={instance.hostname} port={instance.port} />
               <p>
                 <StateShape state={instance.state} />
@@ -582,7 +577,8 @@ function AddressLine({
   const [copy, setCopy] = useState('')
   const address = addressOf(hostname, port)
   if (address === null) return null
-  if (!('url' in address)) return <p>{t('instance-address-local')}</p>
+  if (!('url' in address))
+    return <p className="muted">{t('instance-address-local')}</p>
   const { url } = address
   const copyUrl = () => {
     const done = (ok: boolean) =>
@@ -597,16 +593,20 @@ function AddressLine({
   }
   return (
     <>
-      <p>
+      <div className="field-control">
         <a href={url} target="_blank" rel="noopener noreferrer">
           {url}
-        </a>{' '}
+        </a>
         <button type="button" className="ot-add" onClick={copyUrl}>
           <Icon name="copy" />
           <span className="visually-hidden">{t('instance-address-copy')}</span>
         </button>
+      </div>
+      {/* Always in the page, empty until a copy says something (4.1.3), and
+          never hidden: a region added with its text is not announced. */}
+      <p role="status" className="boot-status">
+        {copy}
       </p>
-      <p role="status">{copy}</p>
     </>
   )
 }

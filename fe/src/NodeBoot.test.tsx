@@ -205,7 +205,7 @@ test('13 N.1: the row shares the dl with the port and the tags rows, after them'
   const dl = tile.querySelector('dl.tile-facts')
   expect(dl, 'one dl for the facts').not.toBeNull()
   expect(pairs(dl as Element), 'the facts, in the order of today').toEqual([
-    ['Address', 'http://10.0.0.9:8580/'],
+    ['Address', 'http://10.0.0.9:8580'],
     [en('instance-tags'), 'edge'],
     [en('boot-label'), en('instances-boot-on')],
   ])

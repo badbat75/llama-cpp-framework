@@ -10,7 +10,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import strings from './strings/en_US.json'
 import {
-  before,
   en,
   fakeBff,
   instanceName,
@@ -31,7 +30,6 @@ const TAG_ITEM = {
 
 /** The keys of brief 12 section 2 that brief 15 keeps, as the EN table spells them. */
 const KEYS = [
-  'instance-port',
   'instance-tags',
   'instance-tags-own',
   'instance-tags-saving',
@@ -100,16 +98,20 @@ test('12 T1.1: en_US.json has the keys brief 15 keeps with exactly their text', 
 
 // ── T1.4: the header line
 
-test('12 T1.4: the paragraph Port 8080 follows the engine line; with port 0 there is no such paragraph', async () => {
+test('12 T1.4 (24 A4b): the header has no Port paragraph any more, with a port or with port 0: the Address line replaces it, and the Address form keeps its Port field', async () => {
   const { main } = await openPage()
-  const engine = within(main).getByText(
-    en('instance-engine').replace('{0}', 'llama.cpp'),
-  )
-  const port = within(main).getByText(en('instance-port', '8080'))
-  expect(port.tagName, 'a paragraph').toBe('P')
-  expect(before(engine, port), 'the port line follows the engine line').toBe(
-    true,
-  )
+  expect(
+    within(main).queryByText(/^Port \d/),
+    'no Port paragraph under the engine line',
+  ).toBeNull()
+  expect(
+    main.querySelector('.instance-header .port'),
+    'no element of the old Port line',
+  ).toBeNull()
+  expect(
+    within(main).queryAllByRole('textbox', { name: 'Port' }),
+    'the Address form keeps its Port field',
+  ).toHaveLength(1)
   cleanup()
   const second = await openPage(
     {

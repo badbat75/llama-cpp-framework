@@ -110,7 +110,7 @@ const CASES: [string, string, string | undefined, string][] = [
 ]
 
 for (const [what, host, from, link] of CASES) {
-  test(`23 A4.1: ${what}: the Address line is a link of the text and the href ${link}, opening a new tab, after the Port line`, async () => {
+  test(`23 A4.1: ${what}: the Address line is a link of the text and the href ${link}, opening a new tab, after the engine line (24 A4b: the Port line is gone)`, async () => {
     if (from !== undefined) loadedFrom(from)
     const { main } = await page({ ...ITEM, hostname: host })
     const a = addressLink(main)
@@ -119,10 +119,10 @@ for (const [what, host, from, link] of CASES) {
     expect(a!.getAttribute('href'), 'its href').toBe(link)
     expect(a!.getAttribute('target'), 'a new tab').toBe('_blank')
     expect(a!.getAttribute('rel') ?? '', 'no opener').toContain('noopener')
-    const port = main.querySelector('.instance-header .port')
-    expect(port, 'the Port line stays').not.toBeNull()
+    const engine = main.querySelector('.instance-header .engine')
+    expect(engine, 'the engine line stays').not.toBeNull()
     expect(a!.closest('.instance-header'), 'in the page header').not.toBeNull()
-    expect(before(port!, a!), 'after the Port line').toBe(true)
+    expect(before(engine!, a!), 'after the engine line').toBe(true)
   })
 }
 
@@ -257,7 +257,9 @@ test('23 A4.3: the Overview tile has an Address row, no Port row, whose value is
   const dd = rows.find(([term]) => term === 'Address')![1]!
   const link = dd.querySelector('a')
   expect(link, 'the value is a link').not.toBeNull()
-  expect(link!.textContent).toBe('http://gpu-box.lan:9090/')
+  expect(link!.textContent, 'no trailing slash in the tile’s text').toBe(
+    'http://gpu-box.lan:9090',
+  )
   expect(link!.getAttribute('href')).toBe('http://gpu-box.lan:9090/')
   expect(link!.getAttribute('target'), 'a new tab').toBe('_blank')
   expect(
@@ -301,5 +303,76 @@ test('23 A4.4: after an address save the Address line shows the saved address', 
     expect(addressLink(main)?.textContent, 'the saved address').toBe(
       'http://10.0.0.77:9100/',
     ),
+  )
+})
+
+// ── 24 A4b: the follow-ups ──────────────────────────────────────────────────
+
+test('24 A4b (round 2): the Copy status is a live region that stays in the page, empty, before any copy, and fills with Copied. after one: the same element, so a screen reader announces it', async () => {
+  stubClipboard(() => Promise.resolve())
+  const { main } = await page(ITEM)
+  const link = addressLink(main)!
+  // The copy status is the status element that follows the link's own block,
+  // or sits in it. Other statuses of the header (Start at boot's, the tags')
+  // arrive with their own reads, so they are not picked by position.
+  const block = link.parentElement!
+  const status = [
+    block.nextElementSibling,
+    ...block.querySelectorAll('[role="status"]'),
+  ].find(
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement && el.getAttribute('role') === 'status',
+  )
+  expect(status, 'a status stays in the page with the address').toBeDefined()
+  expect(status!.textContent, 'empty while there is nothing to say').toBe('')
+  expect(
+    status!.hidden ||
+      status!.closest('[hidden]') !== null ||
+      status!.closest('[aria-hidden="true"]') !== null,
+    'in the accessibility tree: a hidden region announces nothing',
+  ).toBe(false)
+  expect(status!.getAttribute('aria-live'), 'not switched off').not.toBe('off')
+  fireEvent.click(copyButton(main)!)
+  await waitFor(
+    () => expect(status!.textContent, 'the same element fills').toBe('Copied.'),
+    { timeout: 3000 },
+  )
+  expect(status!.isConnected, 'and is still the page’s').toBe(true)
+})
+
+test('24 A4b: the loopback sentence carries the muted class the other facts of the header use', async () => {
+  loadedFrom('gpu-box.lan')
+  const { main } = await page({ ...ITEM, hostname: '127.0.0.1' })
+  const sentence = within(main).getByText(
+    'Reachable only from the server machine itself.',
+  )
+  expect(sentence.classList.contains('muted'), 'the muted class').toBe(true)
+})
+
+test('24 A4b: a Hostname that is not a host gives no link and no copy button', async () => {
+  for (const host of ['evil.com/x', 'a@b', '?']) {
+    const { main } = await page({ ...ITEM, hostname: host })
+    expect(addressLink(main), `${host}: no link`).toBeNull()
+    expect(copyButton(main), `${host}: no copy button`).toBeNull()
+    cleanup()
+  }
+})
+
+test('24 A4b: a Hostname with spaces around it is trimmed before the loopback test: " 127.0.0.1" seen from another host says the loopback line', async () => {
+  loadedFrom('gpu-box.lan')
+  const { main } = await page({ ...ITEM, hostname: ' 127.0.0.1 ' })
+  expect(
+    within(main).queryAllByText(
+      'Reachable only from the server machine itself.',
+    ),
+  ).toHaveLength(1)
+  expect(addressLink(main), 'no link').toBeNull()
+})
+
+test('24 A4b: an IPv6 zone id is percent-encoded in the href: fe80::1%eth0 is written %25eth0', async () => {
+  loadedFrom('gpu-box.lan')
+  const { main } = await page({ ...ITEM, hostname: 'fe80::1%eth0' })
+  expect(addressLink(main)?.getAttribute('href')).toBe(
+    'http://[fe80::1%25eth0]:8580/',
   )
 })

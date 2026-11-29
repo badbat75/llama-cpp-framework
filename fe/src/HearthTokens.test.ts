@@ -764,7 +764,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
   )
   expect(
     rest,
-    'the sizes of the page, per rule: the controls are --control-h (buttons, fields, the filter input, the 720 px label, the icon-only theme switch below 480 px), the switch label, the checkbox row and the pill keep 24px, the jump list 32px until H9, the filter status line keeps no size, the app 100vh, and a flex child keeps min-width 0 so it can shrink; the id of the tile shrinks in its head row and the badge pill is 28 px (H6a.7, H6a.8), the save bar button row shrinks with the bar (H5c.7), the x of a chip keeps its 24 px and the + and the icons of the pill their 32 px circles (15 section 10 R2), and the chip text, the new-tag pill and its box shrink to the row (its R3), and the sortable header button keeps 24 px (17c.9), and the fact row of a tile and its value cell shrink below their content (17b), and the tag suggestion list shrinks to the field (15 section 11 D2), and the confirm group of a list row shrinks in its cell (22 D4.8)',
+    'the sizes of the page, per rule: the controls are --control-h (buttons, fields, the filter input, the 720 px label, the icon-only theme switch below 480 px), the switch label, the checkbox row and the pill keep 24px, the jump list 32px until H9, the filter status line keeps no size, the app 100vh, and a flex child keeps min-width 0 so it can shrink; the id of the tile shrinks in its head row and the badge pill is 28 px (H6a.7, H6a.8), the save bar button row shrinks with the bar (H5c.7), the x of a chip keeps its 24 px and the + and the icons of the pill their 32 px circles (15 section 10 R2), and the chip text, the new-tag pill and its box shrink to the row (its R3), and the sortable header button keeps 24 px (17c.9), and the fact row of a tile and its value cell shrink below their content (17b), and the tag suggestion list shrinks to the field (15 section 11 D2), and the confirm group of a list row shrinks in its cell (22 D4.8), and the instance page’s address link shrinks in its row (24 A4b R5)',
   ).toEqual([
     '#root: min-height: 100vh',
     // Brief 16, slice 17f2 (17f2.9, fe/briefs/16-server-profiles-and-instances.md):
@@ -812,6 +812,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.jump ul button: min-height: 32px',
     'fieldset: min-width: 0',
     '.field-control: min-width: 0',
+    '.field-control a: min-width: 0',
     '.full-value: min-width: 0',
     '.field-label: min-height: var(--control-h)',
     // H11a.9 (brief 08-hearth-h10-h11): the Assets disclosure's touch-target

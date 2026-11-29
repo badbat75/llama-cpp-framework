@@ -36,7 +36,6 @@
   "instance-engine": "{0} instance",
   "instance-state": "State: {0}",
   "instance-not-found": "There is no instance named {0}.",
-  "instance-port": "Port {0}",
   "instance-name-auto": "{0} :{1}",
   "instance-id-shown": "ID {0}",
   "instance-id-said": ", instance {0}",
