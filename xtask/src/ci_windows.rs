@@ -276,7 +276,7 @@ fn installers_windows_checks_the_installed_products() {
         "models.ini",
         "instance-profiles.ini",
         "instances.ini",
-        "127.0.0.1:8590/api/version",
+        "127.0.0.1:8590",
     ] {
         assert!(
             rest.contains(needle),
@@ -865,38 +865,113 @@ fn installers_windows_eula_step_prints_the_wix_list_without_failing_on_it() {
     assert_eq!(last, "exit 0", "the EULA step does not end with `exit 0`");
 }
 
-/// The check step reads `/api/instances` (items `{id, engine, state}`) and
-/// throws unless it lists exactly the instance `default`, engine
-/// `llama.cpp`, state `inactive`: a fresh install starts no instance, and a
-/// status of 200 alone let a never-started instance reported as `failed`
-/// (SCM exit code 1077 misread) pass.
-#[test]
-fn installers_windows_checks_the_fresh_instance_is_default_and_inactive() {
-    let text = workflow();
-    let step = steps(&text)
+/// The Check step, whole.
+fn check_step(text: &str) -> String {
+    steps(text)
         .into_iter()
         .find(|s| s[0].contains("Check the installed products"))
         .unwrap_or_else(|| panic!("{WORKFLOW}: no `Check the installed products` step"))
-        .join("\n");
-    let from = after(&step, 0, "/api/instances", "the /api/instances request");
-    let rest = &step[from..];
-    let parse = after(rest, 0, "ConvertFrom-Json", "the reply parsed as JSON");
-    let checks = &rest[parse..];
-    for needle in [
-        ".Count",
-        ".id",
-        "'default'",
-        ".engine",
-        "'llama.cpp'",
-        ".state",
-        "'inactive'",
-        "throw",
-    ] {
+        .join("\n")
+}
+
+/// CI2 (the sign-in rule, AGENTS.md overview): without a session only `/`,
+/// `/assets/*` and the three session routes answer, so the runner, which has no
+/// password of a `pai` member, waits for the web UI's root and expects the 200
+/// there: the retry loop reads `/`, not an API route, and a request to
+/// `Invoke-RestMethod` (which throws on a 401) is not what asks.
+#[test]
+fn ci2_the_check_waits_for_the_ui_root_to_answer_200() {
+    let step = check_step(&workflow());
+    let root = step
+        .lines()
+        .position(|l| {
+            l.contains("http://127.0.0.1:8590/'") || l.contains("http://127.0.0.1:8590/\"")
+        })
+        .unwrap_or_else(|| {
+            panic!("{WORKFLOW}: the check step never asks for `http://127.0.0.1:8590/`")
+        });
+    let lines: Vec<&str> = step.lines().collect();
+    let near = lines[root.saturating_sub(3)..(root + 6).min(lines.len())].join("\n");
+    assert!(
+        near.contains("Start-Sleep") && near.contains("1..") && near.contains("200"),
+        "{WORKFLOW}: the request for `/` is not a bounded wait for a 200:\n{near}"
+    );
+    assert!(
+        !step.contains("Invoke-RestMethod"),
+        "{WORKFLOW}: `Invoke-RestMethod` throws on the 401 every API route answers without a session"
+    );
+}
+
+/// CI2: both API routes the step used to read answer 401 with the key
+/// `session-required` with no session, and the step pins exactly that, with
+/// `-SkipHttpErrorCheck` so a 401 is an answer and not an exception.
+#[test]
+fn ci2_the_api_routes_answer_401_session_required_without_a_session() {
+    let step = check_step(&workflow());
+    for route in ["/api/version", "/api/instances"] {
+        let at = step
+            .find(route)
+            .unwrap_or_else(|| panic!("{WORKFLOW}: the check step never asks for {route}"));
+        let line = step[at..].lines().next().unwrap_or_default();
         assert!(
-            checks.contains(needle),
-            "{WORKFLOW}: the /api/instances reply is not checked for `{needle}` after ConvertFrom-Json"
+            line.contains("-SkipHttpErrorCheck"),
+            "{WORKFLOW}: {route} is asked without -SkipHttpErrorCheck: {line}"
+        );
+        let after = &step[at..];
+        let end = after[route.len()..]
+            .find("/api/")
+            .map_or(after.len(), |i| route.len() + i);
+        let checks = &after[..end];
+        assert!(
+            checks.contains("401") && checks.contains("session-required"),
+            "{WORKFLOW}: {route} is not checked for 401 `session-required`:\n{checks}"
         );
     }
+    assert!(
+        !step.contains("/api/version says"),
+        "{WORKFLOW}: the version is still read from /api/version"
+    );
+}
+
+/// CI2: the framework version is `pai.exe --version`'s output, compared with
+/// Cargo.toml's `[workspace.package]` version, since `/api/version` is behind
+/// the sign-in now.
+#[test]
+fn ci2_the_framework_version_is_pai_exe_version_against_cargo_toml() {
+    let step = check_step(&workflow());
+    let line = step
+        .lines()
+        .find(|l| l.contains("pai.exe") && l.contains("--version"))
+        .expect("the step runs pai.exe --version");
+    let var = line
+        .split('=')
+        .next()
+        .map(|v| v.trim().to_string())
+        .filter(|v| v.starts_with('$') && !v.contains(' '))
+        .unwrap_or_else(|| {
+            panic!("{WORKFLOW}: `pai.exe --version` output is not captured in a variable: {line}")
+        });
+    let from = step.find(line).expect("the line") + line.len();
+    let rest = &step[from..];
+    assert!(
+        rest.lines()
+            .any(|l| l.contains(&var) && l.contains("throw") && l.contains("Cargo.toml")),
+        "{WORKFLOW}: no check compares {var} with Cargo.toml's version"
+    );
+}
+
+/// CI2: no other step asks the web service for an API route, which would
+/// answer 401 (the repair and the uninstall check files, services and the
+/// group, not the API).
+#[test]
+fn ci2_no_other_step_calls_an_api_route() {
+    let text = workflow();
+    let check = check_step(&text);
+    let others = text.replace(&check, "");
+    assert!(
+        !others.contains("127.0.0.1:8590") && !others.contains("Invoke-RestMethod"),
+        "{WORKFLOW}: a step beside the check step asks the web service"
+    );
 }
 
 /// Step 10 slice 6b part 2b: the framework's MSI creates the local group
