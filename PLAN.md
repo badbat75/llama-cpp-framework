@@ -1538,6 +1538,30 @@ command does not know.
 Done when `pai model-profile download` fetches a quantization and creates its model profile against
 the installed engine, pinned by a test.
 
+### 19. The entry page's save refuses a cleared key (opened 2026-11-30)
+
+Found 2026-11-30, the user reporting: setting "Load on startup" on and then off, Save answers
+`Not saved: The request was refused (model-profiles-malformed)`, and restoring a field's default
+answers the same. Root cause, read today: the entry page sends the entry whole and spells a cleared
+key as `null` (brief 26, 26.11: "null for a cleared key", `fe/src/InstanceProfileModelEntry.tsx`),
+as the model profile save has always accepted (`crates/bff/README.md`: a value that is "neither a
+string nor `null`" is the 400). The entry save's own gate is narrower: `values_of`
+(`crates/bff/src/instance_pool.rs:857`) wants every value of `values` to be a string, so the first
+`null` answers 422 `model-profiles-malformed` and the manager is never asked. The manager's
+`SetInstanceProfileModel` (`crates/manager/src/manager/service.rs:2313`) writes the entry whole from
+the pairs it is sent: a key it is not sent is gone. So the fix is in the bff, a strip: read `null`
+as "this key is not in the entry", keep the pair list handed to the manager strings only, and say
+it in the README. The fe is right as it is (brief 26 pins the `null`; its tests pin the body).
+
+Slices: bff test red (a `PUT .../models/{m}` with a `null` value answers 200 and the manager call
+carries no pair for that key, a body of all-`null` leaves an empty entry); coder green, README and
+the `values_of` doc comment; deploy the framework packages (standing go-ahead) and the user's two
+moves (Load on startup off, restore a default) verified in the web UI.
+
+Done when a `PUT /api/profiles/instance/{p}/models/{m}` with `null` values answers 200 and the
+manager receives the entry without those keys, pinned by a bff test, the two user moves verified on
+the deployed UI, and `crates/bff/README.md` reads `null` as the cleared key.
+
 
 ## Waiting for the user
 
