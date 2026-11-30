@@ -1524,7 +1524,7 @@ body with no revision is 422 `model-profiles-malformed`.
 Done when the entry page turns a select back to its absent state, the bff test pins the `null`, and
 the contract line names it.
 
-### 18. `pai model-profile download` refuses the engine's first state
+### 18. `pai model-profile download` refuses the engine's first state (in progress 2026-11-30)
 
 Found 2026-11-29, the user asking for the IQ4_NL quantization of Inkling-2-Mini: the command answers
 `llama-server download protocol error: unexpected child state 'loading'` before a byte, and no model
