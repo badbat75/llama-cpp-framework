@@ -65,6 +65,8 @@ pub const KEYS: &[&str] = &[
     "instance-profile-model-listed",
     "no-instance-profile-model",
     "no-free-port",
+    "profile-bad-name",
+    "profile-name-taken",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -172,6 +174,8 @@ impl Refusal {
                 strings::fill("no-instance-profile-model", &[&v(0), &v(1)])
             }
             "no-free-port" => strings::fill("no-free-port", &[&v(0), &v(1)]),
+            "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
+            "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
             other => other.to_string(),
         }
     }
