@@ -773,8 +773,6 @@ brief 24 as the designer re-triaged it on 2026-11-29 (fe/briefs/24-ux-audit.md s
 (user, same day): the rest of step 10 (model profile tags, R4 and R5, U17d to U17h, milestone 13a, F1
 to F3, M4, M5, 13c, 13d, the router, LAN access, the portal) comes after 2.99.1.
 
-**TT1, the isolated harness leaks temp dirs** (seen 2026-11-29 by the IT-Admin session: 17 `/tmp/.tmpXXXX` a day, about 5 an hour of test runs): pai-core's `isolated` harness kills a phase's child at its bound, so the child never drops its `TempDir`. Fix, tests only: each child gets its own `TMPDIR` under a parent-owned dir that the parent removes after the child exits or is killed; a test kills a child holding a TempDir and finds nothing left. Small, when a chain is free.
-
 **2.99.2 scope (user, 2026-12-01: R4+R5, model tags, U17d, 13a, F1 to F3, M4, M5 and the item 13 leftovers join the hidden ids; re-evaluated the same day by the architect and the designer).** In build order:
 1. UL1 (UL1a done; UL1b in progress) with two leftovers folded in: a CRLF `instances.ini` stays CRLF, and the protected `default` id written twice (service.rs, bff instances.rs) goes.
 2. UR1 (built 2026-12-01: pai-core `profile_ids`, the name keys and rules per kind, the render under the display name with every name key stripped, the idempotent map apply), then UR2.

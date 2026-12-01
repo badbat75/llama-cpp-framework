@@ -159,6 +159,10 @@ fn run_child(test_path: &str, base: &Path, bound: Duration) -> Run {
         ])
         .env(MARKER, test_path)
         .env(ROOT, base)
+        // The base is the child's TMPDIR as well: a temp dir its body makes
+        // lands in it, so the parent's guard removes it with the base after the
+        // child exits or is killed, and a killed child runs no destructor.
+        .env("TMPDIR", base.as_os_str())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Unix: the child leads a process group of its own, so the kill at the

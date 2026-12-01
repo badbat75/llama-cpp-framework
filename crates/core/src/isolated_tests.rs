@@ -637,6 +637,84 @@ fn isolated_a_killed_child_leaves_no_root_behind() {
     );
 }
 
+/// TT1's child path: a child that makes a temp dir of its own and then hangs past
+/// the bound, so its parent kills it before its own guard drops the dir.
+#[cfg(unix)]
+const TEMP_DIR_CHILD: &str = "isolated::tests::isolated_hanging_child_with_temp_dir";
+
+/// TT1: the child makes a temp dir of its own (the kind a phase makes, and drops
+/// when its body ends) and reports it in `<report dir>/temp-dir`, then hangs past
+/// the bound: a child killed at the bound runs no destructor, so the dir's guard
+/// never drops.
+#[cfg(unix)]
+fn make_and_report_a_temp_dir() {
+    let Some(dir) = std::env::var_os(TS2A2_REPORT_DIR) else {
+        return;
+    };
+    let temp = tempfile::tempdir().expect("the child's own temp dir");
+    std::fs::write(
+        Path::new(&dir).join("temp-dir"),
+        temp.path().display().to_string(),
+    )
+    .expect("report the child's temp dir");
+    std::thread::sleep(HANG);
+}
+
+/// TT1's child, `#[ignore]`d as the other bodies that run only as a child: run on
+/// its own it would act as the parent of itself, spawn a child of its own asleep
+/// for `HANG`, and hang there.
+#[cfg(unix)]
+#[test]
+#[ignore = "TT1: runs only as the isolated child of \
+            tt1_isolated_killed_child_leaves_no_temp_dir_behind"]
+fn isolated_hanging_child_with_temp_dir() {
+    isolated(TEMP_DIR_CHILD, || {
+        make_and_report_a_temp_dir();
+    });
+}
+
+/// TT1: a child killed at its bound leaves nothing behind, the temp dirs it made
+/// included: the harness gives the child a TMPDIR under a parent-owned base and
+/// removes that base after the child exits or is killed.
+///
+/// Day one red: the child inherits the parent's TMPDIR (the system one), so the
+/// dir it made outlives the kill, and its guard is dropped by no destructor. The
+/// parent removes only the base it made, which does not hold the child's dirs.
+/// The fix sets the child's TMPDIR to the base, so a kill takes the child's dirs
+/// with the base, and this pins "nothing of it is left".
+#[cfg(unix)]
+#[test]
+fn tt1_isolated_killed_child_leaves_no_temp_dir_behind() {
+    let _turn = bound_ms_turn();
+    let report = tempfile::tempdir().expect("report dir");
+    std::env::set_var(TS2A2_REPORT_DIR, report.path());
+    std::env::set_var(BOUND_MS, BOUND.as_millis().to_string());
+    let outcome = isolated_off_thread(TEMP_DIR_CHILD, || {
+        unreachable!("the parent must not run the body of the child it spawns")
+    });
+    std::env::remove_var(BOUND_MS);
+    std::env::remove_var(TS2A2_REPORT_DIR);
+    match outcome {
+        Outcome::Hung => panic!(
+            "isolated did not come back within {WATCHDOG:?} of a child asleep for \
+             {HANG:?} under a {BOUND:?} bound: the call never returns, so nothing can be \
+             said of the tree a killed child leaves"
+        ),
+        Outcome::Passed(after) => panic!(
+            "isolated passed a child asleep for {HANG:?} under a {BOUND:?} bound (after \
+             {after:?}): a child killed at the bound must fail the parent"
+        ),
+        Outcome::Failed(_, _) => {}
+    }
+    let temp = PathBuf::from(reported(report.path(), "temp-dir").trim_end());
+    assert!(
+        !temp.exists(),
+        "the child's temp dir {temp:?} is still there after the child was killed at the \
+         {BOUND:?} bound: the harness gives the child no TMPDIR of its own under the parent's \
+         base, so a temp dir it made outlives the kill and a guard that never dropped"
+    );
+}
+
 /// TS2a2 3: the `(passed, failed)` parse of libtest's summary line, the shapes
 /// with counts. The words carry a `;` in libtest's own output (`0 passed;
 /// 0 failed;`), which the parse keys on.
