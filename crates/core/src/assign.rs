@@ -7,6 +7,7 @@
 // instance again at its own start. The render here is pure: texts in, text out.
 
 use crate::ini;
+use crate::profile_ids;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The text of one instance's `models@<id>.ini`.
@@ -240,6 +241,12 @@ pub fn rows(
 /// moved key, from before the migration or from a hand edit, is the second
 /// source, and a rendered section of two lines of one key is what the engine
 /// reads as one).
+///
+/// The engine never sees a profile id (`ARCHITECTURE.md`, "Invariant: an engine
+/// never sees a profile id"): a section whose pool line
+/// [`profile_ids::MODEL_NAME_KEY`] names it is written under that name, and
+/// every key of [`profile_ids::NAME_KEYS`] is left out of the render, the
+/// section's own and the entry's.
 pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
     let eol = ini::detect_eol(pool);
     let mut out = format!("{HEADER}{eol}");
@@ -256,10 +263,19 @@ pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
         let Some(text) = ini::text::section_text(pool, &id) else {
             continue;
         };
-        let keys = ini::section_keys(profiles, &entry);
+        let keys: Vec<(String, String)> = ini::section_keys(profiles, &entry)
+            .into_iter()
+            .filter(|(key, _)| !profile_ids::is_name_key(key))
+            .collect();
         let entry_keys: Vec<String> = keys.iter().map(|(key, _)| key.clone()).collect();
-        let mut section = String::new();
-        for line in text.split_inclusive('\n') {
+        let (head, body) = split_header(&text);
+        let mut section = match served_name(pool, &id) {
+            // The header rewritten as the name the engine serves this model
+            // under, keeping the header line's own ending.
+            Some(name) => format!("[{name}]{}", line_ending(head)),
+            None => head.to_string(),
+        };
+        for line in profile_ids::strip_name_keys(body).split_inclusive('\n') {
             // The section's own line of a key the entry names too: dropped, so
             // the key goes into the render once, with the entry's value. Only a
             // key line counts (the `=` right after the key), never a comment.
@@ -277,6 +293,31 @@ pub fn render_profile(pool: &str, profiles: &str, profile: &str) -> String {
         push_section(&mut out, &section, eol);
     }
     out
+}
+
+/// A section's text as its header line (its own ending included) and the rest.
+fn split_header(text: &str) -> (&str, &str) {
+    match text.find('\n') {
+        Some(at) => text.split_at(at + 1),
+        None => (text, ""),
+    }
+}
+
+/// The line ending a line carries, empty when it has none (the file's last).
+fn line_ending(line: &str) -> &str {
+    &line[line.trim_end_matches(['\r', '\n']).len()..]
+}
+
+/// The name a model profile's section is served under: its
+/// [`profile_ids::MODEL_NAME_KEY`] value, trimmed, when the pool has one;
+/// `None` when the section has no name line, as a pool written before the
+/// re-key, whose sections are already named.
+fn served_name(pool: &str, id: &str) -> Option<String> {
+    ini::section_keys(pool, id)
+        .into_iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(profile_ids::MODEL_NAME_KEY))
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]

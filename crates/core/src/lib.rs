@@ -37,6 +37,10 @@ pub mod migrate_model;
 pub mod net_ifaces;
 pub mod paths;
 pub mod proc;
+// The profile name keys and rules per kind, the render's name-key strip, and
+// the apply of the rekey map (ARCHITECTURE.md, "Amendment: generated ids for
+// every profile", UR1).
+pub mod profile_ids;
 pub mod server_cfg;
 // The save leg of the slot snapshots, over the router's HTTP endpoints.
 pub mod slot_save;

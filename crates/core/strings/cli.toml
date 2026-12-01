@@ -433,6 +433,7 @@ instance-profile-copied = "The instance profile {0} is a copy of {1}."
 instance-profile-deleted = "The instance profile {0} is gone."
 placement-needs-equals = "{0}: a placement change is key=value"
 no-free-port = "No free port at or above {0}: the node holds every port up to {1}."
+no-id-space = "The id source answered {0} times without drawing a free id: every id of the record clashes."
 
 # What the instance verbs print and refuse (slice IP7e, ARCHITECTURE.md
 # "Commands and their manager methods"): the mark of an instance that runs a
@@ -562,3 +563,9 @@ vision-and-audio = "vision + audio"
 vram-summary = "{0} GB ({1} free)"
 whole-number-range = "a whole number from {0} to {1}"
 yes = "yes"
+
+# The profile names (slice UR1, ARCHITECTURE.md "Amendment: generated ids for
+# every profile"): the text rule of a server and an instance profile name, and
+# the name of a kind taken.
+profile-bad-name = "invalid profile name `{0}`: use a text of 1 to 64 characters, with no control character and no ; or #"
+profile-name-taken = "a profile named `{0}` already exists (names ignore case)"
