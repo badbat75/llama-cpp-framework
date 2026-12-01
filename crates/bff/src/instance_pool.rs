@@ -853,12 +853,22 @@ fn names(body: &Value, key: &str) -> bool {
 }
 
 /// The entry save's `values`: an object whose every value is a string, as
-/// `(key, value)` pairs in the body's own order. Any other shape is none.
+/// `(key, value)` pairs in the body's own order. A `null` value reads as the
+/// key the entry is not to hold, so its pair is dropped from the list the
+/// manager is handed, an empty entry included: the cleared select the web UI
+/// sends, read as the model profile save's `parse_body` reads it. Any other
+/// value is none, so the body is refused as malformed.
 fn values_of(body: &Value) -> Option<Vec<(String, String)>> {
     let map = body.get("values")?.as_object()?;
-    map.iter()
-        .map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
-        .collect()
+    let mut values = Vec::with_capacity(map.len());
+    for (key, value) in map {
+        match value {
+            Value::Null => {}
+            Value::String(text) => values.push((key.clone(), text.clone())),
+            _ => return None,
+        }
+    }
+    Some(values)
 }
 
 /// The string of a body under `key`: a body that is not an object, a missing

@@ -163,7 +163,7 @@ runtime (axum).
 | `PUT /api/profiles/instance/{id}/server` | `{"server"}` in: 200 with the affected answer `{"running", "notConverged"}`. No revision: the switch is one set-like change, the manager refusing it on its own. The instances the new server profile does not fit are rows of `notConverged`, not a refusal; a name that is not on the node is 422 `no-server-profile-named` with `field: "server"` ([below](#the-instance-profile-pool)) |
 | `POST /api/profiles/instance/{id}/models` | `{"model"}` in: 201 with the affected answer, an empty entry giving the profile the model profile. The add is a create, not a replace: the entry's keys belong to its save. 422 `no-model-profile-named` with `field: "model"` for a model profile that is not there, 409 `instance-profile-model-listed` for one the profile lists ([below](#the-instance-profile-pool)) |
 | `GET /api/profiles/instance/{id}/models/{model}` | `{"profile", "server", "model", "values", "revision"}`: the entry's page, its keys as the file holds them and the same hash the profile's page answers, both out of one text; an entry the profile lists nowhere is 404 `no-instance-profile-model` ([below](#the-instance-profile-pool)) |
-| `PUT /api/profiles/instance/{id}/models/{model}` | `{"values", "revision"}` in: 200 with `{"revision", "running", "notConverged"}`, the NEW hash beside the affected answer, so the page saves again without reading again. A body nothing can be made of is 400 `model-profiles-malformed` and a body with no revision 422 `model-profiles-malformed`, neither asking the manager; a hash that is not the pool's own is 409 `stale-revision`, no write asked ([below](#the-instance-profile-pool)) |
+| `PUT /api/profiles/instance/{id}/models/{model}` | `{"values", "revision"}` in: 200 with `{"revision", "running", "notConverged"}`, the NEW hash beside the affected answer, so the page saves again without reading again. `values` holds a string to write or `null` the key the entry is not to hold (the model profile save's rule), and another value is 422 `model-profiles-malformed`; a body nothing can be made of is 400 `model-profiles-malformed` and a body with no revision 422 `model-profiles-malformed`, neither asking the manager; a hash that is not the pool's own is 409 `stale-revision`, no write asked ([below](#the-instance-profile-pool)) |
 | `DELETE /api/profiles/instance/{id}/models/{model}` | 200 with the affected answer, the entry taken away; an entry the profile lists nowhere is 404 `no-instance-profile-model` ([below](#the-instance-profile-pool)) |
 | `GET /` | The embedded `index.html`, for anyone |
 | `GET /assets/{*path}` | The embedded file at `assets/<path>`, for anyone |
@@ -1258,6 +1258,11 @@ as on the server profile pool.
   the text the write LEFT, read back off the manager, so the page can save again without reading
   again. A set-like change carries no revision: the switch of the server profile and the removal of an
   entry are refused by the manager on their own.
+- **The entry save's `values`** is the entry whole, an object of the keys the entry is to hold: a
+  string is the value to write, and `null` reads as the key the entry is not to hold, so its pair is
+  dropped from what the manager is handed (`values_of`) and the key goes from the entry, an empty
+  entry included (the model profile save's rule, `model_profiles.rs` `parse_body`). A value that is
+  neither a string nor `null` is 422 `model-profiles-malformed`, the manager not asked.
 - **The affected answer** is what every write that re-renders answers, read off the manager's
   `Affected`: `{"running": [<instance id>], "notConverged": [{"instance", "key", "args"}]}`, the
   running instances the write left drifting from the pair they launched with, and the instances it

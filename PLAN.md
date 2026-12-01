@@ -101,6 +101,9 @@ UL0's deploy).
 
 ### 17. The instance entry page cannot remove a key (step 19 merged in, 2026-12-01)
 
+Built 2026-12-01 (the bff fix, its tests, the README and the contract line); open until the
+framework is deployed and the user has checked both moves in the web UI.
+
 Found 2026-11-29 while the user configured the `inkling` instance from the web UI: on
 `#/profiles/instance/inkling/models/Inkling-2-Mini-Q8_0`, turning the model's `load-on-startup` off
 answers "Not saved: The request was refused (model-profiles-malformed)" and writes nothing (the
