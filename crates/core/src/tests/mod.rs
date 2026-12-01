@@ -79,6 +79,15 @@ fn instance_state_dir_e2e() {
 }
 
 #[test]
+fn node_config_models_dir_e2e() {
+    // ── The node's models folder under the data root (node_config.rs) ────
+    isolated(
+        "tests::node_config_models_dir_e2e",
+        crate::node_config::default_models_dir_e2e,
+    );
+}
+
+#[test]
 fn instance_server_profile_order_e2e() {
     // ── The server profile an instance resolves to (paths.rs) ─────────────
     isolated(

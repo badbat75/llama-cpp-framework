@@ -206,6 +206,30 @@ pub fn instance_models_dir() -> PathBuf {
     }
 }
 
+/// The folder every engine on this node uses when `manager.ini` names none
+/// (ARCHITECTURE.md "One models folder for every engine"): the shared
+/// `/var/lib/private-ai/models` on Linux, `%ProgramData%\private-ai\models` on
+/// Windows, and `~/.llama.cpp` on macOS (unchanged, per user). Under the test
+/// override it is `<override>/models` on every OS, distinct from the engine's
+/// old folder `<override>/engine-models`.
+pub fn default_models_dir() -> PathBuf {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return p.join("models");
+    }
+    #[cfg(windows)]
+    {
+        program_data().join(APP_DIR).join("models")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from("/var/lib/private-ai/models")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        home_dir().join(".llama.cpp")
+    }
+}
+
 /// The default StateDir of the instances the manager launches:
 /// `%ProgramData%\llama.cpp\state` on Windows (not the LocalSystem
 /// profile); on Linux the service user's

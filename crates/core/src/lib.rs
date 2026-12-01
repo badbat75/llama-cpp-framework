@@ -35,6 +35,9 @@ pub mod migrate;
 // in, the new ones out (pure, IP1).
 pub mod migrate_model;
 pub mod net_ifaces;
+// The node's models folder: `manager.ini`'s `[Node]` setting, its per-OS
+// default and the fill UL0's migration writes (ARCHITECTURE.md, amendment (6)).
+pub mod node_config;
 pub mod paths;
 pub mod proc;
 // The profile name keys and rules per kind, the render's name-key strip, and

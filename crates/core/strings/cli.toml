@@ -569,3 +569,8 @@ yes = "yes"
 # the name of a kind taken.
 profile-bad-name = "invalid profile name `{0}`: use a text of 1 to 64 characters, with no control character and no ; or #"
 profile-name-taken = "a profile named `{0}` already exists (names ignore case)"
+
+# The node's models folder (slice F1a, ARCHITECTURE.md "One models folder for
+# every engine", amendment (6)): a `[Node] ModelsDir` value the manager refuses,
+# relative, empty or holding a ;, with the value as written.
+node-models-dir-refused = "ModelsDir = `{0}` is refused: it must be an absolute path with no ;. The manager uses the default models folder instead."
