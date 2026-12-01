@@ -3121,6 +3121,10 @@ flows (the token exchange's is 8 hours, with no refresh token).
   project registers, its client id the default in `bff.ini` and overridable; or each administrator
   registers their own. 4. **Whose account**: one Hugging Face account per node, shared by every
   administrator; or one per administrator (needs per-user state, which item 13 rules out).
+- **Addition (2.99.2 re-evaluation, 2026-12-01).** `pai`'s own downloads run as the user. They
+  use the user's own `HF_TOKEN` (environment), never the node's `hf.ini`, which only the manager,
+  the bff and the instances read. M5 comes after UL0 and is not part of its deploy. Questions 1 to
+  4 are still open.
 
 ### One models folder for every engine (user, 2026-11-21): accepted (user, 2026-11-21), `/var/lib/private-ai/models`
 
@@ -3206,7 +3210,7 @@ decision 2 of (8): `{"source":"local","dir":"/abs","files":[...],"truncated":fal
 file rows. The manager keeps the walk (the bff could now read the folder itself, but the hub of step 14
 lists a node's folder through the manager, so one path serves both).
 
-**(4) Slices** (each test first; before M3).
+**(4) Slices** (each test first; before M3; superseded on 2026-12-01 by (6)).
 
 - **F1. `pai-core`.** `paths::models_dir()` (introduced here, replacing `paths::instance_models_dir()`,
   which M3's listing uses until then), `ServerConfig` without `models_dir`, `LLAMA_CACHE` from it, and
@@ -3229,6 +3233,91 @@ lists a node's folder through the manager, so one path serves both).
 **(5) Decisions (user, 2026-11-21).** 1. Linux path `/var/lib/private-ai/models`, the service user's
 home opened to 0751 as above (the architect had recommended `/var/lib/private-ai-models`). 2. The
 instances and the members of `pai` write. 3. macOS keeps the per-user `~/.llama.cpp`.
+
+**(6) Amendment (user, 2026-12-01): a node setting, filled by UL0's migration, in UL0's deploy.**
+Re-evaluated for 2.99.2. "No migration" no longer holds, because 2.99.1 is released and this node's
+`server@default.ini` sets `ModelsDir = /mnt/data/llama.cpp`. A fixed path would move where downloads
+land (`LLAMA_CACHE`) and what the picker lists, and the models already on disk would be left out.
+Absolute `model` paths would still load. So there is still one folder per node, shared by every
+engine, but it is now a node setting rather than a fixed path. It replaces (1)'s fixed path and
+(4)'s slices. The rights of (1) apply to the default folder only. A folder the administrator names
+keeps the rights it already has, as `ModelsDir` did.
+
+- **The setting**: `[Node] ModelsDir` in `manager.ini`, beside `bff.ini`.
+  - Paths: `/etc/private-ai/manager.ini` (root 0644: a path, no secret) and
+    `%ProgramData%\private-ai\config\manager.ini`. This is the file the monitoring design names
+    for `[Metrics]`, so there is still one manager file.
+  - Writers: the administrator by hand, or the migration below. No web edit in 2.99.2.
+  - Reader: the manager only, at its start.
+  - Unset or no file: the per-OS default (Linux `/var/lib/private-ai/models`; Windows
+    `%ProgramData%\private-ai\models`; macOS unchanged, `~/.llama.cpp` per user, no manager).
+  - Validation: a relative path, an empty path or a `;` is logged with its key, and the manager
+    uses the default. That fails safe: downloads go to a folder the package created, never a path
+    the manager made up. The manager never creates or re-permissions a folder the administrator
+    named.
+- **Who reads it**:
+  - `launch` sets `LLAMA_CACHE` from it. `ModelFilesAs` lists it.
+  - A new plain read `ModelsDir()` (D-Bus, the pipe and `ManagerClient`, no guard, the path only)
+    answers it to `pai`. Bump the protocol together with UR's bump.
+  - IP7a's read of the instance's server profile `ModelsDir` becomes this read, with IP7a's rule
+    unchanged: a refused read is an error, and nothing is written. `pai`'s download, scan and
+    `delete --delete-files` use it.
+  - `hf.rs` and `model_profiles.rs` stop pinning `ModelsDir` into the server profile
+    (`set_server_key("ModelsDir", ...)`).
+  - The bff gets the folder only through the manager (`ModelFilesAs` `dir`), as today.
+- **The migration**: step 1b of UR's migration, at the same manager start, after the backups of
+  step 1 (they already copy every `server@*.ini`) and before the map. Only when `manager.ini` has
+  no `[Node] ModelsDir` and at least one server profile still has a `ModelsDir` line:
+  1. Take each server profile's effective folder. An unset one is the engine's old folder
+     (`/var/lib/llama.cpp/models`, `%ProgramData%\llama.cpp\models`), which is what its
+     instances ran with.
+  2. If the folders agree, write that value.
+  3. If they conflict, write the folder of the server profile that the instance `default` runs
+     (through its instance profile's `ServerProfile`). Log the conflict naming each profile and
+     its folder; the manager's log is where the deploy is checked.
+  4. Step 3's render of every `server@*.ini` then drops the line (option A of (2)), so the
+     condition is false at the next start.
+
+  The restore script also removes `manager.ini`'s `[Node] ModelsDir` (the old manager ignores it).
+  On a stock install the shipped `server@default.ini` sets `/var/lib/llama.cpp/models`, so that
+  node keeps its folder. A new install has no line anywhere and gets the default.
+- **What changes in (1) to (4)**:
+  - The GUI parts are gone with `pai-config`.
+  - The engine's `/var/lib/llama.cpp/models` tmpfiles line and `models\` in `llama.cpp.wxs` stay
+    until a llama.cpp release, since a node setting may name them. tmpfiles `d` never removes an
+    existing folder.
+  - (2)'s option A stands.
+  - IP7a's `ModelsDir` failure class goes, because the server profile no longer holds the folder.
+- **Slices** (each test first). **All four land before UL0's deploy**: they change the launch and
+  the instance template, and that deploy's single restart applies them. In code order, F1 comes
+  first, F2 lands with UR2 (its fill is UR2's step 1b), and F3 and F4 come after F2.
+  - **F1** (`pai-core`): the `manager.ini` `[Node]` parse and its validation;
+    `paths::default_models_dir()` per OS (redirected to `<root>/models`); `ServerConfig` without
+    `models_dir`, and `checks.rs` without it; the pure fill function.
+    - Done when: a server file holding `ModelsDir` loads and renders without the line.
+    - A relative or empty value gives the default with a keyed reason.
+    - The fill gives the agreed folder; on a conflict it gives `default`'s folder and lists every
+      conflicting profile; an unset profile counts as the engine's old folder.
+  - **F2** (`pai-manager`, with UR2): `LLAMA_CACHE` and `ModelFilesAs` from the setting; `ModelsDir()`
+    on D-Bus, the pipe and the client; the fill as step 1b.
+    - Done when: an instance's `LLAMA_CACHE` is the setting whatever its server profile says.
+    - With fixtures `/x` and `/x`, `manager.ini` gets `/x`.
+    - With `/x` (default) and `/y`, it gets `/x` and the log names both profiles.
+    - A second start writes nothing.
+    - A crash after the write resumes to the same end.
+  - **F3** (clients, replacing IP7a's read): the bff's key list without `ModelsDir`; `pai server set
+    ModelsDir` refused as unknown; `pai`'s download, scan and delete use `ModelsDir()`; no
+    `set_server_key("ModelsDir")`.
+    - Done when: with a fake manager answering `/x`, the download's target is under `/x`.
+    - A refused read exits non-zero and writes nothing.
+    - A body carrying `ModelsDir` saves a file without it.
+  - **F4** (packaging): F3 of (4) without the engine's lines.
+    - Done when: the package tests show the three tmpfiles lines and the reduced
+      `StateDirectory=`, and the shipped defaults carry no `ModelsDir`.
+    - The MSI text checks show the new folder's SDDL with `pai` and `S-1-5-80-0` modify.
+    - On the user's install after the deploy: `manager.ini` holds `ModelsDir = /mnt/data/llama.cpp`,
+      the instances' environment shows that `LLAMA_CACHE`, and the picker lists the same files as
+      before.
 
 ### Tags on model profiles (user, 2026-11-22, `PLAN.md` "Tags on model profiles"): accepted (user, 2026-11-22), a side record
 
@@ -3385,6 +3474,19 @@ is), and later API clients through the gateway, who learn the tags and nothing e
 **(8) Decisions (user, 2026-11-22).** 1. A side record, not llama.cpp's `tags` key (the architect had
 recommended the key). 2. A tags-only save asks no restart. 3. One shared vocabulary for instance,
 server profile and model profile tags. 4. Routing by `"model": "tag:<tag>"`.
+
+**(9) Amendment (2.99.2 re-evaluation, 2026-12-01).**
+- **Keyed by the UR id**: `model-tags.ini` sections are the model profile's generated id, the same
+  as UR2's "the tag record by id".
+  - A rename writes the name only, so tags never move. MT2's rename-carrying test drops, and so
+    does the GUI.
+  - MT1 to MT3 are built **after UR2**, so the record is born keyed by id and needs no migration.
+  - They need no part of UL0's deploy, since they add a new file.
+- **The pool is `models.ini` alone**, since `models.ini.disabled` is gone. The prune reads
+  `models.ini` only, and MT1's "a profile in `models.ini.disabled` is accepted" case drops.
+- **The model list for the gateway**, (6), comes from the instance profiles' entries in
+  `instance-profiles.ini` that the instances' records name. `assign::rows` and `assignments.ini`
+  are retired.
 
 ### About and node info (user, 2026-11-22, `PLAN.md` "About and node info"): accepted (user, 2026-11-22), the manager reads the node
 
@@ -4092,6 +4194,8 @@ render, so it is untouched: its section names stay the served names.
 **The migration (step 0 of UL0's re-key, before the instances, at the same manager start).**
 1. **Backup** once as `<name>.pre-uuid`: `models.ini`, `instance-profiles.ini`, the tag record,
    every `server@*.ini`, and `instances.ini` (shared with UL0's backup).
+   1b. **The node's models folder**: fill `manager.ini` `[Node] ModelsDir` from the server profiles
+   ("One models folder for every engine" (6), slice F2).
 2. **Intent**: write the map `rekey-map.ini` with one section per kind and `old = <new id>` lines,
    every new id chosen once. A resumed step reuses it. Each id is drawn under the `writing` lock and
    checked against the existing ids of its kind and against every id already drawn in the same pass,
