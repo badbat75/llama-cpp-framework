@@ -96,7 +96,7 @@
 //! The bytes are fetched by `llama-server` itself, started the way its own
 //! router starts a model download (`tools/server/server-models.cpp`): the env
 //! var `LLAMA_SERVER_ROUTER_PORT` (its presence alone makes the process a
-//! child, `server_child::is_child`), `LLAMA_SERVER_CHILD_MODE=download`,
+//! child, `server_child::is_child`), `LLAMA_SERVER_CHILD_ROLE=download`,
 //! `LLAMA_ARG_HF_REPO` and `LLAMA_ARG_HF_FILE`. No model is loaded and no port
 //! is opened in that mode (`server.cpp` returns from `child.run_download`).
 //! Why not `llama download`: it draws progress only on a TTY, so a piped child
@@ -105,7 +105,9 @@
 //!
 //! - STDOUT carries only protocol lines (the child dups its stdout aside and
 //!   points fd 1 at stderr, `server_reserve_stdout`), each
-//!   `cmd_child_to_router:state:` + `{"state":"downloading","payload":{...}}`:
+//!   `cmd_child_to_router:state:` + `{"state":"<state>","payload":{...}}`: the
+//!   engine reports `loading` (its stages) before the download, and a state
+//!   this module does not know is read past as progress; `downloading` carries
 //!   `{"url","downloaded","total"}` per file in flight (files of one plan run in
 //!   parallel threads, so progress is tracked per url, at most every 100 ms),
 //!   then `{"result":"download_finished"|"download_failed"}` (the reason is on
@@ -125,7 +127,7 @@
 //! `server-models.cpp` (`CMD_CHILD_TO_ROUTER_STATE`, `CMD_ROUTER_TO_CHILD_EXIT`,
 //! mirrored as `CHILD_STATE_PREFIX` / `CHILD_EXIT_CMD`): re-check both on every
 //! llama.cpp bump. A change must fail loudly, never as a silent success: a
-//! prefixed line that does not parse, an unknown state or result, and a child
+//! prefixed line that does not parse, an unknown download result, and a child
 //! that exits without a result line are all `HfError::Protocol` carrying the
 //! child's stderr tail. And `download_finished` is not trusted on its own:
 //! `run_download` only catches EXCEPTIONS, while a 401/404 during the plan is
@@ -1030,7 +1032,10 @@ fn parse_child_line(line: &str) -> Result<Option<ChildEvent>, String> {
         .map_err(|e| strings::fill("unreadable-state-line", &[&e, &line]))?;
     let state = v.get("state").and_then(Value::as_str).unwrap_or("");
     if state != "downloading" {
-        return Err(strings::fill("unexpected-child-state", &[&state, &line]));
+        // The engine reports `loading` (its stages) before the download, and a
+        // state this build does not know is progress: the job keeps reading
+        // until `downloading` (or the result line).
+        return Ok(None);
     }
     let payload = v.get("payload").cloned().unwrap_or(Value::Null);
     if let Some(r) = payload.get("result").and_then(Value::as_str) {
@@ -1092,7 +1097,7 @@ fn child_env(
         // Its presence alone makes the process a router child; no port is
         // opened in download mode, so the number is never used.
         ("LLAMA_SERVER_ROUTER_PORT", "0".to_string()),
-        ("LLAMA_SERVER_CHILD_MODE", "download".to_string()),
+        ("LLAMA_SERVER_CHILD_ROLE", "download".to_string()),
         ("LLAMA_ARG_HF_REPO", job.repo.clone()),
         ("LLAMA_ARG_HF_FILE", hf_file.to_string()),
         ("LLAMA_CACHE", job.staging().to_string_lossy().into_owned()),

@@ -400,7 +400,6 @@ too-big = "too big: attention and shared weights alone need {0}, the GPU budget 
 too-big-for-gpu = "too big for the GPU: {0}/{1} layers on GPU{2}, {3} in RAM (slow){4}"
 top-level-not-an-object = "top-level is not an object"
 truncated-response = "truncated response from llama-server"
-unexpected-child-state = "unexpected child state `{0}`: {1}"
 unknown-download-result = "unknown download result `{0}`"
 unknown-engine = "unknown engine `{0}`: this manager serves the engine llama.cpp"
 unknown-model-profile = "no model profile `{0}` in {1}. Known model profiles: {2}"

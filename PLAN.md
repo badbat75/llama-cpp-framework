@@ -136,6 +136,12 @@ restore a default) in the web UI; `crates/bff/README.md` reads `null` as the cle
 
 ### 18. `pai model-profile download` refuses the engine's first state
 
+Built 2026-12-02: the cause was the child's role variable, not the state order. llama.cpp v1.1.0
+reads `LLAMA_SERVER_CHILD_ROLE` (`tools/server/server-common.h:800`), and `hf.rs` still set the
+retired `LLAMA_SERVER_CHILD_MODE`, so the download child started as an instance and reported
+`loading`. Open until the framework is deployed and a real download (the user's IQ4_NL of
+Inkling-2-Mini, on the user's word) creates its model profile.
+
 Found 2026-11-29, the user asking for the IQ4_NL quantization of Inkling-2-Mini: the command answers
 `llama-server download protocol error: unexpected child state 'loading'` before a byte, and no model
 profile is created. The installed engine (v1.1.0, build 12774) sends

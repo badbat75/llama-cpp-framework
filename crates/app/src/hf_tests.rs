@@ -1162,7 +1162,6 @@ fn child_env_names_one_file_and_hides_the_token_from_argv() {
     let (set, clear) = child_env(&j, "Q-8B-Q4_K_M.gguf");
     let get = |k: &str| set.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
     assert!(get("LLAMA_SERVER_ROUTER_PORT").is_some());
-    assert_eq!(get("LLAMA_SERVER_CHILD_MODE").as_deref(), Some("download"));
     assert_eq!(get("LLAMA_ARG_HF_REPO").as_deref(), Some("o/r"));
     assert_eq!(
         get("LLAMA_ARG_HF_FILE").as_deref(),
@@ -1194,6 +1193,28 @@ fn child_env_names_one_file_and_hides_the_token_from_argv() {
             "LLAMA_ARG_SPEC_DRAFT_MODEL",
             "LLAMA_ARG_OFFLINE",
         ]
+    );
+}
+
+/// 18: the installed engine (v1.1.0: `server-common.h` `SERVER_ENV_CHILD_ROLE`,
+/// `server-models.cpp`'s download plan) reads the child's role from
+/// `LLAMA_SERVER_CHILD_ROLE=download`; the retired `LLAMA_SERVER_CHILD_MODE`
+/// made the child start as a normal instance and report "loading" instead of
+/// downloading.
+#[test]
+fn child_env_names_the_download_role_and_not_the_retired_mode() {
+    let j = job(Path::new("M"), 1, true, None);
+    let (set, _) = child_env(&j, "Q-8B-Q4_K_M.gguf");
+    let get = |k: &str| set.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
+    assert_eq!(
+        get("LLAMA_SERVER_CHILD_ROLE").as_deref(),
+        Some("download"),
+        "the child's role is what the engine reads"
+    );
+    assert_eq!(
+        get("LLAMA_SERVER_CHILD_MODE"),
+        None,
+        "the retired mode variable is not set"
     );
 }
 
@@ -1267,12 +1288,78 @@ fn child_lines_parse_and_a_protocol_change_is_an_error() {
     );
     assert_eq!(parse_child_line("some stray log line"), Ok(None));
     assert!(parse_child_line(&line("{not json")).is_err());
-    assert!(parse_child_line(&line(r#"{"state":"loading","payload":{}}"#)).is_err());
+    // 18: the engine reports loading first, so it is progress the job reads
+    // past, never a protocol error (nor the job's end).
+    let loading = parse_child_line(&line(
+        r#"{"state":"loading","payload":{"stages":["text_model"],"current":"text_model","value":0.0}}"#,
+    ));
+    assert!(
+        !matches!(
+            loading,
+            Err(_) | Ok(Some(ChildEvent::Finished)) | Ok(Some(ChildEvent::Failed))
+        ),
+        "loading is progress, not a protocol error"
+    );
     assert!(parse_child_line(&line(
         r#"{"state":"downloading","payload":{"result":"done"}}"#
     ))
     .is_err());
     assert!(parse_child_line(&line(r#"{"state":"downloading","payload":{}}"#)).is_err());
+}
+
+/// 18: the installed engine (v1.1.0, build 12774) sends the child state
+/// "loading" (its stages and current stage) before "downloading"; the job must
+/// read that as progress and keep reading until the download's result.
+#[test]
+fn child_loading_state_is_progress_and_the_download_finishes() {
+    let line = |j: &str| format!("{CHILD_STATE_PREFIX}{j}");
+    let loading = parse_child_line(&line(
+        r#"{"state":"loading","payload":{"stages":["text_model"],"current":"text_model","value":0.0}}"#,
+    ));
+    assert!(
+        !matches!(
+            loading,
+            Err(_) | Ok(Some(ChildEvent::Finished)) | Ok(Some(ChildEvent::Failed))
+        ),
+        "the loading state keeps the download reading, as progress"
+    );
+    assert_eq!(
+        parse_child_line(&line(
+            r#"{"state":"downloading","payload":{"url":"u/x.gguf","downloaded":5,"total":9}}"#
+        )),
+        Ok(Some(ChildEvent::Progress {
+            url: "u/x.gguf".into(),
+            downloaded: 5,
+            total: 9
+        })),
+        "the downloading state after loading still carries its progress"
+    );
+    assert_eq!(
+        parse_child_line(&line(
+            r#"{"state":"downloading","payload":{"result":"download_finished"}}"#
+        )),
+        Ok(Some(ChildEvent::Finished)),
+        "and the download reaches its result"
+    );
+}
+
+/// 18: a state the command does not know, before the download starts, is
+/// skipped: it must not stop the job.
+#[test]
+fn child_unknown_state_before_downloading_is_skipped() {
+    let line = |j: &str| format!("{CHILD_STATE_PREFIX}{j}");
+    assert_eq!(
+        parse_child_line(&line(r#"{"state":"warming","payload":{}}"#)),
+        Ok(None),
+        "an unknown state is skipped, not a protocol error"
+    );
+    assert_eq!(
+        parse_child_line(&line(
+            r#"{"state":"downloading","payload":{"result":"download_finished"}}"#
+        )),
+        Ok(Some(ChildEvent::Finished)),
+        "and the download still reaches its result"
+    );
 }
 
 #[test]
