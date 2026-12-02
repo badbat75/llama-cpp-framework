@@ -3419,9 +3419,62 @@ In order, each leaving every crate green:
    (download). Done when: with a fake manager answering `/x` the download lands under `/x` and the
    prune uses `/x`; empty falls to the profile's folder; a failed `ModelsDir()` call exits non-zero and
    writes nothing; a refused value downloads into the default folder the call answers; `Direct` never asks.
-5. **F4a** (`xtask`, `installer`). `-core`'s tmpfiles file and postinst (the home 0751, the models
-   folder 2775 and its ACL), the framework MSI's `models` folder and SDDL. Done when: the package
-   and MSI text tests show them.
+5. **F4a** (`xtask`, `installer`; decided 2026-12-02).
+   - **Linux files**: `xtask/src/linux/system_files.rs` (a new file `usr/lib/tmpfiles.d/private-ai.conf`
+     in `files()`, owner Core; `deb_create_tmpfiles` takes the name; the core's `.deb` postinst runs it
+     right after `systemd-sysusers private-ai.conf`, which creates `private-ai` and `pai`, and keeps the
+     engine's entry; the core's rpm `%post` runs `systemd-tmpfiles --create private-ai.conf || :` after
+     its sysusers line), `linux/package.rs` or `components.rs` only if the rpm's `%files` does not take
+     the file by name. Tests look for the header and exactly these lines:
+     `d /var/lib/private-ai 0751 private-ai private-ai -`,
+     `d /var/lib/private-ai/models 2775 private-ai pai -`,
+     `a+ /var/lib/private-ai/models - - - - d:group:pai:rwx`; for the owner Core and the path in
+     `the_system_files_go_to_their_directories_in_their_packages`; for sysusers before tmpfiles in
+     both scripts; for the engine's two lines unchanged.
+   - **Checked with systemd 259** (a run of the three lines in a temporary folder, twice, as a user in
+     `pai`, umask 022): 0751, `drwxrwsr-x ... pai`, and what is then created there is group `pai` and
+     group writable. Not checked as root with `private-ai` as the owner.
+   - **Windows files**: `installer/private-ai-framework.wxs` only (`MACHINEMODELSFOLDER`, `Name="models"`
+     under `MACHINEDATAFOLDER`; a component `MachineDataModels` with its own fixed GUID, in `Main`).
+     Its `CreateFolder` holds two elements. The core `PermissionEx` has
+     `Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1301bf;;;S-1-5-80-0)"`.
+     `util:PermissionEx User="pai"` sets to `yes`: `Read`, `CreateFile`, `CreateChild`,
+     `ReadExtendedAttributes`, `WriteExtendedAttributes`, `Traverse`, `ReadAttributes`,
+     `WriteAttributes`, `Delete`, `ReadPermission`, `Synchronize` (the rights of 0x1301bf, modify);
+     `Inheritable` stays at its default `yes`. No `GenericRead` (the reference says it fails).
+   - **Why not the SDDL**: it could name the group as `<[%COMPUTERNAME]\pai>` (FormattedSDDLText),
+     but the account must exist when the object is secured (MsiLockPermissionsEx table), folders are
+     created at 3700 (suggested InstallExecuteSequence) and Util's `ConfigureGroups` is only ordered
+     before `InstallFiles` (4000): a first install could end in error 1943. `util:PermissionEx` is
+     applied by `SchedSecureObjects`, after `InstallServices` (5800), so after the group.
+   - **Why the two combine**: Util reads the folder's DACL, sets this one trustee's entry and writes it
+     back keeping it protected (`secureobj.cpp`: `SetEntriesInAcl` with `SET_ACCESS`, the
+     `SE_DACL_PROTECTED` test), so a repeat adds no second entry. MSI forbids `MsiLockPermissionsEx`
+     only beside `LockPermissions`, and Util has its own table. On a repair `CreateFolders` may re-apply
+     the SDDL and Util then adds `pai` again; on an upgrade the group is never removed
+     (`RemoveOnUninstall="no"`), and a folder holding models outlives the uninstall.
+     The Util sources read are WiX `main`, not the pinned 7.0.1.
+   - **MSI tests** (`xtask/src/common/msi_tests.rs`): the tree is `config` and `models`
+     (`data_dirs`, and the count in `the_machine_data_tree_is_under_programdata`); `folder_dacl`
+     counts `PermissionEx` children and must count the core one by namespace; new: the SDDL's grants,
+     and one `util:PermissionEx` on the folder with exactly those rights for `pai`.
+   - **To check on Windows or in CI** (nothing here has run): `wix build` with ICE validation; after the
+     install, the repair and an upgrade, `icacls %ProgramData%\private-ai\models` shows `pai` (OI)(CI)(M)
+     once, ALL SERVICES (M), Users (RX), no inherited entry; the silent uninstall removes it when empty.
+   - Sources: [util:PermissionEx](https://docs.firegiant.com/wix/schema/util/permissionex/),
+     [PermissionEx](https://docs.firegiant.com/wix/schema/wxs/permissionex/),
+     [Util's scheduling](https://github.com/wixtoolset/wix/blob/main/src/ext/Util/wixlib/UtilExtension_Platform.wxi),
+     [secureobj.cpp](https://github.com/wixtoolset/wix/blob/main/src/ext/Util/ca/secureobj.cpp),
+     [MsiLockPermissionsEx](https://learn.microsoft.com/en-us/windows/win32/msi/msilockpermissionsex-table),
+     [FormattedSDDLText](https://learn.microsoft.com/en-us/windows/win32/msi/formattedsddltext),
+     [sequence](https://learn.microsoft.com/en-us/windows/win32/msi/suggested-installexecutesequence),
+     tmpfiles.d(5).
+   - **On this node** (2026-12-02): the home is 0755 because the user ran `chmod -R +xr` on it that day.
+     F4a makes it 0751: a path already known still opens, a listing by others stops. The tmpfiles lines
+     touch neither `.cache` nor the data root, whose modes the `chmod -R` also opened. An instance start
+     before F4b puts the home back to 0750, as it does today, and others lose traversal until the next
+     boot or tmpfiles run.
+   Done when: the Linux and MSI text tests above pass.
 6. **F4b** (`xtask`, `crates/core/defaults/server@default.ini`; llama.cpp's package). The instance
    template's `StateDirectory=` (`system_files.rs` 183) reduced to the data root, the shipped
    default without its `ModelsDir` line (tests `system_files_tests.rs` 558, 1926, 2590). Done when:
