@@ -211,12 +211,19 @@ impl ManagerClient for FakeManager {
         &self,
         engine: &str,
         instance_profile: &str,
-        _label: &str,
+        label: &str,
         _hostname: &str,
         _port: u16,
     ) -> Result<(String, u16), ClientError> {
-        // UL1b round 6: the call names no id, the manager draws it.
-        self.record(format!("create {engine} {instance_profile}"));
+        // UL1b round 6: the call names no id, the manager draws it. The label
+        // is recorded only when one is passed (V1bc), so the calls without one
+        // keep their text.
+        let call = if label.is_empty() {
+            format!("create {engine} {instance_profile}")
+        } else {
+            format!("create {engine} {instance_profile} label={label}")
+        };
+        self.record(call);
         self.create.clone().map(|()| ("0a1b2c3d".to_string(), 8581))
     }
     fn remove_instance(&self, id: &str) -> Result<(), ClientError> {
@@ -1811,8 +1818,8 @@ async fn a_refusal_of_the_signed_in_user_ends_the_session_on_the_instance_crud()
 }
 
 /// A body the bff cannot read is its own 400 `instance-malformed`, before the
-/// manager is connected to: the create reads three words (the engine, the id,
-/// the instance profile, IP4d), and a body naming none of them, or a word of
+/// manager is connected to: the create reads the engine and the instance
+/// profile, and an optional id (IP4d, V1bc), and a body naming none of them, or a word of
 /// the wrong type (`null`, a list, a number), is one it cannot read. The last
 /// body is the retired key: a body naming `serverProfile` at all is refused,
 /// never read as the instance profile that supersedes it.
@@ -1823,7 +1830,6 @@ async fn a_create_body_the_bff_cannot_read_is_refused_before_the_manager() {
         "[]",
         "{}",
         r#"{"id": "lan-2", "instanceProfile": "free"}"#,
-        r#"{"engine": "llama.cpp", "instanceProfile": "free"}"#,
         r#"{"engine": "llama.cpp", "id": "lan-2"}"#,
         r#"{"engine": "llama.cpp", "id": null, "instanceProfile": "free"}"#,
         r#"{"engine": "llama.cpp", "id": 5, "instanceProfile": "free"}"#,
@@ -1934,4 +1940,63 @@ async fn a_405_on_the_instance_crud_carries_the_framing() {
     assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED, "{}", r.body);
     assert_eq!(r.values_of("x-frame-options"), ["DENY"]);
     assert_eq!(r.values_of("x-content-type-options"), ["nosniff"]);
+}
+
+/// V1bc: the `id` of `POST /api/instances` is optional, the manager draws the
+/// id: a body with no `id` is created, and answers 201 with the drawn id.
+#[tokio::test]
+async fn v1bc_an_instance_create_without_an_id_is_201_with_the_managers_id() {
+    let app = app_crud(Ok(()), Ok(()));
+    let cookie = app.sign_in().await;
+    let r = create(
+        &app,
+        Some(&cookie),
+        r#"{"engine": "llama.cpp", "instanceProfile": "free"}"#,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({ "id": "0a1b2c3d", "port": 8581 }),
+        "{}",
+        r.body
+    );
+    assert_eq!(app.calls(), ["create llama.cpp free"]);
+}
+
+/// V1bc: the optional `label` of the create is handed to the manager's create.
+#[tokio::test]
+async fn v1bc_an_instance_create_hands_its_label_to_the_manager() {
+    let app = app_crud(Ok(()), Ok(()));
+    let cookie = app.sign_in().await;
+    let r = create(
+        &app,
+        Some(&cookie),
+        r#"{"engine": "llama.cpp", "id": "lan-2", "instanceProfile": "free", "label": "Coding box"}"#,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(app.calls(), ["create llama.cpp free label=Coding box"]);
+}
+
+/// V1bc: a `label` that is not text is 400 `instance-malformed`, and the
+/// manager is not asked.
+#[tokio::test]
+async fn v1bc_an_instance_create_with_a_label_that_is_not_text_is_400_and_asks_nothing() {
+    let app = app_crud(Ok(()), Ok(()));
+    let cookie = app.sign_in().await;
+    let r = create(
+        &app,
+        Some(&cookie),
+        r#"{"engine": "llama.cpp", "id": "lan-2", "instanceProfile": "free", "label": 5}"#,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({ "key": "instance-malformed", "args": [] }),
+        "{}",
+        r.body
+    );
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
 }

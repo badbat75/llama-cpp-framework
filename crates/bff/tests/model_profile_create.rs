@@ -104,6 +104,10 @@ struct Fixture {
     delete: Result<(), ClientError>,
     /// How long either verb takes.
     delay: Duration,
+    /// What `set_model_profile_name` answers (V1bc).
+    rename: Result<Affected, ClientError>,
+    /// What `create_model_profile_named` answers (V1bc).
+    create_named: Result<String, ClientError>,
 }
 
 impl Default for Fixture {
@@ -112,6 +116,8 @@ impl Default for Fixture {
             create: Ok(()),
             delete: Ok(()),
             delay: Duration::ZERO,
+            rename: Ok(Affected::default()),
+            create_named: Ok("0a1b2c3d".to_string()),
         }
     }
 }
@@ -143,6 +149,23 @@ impl FakeManager {
 }
 
 impl ManagerClient for FakeManager {
+    fn set_model_profile_name(&self, model: &str, name: &str) -> Result<Affected, ClientError> {
+        self.record(format!("rename-model {model} {name}"));
+        self.fixture.rename.clone()
+    }
+    fn create_model_profile_named(
+        &self,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let values: Vec<String> = values.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        self.record(format!(
+            "create-named {name} from={from} values={}",
+            values.join(",")
+        ));
+        self.fixture.create_named.clone()
+    }
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
         Ok(vec!["default".to_string()])
     }
@@ -515,6 +538,16 @@ async fn both_routes_need_a_session() {
             Some(json!({"id": "new", "from": "beta"}).to_string()),
         ),
         (Method::DELETE, "/api/profiles/model/beta".into(), None),
+        (
+            Method::PUT,
+            "/api/profiles/model/beta/name".into(),
+            Some(json!({"name": "Beta box"}).to_string()),
+        ),
+        (
+            Method::POST,
+            "/api/profiles/model".into(),
+            Some(json!({"name": "Mine", "from": "beta"}).to_string()),
+        ),
     ];
     for (method, uri, body) in cookieless {
         let reply = match body {
@@ -537,6 +570,7 @@ async fn a_terminated_session_is_refused_on_both_routes() {
     for (method, uri) in [
         (Method::POST, "/api/profiles/model".to_string()),
         (Method::DELETE, "/api/profiles/model/beta".to_string()),
+        (Method::PUT, "/api/profiles/model/beta/name".to_string()),
     ] {
         let before = app.calls().len();
         let reply = app.ask(method.clone(), &uri, Some(&cookie)).await;
@@ -1091,4 +1125,287 @@ async fn any_other_failure_is_failed_without_the_detail() {
         );
         app.session_of(&cookie).await.assert_signed_in_as("alice");
     }
+}
+
+// ── V1bc: the rename and the create by name ──────────────────────────────
+
+/// V1bc: `PUT /api/profiles/model/{id}/name` `{"name": <text>}` answers 200
+/// with the affected answer the model save gives, `{running, notConverged}`,
+/// and the rename is asked as the signed-in user.
+#[tokio::test]
+async fn v1bc_a_rename_answers_200_with_the_affected_answer() {
+    let app = app_for(Fixture {
+        rename: Ok(Affected {
+            running: vec!["default".to_string()],
+            ..Affected::default()
+        }),
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/model/beta/name",
+            Some(&cookie),
+            r#"{"name": "Beta box"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({ "running": ["default"], "notConverged": [] }),
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        principals_of(&app.principals),
+        vec![Some("alice".to_string())],
+        "the rename is asked as the signed-in user"
+    );
+}
+
+/// V1bc: a rename body that is not exactly `{"name": <text>}` is 400
+/// `model-profiles-malformed`, and the manager is not asked.
+#[tokio::test]
+async fn v1bc_a_rename_body_that_is_not_a_name_is_400_and_asks_nothing() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    for body in [
+        r#"{}"#,
+        r#"{"name": 5}"#,
+        r#"{"name": null}"#,
+        r#"{"name": "Beta box", "from": "alpha"}"#,
+        r#"["Beta box"]"#,
+    ] {
+        app.ask_json(
+            Method::PUT,
+            "/api/profiles/model/beta/name",
+            Some(&cookie),
+            body,
+        )
+        .await
+        .assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
+    }
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+/// V1bc: a rename of a model profile the pool does not hold is 404
+/// `no-model-profile-named` naming it.
+#[tokio::test]
+async fn v1bc_a_rename_of_a_model_profile_the_pool_lacks_is_404() {
+    let app = app_for(Fixture {
+        rename: Err(refusal("no-model-profile-named", &["beta"])),
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    app.ask_json(
+        Method::PUT,
+        "/api/profiles/model/beta/name",
+        Some(&cookie),
+        r#"{"name": "Beta box"}"#,
+    )
+    .await
+    .assert_error(StatusCode::NOT_FOUND, "no-model-profile-named", &["beta"]);
+}
+
+/// V1bc: a rename to a name another model profile holds is 409
+/// `model-profile-name-taken` with its args, as the create answers it.
+#[tokio::test]
+async fn v1bc_a_rename_to_a_taken_name_is_409_with_its_args() {
+    let app = app_for(Fixture {
+        rename: Err(refusal("model-profile-name-taken", &["gamma"])),
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/model/beta/name",
+            Some(&cookie),
+            r#"{"name": "Gamma"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({"key": "model-profile-name-taken", "args": ["gamma"], "field": "name"}),
+        "{}",
+        reply.body
+    );
+}
+
+/// V1bc: `POST /api/profiles/model` `{"name", "from"}` with no `id` is the
+/// named clone: 201 with the id the manager drew.
+#[tokio::test]
+async fn v1bc_a_create_by_name_answers_201_with_the_drawn_id() {
+    let app = app_for(Fixture::default());
+    let (reply, cookie) = app.create(json!({"name": "Mine", "from": "beta"})).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "id": "0a1b2c3d" }), "{}", reply.body);
+    assert!(
+        app.calls()
+            .iter()
+            .any(|c| c == "create-named Mine from=beta values="),
+        "{:?}",
+        app.calls()
+    );
+    app.session_of(&cookie).await.assert_signed_in_as("alice");
+}
+
+/// V1bc: a named create from a pick hands the manager the pick's keys.
+#[tokio::test]
+async fn v1bc_a_create_by_name_from_a_pick_hands_over_its_values() {
+    let app = app_for(Fixture::default());
+    let (reply, _) = app
+        .create(json!({"name": "Mine", "values": {"model": "a.gguf"}}))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert!(
+        app.calls()
+            .iter()
+            .any(|c| c == "create-named Mine from= values=model=a.gguf"),
+        "{:?}",
+        app.calls()
+    );
+}
+
+/// V1bc: a create with both `id` and `name`, or with neither, is 400
+/// `model-profiles-malformed` and reaches no create.
+#[tokio::test]
+async fn v1bc_a_create_with_both_or_neither_of_id_and_name_is_400_and_asks_nothing() {
+    let app = app_for(Fixture::default());
+    for body in [
+        json!({"id": "new", "name": "Mine", "from": "beta"}),
+        json!({"from": "beta"}),
+    ] {
+        let (reply, _) = app.create(body).await;
+        reply.assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
+    }
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+// ── V1bc: the name refusals of the rename and the named create ───────────
+
+/// V1bc: a name another model profile holds is 409 `model-profile-name-taken`
+/// with its args and the `name` field, on the rename and on the named create.
+#[tokio::test]
+async fn v1bc_a_taken_name_is_409_with_the_name_field_on_rename_and_create() {
+    let refusal = || refusal("model-profile-name-taken", &["gamma"]);
+    for (fixture, method, uri, body) in [
+        (
+            Fixture {
+                rename: Err(refusal()),
+                ..Fixture::default()
+            },
+            Method::PUT,
+            "/api/profiles/model/beta/name",
+            r#"{"name": "Gamma"}"#,
+        ),
+        (
+            Fixture {
+                create_named: Err(refusal()),
+                ..Fixture::default()
+            },
+            Method::POST,
+            "/api/profiles/model",
+            r#"{"name": "Gamma", "from": "beta"}"#,
+        ),
+    ] {
+        let app = app_for(fixture);
+        let cookie = app.sign_in().await;
+        let reply = app.ask_json(method, uri, Some(&cookie), body).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{uri}: {}", reply.body);
+        assert_eq!(
+            reply.json(),
+            json!({"key": "model-profile-name-taken", "args": ["gamma"], "field": "name"}),
+            "{uri}: {}",
+            reply.body
+        );
+    }
+}
+
+/// V1bc: a name the model pool refuses as an id is 422
+/// `invalid-model-profile-id` with the `name` field, on the rename and on the
+/// named create.
+#[tokio::test]
+async fn v1bc_an_invalid_model_name_is_422_with_the_name_field_on_rename_and_create() {
+    for (fixture, method, uri, body) in [
+        (
+            Fixture {
+                rename: Err(refusal("invalid-model-profile-id", &["a\tb"])),
+                ..Fixture::default()
+            },
+            Method::PUT,
+            "/api/profiles/model/beta/name",
+            r#"{"name": "a\tb"}"#,
+        ),
+        (
+            Fixture {
+                create_named: Err(refusal("invalid-model-profile-id", &["a\tb"])),
+                ..Fixture::default()
+            },
+            Method::POST,
+            "/api/profiles/model",
+            r#"{"name": "a\tb", "from": "beta"}"#,
+        ),
+    ] {
+        let app = app_for(fixture);
+        let cookie = app.sign_in().await;
+        let reply = app.ask_json(method, uri, Some(&cookie), body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{uri}: {}",
+            reply.body
+        );
+        assert_eq!(
+            reply.json(),
+            json!({"key": "invalid-model-profile-id", "args": ["a\tb"], "field": "name"}),
+            "{uri}: {}",
+            reply.body
+        );
+    }
+}
+
+/// V1bc: a named create whose value the manager refuses as a name key is 422
+/// `model-profile-name-key`, its field the value's own (the first arg, as the
+/// sibling value refusals name theirs).
+#[tokio::test]
+async fn v1bc_a_named_create_refused_as_a_name_key_is_422_on_that_key() {
+    let app = app_for(Fixture {
+        create_named: Err(refusal("model-profile-name-key", &["display-name"])),
+        ..Fixture::default()
+    });
+    let (reply, _) = app.create(json!({"name": "Mine", "from": "beta"})).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        reply.json(),
+        json!({"key": "model-profile-name-key", "args": ["display-name"], "field": "display-name"}),
+        "{}",
+        reply.body
+    );
+}
+
+/// V1bc: a rename body that is not JSON, and a named create whose name is
+/// `null`, are 400 `model-profiles-malformed`, and the manager is not asked.
+#[tokio::test]
+async fn v1bc_a_name_body_that_is_not_json_or_has_a_null_name_is_400() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    app.ask_json(
+        Method::PUT,
+        "/api/profiles/model/beta/name",
+        Some(&cookie),
+        "not json",
+    )
+    .await
+    .assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
+    let (reply, _) = app.create(json!({"name": null, "from": "beta"})).await;
+    reply.assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
 }

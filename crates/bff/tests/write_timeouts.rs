@@ -210,6 +210,49 @@ const LABEL_WRITE: Route = Route {
     call: "set_instance_label default",
 };
 
+/// V1bc: the renames and the creates by name, one route each, the same pair.
+const SERVER_RENAME: Route = Route {
+    method: Method::PUT,
+    uri: "/api/profiles/server/edge/name",
+    body: Some(r#"{"name": "Edge box"}"#),
+    call: "rename-server edge",
+};
+
+const INSTANCE_RENAME: Route = Route {
+    method: Method::PUT,
+    uri: "/api/profiles/instance/beta/name",
+    body: Some(r#"{"name": "Beta box"}"#),
+    call: "rename-instance beta",
+};
+
+const MODEL_RENAME: Route = Route {
+    method: Method::PUT,
+    uri: "/api/profiles/model/gamma/name",
+    body: Some(r#"{"name": "Gamma box"}"#),
+    call: "rename-model gamma",
+};
+
+const SERVER_CREATE_NAMED: Route = Route {
+    method: Method::POST,
+    uri: "/api/profiles/server",
+    body: Some(r#"{"engine": "llama.cpp", "name": "Delta box"}"#),
+    call: "create-server-named Delta box",
+};
+
+const INSTANCE_CREATE_NAMED: Route = Route {
+    method: Method::POST,
+    uri: "/api/profiles/instance",
+    body: Some(r#"{"name": "Epsilon box", "server": "default"}"#),
+    call: "create-instance-named Epsilon box",
+};
+
+const MODEL_CREATE_NAMED: Route = Route {
+    method: Method::POST,
+    uri: "/api/profiles/model",
+    body: Some(r#"{"name": "Zeta box", "from": "beta"}"#),
+    call: "create-model-named Zeta box",
+};
+
 /// The three control verbs: one handler (`control::act`), so its pair runs over
 /// all three.
 const VERBS: [Route; 3] = [
@@ -350,6 +393,43 @@ impl ManagerClient for FakeManager {
     }
     fn set_instance_label(&self, instance: &str, _label: &str) -> Result<(), ClientError> {
         self.lost(&format!("set_instance_label {instance}"))
+    }
+    fn set_server_profile_name(&self, profile: &str, _name: &str) -> Result<(), ClientError> {
+        self.lost(&format!("rename-server {profile}"))
+    }
+    fn set_instance_profile_name(&self, profile: &str, _name: &str) -> Result<(), ClientError> {
+        self.lost(&format!("rename-instance {profile}"))
+    }
+    fn set_model_profile_name(&self, model: &str, _name: &str) -> Result<Affected, ClientError> {
+        self.lost(&format!("rename-model {model}"))
+            .map(|_| Affected::default())
+    }
+    fn create_server_profile_named(
+        &self,
+        _engine: &str,
+        name: &str,
+        _from: &str,
+    ) -> Result<String, ClientError> {
+        self.lost(&format!("create-server-named {name}"))
+            .map(|_| "0a1b2c3d".to_string())
+    }
+    fn create_instance_profile_named(
+        &self,
+        name: &str,
+        _server_profile: &str,
+        _from: &str,
+    ) -> Result<String, ClientError> {
+        self.lost(&format!("create-instance-named {name}"))
+            .map(|_| "0a1b2c3d".to_string())
+    }
+    fn create_model_profile_named(
+        &self,
+        name: &str,
+        _from: &str,
+        _values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        self.lost(&format!("create-model-named {name}"))
+            .map(|_| "0a1b2c3d".to_string())
     }
 }
 
@@ -985,4 +1065,66 @@ async fn a_boot_write_past_the_read_limit_answers_200() {
 #[tokio::test]
 async fn a_boot_read_past_the_read_limit_is_503() {
     app().boot_read_past_the_read_limit_is_503().await;
+}
+
+// ── V1bc: the renames and the creates by name, the same pair each ────────
+
+#[tokio::test]
+async fn v1bc_a_server_rename_the_manager_never_comes_back_from_is_504() {
+    app().blocked_write_is_504(&SERVER_RENAME).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_server_rename_of_a_connect_that_never_returns_is_503() {
+    app().hung_connect_is_503(&SERVER_RENAME).await;
+}
+
+#[tokio::test]
+async fn v1bc_an_instance_rename_the_manager_never_comes_back_from_is_504() {
+    app().blocked_write_is_504(&INSTANCE_RENAME).await;
+}
+
+#[tokio::test]
+async fn v1bc_an_instance_rename_of_a_connect_that_never_returns_is_503() {
+    app().hung_connect_is_503(&INSTANCE_RENAME).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_model_rename_the_manager_never_comes_back_from_is_504() {
+    app().blocked_write_is_504(&MODEL_RENAME).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_model_rename_of_a_connect_that_never_returns_is_503() {
+    app().hung_connect_is_503(&MODEL_RENAME).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_server_create_by_name_the_manager_never_comes_back_from_is_504() {
+    app().blocked_write_is_504(&SERVER_CREATE_NAMED).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_server_create_by_name_of_a_connect_that_never_returns_is_503() {
+    app().hung_connect_is_503(&SERVER_CREATE_NAMED).await;
+}
+
+#[tokio::test]
+async fn v1bc_an_instance_create_by_name_the_manager_never_comes_back_from_is_504() {
+    app().blocked_write_is_504(&INSTANCE_CREATE_NAMED).await;
+}
+
+#[tokio::test]
+async fn v1bc_an_instance_create_by_name_of_a_connect_that_never_returns_is_503() {
+    app().hung_connect_is_503(&INSTANCE_CREATE_NAMED).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_model_create_by_name_the_manager_never_comes_back_from_is_504() {
+    app().blocked_write_is_504(&MODEL_CREATE_NAMED).await;
+}
+
+#[tokio::test]
+async fn v1bc_a_model_create_by_name_of_a_connect_that_never_returns_is_503() {
+    app().hung_connect_is_503(&MODEL_CREATE_NAMED).await;
 }

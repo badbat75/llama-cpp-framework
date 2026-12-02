@@ -138,11 +138,11 @@ pub(crate) fn routes(connect: Connect, write_timeout: Duration, sessions: Arc<Se
         )
 }
 
-/// `POST /api/instances` `{"engine", "id", "instanceProfile"}`: creates the
-/// instance and answers 201 `{"id", "port"}` with the id the manager drew and
-/// the port it picked from the range, so the page shows the address with no
-/// second read. The manager names the instance: the body's `id` is read for its
-/// shape and reaches no answer. A body that still names [`SERVER_PROFILE`] is
+/// `POST /api/instances` `{"engine", "instanceProfile"}`, with `id` (read for its
+/// shape, and the manager draws the id anyway) and `label` (text, optional),
+/// creates the instance and answers 201 `{"id", "port"}` with the id the manager
+/// drew and the port it picked from the range, so the page shows the address with
+/// no second read. A body that still names [`SERVER_PROFILE`] is
 /// one it cannot read: 400 `instance-malformed`, the manager not connected to.
 /// Every rule is the manager's: its refusal of the engine, of the
 /// id, of a name taken, of an instance profile that is not there, and of a node
@@ -170,10 +170,9 @@ async fn create(
     let user = identity.user;
     // The id and the port the manager drew, carried out of the task so a limit
     // that runs out once the create landed answers the instance it made, as the
-    // pool's entry save carries its revision out (`instance_pool.rs`). The
-    // body's id is no such answer (UL1b): what stands until the task lands never
-    // reaches a 201.
-    let answered = Arc::new(Mutex::new((requested.id.clone(), 0u16)));
+    // pool's entry save carries its revision out (`instance_pool.rs`). Nothing
+    // stands until the task lands: no id of the body is an answer (UL1b).
+    let answered = Arc::new(Mutex::new((String::new(), 0u16)));
     let picked = answered.clone();
     let state = Arc::new(WriteState::new());
     let mine = state.clone();
@@ -184,8 +183,13 @@ async fn create(
         if !mine.may_write() {
             return Ok((String::new(), 0));
         }
-        let made =
-            client.create_instance(&requested.engine, &requested.instance_profile, "", "", 0)?;
+        let made = client.create_instance(
+            &requested.engine,
+            &requested.instance_profile,
+            &requested.label,
+            "",
+            0,
+        )?;
         // Stored before the landed word, so a handler that reads the state DONE
         // answers the manager's id, never the body's.
         *picked.lock().unwrap_or_else(|e| e.into_inner()) = made.clone();
@@ -212,25 +216,31 @@ fn created(id: &str, port: u16) -> Response {
         .into_response()
 }
 
-/// What a create asks for: the engine, the id and the instance profile to bind,
-/// each its own string. Any other shape, a body naming none of the three, and a
-/// body that still carries [`SERVER_PROFILE`], are None: the page sends the
-/// three words of its form, and the manager is the one that judges them.
+/// What a create asks for: the engine, the instance profile to bind and the
+/// label (`""` when the body names none), each its own string. The id is
+/// optional and not kept: the manager draws it. Any other shape, a body naming
+/// none of the two required strings, a label or id that is not text, and a body
+/// that still carries [`SERVER_PROFILE`], are None: the manager is the one that
+/// judges the values.
 struct Requested {
     engine: String,
-    id: String,
     instance_profile: String,
+    label: String,
 }
 
 fn requested(body: &Value) -> Option<Requested> {
     let top = body.as_object()?;
-    if top.contains_key(SERVER_PROFILE) {
+    if top.contains_key(SERVER_PROFILE) || top.get("id").is_some_and(|id| !id.is_string()) {
         return None;
     }
+    let label = match top.get("label") {
+        None => String::new(),
+        Some(label) => label.as_str()?.to_string(),
+    };
     Some(Requested {
         engine: top.get("engine")?.as_str()?.to_string(),
-        id: top.get("id")?.as_str()?.to_string(),
         instance_profile: top.get("instanceProfile")?.as_str()?.to_string(),
+        label,
     })
 }
 

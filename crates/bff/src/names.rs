@@ -10,9 +10,17 @@
 //! best effort: it comes back as the route's failure, and the route answers it
 //! as every `As` refusal (403 `session-not-administrator`, the session ends).
 
+use crate::instance_pool::write;
+use crate::origin::body_refusal;
+use crate::session::{error, json_body, Sessions};
 use crate::Connect;
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use pai_core::client::{ClientError, ManagerClient, ProfileName};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -88,4 +96,97 @@ pub(crate) fn put_rows(rows: &mut Value, kind: &str, names: &Names) {
     for row in rows.as_array_mut().into_iter().flatten() {
         put_own_name(row, kind, names);
     }
+}
+
+/// The body of a rename (V1bc): `{"name": <text>}` and nothing else, the text
+/// as given. Any other shape is `None`, and so is a name that is not text.
+pub(crate) fn name_body(body: &Value) -> Option<String> {
+    let top = body.as_object()?;
+    if top.len() != 1 {
+        return None;
+    }
+    top.get("name")?.as_str().map(str::to_string)
+}
+
+/// One rename of a profile of any kind (V1bc), one shape for the three routes:
+/// the session is read first, then the body, which is `{"name"}` or the kind's
+/// `malformed` 400 with the manager not connected to. Then `set` is one write
+/// as the signed-in user ([`write`]), answered by `answer` and failed by the
+/// kind's own `failure` mapping, the same answers as the kind's other writes.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn rename<T: Send + Default + 'static>(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+    malformed: &'static str,
+    set: impl FnOnce(&dyn ManagerClient, String) -> Result<T, ClientError> + Send + 'static,
+    answer: fn(T) -> Response,
+    failure: fn(&Arc<Sessions>, &str, ClientError, bool) -> Response,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let name = match body {
+        Ok(body) => json_body(&headers, &body).as_ref().and_then(name_body),
+        Err(rejection) => return body_refusal(&rejection, malformed),
+    };
+    let Some(name) = name else {
+        return error(StatusCode::BAD_REQUEST, malformed, &[]);
+    };
+    write(
+        connect,
+        write_timeout,
+        identity.user,
+        move |client| set(client, name),
+        |touched, _| answer(touched),
+        |refused, sent| match name_refusal(&refused) {
+            Some(answer) => answer,
+            None => failure(&sessions, &session, refused, sent),
+        },
+    )
+    .await
+}
+
+/// The answer to a refusal of a profile's name, on a rename or a named create
+/// (V1bc): a name another profile holds is 409 and a name the rules refuse is
+/// 422, both with the manager's key and args and the `name` field the form
+/// marks. `None` for any other refusal, which the kind's own mapping answers.
+pub(crate) fn name_refusal(failure: &ClientError) -> Option<Response> {
+    let ClientError::Invalid(refusal) = failure else {
+        return None;
+    };
+    let status = match refusal.key {
+        "profile-name-taken" | "model-profile-name-taken" => StatusCode::CONFLICT,
+        "profile-bad-name" | "invalid-model-profile-id" => StatusCode::UNPROCESSABLE_ENTITY,
+        _ => return None,
+    };
+    Some(
+        (
+            status,
+            axum::Json(json!({
+                "key": refusal.key,
+                "args": refusal.values,
+                "field": "name",
+            })),
+        )
+            .into_response(),
+    )
+}
+
+/// The id a named create drew (V1bc), as the task left it in `drawn`: the
+/// create's 201 `{"id"}`. The task stores the id before it marks the write
+/// landed, so a limit that runs out once the create landed answers the same id.
+pub(crate) fn created_drawn(drawn: &Mutex<String>) -> Response {
+    (
+        StatusCode::CREATED,
+        axum::Json(json!({ "id": answered(drawn) })),
+    )
+        .into_response()
+}
+
+/// The text a task left in `cell`, read for an answer.
+pub(crate) fn answered(cell: &Mutex<String>) -> String {
+    cell.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

@@ -180,7 +180,8 @@ pub(crate) fn router_with(
 /// session: `GET /api/instances/{id}/server` and its save
 /// `PUT /api/instances/{id}/server`, the server profile pool
 /// (`GET`/`POST /api/profiles/server`, the document, the save and the delete at
-/// `/api/profiles/server/{id}`, `server_profiles::routes`), the control verbs
+/// `/api/profiles/server/{id}`, its name at `/api/profiles/server/{id}/name`,
+/// `server_profiles::routes`), the control verbs
 /// `POST /api/instances/{id}/{start,stop,restart}` and the boot write
 /// `PUT /api/instances/{id}/boot`, the instance's tags
 /// `PUT /api/instances/{id}/tags`, the instance's label
@@ -191,7 +192,8 @@ pub(crate) fn router_with(
 /// (`instances::routes`), the model-profile list
 /// `GET /api/profiles/model`, the model profile create `POST /api/profiles/model`,
 /// the model profile save `PUT /api/profiles/model/{id}`, the model profile
-/// removal `DELETE /api/profiles/model/{id}`, and its layer facts
+/// removal `DELETE /api/profiles/model/{id}`, its display name
+/// `PUT /api/profiles/model/{id}/name` (V1bc), and its layer facts
 /// `GET /api/profiles/model/{id}/model-info`. The boot read
 /// `GET /api/instances/{id}/boot` is gated by a session too, and reads the
 /// flag as the bff's own account (`control::routes`). One sign-in's check is given
@@ -437,6 +439,21 @@ fn router_with_policy(
             )
         }
     };
+    let rename_model_profile = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>,
+              headers: axum::http::HeaderMap,
+              body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
+            model_profiles::rename(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+                body,
+            )
+        }
+    };
     router_with(connect.clone(), timeout, sessions.clone(), os_root)
         .merge(session::routes(sessions.clone()))
         .route(
@@ -463,6 +480,10 @@ fn router_with_policy(
         .route(
             "/api/profiles/model/{id}/model-info",
             axum::routing::get(read_model_info),
+        )
+        .route(
+            "/api/profiles/model/{id}/name",
+            axum::routing::put(rename_model_profile),
         )
         .merge(control::routes(
             connect.clone(),

@@ -2593,6 +2593,9 @@ async fn a_method_that_is_not_a_read_is_guarded() {
             "/api/instances/default/start",
             "/api/instances/default/boot",
             "/api/session",
+            "/api/profiles/server/edge/name",
+            "/api/profiles/instance/alpha/name",
+            "/api/profiles/model/beta/name",
         ] {
             app.ask(method.clone(), uri, Some(&cookie), None, None, &extra)
                 .await
@@ -3305,4 +3308,29 @@ async fn localhost_and_the_addresses_ask_the_machine_for_nothing() {
     app.get("/api/session", Some(&cookie))
         .await
         .assert_signed_in_as("alice");
+}
+
+/// V1bc: the three name routes read a body under the same cap: one byte over
+/// is 413 `payload-too-large` before the manager is connected to.
+#[tokio::test]
+async fn v1bc_a_name_body_over_the_cap_is_refused_before_anything() {
+    let app = new_app();
+    let cookie = app.sign_in().await;
+    let before = app.calls();
+    let big = body_of_len(MAX_BODY + 1, r#"{"name": ""#);
+    assert_eq!(big.len(), MAX_BODY + 1, "the body is one over the cap");
+    for uri in [
+        "/api/profiles/server/edge/name",
+        "/api/profiles/instance/alpha/name",
+        "/api/profiles/model/beta/name",
+    ] {
+        app.put(uri, &big, Some(&cookie))
+            .await
+            .assert_error(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE);
+    }
+    assert_eq!(
+        app.calls(),
+        before,
+        "the refusal asked the manager for nothing"
+    );
 }

@@ -53,6 +53,7 @@
 //! the pool holds and no instance profile lists; see [`remove`].
 
 use crate::hf::{self, Hf};
+use crate::instance_pool::affected_of;
 use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{revision, timeout_answer, WriteState};
@@ -67,7 +68,7 @@ use pai_core::client::{
 };
 use pai_core::{checks, ini};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The engine's file of switched-on model profiles, the one llama-server reads.
@@ -394,8 +395,13 @@ pub(crate) async fn create(
         return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
     };
     let user = identity.user;
-    let Requested { id, source } = requested;
-    let answer = id.clone();
+    let Requested { id, name, source } = requested;
+    let named = id.is_none();
+    // The answer's id: the body's for a create by id, which is set here; the
+    // manager's draw for a create by name, which the task sets before it marks
+    // the write landed (V1bc).
+    let answered = Arc::new(Mutex::new(id.clone().unwrap_or_default()));
+    let picked = answered.clone();
     // The write's state, shared with the task: from the moment the call is
     // handed over the manager its outcome is unknown, so every answer that
     // cannot see it is 504, never the 503 that tells the page nothing changed.
@@ -408,24 +414,77 @@ pub(crate) async fn create(
         if !mine.may_write() {
             return Ok(());
         }
-        client.create_model_profile(&id, &source)?;
+        match id {
+            Some(id) => client.create_model_profile(&id, &source)?,
+            None => {
+                let (from, values) = source.as_source();
+                let drawn = client.create_model_profile_named(&name, &from, &values)?;
+                *picked.lock().unwrap_or_else(|e| e.into_inner()) = drawn;
+            }
+        }
         mine.landed();
         Ok(())
     });
     match tokio::time::timeout(write_timeout, ask).await {
-        Ok(Ok(Ok(()))) => {
-            (StatusCode::CREATED, axum::Json(json!({ "id": answer }))).into_response()
-        }
-        Ok(Ok(Err(failure))) => create_failure(&sessions, &session, failure, state.sent()),
+        Ok(Ok(Ok(()))) => names::created_drawn(&answered),
+        Ok(Ok(Err(failure))) => match names::name_refusal(&failure) {
+            Some(answer) if named => answer,
+            _ => create_failure(&sessions, &session, failure, state.sent()),
+        },
         // The answer cannot see the write and the task keeps running: 503 while
         // the call was never handed over, 504 once it was. A create that landed
         // answers its own 201: the section is there, only the reply's journey
         // ran out.
-        Err(_) => timeout_answer(
-            state.timed_out(),
-            (StatusCode::CREATED, axum::Json(json!({ "id": answer }))).into_response(),
-        ),
+        Err(_) => timeout_answer(state.timed_out(), names::created_drawn(&answered)),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// `PUT /api/profiles/model/{id}/name` `{"name"}` (V1bc): the model profile's
+/// display name, answering 200 with the affected answer the model save gives,
+/// `{running, notConverged}`. The answers are the model's creates' own
+/// ([`rename_failure`]).
+pub(crate) async fn rename(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    names::rename(
+        connect,
+        write_timeout,
+        sessions,
+        headers,
+        body,
+        "model-profiles-malformed",
+        move |client, name| client.set_model_profile_name(&id, &name),
+        |touched: Affected| (StatusCode::OK, axum::Json(affected_of(&touched))).into_response(),
+        rename_failure,
+    )
+    .await
+}
+
+/// The answer to a rename the manager refused: a model profile neither pool
+/// file holds is 404 `no-model-profile-named` naming it; the rest are the
+/// create's ([`create_failure`]), a taken name its 409.
+fn rename_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::Invalid(refusal) if refusal.key == "no-model-profile-named" => {
+            let args = refusal
+                .values
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            keyed(StatusCode::NOT_FOUND, "no-model-profile-named", &args)
+        }
+        other => create_failure(sessions, session, other, write_asked),
     }
 }
 
@@ -473,16 +532,19 @@ pub(crate) async fn remove(
 }
 
 /// What a create asks for: the new model profile's name and the source the
-/// manager writes it from.
+/// manager writes it from. `id` is the name of a create by id; a create by name
+/// (V1bc) has none, the manager draws its id.
 struct Requested {
-    id: String,
+    id: Option<String>,
+    name: String,
     source: ModelProfileSource,
 }
 
 /// The body of `POST /api/profiles/model`, as JSON of the right content type
-/// ([`json_body`]) shaped as a create: an object whose only fields are `id` and
-/// exactly one of `from` and `values`; `id` and `from` text ([`text`]); `values`
-/// the pick of a new model profile ([`pick`]). `None` is the 400
+/// ([`json_body`]) shaped as a create: an object whose only fields are one name
+/// (`id`, or `name` for a create by name, V1bc, with no `id`) and exactly one of
+/// `from` and `values`; the name and `from` text ([`text`]); `values` the pick
+/// of a new model profile ([`pick`]). `None` is the 400
 /// `model-profiles-malformed`, and it is the whole of the shape rule: no name
 /// and no value is judged here, the manager checks those and refuses, being the
 /// one that writes. So a create of a name that is taken, `*`, or `a b` reaches
@@ -490,19 +552,25 @@ struct Requested {
 fn requested(headers: &HeaderMap, body: &[u8]) -> Option<Requested> {
     let binding = json_body(headers, body)?;
     let top = binding.as_object()?;
+    let named = top.contains_key("name");
+    let field = if named { "name" } else { "id" };
     if !top
         .keys()
-        .all(|key| key == "id" || key == "from" || key == "values")
+        .all(|key| key == field || key == "from" || key == "values")
     {
         return None;
     }
-    let id = text(top.get("id")?)?;
+    let name = text(top.get(field)?)?;
     let source = match (top.get("from"), top.get("values")) {
         (Some(from), None) => ModelProfileSource::From(text(from)?),
         (None, Some(values)) => pick(values)?,
         _ => return None,
     };
-    Some(Requested { id, source })
+    Some(Requested {
+        id: (!named).then(|| name.clone()),
+        name,
+        source,
+    })
 }
 
 /// The pick that starts a new model profile, the `values` of a create: one

@@ -13,6 +13,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   `xtask/` for the path the code uses.
 
 ## Pitfalls
+- A new manager verb reached by the bff: list every refusal key it can return and check status and `field` in that route's mapper, per kind.
 
 - Windows account names: one account has several spellings (`user`, `.\user`, `HOST\user`, a UPN); an
   API that accepts one may not accept another.

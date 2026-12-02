@@ -1572,7 +1572,6 @@ async fn a_create_body_nothing_can_be_made_of_is_400() {
         "not json",
         r#"[{"engine": "llama.cpp", "id": "two", "instanceProfile": "alpha"}]"#,
         r#"{"engine": "llama.cpp", "id": "two"}"#,
-        r#"{"engine": "llama.cpp", "instanceProfile": "alpha"}"#,
         r#"{"id": "two", "instanceProfile": "alpha"}"#,
         r#"{"engine": "llama.cpp", "id": "two", "instanceProfile": 3}"#,
         r#"{"engine": "llama.cpp", "id": "two", "serverProfile": "default"}"#,

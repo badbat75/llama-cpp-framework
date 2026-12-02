@@ -488,7 +488,14 @@ impl ManagerClient for FakeManager {
         if current != expected {
             return Err(ClientError::Changed);
         }
-        files.insert(name.to_string(), contents.to_string());
+        files.insert(
+            name.to_string(),
+            pai_core::profile_ids::keep_names(
+                contents,
+                &current,
+                pai_core::profile_ids::Kind::Server,
+            ),
+        );
         Ok(Affected::default())
     }
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
@@ -3451,4 +3458,40 @@ async fn a_record_that_cannot_be_read_is_unavailable_and_asks_no_file() {
         "the record failed, no file was read"
     );
     assert!(app.writes().is_empty(), "nothing written");
+}
+
+/// V1bc, a bug pinned: the instance's server save of a named profile answers
+/// the revision of the text it sent, but the manager keeps the file's `Name`
+/// key (N2), so the file holds another text. The answered revision must be the
+/// file's, so the next save with it is 200, not 409 `server-changed-elsewhere`.
+#[tokio::test]
+async fn v1bc_an_instance_server_save_of_a_named_profile_answers_the_revision_the_file_holds() {
+    let named = SHIPPED.replacen("[Server]\n", "[Server]\nName = Edge box\n", 1);
+    assert!(
+        named.contains("Name = Edge box"),
+        "the premise: the name line is there"
+    );
+    let app = app_writing(&named);
+    let cookie = app.sign_in().await;
+    let doc = app
+        .get("/api/instances/default/server", Some(&cookie))
+        .await
+        .document();
+    let first = app
+        .put(Some(&cookie), &save_body(&doc, &[("Port", json!(9932))]))
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    let answered = first.document()["revision"].clone();
+    let after = app
+        .get("/api/instances/default/server", Some(&cookie))
+        .await
+        .document();
+    assert_eq!(
+        after["revision"], answered,
+        "the save answers the revision of the file it wrote"
+    );
+    let second = app
+        .put(Some(&cookie), &save_body(&after, &[("Port", json!(9933))]))
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
 }

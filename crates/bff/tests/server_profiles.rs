@@ -217,6 +217,13 @@ struct Fixture {
     names_delay: Duration,
     /// The principal each `profile_names` call was made for (V1a).
     names_as: Principals,
+    /// What `set_server_profile_name` answers (V1bc).
+    rename: Result<(), ClientError>,
+    /// What `create_server_profile_named` answers (V1bc).
+    create_named: Result<String, ClientError>,
+    /// The profile file's text when the fake keeps one across connects: a
+    /// whole-file write keeps the `Name` line of the disk (N2, V1bc).
+    disk: Option<Arc<Mutex<String>>>,
 }
 
 impl Default for Fixture {
@@ -240,6 +247,9 @@ impl Default for Fixture {
             names_fail: None,
             names_delay: Duration::ZERO,
             names_as: Principals::default(),
+            rename: Ok(()),
+            create_named: Ok(DRAWN.to_string()),
+            disk: None,
         }
     }
 }
@@ -398,6 +408,9 @@ impl FakeManager {
                 names_fail: fixture.names_fail.clone(),
                 names_delay: fixture.names_delay,
                 names_as: fixture.names_as.clone(),
+                rename: fixture.rename.clone(),
+                create_named: fixture.create_named.clone(),
+                disk: fixture.disk.clone(),
             },
             log: log.clone(),
             principal: principal.map(str::to_string),
@@ -428,6 +441,19 @@ impl FakeManager {
 }
 
 impl ManagerClient for FakeManager {
+    fn set_server_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        self.record(format!("rename-server {profile} {name}"));
+        self.fixture.rename.clone()
+    }
+    fn create_server_profile_named(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        self.record(format!("create-named {engine} {name} from={from}"));
+        self.fixture.create_named.clone()
+    }
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
         self.record("list".into());
         Ok(vec!["default".to_string()])
@@ -461,6 +487,13 @@ impl ManagerClient for FakeManager {
         if let Some(fail) = self.fixture.read_fail.clone() {
             return Err(fail);
         }
+        if let Some(disk) = &self.fixture.disk {
+            let text = disk.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            return Ok(Some(ManagerFile {
+                text,
+                withheld: false,
+            }));
+        }
         Ok(self.fixture.files.get(name).map(|text| ManagerFile {
             text: text.clone(),
             withheld: false,
@@ -483,6 +516,22 @@ impl ManagerClient for FakeManager {
         expected: &str,
     ) -> Result<Affected, ClientError> {
         self.record(format!("write-if {name}"));
+        if let Some(disk) = &self.fixture.disk {
+            let mut disk = disk.lock().unwrap_or_else(|e| e.into_inner());
+            if *disk != expected {
+                return Err(ClientError::Changed);
+            }
+            *disk = pai_core::profile_ids::keep_names(
+                contents,
+                &disk,
+                pai_core::profile_ids::Kind::Server,
+            );
+            return self
+                .fixture
+                .write
+                .clone()
+                .map(|_| self.fixture.affected.clone());
+        }
         if self.fixture.files.get(name).map(String::as_str) != Some(expected) {
             return Err(ClientError::Changed);
         }
@@ -968,6 +1017,16 @@ async fn every_server_profile_route_needs_a_session() {
             "/api/profiles/server/big".into(),
             Some(json!({"revision": "0000000000000000", "values": {}}).to_string()),
         ),
+        (
+            Method::PUT,
+            "/api/profiles/server/big/name".into(),
+            Some(json!({"name": "Big box"}).to_string()),
+        ),
+        (
+            Method::POST,
+            "/api/profiles/server".into(),
+            Some(json!({"engine": ENGINE, "name": "New box"}).to_string()),
+        ),
     ];
     for (method, uri, body) in cookieless {
         let reply = match body {
@@ -991,6 +1050,7 @@ async fn a_terminated_session_is_refused_on_every_route() {
         (Method::GET, "/api/profiles/server".to_string()),
         (Method::DELETE, "/api/profiles/server/big".to_string()),
         (Method::GET, "/api/profiles/server/big".to_string()),
+        (Method::PUT, "/api/profiles/server/big/name".to_string()),
     ] {
         let before = app.calls().len();
         let reply = app.ask(method.clone(), &uri, Some(&cookie)).await;
@@ -2394,4 +2454,354 @@ fn revision_of(text: &str, key: &[u8; 16]) -> String {
     let mut hasher = SipHasher::new_with_key(key);
     hasher.write(text.as_bytes());
     format!("{:016x}", hasher.finish())
+}
+
+// ── V1bc: the renames, the creates by name, and the save's revision ──────
+
+/// The id the fake manager draws for a create by name.
+const DRAWN: &str = "0a1b2c3d";
+
+/// V1bc: `PUT /api/profiles/server/{id}/name` `{"name": <text>}` answers 204
+/// with no body, and the rename is asked as the signed-in user.
+#[tokio::test]
+async fn v1bc_a_rename_answers_204_as_the_signed_in_user() {
+    let app = app_for(Fixture::pool(&[("edge", 9931)]));
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/server/edge/name",
+            Some(&cookie),
+            r#"{"name": "Edge box"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    assert_eq!(reply.body, "", "204 carries no body");
+    assert_eq!(
+        app.actor_of("rename-server edge Edge box"),
+        Some("alice".to_string())
+    );
+}
+
+/// V1bc: a rename body that is not exactly `{"name": <text>}` is 400
+/// `server-profile-malformed`, and the manager is not asked.
+#[tokio::test]
+async fn v1bc_a_rename_body_that_is_not_a_name_is_400_and_asks_nothing() {
+    let app = app_for(Fixture::pool(&[("edge", 9931)]));
+    let cookie = app.sign_in().await;
+    let before = app.calls().len();
+    for body in [
+        r#"{}"#,
+        r#"{"name": 5}"#,
+        r#"{"name": null}"#,
+        r#"{"name": "Edge box", "id": "edge"}"#,
+        r#"{"Name": "Edge box"}"#,
+        r#"["Edge box"]"#,
+    ] {
+        app.ask_json(
+            Method::PUT,
+            "/api/profiles/server/edge/name",
+            Some(&cookie),
+            body,
+        )
+        .await
+        .assert_error(StatusCode::BAD_REQUEST, "server-profile-malformed", &[]);
+    }
+    assert_eq!(
+        app.calls().len(),
+        before,
+        "a malformed rename asked the manager"
+    );
+}
+
+/// V1bc: a rename of a profile the engine has no file for is 404
+/// `client-no-server-profile` naming it, as the save answers.
+#[tokio::test]
+async fn v1bc_a_rename_of_a_profile_the_engine_lacks_is_404_naming_it() {
+    let app = app_for(Fixture {
+        rename: Err(ClientError::NoServerProfile("ghost".to_string())),
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    app.ask_json(
+        Method::PUT,
+        "/api/profiles/server/ghost/name",
+        Some(&cookie),
+        r#"{"name": "Ghost box"}"#,
+    )
+    .await
+    .assert_error(
+        StatusCode::NOT_FOUND,
+        "client-no-server-profile",
+        &["ghost"],
+    );
+}
+
+/// V1bc: a refusal of the name by the manager is 422 with its key and args.
+#[tokio::test]
+async fn v1bc_a_rename_refused_by_the_manager_is_422_with_its_key_and_args() {
+    let app = app_for(Fixture {
+        rename: Err(ClientError::Invalid(checks::Refusal {
+            key: "profile-bad-name",
+            values: vec!["Edge box".to_string()],
+        })),
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/server/edge/name",
+            Some(&cookie),
+            r#"{"name": "Edge box"}"#,
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
+    assert_eq!(reply.json()["key"], "profile-bad-name", "{}", reply.body);
+    assert_eq!(reply.json()["args"], json!(["Edge box"]), "{}", reply.body);
+}
+
+/// V1bc: `POST /api/profiles/server` `{"engine", "name"}` with no `id` is the
+/// named create with an empty source: 201 with the id the manager drew.
+#[tokio::test]
+async fn v1bc_a_create_by_name_answers_201_with_the_drawn_id() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::POST,
+            "/api/profiles/server",
+            Some(&cookie),
+            r#"{"engine": "llama.cpp", "name": "Edge box"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "id": DRAWN }), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("create-named llama.cpp Edge box from="),
+        Some("alice".to_string())
+    );
+}
+
+/// V1bc: a named create with `from` names the source the manager copies.
+#[tokio::test]
+async fn v1bc_a_create_by_name_with_from_names_the_source() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::POST,
+            "/api/profiles/server",
+            Some(&cookie),
+            r#"{"engine": "llama.cpp", "name": "Edge box", "from": "default"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "id": DRAWN }), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("create-named llama.cpp Edge box from=default"),
+        Some("alice".to_string())
+    );
+}
+
+/// V1bc: a create with both `id` and `name`, or with neither, is 400
+/// `server-profile-malformed` and reaches no create.
+#[tokio::test]
+async fn v1bc_a_create_with_both_or_neither_of_id_and_name_is_400_and_asks_nothing() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let before = app.calls().len();
+    for body in [
+        r#"{"engine": "llama.cpp", "id": "edge", "name": "Edge box"}"#,
+        r#"{"engine": "llama.cpp"}"#,
+    ] {
+        app.ask_json(Method::POST, "/api/profiles/server", Some(&cookie), body)
+            .await
+            .assert_error(StatusCode::BAD_REQUEST, "server-profile-malformed", &[]);
+    }
+    assert_eq!(
+        app.calls().len(),
+        before,
+        "a malformed create asked the manager"
+    );
+}
+
+/// V1bc, a bug pinned: a save of a named profile answers the revision of the
+/// text it sent, but the manager keeps the file's `Name` key (N2), so the file
+/// holds another text. The answered revision must be the file's, so the next
+/// save with it is 200, not 409 `server-changed-elsewhere`.
+#[tokio::test]
+async fn v1bc_a_save_of_a_named_profile_answers_the_revision_the_file_holds() {
+    let disk = Arc::new(Mutex::new(
+        "[Server]\nName = Edge box\nPort = 9931\n".to_string(),
+    ));
+    let app = app_for(Fixture {
+        disk: Some(disk.clone()),
+        ..Fixture::default()
+    });
+    let (doc, cookie) = app.document("edge").await;
+    assert_eq!(doc.status, StatusCode::OK, "{}", doc.body);
+    let mut values = doc.json()["values"].clone();
+    values
+        .as_object_mut()
+        .expect("the document's values")
+        .insert("Port".to_string(), json!(9932));
+    let first = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/server/edge",
+            Some(&cookie),
+            &json!({ "revision": doc.json()["revision"], "values": values }).to_string(),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert!(
+        disk.lock().expect("disk").contains("Name = Edge box"),
+        "the manager kept the Name key: the premise of this pin"
+    );
+    let answered = first.json()["revision"].clone();
+    let (after, _) = app.document("edge").await;
+    assert_eq!(
+        after.json()["revision"],
+        answered,
+        "the save answers the revision of the file it wrote"
+    );
+    let mut values = after.json()["values"].clone();
+    values
+        .as_object_mut()
+        .expect("the document's values")
+        .insert("Port".to_string(), json!(9933));
+    let second = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/server/edge",
+            Some(&cookie),
+            &json!({ "revision": answered, "values": values }).to_string(),
+        )
+        .await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+}
+
+// ── V1bc: the name refusals of the rename and the named create ───────────
+
+/// V1bc: a name another profile holds is 409 `profile-name-taken` with its
+/// args and the `name` field, on the rename and on the named create.
+#[tokio::test]
+async fn v1bc_a_taken_name_is_409_with_the_name_field_on_rename_and_create() {
+    let refusal = || {
+        ClientError::Invalid(checks::Refusal {
+            key: "profile-name-taken",
+            values: vec!["Edge box".to_string()],
+        })
+    };
+    for (fixture, method, uri, body) in [
+        (
+            Fixture {
+                rename: Err(refusal()),
+                ..Fixture::default()
+            },
+            Method::PUT,
+            "/api/profiles/server/edge/name",
+            r#"{"name": "Edge box"}"#,
+        ),
+        (
+            Fixture {
+                create_named: Err(refusal()),
+                ..Fixture::default()
+            },
+            Method::POST,
+            "/api/profiles/server",
+            r#"{"engine": "llama.cpp", "name": "Edge box"}"#,
+        ),
+    ] {
+        let app = app_for(fixture);
+        let cookie = app.sign_in().await;
+        let reply = app.ask_json(method, uri, Some(&cookie), body).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{uri}: {}", reply.body);
+        assert_eq!(
+            reply.json(),
+            json!({"key": "profile-name-taken", "args": ["Edge box"], "field": "name"}),
+            "{uri}: {}",
+            reply.body
+        );
+    }
+}
+
+/// V1bc: a name the rules refuse is 422 `profile-bad-name` with the `name`
+/// field, on the rename and on the named create.
+#[tokio::test]
+async fn v1bc_a_bad_name_is_422_with_the_name_field_on_rename_and_create() {
+    let refusal = || {
+        ClientError::Invalid(checks::Refusal {
+            key: "profile-bad-name",
+            values: vec!["a\tb".to_string()],
+        })
+    };
+    for (fixture, method, uri, body) in [
+        (
+            Fixture {
+                rename: Err(refusal()),
+                ..Fixture::default()
+            },
+            Method::PUT,
+            "/api/profiles/server/edge/name",
+            r#"{"name": "a b"}"#,
+        ),
+        (
+            Fixture {
+                create_named: Err(refusal()),
+                ..Fixture::default()
+            },
+            Method::POST,
+            "/api/profiles/server",
+            r#"{"engine": "llama.cpp", "name": "a b"}"#,
+        ),
+    ] {
+        let app = app_for(fixture);
+        let cookie = app.sign_in().await;
+        let reply = app.ask_json(method, uri, Some(&cookie), body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{uri}: {}",
+            reply.body
+        );
+        assert_eq!(
+            reply.json(),
+            json!({"key": "profile-bad-name", "args": ["a\tb"], "field": "name"}),
+            "{uri}: {}",
+            reply.body
+        );
+    }
+}
+
+/// V1bc: a rename body that is not JSON, and a named create whose name is
+/// `null`, are 400 `server-profile-malformed`, and the manager is not asked.
+#[tokio::test]
+async fn v1bc_a_name_body_that_is_not_json_or_has_a_null_name_is_400() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let before = app.calls().len();
+    for (method, uri, body) in [
+        (Method::PUT, "/api/profiles/server/edge/name", "not json"),
+        (
+            Method::POST,
+            "/api/profiles/server",
+            r#"{"engine": "llama.cpp", "name": null}"#,
+        ),
+    ] {
+        app.ask_json(method, uri, Some(&cookie), body)
+            .await
+            .assert_error(StatusCode::BAD_REQUEST, "server-profile-malformed", &[]);
+    }
+    assert_eq!(
+        app.calls().len(),
+        before,
+        "a malformed body asked the manager"
+    );
 }

@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use siphasher::sip::SipHasher;
 use std::hash::Hasher;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The answer to `GET /api/instances/{id}/server`, or `{"key", "args": []}`:
@@ -708,7 +708,11 @@ pub(crate) async fn save(
     };
     let user = identity.user;
     let sent = sent.to_string();
-    let written = revision(&text, &key);
+    // The revision the save answers with: of the text the file holds once the
+    // write landed, the text sent with the file's `Name` line kept (N2). The
+    // task sets it, the only one that reads the file.
+    let answered = Arc::new(Mutex::new(String::new()));
+    let landed_as = answered.clone();
     // The write's state. It moves Idle -> Asked just before the write is sent,
     // Asked -> Done once that write landed, and Idle -> Cancelled when the time
     // limit runs out first: from the moment the write is sent its outcome is
@@ -732,6 +736,9 @@ pub(crate) async fn save(
         if !mine.may_write() {
             return Ok(true);
         }
+        let text =
+            pai_core::profile_ids::keep_names(&text, &current, pai_core::profile_ids::Kind::Server);
+        *landed_as.lock().unwrap_or_else(|e| e.into_inner()) = revision(&text, &key);
         client.write_file_if(&name, &text, &current)?;
         // The write landed: what follows is a read of the state, and a limit
         // that runs out there finds the save done.
@@ -743,7 +750,7 @@ pub(crate) async fn save(
     });
     match tokio::time::timeout(write_timeout, ask).await {
         Ok(Ok(Ok(running))) => axum::Json(json!({
-            "revision": written,
+            "revision": crate::names::answered(&answered),
             "running": running,
         }))
         .into_response(),
@@ -759,7 +766,7 @@ pub(crate) async fn save(
         Err(_) => timeout_answer(
             state.timed_out(),
             axum::Json(json!({
-                "revision": written,
+                "revision": crate::names::answered(&answered),
                 "running": true,
             }))
             .into_response(),

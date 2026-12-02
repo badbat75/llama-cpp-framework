@@ -15,6 +15,10 @@
 //! Every route reads the session with `Sessions::current`, so a page read or a
 //! write moves the idle deadline.
 //!
+//! The name of a profile is `PUT /api/profiles/server/{id}/name` `{"name"}`
+//! (V1bc, 204), and a create by name is `POST /api/profiles/server` with `name`
+//! and no `id`, answering the id the manager drew ([`create_named`]).
+//!
 //! The engine is the node's one engine ([`crate::ENGINE_LLAMA_CPP`]): a
 //! profile's file lives in that engine's directory, so the routes name it, and
 //! the id of the path is the profile's own name.
@@ -36,7 +40,7 @@
 //! source is 422 `no-server-profile-named` marking `from`, not the 404 of a
 //! name ([`copy_failure`]).
 
-use crate::instance_pool::save_answer;
+use crate::instance_pool::{save_answer, write};
 use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{self, timeout_answer, BodyAnswer, Owner, WriteState};
@@ -51,8 +55,9 @@ use pai_core::client::{
     Affected, ClientError, InstanceProfileInfo, ManagerClient, ManagerFile, ServerProfileInfo,
 };
 use pai_core::paths;
+use pai_core::profile_ids::{keep_names, Kind};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The pool's routes, over the same seams as the instance's Server route: the
@@ -116,6 +121,21 @@ pub(crate) fn routes(
             )
         }
     };
+    let rename = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>,
+              headers: HeaderMap,
+              body: Result<axum::body::Bytes, BytesRejection>| {
+            rename(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+                body,
+            )
+        }
+    };
     axum::Router::new()
         .route(
             "/api/profiles/server",
@@ -125,6 +145,32 @@ pub(crate) fn routes(
             "/api/profiles/server/{id}",
             axum::routing::get(read).put(save).delete(remove),
         )
+        .route("/api/profiles/server/{id}/name", axum::routing::put(rename))
+}
+
+/// `PUT /api/profiles/server/{id}/name` `{"name"}` (V1bc): the profile's display
+/// name, 204 with no body. The answers are the pool's writes' own
+/// ([`write_failure`]).
+async fn rename(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+    body: Result<axum::body::Bytes, BytesRejection>,
+) -> Response {
+    names::rename(
+        connect,
+        write_timeout,
+        sessions,
+        headers,
+        body,
+        "server-profile-malformed",
+        move |client, name| client.set_server_profile_name(&id, &name),
+        |()| StatusCode::NO_CONTENT.into_response(),
+        write_failure,
+    )
+    .await
 }
 
 /// `GET /api/profiles/server`: the pool, the manager's rows in its order, each
@@ -240,6 +286,17 @@ async fn create(
     let Some(body) = json_body(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "server-profile-malformed", &[]);
     };
+    if body.get("name").is_some() {
+        return create_named(
+            connect,
+            write_timeout,
+            &sessions,
+            &session,
+            identity.user,
+            &body,
+        )
+        .await;
+    }
     let Some(requested) = requested(&body) else {
         return error(StatusCode::BAD_REQUEST, "server-profile-malformed", &[]);
     };
@@ -303,6 +360,59 @@ async fn create(
         ),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
     }
+}
+
+/// The named create (V1bc): `{"engine", "name"}` with `from` optional, the id
+/// drawn by the manager and answered 201 `{"id"}`. An `id` beside the `name`,
+/// or a `port` the named verb cannot carry (a non-null one), is 400
+/// `server-profile-malformed` and reaches no create.
+async fn create_named(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: &Arc<Sessions>,
+    session: &str,
+    user: String,
+    body: &Value,
+) -> Response {
+    let Some((engine, name, from)) = named_requested(body) else {
+        return error(StatusCode::BAD_REQUEST, "server-profile-malformed", &[]);
+    };
+    let copy = !from.is_empty();
+    let drawn = Arc::new(Mutex::new(String::new()));
+    let (cell, answer) = (drawn.clone(), drawn);
+    write(
+        connect,
+        write_timeout,
+        user,
+        move |client| {
+            let id = client.create_server_profile_named(&engine, &name, &from)?;
+            *cell.lock().unwrap_or_else(|e| e.into_inner()) = id;
+            Ok(())
+        },
+        move |(), _| names::created_drawn(&answer),
+        |failure, sent| match names::name_refusal(&failure) {
+            Some(answer) => answer,
+            None if copy => copy_failure(sessions, session, failure, sent),
+            None => write_failure(sessions, session, failure, sent),
+        },
+    )
+    .await
+}
+
+/// The named create's body as `(engine, name, from)`: `from` is `""` when the
+/// body names none. `None` for any other shape (see [`create_named`]).
+fn named_requested(body: &Value) -> Option<(String, String, String)> {
+    let top = body.as_object()?;
+    if top.contains_key("id") || top.get("port").is_some_and(|port| !port.is_null()) {
+        return None;
+    }
+    let engine = top.get("engine")?.as_str()?.to_string();
+    let name = top.get("name")?.as_str()?.to_string();
+    let from = match top.get("from") {
+        None | Some(Value::Null) => String::new(),
+        Some(value) => value.as_str()?.to_string(),
+    };
+    Some((engine, name, from))
 }
 
 /// What a create asks for: the engine, the profile's name, the port as a whole
@@ -501,15 +611,13 @@ async fn save(
     };
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let prepared = server::body_to_file(&body, cpus);
-    // The revision the save answers with, of the text it is going to write.
-    // Only a body that gives a text reaches a write, so this is `Some` on every
-    // answer that names a revision.
-    let written = match &prepared {
-        BodyAnswer::File(text) => Some(server::revision(text, &key)),
-        _ => None,
-    };
     let user = identity.user;
     let sent = sent.to_string();
+    // The revision the save answers with: of the text the file holds once the
+    // write landed, which is the text sent with the file's `Name` line kept
+    // (N2, `keep_names`). The task sets it, the only one that reads the file.
+    let answered = Arc::new(Mutex::new(String::new()));
+    let landed_as = answered.clone();
     // The write's state, shared with the task, as on the instance's save: from
     // the moment the write is sent its outcome is unknown, and once it landed
     // the save is done.
@@ -522,7 +630,7 @@ async fn save(
             return Err(ClientError::Changed);
         }
         let text = match prepared {
-            BodyAnswer::File(text) => text,
+            BodyAnswer::File(text) => keep_names(&text, &current, Kind::Server),
             refusal => return Ok(Outcome::Body(refusal)),
         };
         // Idle -> Asked is the only way to the write. Lost, the handler ran out
@@ -530,6 +638,7 @@ async fn save(
         if !mine.may_write() {
             return Ok(Outcome::Saved(Affected::default()));
         }
+        *landed_as.lock().unwrap_or_else(|e| e.into_inner()) = server::revision(&text, &key);
         // The write's answer names the instances: the ones that run, and the
         // ones the write did not leave fitted.
         let touched = client.write_file_if(&file_name(&id), &text, &current)?;
@@ -538,7 +647,7 @@ async fn save(
     });
     match tokio::time::timeout(write_timeout, ask).await {
         Ok(Ok(Ok(Outcome::Saved(touched)))) => {
-            json_response(save_answer(&written.unwrap_or_default(), &touched))
+            json_response(save_answer(&names::answered(&answered), &touched))
         }
         Ok(Ok(Ok(Outcome::Body(answer)))) => match answer {
             BodyAnswer::Malformed => error(StatusCode::BAD_REQUEST, "server-malformed", &[]),
@@ -551,7 +660,7 @@ async fn save(
         Err(_) => timeout_answer(
             state.timed_out(),
             json_response(save_answer(
-                &written.unwrap_or_default(),
+                &names::answered(&answered),
                 &Affected::default(),
             )),
         ),

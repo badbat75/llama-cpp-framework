@@ -258,6 +258,10 @@ struct Fixture {
     names_as: NamesAs,
     /// What `profile_names` answers instead of `names` (V1a: the read that fails or is refused).
     names_fail: Option<ClientError>,
+    /// What `set_instance_profile_name` answers (V1bc).
+    rename: Result<(), ClientError>,
+    /// What `create_instance_profile_named` answers (V1bc).
+    create_named: Result<String, ClientError>,
 }
 
 impl Default for Fixture {
@@ -286,6 +290,8 @@ impl Default for Fixture {
             names: Vec::new(),
             names_as: NamesAs::default(),
             names_fail: None,
+            rename: Ok(()),
+            create_named: Ok(DRAWN.to_string()),
         }
     }
 }
@@ -335,7 +341,9 @@ impl Fixture {
         self.set_server = Err(fail.clone());
         self.add = Err(fail.clone());
         self.remove_entry = Err(fail.clone());
-        self.set_entry = Err(fail);
+        self.set_entry = Err(fail.clone());
+        self.rename = Err(fail.clone());
+        self.create_named = Err(fail);
         self
     }
 
@@ -448,6 +456,8 @@ impl FakeManager {
                 names: fixture.names.clone(),
                 names_as: fixture.names_as.clone(),
                 names_fail: fixture.names_fail.clone(),
+                rename: fixture.rename.clone(),
+                create_named: fixture.create_named.clone(),
             },
             log: log.clone(),
             principal: None,
@@ -481,6 +491,21 @@ impl FakeManager {
 }
 
 impl ManagerClient for FakeManager {
+    fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        self.record(format!("rename-profile {profile} {name}"));
+        self.fixture.rename.clone()
+    }
+    fn create_instance_profile_named(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        self.record(format!(
+            "create-named {name} server={server_profile} from={from}"
+        ));
+        self.fixture.create_named.clone()
+    }
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
         self.record("list".into());
         Ok(self.fixture.rows.iter().map(|r| r.id.clone()).collect())
@@ -1218,6 +1243,16 @@ const ROUTES: &[(&str, &str, Option<&str>)] = &[
         Some(
             r#"{"values": {"device": "cuda1"}, "revision": "0000000000000000000000000000000000000000000000000000000000000000"}"#,
         ),
+    ),
+    (
+        "PUT",
+        "/api/profiles/instance/alpha/name",
+        Some(r#"{"name": "Alpha box"}"#),
+    ),
+    (
+        "POST",
+        "/api/profiles/instance",
+        Some(r#"{"name": "Gamma box", "server": "default"}"#),
     ),
     ("DELETE", "/api/profiles/instance/alpha/models/alpha1", None),
 ];
@@ -2528,5 +2563,245 @@ async fn the_delete_of_an_entry_the_profile_lists_not_is_404() {
         app.pool().contains("[alpha/alpha1]"),
         "a refused removal leaves the entries: {}",
         app.pool()
+    );
+}
+
+// ── V1bc: the rename and the create by name ──────────────────────────────
+
+/// The id the fake manager draws for a create by name.
+const DRAWN: &str = "0a1b2c3d";
+
+/// V1bc: `PUT /api/profiles/instance/{p}/name` `{"name": <text>}` answers 204
+/// with no body, and the rename is asked as the signed-in user.
+#[tokio::test]
+async fn v1bc_a_rename_answers_204_as_the_signed_in_user() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let reply = app
+        .ask_json(
+            Method::PUT,
+            "/api/profiles/instance/alpha/name",
+            Some(&cookie),
+            r#"{"name": "Alpha box"}"#,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);
+    assert_eq!(reply.body, "", "204 carries no body");
+    assert_eq!(
+        app.actor_of("rename-profile alpha Alpha box"),
+        Some("alice".to_string())
+    );
+}
+
+/// V1bc: a rename body that is not exactly `{"name": <text>}` is 400
+/// `instance-profile-malformed`, and the manager is not asked.
+#[tokio::test]
+async fn v1bc_a_rename_body_that_is_not_a_name_is_400_and_asks_nothing() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let before = app.calls().len();
+    for body in [
+        r#"{}"#,
+        r#"{"name": 5}"#,
+        r#"{"name": null}"#,
+        r#"{"name": "Alpha box", "id": "alpha"}"#,
+        r#"{"Name": "Alpha box"}"#,
+    ] {
+        app.ask_json(
+            Method::PUT,
+            "/api/profiles/instance/alpha/name",
+            Some(&cookie),
+            body,
+        )
+        .await
+        .assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    }
+    assert_eq!(
+        app.calls().len(),
+        before,
+        "a malformed rename asked the manager"
+    );
+}
+
+/// V1bc: a rename of a profile the pool does not hold is 404
+/// `no-instance-profile-named` naming it.
+#[tokio::test]
+async fn v1bc_a_rename_of_a_profile_the_pool_lacks_is_404_naming_it() {
+    let app = app_for(Fixture {
+        rename: Err(ClientError::NoInstanceProfile("ghost".to_string())),
+        ..Fixture::default()
+    });
+    let cookie = app.sign_in().await;
+    app.ask_json(
+        Method::PUT,
+        "/api/profiles/instance/ghost/name",
+        Some(&cookie),
+        r#"{"name": "Ghost box"}"#,
+    )
+    .await
+    .assert_error(
+        StatusCode::NOT_FOUND,
+        "no-instance-profile-named",
+        &["ghost"],
+    );
+}
+
+/// V1bc: `POST /api/profiles/instance` `{"name", "server"}` with no `id` is the
+/// named create: 201 with the id the manager drew.
+#[tokio::test]
+async fn v1bc_a_create_by_name_answers_201_with_the_drawn_id() {
+    let app = app_for(Fixture::default());
+    let (reply, _) = app
+        .create(r#"{"name": "Gamma box", "server": "default"}"#)
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "id": DRAWN }), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("create-named Gamma box server=default from="),
+        Some("alice".to_string())
+    );
+}
+
+/// V1bc: a named create with `from` copies the instance profile it names.
+#[tokio::test]
+async fn v1bc_a_create_by_name_with_from_copies_the_source() {
+    let app = app_for(Fixture::default());
+    let (reply, _) = app
+        .create(r#"{"name": "Gamma box", "from": "alpha"}"#)
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(reply.json(), json!({ "id": DRAWN }), "{}", reply.body);
+    assert_eq!(
+        app.actor_of("create-named Gamma box server= from=alpha"),
+        Some("alice".to_string())
+    );
+}
+
+/// V1bc: a create with both `id` and `name`, or with neither, is 400
+/// `instance-profile-malformed` and reaches no create.
+#[tokio::test]
+async fn v1bc_a_create_with_both_or_neither_of_id_and_name_is_400_and_asks_nothing() {
+    let app = app_for(Fixture::default());
+    for body in [
+        r#"{"id": "gamma", "name": "Gamma box", "server": "default"}"#,
+        r#"{"server": "default"}"#,
+    ] {
+        let (reply, _) = app.create(body).await;
+        reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    }
+    app.assert_no_call("create-profile", "a malformed create reached the manager");
+    app.assert_no_call("create-named", "a malformed create reached the manager");
+}
+
+// ── V1bc: the name refusals of the rename and the named create ───────────
+
+/// V1bc: a name another profile holds is 409 `profile-name-taken` with its
+/// args and the `name` field, on the rename and on the named create.
+#[tokio::test]
+async fn v1bc_a_taken_name_is_409_with_the_name_field_on_rename_and_create() {
+    let refusal = || Refusal {
+        key: "profile-name-taken",
+        values: vec!["Gamma box".to_string()],
+    };
+    for (fixture, method, uri, body) in [
+        (
+            Fixture {
+                rename: Err(ClientError::Invalid(refusal())),
+                ..Fixture::default()
+            },
+            Method::PUT,
+            "/api/profiles/instance/alpha/name",
+            r#"{"name": "Gamma box"}"#,
+        ),
+        (
+            Fixture {
+                create_named: Err(ClientError::Invalid(refusal())),
+                ..Fixture::default()
+            },
+            Method::POST,
+            "/api/profiles/instance",
+            r#"{"name": "Gamma box", "server": "default"}"#,
+        ),
+    ] {
+        let app = app_for(fixture);
+        let cookie = app.sign_in().await;
+        let reply = app.ask_json(method, uri, Some(&cookie), body).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{uri}: {}", reply.body);
+        assert_eq!(
+            reply.json(),
+            json!({"key": "profile-name-taken", "args": ["Gamma box"], "field": "name"}),
+            "{uri}: {}",
+            reply.body
+        );
+    }
+}
+
+/// V1bc: a name the rules refuse is 422 `profile-bad-name` with the `name`
+/// field, on the rename and on the named create.
+#[tokio::test]
+async fn v1bc_a_bad_name_is_422_with_the_name_field_on_rename_and_create() {
+    let refusal = || Refusal {
+        key: "profile-bad-name",
+        values: vec!["a\tb".to_string()],
+    };
+    for (fixture, method, uri, body) in [
+        (
+            Fixture {
+                rename: Err(ClientError::Invalid(refusal())),
+                ..Fixture::default()
+            },
+            Method::PUT,
+            "/api/profiles/instance/alpha/name",
+            r#"{"name": "a b"}"#,
+        ),
+        (
+            Fixture {
+                create_named: Err(ClientError::Invalid(refusal())),
+                ..Fixture::default()
+            },
+            Method::POST,
+            "/api/profiles/instance",
+            r#"{"name": "a b", "server": "default"}"#,
+        ),
+    ] {
+        let app = app_for(fixture);
+        let cookie = app.sign_in().await;
+        let reply = app.ask_json(method, uri, Some(&cookie), body).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{uri}: {}",
+            reply.body
+        );
+        assert_eq!(
+            reply.json(),
+            json!({"key": "profile-bad-name", "args": ["a\tb"], "field": "name"}),
+            "{uri}: {}",
+            reply.body
+        );
+    }
+}
+
+/// V1bc: a rename body that is not JSON, and a named create whose name is
+/// `null`, are 400 `instance-profile-malformed`, and the manager is not asked.
+#[tokio::test]
+async fn v1bc_a_name_body_that_is_not_json_or_has_a_null_name_is_400() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let before = app.calls().len();
+    app.ask_json(
+        Method::PUT,
+        "/api/profiles/instance/alpha/name",
+        Some(&cookie),
+        "not json",
+    )
+    .await
+    .assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    let (reply, _) = app.create(r#"{"name": null, "server": "default"}"#).await;
+    reply.assert_error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    assert_eq!(
+        app.calls().len(),
+        before,
+        "a malformed body asked the manager"
     );
 }

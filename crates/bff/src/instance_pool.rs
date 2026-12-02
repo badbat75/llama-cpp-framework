@@ -3,6 +3,10 @@
 //! `POST .../{p}/models` and `GET`/`PUT`/`DELETE .../{p}/models/{m}`
 //! (`ARCHITECTURE.md` IP4, copied by `fe/briefs/api-contract.md`).
 //!
+//! The name of a profile is `PUT .../{p}/name` `{"name"}` (V1bc), and a create
+//! by name, `POST /api/profiles/instance` with `name` and no `id`, answers the
+//! id the manager drew.
+//!
 //! One instance profile is one `[<p>]` section of `instance-profiles.ini`, with
 //! one `[<p>/<m>]` entry per model profile it is given. The file is the
 //! manager's: every read and every write here is one of the manager's `As`
@@ -183,6 +187,19 @@ pub(crate) fn routes(
             )
         }
     };
+    let rename = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>, headers: HeaderMap, body: Result<Bytes, BytesRejection>| {
+            rename(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+                body,
+            )
+        }
+    };
     Router::new()
         .route(
             "/api/profiles/instance",
@@ -191,6 +208,10 @@ pub(crate) fn routes(
         .route(
             "/api/profiles/instance/{p}",
             axum::routing::get(page).delete(remove),
+        )
+        .route(
+            "/api/profiles/instance/{p}/name",
+            axum::routing::put(rename),
         )
         .route(
             "/api/profiles/instance/{p}/server",
@@ -442,6 +463,17 @@ async fn create(
             Some("values"),
         );
     }
+    if body.get("name").is_some() {
+        return create_named(
+            connect,
+            write_timeout,
+            &sessions,
+            &session,
+            identity.user,
+            &body,
+        )
+        .await;
+    }
     let Some((id, source)) = profile_of(&body) else {
         return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
     };
@@ -475,6 +507,68 @@ async fn create(
 /// The create's answer, for either source: 201 with the new profile's `id`.
 fn created(id: String) -> impl FnOnce((), bool) -> Response {
     move |_, _| (StatusCode::CREATED, axum::Json(json!({ "id": id }))).into_response()
+}
+
+/// `POST /api/profiles/instance` `{"name", "server"}` or `{"name", "from"}` with
+/// no `id` (V1bc): the manager draws the id and the answer is 201 `{"id"}` of
+/// it. The source rules are the id create's ([`create`]); an `id` beside the
+/// `name`, or a `name` that is not text, is 400 `instance-profile-malformed`.
+async fn create_named(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: &Arc<Sessions>,
+    session: &str,
+    user: String,
+    body: &Value,
+) -> Response {
+    let Some((name, server, from)) = named_of(body) else {
+        return error(StatusCode::BAD_REQUEST, "instance-profile-malformed", &[]);
+    };
+    let copy = !from.is_empty();
+    let drawn = Arc::new(Mutex::new(String::new()));
+    let (cell, answer) = (drawn.clone(), drawn);
+    write(
+        connect,
+        write_timeout,
+        user,
+        move |client| {
+            let id = client.create_instance_profile_named(&name, &server, &from)?;
+            *cell.lock().unwrap_or_else(|e| e.into_inner()) = id;
+            Ok(())
+        },
+        move |(), _| names::created_drawn(&answer),
+        |failure, sent| match names::name_refusal(&failure) {
+            Some(answer) => answer,
+            None if copy => copy_failure(sessions, session, failure, sent),
+            None => write_failure(sessions, session, failure, sent),
+        },
+    )
+    .await
+}
+
+/// `PUT /api/profiles/instance/{p}/name` `{"name"}` (V1bc): the profile's
+/// display name, answering 204 with no body. The answers are the pool's own
+/// ([`write_failure`]).
+async fn rename(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    names::rename(
+        connect,
+        write_timeout,
+        sessions,
+        headers,
+        body,
+        "instance-profile-malformed",
+        move |client, name| client.set_instance_profile_name(&id, &name),
+        |()| StatusCode::NO_CONTENT.into_response(),
+        write_failure,
+    )
+    .await
 }
 
 /// `DELETE /api/profiles/instance/{p}`: 204 with no body once the manager
@@ -756,7 +850,7 @@ fn rows_of(touched: &Affected) -> Vec<Value> {
 /// of the manager's failure and whether the call was sent: [`write_failure`] for
 /// the routes whose refusals are the pool's, [`copy_failure`] for the create
 /// that names a source.
-async fn write<T, S>(
+pub(crate) async fn write<T, S>(
     connect: Connect,
     write_timeout: Duration,
     user: String,
@@ -858,6 +952,19 @@ fn profile_of(body: &Value) -> Option<(String, Source)> {
             None => Source::Server(one_string(body, "server")?),
         },
     ))
+}
+
+/// The named create's body (V1bc): `name` text, `server` or `from` text or
+/// absent (`""`), and no `id`. `None` for any other shape.
+fn named_of(body: &Value) -> Option<(String, String, String)> {
+    if body.get("id").is_some() {
+        return None;
+    }
+    let text = |key: &str| match body.get(key) {
+        None | Some(Value::Null) => Some(String::new()),
+        Some(value) => value.as_str().map(str::to_string),
+    };
+    Some((one_string(body, "name")?, text("server")?, text("from")?))
 }
 
 /// Where the create's new profile comes from: the engine's server profile, named
