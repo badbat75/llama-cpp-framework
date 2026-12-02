@@ -11,7 +11,9 @@ use super::{
     ERROR_SERVICE_SPECIFIC_ERROR, STOP_TICK, STOP_WAIT_HINT,
 };
 use crate::manager::action_log::{manager_log_path, FileActionLog};
-use crate::manager::service::{ActionLog, HostNodeFacts, Manager, ProbedGpus, SystemResolver};
+use crate::manager::service::{
+    os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, SystemResolver,
+};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::Command;
@@ -111,6 +113,9 @@ fn run_manager(report: Report) -> std::io::Result<()> {
         .with_log(log)
         // The memory check measures against the node's own cards.
         .with_gpus(ProbedGpus::for_node())
+        // The create of an instance whose caller names no id draws its 8 hex
+        // digits from the node's own source.
+        .with_id_random(os_random())
         // The node-info read answers the host: the registry's version and the
         // kernel, the device tree, and the cached Vulkan child.
         .with_node_facts(HostNodeFacts::for_node()),

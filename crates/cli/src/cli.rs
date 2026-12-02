@@ -2965,6 +2965,7 @@ pub(crate) fn cli_server_profile_e2e() {
         pending_restart: false,
         instance_profile: None,
         hostname: None,
+        display: String::new(),
     }];
     let _files = c.files.clone();
     match fake::scoped(fake::backend(c), || {

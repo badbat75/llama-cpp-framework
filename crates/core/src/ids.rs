@@ -2,8 +2,8 @@
 //! ids, instances named by label or engine:port" and "Amendment: generated
 //! ids for every profile"): every id is 8 random lowercase hex digits, drawn
 //! against the ids of the same kind, and an instance is shown by its label,
-//! else `<engine> :<port>`. Pure code: the randomness is injected, no path is
-//! read (UL1a, UR1).
+//! else `<engine> :<port>`, else its id. Pure code: the randomness is injected,
+//! no path is read (UL1a, UR1).
 
 /// Draw an id: for each 4-byte chunk of `random`, the chunk's 8 lowercase hex
 /// digits with the bytes in order (the bytes `3f 9a 2c 1e` give `3f9a2c1e`),
@@ -30,7 +30,8 @@ pub fn generate_id(
 /// `instances.ini`): its section's `Label` when set (a blank value is no
 /// label, as the manager reads it), else `<engine> :<port>`, spelled with one
 /// space (`llama.cpp :8581`), with the engine the section's `Engine` key
-/// names, `llama.cpp` when it names none, and the port its `Port` key holds.
+/// names, `llama.cpp` when it names none, and the port its `Port` key holds;
+/// a section naming no port has no address to show, so it is shown by `id`.
 pub fn instance_display(record: &str, id: &str) -> String {
     let keys = crate::ini::parse_sections(record)
         .into_iter()
@@ -43,11 +44,12 @@ pub fn instance_display(record: &str, id: &str) -> String {
             .filter(|value| !value.is_empty())
     };
     named("Label").unwrap_or_else(|| {
+        // A section with no `Port` has no address to name: its id is the
+        // name, the last fallback of the rule.
+        let Some(port) = named("Port") else {
+            return id.to_string();
+        };
         let engine = named("Engine").unwrap_or_else(|| "llama.cpp".to_string());
-        let port = keys
-            .get("Port")
-            .map(|value| value.trim().to_string())
-            .unwrap_or_default();
         format!("{engine} :{port}")
     })
 }

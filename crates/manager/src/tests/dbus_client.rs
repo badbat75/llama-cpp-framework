@@ -3075,8 +3075,8 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
     // ── `SetInstanceAddress`: the record's address, the record's text ─────
     assert_eq!(
         client.set_instance_address("default", "127.0.0.1", "8681", &rec),
-        Err(ClientError::AddressInUse("lab".into())),
-        "the address another instance holds, naming it"
+        Err(ClientError::AddressInUse("llama.cpp :8681".into())),
+        "the address another instance holds, naming it by its display name"
     );
     assert_eq!(
         client.set_instance_address("default", "127.0.0.1", "8590", &rec),
@@ -3123,10 +3123,10 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
         client.delete_instance_profile("default"),
         Err(ClientError::InstanceProfileInUse(
             "default".into(),
-            "default".into()
+            "llama.cpp :8595".into()
         )),
         "the profile an instance runs: the two names cross in one string and the \
-         client splits them back"
+         client splits them back, the instance by its display name"
     );
     let before = pool();
     let rec_before = record();
@@ -3219,7 +3219,7 @@ pub(crate) fn manager_dbus_client_instance_profiles_e2e() {
         (
             "create_instance",
             anonymous
-                .create_instance("llama.cpp", "bus-no", "edge")
+                .create_instance("llama.cpp", "edge", "", "", 0)
                 .map(|_| ()),
         ),
     ] {
@@ -3336,10 +3336,10 @@ pub(crate) fn manager_dbus_client_instance_profiles_as_e2e() {
             .delete_instance_profile("alice-ip")),
         Err(ClientError::InstanceProfileInUse(
             "alice-ip".into(),
-            "default".into()
+            "llama.cpp :8581".into()
         )),
         "the member's delete of the profile the instance now runs is the rule's \
-         refusal, not a permission of its own"
+         refusal, not a permission of its own, the instance by its display name"
     );
     let rec = record();
     assert_eq!(
@@ -4497,9 +4497,9 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         .expect("IP4b: the bus answers `Instances`");
     assert_eq!(
         reply.body().signature().to_string(),
-        "a(sssqasassss)",
+        "a(sssqasasssss)",
         "IP4b: the row is `(s id, s engine, s server profile, q port, as profile tags, \
-         as instance tags, s label, s instance profile, s hostname)`: the two fields are \
+         as instance tags, s label, s instance profile, s hostname, s display)`: the fields are \
          appended, and the bus's empty string is no host (the bus has no null)"
     );
     type Wire = (
@@ -4512,11 +4512,12 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         String,
         String,
         String,
+        String,
     );
     let wire: Vec<Wire> = reply
         .body()
         .deserialize()
-        .expect("IP4b: the row is the 9-field tuple above");
+        .expect("IP4b: the row is the 10-field tuple above");
     let at = |id: &str| {
         wire.iter()
             .find(|row| row.0 == id)
@@ -4533,6 +4534,14 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         ("one", ""),
         "IP4b: `lab`'s row names its own profile, and no host is the bus's empty string: \
          {wire:?}"
+    );
+    // UL1b: the display name rides at the end of the row, so the web UI shows
+    // one row out of one read. Both seeded sections have no label, so each
+    // display is the engine and the port of the same row.
+    assert_eq!(
+        (at("desk").9.as_str(), at("lab").9.as_str()),
+        ("llama.cpp :8581", "llama.cpp :8681"),
+        "UL1b: a section with no label is displayed by `<engine> :<port>`: {wire:?}"
     );
 
     // ── IP4b 1: the states stay the sibling method's, beside the new row ───
@@ -4584,11 +4593,19 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
             desk.instance_profile.as_deref(),
             desk.hostname.as_deref(),
             desk.server_profile.as_deref(),
-            desk.port
+            desk.port,
+            desk.display.as_str()
         ),
-        (Some("desk"), Some("127.0.0.1"), Some("desk"), 8581),
+        (
+            Some("desk"),
+            Some("127.0.0.1"),
+            Some("desk"),
+            8581,
+            "llama.cpp :8581"
+        ),
         "IP4b: the client's row carries the instance profile it runs and the host its \
-         record names, beside the fields it carried"
+         record names, beside the fields it carried. UL1b: the display name too, the engine \
+         and the port of a section with no label"
     );
     assert_eq!(
         (desk.converged, desk.pending_restart, desk.reason.is_none()),
@@ -4624,51 +4641,82 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
             .find(|(k, _)| k == key)
             .map(|(_, v)| v)
     };
+    let sections = || -> Vec<String> {
+        pai_core::ini::parse_sections(&record())
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+    let (first, port) = on("create_instance", &client, |c| {
+        c.create_instance("llama.cpp", "free", "", "", 0)
+    })
+    .expect("IP4b 2: a create on an empty record");
     assert_eq!(
-        on("create_instance", &client, |c| c.create_instance(
-            "llama.cpp",
-            "first",
-            "free"
-        )),
-        Ok(8581),
+        port, 8581,
         "IP4b 2: a create on an empty record answers 8581"
+    );
+    let drawn = sections();
+    assert_eq!(
+        drawn,
+        vec![first],
+        "the answer carries the id the section has"
+    );
+    assert_eq!(
+        drawn.len(),
+        1,
+        "UL1b: the create wrote one section, under the id it drew"
     );
     assert_eq!(
         (
-            key_of(&record(), "first", "InstanceProfile").as_deref(),
-            key_of(&record(), "first", "Port").as_deref(),
-            key_of(&record(), "first", "ServerProfile"),
-            key_of(&record(), "first", "Hostname"),
+            key_of(&record(), &drawn[0], "InstanceProfile").as_deref(),
+            key_of(&record(), &drawn[0], "Port").as_deref(),
+            key_of(&record(), &drawn[0], "ServerProfile"),
+            key_of(&record(), &drawn[0], "Hostname"),
         ),
         (Some("free"), Some("8581"), None, None),
         "IP4b 2: the section names the instance profile the create was given and carries \
          the port it answered: no server profile, no host"
     );
+    let (_, port) = on("create_instance", &client, |c| {
+        c.create_instance("llama.cpp", "free", "", "", 0)
+    })
+    .expect("IP4b 2: the second create");
     assert_eq!(
-        on("create_instance", &client, |c| c.create_instance(
-            "llama.cpp",
-            "second",
-            "free"
-        )),
-        Ok(8582),
+        port, 8582,
         "IP4b 2: with 8581 taken, the create answers the next free one, and two instances \
          of one instance profile is no refusal"
     );
+    let drawn = sections();
     assert_eq!(
-        on("create_instance", &client, |c| c.create_instance(
-            "llama.cpp",
-            "third",
-            "nope"
-        )),
+        drawn.len(),
+        2,
+        "UL1b: and the second create drew a second id"
+    );
+    assert!(
+        drawn
+            .iter()
+            .all(|id| key_of(&record(), id, "InstanceProfile").as_deref() == Some("free")),
+        "IP4b 2: both sections name the instance profile the creates were given: {drawn:?}"
+    );
+    assert!(
+        drawn
+            .iter()
+            .any(|id| key_of(&record(), id, "Port").as_deref() == Some("8581"))
+            && drawn
+                .iter()
+                .any(|id| key_of(&record(), id, "Port").as_deref() == Some("8582")),
+        "IP4b 2: the sections carry the ports the creates answered: {drawn:?}"
+    );
+    assert_eq!(
+        on("create_instance", &client, |c| c
+            .create_instance("llama.cpp", "nope", "", "", 0)
+            .map(|_| ())),
         Err(ClientError::NoInstanceProfile("nope".into())),
         "IP4b 2: the third name is judged as an instance profile, and the refusal names it"
     );
     assert_eq!(
-        pai_core::ini::parse_sections(&record())
-            .into_iter()
-            .map(|s| s.id)
-            .collect::<Vec<_>>(),
-        vec!["first".to_string(), "second".to_string()],
+        sections().len(),
+        2,
         "IP4b 2: the refused create wrote no section"
     );
 }

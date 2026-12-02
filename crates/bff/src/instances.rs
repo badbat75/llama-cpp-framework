@@ -139,11 +139,12 @@ pub(crate) fn routes(connect: Connect, write_timeout: Duration, sessions: Arc<Se
 }
 
 /// `POST /api/instances` `{"engine", "id", "instanceProfile"}`: creates the
-/// instance and answers 201 `{"id", "port"}` with the id the body sent and the
-/// port the manager picked from the range, so the page shows the address with no
-/// second read. A body that still names [`SERVER_PROFILE`] is one it cannot
-/// read: 400 `instance-malformed`, the manager not connected to. Every rule is
-/// the manager's: its refusal of the engine, of the
+/// instance and answers 201 `{"id", "port"}` with the id the manager drew and
+/// the port it picked from the range, so the page shows the address with no
+/// second read. The manager names the instance: the body's `id` is read for its
+/// shape and reaches no answer. A body that still names [`SERVER_PROFILE`] is
+/// one it cannot read: 400 `instance-malformed`, the manager not connected to.
+/// Every rule is the manager's: its refusal of the engine, of the
 /// id, of a name taken, of an instance profile that is not there, and of a node
 /// with no address left keeps its key in the body ([`write_failure`]). The time
 /// limit answers 503 `client-unavailable` while the call was never handed over
@@ -167,42 +168,42 @@ async fn create(
         return error(StatusCode::BAD_REQUEST, "instance-malformed", &[]);
     };
     let user = identity.user;
-    let answer = requested.id.clone();
-    // The port the manager picked, carried out of the task so a limit that runs
-    // out once the create landed answers the address it gave, as the pool's
-    // entry save carries its revision out (`instance_pool.rs`).
-    let answered = Arc::new(Mutex::new(0u16));
+    // The id and the port the manager drew, carried out of the task so a limit
+    // that runs out once the create landed answers the instance it made, as the
+    // pool's entry save carries its revision out (`instance_pool.rs`). The
+    // body's id is no such answer (UL1b): what stands until the task lands never
+    // reaches a 201.
+    let answered = Arc::new(Mutex::new((requested.id.clone(), 0u16)));
     let picked = answered.clone();
     let state = Arc::new(WriteState::new());
     let mine = state.clone();
-    let ask = tokio::task::spawn_blocking(move || -> Result<u16, ClientError> {
+    let ask = tokio::task::spawn_blocking(move || -> Result<(String, u16), ClientError> {
         let client = connect(Some(user.as_str()))?;
         // Lost to a handler that already ran out of time, no call is sent: the
         // 503 it answered stands and no instance is created.
         if !mine.may_write() {
-            return Ok(0);
+            return Ok((String::new(), 0));
         }
-        let port = client.create_instance(
-            &requested.engine,
-            &requested.id,
-            &requested.instance_profile,
-        )?;
+        let made =
+            client.create_instance(&requested.engine, &requested.instance_profile, "", "", 0)?;
+        // Stored before the landed word, so a handler that reads the state DONE
+        // answers the manager's id, never the body's.
+        *picked.lock().unwrap_or_else(|e| e.into_inner()) = made.clone();
         mine.landed();
-        *picked.lock().unwrap_or_else(|e| e.into_inner()) = port;
-        Ok(port)
+        Ok(made)
     });
     match tokio::time::timeout(write_timeout, ask).await {
-        Ok(Ok(Ok(port))) => created(&answer, port),
+        Ok(Ok(Ok((id, port)))) => created(&id, port),
         Ok(Ok(Err(failure))) => write_failure(&sessions, &session, failure, state.sent()),
-        Err(_) => timeout_answer(
-            state.timed_out(),
-            created(&answer, *answered.lock().unwrap_or_else(|e| e.into_inner())),
-        ),
+        Err(_) => {
+            let drawn = answered.lock().unwrap_or_else(|e| e.into_inner());
+            timeout_answer(state.timed_out(), created(&drawn.0, drawn.1))
+        }
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
     }
 }
 
-/// 201 with the id the create took and the port the manager gave it.
+/// 201 with the id the manager drew and the port it gave the instance.
 fn created(id: &str, port: u16) -> Response {
     (
         StatusCode::CREATED,

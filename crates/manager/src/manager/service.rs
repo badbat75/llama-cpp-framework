@@ -418,6 +418,25 @@ const PROTECTED_INSTANCE: &str = "default";
 /// ([`proposed_port`]).
 const FIRST_PROPOSED_PORT: u16 = 8581;
 
+/// The most draws one create of the id source of production answers: the same
+/// bound the bff puts on its session-id source, so a source that cannot answer
+/// stops instead of running on. The bound is per create, not per manager: a
+/// node holds its record's ids, not a count of the draws since the service
+/// started, and one exhausted draw must not stop every later create.
+const ID_DRAW_MAX: usize = 64;
+
+/// The id source of production: 4 of the OS's random bytes per draw, as std
+/// has no stable random source (pai-bff's session ids draw the same way). The
+/// draw cap is the create's, not this closure's: [`generated_id`] asks for at
+/// most [`ID_DRAW_MAX`] draws and is refused when the source is spent. A call
+/// that gets no bytes answers `None`, the way a spent source does.
+pub(crate) fn os_random() -> impl Fn() -> Option<[u8; 4]> + Send + Sync {
+    move || {
+        let mut bytes = [0u8; 4];
+        getrandom::fill(&mut bytes).ok().map(|()| bytes)
+    }
+}
+
 /// The last port a new instance is looked for at: the highest a socket carries.
 /// The walk of [`proposed_port`] runs from [`FIRST_PROPOSED_PORT`] to here.
 const LAST_PROPOSED_PORT: u16 = u16::MAX;
@@ -1037,6 +1056,13 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// [`FIRST_PROPOSED_PORT`] ..= [`LAST_PROPOSED_PORT`], narrowed by
     /// [`Self::with_port_search`].
     port_search: (u16, u16),
+    /// The 4 random bytes of one id draw (UL1b, "Amendment: generated ids,
+    /// instances named by label or engine:port"): `None` is the source running
+    /// out, which refuses the create with no byte written. The default is the
+    /// OS source ([`os_random`]); a test injects a scripted source through
+    /// [`Self::with_id_random`], so a drawn id is known and a clash is
+    /// reproducible.
+    id_random: Box<dyn Fn() -> Option<[u8; 4]> + Send + Sync>,
     /// Held by a write from its address check to its rename, so a check
     /// sees every write before it (and `write_served_file`'s one temp
     /// name per file is never shared). Taken only after the authorization:
@@ -1065,6 +1091,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             action_log: Box::new(NoActionLog),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
             port_search: (FIRST_PROPOSED_PORT, LAST_PROPOSED_PORT),
+            // The id source of `CreateInstance`: the OS source, so a
+            // built manager draws ids. A test injects a scripted one with
+            // [`Self::with_id_random`].
+            id_random: Box::new(os_random()),
             writing: std::sync::Mutex::new(()),
             not_converged: std::sync::Mutex::new(Vec::new()),
         }
@@ -1120,6 +1150,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`LAST_PROPOSED_PORT`].
     pub fn with_port_search(mut self, first: u16, last: u16) -> Self {
         self.port_search = (first, last);
+        self
+    }
+
+    /// This manager drawing the 4 bytes of a new id from `random` (a seeded
+    /// fake in a test), in place of the OS source.
+    pub fn with_id_random(
+        mut self,
+        random: impl Fn() -> Option<[u8; 4]> + Send + Sync + 'static,
+    ) -> Self {
+        self.id_random = Box::new(random);
         self
     }
 
@@ -2048,16 +2088,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // instance, so the page can point at the instance and at the profile
             // it really runs.
             if let Some(holder) = instance_profile_holder(&record, profile) {
+                // UL1b: the holder is named by its display name, the label
+                // else `<engine> :<port>` (`ARCHITECTURE.md`, "The display
+                // name"): the page names the instance with the name it shows.
                 return Err(ManagerError::InstanceProfileInUse(
                     profile.to_string(),
-                    holder,
+                    pai_core::ids::instance_display(&record, &holder),
                 ));
             }
             if let Some(owner) = instance_owning_profile(&record, profile) {
                 let runs = instance_profile_of(&record, &owner)
                     .or_else(|| record_key(&record, &owner, "ServerProfile"))
                     .unwrap_or_else(|| profile.to_string());
-                return Err(ManagerError::InstanceProfileInUse(runs, owner));
+                return Err(ManagerError::InstanceProfileInUse(
+                    runs,
+                    pai_core::ids::instance_display(&record, &owner),
+                ));
             }
             // The entry sections first, then the profile's own: every section
             // cut here is one the parse of the text returned listed, and the
@@ -2477,6 +2523,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             cfg.port = Some(port);
             let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
             self.check_binding(&mine, |id| id == instance)?;
+            // The port of an engine belongs to one instance of the node,
+            // whatever the host (UL1b, "Amendment: generated ids",
+            // "Uniqueness"): `check_binding` judges the whole address, and an
+            // engine answers its one port on every address of the node. The
+            // range check above bounds the port to what a socket carries, so a
+            // port that does not convert is no address of this node.
+            if let Ok(given) = u16::try_from(port) {
+                let engine = engine_of(&record, instance);
+                self.port_taken_by_engine(&record, instance, &engine, given)?;
+            }
             let text = pai_core::ini::text::set_key(&record, instance, "Port", &port.to_string());
             let text = if host.is_empty() {
                 pai_core::ini::text::remove_key(&text, instance, "Hostname")
@@ -2624,21 +2680,70 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         id: &str,
         instance_profile: &str,
     ) -> Result<u16, ManagerError> {
+        self.create_named(who, engine, id, instance_profile, "", "", "", false)
+            .map(|(_, port)| port)
+    }
+
+    /// The create behind `CreateInstance` and its UL1b shape: the caller's `id`
+    /// when it names one (`generate` off: the id is judged as every id of the
+    /// record is, the empty text included), a drawn id when `generate` is on
+    /// and the verb names none; the `label`, `hostname` and `port` of the UL1b
+    /// verb, each empty for the rule of the create that takes none (no `Label`
+    /// key, the server profile's bind, a port of the node's own). The answer is
+    /// the id and the port.
+    #[allow(clippy::too_many_arguments)]
+    fn create_named<W: AsRequester>(
+        &self,
+        who: &W,
+        engine: &str,
+        id: &str,
+        instance_profile: &str,
+        label: &str,
+        hostname: &str,
+        port: &str,
+        generate: bool,
+    ) -> Result<(String, u16), ManagerError> {
         let who = who.as_requester();
-        let run = || -> Result<u16, ManagerError> {
+        let run = || -> Result<(String, u16), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
-            if !crate::paths::valid_instance_id(id) {
-                return Err(one_value_refusal("instance-bad-id", id));
-            }
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let dir = crate::paths::engine_config_dir();
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
-            if pai_core::ini::parse_sections(&record)
-                .iter()
-                .any(|section| section.id == id)
+            // UL1b: a create that names no id (`generate`) DRAWS one, so a
+            // node's instances are named
+            // by what they run, and the caller names one only to keep a name
+            // of its own. The draw sits after every check that can refuse:
+            // a refused create draws no id and writes no byte
+            // (`ARCHITECTURE.md`, "Collisions"). A drawn id is no existing id
+            // and passes every other rule the caller's must; the draw itself
+            // runs under the `writing` lock this verb already holds, so two
+            // creates that race cannot take one id.
+            let drawn = generate;
+            if !drawn && !crate::paths::valid_instance_id(id) {
+                return Err(one_value_refusal("instance-bad-id", id));
+            }
+            // UL1b: the name the new verb is given, judged as `SetInstanceLabel`
+            // judges a label: the form `<engine> :<port>` is refused, so the
+            // fallback name of one instance is never taken for the label of
+            // another, and one label stands for one instance on the node. The
+            // new instance has no section yet, so no section is skipped.
+            let label = label.trim_matches([' ', '\t']);
+            if !label.is_empty() {
+                pai_core::checks::instance_label(label).map_err(ManagerError::Invalid)?;
+                if let Some(holder) = record_label_owner(&record, label) {
+                    return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "instance-label-taken",
+                        values: vec![label.to_string(), holder],
+                    }));
+                }
+            }
+            if !drawn
+                && pai_core::ini::parse_sections(&record)
+                    .iter()
+                    .any(|section| section.id == id)
             {
                 return Err(one_value_refusal("instance-exists", id));
             }
@@ -2661,15 +2766,58 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
+            let contents = std::fs::read_to_string(&path).map_err(io)?;
+            // UL1b: the address the new verb is given, read as
+            // `SetInstanceAddress` reads one: the host over the server profile's
+            // bind (the empty text leaves the profile's host), the port as the
+            // `Port` key's own check. An address of no host and no port is no
+            // address: the create writes none, the instance binding its server
+            // profile.
+            let host = hostname.trim();
+            let port_text = port.trim();
+            if host.chars().any(char::is_control) {
+                return Err(ManagerError::UnresolvableHost(host.to_string()));
+            }
+            let mut cfg = crate::server_cfg::from_text(&contents);
+            if !host.is_empty() {
+                cfg.hostname = Some(host.to_string());
+            }
+            let given = if port_text.is_empty() {
+                None
+            } else {
+                let bad_port = || {
+                    ManagerError::Invalid(pai_core::checks::Refusal {
+                        key: "not-whole-number-in-range",
+                        values: vec![
+                            "Port".to_string(),
+                            port_text.to_string(),
+                            pai_core::checks::PORT.start().to_string(),
+                            pai_core::checks::PORT.end().to_string(),
+                        ],
+                    })
+                };
+                let given = pai_core::ini::parse_int_in(port_text, &pai_core::checks::PORT)
+                    .ok_or_else(bad_port)?;
+                let given = u16::try_from(given).map_err(|_| bad_port())?;
+                cfg.port = Some(i32::from(given));
+                Some(given)
+            };
+            // The port of an engine belongs to one instance of the node on this
+            // node, whatever the host (UL1b, "Uniqueness"): a port the caller
+            // names that the engine already answers is refused naming the
+            // holder, BEFORE the rules of the shared address. The port the
+            // create proposes is a port no instance of the node binds, so the
+            // rule is judged on it after the proposal below.
+            if let Some(given) = given {
+                self.port_taken_by_engine(&record, id, engine, given)?;
+            }
             if let Some(holder) = record_profile_owner(&record, &server_profile) {
                 return Err(ManagerError::ServerProfileInUse(
                     server_profile.clone(),
                     holder,
                 ));
             }
-            let contents = std::fs::read_to_string(&path).map_err(io)?;
-            let mine = binding(&crate::server_cfg::from_text(&contents), &self.resolver)
-                .map_err(ManagerError::UnresolvableHost)?;
+            let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
             // The profile's address is judged against the instances that bind
             // it, the ones taking their address from a server profile. An
             // instance with a `Hostname` or a `Port` in its record section binds
@@ -2678,8 +2826,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // create proposes one.
             self.check_binding(&mine, |other| record_owns_address(&record, other))?;
             // The port answered before any write: a node holding every port of
-            // the range refuses, and the create leaves no file behind.
-            let port = proposed_port(self.port_search.0, self.port_search.1)?;
+            // the range refuses, and the create leaves no file behind. The new
+            // verb's port is the one the caller named, judged above; with none
+            // named, the create proposes the node's lowest free one.
+            let port = match given {
+                Some(given) => given,
+                None => proposed_port(&record, self.port_search.0, self.port_search.1)?,
+            };
+            self.port_taken_by_engine(&record, id, engine, port)?;
+            // UL1b: the id, drawn after every check that can refuse, so a
+            // refused create burns no draw and writes no byte. The draw runs
+            // under the `writing` lock this verb holds, against the ids of the
+            // record, so two creates that race cannot take one id.
+            let id = if drawn {
+                self.generated_id(&record)?
+            } else {
+                id.to_string()
+            };
             let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
             let render = pai_core::assign::render(
                 &on_disk("models.ini"),
@@ -2687,7 +2850,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 None,
             );
             write_served_file(
-                &crate::paths::instance_models(id).ok_or(ManagerError::InvalidId)?,
+                &crate::paths::instance_models(&id).ok_or(ManagerError::InvalidId)?,
                 &ConfigFile::Models,
                 &render,
                 &*self.group,
@@ -2698,13 +2861,34 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // is given an address of the node's own, never the address of the
             // server profile it runs, which several instances share: the first
             // port from [`FIRST_PROPOSED_PORT`] up that no section of the record
-            // holds. `SetInstanceAddress` is the verb that moves it later.
+            // holds, or the port the new verb named. `SetInstanceAddress` is the
+            // verb that moves it later.
+            //
+            // The drawn create's section carries the keys its own verbs write:
+            // the `Engine`, so the instance's name says what it runs and the
+            // node knows which engine answers which port (UL1b); the `Hostname`
+            // the caller named, the key `SetInstanceAddress` writes; and the
+            // `Label`, only when one was given, so an instance with none reads
+            // as the fallback `<engine> :<port>`. A create with a typed id
+            // writes the record of the create that has always been: none of
+            // these keys.
+            let mut extras: Vec<(&str, String)> = Vec::new();
+            if drawn {
+                extras.push(("Engine", engine.to_string()));
+                if !host.is_empty() {
+                    extras.push(("Hostname", host.to_string()));
+                }
+                if !label.is_empty() {
+                    extras.push(("Label", label.to_string()));
+                }
+            }
             append_record(
                 &dir.join(INSTANCES_FILE),
                 &record,
-                id,
+                &id,
                 instance_profile,
                 port,
+                &extras,
             )
             .map_err(io)?;
             // The pair the new instance converges to (IP3c): the record names it
@@ -2716,11 +2900,118 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if let Some(err) = self.write_failure(&pass) {
                 return Err(err);
             }
-            Ok(port)
+            Ok((id, port))
         };
         let answer = run();
         self.record_action("create_instance", id, Some(&who), &answer);
         answer
+    }
+
+    /// A new instance whose id the caller never types (UL1b, the new
+    /// `CreateInstance` of "Amendment: generated ids", ARCHITECTURE.md
+    /// "The id", "Collisions", "Uniqueness"): the same create, with the id
+    /// drawn and the name and the address the caller gives. The manager draws
+    /// 8 random lowercase hex digits from the injected source under the
+    /// `writing` lock, against every id of the record, drawing again on a
+    /// clash, so two concurrent creates cannot draw one id; `label` rides into
+    /// the section's `Label` (judged by `checks::instance_label`, so the form
+    /// `<engine> :<digits>` is refused and a label never reads as a fallback
+    /// name); `hostname` is read as `set_instance_address` reads it; `port` as
+    /// text, empty for the lowest free port of the node's range, and the port
+    /// is unique per engine on this node whatever the host, a clash refused
+    /// `AddressInUse` naming the holder by its DISPLAY name. The record section
+    /// carries `Engine`, the `Port` and the `Label` when one was given; the
+    /// answer is the new id and the port. Guarded as the create it replaces is:
+    /// the principal gate, `configure`, the `writing` lock, one action record
+    /// for the whole call.
+    pub fn create_instance_generated<W: AsRequester>(
+        &self,
+        who: &W,
+        engine: &str,
+        instance_profile: &str,
+        label: &str,
+        hostname: &str,
+        port: &str,
+    ) -> Result<(String, u16), ManagerError> {
+        self.create_named(
+            who,
+            engine,
+            "",
+            instance_profile,
+            label,
+            hostname,
+            port,
+            true,
+        )
+    }
+
+    /// The id of a new instance whose caller named none: 8 random lowercase hex
+    /// digits, drawn from `id_random` through [`pai_core::ids::generate_id`] and
+    /// skipped while the record `record` holds the id it drew
+    /// (`ARCHITECTURE.md`, "Collisions"). The caller holds the `writing` lock,
+    /// so the record read is the record the id is written to, and two creates
+    /// that race cannot take one id. A source that runs out is refused with no
+    /// byte written: a node cannot name an instance it cannot draw a name for.
+    fn generated_id(&self, record: &str) -> Result<String, ManagerError> {
+        let taken = |id: &str| {
+            pai_core::ini::parse_sections(record)
+                .iter()
+                .any(|section| section.id == id)
+        };
+        let mut draws = std::iter::from_fn(|| (self.id_random)()).take(ID_DRAW_MAX);
+        pai_core::ids::generate_id(taken, &mut draws).ok_or_else(|| {
+            ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "no-id-space",
+                values: vec![ID_DRAW_MAX.to_string()],
+            })
+        })
+    }
+
+    /// UL1b's port rule (`ARCHITECTURE.md`, "Amendment: generated ids",
+    /// "Uniqueness"): the port of an engine belongs to one instance of the node,
+    /// whatever the host, so a port the `engine` already answers is refused
+    /// [`ManagerError::AddressInUse`] naming the holder by its display name, the
+    /// label else `<engine> :<port>` ([`pai_core::ids::instance_display`]): the
+    /// name every address refusal of the manager gives, never an id the caller
+    /// of the web never saw. The instance `id` whose address is judged is out of
+    /// the walk: it holds the port for the reason the check is about. The walk
+    /// is the sections of the record itself, not the ids a read of the file
+    /// accepts: a port a section carries is held, whatever the section's shape,
+    /// so a section whose profile reads as nothing still keeps its port out of
+    /// the proposal. A section carrying no `Port` key binds the port of the
+    /// server profile it runs, so its engine is read from that profile too, and
+    /// a section of no engine at all binds no engine's port and is passed over.
+    fn port_taken_by_engine(
+        &self,
+        record: &str,
+        id: &str,
+        engine: &str,
+        port: u16,
+    ) -> Result<(), ManagerError> {
+        for section in pai_core::ini::parse_sections(record) {
+            let other = section.id;
+            if other == id || engine_of(record, &other) != engine {
+                continue;
+            }
+            let held = match record_key(record, &other, "Port") {
+                Some(held) => held,
+                None => match instance_cfg(&other) {
+                    Some(cfg) => cfg.port_or_default().to_string(),
+                    None => continue,
+                },
+            };
+            // A `Port` a hand edit wrote outside a port (0, 70000) holds
+            // nothing, as a value that is no number at all does.
+            let Some(held) = pai_core::ini::parse_int_in(&held, &pai_core::checks::PORT) else {
+                continue;
+            };
+            if u16::try_from(held) == Ok(port) {
+                return Err(ManagerError::AddressInUse(pai_core::ids::instance_display(
+                    record, &other,
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Removes the instance `id`: its unit, the
@@ -2764,7 +3055,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             let state = self.service.status(id).map_err(ManagerError::Service)?;
             if !matches!(state, UnitState::Inactive | UnitState::Failed) {
-                return Err(one_value_refusal("instance-running", id));
+                // UL1b: the refusal names the instance by its display name, the
+                // label else `<engine> :<port>`, never by an id the caller of
+                // the web never saw (`ARCHITECTURE.md`, "The display name").
+                return Err(one_value_refusal(
+                    "instance-running",
+                    &pai_core::ids::instance_display(&record, id),
+                ));
             }
             self.service.remove(id).map_err(ManagerError::Service)?;
             // The whole pair, and the record of the pair the last launch applied
@@ -2858,6 +3155,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         .get("Hostname")
                         .map(|v| v.trim().to_string())
                         .filter(|v| !v.is_empty()),
+                    display: pai_core::ids::instance_display(&record, &section.id),
                 }
             })
             .collect();
@@ -3881,11 +4179,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`crate::paths::instance_ids`], the ids a section of the record carries
     /// and the manager accepts: a section whose name is no instance id is
     /// never run (`launch::instance_command`'s `InvalidId`), so it holds no
-    /// address.
+    /// address. The holder is named by its display name, the label else
+    /// `<engine> :<port>` ([`pai_core::ids::instance_display`]), never by an
+    /// id the caller of the web never saw; the record is read once for the
+    /// whole walk, and one that cannot be read names the holder by its id.
+    /// Every caller holds the `writing` lock, so the read is
+    /// [`Self::read_record_locked`]'s.
     fn check_binding<F>(&self, mine: &Binding, skip: F) -> Result<(), ManagerError>
     where
         F: Fn(&str) -> bool,
     {
+        let record = self.read_record_locked().unwrap_or_default();
         for other in crate::paths::instance_ids() {
             if skip(&other) {
                 continue;
@@ -3898,7 +4202,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             };
             let theirs = binding(&cfg, &self.resolver);
             if theirs.is_ok_and(|b| addresses_collide(mine, &b)) {
-                return Err(ManagerError::AddressInUse(other));
+                return Err(ManagerError::AddressInUse(pai_core::ids::instance_display(
+                    &record, &other,
+                )));
             }
         }
         // The web service's address: no `bff.ini` is its default, a file that
@@ -4116,20 +4422,22 @@ fn read_record(path: &std::path::Path) -> std::io::Result<String> {
 
 /// Adds the section of the new instance to the record `path`, over the record
 /// text `existing` that is there: the header, its instance profile and the
-/// `Port` `port` it listens on, appended after every byte, so the notes of the
-/// other sections and the file's own spacing are untouched. A record whose
-/// last line has no ending gets a line ending of the file's own style first,
-/// so the section it ends with keeps the keys it names and the new header
-/// starts a line of its own. A record the install never copied is created by
-/// this. The section names no server profile and no `Hostname`: the instance
-/// profile is one step above the server profile (IP4b), and the address comes
-/// from the `Port` alone.
+/// `Port` `port` it listens on, then the `extras` keys of the create's own
+/// verbs (UL1b: `Engine`, `Hostname`, `Label`), appended after every byte, so
+/// the notes of the other sections and the file's own spacing are untouched.
+/// A record whose last line has no ending gets a line ending of the file's own
+/// style first, so the section it ends with keeps the keys it names and the
+/// new header starts a line of its own. A record the install never copied is
+/// created by this. The section names no server profile and no `Hostname`
+/// the create did not name: the instance profile is one step above the server
+/// profile (IP4b), and the address comes from the `Port` alone.
 fn append_record(
     path: &std::path::Path,
     existing: &str,
     id: &str,
     instance_profile: &str,
     port: u16,
+    extras: &[(&str, String)],
 ) -> std::io::Result<()> {
     use std::io::Write;
     let mut record = std::fs::OpenOptions::new()
@@ -4141,25 +4449,41 @@ fn append_record(
     }
     record.write_all(
         format!("[{id}]\n{INSTANCE_PROFILE_KEY} = {instance_profile}\nPort = {port}\n").as_bytes(),
-    )
+    )?;
+    for (key, value) in extras {
+        record.write_all(format!("{key} = {value}\n").as_bytes())?;
+    }
+    Ok(())
 }
 
 /// The port [`create_instance`](Manager::create_instance) gives a new instance:
 /// the first port of `first ..= last` the node holds nothing on. The ports the
-/// node holds are the address of every instance the record names with an id the
-/// manager accepts ([`crate::paths::instance_ids`]), read as its launch reads it
-/// ([`instance_cfg`]: the server profile's, with the record's `Hostname` and
-/// `Port` over it), so an instance whose section names no `Port` holds its
-/// server profile's port, and the web service's own `Listen` port
-/// ([`pai_core::bff_cfg::listen`]). A port outside the range is no answer, so a
-/// node holding every port of it is refused `no-free-port`, naming the two ends
-/// of the range it walked; the walk is bounded by `last`, it never runs past it.
-fn proposed_port(first: u16, last: u16) -> Result<u16, ManagerError> {
+/// node holds are read from the record text `record` itself: every section's
+/// `Port` key, and beside it the address of every instance the record names
+/// with an id the manager accepts ([`crate::paths::instance_ids`]), read as its
+/// launch reads it ([`instance_cfg`]: the server profile's, with the record's
+/// `Hostname` and `Port` over it), so an instance whose section names no `Port`
+/// holds its server profile's port, and the web service's own `Listen` port
+/// ([`pai_core::bff_cfg::listen`]). The record's own sections are walked
+/// because a port a section carries is held whatever the section can read as: a
+/// section whose profile names no file has no config to read, and its `Port`
+/// says the port it holds (`ARCHITECTURE.md`, "Amendment: generated ids",
+/// "Uniqueness"). A port outside the range is no answer, so a node holding
+/// every port of it is refused `no-free-port`, naming the two ends of the range
+/// it walked; the walk is bounded by `last`, it never runs past it.
+fn proposed_port(record: &str, first: u16, last: u16) -> Result<u16, ManagerError> {
     let mut held: Vec<u16> = Vec::new();
-    for id in crate::paths::instance_ids() {
-        if let Some(cfg) = instance_cfg(&id) {
+    for section in pai_core::ini::parse_sections(record) {
+        if let Some(held_port) = record_key(record, &section.id, "Port") {
             // A `Port` a hand edit wrote outside a port (0, 70000) holds
             // nothing, as a value that is no number at all does.
+            if let Some(port) = pai_core::ini::parse_int_in(&held_port, &pai_core::checks::PORT) {
+                if let Ok(port) = u16::try_from(port) {
+                    held.push(port);
+                }
+            }
+        }
+        if let Some(cfg) = instance_cfg(&section.id) {
             if let Ok(port) = u16::try_from(cfg.port_or_default()) {
                 held.push(port);
             }
@@ -4456,6 +4780,15 @@ fn record_owns_address(text: &str, id: &str) -> bool {
     record_key(text, id, "Hostname").is_some() || record_key(text, id, "Port").is_some()
 }
 
+/// The engine the instance `id` runs, read from its section of the record text
+/// `text`: the `Engine` key the create of UL1b writes. A section of the record
+/// that predates it names none, and the fallback is the one engine of a node
+/// ([`ENGINE`], as [`known_engine`] knows it): the engine a server profile of
+/// that shape runs.
+fn engine_of(text: &str, id: &str) -> String {
+    record_key(text, id, "Engine").unwrap_or_else(|| ENGINE.to_string())
+}
+
 /// The first section of the record text `text` that runs the server profile
 /// `profile` AT the profile's own address: it names `profile` in its own
 /// `ServerProfile` key and carries no address of its own. That is the instance
@@ -4477,6 +4810,24 @@ fn record_profile_owner(text: &str, profile: &str) -> Option<String> {
                 .get("ServerProfile")
                 .is_some_and(|name| name.trim() == profile)
                 && !(held("Hostname") || held("Port"))
+        })
+        .map(|section| section.id)
+}
+
+/// The first section of the record text `text` that carries the label `label`,
+/// compared as [`Manager::set_instance_label`] compares a label: trimmed, and
+/// ignoring letter case, so one label names one instance on the node. A create
+/// of a new instance reads the record before its section exists, so the section
+/// it is writing is never one of the ones found.
+fn record_label_owner(text: &str, label: &str) -> Option<String> {
+    let taken = label.trim().to_lowercase();
+    pai_core::ini::parse_sections(text)
+        .into_iter()
+        .find(|section| {
+            section
+                .keys
+                .get("Label")
+                .is_some_and(|held| held.trim().to_lowercase() == taken)
         })
         .map(|section| section.id)
 }

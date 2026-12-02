@@ -32,6 +32,10 @@ ash = { version = "0.38", default-features = false, features = ["loaded"] }
 # the drift rule is judged on the pair's own bytes (IP3c); the version already in
 # the lock.
 sha2 = "0.10"
+# The bytes of a generated instance id (manager/service.rs's `os_random`): the
+# OS's source, as std has no stable one; the version already in the lock
+# (pai-bff's session ids). No feature: the draw's `io::Error` is mapped by hand.
+getrandom = "0.3.4"
 
 # pai-manager's D-Bus service on the system bus (manager/dbus.rs). The
 # version already in the lock (accesskit, atspi, ashpd), so there is one zbus;

@@ -1072,6 +1072,7 @@ pub mod fake {
                     pending_restart: false,
                     instance_profile: None,
                     hostname: None,
+                    display: String::new(),
                 }],
                 fail_instances: None,
                 files: Files::default(),
@@ -1171,6 +1172,7 @@ pub mod fake {
                 pending_restart: false,
                 instance_profile: None,
                 hostname: None,
+                display: String::new(),
             }];
             self
         }
@@ -1487,6 +1489,7 @@ pub mod fake {
                 pending_restart: false,
                 instance_profile: None,
                 hostname: None,
+                display: String::new(),
             }])
         }
         fn status(&self, _id: &str) -> Result<InstanceState, ClientError> {

@@ -22,22 +22,24 @@ type NodeInfoRow = (String, String, String, String, Vec<NodeGpuRow>);
 
 /// The row `Instances` answers, as the client reads it: one D-Bus struct
 /// `(s id, s engine, s server_profile, q port, as profile_tags,
-/// as instance_tags, s label, s instance_profile, s hostname)`, the list
-/// `a(sssqasassss)`. Slice 13 puts the
+/// as instance_tags, s label, s instance_profile, s hostname, s display)`,
+/// the list `a(sssqasasssss)`. Slice 13 puts the
 /// server profile after the engine: a client that reads five fields never
 /// learns the name, and the only name left to it is the id, which is not
 /// the file the instance reads. Slice IL1 puts the label last, as `s`: the
 /// bus has no null, so the empty string carries "this instance has no
 /// label", the reading every other text of the row already has. IP4b
 /// appends the instance profile and the host the same way, each the empty
-/// string when the section names none.
+/// string when the section names none. UL1b appends the display name the
+/// same way, at the end: the label, else `<engine> :<port>`, so a client of
+/// an older row reads the fields it knows and never moves.
 #[test]
 fn the_instances_row_is_the_struct_with_the_server_profile() {
     assert_eq!(
         <InstanceRow as Type>::SIGNATURE.to_string(),
-        "(sssqasassss)",
+        "(sssqasasssss)",
         "the row is a struct of two strings, the profile, a uint16, two arrays of \
-         strings, the label, the instance profile and the host"
+         strings, the label, the instance profile, the host and the display name"
     );
 }
 

@@ -302,11 +302,14 @@ fn a_reply_that_is_not_json_is_other() {
 
 /// The list `Instances` answers, read as it is: the two tag lists kept
 /// apart and in the order the manager gave them, every row kept, and a
-/// manager with no instance answered an empty list.
+/// manager with no instance answered an empty list. The display name of UL1b
+/// rides the row as the manager wrote it, and a row of a manager that answers
+/// no `display` field reads empty, the way the label's missing field reads no
+/// label.
 #[test]
 fn the_instances_reply_is_the_list_the_manager_answers() {
     let (client, _) = client_on(input(&[json!({"ok": [
-        {"id": "default", "engine": "llama.cpp", "server_profile": "big", "port": 8080, "profile_tags": ["edge", "v2"], "instance_tags": []},
+        {"id": "default", "engine": "llama.cpp", "server_profile": "big", "port": 8080, "profile_tags": ["edge", "v2"], "instance_tags": [], "display": "Coding box"},
         {"id": "lan-2", "engine": "llama.cpp", "server_profile": "edge-2", "port": 8081, "profile_tags": [], "instance_tags": ["gpu"]},
         {"id": "solo", "engine": "llama.cpp", "server_profile": "", "port": 0, "profile_tags": [], "instance_tags": []},
     ]})]));
@@ -328,6 +331,9 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 // IP4b, and they read as none.
                 instance_profile: None,
                 hostname: None,
+                // UL1b: the manager's row carries the display name, and the
+                // client hands it over as it is.
+                display: "Coding box".into(),
             },
             InstanceInfo {
                 id: "lan-2".into(),
@@ -342,6 +348,9 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 pending_restart: false,
                 instance_profile: None,
                 hostname: None,
+                // UL1b: a row of a manager that answers no `display` is a row
+                // like any other, with no display on it.
+                display: String::new(),
             },
         ],
         "the row's fields, in the manager's order"
@@ -2018,5 +2027,42 @@ fn a_version_reply_of_another_shape_is_not_none() {
         client.version(),
         Err(ClientError::Unavailable),
         "no manager"
+    );
+}
+
+/// UL1b round 6: `create_instance` sends the NEW frame, which names no instance
+/// id (the manager draws it): the engine, the instance profile, the label, the
+/// hostname and the port, each its own field; and it answers the drawn id
+/// beside the port (`ARCHITECTURE.md`, "Amendment: generated ids", "The API").
+/// Written against the new shape `create_instance(engine, instance_profile,
+/// label, hostname, port) -> Result<(String, u16), ClientError>`.
+#[test]
+fn create_instance_sends_no_id_and_answers_the_drawn_id_and_port() {
+    let (client, sent) = client_on(input(&[json!({"ok": {"id": "0a1b2c3d", "port": 8581}})]));
+    let answer = client.create_instance("llama.cpp", "alpha", "Coding box", "127.0.0.1", 0);
+    assert_eq!(
+        answer.expect("the create answers"),
+        ("0a1b2c3d".to_string(), 8581),
+        "UL1b: the client answers the id the manager drew and the port"
+    );
+    let frames = sent_frames(&sent);
+    assert_eq!(frames.len(), 1, "UL1b: one frame is sent: {frames:?}");
+    assert!(
+        frames[0].get("instance").is_none(),
+        "UL1b: the create frame names no instance id: {}",
+        frames[0]
+    );
+    assert_eq!(
+        frames[0],
+        json!({
+            "method": "CreateInstance",
+            "engine": "llama.cpp",
+            "instance_profile": "alpha",
+            "label": "Coding box",
+            "hostname": "127.0.0.1",
+            "port": 0,
+        }),
+        "UL1b: the frame carries the engine, the instance profile, the label, \
+         the hostname and the port"
     );
 }

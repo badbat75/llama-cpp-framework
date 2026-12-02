@@ -91,8 +91,10 @@
 //!                                           SetBootEnabled, SetInstanceTags,
 //!                                           CreateServerProfile,
 //!                                           DeleteServerProfile
-//! {"ok":8581}                               CreateInstance (the port the
-//!                                           create proposed for the instance)
+//! {"ok":{"id":"0a1b2c3d","port":8581}}        CreateInstance (the drawn id
+//!                                           beside the port the create
+//!                                           proposed; the frame names no
+//!                                           instance)
 //! {"ok":{"running":["default"],
 //!         "notConverged":[{"instance":"lab","key":"no-model-profile-named",
 //!                          "args":["qwen3"]}]}}
@@ -526,29 +528,41 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         affected_of(&reply)
     }
 
-    /// `CreateInstance`: the three names the manager's rule asks for, the
-    /// instance's id sent as the frame's `instance`, the name every verb
-    /// keyed on an instance uses, and the instance profile the new instance
-    /// runs (IP4b). The frame names no port: the manager proposes the new
-    /// instance's own and answers it.
+    /// `CreateInstance`: the engine and the INSTANCE profile the new instance
+    /// runs, the label the web UI shows beside its id, the host and the port
+    /// (`0` naming none, the create then proposing the lowest free one). The
+    /// frame names no instance id: the manager draws it and answers the drawn
+    /// id beside the port (UL1b, `ARCHITECTURE.md`, "Amendment: generated
+    /// ids", "The API").
     fn create_instance(
         &self,
         engine: &str,
-        id: &str,
         instance_profile: &str,
-    ) -> Result<u16, ClientError> {
+        label: &str,
+        hostname: &str,
+        port: u16,
+    ) -> Result<(String, u16), ClientError> {
         let reply = self.call(self.guarded(
             "CreateInstance",
             &[
                 ("engine", json!(engine)),
-                ("instance", json!(id)),
                 ("instance_profile", json!(instance_profile)),
+                ("label", json!(label)),
+                ("hostname", json!(hostname)),
+                ("port", json!(port)),
             ],
         ))?;
+        let id = reply
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ClientError::Other(reply.to_string()))?
+            .to_string();
         let port = reply
-            .as_u64()
+            .get("port")
+            .and_then(Value::as_u64)
             .ok_or_else(|| ClientError::Other(reply.to_string()))?;
-        u16::try_from(port).map_err(|_| ClientError::Other(reply.to_string()))
+        let port = u16::try_from(port).map_err(|_| ClientError::Other(reply.to_string()))?;
+        Ok((id, port))
     }
 
     // The instance profile verbs, the frame fields named as the server profile
@@ -793,6 +807,11 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         // no instance profile and no host.
                         instance_profile: text(row, "instance_profile").filter(|t| !t.is_empty()),
                         hostname: text(row, "hostname").filter(|t| !t.is_empty()),
+                        // The display name appended to the row (UL1b): a row
+                        // of an older manager that answers no `display` reads
+                        // no display, the way a row answering no `label` reads
+                        // no label.
+                        display: text(row, "display").unwrap_or_default(),
                     })
                 }
                 _ => return Err(ClientError::Other(v.to_string())),

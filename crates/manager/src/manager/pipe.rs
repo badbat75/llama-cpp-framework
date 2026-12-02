@@ -40,7 +40,9 @@ pub const BAD_REQUEST: &str = "org.privateai.Manager1.Error.BadRequest";
 /// switch of an instance profile to another server profile (IP4a); 4 appends
 /// the instance profile and the host to the rows of `Instances` and
 /// `ListInstances`, and makes `CreateInstance` take the INSTANCE profile and
-/// answer the port it proposed for the new instance (IP4b).
+/// answer the port it proposed for the new instance (IP4b); UL1b amends
+/// `CreateInstance` to name the instance profile, the label, the host and the
+/// port and NO id, answering the drawn id beside the port.
 pub const PROTOCOL: u32 = 4;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
@@ -120,9 +122,11 @@ enum Request {
     CreateModelProfile(String, String, Vec<(String, String)>, Option<Principal>),
     /// `profile`: removes a switched-off, unassigned model profile.
     DeleteModelProfile(String, Option<Principal>),
-    /// `engine`, `instance`, `instance_profile`: creates an instance, answering
-    /// the port the create proposed for it (IP4b).
-    CreateInstance(String, String, String, Option<Principal>),
+    /// `engine`, `instance_profile`, `label`, `hostname`, `port`: creates an
+    /// instance whose id the manager DRAWS (UL1b, `ARCHITECTURE.md` "The
+    /// verb"), answering the drawn id beside the port. The frame's `port` is a
+    /// number, `0` naming none: the create then proposes the lowest free one.
+    CreateInstanceGenerated(String, String, String, String, u16, Option<Principal>),
     /// `instance`: removes an instance.
     RemoveInstance(String, Option<Principal>),
     /// Every server profile of the node, with the instance running it.
@@ -404,20 +408,25 @@ impl Request {
             "DeleteModelProfileAs" => {
                 Request::DeleteModelProfile(arg("profile")?, principal().map(Some)?)
             }
-            // The create of an instance: the engine, the id and the INSTANCE
-            // profile it runs (IP4b), the server profile one step behind it.
-            // The id is the frame's `instance`, the name every verb keyed on an
-            // instance uses.
-            "CreateInstance" => Request::CreateInstance(
+            // The create of an instance. The UL1b verb (`ARCHITECTURE.md`,
+            // "Amendment: generated ids", "The verb") names the engine, the
+            // INSTANCE profile, the label, the host and the port, and no id:
+            // the id is drawn and travels in the answer. The frame's `port` is
+            // a number (0: none, the create proposes one).
+            "CreateInstance" => Request::CreateInstanceGenerated(
                 arg("engine")?,
-                arg("instance")?,
                 arg("instance_profile")?,
+                arg("label")?,
+                arg("hostname")?,
+                port()?,
                 None,
             ),
-            "CreateInstanceAs" => Request::CreateInstance(
+            "CreateInstanceAs" => Request::CreateInstanceGenerated(
                 arg("engine")?,
-                arg("instance")?,
                 arg("instance_profile")?,
+                arg("label")?,
+                arg("hostname")?,
+                port()?,
                 principal().map(Some)?,
             ),
             // Its removal.
@@ -478,7 +487,9 @@ fn requester(caller: &Caller, principal: Option<Principal>) -> Result<Requester,
 /// JSON `null` when the section has none: the pipe has a null, so the row says
 /// "no label" and not "an empty label". The instance profile the section runs
 /// and the `Hostname` its section sets are appended to the row (IP4b), each
-/// `null` when the section names none, the same spelling the label has.
+/// `null` when the section names none, the same spelling the label has. The
+/// display name is appended after them (UL1b), never `null`: the label, else
+/// `<engine> :<port>`, as the manager drew it.
 fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
     json!({
         "id": i.id,
@@ -496,6 +507,7 @@ fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
         "pendingRestart": i.pending_restart,
         "instance_profile": i.instance_profile,
         "hostname": i.hostname,
+        "display": i.display,
     })
 }
 
@@ -637,15 +649,34 @@ where
         Request::DeleteModelProfile(profile, principal) => requester(caller, principal)
             .and_then(|who| manager.delete_model_profile(&who, &profile))
             .map(affected_answer),
-        // A new instance. The reply is the port the create proposed for it
-        // (IP4b), answered before the record is written.
-        Request::CreateInstance(engine, instance, instance_profile, principal) => {
-            requester(caller, principal)
-                .and_then(|who| {
-                    manager.create_instance(&who, &engine, &instance, &instance_profile)
-                })
-                .map(|port| json!(port))
-        }
+        // A new instance whose id the manager drew (UL1b). The reply is the
+        // drawn id beside the port, the pair the caller of the web reads: it
+        // never named the id and cannot list it. The frame's `port` of 0 names
+        // none: the create then proposes the lowest free one, as the empty
+        // address text does in the core.
+        Request::CreateInstanceGenerated(
+            engine,
+            instance_profile,
+            label,
+            hostname,
+            port,
+            principal,
+        ) => requester(caller, principal)
+            .and_then(|who| {
+                manager.create_instance_generated(
+                    &who,
+                    &engine,
+                    &instance_profile,
+                    &label,
+                    &hostname,
+                    &if port == 0 {
+                        String::new()
+                    } else {
+                        port.to_string()
+                    },
+                )
+            })
+            .map(|(id, port)| json!({ "id": id, "port": port })),
         // Its removal.
         Request::RemoveInstance(instance, principal) => requester(caller, principal)
             .and_then(|who| manager.remove_instance(&who, &instance))

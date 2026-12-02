@@ -139,6 +139,8 @@ fn full_row(
         pending_restart,
         instance_profile: profile.map(str::to_string),
         hostname: hostname.map(str::to_string),
+        // UL1 STUB fill (UL1b): the fixture's row carries no display.
+        display: String::new(),
     }
 }
 
@@ -191,8 +193,10 @@ struct Fixture {
     set_profile: Result<Affected, ClientError>,
     /// What `set_instance_address` answers.
     set_address: Result<Affected, ClientError>,
-    /// What `create_instance` answers: the port the manager picked.
-    create: Result<u16, ClientError>,
+    /// What `create_instance` answers: the id the manager drew and the port it
+    /// picked (UL1b round 6: `ManagerClient::create_instance` answers
+    /// `(String, u16)`).
+    create: Result<(String, u16), ClientError>,
     /// How long every write call sleeps: the write that outlives the limit.
     write_delay: Duration,
     /// The last profile switch the fake was handed.
@@ -211,7 +215,7 @@ impl Default for Fixture {
             rows_fail: None,
             set_profile: Ok(affected()),
             set_address: Ok(affected()),
-            create: Ok(8581),
+            create: Ok(("two".to_string(), 8581)),
             write_delay: Duration::ZERO,
             last_set_profile: LastSetProfile::default(),
             last_set_address: LastSetAddress::default(),
@@ -224,6 +228,12 @@ impl Fixture {
     /// The pool of `pool()`.
     fn with_pool(self) -> Fixture {
         *self.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool();
+        self
+    }
+
+    /// The manager's create draws `id` and picks `port`.
+    fn drawn(mut self, id: &str, port: u16) -> Fixture {
+        self.create = Ok((id.to_string(), port));
         self
     }
 
@@ -455,9 +465,17 @@ impl ManagerClient for FakeManager {
     fn create_instance(
         &self,
         engine: &str,
-        id: &str,
         instance_profile: &str,
-    ) -> Result<u16, ClientError> {
+        _label: &str,
+        _hostname: &str,
+        _port: u16,
+    ) -> Result<(String, u16), ClientError> {
+        // UL1b round 6: the call carries no id; the log keeps the id the fake
+        // answers, which the older pins name as `two`.
+        let id = match &self.fixture.create {
+            Ok((id, _)) => id.clone(),
+            Err(_) => "two".to_string(),
+        };
         self.record(format!("create {engine} {id} {instance_profile}"));
         self.keep(
             &self.fixture.last_create,
@@ -1522,6 +1540,26 @@ async fn the_create_answers_the_id_and_the_port_it_picked() {
             "alpha".to_string()
         ),
         "one call, the body's three words"
+    );
+}
+
+/// UL1b round 6: the 201 answers the id the MANAGER DREW, never the one the
+/// caller typed (that id does not exist: the manager names the instance), and
+/// the port it picked.
+#[tokio::test]
+async fn the_create_answers_the_id_the_manager_drew_not_the_typed_one() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .drawn("0a1b2c3d", 8582)
+            .used(&[("default", Some("alpha"))]),
+    );
+    let (reply, _) = app
+        .create(r#"{"engine": "llama.cpp", "id": "typed", "instanceProfile": "alpha"}"#)
+        .await;
+    reply.assert_json(
+        StatusCode::CREATED,
+        &json!({ "id": "0a1b2c3d", "port": 8582 }),
     );
 }
 

@@ -668,10 +668,11 @@ pub(crate) fn manager_pipe_client_e2e() {
     // answers the label beside the id, the accepted text lands trimmed, the
     // empty text REMOVES the key, and every refusal is the core's own error
     // with the record untouched. The label is metadata: no unit is touched and
-    // the instance runs the whole time.
+    // the instance runs the whole time. UL1b adds the display name to the row:
+    // the label, else `<engine> :<port>` of the section.
     {
         let seeded =
-            "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = big\nLabel = GPU box\n";
+            "[default]\nServerProfile = default\nPort = 8080\n\n[lan-2]\nServerProfile = big\nLabel = GPU box\n";
         std::fs::write(sys.join("instances.ini"), seeded).expect("record");
         let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect(name);
 
@@ -698,10 +699,14 @@ pub(crate) fn manager_pipe_client_e2e() {
                 .instances()
                 .expect("instances")
                 .iter()
-                .map(|r| (r.id.as_str(), r.label.as_deref()))
+                .map(|r| (r.id.as_str(), r.label.as_deref(), r.display.as_str()))
                 .collect::<Vec<_>>(),
-            vec![("default", None), ("lan-2", Some("GPU box"))],
-            "the label of the section, and no label for a section that names none"
+            vec![
+                ("default", None, "llama.cpp :8080"),
+                ("lan-2", Some("GPU box"), "GPU box")
+            ],
+            "the label of the section, and no label for a section that names none: the row's \
+             display is that label, else the engine and the port of the section"
         );
         assert_eq!(asked(&c), vec![], "the list is answered with no identity");
 
@@ -712,7 +717,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             text_of("instances.ini"),
-            "[default]\nServerProfile = default\nLabel = Coding box\n\n[lan-2]\nServerProfile = big\nLabel = GPU box\n",
+            "[default]\nServerProfile = default\nPort = 8080\nLabel = Coding box\n\n[lan-2]\nServerProfile = big\nLabel = GPU box\n",
             "the key written trimmed, every other byte of the record kept"
         );
         assert_eq!(
@@ -721,10 +726,15 @@ pub(crate) fn manager_pipe_client_e2e() {
             "the guarded call a write is: configure asked of the caller"
         );
         assert_eq!(calls(&c), vec![], "a relabel touches no unit");
+        let after_write = client.instances().expect("instances");
         assert_eq!(
-            client.instances().expect("instances")[0].label.as_deref(),
-            Some("Coding box"),
-            "the write reads back over the same frame"
+            (
+                after_write[0].label.as_deref(),
+                after_write[0].display.as_str()
+            ),
+            (Some("Coding box"), "Coding box"),
+            "the write reads back over the same frame: the label, and the display that is the \
+             label"
         );
 
         assert_eq!(
@@ -737,10 +747,15 @@ pub(crate) fn manager_pipe_client_e2e() {
             seeded,
             "the Label line is removed, never left empty"
         );
+        let after_clear = client.instances().expect("instances");
         assert_eq!(
-            client.instances().expect("instances")[0].label,
-            None,
-            "the cleared label is no label, and the UI falls back to engine and port"
+            (
+                after_clear[0].label.as_deref(),
+                after_clear[0].display.as_str()
+            ),
+            (None, "llama.cpp :8080"),
+            "the cleared label is no label, and the row's display is the engine and the port of \
+             the section"
         );
 
         // An instance writing the label it already carries is not a clash with
@@ -807,7 +822,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             text_of("instances.ini"),
-            "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = big\nLabel = GPU BOX\n",
+            "[default]\nServerProfile = default\nPort = 8080\n\n[lan-2]\nServerProfile = big\nLabel = GPU BOX\n",
             "the file holds the new case, every other byte kept"
         );
         assert_eq!(
@@ -825,7 +840,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             text_of("instances.ini"),
-            "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = big\nLabel = GPU BOX\n",
+            "[default]\nServerProfile = default\nPort = 8080\n\n[lan-2]\nServerProfile = big\nLabel = GPU BOX\n",
             "the refusal wrote nothing"
         );
         hang_up(server, client);
@@ -1123,15 +1138,25 @@ pub(crate) fn manager_pipe_client_e2e() {
         let profile = sys.join("server@pipe-i.ini");
         std::fs::write(&profile, "[Server]\nPort = 8123\nHostname = 127.0.0.1\n")
             .expect("free profile");
-        let render = sys.join("models@pipe-i.ini");
         let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect(name);
 
+        let (id, port) = client
+            .create_instance("llama.cpp", "pipe-i", "", "", 0)
+            .expect("a create of an instance profile the pool has");
         assert_eq!(
-            client.create_instance("llama.cpp", "pipe-i", "pipe-i"),
-            Ok(8581),
-            "a new id of an instance profile nothing else names, answering the port \
-             the create proposed"
+            port, 8581,
+            "the create answers the port it proposed, beside the id it drew"
         );
+        assert_eq!(
+            id.len(),
+            8,
+            "the id is drawn by the manager, 8 lowercase hex digits: {id}"
+        );
+        assert!(
+            id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+            "{id}"
+        );
+        let render = sys.join(format!("models@{id}.ini"));
         assert_eq!(
             *calls(&c),
             Vec::<Call>::new(),
@@ -1140,13 +1165,13 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             &text_of("instances.ini")[seed.len()..],
-            "[pipe-i]\nInstanceProfile = pipe-i\nPort = 8581\n",
+            format!("[{id}]\nInstanceProfile = pipe-i\nPort = 8581\nEngine = llama.cpp\n"),
             "the section is appended, naming the instance profile and carrying the port the \
              create proposed (the first free one at or above 8581: no section of this \
              seed's record holds a `Port`), every byte before it the seed's"
         );
         assert_eq!(
-            text_of("models@pipe-i.ini"),
+            text_of(&format!("models@{id}.ini")),
             pai_core::assign::render(&presets, "", None),
             "the render is the pool with the new instance assigned nothing"
         );
@@ -1155,16 +1180,16 @@ pub(crate) fn manager_pipe_client_e2e() {
             "the new instance has no model profile"
         );
         assert!(
-            !sys.join("models@pipe-i.ini.tmp").exists(),
+            !sys.join(format!("models@{id}.ini.tmp")).exists(),
             "no temp file is left"
         );
         assert_eq!(
-            client.boot_enabled("pipe-i"),
+            client.boot_enabled(&id),
             Ok(false),
             "a new instance starts at boot off"
         );
         let rows = client.instances().expect("instances");
-        let new = rows.iter().find(|r| r.id == "pipe-i").expect("listed");
+        let new = rows.iter().find(|r| r.id == id).expect("listed");
         assert_eq!(
             (new.engine.as_str(), new.server_profile.as_deref(), new.port),
             ("llama.cpp", Some("pipe-i"), 8581),
@@ -1178,25 +1203,18 @@ pub(crate) fn manager_pipe_client_e2e() {
         let seeded = text_of("instances.ini");
         for (answer, want) in [
             (
-                client.create_instance("vllm", "pipe-q", "pipe-i"),
+                client.create_instance("vllm", "pipe-i", "", "", 0),
                 Err(ClientError::Invalid(Refusal {
                     key: "unknown-engine",
                     values: vec!["vllm".into()],
                 })),
             ),
             (
-                client.create_instance("llama.cpp", "pipe-i", "pipe-i"),
-                Err(ClientError::Invalid(Refusal {
-                    key: "instance-exists",
-                    values: vec!["pipe-i".into()],
-                })),
-            ),
-            (
-                client.create_instance("llama.cpp", "pipe-z", "nosuch"),
+                client.create_instance("llama.cpp", "nosuch", "", "", 0),
                 Err(ClientError::NoInstanceProfile("nosuch".into())),
             ),
             (
-                client.create_instance("llama.cpp", "pipe-z", "broken"),
+                client.create_instance("llama.cpp", "broken", "", "", 0),
                 Err(ClientError::ServerProfileInUse(
                     "broken".into(),
                     "broken".into(),
@@ -1207,25 +1225,13 @@ pub(crate) fn manager_pipe_client_e2e() {
             assert_eq!(text_of("instances.ini"), seeded, "{want:?}");
             assert!(!sys.join("models@pipe-z.ini").exists(), "{want:?}");
         }
-        for id in ["../x", "A", "", "a_b"] {
-            assert_eq!(
-                client.create_instance("llama.cpp", id, "pipe-i"),
-                Err(ClientError::Invalid(Refusal {
-                    key: "instance-bad-id",
-                    values: vec![id.into()],
-                })),
-                "an id the rule refuses"
-            );
-            assert_eq!(text_of("instances.ini"), seeded, "{id}");
-        }
-
         // The remove: the record's section and the render go, the profile, the
         // pool, and every other instance stay.
         let before = calls(&c);
-        assert_eq!(client.remove_instance("pipe-i"), Ok(()));
+        assert_eq!(client.remove_instance(&id), Ok(()));
         assert_eq!(
             calls(&c)[before.len()..],
-            [Call::Status("pipe-i".into()), Call::Remove("pipe-i".into())],
+            [Call::Status(id.clone()), Call::Remove(id.clone())],
             "the state is read before the unit is removed, once"
         );
         assert_eq!(
@@ -1246,7 +1252,7 @@ pub(crate) fn manager_pipe_client_e2e() {
             "another instance's profile is its own"
         );
         assert_eq!(
-            client.remove_instance("pipe-i"),
+            client.remove_instance(&id),
             Err(ClientError::NoInstance),
             "a second remove has nothing to remove"
         );
@@ -1278,8 +1284,8 @@ pub(crate) fn manager_pipe_client_e2e() {
         assert_eq!(
             calls(&c)[before.len()..],
             [
-                Call::Status("pipe-i".into()),
-                Call::Remove("pipe-i".into()),
+                Call::Status(id.clone()),
+                Call::Remove(id.clone()),
                 Call::Status("lan-2".into()),
             ],
             "the refusals remove no unit: the state read is the one of `lan-2`, \
@@ -1302,10 +1308,10 @@ pub(crate) fn manager_pipe_client_e2e() {
         assert_eq!(
             client
                 .acting_for("alice")
-                .create_instance("llama.cpp", "../x", "default"),
+                .create_instance("vllm", "default", "", "", 0),
             Err(ClientError::Invalid(Refusal {
-                key: "instance-bad-id",
-                values: vec!["../x".into()],
+                key: "unknown-engine",
+                values: vec!["vllm".into()],
             })),
             "the member's create reaches the core's own check"
         );
@@ -1317,7 +1323,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         assert_eq!(
             client
                 .acting_for("bob")
-                .create_instance("llama.cpp", "as-i", "default"),
+                .create_instance("llama.cpp", "default", "", "", 0),
             Err(ClientError::NotAuthorized),
             "bob is no member of the administrators"
         );
@@ -1339,10 +1345,9 @@ pub(crate) fn manager_pipe_client_e2e() {
         assert_eq!(
             std::fs::read_to_string(sys.join("instances.ini")).expect("record"),
             seed,
-            "nothing was written: no create of a bad id, nothing for a principal \
-             outside `pai`"
+            "nothing was written: no create of an unknown engine, nothing for a \
+             principal outside `pai`"
         );
-        assert!(!sys.join("models@as-i.ini").exists(), "no render either");
         hang_up(server, client);
     }
 
@@ -1373,11 +1378,10 @@ pub(crate) fn manager_pipe_client_e2e() {
         .expect("free profile");
         std::fs::write(sys.join("instances.ini"), record).expect("record with no final newline");
 
-        assert_eq!(
-            client.create_instance("llama.cpp", "pipe-n", "pipe-n"),
-            Ok(8581),
-            "{style}: a create over a record whose last line has no final newline"
-        );
+        let (new_id, port) = client
+            .create_instance("llama.cpp", "pipe-n", "", "", 0)
+            .expect("a create over a record with no final newline");
+        assert_eq!(port, 8581, "{style}: the port the create proposed");
         let text = std::fs::read_to_string(sys.join("instances.ini")).expect("record");
         assert!(
             text.starts_with(record),
@@ -1398,7 +1402,7 @@ pub(crate) fn manager_pipe_client_e2e() {
              the appended header lands on a line of its own: {text:?}"
         );
         assert_eq!(
-            key_of("pipe-n", "InstanceProfile").as_deref(),
+            key_of(&new_id, "InstanceProfile").as_deref(),
             Some("pipe-n"),
             "{style}: the record has a section of the new instance, naming the instance \
              profile the create was given: {text:?}"
@@ -1408,7 +1412,7 @@ pub(crate) fn manager_pipe_client_e2e() {
                 .instances()
                 .expect("instances")
                 .iter()
-                .any(|row| row.id == "pipe-n"),
+                .any(|row| row.id == new_id),
             "{style}: the new instance is listed: {text:?}"
         );
         hang_up(server, client);
@@ -2821,8 +2825,9 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
     }
     assert_eq!(
         client.set_instance_address("default", "127.0.0.1", "8681", &rec),
-        Err(ClientError::AddressInUse("lab".into())),
-        "the address another instance holds, naming it (`lab` binds 127.0.0.1:8681)"
+        Err(ClientError::AddressInUse("llama.cpp :8681".into())),
+        "the address another instance holds, naming it by its display name (`lab` binds \
+         127.0.0.1:8681)"
     );
     assert_eq!(
         client.set_instance_address("default", "127.0.0.1", "8590", &rec),
@@ -2879,15 +2884,15 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
         client.delete_instance_profile("default"),
         Err(ClientError::InstanceProfileInUse(
             "default".into(),
-            "default".into()
+            "llama.cpp :8595".into()
         )),
-        "the profile an instance runs, naming the instance"
+        "the profile an instance runs, naming the instance's display name"
     );
     assert_eq!(
         client.delete_instance_profile("lab"),
         Err(ClientError::InstanceProfileInUse(
             "default".into(),
-            "lab".into()
+            "llama.cpp :8692".into()
         )),
         "`lab` runs `default` since the switch above: the refusal names that instance"
     );
@@ -2918,28 +2923,26 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
     // The node's instances sit on 8595 (`default`, moved above) and 8692
     // (`lab`, moved above) and the web service on 8590, so the first free port
     // at or above 8581 is 8581, and the next create takes the next free one.
+    let (new_one, port) = client
+        .create_instance("llama.cpp", "edge", "", "", 0)
+        .expect("the create lands");
+    assert_eq!(port, 8581, "the create answers the first free port");
     assert_eq!(
-        client.create_instance("llama.cpp", "pipe-new", "edge"),
-        Ok(8581),
-        "the create lands, answering the first free port"
-    );
-    assert_eq!(
-        key_of(&record(), "pipe-new", "Port").as_deref(),
+        key_of(&record(), &new_one, "Port").as_deref(),
         Some("8581"),
         "the record's section carries the proposed port"
     );
     assert_eq!(
-        key_of(&record(), "pipe-new", "Hostname").as_deref(),
+        key_of(&record(), &new_one, "Hostname").as_deref(),
         None,
         "the create names no host: the profile's bind stands"
     );
+    let (new_two, port) = client
+        .create_instance("llama.cpp", "edge", "", "", 0)
+        .expect("the second create lands");
+    assert_eq!(port, 8582, "the second create is given the next free port");
     assert_eq!(
-        client.create_instance("llama.cpp", "pipe-new2", "edge"),
-        Ok(8582),
-        "the second create lands, given the next free port"
-    );
-    assert_eq!(
-        key_of(&record(), "pipe-new2", "Port").as_deref(),
+        key_of(&record(), &new_two, "Port").as_deref(),
         Some("8582"),
         "the second create is given the next free port, not 8581 again"
     );
@@ -3046,7 +3049,7 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
         client.delete_instance_profile("as-ip"),
         Err(ClientError::InstanceProfileInUse(
             "as-ip".into(),
-            "lab".into()
+            "llama.cpp :8692".into()
         )),
         "the profile the instance now runs is refused, naming it: the plain verb on \
          the bff's own connection is authorized as the bff"
@@ -4012,30 +4015,36 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             .find(|(k, _)| k == key)
             .map(|(_, v)| v)
     };
+    let (first, port) = client
+        .create_instance("llama.cpp", "free", "", "", 0)
+        .expect("IP4b 2: a create on an empty record");
     assert_eq!(
-        client.create_instance("llama.cpp", "first", "free"),
-        Ok(8581),
+        port, 8581,
         "IP4b 2: a create on an empty record answers 8581"
     );
     assert_eq!(
         (
-            key_of(&record(), "first", "InstanceProfile").as_deref(),
-            key_of(&record(), "first", "Port").as_deref(),
-            key_of(&record(), "first", "ServerProfile"),
-            key_of(&record(), "first", "Hostname"),
+            key_of(&record(), &first, "InstanceProfile").as_deref(),
+            key_of(&record(), &first, "Port").as_deref(),
+            key_of(&record(), &first, "ServerProfile"),
+            key_of(&record(), &first, "Hostname"),
         ),
         (Some("free"), Some("8581"), None, None),
         "IP4b 2: the section names the instance profile the create was given and carries \
          the port it answered: no server profile, no host"
     );
+    let (second, port) = client
+        .create_instance("llama.cpp", "free", "", "", 0)
+        .expect("IP4b 2: the second create");
     assert_eq!(
-        client.create_instance("llama.cpp", "second", "free"),
-        Ok(8582),
+        port, 8582,
         "IP4b 2: with 8581 taken, the create answers the next free one, and two instances \
          of one instance profile is no refusal"
     );
     assert_eq!(
-        client.create_instance("llama.cpp", "third", "nope"),
+        client
+            .create_instance("llama.cpp", "nope", "", "", 0)
+            .map(|_| ()),
         Err(ClientError::NoInstanceProfile("nope".into())),
         "IP4b 2: the third name is judged as an instance profile, and the refusal names it"
     );
@@ -4044,7 +4053,7 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             .into_iter()
             .map(|s| s.id)
             .collect::<Vec<_>>(),
-        vec!["first".to_string(), "second".to_string()],
+        vec![first.clone(), second.clone()],
         "IP4b 2: the refused create wrote no section"
     );
     hang_up(server, client);

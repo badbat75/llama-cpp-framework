@@ -248,6 +248,11 @@ pub struct InstanceInfo {
     pub pending_restart: bool,
     pub instance_profile: Option<String>,
     pub hostname: Option<String>,
+    /// The display name of the row, appended to it (UL1b): the label, else
+    /// `<engine> :<port>` (ARCHITECTURE.md, "The display name"). The manager
+    /// draws it from the section; a pipe row of a manager that answers no
+    /// `display` reads empty.
+    pub display: String,
 }
 
 /// One instance's not-converged reason: the keyed check that refused to write
@@ -565,19 +570,23 @@ pub trait ManagerClient {
             "this transport of the manager has no Instances".into(),
         ))
     }
-    /// Creates the instance `id` of the engine `engine`, pointing it at the
-    /// instance profile `instance_profile`: a name the pool has no section for
-    /// is [`ClientError::NoInstanceProfile`]. The manager proposes the
-    /// instance's port, the first free one at or above 8581, writes it into the
-    /// record's section and answers it (IP4b). Guarded as a write of a served
-    /// file is.
+    /// Creates an instance of the engine `engine`, pointing it at the instance
+    /// profile `instance_profile` and naming it `label` and `hostname`, on
+    /// `port` (`0` for none, the manager then proposes the lowest free one at or
+    /// above 8581): a name the pool has no section for is
+    /// [`ClientError::NoInstanceProfile`]. The manager DRAWS the instance's id,
+    /// writes the record's section and answers the drawn id beside the port
+    /// (UL1b, `ARCHITECTURE.md`, "Amendment: generated ids", "The API").
+    /// Guarded as a write of a served file is.
     fn create_instance(
         &self,
         engine: &str,
-        id: &str,
         instance_profile: &str,
-    ) -> Result<u16, ClientError> {
-        let _ = (engine, id, instance_profile);
+        label: &str,
+        hostname: &str,
+        port: u16,
+    ) -> Result<(String, u16), ClientError> {
+        let _ = (engine, instance_profile, label, hostname, port);
         Err(ClientError::Other(
             "this transport of the manager has no CreateInstance".into(),
         ))

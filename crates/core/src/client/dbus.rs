@@ -34,13 +34,21 @@
 //! NodeInfoAs(s principal)                (the same reply)
 //! ModelFiles() -> (s dir, a(sttbs) files, b truncated, (s key, as args))
 //! ModelFilesAs(s principal)              (the same reply)
-//! Instances() -> a(sssqasassss)   (id, engine, server profile, port, profile
+//! Instances() -> a(sssqasasssss)  (id, engine, server profile, port, profile
 //!                                   tags, instance tags, label, instance
-//!                                   profile, hostname: each empty when unset)
+//!                                   profile, hostname, display: each empty
+//!                                   when unset)
 //! InstanceStates() -> a(sbssasb)  (id, converged, reason key, reason args,
 //!                                   restart pending: the states of the apply)
-//! CreateInstance(s engine, s id, s instance_profile) -> (q port)
-//! CreateInstanceAs(s principal, s engine, s id, s instance_profile) (same)
+//! CreateInstance(s engine, s instance_profile, s label, s host, q port)
+//!                                   -> (s id, q port)  (UL1b: the verb names
+//!                                   no id, the manager draws it and answers
+//!                                   it beside the port; an empty label and
+//!                                   host name none, a port of 0 names none
+//!                                   and the create proposes one. The body of
+//!                                   the retired verb, `(s s s)`, is no call.)
+//! CreateInstanceAs(s principal, s engine, s instance_profile, s label,
+//!                                   s host, q port)     (same answer)
 //! ServerProfiles() -> a(ssqass)       (id, engine, port, tags, instance)
 //! Version() -> (s version, u protocol)
 //! ```
@@ -71,10 +79,13 @@ const UNKNOWN_METHOD: &str = "org.freedesktop.DBus.Error.UnknownMethod";
 
 /// One row of `Instances`, as the bus answers it: `(s id, s engine,
 /// s server_profile, q port, as profile_tags, as instance_tags, s label,
-/// s instance_profile, s hostname)`, the whole list one `a(sssqasassss)`. A
-/// section naming no server profile is the empty string, which the client reads
-/// as none; so is a section with no label, no instance profile or no host (the
-/// bus has no null). The last two fields are appended to the row (IP4b).
+/// s instance_profile, s hostname, s display)`, the whole list one
+/// `a(sssqasasssss)`. A section naming no server profile is the empty string,
+/// which the client reads as none; so is a section with no label, no instance
+/// profile or no host (the bus has no null). The last three fields are
+/// appended to the row: the instance profile and the host (IP4b), then the
+/// display name of UL1b (the label, else `<engine> :<port>`), so a client of
+/// an older row reads the fields it knows and never moves.
 type InstanceRow = (
     String,
     String,
@@ -82,6 +93,7 @@ type InstanceRow = (
     u16,
     Vec<String>,
     Vec<String>,
+    String,
     String,
     String,
     String,
@@ -672,21 +684,28 @@ impl ManagerClient for DbusClient {
         }?;
         affected_of(reply)
     }
-    /// `CreateInstance`: the engine, the id, and the instance profile the new
-    /// instance runs, the third name the manager's rule judges (IP4b). The
-    /// reply is the port the manager proposed for the new instance.
+    /// `CreateInstance`: the engine and the INSTANCE profile the new instance
+    /// runs, the label, the host and the port (`0` naming none), and no id:
+    /// the manager draws the instance's id and answers the drawn id beside the
+    /// port the create proposed (UL1b, `ARCHITECTURE.md`, "Amendment: generated
+    /// ids", "The API").
     fn create_instance(
         &self,
         engine: &str,
-        id: &str,
         instance_profile: &str,
-    ) -> Result<u16, ClientError> {
+        label: &str,
+        hostname: &str,
+        port: u16,
+    ) -> Result<(String, u16), ClientError> {
         let reply = match self.acting() {
             Some(principal) => self.call(
                 "CreateInstanceAs",
-                &(principal, engine, id, instance_profile),
+                &(principal, engine, instance_profile, label, hostname, port),
             ),
-            None => self.call("CreateInstance", &(engine, id, instance_profile)),
+            None => self.call(
+                "CreateInstance",
+                &(engine, instance_profile, label, hostname, port),
+            ),
         }?;
         body(reply)
     }
@@ -717,6 +736,7 @@ impl ManagerClient for DbusClient {
                     label,
                     instance_profile,
                     hostname,
+                    display,
                 )| {
                     // The states of the apply ride the sibling method, keyed by
                     // the id (IP3c review 6). A row the states do not name
@@ -746,6 +766,9 @@ impl ManagerClient for DbusClient {
                         instance_profile: (!instance_profile.is_empty())
                             .then_some(instance_profile),
                         hostname: (!hostname.is_empty()).then_some(hostname),
+                        // The display name appended to the row (UL1b), handed
+                        // over as the manager drew it.
+                        display,
                     }
                 },
             )

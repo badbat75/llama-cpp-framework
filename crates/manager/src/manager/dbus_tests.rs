@@ -450,17 +450,20 @@ pub(crate) fn manager_dbus_e2e() {
         }
     }
 
-    // ── Instances and the tags of an instance: `(a(sssqasassss))` and `(sas)` ─
+    // ── Instances and the tags of an instance: `(a(sssqasasssss))` and `(sas)` ─
     // `Instances` answers one row per instance: id, engine, the name of the
     // server profile its section names, port, the tags of that profile, the
     // tags of its own section, the label of slice IL1 and the instance profile
     // and the host IP4b appended (the bus has no null, so a section naming
-    // none answers the empty string). The name is there because the file the instance
+    // none answers the empty string), and UL1b appends the display name: the
+    // label, else `<engine> :<port>`. The name is there because the file the instance
     // runs is not named after the instance, and a client that reads a server
     // file cannot invent it. It asks nobody anything, as the list of ids does.
     // `SetInstanceTags` answers the unit and writes one key of one section.
     {
-        let seeded = "[default]\nServerProfile = default\nTags = gpu , edge \n";
+        // The section names its own Port: UL1b's display fallback reads the
+        // section's port, so a row shown by engine and port names one.
+        let seeded = "[default]\nServerProfile = default\nPort = 8080\nTags = gpu , edge \n";
         std::fs::write(sys.join("instances.ini"), seeded).expect("record");
         std::fs::write(
             sys.join("server@default.ini"),
@@ -477,9 +480,10 @@ pub(crate) fn manager_dbus_e2e() {
         let r = call(&client, "Instances", &()).expect("Instances");
         assert_eq!(
             r.body().signature().to_string(),
-            "a(sssqasassss)",
+            "a(sssqasasssss)",
             "an array of a struct of two strings, the server profile, a uint16, two \
-             arrays of strings, the label, the instance profile and the host"
+             arrays of strings, the label, the instance profile, the host and the display \
+             name: {r:?}"
         );
         assert_eq!(
             body::<
@@ -490,6 +494,7 @@ pub(crate) fn manager_dbus_e2e() {
                     u16,
                     Vec<String>,
                     Vec<String>,
+                    String,
                     String,
                     String,
                     String,
@@ -505,6 +510,9 @@ pub(crate) fn manager_dbus_e2e() {
                 String::new(),
                 String::new(),
                 String::new(),
+                // UL1b: the section has no label, so the row's display is the
+                // engine and the port of the same row.
+                "llama.cpp :8080".to_string(),
             )],
             "the server profile the section names, the port of that profile, its tags, \
              and the section's own trimmed, and no label, instance profile or host: the \
@@ -534,7 +542,7 @@ pub(crate) fn manager_dbus_e2e() {
         );
         assert_eq!(
             std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            "[default]\nServerProfile = default\nTags = edge,a-1\n",
+            "[default]\nServerProfile = default\nPort = 8080\nTags = edge,a-1\n",
             "the section's own Tags replaced in place, the list joined with a comma"
         );
 
@@ -558,7 +566,7 @@ pub(crate) fn manager_dbus_e2e() {
         );
         assert_eq!(
             std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            "[default]\nServerProfile = default\nTags = edge,a-1\n",
+            "[default]\nServerProfile = default\nPort = 8080\nTags = edge,a-1\n",
             "a refused list wrote nothing"
         );
 
@@ -579,7 +587,7 @@ pub(crate) fn manager_dbus_e2e() {
         }
         assert_eq!(
             std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            "[default]\nServerProfile = default\nTags = edge,a-1\n",
+            "[default]\nServerProfile = default\nPort = 8080\nTags = edge,a-1\n",
             "a body the method does not take writes nothing"
         );
         std::fs::write(
@@ -604,7 +612,7 @@ pub(crate) fn manager_dbus_e2e() {
         // so the blocks after read what they read without this block.
         let fixture = std::fs::read_to_string(sys.join("instances.ini")).expect("record");
         let profile = std::fs::read_to_string(sys.join("server@default.ini")).expect("profile");
-        let seeded = "[default]\nServerProfile = default\n\n[gpu-1]\nServerProfile = gpu-1\nLabel = GPU box\nnote = keep me\n";
+        let seeded = "[default]\nServerProfile = default\nPort = 8080\n\n[gpu-1]\nServerProfile = gpu-1\nLabel = GPU box\nnote = keep me\n";
         std::fs::write(sys.join("instances.ini"), seeded).expect("record");
         std::fs::write(
             sys.join("server@default.ini"),
@@ -617,7 +625,7 @@ pub(crate) fn manager_dbus_e2e() {
             FakeResolver::lan(),
         ));
         let (_server, client) = connect(&c, Some(":1.42"));
-        type Rows = Vec<(
+        type Rows = (
             String,
             String,
             String,
@@ -627,8 +635,10 @@ pub(crate) fn manager_dbus_e2e() {
             String,
             String,
             String,
-        )>;
-        let row = |id: &str, profile: &str, port: u16, label: &str| {
+            String,
+        );
+        type RowList = Vec<Rows>;
+        let row = |id: &str, profile: &str, port: u16, label: &str, display: &str| {
             (
                 id.to_string(),
                 "llama.cpp".to_string(),
@@ -639,23 +649,25 @@ pub(crate) fn manager_dbus_e2e() {
                 label.to_string(),
                 String::new(),
                 String::new(),
+                display.to_string(),
             )
         };
 
         let r = call(&client, "Instances", &()).expect("Instances");
         assert_eq!(
             r.body().signature().to_string(),
-            "a(sssqasassss)",
-            "the row grows by the label, the instance profile and the host at its end"
+            "a(sssqasasssss)",
+            "the row grows by the label, the instance profile, the host and the display \
+             name at its end"
         );
         assert_eq!(
-            body::<Rows>(&r),
+            body::<RowList>(&r),
             vec![
-                row("default", "default", 8080, ""),
-                row("gpu-1", "gpu-1", 0, "GPU box"),
+                row("default", "default", 8080, "", "llama.cpp :8080"),
+                row("gpu-1", "gpu-1", 0, "GPU box", "GPU box"),
             ],
-            "a section with no Label is the empty string, the engine and the port \
-             travel beside the label in the same row"
+            "a section with no Label is the empty string, and its display is the engine \
+             and the port of the same row; a labelled section's display is its label"
         );
 
         let r = call(&client, "SetInstanceLabel", &("default", "  Coding box "))
@@ -667,8 +679,13 @@ pub(crate) fn manager_dbus_e2e() {
         );
         assert_eq!(
             std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
-            "[default]\nServerProfile = default\nLabel = Coding box\n\n[gpu-1]\nServerProfile = gpu-1\nLabel = GPU box\nnote = keep me\n",
+            "[default]\nServerProfile = default\nPort = 8080\nLabel = Coding box\n\n[gpu-1]\nServerProfile = gpu-1\nLabel = GPU box\nnote = keep me\n",
             "the key written trimmed, every other byte of the record kept"
+        );
+        assert_eq!(
+            body::<RowList>(&call(&client, "Instances", &()).expect("Instances"))[0].9,
+            "Coding box",
+            "UL1b: the row's display is the label the write just landed"
         );
 
         assert!(
@@ -685,10 +702,12 @@ pub(crate) fn manager_dbus_e2e() {
             seeded,
             "the empty text removed the Label line, not left it empty"
         );
+        let after_clear = body::<RowList>(&call(&client, "Instances", &()).expect("Instances"));
         assert_eq!(
-            body::<Rows>(&call(&client, "Instances", &()).expect("Instances"))[0].6,
-            "",
-            "the row answers no label after the clear"
+            (after_clear[0].6.as_str(), after_clear[0].9.as_str()),
+            ("", "llama.cpp :8080"),
+            "the row answers no label after the clear, and its display is the engine and \
+             the port of the row"
         );
 
         for (args, kind, needle) in [
@@ -733,9 +752,14 @@ pub(crate) fn manager_dbus_e2e() {
             "an instance relabelling the case of its own label is no clash: ()"
         );
         assert_eq!(
-            body::<Rows>(&call(&client, "Instances", &()).expect("Instances"))[1].6,
+            body::<RowList>(&call(&client, "Instances", &()).expect("Instances"))[1].6,
             "GPU BOX",
             "the row carries the new case of gpu-1"
+        );
+        assert_eq!(
+            body::<RowList>(&call(&client, "Instances", &()).expect("Instances"))[1].9,
+            "GPU BOX",
+            "UL1b: and its display is that label"
         );
         assert_eq!(
             std::fs::read_to_string(sys.join("instances.ini")).unwrap(),
@@ -2259,8 +2283,12 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
     {
         let c = core();
         let (_server, client) = connect(&c, None);
-        let e = call(&client, "CreateInstance", &("llama.cpp", "db-1", "free"))
-            .expect_err("CreateInstance with no sender");
+        let e = call(
+            &client,
+            "CreateInstance",
+            &("llama.cpp", "free", "", "", 0u16),
+        )
+        .expect_err("CreateInstance with no sender");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
         let e = call(&client, "RemoveInstance", &("lan-2",)).expect_err("no sender");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
@@ -2275,78 +2303,69 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
         let c = core();
         let (_server, client) = connect(&c, Some(":1.42"));
 
-        let r = call(&client, "CreateInstance", &("llama.cpp", "db-1", "free"))
-            .expect("CreateInstance of a new id");
+        let r = call(
+            &client,
+            "CreateInstance",
+            &("llama.cpp", "free", "", "", 0u16),
+        )
+        .expect("CreateInstance of a new instance");
         assert_eq!(
             r.body().signature().to_string(),
-            "q",
-            "the reply is the port the create proposed (IP4b): a uint16"
+            "(sq)",
+            "the reply is the drawn id beside the port the create proposed (UL1b): \
+             a string and a uint16"
         );
-        assert_eq!(
-            body::<u16>(&r),
-            8581,
-            "the first free port at or above 8581"
-        );
+        let (id, port) = body::<(String, u16)>(&r);
+        assert_eq!(port, 8581, "the first free port at or above 8581");
         assert_eq!(
             record(),
-            "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n\
-             [db-1]\nInstanceProfile = free\nPort = 8581\n",
+            format!(
+                "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n\
+                 [{id}]\nInstanceProfile = free\nPort = {port}\nEngine = llama.cpp\n"
+            ),
             "the record gained the section naming the instance profile the create was \
-             given (IP4b) and carrying the port the create proposed (IP3a: the first \
-             free one at or above 8581, \
-             this node's instances sitting on 8080 and 8081 and the web service on \
-             8590)"
+             given (IP4b), the port the create proposed (IP3A: the first free one at or \
+             above 8581, this node's instances sitting on 8080 and 8081 and the web \
+             service on 8590), and the engine the drawn id runs (UL1b)"
         );
         assert!(
-            sys.join("models@db-1.ini").is_file(),
+            sys.join(format!("models@{id}.ini")).is_file(),
             "and the render the launch reads"
         );
 
+        let after_create = record();
+        let files_after_create = listing();
+
+        // The refusals the drawn create can answer: the id is drawn after every
+        // check, so the caller's id rules (`instance-exists`, `instance-bad-id`)
+        // are no call of this verb.
         for (body, kind, want, why) in [
             (
-                ("vllm", "db-2", "free"),
+                ("vllm", "free", "", "", 0u16),
                 "Invalid",
                 Some(refusal("unknown-engine", &["vllm"])),
                 "an engine the manager does not serve",
             ),
             (
-                ("llama.cpp", "lan-2", "free"),
-                "Invalid",
-                Some(refusal("instance-exists", &["lan-2"])),
-                "an id the record has",
-            ),
-            (
-                ("llama.cpp", "../x", "free"),
-                "Invalid",
-                Some(refusal("instance-bad-id", &["../x"])),
-                "an id the rule refuses",
-            ),
-            (
-                ("llama.cpp", "A", "free"),
-                "Invalid",
-                Some(refusal("instance-bad-id", &["A"])),
-                "an upper case id",
-            ),
-            (
-                ("llama.cpp", "db-3", "gone"),
+                ("llama.cpp", "gone", "", "", 0u16),
                 "NoInstanceProfile",
                 None,
                 "no instance profile of that name",
             ),
             (
-                ("llama.cpp", "db-3", "lan-2"),
+                ("llama.cpp", "lan-2", "", "", 0u16),
                 "ServerProfileInUse",
                 None,
                 "the profile an instance runs",
             ),
             (
-                ("llama.cpp", "db-3", "dupe"),
+                ("llama.cpp", "dupe", "", "", 0u16),
                 "AddressInUse",
                 None,
                 "the address of another instance",
             ),
             (
-                ("llama.cpp", "db-3", "badhost"),
+                ("llama.cpp", "badhost", "", "", 0u16),
                 "UnresolvableHost",
                 None,
                 "a host that does not resolve",
@@ -2365,25 +2384,26 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
         }
         assert_eq!(
             record(),
-            "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n\
-             [db-1]\nInstanceProfile = free\nPort = 8581\n",
+            after_create,
             "every refused create left the record as it was, the proposed port \
              included"
         );
-        assert!(
-            !sys.join("models@db-2.ini").exists() && !sys.join("models@db-3.ini").exists(),
-            "and wrote no render"
+        assert_eq!(
+            listing(),
+            files_after_create,
+            "every refused create wrote no file"
         );
 
         // The remove, of a unit seen stopped.
-        let r = call(&client, "RemoveInstance", &("db-1",)).expect("RemoveInstance");
+        let r = call(&client, "RemoveInstance", &(id.as_str(),)).expect("RemoveInstance");
         assert_eq!(
             r.body().signature().to_string(),
             String::new(),
             "the reply is the unit: ()"
         );
         assert!(
-            !record().contains("[db-1]") && !sys.join("models@db-1.ini").exists(),
+            !record().contains(&format!("[{id}]"))
+                && !sys.join(format!("models@{id}.ini")).exists(),
             "the section and the render are gone"
         );
         for (id, kind, want, why) in [
@@ -2409,37 +2429,44 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
 
         // The `As` forms are there, with the principal first, and gated:
         // this caller is not the bff's account.
+        let before_as = listing();
         let e = call(
             &client,
             "CreateInstanceAs",
-            &("alice", "llama.cpp", "db-as", "free"),
+            &("alice", "llama.cpp", "free", "", "", 0u16),
         )
         .expect_err("CreateInstanceAs from a caller that is not the bff");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
         let e = call(&client, "RemoveInstanceAs", &("alice", "lan-2"))
             .expect_err("RemoveInstanceAs from a caller that is not the bff");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
-        assert!(
-            !sys.join("models@db-as.ini").exists() && record().contains("[lan-2]"),
+        assert_eq!(
+            listing(),
+            before_as,
             "a refused `As` form wrote and removed nothing"
         );
 
         // The signatures: no less, no more, and of the agreed types.
         let before = listing();
         for e in [
-            call(&client, "CreateInstance", &("llama.cpp", "db-9")).expect_err("a body of (ss)"),
+            call(&client, "CreateInstance", &("llama.cpp", "free", "", ""))
+                .expect_err("a body of (ssss)"),
             call(
                 &client,
                 "CreateInstance",
-                &("llama.cpp", "db-9", "free", "more"),
+                &("llama.cpp", "free", "", "", 0u16, "more"),
             )
-            .expect_err("a body of (ssss)"),
-            call(&client, "CreateInstance", &(8080u16, "db-9", "free"))
+            .expect_err("a body of (ssssq) plus one"),
+            call(&client, "CreateInstance", &(8080u16, "free", "", "", 0u16))
                 .expect_err("a uint16 where the engine belongs"),
             call(&client, "RemoveInstance", &()).expect_err("no argument"),
             call(&client, "RemoveInstance", &("lan-2", "more")).expect_err("a body of (ss)"),
-            call(&client, "CreateInstanceAs", &("alice", "llama.cpp", "db-9"))
-                .expect_err("the profile missing"),
+            call(
+                &client,
+                "CreateInstanceAs",
+                &("alice", "llama.cpp", "free", "", ""),
+            )
+            .expect_err("the port missing"),
             call(&client, "RemoveInstanceAs", &("alice",)).expect_err("the id missing"),
         ] {
             assert!(
@@ -2477,26 +2504,29 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
     {
         let c = core_bff();
         let (_server, client) = connect(&c, Some(":1.9"));
-        call(
+        let r = call(
             &client,
             "CreateInstanceAs",
-            &("alice", "llama.cpp", "db-as", "free"),
+            &("alice", "llama.cpp", "free", "", "", 0u16),
         )
         .expect("CreateInstanceAs for a member of pai");
+        let (created, _) = body::<(String, u16)>(&r);
         assert!(
-            record().contains("[db-as]") && sys.join("models@db-as.ini").is_file(),
+            record().contains(&format!("[{created}]"))
+                && sys.join(format!("models@{created}.ini")).is_file(),
             "the create for the principal wrote"
         );
-        call(&client, "RemoveInstanceAs", &("alice", "db-as"))
+        call(&client, "RemoveInstanceAs", &("alice", created.as_str()))
             .expect("RemoveInstanceAs for a member of pai");
         assert!(
-            !record().contains("[db-as]") && !sys.join("models@db-as.ini").exists(),
+            !record().contains(&format!("[{created}]"))
+                && !sys.join(format!("models@{created}.ini")).exists(),
             "and its remove, for the principal, undid it"
         );
         let e = call(
             &client,
             "CreateInstanceAs",
-            &("bob", "llama.cpp", "db-as", "free"),
+            &("bob", "llama.cpp", "free", "", "", 0u16),
         )
         .expect_err("a principal outside pai");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
@@ -2504,7 +2534,7 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
             .expect_err("a principal outside pai");
         assert_eq!(e.0, err_name("NotAuthorized"), "{e:?}");
         assert!(
-            !sys.join("models@db-as.ini").exists() && record().contains("[lan-2]"),
+            record().contains("[lan-2]"),
             "and nothing was written for them"
         );
     }
@@ -2667,6 +2697,8 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
     let rows = |c: &Connection| -> Rows {
         body::<Rows>(&call(c, "InstanceProfiles", &()).expect("InstanceProfiles"))
     };
+    // The ids the create below draws, for the later blocks to name.
+    let mut drawn: Vec<(String, u16)> = Vec::new();
 
     // ── A caller with no sender: every verb is a configure write ───────────
     {
@@ -2956,7 +2988,10 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         )
         .expect_err("the address another instance holds (`lab` binds 0.0.0.0:8681)");
         assert_eq!(e.0, err_name("AddressInUse"), "{e:?}");
-        assert_eq!(e.1, "lab", "the refusal names who holds it");
+        assert_eq!(
+            e.1, "llama.cpp :8681",
+            "the refusal names who holds it, by its display name"
+        );
         let e = call(
             &client,
             "SetInstanceAddress",
@@ -2994,7 +3029,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         let parts = e.1.split('\u{1f}').collect::<Vec<_>>();
         assert_eq!(
             (parts.first().copied(), parts.get(1).copied()),
-            (Some("default"), Some("default")),
+            (Some("default"), Some("llama.cpp :8595")),
             "the profile and the instance that runs it, split by the separator: {e:?}"
         );
         let e = call(&client, "DeleteInstanceProfile", &("lab",))
@@ -3002,7 +3037,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         assert_eq!(e.0, err_name("InstanceProfileInUse"), "{e:?}");
         assert_eq!(
             e.1.split('\u{1f}').collect::<Vec<_>>(),
-            ["default", "lab"],
+            ["default", "llama.cpp :8681"],
             "the refusal names the instance the record points at `default`"
         );
         let before = pool();
@@ -3025,22 +3060,32 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         // `CreateInstance` proposes the port: `default` sits on 8595 (moved
         // above) and `lab` on 8681, so the first free port at or above 8581 is
         // 8581, and the next create takes the next free one.
-        call(&client, "CreateInstance", &("llama.cpp", "db-new", "lab"))
-            .expect("CreateInstance of a new id");
+        let r = call(
+            &client,
+            "CreateInstance",
+            &("llama.cpp", "lab", "", "", 0u16),
+        )
+        .expect("CreateInstance of a new instance");
+        drawn.push(body::<(String, u16)>(&r));
         assert_eq!(
-            key_of(&record(), "db-new", "Port").as_deref(),
+            key_of(&record(), &drawn[0].0, "Port").as_deref(),
             Some("8581"),
             "the record's section carries the proposed port"
         );
         assert_eq!(
-            key_of(&record(), "db-new", "Hostname").as_deref(),
+            key_of(&record(), &drawn[0].0, "Hostname").as_deref(),
             None,
             "the create names no host: the profile's bind stands"
         );
-        call(&client, "CreateInstance", &("llama.cpp", "db-new2", "lab"))
-            .expect("the second create");
+        let r = call(
+            &client,
+            "CreateInstance",
+            &("llama.cpp", "lab", "", "", 0u16),
+        )
+        .expect("the second create");
+        drawn.push(body::<(String, u16)>(&r));
         assert_eq!(
-            key_of(&record(), "db-new2", "Port").as_deref(),
+            key_of(&record(), &drawn[1].0, "Port").as_deref(),
             Some("8582"),
             "the second create is given the next free port, not 8581 again"
         );
@@ -3100,8 +3145,8 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         assert_eq!(e.0, err_name("InstanceProfileInUse"), "{e:?}");
         assert_eq!(
             e.1.split('\u{1f}').collect::<Vec<_>>(),
-            ["edge-as", "lab"],
-            "the refusal names the instance that runs it"
+            ["edge-as", "llama.cpp :8681"],
+            "the refusal names the instance's display, the one that runs it"
         );
         call(
             &client,
@@ -3118,7 +3163,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
             "the member's address write wrote the record"
         );
         assert_eq!(
-            key_of(&record(), "db-new", "Port").as_deref(),
+            key_of(&record(), &drawn[0].0, "Port").as_deref(),
             Some("8581"),
             "and leaves every other section alone"
         );
@@ -4561,4 +4606,147 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
             "{sender:?}: Version touches nothing"
         );
     }
+}
+
+/// E2E phase: UL1b review, the shape of the create verb on the bus
+/// (`ARCHITECTURE.md`, "Amendment: generated ids", "The verb"): `CreateInstance`
+/// takes the engine, the INSTANCE profile, the label, the host and the port, and
+/// NO id, so `(ssssq)`, and its reply is the id the manager drew beside the
+/// port, `(sq)`. The section it writes carries the drawn id, the label, the
+/// engine and the port. The body of the retired verb, `(sss)`, is no call and
+/// writes nothing.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_dbus_create_shape_e2e() {
+    use super::super::service::fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+    use zbus::blocking::connection::Builder;
+    use zbus::blocking::Connection;
+
+    type Core = Manager<FakeService, FakeAuthority, FakeResolver>;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("instances.ini"),
+        "[default]\nServerProfile = default\nPort = 8080\n",
+    )
+    .expect("record");
+    for (name, port) in [("default", 8080), ("free", 8123)] {
+        std::fs::write(
+            sys.join(format!("server@{name}.ini")),
+            format!("[Server]\nPort = {port}\nHostname = 127.0.0.1\n"),
+        )
+        .expect("profile");
+    }
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[default]\nServerProfile = default\n\n[free]\nServerProfile = free\n",
+    )
+    .expect("instance-profiles.ini");
+    std::fs::write(sys.join("models.ini"), "[*]\non = true\n").expect("pool");
+
+    let connect = |core: &Arc<Core>, sender: Option<&str>| -> (Connection, Connection) {
+        let (s0, s1) = UnixStream::pair().expect("socket pair");
+        let iface = ManagerInterface::new(core.clone());
+        let server = std::thread::spawn(move || {
+            Builder::async_io_unix_stream(s0)
+                .server(zbus::Guid::generate())
+                .expect("server guid")
+                .p2p()
+                .serve_at(OBJECT_PATH, iface)
+                .expect("serve_at")
+                .build()
+                .expect("server connection")
+        });
+        let client = Builder::async_io_unix_stream(s1)
+            .p2p()
+            .method_timeout(Duration::from_secs(10))
+            .build()
+            .expect("client connection");
+        if let Some(name) = sender {
+            client.inner().set_unique_name(name).expect("unique name");
+        }
+        (server.join().expect("server thread"), client)
+    };
+    let core = || -> Arc<Core> {
+        Arc::new(
+            Manager::new(
+                FakeService::new().stopped(),
+                FakeAuthority::new(true),
+                FakeResolver::lan(),
+            )
+            .with_group(FakeGroup::new())
+            .with_gpus(fakes::FakeGpus::new(&[("CUDA0", 400_000)]))
+            .with_id_random(fakes::Draws(&[[0x0a, 0x1b, 0x2c, 0x3d]]).call()),
+        )
+    };
+    fn call<B>(client: &Connection, method: &str, body: &B) -> Result<zbus::Message, zbus::Error>
+    where
+        B: serde::ser::Serialize + zbus::zvariant::DynamicType,
+    {
+        client.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), method, body)
+    }
+    let record = || std::fs::read_to_string(sys.join("instances.ini")).expect("record");
+
+    let c = core();
+    let (_server, client) = connect(&c, Some(":1.42"));
+
+    // The new body: (engine, instance profile, label, host, port).
+    let r = call(
+        &client,
+        "CreateInstance",
+        &("llama.cpp", "free", "Coding box", "127.0.0.1", 8699u16),
+    )
+    .expect("UL1b: CreateInstance of the (ssssq) body");
+    assert_eq!(
+        r.body().signature().to_string(),
+        "(sq)",
+        "UL1b: the reply carries the drawn id beside the port"
+    );
+    let (id, port): (String, u16) = r.body().deserialize().expect("reply body");
+    assert_eq!(
+        (id.as_str(), port),
+        ("0a1b2c3d", 8699),
+        "UL1b: the id is the drawn one, the port the one the verb was given"
+    );
+    let got = record();
+    let keys = |key: &str| -> Option<String> {
+        pai_core::ini::section_keys(&got, &id)
+            .into_iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value)
+    };
+    assert_eq!(
+        (
+            keys("InstanceProfile").as_deref(),
+            keys("Label").as_deref(),
+            keys("Engine").as_deref(),
+            keys("Port").as_deref(),
+        ),
+        (
+            Some("free"),
+            Some("Coding box"),
+            Some("llama.cpp"),
+            Some("8699")
+        ),
+        "UL1b: the section the verb wrote carries the profile, the label, the \
+         engine and the port it was given: {got}"
+    );
+
+    // The retired shape: a body of (sss) names no verb, and writes nothing.
+    let before = record();
+    let retired = call(&client, "CreateInstance", &("llama.cpp", "db-1", "free"))
+        .expect_err("UL1b: the (sss) body of the retired verb is no call");
+    assert!(
+        !record().contains("[db-1]"),
+        "UL1b: the call of the retired body wrote no record: {retired:?}"
+    );
+    assert_eq!(
+        record(),
+        before,
+        "UL1b: the call of the retired body left the record as it stood"
+    );
 }

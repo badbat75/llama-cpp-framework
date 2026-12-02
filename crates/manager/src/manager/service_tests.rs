@@ -115,6 +115,24 @@ pub(crate) mod fakes {
         }
     }
 
+    /// UL1b: a seeded fake of the id drawing source
+    /// ([`super::super::Manager::with_id_random`]): each draw hands out the
+    /// next 4 bytes of the fixed sequence, and a draw past the end answers
+    /// `None`, the source running out. `Copy`: phases hand the same sequence
+    /// to many managers and threads.
+    #[derive(Clone, Copy)]
+    pub struct Draws(pub &'static [[u8; 4]]);
+
+    impl Draws {
+        pub fn call(self) -> impl Fn() -> Option<[u8; 4]> + Send + Sync + 'static {
+            let at = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            move || {
+                let i = at.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                self.0.get(i).copied()
+            }
+        }
+    }
+
     /// A resolver over a fixed table; any other name does not resolve.
     pub struct FakeResolver {
         pub table: Vec<(&'static str, Vec<IpAddr>)>,
@@ -18164,7 +18182,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     }
     assert_eq!(
         m.set_instance_address(&alice, "default", "127.0.0.1", "8681", &rec),
-        Err(ManagerError::AddressInUse("lab".into())),
+        Err(ManagerError::AddressInUse("llama.cpp :8681".into())),
         "IP3a: an address another instance holds is refused, naming it (`lab` binds \
          0.0.0.0:8681)"
     );
@@ -18234,7 +18252,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         m.delete_instance_profile(&alice, "default"),
         Err(ManagerError::InstanceProfileInUse(
             "default".into(),
-            "default".into()
+            "First".into()
         )),
         "IP3a: the profile an instance runs is refused, naming the instance"
     );
@@ -19276,5 +19294,636 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
             vec!["ok", "ok", "refused", "refused", "refused", "refused"],
             "the accepted calls ok, every `As` refusal recorded as refused"
         );
+    }
+}
+
+/// E2E phase: UL1b 1, the id of a new instance is DRAWN, never typed
+/// (ARCHITECTURE.md, "Amendment: generated ids", "The id"): the new
+/// `CreateInstance` takes no id, draws 8 random lowercase hex digits from the
+/// injected source under the `writing` lock, answers the new id and the port,
+/// and the section it writes carries `Engine`, the `Port` and the `Label`. A
+/// label of the fallback form `<engine> :<digits>` is refused, so a label
+/// never reads as another instance's name.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_create_draws_id_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let seeded = || {
+        ip3fix_manager(&bff).with_id_random(
+            fakes::Draws(&[[0x0a, 0x1b, 0x2c, 0x3d], [0x11, 0xaa, 0x22, 0xbb]]).call(),
+        )
+    };
+    let alice = ip3fix_member(&bff, "alice");
+    let record = || std::fs::read_to_string(sys.join(INSTANCES_FILE)).unwrap_or_default();
+    let keys = |text: &str, section: &str| pai_core::ini::section_keys(text, section);
+    let key_of = |text: &str, section: &str, key: &str| -> Option<String> {
+        keys(text, section)
+            .into_iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
+    };
+
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+
+    // The draw: the source's first chunk, as 8 lowercase hex digits, and the
+    // port the node proposes first (8581: nothing of this node holds it).
+    let m = seeded();
+    let got = m.create_instance_generated(&alice, ENGINE, "lab", "Coding box", "", "");
+    let (id, port) = got.expect("UL1b: the create of a clean node lands");
+    assert_eq!(
+        (id.as_str(), port),
+        ("0a1b2c3d", 8581),
+        "UL1b: the id is the injected source's first chunk spelled as 8 lowercase \
+         hex digits, and the answer carries the id beside the proposed port"
+    );
+    assert_eq!(id.chars().count(), 8);
+    assert!(
+        id.chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+        "UL1b: the drawn id is 8 lowercase hex digits: {id}"
+    );
+    assert!(
+        crate::paths::valid_instance_id(&id),
+        "UL1b: the drawn id is a valid instance id unchanged (unit, service, \
+         section): {id}"
+    );
+    assert_eq!(
+        key_of(&record(), &id, "InstanceProfile").as_deref(),
+        Some("lab"),
+        "UL1b: the drawn section names the instance profile"
+    );
+    assert_eq!(
+        key_of(&record(), &id, "Port").as_deref(),
+        Some("8581"),
+        "UL1b: the section carries the port the create proposed"
+    );
+    assert_eq!(
+        key_of(&record(), &id, "Engine").as_deref(),
+        Some("llama.cpp"),
+        "UL1b: the section carries the engine, so `<engine> :<port>` names the \
+         instance forever"
+    );
+    assert_eq!(
+        key_of(&record(), &id, "Label").as_deref(),
+        Some("Coding box"),
+        "UL1b: the section carries the label the create was given"
+    );
+
+    // The second create: the next draw, and the next free port.
+    let (id2, port2) = m
+        .create_instance_generated(&alice, ENGINE, "lab", "", "", "")
+        .expect("UL1b: the second create lands");
+    assert_eq!(
+        (id2.as_str(), port2),
+        ("11aa22bb", 8582),
+        "UL1b: a create with no port gets 8581, then 8582, each under its own \
+         drawn id"
+    );
+    assert_eq!(
+        key_of(&record(), &id2, "Label").as_deref(),
+        None,
+        "UL1b: no label, no `Label` key: the instance is named by the engine \
+         and the port"
+    );
+    // The label rule rides the create: the form a display name takes, and the
+    // comment markers, refused whole (the checks landed in UL1a: this pin is the
+    // create APPLYING them, so a label never reads as a fallback name).
+    let before = record();
+    for (label, key) in [
+        ("llama.cpp :9000", "instance-bad-label"),
+        ("vllm :8581", "instance-bad-label"),
+        ("a;b", "comment-markers"),
+    ] {
+        assert_eq!(
+            seeded().create_instance_generated(&alice, ENGINE, "lab", label, "", ""),
+            Err(ip3fix_refusal(key, &[label])),
+            "UL1b: the create of the label `{label}` is refused `{key}`"
+        );
+    }
+    assert_eq!(
+        record(),
+        before,
+        "UL1b: every refused create wrote no record"
+    );
+}
+
+/// E2E phase: UL1b 2, a drawn id that clashes with an id of the record is
+/// DRAWN AGAIN (ARCHITECTURE.md, "Collisions"), and a source that runs out
+/// fails the create with nothing written.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_draw_clash_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    // A record the install left, its section named by the id the fake draws
+    // FIRST: that draw is taken, and the create draws again.
+    let seed = "[0a1b2c3d]\nServerProfile = lab\nPort = 8699\n";
+    std::fs::write(sys.join(INSTANCES_FILE), seed).expect(INSTANCES_FILE);
+
+    let m = ip3fix_manager(&bff)
+        .with_id_random(fakes::Draws(&[[0x0a, 0x1b, 0x2c, 0x3d], [0x11, 0xaa, 0x22, 0xbb]]).call());
+    let (id, port) = m
+        .create_instance_generated(&alice, ENGINE, "lab", "", "", "")
+        .expect("UL1b: the create of a node with one taken id lands");
+    assert_eq!(
+        (id.as_str(), port),
+        ("11aa22bb", 8581),
+        "UL1b: the first draw is the record's own id, so the create draws \
+         again, and takes the next"
+    );
+    let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    assert!(
+        record.starts_with(seed) && record.contains("[11aa22bb]"),
+        "UL1b: the clash left the taken section byte for byte and the new \
+         section carries the redrawn id: {record}"
+    );
+
+    // The source runs out: no id, no instance, nothing written. The refusal
+    // argument (a keyed `no-id-space` of its own) is the coder's; the rule
+    // pinned here is the whole failure with the tree unchanged. The record at
+    // this moment is the seed PLUS the section the create above landed: the
+    // file is compared with the text it had just before this refused create,
+    // not with the seed.
+    let before = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    let m = ip3fix_manager(&bff).with_id_random(fakes::Draws(&[]).call());
+    let got = m.create_instance_generated(&alice, ENGINE, "lab", "", "", "");
+    assert!(
+        got.is_err(),
+        "UL1b: a create whose id source ran out is refused: {got:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE),
+        before,
+        "UL1b: the create with no id to draw left the record exactly as it found it"
+    );
+}
+/// E2E phase: UL1b 3, two concurrent creates cannot draw one id: the draw is
+/// under the `writing` lock, so the second create finds the first section on
+/// disk and draws again (ARCHITECTURE.md, "Collisions"). The fake draws the
+/// SAME chunk twice and then a second one: without the lock and the redraw the
+/// two creates draw the same first id.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_create_concurrent_ids_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+
+    let m = std::sync::Arc::new(
+        ip3fix_manager(&bff).with_id_random(
+            fakes::Draws(&[
+                [0x0a, 0x1b, 0x2c, 0x3d],
+                [0x0a, 0x1b, 0x2c, 0x3d],
+                [0x11, 0xaa, 0x22, 0xbb],
+            ])
+            .call(),
+        ),
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    for _ in 0..2 {
+        let m = std::sync::Arc::clone(&m);
+        let alice = alice.clone();
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(m.create_instance_generated(&alice, ENGINE, "lab", "", "", ""));
+        });
+    }
+    let mut ids = Vec::new();
+    let mut ports = Vec::new();
+    for _ in 0..2 {
+        let answer = match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(answer) => answer,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!(
+                "UL1b: a concurrent create was still running after 10 s: the draw is \
+                 under the `writing` lock, it cannot hold it for ever"
+            ),
+            Err(e) => panic!("UL1b: the thread carrying a create died: {e}"),
+        };
+        let (id, port) = answer.expect("UL1b: both creates land");
+        ids.push(id);
+        ports.push(port);
+    }
+    ids.sort();
+    assert_ne!(
+        ids[0], ids[1],
+        "UL1b: the two concurrent creates drew distinct ids: {ids:?}"
+    );
+    ports.sort();
+    assert_eq!(
+        ports,
+        vec![8581, 8582],
+        "UL1b: the two concurrent creates answer distinct ports"
+    );
+    let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    let mut sections: Vec<String> = pai_core::ini::parse_sections(&record)
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    sections.sort();
+    assert_eq!(
+        sections, ids,
+        "UL1b: the record holds exactly the two sections the creates answered"
+    );
+}
+
+/// E2E phase: UL1b 4, the port is unique per ENGINE on this node, whatever the
+/// host (ARCHITECTURE.md, "Uniqueness"), stricter than the binding rule that
+/// compares whole addresses: here the two instances bind the same port on two
+/// hosts that do not collide. The refusal names the holder by its DISPLAY name
+/// (`Label`), never its id.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_port_unique_per_engine_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join("server@edge.ini"),
+        "[Server]\nHostname = 192.168.1.5\nPort = 8699\n",
+    )
+    .expect("server@edge.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n\n[edge]\nServerProfile = edge\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    // `lan-one` runs on another host, so the address rule lets a second
+    // instance take 8699: the per-engine rule is what refuses it, and the
+    // record is seeded as the install leaves it (a client write of this shape
+    // is refused: `Hostname` and `Label` are set by their own verbs).
+    let seed = "[lan-one]\nServerProfile = edge\nLabel = Edge box\nPort = 8699\n\n\
+                [mine]\nServerProfile = lab\n";
+    std::fs::write(sys.join(INSTANCES_FILE), seed).expect(INSTANCES_FILE);
+    let record = || std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+
+    let m = ip3fix_manager(&bff);
+    assert_eq!(
+        m.set_instance_address(&alice, "mine", "127.0.0.1", "8699", &record()),
+        Err(ManagerError::AddressInUse("Edge box".into())),
+        "UL1b: SetInstanceAddress of a port the engine already holds, on another \
+         host, is refused naming the holder's display name"
+    );
+    assert_eq!(
+        m.create_instance_generated(&alice, ENGINE, "lab", "", "", "8699"),
+        Err(ManagerError::AddressInUse("Edge box".into())),
+        "UL1b: the create of a port the engine already holds, on another host, \
+         is refused naming the holder's display name"
+    );
+    assert_eq!(record(), seed, "UL1b: both refusals wrote no record");
+}
+
+/// E2E phase: UL1b 5, `ListInstances` rows carry `display`: the label, else
+/// `<engine> :<port>` (ARCHITECTURE.md, "The display name"): the web UI names
+/// an instance with it and never reads an id.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_row_display_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCES_FILE),
+        "[labone]\nServerProfile = lab\nLabel = Coding box\nPort = 8699\n\n\
+         [bare]\nServerProfile = lab\nPort = 8698\n",
+    )
+    .expect(INSTANCES_FILE);
+
+    let m = ip3fix_manager(&Caller(":1.9".into()));
+    let rows = m.instances();
+    let display = |id: &str| {
+        rows.iter()
+            .find(|row| row.id == id)
+            .map(|row| row.display.clone())
+    };
+    assert_eq!(
+        display("labone").as_deref(),
+        Some("Coding box"),
+        "UL1b: a labelled row answers the label"
+    );
+    assert_eq!(
+        display("bare").as_deref(),
+        Some("llama.cpp :8698"),
+        "UL1b: a row with no label answers `<engine> :<port>`"
+    );
+}
+
+/// E2E phase: UL1b review, the id source's bound belongs to ONE CREATE, not to
+/// the manager's whole life (`ARCHITECTURE.md`, "Collisions": the bound stops a
+/// clash loop that cannot find a free id, not a node that names instances). The
+/// production source (`os_random`, the one the serve loops install) draws at
+/// most `ID_DRAW_MAX` chunks: drawn through the create's own loop, once per
+/// create, it must keep answering for more creates than that bound.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_draw_bound_is_per_create_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    // The record the ids are drawn against: empty, so every draw is free.
+    std::fs::write(sys.join(INSTANCES_FILE), "").expect(INSTANCES_FILE);
+    let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+
+    // One manager, the production source, and the create's own draw loop asked
+    // once per create: `ID_DRAW_MAX + 6` creates, more than the source's bound.
+    const DRAWS: usize = ID_DRAW_MAX + 6;
+    let m = ip3fix_manager(&Caller(":1.9".into())).with_id_random(os_random());
+    let mut ids = Vec::new();
+    for n in 1..=DRAWS {
+        let id = m
+            .generated_id(&record)
+            .unwrap_or_else(|e| panic!("UL1b: draw {n} of {DRAWS} refused: {e:?}"));
+        assert!(
+            crate::paths::valid_instance_id(&id),
+            "UL1b: every drawn id is a valid instance id: {id}"
+        );
+        ids.push(id);
+    }
+    let unique: std::collections::BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+    assert_eq!(
+        unique.len(),
+        DRAWS,
+        "UL1b: {DRAWS} creates over one manager drew {DRAWS} distinct ids: {ids:?}"
+    );
+}
+
+/// E2E phase: UL1b review, an address refusal names its holder by its DISPLAY
+/// name (`ARCHITECTURE.md`, "Amendment: generated ids", "The display name"),
+/// never by its id: a holder with no label is `<engine> :<port>`. The rule
+/// rides both verbs that judge an address, the create of an instance and
+/// `SetInstanceAddress`.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_address_refusal_names_display_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join("server@edge.ini"),
+        "[Server]\nHostname = 192.168.1.5\nPort = 8699\n",
+    )
+    .expect("server@edge.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n\n[edge]\nServerProfile = edge\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    // `lan-one` holds 8699 and carries NO label, so its display name is
+    // `llama.cpp :8699`. The record is seeded as the install leaves it.
+    let seed = "[lan-one]\nServerProfile = edge\nPort = 8699\n\n[mine]\nServerProfile = lab\n";
+    std::fs::write(sys.join(INSTANCES_FILE), seed).expect(INSTANCES_FILE);
+    let record = || std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    let m = ip3fix_manager(&bff);
+
+    assert_eq!(
+        m.create_instance_generated(&alice, ENGINE, "lab", "", "", "8699"),
+        Err(ManagerError::AddressInUse("llama.cpp :8699".into())),
+        "UL1b: the create of a port the engine holds names the unlabelled holder \
+         `<engine> :<port>`"
+    );
+    assert_eq!(
+        m.set_instance_address(&alice, "mine", "127.0.0.1", "8699", &record()),
+        Err(ManagerError::AddressInUse("llama.cpp :8699".into())),
+        "UL1b: `SetInstanceAddress` onto a port the engine holds names the \
+         unlabelled holder `<engine> :<port>`"
+    );
+    assert_eq!(record(), seed, "UL1b: both refusals wrote no record");
+}
+
+/// E2E phase: UL1b review, the refusal to remove a running instance names the
+/// instance by its DISPLAY name, never its id (`ARCHITECTURE.md`, "Amendment:
+/// generated ids", "The display name"): a caller who never saw an id can read
+/// which instance to stop.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_remove_running_names_display_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    std::fs::write(
+        sys.join(INSTANCES_FILE),
+        "[run-one]\nServerProfile = lab\nLabel = Coding box\nPort = 8699\n\n\
+         [run-two]\nServerProfile = lab\nPort = 8698\n",
+    )
+    .expect(INSTANCES_FILE);
+    let record = || std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    // `fakes::FakeService::new()` answers every unit active, so both removes
+    // meet a running instance.
+    let before = record();
+    let m = ip3fix_manager(&bff);
+
+    assert_eq!(
+        m.remove_instance(&alice, "run-one"),
+        Err(ip3fix_refusal("instance-running", &["Coding box"])),
+        "UL1b: the remove of a running labelled instance names its label"
+    );
+    assert_eq!(
+        m.remove_instance(&alice, "run-two"),
+        Err(ip3fix_refusal("instance-running", &["llama.cpp :8698"])),
+        "UL1b: the remove of a running instance with no label names \
+         `<engine> :<port>`"
+    );
+    assert_eq!(record(), before, "UL1b: both refusals wrote no record");
+}
+
+/// E2E phase: UL1b review, the refusal to delete an instance profile names the
+/// instance that runs it by its DISPLAY name, never its id (`ARCHITECTURE.md`,
+/// "Amendment: generated ids", "The display name"): the page points at the
+/// instance with the name it shows.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_profile_in_use_names_display_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    let labelled = "[first]\nInstanceProfile = lab\nLabel = Coding box\nPort = 8699\n";
+    let unlabelled = "[second]\nInstanceProfile = lab\nPort = 8698\n";
+
+    // The labelled holder first, then a tree whose only holder carries no label.
+    std::fs::write(sys.join(INSTANCES_FILE), labelled).expect(INSTANCES_FILE);
+    assert_eq!(
+        ip3fix_manager(&bff).delete_instance_profile(&alice, "lab"),
+        Err(ManagerError::InstanceProfileInUse(
+            "lab".into(),
+            "Coding box".into()
+        )),
+        "UL1b: the delete of a profile a labelled instance runs names its label"
+    );
+    std::fs::write(sys.join(INSTANCES_FILE), unlabelled).expect(INSTANCES_FILE);
+    assert_eq!(
+        ip3fix_manager(&bff).delete_instance_profile(&alice, "lab"),
+        Err(ManagerError::InstanceProfileInUse(
+            "lab".into(),
+            "llama.cpp :8698".into()
+        )),
+        "UL1b: the delete of a profile an unlabelled instance runs names \
+         `<engine> :<port>`"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sys.join(INSTANCE_PROFILES_FILE)).expect(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+        "UL1b: both refusals left the pool whole"
+    );
+}
+
+/// E2E phase: UL1b review, the port a create proposes is free of EVERY instance
+/// the record lists, including one whose address the manager cannot read (no
+/// server profile behind its section, so no render and no config of its own):
+/// a port a section carries is held, whatever its file
+/// (`ARCHITECTURE.md`, "Amendment: generated ids", "Uniqueness").
+#[cfg(test)]
+pub(crate) fn manager_ul1b_proposed_port_skips_unreadable_section_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    // `seeded` names an instance profile the pool has never had, so its server
+    // profile builds no path and its config reads as nothing: only its `Port`
+    // key says what it holds.
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    std::fs::write(
+        sys.join(INSTANCES_FILE),
+        "[seeded]\nInstanceProfile = gone\nPort = 8581\n",
+    )
+    .expect(INSTANCES_FILE);
+
+    let (_id, port) = ip3fix_manager(&bff)
+        .create_instance_generated(&alice, ENGINE, "lab", "", "", "")
+        .expect("UL1b: the create of a node whose section names no pool lands");
+    assert_eq!(
+        port, 8582,
+        "UL1b: the create proposes a port free of every section of the record, \
+         so the port a section with no readable profile holds is passed over"
+    );
+    let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    let ports: Vec<String> = pai_core::ini::parse_sections(&record)
+        .into_iter()
+        .filter_map(|section| section.keys.get("Port").cloned())
+        .collect();
+    assert_eq!(
+        ports.len(),
+        std::collections::BTreeSet::<String>::from_iter(ports.clone()).len(),
+        "UL1b: no two sections of the record carry one port: {ports:?}"
+    );
+}
+
+/// E2E phase: UL1b round 6, the address walk (`check_binding`) names the
+/// instance holding the SAME address by its DISPLAY name, never its id
+/// (`ARCHITECTURE.md`, "Amendment: generated ids", "The display name"): the
+/// label, else `<engine> :<port>`, else the id
+/// ([`pai_core::ids::instance_display`]). The holder binds the very address the
+/// write asks for, so this is the whole-address walk and not the per-engine
+/// port rule the other display phases reach.
+#[cfg(test)]
+pub(crate) fn manager_ul1b_binding_refusal_names_display_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nServerProfile = lab\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    let record = || std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
+    let m = ip3fix_manager(&bff);
+
+    // The holder `lan-one` binds 127.0.0.1:8699 through the profile `lab`.
+    for (holder_keys, display) in [
+        ("Label = Edge box\n", "Edge box"),
+        ("Port = 8699\n", "llama.cpp :8699"),
+    ] {
+        let seed =
+            format!("[lan-one]\nServerProfile = lab\n{holder_keys}\n[mine]\nServerProfile = lab\n");
+        std::fs::write(sys.join(INSTANCES_FILE), &seed).expect(INSTANCES_FILE);
+        assert_eq!(
+            m.set_instance_address(&alice, "mine", "127.0.0.1", "8699", &record()),
+            Err(ManagerError::AddressInUse(display.into())),
+            "UL1b: the address walk names the holder `{display}`, not its id"
+        );
+        assert_eq!(record(), seed, "UL1b: the refusal wrote no record");
     }
 }

@@ -1205,6 +1205,9 @@ lock, recorded like every write:
   `AddressInUse` with `private-ai-bff`). Writes `server@<id>.ini` = `render_for(ServerConfig { port,
   tags, ..Default }, true)` and an empty render; boot start off; starts nothing. A new instance is
   assigned nothing; the administrator assigns presets from the pool on its Presets tab.
+  UL1b supersedes it: "Amendment: generated ids, instances named by label or engine:port" (below)
+  makes `CreateInstance(engine, instanceProfile, label, hostname, port)` name no id and answer the
+  drawn id beside the port.
 - `RemoveInstance(id)`: `NoInstance`; `InstanceProtected` for `default`; `InstanceRunning` unless
   `inactive` or `failed`. Then `ServiceControl::remove` (Linux `DisableUnitFiles`; Windows
   `DeleteService`, whose service may stay marked for deletion until its handles close, so a create of
@@ -1466,6 +1469,10 @@ recorded:
 | `CreateInstance(engine, id, serverProfile)` (replaces `(engine, id, port, tags)`: port and tags are the profile's) | `(sss)` | `unknown-engine`, `instance-bad-id`, `instance-exists` (keyed refusals, slice 16), `NoServerProfile`, `ServerProfileInUse`, `AddressInUse`; writes an empty render, then its `instances.ini` section last (slice 16); assigned no model profile; boot off |
 | `RemoveInstance(id)` | `(s)` | as (d), the refusals keyed `instance-protected`, `instance-running` (slice 16); removes the service, the `assignments.ini` section, the render, then the `instances.ini` section last; the server profile stays in the pool |
 | `ReadFile`/`WriteFile`/`WriteFileIf` | unchanged | names: `server@<profile>.ini` (needs `control` to read, as today), `models.ini`, `models.ini.disabled`; `instances.ini` and `assignments.ini` read only; `models@<id>.ini` `BadFileName` |
+
+UL1b supersedes the `CreateInstance` row above: "Amendment: generated ids, instances named by label or
+engine:port" (below) makes `CreateInstance(engine, instanceProfile, label, hostname, port)` name no id
+and answer the drawn id beside the port.
 
 New `ManagerError`s: `NoServerProfile(profile)`, `ServerProfileInUse(profile, instance)`,
 `ServerProfileExists(profile)`; `NoPresets` becomes `NoModelProfiles`. Trust: unchanged from (d); a

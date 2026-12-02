@@ -11,6 +11,8 @@
 use super::action_log::WriterLog;
 use super::pipe::PROTOCOL;
 pub use super::service::state_name;
+// The id source of the entry's manager: 4 of the OS's bytes per draw, bounded.
+use super::service::os_random;
 use super::service::{
     Action, Affected, Authority, Caller, HostNodeFacts, Manager, ManagerError, Principal,
     ProbedGpus, Requester, Resolver, ServiceControl, ServiceError, SystemResolver, UnitState,
@@ -195,6 +197,18 @@ fn device_list(list: pai_core::client::NodeDevices) -> (u64, Vec<DeviceRow>, u64
     )
 }
 
+/// The `CreateInstance` port as the core's verb reads it (UL1b): the bus
+/// carries a `q`, and `0` names no port, the create then proposing the lowest
+/// free one, so `0` crosses as the empty text the `Port` key's own reading
+/// takes for none. Every other number crosses as its own text.
+fn port_text(port: u16) -> String {
+    if port == 0 {
+        String::new()
+    } else {
+        port.to_string()
+    }
+}
+
 /// The answer of a save that re-renders, as the bus carries it (IP3c,
 /// `ARCHITECTURE.md` "Convergence"): `a{sv}` with `running`, the ids of the
 /// running instances the save moved to a restart (`as`), and `notConverged`, one
@@ -347,13 +361,14 @@ where
         self.core(|m| m.list_instances()).await
     }
 
-    /// `Instances`: one row per instance, `(sssqasassss)`, the third field the
+    /// `Instances`: one row per instance, `(sssqasasssss)`, the third field the
     /// name of the server profile its section names (the empty string when it
     /// names none), the two arrays the tags of that profile and the tags
     /// of its own section, then the label of its section, the instance profile
-    /// it runs and the `Hostname` its section sets, the last three appended to
-    /// the row (IP4b) and each the empty string when the section names none:
-    /// the bus has no null. Answered to any
+    /// it runs, the `Hostname` its section sets (IP4b) and the display name:
+    /// all appended to the row and each the empty string when the section
+    /// names none, the display never empty: the label, else
+    /// `<engine> :<port>` (UL1b): the bus has no null. Answered to any
     /// caller, as the list of ids is. The three states of the apply (IP3c) are
     /// not in this row: they are the sibling method [`Self::instance_states`],
     /// which the client merges back into these rows.
@@ -366,6 +381,7 @@ where
         u16,
         Vec<String>,
         Vec<String>,
+        String,
         String,
         String,
         String,
@@ -387,6 +403,10 @@ where
                         // section sets, the bus's empty string being none.
                         i.instance_profile.unwrap_or_default(),
                         i.hostname.unwrap_or_default(),
+                        // The display name appended to the row (UL1b): the
+                        // label, else `<engine> :<port>`, as the manager drew
+                        // it.
+                        i.display,
                     )
                 })
                 .collect()
@@ -1243,42 +1263,69 @@ where
     }
 
     /// `CreateInstance`: writes the record section, the render and the
-    /// assignment of a new instance, `(sss)`: the engine, the id and the
-    /// INSTANCE profile it runs (IP4b: the third name is judged against the
-    /// pool, and the server profile is one step behind it). The reply is the
-    /// port the create proposed for the new instance, the first free one at or
-    /// above 8581, answered before the record is written.
+    /// assignment of a new instance, `(ssssq)`: the engine, the INSTANCE
+    /// profile it runs, the label, the host and the port (UL1b,
+    /// `ARCHITECTURE.md` "Amendment: generated ids", "The verb": no id, the id
+    /// is drawn; the empty label names none, the empty host leaves the server
+    /// profile's bind, a port of `0` names none and the create proposes the
+    /// lowest free one). The reply is the drawn id beside the port, `(sq)`.
+    /// The body of the retired verb, `(sss)`, is no call: zbus answers the
+    /// signature mismatch and the manager writes nothing.
     async fn create_instance(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
         engine: String,
-        id: String,
         instance_profile: String,
-    ) -> Result<u16, Error> {
+        label: String,
+        hostname: String,
+        port: u16,
+    ) -> Result<(String, u16), Error> {
         let who = requester_of(&header)?;
         Ok(self
-            .core(move |m| m.create_instance(&who, &engine, &id, &instance_profile))
+            .core(move |m| {
+                m.create_instance_generated(
+                    &who,
+                    &engine,
+                    &instance_profile,
+                    &label,
+                    &hostname,
+                    &port_text(port),
+                )
+            })
             .await?)
     }
 
     /// `CreateInstance` for `principal`, the principal first as every `As`
-    /// method has it (`ssss`), answering the port.
+    /// method has it (`sssssq`), answering the drawn id beside the port. The
+    /// verb takes one argument more than the rule's bound counts.
+    #[allow(clippy::too_many_arguments)]
     async fn create_instance_as(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
         principal: String,
         engine: String,
-        id: String,
         instance_profile: String,
-    ) -> Result<u16, Error> {
+        label: String,
+        hostname: String,
+        port: u16,
+    ) -> Result<(String, u16), Error> {
         let who = requester_as(&header, principal)?;
         Ok(self
-            .core(move |m| m.create_instance(&who, &engine, &id, &instance_profile))
+            .core(move |m| {
+                m.create_instance_generated(
+                    &who,
+                    &engine,
+                    &instance_profile,
+                    &label,
+                    &hostname,
+                    &port_text(port),
+                )
+            })
             .await?)
     }
 
-    /// `RemoveInstance`: takes an instance away, `(s)`, its id. The id is the
-    /// caller's own, so a create answers no id and a remove asks for none.
+    /// `RemoveInstance`: takes an instance away, `(s)`, its id, the id a create
+    /// answered (UL1b).
     async fn remove_instance(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
@@ -1644,6 +1691,9 @@ pub fn serve() -> zbus::Result<Connection> {
         ))))
         // The memory check measures against the node's own cards.
         .with_gpus(ProbedGpus::for_node())
+        // The create of an instance whose caller names no id draws its 8 hex
+        // digits from the node's own source.
+        .with_id_random(os_random())
         // The node-info read answers the host: os-release, the kernel, the PCI
         // tree, and the cached Vulkan child.
         .with_node_facts(HostNodeFacts::for_node()),

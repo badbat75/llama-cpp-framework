@@ -75,17 +75,17 @@ impl ManagerClient for Bare {
     }
 }
 
-/// `create_instance(engine, id, instance_profile)` and `remove_instance(id)`
-/// are on the trait, each answering the default body that names the verb a
-/// transport does not speak: a new fake client gains both without writing
-/// either, as slice 14's `create_server_profile` does. A transport that
-/// speaks them overrides them.
+/// `create_instance(engine, instance_profile, label, hostname, port)` and
+/// `remove_instance(id)` are on the trait, each answering the default body that
+/// names the verb a transport does not speak: a new fake client gains both
+/// without writing either, as slice 14's `create_server_profile` does. A
+/// transport that speaks them overrides them.
 #[test]
 fn the_instance_verbs_are_on_the_trait_with_the_default_body() {
     for (verb, answer) in [
         (
             "CreateInstance",
-            Bare.create_instance("llama.cpp", "lan-2", "big")
+            Bare.create_instance("llama.cpp", "big", "", "", 0)
                 .map(|_| ()),
         ),
         ("RemoveInstance", Bare.remove_instance("lan-2")),

@@ -1099,6 +1099,7 @@ version = "2.99.2"
 dependencies = [
  "ash",
  "blocking",
+ "getrandom 0.3.4",
  "nix",
  "pai-core",
  "serde",

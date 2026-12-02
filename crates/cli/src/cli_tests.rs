@@ -1454,6 +1454,8 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
             pending_restart: false,
             instance_profile: None,
             hostname: None,
+            // UL1 STUB fill (UL1b): the fixture's row carries no display.
+            display: String::new(),
         }])
     }
 }
@@ -2748,6 +2750,8 @@ fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
         pending_restart: false,
         instance_profile: Some(IP7E_PROFILE.into()),
         hostname: Some(IP7E_HOST.into()),
+        // UL1 STUB fill (UL1b): the fixture's row carries no display.
+        display: String::new(),
     }
 }
 

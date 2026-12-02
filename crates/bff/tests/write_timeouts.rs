@@ -168,7 +168,7 @@ const INSTANCE_CREATE: Route = Route {
     method: Method::POST,
     uri: "/api/instances",
     body: Some(r#"{"engine": "llama.cpp", "id": "edge", "instanceProfile": "default"}"#),
-    call: "create-instance edge",
+    call: "create-instance",
 };
 
 const INSTANCE_REMOVE: Route = Route {
@@ -311,10 +311,14 @@ impl ManagerClient for FakeManager {
     fn create_instance(
         &self,
         _engine: &str,
-        id: &str,
         _instance_profile: &str,
-    ) -> Result<u16, ClientError> {
-        self.lost(&format!("create-instance {id}")).map(|()| 8581)
+        _label: &str,
+        _hostname: &str,
+        _port: u16,
+    ) -> Result<(String, u16), ClientError> {
+        // UL1b round 6: the call names no id, the manager draws it.
+        self.lost("create-instance")
+            .map(|()| ("0a1b2c3d".to_string(), 8581))
     }
     fn remove_instance(&self, id: &str) -> Result<(), ClientError> {
         self.lost(&format!("remove-instance {id}"))

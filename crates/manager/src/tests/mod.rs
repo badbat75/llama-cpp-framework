@@ -947,3 +947,123 @@ fn manager_windows_sync_e2e() {
         crate::tests::windows_sync::manager_windows_sync_e2e,
     );
 }
+
+#[test]
+fn manager_ul1b_create_draws_id_e2e() {
+    // ── UL1b: a new instance's id is drawn, 8 lowercase hex, and the section
+    //    carries Engine, Port, Label ───────────────────────────────────────
+    isolated(
+        "tests::manager_ul1b_create_draws_id_e2e",
+        crate::manager::service::manager_ul1b_create_draws_id_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_draw_clash_e2e() {
+    // ── UL1b: a drawn id already in the record is drawn again; a source out
+    //    of ids fails the create with nothing written ─────────────────────
+    isolated(
+        "tests::manager_ul1b_draw_clash_e2e",
+        crate::manager::service::manager_ul1b_draw_clash_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_create_concurrent_ids_e2e() {
+    // ── UL1b: two concurrent creates cannot draw one id (the draw is under
+    //    the `writing` lock) ──────────────────────────────────────────────
+    isolated(
+        "tests::manager_ul1b_create_concurrent_ids_e2e",
+        crate::manager::service::manager_ul1b_create_concurrent_ids_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_port_unique_per_engine_e2e() {
+    // ── UL1b: the port is unique per engine whatever the host, the refusal
+    //    naming the holder's display name ─────────────────────────────────
+    isolated(
+        "tests::manager_ul1b_port_unique_per_engine_e2e",
+        crate::manager::service::manager_ul1b_port_unique_per_engine_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_row_display_e2e() {
+    // ── UL1b: ListInstances rows carry display (the label, else
+    //    `<engine> :<port>`) ──────────────────────────────────────────────
+    isolated(
+        "tests::manager_ul1b_row_display_e2e",
+        crate::manager::service::manager_ul1b_row_display_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_draw_bound_is_per_create_e2e() {
+    // ── UL1b review: the id source's bound is one create's, not the manager's
+    //    life: 70 creates over one manager all land ───────────────────────
+    isolated(
+        "tests::manager_ul1b_draw_bound_is_per_create_e2e",
+        crate::manager::service::manager_ul1b_draw_bound_is_per_create_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_address_refusal_names_display_e2e() {
+    // ── UL1b review: an address refusal names an unlabelled holder
+    //    `<engine> :<port>`, on the create and on SetInstanceAddress ──────
+    isolated(
+        "tests::manager_ul1b_address_refusal_names_display_e2e",
+        crate::manager::service::manager_ul1b_address_refusal_names_display_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_remove_running_names_display_e2e() {
+    // ── UL1b review: removing a running instance names it by its display
+    //    name, never its id ───────────────────────────────────────────────
+    isolated(
+        "tests::manager_ul1b_remove_running_names_display_e2e",
+        crate::manager::service::manager_ul1b_remove_running_names_display_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_profile_in_use_names_display_e2e() {
+    // ── UL1b review: deleting an instance profile in use names its holder by
+    //    its display name, labelled and unlabelled ────────────────────────
+    isolated(
+        "tests::manager_ul1b_profile_in_use_names_display_e2e",
+        crate::manager::service::manager_ul1b_profile_in_use_names_display_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_proposed_port_skips_unreadable_section_e2e() {
+    // ── UL1b review: the port a create proposes is free of every section of
+    //    the record, one whose profile reads as nothing included ──────────
+    isolated(
+        "tests::manager_ul1b_proposed_port_skips_unreadable_section_e2e",
+        crate::manager::service::manager_ul1b_proposed_port_skips_unreadable_section_e2e,
+    );
+}
+
+#[test]
+fn manager_ul1b_binding_refusal_names_display_e2e() {
+    // UL1b round 6: the address walk names its holder by display name.
+    isolated(
+        "tests::manager_ul1b_binding_refusal_names_display_e2e",
+        crate::manager::service::manager_ul1b_binding_refusal_names_display_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn manager_ul1b_dbus_create_shape_e2e() {
+    // ── UL1b review: CreateInstance is (ssssq) answering (sq), and the
+    //    retired (sss) body is no call ───────────────────────────────────
+    isolated(
+        "tests::manager_ul1b_dbus_create_shape_e2e",
+        crate::manager::dbus::manager_ul1b_dbus_create_shape_e2e,
+    );
+}

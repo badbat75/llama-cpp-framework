@@ -958,7 +958,7 @@ fn the_instance_create_and_remove_ask_configure_and_a_refused_caller_changes_not
         &c,
         alice(),
         requests(&[
-            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "../x", "instance_profile": "free"}),
+            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "", "hostname": "", "port": 0}),
             json!({"method": "RemoveInstance", "instance": "../x"}),
         ]),
     );
@@ -983,7 +983,7 @@ fn an_empty_caller_is_refused_the_instance_create_and_remove_unasked() {
         &c,
         Caller(String::new()),
         requests(&[
-            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "newone", "instance_profile": "free"}),
+            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "", "hostname": "", "port": 0}),
             json!({"method": "RemoveInstance", "instance": "default"}),
         ]),
     );
@@ -1009,11 +1009,7 @@ fn the_instance_verbs_answer_the_rules_refusals() {
         &c,
         alice(),
         requests(&[
-            json!({"method": "CreateInstance", "engine": "vllm", "instance": "newone", "instance_profile": "free"}),
-            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "../x", "instance_profile": "free"}),
-            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "A", "instance_profile": "free"}),
-            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "", "instance_profile": "free"}),
-            json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "a_b", "instance_profile": "free"}),
+            json!({"method": "CreateInstance", "engine": "vllm", "instance_profile": "free", "label": "", "hostname": "", "port": 0}),
             json!({"method": "RemoveInstance", "instance": "../x"}),
         ]),
     );
@@ -1022,20 +1018,17 @@ fn the_instance_verbs_answer_the_rules_refusals() {
         replies,
         vec![
             error("Invalid", &refusal("unknown-engine", &["vllm"])),
-            error("Invalid", &refusal("instance-bad-id", &["../x"])),
-            error("Invalid", &refusal("instance-bad-id", &["A"])),
-            error("Invalid", &refusal("instance-bad-id", &[""])),
-            error("Invalid", &refusal("instance-bad-id", &["a_b"])),
             error("InvalidId", "InvalidId"),
         ],
-        "the engine, then the id, both as the check's key; an id the rule refuses \
-             on a remove is the verb's own InvalidId"
+        "the engine as the check's key; an id the rule refuses on a remove is the \
+             verb's own InvalidId (the create names no id: the retired caller-named \
+             frame is no request)"
     );
-    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 6]);
+    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 2]);
     assert_eq!(calls(&c), vec![]);
 }
 
-/// `engine`, `instance` and `instance_profile` are all required and of their
+/// `engine`, `instance_profile`, `label`, `hostname` and `port` are all required and of their
 /// own types, and `RemoveInstance` requires `instance`: a missing field, a
 /// string where a name belongs, a null, a principal that disagrees with the
 /// `As` spelling, a list verb with an `As` form, or a method spelled
@@ -1043,20 +1036,27 @@ fn the_instance_verbs_answer_the_rules_refusals() {
 #[test]
 fn a_malformed_instance_create_request_is_a_bad_request() {
     for body in [
-        json!({"method": "CreateInstance", "instance": "newone", "instance_profile": "free"}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free"}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "newone"}),
-        json!({"method": "CreateInstance", "engine": 5, "instance": "newone", "instance_profile": "free"}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": 5, "instance_profile": "free"}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": null, "instance_profile": "free"}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "newone", "instance_profile": 5}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "newone", "instance_profile": null}),
-        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance": "newone", "instance_profile": ["free"]}),
-        json!({"method": "CreateInstanceAs", "principal": "alice", "engine": "llama.cpp", "instance": "newone"}),
-        json!({"method": "CreateInstanceAs", "engine": "llama.cpp", "instance": "newone", "instance_profile": "free"}),
-        json!({"method": "CreateInstance", "principal": "alice", "engine": "llama.cpp", "instance": "newone", "instance_profile": "free"}),
-        json!({"method": "createInstance", "engine": "llama.cpp", "instance": "newone", "server_profile": "free"}),
-        json!({"method": "CreateInstances", "engine": "llama.cpp", "instance": "newone", "instance_profile": "free"}),
+        json!({"method": "CreateInstance", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1"}),
+        json!({"method": "CreateInstance", "engine": 5, "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": null, "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": 5, "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": null, "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": 5, "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": null, "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": 5, "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": null, "port": 8699}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": "80"}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": -1}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 65536}),
+        json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": null}),
+        json!({"method": "CreateInstanceAs", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstance", "principal": "alice", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "createInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        json!({"method": "CreateInstances", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
         json!({"method": "RemoveInstance"}),
         json!({"method": "RemoveInstance", "instance": 5}),
         json!({"method": "RemoveInstance", "instance": null}),
@@ -1076,6 +1076,75 @@ fn a_malformed_instance_create_request_is_a_bad_request() {
     }
 }
 
+/// UL1b review: the create's frame names the INSTANCE profile, the label, the
+/// host and the port, and no id: the id is drawn
+/// (`ARCHITECTURE.md`, "Amendment: generated ids", "The verb", and UL2's
+/// `{instanceProfile, label?, hostname?, port?}`). A frame of that body is a
+/// request, and its `port` is a number.
+#[test]
+fn the_instance_create_frame_names_the_profile_label_host_and_port() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[
+            json!({"method": "CreateInstance", "engine": "vllm", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": 8699}),
+        ]),
+    );
+    assert!(
+        result.is_ok(),
+        "UL1b: the frame of the new body is a request: {result:?}"
+    );
+    assert_eq!(
+        replies,
+        vec![error("Invalid", &refusal("unknown-engine", &["vllm"]))],
+        "UL1b: the new body runs the create, and its engine is judged before any \
+         id is drawn"
+    );
+    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 1]);
+    assert_eq!(calls(&c), vec![]);
+
+    // The port keeps its type: a text where a port belongs is no request, so a
+    // frame that spells a port as a string never reaches a create.
+    let body = json!({"method": "CreateInstance", "engine": "llama.cpp", "instance_profile": "free", "label": "Coding box", "hostname": "127.0.0.1", "port": "8699"});
+    let c = core(true);
+    let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+    assert!(result.is_err(), "{body}: a port is a number");
+    assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+    assert_bad_request(&replies[0], &body.to_string());
+    assert_eq!(asked(&c), vec![], "{body}: an unread frame asks nothing");
+}
+
+/// UL1b review: the `As` form of the create carries the principal first and the
+/// same body as the plain verb (`ARCHITECTURE.md`, "Amendment: generated ids",
+/// "The verb"): a member's frame of that body reaches the core's own checks, and
+/// the membership of the name it vouches for is asked once.
+#[test]
+fn the_instance_create_as_frame_carries_the_new_body() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[
+            json!({"method": "CreateInstanceAs", "principal": "alice", "engine": "vllm", "instance_profile": "free", "label": "", "hostname": "", "port": 0}),
+        ]),
+    );
+    assert!(
+        result.is_ok(),
+        "UL1b: the `As` frame of the new body is a request: {result:?}"
+    );
+    assert_eq!(
+        replies,
+        vec![error("Invalid", &refusal("unknown-engine", &["vllm"]))],
+        "UL1b: a member's create of the new body reaches the core's own checks"
+    );
+    assert_eq!(
+        asked_admin(&admins),
+        vec!["alice".to_string()],
+        "the membership of the name the frame vouches for, once"
+    );
+}
+
 /// The `As` forms carry the principal and run for the bff's account alone:
 /// a member's call reaches the core's own checks, a principal outside `pai`
 /// is refused, the membership asked for the name sent, polkit never asked.
@@ -1086,9 +1155,9 @@ fn the_instance_crud_as_forms_act_for_the_principal() {
         &c,
         bff(),
         requests(&[
-            json!({"method": "CreateInstanceAs", "principal": "alice", "engine": "llama.cpp", "instance": "../x", "instance_profile": "free"}),
+            json!({"method": "CreateInstanceAs", "principal": "alice", "engine": "vllm", "instance_profile": "free", "label": "", "hostname": "", "port": 0}),
             json!({"method": "RemoveInstanceAs", "principal": "alice", "instance": "../x"}),
-            json!({"method": "CreateInstanceAs", "principal": "bob", "engine": "llama.cpp", "instance": "../x", "instance_profile": "free"}),
+            json!({"method": "CreateInstanceAs", "principal": "bob", "engine": "llama.cpp", "instance_profile": "free", "label": "", "hostname": "", "port": 0}),
             json!({"method": "RemoveInstanceAs", "principal": "bob", "instance": "../x"}),
         ]),
     );
@@ -1096,7 +1165,7 @@ fn the_instance_crud_as_forms_act_for_the_principal() {
     assert_eq!(
         replies,
         vec![
-            error("Invalid", &refusal("instance-bad-id", &["../x"])),
+            error("Invalid", &refusal("unknown-engine", &["vllm"])),
             error("InvalidId", "InvalidId"),
             error("NotAuthorized", "NotAuthorized"),
             error("NotAuthorized", "NotAuthorized"),

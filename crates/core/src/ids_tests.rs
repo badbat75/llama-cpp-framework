@@ -77,6 +77,17 @@ fn ul1a_display_falls_back_to_engine_and_port() {
     );
 }
 
+/// UL1b: a record section with no `Label` and no `Port` displays as its id
+/// (the rule: the label, else `<engine> :<port>`, else, with no port, the id).
+#[test]
+fn ul1b_display_falls_back_to_the_id_when_no_port() {
+    assert_eq!(
+        instance_display("[lan-2]\nServerProfile = default\n", "lan-2"),
+        "lan-2",
+        "no label and no port: the id"
+    );
+}
+
 /// UL1a: the fallback names the engine the record's section carries (the
 /// amendment's `instance_display(record, id)` takes both from the record, so
 /// the name follows the record and no hardcoded engine).

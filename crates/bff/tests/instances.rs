@@ -169,6 +169,8 @@ impl FakeManager {
             pending_restart: false,
             instance_profile: None,
             hostname: None,
+            // UL1 STUB fill (UL1b): the fixture's row carries no display.
+            display: String::new(),
         }
     }
 
@@ -208,11 +210,14 @@ impl ManagerClient for FakeManager {
     fn create_instance(
         &self,
         engine: &str,
-        id: &str,
         instance_profile: &str,
-    ) -> Result<u16, ClientError> {
-        self.record(format!("create {engine} {id} {instance_profile}"));
-        self.create.clone().map(|()| 8581)
+        _label: &str,
+        _hostname: &str,
+        _port: u16,
+    ) -> Result<(String, u16), ClientError> {
+        // UL1b round 6: the call names no id, the manager draws it.
+        self.record(format!("create {engine} {instance_profile}"));
+        self.create.clone().map(|()| ("0a1b2c3d".to_string(), 8581))
     }
     fn remove_instance(&self, id: &str) -> Result<(), ClientError> {
         self.record(format!("remove {id}"));
@@ -1556,14 +1561,14 @@ async fn an_instance_is_created_through_the_manager() {
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!({ "id": "lan-2", "port": 8581 }),
+        json!({ "id": "0a1b2c3d", "port": 8581 }),
         "{}",
         r.body
     );
     assert_eq!(
         app.calls(),
-        ["create llama.cpp lan-2 free"],
-        "one call, the body's three words"
+        ["create llama.cpp free"],
+        "one call, the body's engine and instance profile"
     );
     assert_eq!(
         principals_of(&app.principals),
