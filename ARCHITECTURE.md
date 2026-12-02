@@ -4274,7 +4274,9 @@ shipping `[default]`, which the first start re-keys. Per instance, from the old 
 5. **Move** the default state folder `.../state/<o>` to `.../state/<n>` (one rename, the same
    filesystem; skipped when `n` already exists, which is the resumed case). A `StateDir` the user set
    is no id path and does not move. On Windows the logs `llama-server@<o>.log` and `.previous.log`
-   are renamed. On Linux the journal history stays under `llama.cpp@<o>.service`
+   are renamed, each on its own: a missing one is nothing to do, an existing target keeps both and is
+   logged, and a rename that fails (a reader holds the file) is logged and the re-key goes on, since a
+   log is no reason to keep an instance down. On Linux the journal history stays under `llama.cpp@<o>.service`
    (`journalctl -u llama.cpp@<o>` still reads it).
 6. **Render** `models@<n>.ini` (and `launch@<n>.ini` once IP3c lands).
 7. **Commit**: `instances.ini` with the section renamed from `o` to `n`, every key kept (label,
@@ -4285,10 +4287,15 @@ shipping `[default]`, which the first start re-keys. Per instance, from the old 
 8. **Units**:
    - Linux: enable `llama.cpp@<n>` if `RekeyBoot` was enabled, and disable `llama.cpp@<o>`
      (`EnableUnitFiles`, `DisableUnitFiles`, `Reload`).
-   - Windows: create the service `llama.cpp_<n>` with the old start type, through the instance
-     create path, which grants the new virtual account `NT SERVICE\llama.cpp_<n>` its own ACEs on
-     the state and log folders (a new name is a new SID). Then delete `llama.cpp_<o>` and remove the
-     old SID's ACEs.
+   - Windows: `set_boot_enabled(n, RekeyBoot)`, then `remove(o)`. The first already creates a missing
+     service (`windows/scm.rs` `create` with `service_spec`, the function `start` and `sync` use) and
+     opens an existing one, then sets its start type: idempotent, no `create` verb on
+     `ServiceControl`. An existing service's command line needs no check here: only SYSTEM and
+     administrators create services, and `sync` re-applies the spec at every manager start.
+   - No ACE is granted or removed: the folders grant `NT SERVICE\ALL SERVICES` (`S-1-5-80-0`), which
+     the new virtual account is in, by inheritable entries (`installer/llama.cpp.wxs`, the
+     `EngineData*` components), and no code sets a per-instance one. A rename inside one parent
+     keeps them.
    The stop of `o` that precedes this is bounded as step 4's; past the bound it is an error, the
    record keeps its keys and the next manager start resumes here.
    `models@<o>.ini` and `launch@<o>.ini` are deleted after it.
@@ -4572,7 +4579,7 @@ built whole beside it, called by tests only. Two last slices call it.
     `ensure`-style reads ignore them. Done when: each text step is idempotent. **Yes.**
 13. **M6** (`rekey.rs`). `rekey_instance` over `ServiceControl`, one instance, given its old id; the new one is its `RekeyTo`, or the section
     whose `RekeyFrom` is the old id (exactly, never "a section with `RekeyBoot`"): 3 read boot and run;
-    4 stop and poll `status` until `Inactive` or `Failed`, at most 620 s (two windows of 300, what
+    4 stop (not asked again of one that is already stopping: the SCM refuses a control then) and poll `status` until `Inactive` or `Failed`, at most 620 s (two windows of 300, what
     is installed now, plus 20), else leave the instance as it is with `RekeyTo` and log it; 5 move
     the state folder; 6 render; 7 commit; 8 stop the old id again (a user may have started it), set
     the new boot flag, `remove` the old id; 9 start the new id if `RekeyRun`, drop the keys, remove
