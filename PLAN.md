@@ -99,8 +99,8 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
 UL0's deploy); designed 2026-12-02 in ARCHITECTURE.md "Amendment: a stop that ends after
 the save": S1 `save-slots` ends the stop itself, SIGTERM to the main process then SIGKILL of what is
-left in the instance's cgroup 30 s later; S2 `SuccessExitStatus=SIGKILL` in the instance unit; S3 the
-check, read in the journal of UL0's restart. User's choices the same day: the 30 s SIGKILL, no
+left in the instance's cgroup 120 s later; S2 `SuccessExitStatus=SIGKILL` and `TimeoutStopSec=390` in the instance unit; S3 the
+check, read in the journal of UL0's restart. User's choices the same day: the SIGKILL after a 120 s grace (first proposed 30 s), TimeoutStopSec 390 s, no
 `MemorySwapMax=0`, S3 folded into UL0).
 
 ### 17. The instance entry page cannot remove a key (step 19 merged in, 2026-12-01)

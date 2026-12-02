@@ -486,11 +486,13 @@ GPU memory when the process dies. `TimeoutStopSec` bounds each `ExecStop=` AND t
 | F. `MemorySwapMax=0` on the unit | the router's heap is never in swap, so cleanup is fast | cgroup-wide: a model's anonymous host memory (KV or experts on the host with `--no-mmap`) can no longer swap, so pressure turns into an OOM kill of a serving model instead of a slow stop. A policy only the user can choose; not part of the fix. |
 
 **Decision (recommended): C, then S2.** Our side owns the fix (`pai-manager`, then one unit line); no
-llama.cpp patch. It keeps `ExecStop=`, `TimeoutStopSec=300`, `KillMode`, the save and its budget, and
+llama.cpp patch. It keeps `ExecStop=`, `KillMode`, the save and its budget, and
 `run-instance`'s exec; it adds a bounded terminate after the save. It does not make a thrashing router
 exit without a kill: no design short of D does, and D is not sure to. It makes the kill ours, after the
-save, at 30 s instead of systemd's at 300 s, and clean in the unit's state. Budget: 240 s save plus
-30 s grace stays under the 300 s limit, so systemd's own kill never fires. The trust boundary does not
+save, at 120 s instead of systemd's at 300 s, and clean in the unit's state. Budget: 240 s save plus
+120 s grace is 360 s, so the unit's `TimeoutStopSec` rises from 300 to 390 s (S2) and systemd's own kill
+never fires. The grace is 120 s, not the 30 s first proposed (user, 2026-12-02): a router that frees
+its memory slowly gets two minutes before our kill. The trust boundary does not
 move: `ExecStop=` already runs as the instance's account inside its cgroup, and it signals only the
 pids listed in its own cgroup's `cgroup.procs` (read from `/proc/self/cgroup`), never a pid from
 outside it; a pid list it cannot read sends SIGTERM to `$MAINPID` only and leaves the rest to systemd
@@ -504,17 +506,18 @@ outside it; a pid list it cannot read sends SIGTERM to `$MAINPID` only and leave
   a router that leaves within the grace gets SIGTERM only; one still present at the grace gets
   SIGKILL, as does every other pid of the cgroup except `save-slots` itself; no `$MAINPID` sends
   nothing; an unreadable `cgroup.procs` sends SIGTERM to `$MAINPID` only; `SAVE_BUDGET` + the grace
-  < 300 s (a test on the two constants). Deploys with the framework's packages.
+  < the unit's `TimeoutStopSec` of 390 s, with the grace at 120 s (a test on the constants). Deploys
+  with the framework's packages.
 - **S2, the unit marks the kill clean (xtask, the engine's package).** `instance_unit` gains
-  `SuccessExitStatus=SIGKILL` (systemd.service(5), "SuccessExitStatus=", its Example 1). Done when an
-  xtask test reads the line in `instance_unit()`. Side effect, accepted: any SIGKILL of the router
+  `SuccessExitStatus=SIGKILL` and `TimeoutStopSec=390` (240 s save plus 120 s grace plus a margin) (systemd.service(5), "SuccessExitStatus=", its Example 1). Done when an
+  xtask test reads both lines in `instance_unit()`. Side effect, accepted: any SIGKILL of the router
   (another process's `kill -9`) also counts clean, so `Restart=on-abnormal` will not restart after it;
   a crash (SIGSEGV, SIGABRT) and an OOM kill (systemd's own `oom-kill` result) are unchanged. It ships
   in llama.cpp's package, so it lands with the next engine install, UL0's single restart at the latest.
 - **S3, manual check (user's go-ahead: a real stop of a running instance).** After S1 is deployed,
   the user runs `sudo systemctl restart llama.cpp@default` (or UL0's restart does it), then `journalctl
-  -u llama.cpp@default --since -10min`. Expected: the snapshot lines, then the stop within 300 s, at
-  most 30 s after the last snapshot line, with no `State 'stop-sigterm' timed out` line; after S2,
+  -u llama.cpp@default --since -10min`. Expected: the snapshot lines, then the stop within 390 s, at
+  most 120 s after the last snapshot line, with no `State 'stop-sigterm' timed out` line; after S2,
   `systemctl status llama.cpp@default` shows the unit inactive, not failed. If the grace's SIGKILL
   shows at most stops, D comes back as a proposal.
 
