@@ -207,8 +207,15 @@ pub fn instance_unit() -> String {
          # that is only slow, so the command's deadline must come first.\n\
          TimeoutStartSec=11min\n\
          # The stop first saves the conversation snapshots; this bounds that save.\n\
+         # save-slots holds 240 s (SAVE_BUDGET), so 250 keeps the save 10 s of\n\
+         # margin in the ExecStop window; after SIGTERM the wait is bounded by\n\
+         # the same 250 s, when systemd's SIGKILL comes.\n\
          ExecStop={MANAGER_EXE} save-slots %i\n\
-         TimeoutStopSec=300\n\
+         TimeoutStopSec=250\n\
+         # That kill counts clean (systemd.service(5), SuccessExitStatus=), so\n\
+         # a stop that ends in SIGKILL marks no failure and Restart=on-abnormal\n\
+         # restarts no instance.\n\
+         SuccessExitStatus=SIGKILL\n\
          Restart=on-abnormal\n\
          RestartSec=5\n\
          \n\

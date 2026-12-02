@@ -100,7 +100,8 @@ the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 
 UL0's deploy); designed 2026-12-02 in ARCHITECTURE.md "Amendment: a stop that ends after
 the save": the instance unit's `TimeoutStopSec` goes from 300 to 250 s with `SuccessExitStatus=SIGKILL` (S2), `save-slots` keeps only
 the save inside its 240 s budget, and systemd's two windows (the `ExecStop=`, then the wait after SIGTERM)
-do the rest; the check is read in the journal of UL0's restart. User's choices the same day: systemd's
+do the rest (S2 built 2026-12-02, it ships in llama.cpp's package); the check is read in the journal of
+UL0's restart, which also installs that unit. User's choices the same day: systemd's
 windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed and dropped), no
 `MemorySwapMax=0`, the check folded into UL0).
 

@@ -316,7 +316,7 @@ fn the_instance_unit_runs_the_launcher_as_the_service_user_in_the_gpu_groups() {
         "Restart=on-abnormal",
         "RestartSec=5",
         "ExecStop=/usr/libexec/private-ai/pai-manager save-slots %i",
-        "TimeoutStopSec=300",
+        "TimeoutStopSec=250",
     ] {
         assert!(service.contains(&want), "{want} missing:\n{unit}");
     }
@@ -328,6 +328,46 @@ fn the_instance_unit_runs_the_launcher_as_the_service_user_in_the_gpu_groups() {
             assert_eq!(v, "journal", "{unit}");
         }
     }
+}
+
+/// S2 (ARCHITECTURE.md, "Amendment: a stop that ends after the save"):
+/// systemd's SIGKILL of the router at the end of `TimeoutStopSec=` leaves the
+/// unit inactive, not failed. systemd.service(5), "SuccessExitStatus=", its
+/// Example 1 spells `SuccessExitStatus=SIGKILL`; an unclean result would mark
+/// the stop failed and `Restart=on-abnormal` would restart the instance.
+#[test]
+fn the_instance_unit_takes_a_sigkill_as_a_clean_exit() {
+    let unit = instance_unit();
+    let service = section(&unit, "[Service]");
+    assert!(
+        service.contains(&"SuccessExitStatus=SIGKILL"),
+        "SuccessExitStatus=SIGKILL missing:\n{unit}"
+    );
+}
+
+/// S2 (ARCHITECTURE.md, "Amendment: a stop that ends after the save"): the
+/// unit's `TimeoutStopSec=` bounds the save's `ExecStop=` in its own window,
+/// so it must leave that save its budget. `SAVE_BUDGET` is 240 s
+/// (`crates/core/src/slot_save.rs`); xtask links no pai-core, so the literal
+/// stands here. A value at or below the budget would cut a save mid-write.
+#[test]
+fn the_instance_unit_stops_after_the_save_budget_ends() {
+    let unit = instance_unit();
+    let line = section(&unit, "[Service]")
+        .into_iter()
+        .find(|l| l.starts_with("TimeoutStopSec="))
+        .unwrap_or_else(|| panic!("TimeoutStopSec= missing:\n{unit}"));
+    let value = line
+        .strip_prefix("TimeoutStopSec=")
+        .unwrap_or_else(|| panic!("TimeoutStopSec= missing:\n{unit}"));
+    let secs: u64 = value
+        .parse()
+        .unwrap_or_else(|e| panic!("TimeoutStopSec={value} is not seconds: {e}\n{unit}"));
+    // pai_core::slot_save::SAVE_BUDGET (crates/core/src/slot_save.rs).
+    assert!(
+        secs > 240,
+        "TimeoutStopSec={secs} does not leave SAVE_BUDGET (240 s) a margin:\n{unit}"
+    );
 }
 
 /// An instance starts at boot when it is enabled (`systemctl enable
