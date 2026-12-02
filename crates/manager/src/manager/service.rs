@@ -1868,17 +1868,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
-            let dir = crate::paths::engine_config_dir();
-            let mut others = Vec::new();
-            for entry in std::fs::read_dir(&dir).map_err(io)?.flatten() {
-                let file = entry.file_name().to_string_lossy().into_owned();
-                if let Some(ConfigFile::ServerProfile(id)) = config_file(&file) {
-                    if id != profile {
-                        let text = std::fs::read_to_string(entry.path()).map_err(io)?;
-                        others.push((id, pai_core::ini::section_keys(&text, "Server")));
-                    }
-                }
-            }
+            let others: Vec<_> = server_profile_keys(&crate::paths::engine_config_dir())?
+                .into_iter()
+                .filter(|(id, _)| id != profile)
+                .collect();
             let text = std::fs::read_to_string(&path).map_err(io)?;
             let text = with_profile_name(
                 &text,
@@ -1963,6 +1956,82 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let answer = run();
         self.record_action("set_model_profile_name", model, Some(&who), &answer);
         answer
+    }
+
+    /// The display names of every profile of the three kinds (N4): the rows
+    /// `kind` (`server`, `model`, `instance`), `id` and `name`, the name the
+    /// profile's name key holds or else its id ([`display_name`]). Servers come
+    /// in id order, as [`Self::server_profiles`] lists them; models and
+    /// instance profiles in their file's order. A model's `[*]` section and an
+    /// instance profile's `<p>/<m>` entry sections are no profile. Gated as a
+    /// quiet read of `models.ini`: `control`, asked of polkit quietly, nothing
+    /// written, no action record.
+    pub fn profile_names(
+        &self,
+        who: &Requester,
+    ) -> Result<Vec<pai_core::client::ProfileName>, ManagerError> {
+        use pai_core::profile_ids::{display_name, Kind};
+        self.authorize_quietly(who, Action::Control)?;
+        let named = |kind: &str, id: &str, keys: &[(String, String)], k: Kind| {
+            pai_core::client::ProfileName {
+                kind: kind.to_string(),
+                id: id.to_string(),
+                name: display_name(keys, k, id),
+            }
+        };
+        let dir = crate::paths::engine_config_dir();
+        // The server rows answer as `server_profiles` lists them: a folder that
+        // cannot be read gives none, and a file that cannot be read names
+        // itself (its id, no keys).
+        let mut servers: Vec<(String, Vec<(String, String)>)> = std::fs::read_dir(&dir)
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|entry| {
+                        let file = entry.file_name().to_string_lossy().into_owned();
+                        let Some(ConfigFile::ServerProfile(id)) = config_file(&file) else {
+                            return None;
+                        };
+                        let keys = std::fs::read_to_string(entry.path())
+                            .map(|text| pai_core::ini::section_keys(&text, "Server"))
+                            .unwrap_or_default();
+                        Some((id, keys))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        servers.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut rows = Vec::new();
+        for (id, keys) in &servers {
+            rows.push(named("server", id, keys, Kind::Server));
+        }
+        let models = match std::fs::read_to_string(dir.join("models.ini")) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        for section in pai_core::ini::parse_sections(&models) {
+            if section.id == "*" {
+                continue;
+            }
+            let keys: Vec<(String, String)> = section
+                .keys
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            rows.push(named("model", &section.id, &keys, Kind::Model));
+        }
+        for section in pai_core::ini::parse_sections(&self.pool_text()?) {
+            if section.id.contains('/') {
+                continue;
+            }
+            let keys: Vec<(String, String)> = section
+                .keys
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            rows.push(named("instance", &section.id, &keys, Kind::InstanceProfile));
+        }
+        Ok(rows)
     }
 
     /// Sets the name of instance profile `profile` (N3): the `Name` line of its
@@ -5259,6 +5328,27 @@ fn instance_profile_of(record: &str, id: &str) -> Option<String> {
 /// Taken under the `writing` lock, as every write of the pool is.
 fn read_pool() -> std::io::Result<String> {
     read_record(&crate::paths::engine_config_dir().join(INSTANCE_PROFILES_FILE))
+}
+
+/// The server profiles of a directory: each one its id and the keys of its
+/// `[Server]` section.
+type ServerProfileKeys = Vec<(String, Vec<(String, String)>)>;
+
+/// Every server profile file of `dir`: its id and the keys of its `[Server]`
+/// section, in the directory's order. A file or folder that cannot be read is
+/// an error here; the server name verb reads it so. `ProfileNames` reads the
+/// same files tolerantly, in its own scan.
+fn server_profile_keys(dir: &std::path::Path) -> Result<ServerProfileKeys, ManagerError> {
+    let io = |e: std::io::Error| ManagerError::Io(e.kind());
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(io)?.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        if let Some(ConfigFile::ServerProfile(id)) = config_file(&file) {
+            let text = std::fs::read_to_string(entry.path()).map_err(io)?;
+            out.push((id, pai_core::ini::section_keys(&text, "Server")));
+        }
+    }
+    Ok(out)
 }
 
 /// `text` with `name` set as the name key of `kind` in `section` (N3): the

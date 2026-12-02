@@ -1171,3 +1171,32 @@ fn n2_copies_drop_the_name_e2e() {
         crate::manager::service::n2_copies_drop_the_name_e2e,
     );
 }
+
+#[test]
+fn n4_profile_names_e2e() {
+    // ── N4: the display names of every profile, read quietly ─────────────
+    isolated(
+        "tests::n4_profile_names_e2e",
+        crate::manager::service::n4_profile_names_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn manager_dbus_client_n4_names_e2e() {
+    // ── pai-core's D-Bus client: the name verbs and ProfileNames (N4) ────
+    isolated(
+        "tests::manager_dbus_client_n4_names_e2e",
+        dbus_client::manager_dbus_client_n4_names_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn manager_pipe_client_n4_names_e2e() {
+    // ── pai-core's stream client: the name verbs and ProfileNames (N4b) ──
+    isolated(
+        "tests::manager_pipe_client_n4_names_e2e",
+        pipe_client::manager_pipe_client_n4_names_e2e,
+    );
+}

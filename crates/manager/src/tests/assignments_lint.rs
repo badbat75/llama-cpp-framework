@@ -127,6 +127,52 @@ fn no_production_code_names_the_assignment_record() {
     );
 }
 
+/// Whether `text` names the verb `verb` as a whole identifier or a quoted
+/// name: the verb must not be the start of a longer identifier
+/// (`SetModelProfileName`, `set_model_profile_name`), and its `As` form (the
+/// same verb for a principal) counts as the verb itself.
+fn names_verb(text: &str, verb: &str) -> bool {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(verb).any(|(i, _)| {
+        let before_ok = text[..i].chars().next_back().is_none_or(|c| !is_ident(c));
+        let mut rest = &text[i + verb.len()..];
+        if let Some(stripped) = rest.strip_prefix("As").or_else(|| rest.strip_prefix("_as")) {
+            rest = stripped;
+        }
+        let after_ok = rest.chars().next().is_none_or(|c| !is_ident(c));
+        before_ok && after_ok
+    })
+}
+
+#[test]
+fn the_retired_verb_matcher_names_whole_identifiers_only() {
+    for named in [
+        "SetModelProfile",
+        "SetModelProfileAs(",
+        "set_model_profile(",
+        "set_model_profile_as(",
+        "\"SetServerProfile\"",
+        "\"SetServerProfileAs\"",
+        "fn set_server_profile(&self)",
+    ] {
+        assert!(
+            RETIRED_VERBS.iter().any(|v| names_verb(named, v)),
+            "{named} names a retired verb"
+        );
+    }
+    for clean in [
+        "SetModelProfileName",
+        "set_model_profile_name",
+        "SetServerProfileNameAs",
+        "SetInstanceProfileName",
+    ] {
+        assert!(
+            !RETIRED_VERBS.iter().any(|v| names_verb(clean, v)),
+            "{clean} names no retired verb"
+        );
+    }
+}
+
 #[test]
 fn the_client_names_no_retired_verb() {
     for file in CLIENT_FILES {
@@ -134,7 +180,7 @@ fn the_client_names_no_retired_verb() {
         let text = code(&path);
         for verb in RETIRED_VERBS {
             assert!(
-                !text.contains(verb),
+                !names_verb(&text, verb),
                 "{file} still names the retired verb {verb}: the association routes \
                  that called it are removed"
             );

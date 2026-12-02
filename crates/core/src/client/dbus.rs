@@ -58,7 +58,7 @@ use super::{
     Affected, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo, InstanceState,
     ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply,
     ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow,
-    Reason, ServerProfileInfo, TensorRow,
+    ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::host::OsInfo;
 use crate::vulkan::{status_of, Driver, NodeGpu, Status};
@@ -801,6 +801,39 @@ impl ManagerClient for DbusClient {
             None => self.call("SetInstanceLabel", &(instance, label)),
         }
         .map(|_| ())
+    }
+    fn set_server_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("SetServerProfileNameAs", &(principal, profile, name)),
+            None => self.call("SetServerProfileName", &(profile, name)),
+        }
+        .map(|_| ())
+    }
+    fn set_model_profile_name(&self, model: &str, name: &str) -> Result<Affected, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call("SetModelProfileNameAs", &(principal, model, name)),
+            None => self.call("SetModelProfileName", &(model, name)),
+        }?;
+        affected_of(reply)
+    }
+    fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("SetInstanceProfileNameAs", &(principal, profile, name)),
+            None => self.call("SetInstanceProfileName", &(profile, name)),
+        }
+        .map(|_| ())
+    }
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        // `a(sss)`: the kind, the id and the display name of each profile.
+        let reply = match self.acting() {
+            Some(principal) => self.call("ProfileNamesAs", &(principal,))?,
+            None => self.call("ProfileNames", &())?,
+        };
+        let rows: Vec<(String, String, String)> = body(reply)?;
+        Ok(rows
+            .into_iter()
+            .map(|(kind, id, name)| ProfileName { kind, id, name })
+            .collect())
     }
     fn devices(&self) -> Result<NodeDevices, ClientError> {
         // `(t probed_at, a(ssstt) devices, t ram_mib, u cpu_threads)`: the

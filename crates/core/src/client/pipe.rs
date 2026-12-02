@@ -121,7 +121,7 @@ use super::{
     Affected, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo, InstanceState,
     ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply,
     ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow,
-    Reason, ServerProfileInfo, TensorRow,
+    ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
 use crate::host::OsInfo;
 use crate::vulkan::{status_of, Driver, NodeGpu};
@@ -325,6 +325,22 @@ fn affected_of(v: &Value) -> Result<Affected, ClientError> {
     Ok(Affected {
         running,
         not_converged,
+    })
+}
+
+/// One row of `ProfileNames`: the kind, the id and the name, each text. A row
+/// missing one of them, or holding a value that is no text, is no answer.
+fn profile_name_row(v: &Value) -> Result<ProfileName, ClientError> {
+    let text = |key: &str| -> Result<String, ClientError> {
+        v.get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| ClientError::Other(v.to_string()))
+    };
+    Ok(ProfileName {
+        kind: text("kind")?,
+        id: text("id")?,
+        name: text("name")?,
     })
 }
 
@@ -869,6 +885,32 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             "SetInstanceLabel",
             &[("instance", json!(instance)), ("label", json!(label))],
         ))
+    }
+    fn set_server_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "SetServerProfileName",
+            &[("profile", json!(profile)), ("name", json!(name))],
+        ))
+    }
+    fn set_model_profile_name(&self, model: &str, name: &str) -> Result<Affected, ClientError> {
+        let v = self.call(self.guarded(
+            "SetModelProfileName",
+            &[("model", json!(model)), ("name", json!(name))],
+        ))?;
+        affected_of(&v)
+    }
+    fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "SetInstanceProfileName",
+            &[("profile", json!(profile)), ("name", json!(name))],
+        ))
+    }
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        let v = self.call(self.guarded("ProfileNames", &[]))?;
+        let rows = v
+            .as_array()
+            .ok_or_else(|| ClientError::Other(v.to_string()))?;
+        rows.iter().map(profile_name_row).collect()
     }
     fn devices(&self) -> Result<NodeDevices, ClientError> {
         let v = self.call(self.guarded("Devices", &[]))?;

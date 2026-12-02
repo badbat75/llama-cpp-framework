@@ -2104,3 +2104,135 @@ fn a_models_dir_answer_of_another_shape_is_other() {
         );
     }
 }
+
+// ── N4b: the name verbs and `ProfileNames` on the client ──────────────────
+
+/// Each name verb and the read send their request, the `As` form when the
+/// client acts for a principal (`frame_sent_for`).
+#[test]
+fn n4_the_name_verbs_and_the_quiet_read_send_their_request() {
+    let cases: [(Call, Value); 4] = [
+        (
+            |c| c.set_server_profile_name("default", "Office").err(),
+            json!({"method": "SetServerProfileName", "profile": "default", "name": "Office"}),
+        ),
+        (
+            |c| c.set_model_profile_name("Qwen", "Fast").err(),
+            json!({"method": "SetModelProfileName", "model": "Qwen", "name": "Fast"}),
+        ),
+        (
+            |c| c.set_instance_profile_name("lan", "Office box").err(),
+            json!({"method": "SetInstanceProfileName", "profile": "lan", "name": "Office box"}),
+        ),
+        (
+            |c| c.profile_names().err(),
+            json!({"method": "ProfileNames"}),
+        ),
+    ];
+    for (f, request) in cases {
+        let (client, sent) = client_on(input(&[error_reply("NotAuthorized", "NotAuthorized")]));
+        assert_eq!(f(&client), Some(ClientError::NotAuthorized), "{request}");
+        assert_eq!(sent_frames(&sent), vec![request.clone()], "{request}");
+    }
+}
+
+/// Acting for `alice`, each name verb and the read send their `As` form.
+#[test]
+fn n4_the_name_verbs_act_for_the_principal() {
+    let cases: [Case<'_>; 4] = [
+        (
+            "set_server_profile_name",
+            |c| c.set_server_profile_name("default", "Office").err(),
+            json!({"method": "SetServerProfileNameAs", "principal": "alice", "profile": "default", "name": "Office"}),
+        ),
+        (
+            "set_model_profile_name",
+            |c| c.set_model_profile_name("Qwen", "Fast").err(),
+            json!({"method": "SetModelProfileNameAs", "principal": "alice", "model": "Qwen", "name": "Fast"}),
+        ),
+        (
+            "set_instance_profile_name",
+            |c| c.set_instance_profile_name("lan", "Office box").err(),
+            json!({"method": "SetInstanceProfileNameAs", "principal": "alice", "profile": "lan", "name": "Office box"}),
+        ),
+        (
+            "profile_names",
+            |c| c.profile_names().err(),
+            json!({"method": "ProfileNamesAs", "principal": "alice"}),
+        ),
+    ];
+    for (method, act, request) in cases {
+        assert_eq!(
+            frame_sent_for("alice", error_reply("NotAuthorized", "NotAuthorized"), act),
+            request,
+            "{method}"
+        );
+    }
+}
+
+/// The rows of `ProfileNames` (one object each: kind, id, name) and the
+/// `Affected` of a model's name decode, each in the `ok` envelope; a name
+/// verb's `ok: null` is done.
+#[test]
+fn n4_the_name_rows_and_the_model_answer_decode() {
+    let (client, _) = client_on(input(&[json!({"ok": [
+        {"kind": "server", "id": "default", "name": "Office"},
+        {"kind": "model", "id": "Qwen", "name": "Qwen-Fast"},
+    ]})]));
+    assert_eq!(
+        client.profile_names(),
+        Ok(vec![
+            crate::client::ProfileName {
+                kind: "server".into(),
+                id: "default".into(),
+                name: "Office".into(),
+            },
+            crate::client::ProfileName {
+                kind: "model".into(),
+                id: "Qwen".into(),
+                name: "Qwen-Fast".into(),
+            },
+        ])
+    );
+    let (client, _) = client_on(input(&[
+        json!({"ok": {"running": ["default"], "notConverged": []}}),
+    ]));
+    assert_eq!(
+        client.set_model_profile_name("Qwen", "Fast"),
+        Ok(Affected {
+            running: vec!["default".into()],
+            not_converged: vec![],
+        })
+    );
+    let (client, _) = client_on(input(&[json!({"ok": null})]));
+    assert_eq!(client.set_server_profile_name("default", "Office"), Ok(()));
+}
+
+/// A wrong-shaped name answer, in the `ok` envelope, is `Other`, whatever the
+/// verb: not a list of rows, a row without its name or with a kind that is no
+/// text, a model answer that is no `Affected`, a name verb answering a value.
+#[test]
+fn n4_wrong_shaped_name_answers_are_other() {
+    for reply in [
+        json!({"ok": "nope"}),
+        json!({"ok": {"kind": "server"}}),
+        json!({"ok": [{"kind": "server", "id": "default"}]}),
+        json!({"ok": [{"kind": 5, "id": "x", "name": "y"}]}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        assert!(
+            matches!(client.profile_names(), Err(ClientError::Other(_))),
+            "{reply}"
+        );
+    }
+    let (client, _) = client_on(input(&[json!({"ok": {"running": "x"}})]));
+    assert!(matches!(
+        client.set_model_profile_name("Qwen", "Fast"),
+        Err(ClientError::Other(_))
+    ));
+    let (client, _) = client_on(input(&[json!({"ok": ["Office"]})]));
+    assert!(matches!(
+        client.set_server_profile_name("default", "Office"),
+        Err(ClientError::Other(_))
+    ));
+}

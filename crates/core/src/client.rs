@@ -285,6 +285,16 @@ pub struct Affected {
     pub not_converged: Vec<NotConvergedRow>,
 }
 
+/// One row of [`ManagerClient::profile_names`] (N4): the profile's kind, its
+/// id and its display name (the name key, else the id). `kind` is `server`,
+/// `model` or `instance`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileName {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
 /// One compute device of the node, as the engine's own probe reported it: the
 /// id `device` takes (`ROCm0`), the product name, the backend (the id without
 /// its trailing digits, case kept), and the device memory in MiB at the moment
@@ -922,6 +932,39 @@ pub trait ManagerClient {
         let _ = (instance, label);
         Err(ClientError::Other(
             "this transport of the manager has no SetInstanceLabel".into(),
+        ))
+    }
+    /// Sets the name of server profile `profile` (N4). A transport that
+    /// speaks the method overrides it; the default answers
+    /// [`ClientError::Other`].
+    fn set_server_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        let _ = (profile, name);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetServerProfileName".into(),
+        ))
+    }
+    /// Sets the name of model profile `model` (N4), answering [`Affected`]
+    /// as the save of the model does. The default answers
+    /// [`ClientError::Other`].
+    fn set_model_profile_name(&self, model: &str, name: &str) -> Result<Affected, ClientError> {
+        let _ = (model, name);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetModelProfileName".into(),
+        ))
+    }
+    /// Sets the name of instance profile `profile` (N4). The default answers
+    /// [`ClientError::Other`].
+    fn set_instance_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {
+        let _ = (profile, name);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetInstanceProfileName".into(),
+        ))
+    }
+    /// The display names of every profile of the three kinds (N4), gated as a
+    /// read of `models.ini`. The default answers [`ClientError::Other`].
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no ProfileNames".into(),
         ))
     }
     /// The node's compute devices, from the engine's own probe, with the

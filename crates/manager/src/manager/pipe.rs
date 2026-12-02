@@ -71,6 +71,15 @@ enum Request {
     /// `instance`, `label`: the label of an instance, the text the web UI shows
     /// beside its id (IL1). The empty text removes the key.
     SetInstanceLabel(String, String, Option<Principal>),
+    /// `profile`, `name`: the name of a server profile (N4).
+    SetServerProfileName(String, String, Option<Principal>),
+    /// `model`, `name`: the name of a model profile, answering the save's rows
+    /// as `SetModelProfile`'s answer does (N4).
+    SetModelProfileName(String, String, Option<Principal>),
+    /// `profile`, `name`: the name of an instance profile (N4).
+    SetInstanceProfileName(String, String, Option<Principal>),
+    /// The display name of every profile (N4), each row `kind`, `id`, `name`.
+    ProfileNames(Option<Principal>),
     /// `engine`, `profile`, `port`: writes a new server profile (`0` leaves
     /// the file no `Port` key).
     CreateServerProfile(String, String, u16, Option<Principal>),
@@ -268,6 +277,30 @@ impl Request {
             "SetInstanceLabelAs" => {
                 Request::SetInstanceLabel(arg("instance")?, arg("label")?, principal().map(Some)?)
             }
+            // The name verbs (N4): the profile and the name, the model's id
+            // in `model`. The name is required, and `""` is a text.
+            "SetServerProfileName" => {
+                Request::SetServerProfileName(arg("profile")?, arg("name")?, None)
+            }
+            "SetServerProfileNameAs" => {
+                Request::SetServerProfileName(arg("profile")?, arg("name")?, principal().map(Some)?)
+            }
+            "SetModelProfileName" => {
+                Request::SetModelProfileName(arg("model")?, arg("name")?, None)
+            }
+            "SetModelProfileNameAs" => {
+                Request::SetModelProfileName(arg("model")?, arg("name")?, principal().map(Some)?)
+            }
+            "SetInstanceProfileName" => {
+                Request::SetInstanceProfileName(arg("profile")?, arg("name")?, None)
+            }
+            "SetInstanceProfileNameAs" => Request::SetInstanceProfileName(
+                arg("profile")?,
+                arg("name")?,
+                principal().map(Some)?,
+            ),
+            "ProfileNames" => Request::ProfileNames(None),
+            "ProfileNamesAs" => Request::ProfileNames(principal().map(Some)?),
             // The create of a server profile: the engine, the name and the port.
             "CreateServerProfile" => {
                 Request::CreateServerProfile(arg("engine")?, arg("profile")?, port()?, None)
@@ -620,6 +653,25 @@ where
         Request::SetInstanceLabel(instance, label, principal) => requester(caller, principal)
             .and_then(|who| manager.set_instance_label(&who, &instance, &label))
             .map(|()| Value::Null),
+        // The name verbs (N4): the server and instance profiles answer nothing,
+        // the model's save answers the apply's rows.
+        Request::SetServerProfileName(profile, name, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_server_profile_name(&who, &profile, &name))
+            .map(|()| Value::Null),
+        Request::SetModelProfileName(model, name, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_model_profile_name(&who, &model, &name))
+            .map(affected_answer),
+        Request::SetInstanceProfileName(profile, name, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_instance_profile_name(&who, &profile, &name))
+            .map(|()| Value::Null),
+        Request::ProfileNames(principal) => requester(caller, principal)
+            .and_then(|who| manager.profile_names(&who))
+            .map(|rows| {
+                json!(rows
+                    .iter()
+                    .map(|p| json!({"kind": p.kind, "id": p.id, "name": p.name}))
+                    .collect::<Vec<_>>())
+            }),
         // A new server profile. The port travels as an integer and 0 is no
         // port, so the file the core writes carries no `Port` key.
         Request::CreateServerProfile(engine, profile, port, principal) => {

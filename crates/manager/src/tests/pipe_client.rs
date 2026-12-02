@@ -4384,3 +4384,187 @@ pub(crate) fn manager_pipe_client_models_dir_e2e() {
     );
     hang_up(server, client);
 }
+
+/// The bff's SID in the N4b phase and another caller's, which is no bff.
+const N4_OTHER_SID: &str = "S-1-5-21-3623811015-3361044348-30300820-1042";
+
+/// pai-core's stream client, N4b: the three name verbs and `ProfileNames`,
+/// the same pins as the D-Bus phase (`manager_dbus_client_n4_names_e2e`) on
+/// the frame: plain, acting for a member, refused for a non-member, refused
+/// once the member is struck, refused for a plain caller.
+pub(crate) fn manager_pipe_client_n4_names_e2e() {
+    use crate::manager::service::fakes::{FakeGroup, FakePasswords};
+    use pai_core::client::Affected;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("server@default.ini"),
+        "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+    )
+    .expect("default");
+    std::fs::write(
+        sys.join("models.ini"),
+        "[Qwen]\nmodel = /models/Qwen.gguf\n",
+    )
+    .expect("models");
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[lan]\nServerProfile = default\n",
+    )
+    .expect("pool");
+    let names = |client: &PipeClient<UnixStream>| -> Vec<(String, String, String)> {
+        let mut rows: Vec<_> = client
+            .profile_names()
+            .expect("profile_names")
+            .into_iter()
+            .map(|r| (r.kind, r.id, r.name))
+            .collect();
+        rows.sort();
+        rows
+    };
+    let want = |server: &str, model: &str, instance: &str| {
+        vec![
+            (
+                "instance".to_string(),
+                "lan".to_string(),
+                instance.to_string(),
+            ),
+            ("model".to_string(), "Qwen".to_string(), model.to_string()),
+            (
+                "server".to_string(),
+                "default".to_string(),
+                server.to_string(),
+            ),
+        ]
+    };
+
+    let passwords = FakePasswords::new();
+    let admins = passwords.admins.clone();
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(BFF_SID.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(passwords),
+    );
+
+    // 1. A plain caller writes each name and reads each back; a model's save
+    // answers `Affected`, empty here since nothing runs.
+    let (server, client) = connect(&c, &Caller(N4_OTHER_SID.into()));
+    client
+        .set_server_profile_name("default", "Office")
+        .expect("the server profile's name");
+    assert_eq!(
+        client
+            .set_model_profile_name("Qwen", "Qwen-Fast")
+            .expect("the model's name"),
+        Affected::default(),
+        "a model's name answers the save's Affected"
+    );
+    client
+        .set_instance_profile_name("lan", "Office box")
+        .expect("the instance profile's name");
+    assert_eq!(
+        names(&client),
+        want("Office", "Qwen-Fast", "Office box"),
+        "each name read back over the frame, the id where none is set"
+    );
+
+    // 2. The bff acting for a member: the `As` forms write and read the names.
+    let (bff_server, bff) = connect(&c, &Caller(BFF_SID.into()));
+    let bound = bff.acting_for("alice");
+    bound
+        .set_server_profile_name("default", "Desk")
+        .expect("the server profile's name, for alice");
+    assert_eq!(
+        bound
+            .set_model_profile_name("Qwen", "Desk-Qwen")
+            .expect("the model's name, for alice"),
+        Affected::default(),
+    );
+    bound
+        .set_instance_profile_name("lan", "Desk box")
+        .expect("the instance profile's name, for alice");
+    assert_eq!(
+        names(&bound),
+        want("Desk", "Desk-Qwen", "Desk box"),
+        "the acting form writes and reads the same names"
+    );
+    drop(bound);
+
+    // 3. A principal who is no current member of `pai` is refused by each
+    // verb; once alice is struck from the admins, her calls are refused too.
+    let bob = bff.acting_for("bob");
+    assert_eq!(
+        bob.set_server_profile_name("default", "Bob"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        bob.set_model_profile_name("Qwen", "Bob"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        bob.set_instance_profile_name("lan", "Bob"),
+        Err(ClientError::NotAuthorized)
+    );
+    drop(bob);
+    admins.lock().unwrap().remove("alice");
+    let gone = bff.acting_for("alice");
+    assert_eq!(
+        gone.set_server_profile_name("default", "Gone"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        gone.set_model_profile_name("Qwen", "Gone"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        gone.set_instance_profile_name("lan", "Gone"),
+        Err(ClientError::NotAuthorized)
+    );
+    drop(gone);
+    assert_eq!(
+        names(&client),
+        want("Desk", "Desk-Qwen", "Desk box"),
+        "the refused principals wrote no name"
+    );
+    hang_up(bff_server, bff);
+    hang_up(server, client);
+
+    // 4. A plain caller the manager refuses reads nothing and writes nothing.
+    let denied = core(false, &[]);
+    let (denied_server, refused) = connect(&denied, &Caller(N4_OTHER_SID.into()));
+    let before = (
+        std::fs::read_to_string(sys.join("server@default.ini")).expect("server"),
+        std::fs::read_to_string(sys.join("models.ini")).expect("models"),
+        std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool"),
+    );
+    assert_eq!(refused.profile_names(), Err(ClientError::NotAuthorized));
+    assert_eq!(
+        refused.set_server_profile_name("default", "Nope"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        refused.set_model_profile_name("Qwen", "Nope"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        refused.set_instance_profile_name("lan", "Nope"),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        (
+            std::fs::read_to_string(sys.join("server@default.ini")).expect("server"),
+            std::fs::read_to_string(sys.join("models.ini")).expect("models"),
+            std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool"),
+        ),
+        before,
+        "the refused calls wrote no file"
+    );
+    hang_up(denied_server, refused);
+}

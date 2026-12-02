@@ -21278,3 +21278,166 @@ pub(crate) fn manager_instance_profile_name_e2e() {
         );
     }
 }
+
+// ── N4: the display names of every profile, read quietly (service level) ──
+pub(crate) fn n4_profile_names_e2e() {
+    use crate::manager::service::{Action, AsRequester};
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use pai_core::client::ProfileName;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+
+    let desktop = Caller(":1.42".into());
+    let row = |kind: &str, id: &str, name: &str| ProfileName {
+        kind: kind.into(),
+        id: id.into(),
+        name: name.into(),
+    };
+    let core = |allow: bool| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+    };
+
+    // 1. The rows of the three kinds: the name key when a section has one, the
+    // id when it has none; the `[*]` model is no profile, the `<p>/<m>` entry
+    // no instance profile.
+    std::fs::write(
+        sys.join("server@default.ini"),
+        "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+    )
+    .expect("default");
+    std::fs::write(
+        sys.join("server@gpu-1.ini"),
+        "[Server]\nName = GPU box\nPort = 8081\nHostname = 127.0.0.1\n",
+    )
+    .expect("gpu-1");
+    std::fs::write(
+        sys.join("models.ini"),
+        "[*]\nctx-size = 8192\n\n[Qwen]\nmodel = /models/Qwen.gguf\n\n\
+         [Fast]\nmodel = /models/Other.gguf\ndisplay-name = Qwen-Fast\n",
+    )
+    .expect("models");
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[lan]\nServerProfile = default\n\n[lan/Qwen]\n\n\
+         [big]\nServerProfile = gpu-1\nName = Big box\n",
+    )
+    .expect("pool");
+    let mut got = core(true)
+        .profile_names(&desktop.as_requester())
+        .expect("the rows of every profile");
+    got.sort_by_key(|r| (r.kind.clone(), r.id.clone()));
+    assert_eq!(
+        got,
+        vec![
+            row("instance", "big", "Big box"),
+            row("instance", "lan", "lan"),
+            row("model", "Fast", "Qwen-Fast"),
+            row("model", "Qwen", "Qwen"),
+            row("server", "default", "default"),
+            row("server", "gpu-1", "GPU box"),
+        ],
+        "kind, id and display name of every profile: the name key or the id, no `[*]`, no entry"
+    );
+
+    // 2. The gate is the quiet read of `models.ini` (`control`): a refused
+    // caller is NotAuthorized, asked once, and reads nothing.
+    let refused = core(false);
+    assert!(
+        matches!(
+            refused.profile_names(&desktop.as_requester()),
+            Err(crate::manager::service::ManagerError::NotAuthorized)
+        ),
+        "a caller who may not read the profiles is refused"
+    );
+    assert_eq!(
+        refused.authority().asked_quietly.lock().unwrap().clone(),
+        vec![(desktop.clone(), Action::Control)],
+        "asked quietly, as `control`, once"
+    );
+
+    // 3. A models file or a pool that cannot be read is refused with Io, no
+    // partial list (green guard).
+    let good_models = std::fs::read(sys.join("models.ini")).expect("models");
+    std::fs::write(sys.join("models.ini"), b"\xff\xfe[Qwen]\n".as_slice()).expect("bad models");
+    assert!(
+        matches!(
+            core(true).profile_names(&desktop.as_requester()),
+            Err(crate::manager::service::ManagerError::Io(_))
+        ),
+        "an unreadable models.ini is refused, not listed short"
+    );
+    std::fs::write(sys.join("models.ini"), good_models).expect("restore models");
+    let good_pool = std::fs::read(sys.join("instance-profiles.ini")).expect("pool");
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        b"\xff\xfe[lan]\n".as_slice(),
+    )
+    .expect("bad pool");
+    assert!(
+        matches!(
+            core(true).profile_names(&desktop.as_requester()),
+            Err(crate::manager::service::ManagerError::Io(_))
+        ),
+        "an unreadable instance-profiles.ini is refused, not listed short"
+    );
+    std::fs::write(sys.join("instance-profiles.ini"), good_pool).expect("restore pool");
+
+    // 4. The name verb stays strict on an unreadable sibling server file
+    // (green guard): nothing is written to the profile it names.
+    std::fs::write(sys.join("server@lan.ini"), b"\xff\xfe[Server]\n".as_slice()).expect("bad");
+    let before = std::fs::read(sys.join("server@gpu-1.ini")).expect("gpu-1");
+    assert!(
+        matches!(
+            core(true).set_server_profile_name(&desktop, "gpu-1", "Box 2"),
+            Err(crate::manager::service::ManagerError::Io(_))
+        ),
+        "a name verb refuses while a sibling server file cannot be read"
+    );
+    assert_eq!(
+        std::fs::read(sys.join("server@gpu-1.ini")).expect("gpu-1"),
+        before,
+        "the refused name wrote nothing"
+    );
+    std::fs::remove_file(sys.join("server@lan.ini")).expect("remove bad");
+
+    // 5. A server file that cannot be read answers its row with its id as the
+    // name; every other row stays.
+    std::fs::write(
+        sys.join("server@lan.ini"),
+        b"\xff\xfe[Server]\nName = Bad\n".as_slice(),
+    )
+    .expect("bad server");
+    let mut got = core(true)
+        .profile_names(&desktop.as_requester())
+        .expect("an unreadable server file is no failure of the list");
+    got.sort_by_key(|r| (r.kind.clone(), r.id.clone()));
+    assert_eq!(
+        got.iter()
+            .filter(|r| r.kind == "server")
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![
+            row("server", "default", "default"),
+            row("server", "gpu-1", "GPU box"),
+            row("server", "lan", "lan"),
+        ],
+        "the unreadable file's row is named by its id, the other server rows unchanged"
+    );
+    std::fs::remove_file(sys.join("server@lan.ini")).expect("remove bad server");
+
+    // 6. A missing engine folder answers no profile at all, not an error.
+    std::fs::remove_dir_all(&sys).expect("remove the engine folder");
+    assert_eq!(
+        core(true).profile_names(&desktop.as_requester()),
+        Ok(Vec::new()),
+        "a missing engine folder lists no profile"
+    );
+}

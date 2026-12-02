@@ -800,6 +800,120 @@ where
             .await?)
     }
 
+    /// `SetServerProfileName`: the name of one server profile, `(ss)`.
+    async fn set_server_profile_name(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        name: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_server_profile_name(&who, &profile, &name))
+            .await?)
+    }
+
+    /// `SetServerProfileName` for `principal`, the principal first (`sss`).
+    async fn set_server_profile_name_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        name: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_server_profile_name(&who, &profile, &name))
+            .await?)
+    }
+
+    /// `SetModelProfileName`: the name of one model profile, `(ss)`, answering
+    /// the save's `Affected` as `SaveModelProfile` does.
+    async fn set_model_profile_name(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        model: String,
+        name: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_of(&header)?;
+        Ok(affected_answer(
+            self.core(move |m| m.set_model_profile_name(&who, &model, &name))
+                .await?,
+        ))
+    }
+
+    /// `SetModelProfileName` for `principal`, the principal first (`sss`).
+    async fn set_model_profile_name_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        model: String,
+        name: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(affected_answer(
+            self.core(move |m| m.set_model_profile_name(&who, &model, &name))
+                .await?,
+        ))
+    }
+
+    /// `SetInstanceProfileName`: the name of one instance profile, `(ss)`.
+    async fn set_instance_profile_name(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        name: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_instance_profile_name(&who, &profile, &name))
+            .await?)
+    }
+
+    /// `SetInstanceProfileName` for `principal`, the principal first (`sss`).
+    async fn set_instance_profile_name_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        name: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_instance_profile_name(&who, &profile, &name))
+            .await?)
+    }
+
+    /// `ProfileNames`: the display name of every profile, `a(sss)`: each row
+    /// the kind (`server`, `model`, `instance`), the id and the name.
+    async fn profile_names(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<Vec<(String, String, String)>, Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.profile_names(&who))
+            .await?
+            .into_iter()
+            .map(|p| (p.kind, p.id, p.name))
+            .collect())
+    }
+
+    /// `ProfileNames` for `principal`, the principal first (`s`).
+    async fn profile_names_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+    ) -> Result<Vec<(String, String, String)>, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.profile_names(&who))
+            .await?
+            .into_iter()
+            .map(|p| (p.kind, p.id, p.name))
+            .collect())
+    }
+
     /// `CreateServerProfile`: writes a new server profile, `(ssq)`, the engine,
     /// the name and the port (`0` leaves the file no `Port` key). Its reply is
     /// the unit.

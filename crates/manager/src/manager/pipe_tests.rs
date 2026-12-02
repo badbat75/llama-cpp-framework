@@ -2202,3 +2202,102 @@ fn models_dir_has_no_as_form() {
         );
     }
 }
+
+// ── N4b: the name verbs and `ProfileNames` on the stream ───────────────
+
+/// The name verbs ask configure as the connection's caller, a refused caller
+/// changes nothing, and `ProfileNames` is the quiet read of `models.ini`,
+/// asked quietly as `control` and refused with nothing read. Every name
+/// here is refused before a file is read, so nothing reaches `paths::`.
+#[test]
+fn n4_the_name_verbs_and_the_quiet_read_reach_the_core() {
+    let c = core(false);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[
+            json!({"method": "SetServerProfileName", "profile": "default", "name": "Office"}),
+            json!({"method": "SetModelProfileName", "model": "Qwen", "name": "Fast"}),
+            json!({"method": "SetInstanceProfileName", "profile": "lan", "name": "Office box"}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized"); 3],
+        "each name verb is refused"
+    );
+    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 3]);
+    let (result, replies) = serve(&c, alice(), requests(&[json!({"method": "ProfileNames"})]));
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(replies, vec![error("NotAuthorized", "NotAuthorized")]);
+    assert_eq!(
+        c.authority().asked_quietly.lock().unwrap().clone(),
+        vec![(alice(), Action::Control)],
+        "the read asks control quietly, once"
+    );
+    assert_eq!(calls(&c), vec![]);
+}
+
+/// A name request missing its argument, or carrying one of the wrong type,
+/// is no request: the connection answers a bad request and ends, nothing
+/// asked and nothing touched.
+#[test]
+fn n4_a_name_request_missing_its_argument_is_a_bad_request() {
+    for body in [
+        json!({"method": "SetServerProfileName", "name": "Office"}),
+        json!({"method": "SetServerProfileName", "profile": "default"}),
+        json!({"method": "SetServerProfileName", "profile": 5, "name": "Office"}),
+        json!({"method": "SetModelProfileName", "name": "Fast"}),
+        json!({"method": "SetModelProfileName", "model": "Qwen", "name": null}),
+        json!({"method": "SetInstanceProfileName", "name": "Office box"}),
+        json!({"method": "SetServerProfileNameAs", "principal": "alice", "profile": "default"}),
+        json!({"method": "ProfileNamesAs"}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+        assert!(result.is_err(), "{body}");
+        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+        assert_bad_request(&replies[0], &body.to_string());
+        assert_eq!(asked(&c), vec![], "{body}");
+        assert_eq!(calls(&c), vec![], "{body}");
+    }
+}
+
+/// The `As` forms of the name verbs act for the principal: a member's name
+/// reaches the core's own checks, a principal outside `pai` is refused, the
+/// membership asked for the name sent, and polkit is never asked.
+#[test]
+fn n4_the_name_as_forms_act_for_the_principal() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[
+            json!({"method": "SetServerProfileNameAs", "principal": "alice", "profile": "../x", "name": "Office"}),
+            json!({"method": "SetInstanceProfileNameAs", "principal": "bob", "profile": "../x", "name": "Office"}),
+            json!({"method": "SetModelProfileNameAs", "principal": "bob", "model": "../x", "name": "Fast"}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_ne!(
+        replies[0]["error"]["name"],
+        json!(format!("{PREFIX}NotAuthorized")),
+        "a member reaches the core's own checks"
+    );
+    assert_eq!(
+        replies[1..],
+        [
+            error("NotAuthorized", "NotAuthorized"),
+            error("NotAuthorized", "NotAuthorized")
+        ],
+        "a caller outside `pai` is refused"
+    );
+    assert_eq!(
+        asked_admin(&admins),
+        vec!["alice".to_string(), "bob".to_string(), "bob".to_string()],
+        "the membership of the name each request vouches for"
+    );
+    assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
+    assert_eq!(calls(&c), vec![]);
+}
