@@ -17,7 +17,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import strings from './strings/en_US.json'
 import {
-  before,
   en,
   fakeBff,
   instanceName,
@@ -30,7 +29,7 @@ import {
 
 /** The three shapes of a name, in the order the list answers them: a label, an
  * unlabelled instance with a port (named by its engine and port), and one with
- * no port (named by its id). 16 17f.1. */
+ * no port (named by instance-unnamed, never by its id: 28 V2c.1). 16 17f.1. */
 const NAMED: Instance[] = [
   {
     id: 'default',
@@ -100,7 +99,10 @@ test('16 17f.1: the name of an item is its label when it is a non-empty string, 
     nameOf(NAMED[1]!),
     'no label and a port: the engine and the port, spelled by instance-name-auto',
   ).toBe(en('instance-name-auto', 'llama.cpp', '8580'))
-  expect(nameOf(NAMED[2]!), 'no label and no port: the id').toBe('embed')
+  expect(
+    nameOf(NAMED[2]!),
+    '28 V2c.1: no label and no port: instance-unnamed, not the id',
+  ).toBe(en('instance-unnamed'))
 })
 
 test('16 17f.1: the reader takes a label that is missing, null, the empty string, a number or a string of spaces as no label, and a label of one space as a label', async () => {
@@ -186,64 +188,42 @@ test('16 17f.2: two unlabelled instances on one port show the same entry, told a
 
 // ── 17f.3: the tiles ──────────────────────────────────────────────────────
 
-test('16 17f.3: the tile link reads the name and is heard as the name with instance-id-said, and a p.instance-id under the tile head reads instance-id-shown with the id', async () => {
+test('16 17f.3 (28 V2c.1: no id on the tiles): the tile link reads the name alone, and no p.instance-id is under the tile head', async () => {
   const { main } = await open('#/')
   await screen.findByRole('heading', { level: 2, name: en('instances-title') })
   const items = within(await tilesList(main)).getAllByRole('listitem')
   expect(items.length, 'one tile per item').toBe(NAMED.length)
   items.forEach((tile, i) => {
     const item = NAMED[i]!
-    const name = nameOf(item)
-    // The id the reader says, only where the name is not the id: 17f.1 leaves
-    // it out when it would say the same twice, so the tile of `embed` is heard
-    // as `embed` alone (the next test pins that).
-    const link = within(tile).getByRole('link', {
-      name:
-        name === item.id ? name : `${name}${en('instance-id-said', item.id)}`,
-    })
+    const link = within(tile).getByRole('link', { name: nameOf(item) })
     expect(link.getAttribute('href'), 'the link is the instance page').toBe(
       `#/instances/${item.id}`,
     )
     expect(link.classList.contains('tile-id'), 'the link is a.tile-id').toBe(
       true,
     )
-    const head = tile.querySelector('.tile-head')
-    expect(head, 'the tile has a head').not.toBeNull()
-    const id = tile.querySelector('p.instance-id')
-    if (name === item.id) {
-      expect(id, 'the name IS the id: no id line').toBeNull()
-      return
-    }
-    expect(id, 'the id shows under the tile head').not.toBeNull()
-    expect(id!.textContent, 'the id line is instance-id-shown').toBe(
-      en('instance-id-shown', item.id),
-    )
-    expect(
-      before(head!, id!),
-      'the id line is under the tile head, not above it',
-    ).toBe(true)
+    expect(tile.querySelector('p.instance-id'), 'no id line').toBeNull()
   })
 })
 
-test('16 17f.3: the tile of an instance named by its id has no p.instance-id, and its link is heard as the id alone', async () => {
+test('16 17f.3 (28 V2c.1): the tile of an instance with no label and no port reads instance-unnamed, with no id line and no id', async () => {
   const { main } = await open('#/')
   await screen.findByRole('heading', { level: 2, name: en('instances-title') })
   const tile = within(await tilesList(main)).getAllByRole('listitem')[2]!
+  expect(tile.querySelector('.instance-id'), 'no id line').toBeNull()
   expect(
-    tile.querySelector('.instance-id'),
-    'the id would say the name twice: no id line',
-  ).toBeNull()
-  expect(
-    within(tile).getByRole('link', { name: 'embed' }).textContent,
-    'the link reads the id',
-  ).toBe('embed')
+    within(tile).getByRole('link', { name: en('instance-unnamed') })
+      .textContent,
+    'the link reads instance-unnamed',
+  ).toBe(en('instance-unnamed'))
+  expect(tile.textContent, 'no id').not.toContain('embed')
 })
 
 // ── 17f.4: the instance page ──────────────────────────────────────────────
 
-// 17f2.2: the page's own id line reads `instance-id-fixed` ("ID {0}, does not
-// change"); the tiles and the Used by link keep `instance-id-shown`.
-test('16 17f.4: the instance page h1 reads the name, a p.instance-id right after it reads instance-id-fixed, the title is the name with the app name, and the route stays #/instances/<id>', async () => {
+// 28 V2c.2: the page has no id line (`instance-id-fixed` is gone) and the
+// tiles no id (V2c.1); the name and the route are as 17f.4 pins them.
+test('16 17f.4: the instance page h1 reads the name, no id line follows it, the title is the name with the app name, and the route stays #/instances/<id>', async () => {
   const { main } = await open('#/instances/default')
   const h1 = await within(main).findByRole('heading', {
     level: 1,
@@ -252,14 +232,8 @@ test('16 17f.4: the instance page h1 reads the name, a p.instance-id right after
   expect(h1.getAttribute('id'), 'the heading keeps its id').toBe('page-heading')
   // 16 17f2.1: the heading sits in the title row, with the pencil after it, so
   // the id line of 17f2.2 is the row's own next sibling.
-  const id = h1.parentElement?.nextElementSibling
-  expect(id?.tagName, 'a paragraph right after the title row').toBe('P')
-  expect(id?.classList.contains('instance-id'), 'it is a p.instance-id').toBe(
-    true,
-  )
-  expect(id?.textContent, 'it reads instance-id-fixed with the id').toBe(
-    en('instance-id-fixed', 'default'),
-  )
+  // 28 V2c.2: the id line of 17f2.2 goes from the page: no id on the page.
+  expect(main.querySelector('p.instance-id'), 'no id line').toBeNull()
   // The title is set by the heading's own effect, which React runs after the
   // commit that the finder saw: poll, so a fast reply cannot be read as the
   // title lagging behind the name.
@@ -273,41 +247,29 @@ test('16 17f.4: the instance page h1 reads the name, a p.instance-id right after
   )
 })
 
-test('16 17f.4: the page of an instance with no label heads with the engine and the port and shows the id, and the page of one with no port heads with the id alone and, by 17f2.2, shows the id line too', async () => {
+test('16 17f.4 (28 V2c.1, 28 V2c.2): the page of an instance with no label heads with the engine and the port, and the page of one with no port heads with instance-unnamed, and neither shows an id line', async () => {
   const { main } = await open('#/instances/coder')
-  const h1 = await within(main).findByRole('heading', {
+  await within(main).findByRole('heading', {
     level: 1,
     name: en('instance-name-auto', 'llama.cpp', '8580'),
   })
-  expect(
-    h1.parentElement?.nextElementSibling?.textContent,
-    'the id shows beside a name that is not the id (17f2.2: under the title row)',
-  ).toBe(en('instance-id-fixed', 'coder'))
+  expect(main.querySelector('p.instance-id'), 'no id line').toBeNull()
   cleanup()
   const second = await open('#/instances/embed')
-  const other = await within(second.main).findByRole('heading', {
+  await within(second.main).findByRole('heading', {
     level: 1,
-    name: 'embed',
+    name: en('instance-unnamed'),
   })
-  // The heading of a page whose list read has not landed is the route id, so
-  // the finder resolves before the instance is known: wait for the line.
-  await within(second.main).findByText(en('instance-id-fixed', 'embed'))
-  expect(
-    second.main.querySelector('.instance-id')?.textContent,
-    '17f2.2: the name IS the id, and the page says so, so the reader always sees which word is the key',
-  ).toBe(en('instance-id-fixed', 'embed'))
-  expect(
-    other.parentElement?.nextElementSibling?.classList.contains('instance-id'),
-    'the id line is right under the title row, as on the other page (17f2.2)',
-  ).toBe(true)
+  expect(second.main.querySelector('p.instance-id'), 'no id line').toBeNull()
+  expect(second.main.textContent, 'no id').not.toContain('embed')
 })
 
-test('16 17f.4: a message that names an instance keeps the id: the page of an id the manager does not have reads instance-not-found with the id', async () => {
+test('16 17f.4 (28 V2c.2): the page of an id the manager does not have reads instance-gone, with no id', async () => {
   const { main } = await open('#/instances/nosuch', {
     instances: [],
   })
-  const text = await within(main).findByText(en('instance-not-found', 'nosuch'))
-  expect(text.textContent, 'the id, not a name').toContain('nosuch')
+  const text = await within(main).findByText(en('instance-gone'))
+  expect(text.textContent, 'no id in the text').not.toContain('nosuch')
 })
 
 // 17f.4's Used by links (the instance's name, 22 D4.34 and D4.37) went with
@@ -324,8 +286,6 @@ test('16 17f.4: a message that names an instance keeps the id: the page of an id
  *  The two refusal texts stay in the list, in the English 17f2.7 gives them. */
 const GAINS = [
   'instance-name-auto',
-  'instance-id-shown',
-  'instance-id-said',
   'instance-label-cancel',
   'api-instance-bad-label',
   'api-instance-label-taken',

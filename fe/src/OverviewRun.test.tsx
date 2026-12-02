@@ -64,8 +64,8 @@ async function advance(ms: number) {
 
 function list(state: string): Instance[] {
   return [
-    { id: 'default', engine: 'llama.cpp', state },
-    { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state },
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
   ]
 }
 
@@ -73,7 +73,7 @@ function list(state: string): Instance[] {
  *  shows and says that name, so the refusal of 24 A1.4 D1 names it. */
 function namedList(): Instance[] {
   return [
-    { id: 'default', engine: 'llama.cpp', state: 'inactive' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state: 'inactive' },
     {
       id: 'coder',
       engine: 'llama.cpp',

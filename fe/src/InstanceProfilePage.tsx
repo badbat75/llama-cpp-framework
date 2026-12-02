@@ -264,7 +264,7 @@ export default function InstanceProfilePage({
   /** The id in the route: the h1, and the path of the read. */
   id: string
   /** The name of an instance by its id: the Used by row says the word the
-   *  menu uses, with the shared-name rule of 22 D4.37. */
+   *  menu uses (16 17f.4). */
   nameOf: NameOf
   /** A read answered 401, or a session read revoked. */
   onSignedOut: (reason: SignedOut) => void

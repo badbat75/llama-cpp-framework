@@ -285,9 +285,9 @@ const SERVER_ROWS: Row[] = [
   ),
   serverRow(
     // 01's 37a.
-    'a 404 client-no-instance (instance-not-found)',
+    'a 404 client-no-instance (instance-gone)',
     () => reply(404, { key: 'client-no-instance', args: ['default'] }),
-    en('instance-not-found', 'default'),
+    en('instance-gone'),
   ),
 ]
 

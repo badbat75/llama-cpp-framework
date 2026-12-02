@@ -122,7 +122,9 @@ test('1a.16: a body that is not a list of instances shows the failure message', 
 // ── What it shows ───────────────────────────────────────────────────────
 
 test('1a.16: the Overview has its h1, the version line and the instances section', async () => {
-  const bff = list([{ id: 'default', engine: 'llama.cpp', state: 'active' }])
+  const bff = list([
+    { id: 'default', label: 'default', engine: 'llama.cpp', state: 'active' },
+  ])
   render(<App />)
   const main = screen.getByRole('main')
   const h1 = await within(main).findByRole('heading', {
@@ -159,11 +161,16 @@ test('1a.16: no instances shows the empty message, not a table', async () => {
 
 test('1a.16: each instance is a tile with its state, in the order received', async () => {
   list([
-    { id: 'default', engine: 'llama.cpp', state: 'active' },
-    { id: 'coder', engine: 'llama.cpp', state: 'failed' },
-    { id: 'big-model', engine: 'llama.cpp', state: 'inactive' },
-    { id: 'a', engine: 'llama.cpp', state: 'activating' },
-    { id: 'z', engine: 'llama.cpp', state: 'deactivating' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state: 'active' },
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'failed' },
+    {
+      id: 'big-model',
+      label: 'big-model',
+      engine: 'llama.cpp',
+      state: 'inactive',
+    },
+    { id: 'a', label: 'a', engine: 'llama.cpp', state: 'activating' },
+    { id: 'z', label: 'z', engine: 'llama.cpp', state: 'deactivating' },
   ])
   render(<App />)
   expect(await tileTexts()).toEqual([
@@ -177,7 +184,7 @@ test('1a.16: each instance is a tile with its state, in the order received', asy
 })
 
 test('1a.16: a state the page does not know is shown by its name', async () => {
-  list([{ id: 'odd', engine: 'llama.cpp', state: 'maintenance' }])
+  list([{ id: 'odd', label: 'odd', engine: 'llama.cpp', state: 'maintenance' }])
   render(<App />)
   expect(await tileTexts()).toEqual([
     ['odd', en('instance-state-other', 'maintenance')],
@@ -187,8 +194,8 @@ test('1a.16: a state the page does not know is shown by its name', async () => {
 
 test('1a.17: each instance id in the list is a link to its page', async () => {
   list([
-    { id: 'default', engine: 'llama.cpp', state: 'active' },
-    { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state: 'active' },
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
   ])
   render(<App />)
   const links = within(await tiles()).getAllByRole('link')
@@ -206,8 +213,8 @@ test('1a.17: each instance id in the list is a link to its page', async () => {
 
 test('1a.18: one engine shows no engine line at all', async () => {
   list([
-    { id: 'default', engine: 'llama.cpp', state: 'active' },
-    { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state: 'active' },
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
   ])
   render(<App />)
   expect(within(await tiles()).getAllByRole('listitem').length).toBe(2)
@@ -218,9 +225,9 @@ test('1a.18: one engine shows no engine line at all', async () => {
 
 test('1a.18: two or more engines add one engine line to each tile', async () => {
   list([
-    { id: 'default', engine: 'llama.cpp', state: 'active' },
-    { id: 'strata', engine: 'Strata', state: 'inactive' },
-    { id: 'coder', engine: 'llama.cpp', state: 'failed' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state: 'active' },
+    { id: 'strata', label: 'strata', engine: 'Strata', state: 'inactive' },
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'failed' },
   ])
   render(<App />)
   const items = within(await tiles()).getAllByRole('listitem')

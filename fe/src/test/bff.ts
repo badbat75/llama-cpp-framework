@@ -29,8 +29,6 @@ export const EN: Record<string, string> = {
   // `nav-instance-profile-shown` out of the strings file: 17f.2 makes the menu
   // entry the name only, so the mirror no longer carries them either.
   'instance-name-auto': '{0} :{1}',
-  'instance-id-shown': 'ID {0}',
-  'instance-id-said': ', instance {0}',
   // Brief 16, slice 17f2 (17f2.10): the display name, set from the heading.
   // The seven keys 17f's Rename form used (`instance-rename`, `instance-label`,
   // `instance-label-hint`, `instance-label-save`, `instance-label-saving`,
@@ -40,10 +38,16 @@ export const EN: Record<string, string> = {
   // form: that form is not built, the key is not in the strings file, so the
   // mirror does not carry it either.
   'instance-name-edit': 'Edit display name',
-  'instance-id-fixed': 'ID {0}, does not change',
   'instance-name-label': 'Display name',
+  // Brief 28 (V2c): the hint names the automatic name only, no id.
   'instance-name-hint':
-    'Shown in the menu, on the overview and on this page. Leave it empty to show {0}. The ID {1}, the service, the files and the address stay the same.',
+    'Shown in the menu, on the overview and on this page. Leave it empty to show {0}.',
+  'profile-name-label': 'Name',
+  'instance-new-name-hint':
+    'Optional, 1 to 64 characters. Left empty, it is shown by its engine and port.',
+  'instance-gone':
+    'This instance does not exist: it may have been removed elsewhere.',
+  'instance-unnamed': 'Unnamed instance',
   'instance-name-save': 'Save',
   'instance-label-cancel': 'Cancel',
   'instance-name-saving': 'Saving the display name…',
@@ -52,7 +56,9 @@ export const EN: Record<string, string> = {
   'api-instance-bad-label':
     'A display name has 1 to 64 characters and no control character; leave it empty to remove it.',
   'api-instance-label-taken':
-    'Instance {1} already shows the display name {0}; pick another one.',
+    'Another instance already shows the display name {0}; pick another one.',
+  // Brief 28 ruling 2: the h1 of an instance whose name is not read.
+  'instance-heading': 'Instance',
   // Brief 24, A1.4 D1: the 17c start refusal, in words of its own.
   'api-instance-no-model-profiles':
     '{0} has no model profile to serve: assign one on its page first.',
@@ -92,7 +98,6 @@ export const EN: Record<string, string> = {
   'overview-title': 'Overview',
   'instance-engine': '{0} instance',
   'instance-state': 'State: {0}',
-  'instance-not-found': 'There is no instance named {0}.',
   'server-title': 'Server',
   // Brief 16 slice 17a: the Server form moves from the instance page to a
   // server profile's page, and its intro names the profile's file; the key is
@@ -330,9 +335,6 @@ export const EN: Record<string, string> = {
   // the create form's hint needs a key of its own.
   'instances-new': 'New instance',
   'instances-new-title': 'New instance',
-  'instance-name': 'ID',
-  'instance-new-id-hint':
-    "1 to 32 characters: a-z, 0-9 and -, starting with a letter or a digit. It names the instance's service and cannot be changed later.",
   'instance-new-loading': 'Loading the server profiles…',
   // Brief 26, 26.15: the create form chooses an instance profile, and every
   // one is listed, so no "free" rule.
@@ -351,9 +353,6 @@ export const EN: Record<string, string> = {
   'confirm-remove': 'Remove',
   'confirm-removing': 'Removing…',
   'instance-removed': 'The instance {0} was removed.',
-  'api-instance-bad-id':
-    "invalid instance id `{0}`: use lowercase letters, digits and '-', starting with a letter or digit, up to 32 characters",
-  'api-instance-exists': 'an instance named `{0}` already exists',
   'api-instance-protected':
     'the instance `{0}` cannot be removed: it is the instance the configurator and the web UI use',
   'api-instance-running':
@@ -1501,11 +1500,14 @@ export const instanceName = (item: {
     ? item.label
     : typeof item.port === 'number' && item.port > 0
       ? en('instance-name-auto', item.engine, String(item.port))
-      : item.id
+      : en('instance-unnamed')
 
+// Brief 28 (V2c.1): an instance with no label and no port is named instance-unnamed,
+// so the shared fixtures carry a label equal to their id: their pages and tiles
+// keep the names the tests look for.
 export const INSTANCES: Instance[] = [
-  { id: 'default', engine: 'llama.cpp', state: 'active' },
-  { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+  { id: 'default', engine: 'llama.cpp', state: 'active', label: 'default' },
+  { id: 'coder', engine: 'llama.cpp', state: 'inactive', label: 'coder' },
 ]
 
 /**
@@ -1844,6 +1846,8 @@ export const SERVER_PROFILES: ServerProfile[] = [{ id: 'default', tags: [] }]
  */
 export type InstanceProfile = {
   id: string
+  /** The name the row carries (brief 28 section 0); the select shows it. */
+  name?: string | null
   server: string
   models: string[]
   usedBy: string[]

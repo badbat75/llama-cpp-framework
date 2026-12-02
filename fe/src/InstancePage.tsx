@@ -97,7 +97,7 @@ function timeoutText(action: Action): string {
  * the rule is the field's error, a key the contract has a text for its own
  * text, a 422 with a key nobody knows `api-other` with that key, and anything
  * else a request that did not go through. */
-function refusalText(id: string, refusal: TagsRefusal): string {
+function refusalText(refusal: TagsRefusal): string {
   const { key, args, status } = refusal
   switch (key) {
     case 'server-bad-tags':
@@ -105,7 +105,7 @@ function refusalText(id: string, refusal: TagsRefusal): string {
     case 'client-not-authorized':
       return t('api-client-not-authorized')
     case 'client-no-instance':
-      return t('instance-not-found', args[0] ?? id)
+      return t('instance-gone')
     case 'client-unavailable':
       return t('api-client-unavailable')
     // A 504 reached the manager: the list may have changed (16 17f.10).
@@ -163,6 +163,8 @@ export default function InstancePage({
   // past the 204, where everything after the heading is the one paragraph.
   const [removing, setRemoving] = useState(false)
   const [removed, setRemoved] = useState(false)
+  // The name the Remove was confirmed under: the list read drops the instance.
+  const [removedName, setRemovedName] = useState('')
   // The Sign in whose dialog is open (43a, 45e).
   const [asking, setAsking] = useState<
     'run' | 'boot' | 'tags' | 'label' | 'profile' | 'address' | 'remove' | null
@@ -286,7 +288,7 @@ export default function InstancePage({
   async function run(action: Action) {
     if (inactive(action)) return
     // A refusal names the instance as the page names it (24 A1.4 D1).
-    const shownName = instance === undefined ? id : instanceName(instance)
+    const shownName = pageName(instance)
     clicked.current = action
     const n = runs.started + 1
     setNext(null)
@@ -395,10 +397,8 @@ export default function InstancePage({
     // list no longer holds the id, and the page does not say it is missing.
     return (
       <>
-        <PageHeading
-          text={instance === undefined ? id : instanceName(instance)}
-        />
-        <Removed id={id} />
+        <PageHeading text={removedName} />
+        <Removed name={removedName} />
       </>
     )
   }
@@ -413,13 +413,9 @@ export default function InstancePage({
           {t('instance-back')}
         </a>
       </p>
-      {/* The name, the pencil that sets it in the same row, and the id as the
-          stable key under them (16 17f.4, 17f2.1 and 17f2.2): the title
-          follows the name, the route stays the id. */}
-      <PageHeading
-        text={instance === undefined ? id : instanceName(instance)}
-        actions={edit.pencil}
-      />
+      {/* The name and the pencil that sets it in the same row (16 17f.4, 17f2.1):
+          the title follows the name, the route stays the id. */}
+      <PageHeading text={pageName(instance)} actions={edit.pencil} />
       {edit.block}
       <Body answer={answer} id={id}>
         {instance !== undefined && (
@@ -489,9 +485,11 @@ export default function InstancePage({
               {removing && (
                 <ConfirmRemove
                   id={id}
+                  name={pageName(instance)}
                   signInId={`${uid}-remove-sign-in`}
                   onDone={() => {
                     setRemoving(false)
+                    setRemovedName(pageName(instance))
                     setRemoved(true)
                     // The nav drops the link, the host label stays (20 N.6).
                     void store.fresh()
@@ -611,7 +609,14 @@ function AddressLine({
   )
 }
 
-/** Loading, the read's message, instance-not-found, or the header and section. */
+/** The name the page shows (28 V2c.1): the instance's name, `instance-unnamed`
+ * for one with none, and `instance-heading` while the list is read, when it
+ * failed and when it has no such instance. The id is the route, never text. */
+function pageName(instance: Instance | undefined): string {
+  return instance === undefined ? t('instance-heading') : instanceName(instance)
+}
+
+/** Loading, the read's message, instance-gone, or the header and section. */
 function Body({
   answer,
   id,
@@ -633,7 +638,7 @@ function Body({
   if (findInstance(answer, id) === undefined) {
     return (
       <>
-        <p>{t('instance-not-found', id)}</p>
+        <p>{t('instance-gone')}</p>
         <p>
           <a href="#/">{t('not-found-home')}</a>
         </p>
@@ -863,7 +868,7 @@ async function deleteInstance(id: string): Promise<RemoveAnswer> {
         signIn: false,
       }
     case 'client-no-instance':
-      return { kind: 'group', text: t('instance-not-found', id), signIn: false }
+      return { kind: 'group', text: t('instance-gone'), signIn: false }
     case 'client-unavailable':
       return {
         kind: 'group',
@@ -904,14 +909,17 @@ async function deleteInstance(id: string): Promise<RemoveAnswer> {
  *  asked, so its words and its alert are its own: closing it clears them all. */
 function ConfirmRemove({
   id,
+  name,
   signInId,
   onDone,
   onCancel,
   onSignIn,
   onReread,
 }: {
-  /** The instance's id, named in the question. */
+  /** The instance's id: the route of the delete. */
   id: string
+  /** The instance's name, named in the question (28 V2c.2). */
+  name: string
   /** The id of the Sign in the alert offers, for the focus a sign-in in the
    *  page's dialog returns (16 17c.8). */
   signInId: string
@@ -962,7 +970,7 @@ function ConfirmRemove({
         if (e.key === 'Escape' && !running) onCancel()
       }}
     >
-      <p id={questionId}>{t('instance-remove-question', id)}</p>
+      <p id={questionId}>{t('instance-remove-question', name)}</p>
       <div className="save-actions">
         <button
           type="button"
@@ -1003,14 +1011,14 @@ function ConfirmRemove({
 
 /** The page past the 204 (16 17c.7a): the one paragraph, which takes the focus
  *  as an arrival does, and the way home. */
-function Removed({ id }: { id: string }) {
+function Removed({ name }: { name: string }) {
   useEffect(() => {
     document.getElementById('instance-removed')?.focus()
   }, [])
   return (
     <>
       <p id="instance-removed" tabIndex={-1}>
-        {t('instance-removed', id)}
+        {t('instance-removed', name)}
       </p>
       <p>
         <a href="#/">{t('not-found-home')}</a>
@@ -1089,7 +1097,7 @@ function useNameEdit({
    *  line name it (17f2.4, 17f2.6). */
   const auto =
     instance === undefined || instance.port === 0
-      ? id
+      ? t('instance-unnamed')
       : t('instance-name-auto', instance.engine, String(instance.port))
 
   /** The line a write leaves: `instance-name-saved` with the name the display
@@ -1175,7 +1183,7 @@ function useNameEdit({
       return
     }
     setOutcome('')
-    const failure = labelFailure(id, result)
+    const failure = labelFailure(result)
     if (failure.at === 'field') {
       setError(failure.text)
       document.getElementById(`${fieldId}-box`)?.focus()
@@ -1216,8 +1224,6 @@ function useNameEdit({
       <>
         {/* The line the write leaves, kept once the form is closed (17f2.6). */}
         {!open && outcome !== '' && <p role="status">{outcome}</p>}
-        {/* The id as the stable key, and the word that says it stays (17f2.2). */}
-        <p className="instance-id">{t('instance-id-fixed', id)}</p>
         {open && (
           <form
             id={`${fieldId}-form`}
@@ -1252,7 +1258,7 @@ function useNameEdit({
             />
             <Hint
               id={`${fieldId}-hint`}
-              text={t('instance-name-hint', auto, id)}
+              text={t('instance-name-hint', auto)}
               open
             />
             {error !== undefined && (
@@ -1305,7 +1311,6 @@ function useNameEdit({
  * of the slice answers for the route.
  */
 function labelFailure(
-  id: string,
   result: TagsRefusal | string,
 ):
   | { at: 'field'; text: string }
@@ -1328,7 +1333,7 @@ function labelFailure(
     case 'client-no-instance':
       return {
         at: 'alert',
-        text: t('instance-not-found', args[0] ?? id),
+        text: t('instance-gone'),
         signIn: false,
         again: false,
       }
@@ -1610,9 +1615,7 @@ function TagsField({
   function refusalAlert(result: TagsRefusal | string) {
     return {
       text:
-        typeof result === 'object'
-          ? refusalText(id, result)
-          : alertText(result),
+        typeof result === 'object' ? refusalText(result) : alertText(result),
       signIn: result === 'signed-out' || result === 'revoked',
       at: renewalsNow.current,
     }
@@ -1685,7 +1688,7 @@ function TagsField({
                 keep: latched,
                 then: () => {
                   setStatus('')
-                  setError(refusalText(id, answer))
+                  setError(refusalText(answer))
                 },
               }
             : {

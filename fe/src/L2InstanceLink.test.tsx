@@ -20,6 +20,7 @@ import App from './App.tsx'
 import {
   en,
   fakeBff,
+  reply,
   startAt,
   type BffOptions,
   type Instance,
@@ -64,7 +65,7 @@ afterEach(() => {
 // it (the new cells are pinned in ServerProfiles1, ServerProfilePage1 and
 // ListColumns). What stays is the tile's guard below.
 
-test('22 L2 D4.37: the Overview tile of one instance of a name keeps its id line (16 17f.3 is not part of D4.37)', async () => {
+test('22 L2 D4.37 (28 V2c.1: the tile id line goes): the Overview tile of one instance of a name has no id line either', async () => {
   const main = app('#/')
   await within(main).findByRole('heading', {
     level: 2,
@@ -76,9 +77,83 @@ test('22 L2 D4.37: the Overview tile of one instance of a name keeps its id line
   expect(tiles.length, 'one list of tiles').toBe(1)
   const tile = within(tiles[0]!).getAllByRole('listitem')[0]!
   const id = tile.querySelector('p.instance-id')
+  // 28 V2c.1: the tile shows no id line (the Overview names it alone).
+  expect(id, 'no id line on the tile').toBeNull()
+})
+
+// 28 V2c.1: the Used by links of an instance profile's page are named by the
+// instance name, and an id is shown beside a shared name nowhere.
+test('28 V2c.1: the Used by links of an instance profile name two instances that share a name by that name alone, and no id is shown beside them', async () => {
+  startAt('#/profiles/instance/office')
+  fakeBff({
+    serverProfiles: [{ id: 'default', tags: [] }],
+    instanceProfiles: [
+      { id: 'office', server: 'default', models: [], usedBy: [] },
+    ],
+    instanceProfile: () =>
+      reply(200, {
+        id: 'office',
+        server: 'default',
+        models: [],
+        usedBy: ['box-a', 'box-b'],
+        revision: 'r1',
+      }),
+    instances: [
+      {
+        id: 'box-a',
+        engine: 'llama.cpp',
+        state: 'active',
+        port: 9931,
+        label: 'Box',
+      },
+      {
+        id: 'box-b',
+        engine: 'llama.cpp',
+        state: 'active',
+        port: 9932,
+        label: 'Box',
+      },
+    ],
+  })
+  render(<App />)
+  const main = screen.getByRole('main')
+  const links = await within(main).findAllByRole('link', { name: 'Box' })
   expect(
-    id,
-    'the tile still says which instance it is: 16 17f.3, which D4.37 leaves alone',
-  ).not.toBeNull()
-  expect(id!.textContent).toBe(en('instance-id-shown', 'default'))
+    links.map((a) => a.getAttribute('href')),
+    'one link per instance, to its page',
+  ).toEqual(['#/instances/box-a', '#/instances/box-b'])
+  expect(
+    main.querySelector('.instance-id'),
+    'no id span beside the shared name',
+  ).toBeNull()
+  expect(main.textContent, 'no id in the page').not.toContain('box-a')
+})
+
+// 28 ruling 1: a name lookup never falls back to the id.
+test('28 ruling 1: a Used by link to an instance the list lacks is named instance-unnamed, never by its id', async () => {
+  startAt('#/profiles/instance/office')
+  fakeBff({
+    serverProfiles: [{ id: 'default', tags: [] }],
+    instanceProfiles: [
+      { id: 'office', server: 'default', models: [], usedBy: [] },
+    ],
+    instanceProfile: () =>
+      reply(200, {
+        id: 'office',
+        server: 'default',
+        models: [],
+        usedBy: ['ghost'],
+        revision: 'r1',
+      }),
+    instances: [],
+  })
+  render(<App />)
+  const main = screen.getByRole('main')
+  const link = await within(main).findByRole('link', {
+    name: en('instance-unnamed'),
+  })
+  expect(link.getAttribute('href'), 'the link is the page of the id').toBe(
+    '#/instances/ghost',
+  )
+  expect(main.textContent, 'the id is not text').not.toContain('ghost')
 })

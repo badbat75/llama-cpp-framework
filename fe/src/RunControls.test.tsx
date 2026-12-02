@@ -94,8 +94,8 @@ async function advance(ms: number) {
 
 function list(state: string, extra: Instance[] = []): Instance[] {
   return [
-    { id: 'default', engine: 'llama.cpp', state },
-    { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+    { id: 'default', label: 'default', engine: 'llama.cpp', state },
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
     ...extra,
   ]
 }
@@ -320,7 +320,7 @@ const ANSWERS_43: [string, () => Response | Promise<Response>, string][] = [
   [
     '404 client-no-instance',
     () => reply(404, { key: 'client-no-instance', args: [] }),
-    en('instance-not-found', 'default'),
+    en('instance-gone'),
   ],
   [
     '503 client-unavailable',
@@ -769,14 +769,14 @@ test('1c.41a: a failed poll, or a list without the id, changes nothing on the pa
     'the nav keeps the last list',
   ).toBeTruthy()
 
-  bff.setInstances([{ id: 'coder', engine: 'llama.cpp', state: 'inactive' }])
+  bff.setInstances([
+    { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
+  ])
   await advance(5000)
   expect(reads(bff)).toBe(3)
   expectState(main, 'instance-state-active')
   expect(inactiveSet(main)).toEqual([true, false, false])
-  expect(
-    within(main).queryByText(en('instance-not-found', 'default')),
-  ).toBeNull()
+  expect(within(main).queryByText(en('instance-gone'))).toBeNull()
   expect(
     within(main).getByRole('heading', {
       level: 2,
@@ -797,7 +797,14 @@ test('1c.41a: an idle poll updates the state line and the buttons; the nav takes
   const { bff, main } = await loaded({ instances: list('inactive') })
   expect(inactiveSet(main)).toEqual([false, true, true])
   bff.setInstances(
-    list('active', [{ id: 'big-model', engine: 'llama.cpp', state: 'active' }]),
+    list('active', [
+      {
+        id: 'big-model',
+        label: 'big-model',
+        engine: 'llama.cpp',
+        state: 'active',
+      },
+    ]),
   )
   await advance(5000)
   expectState(main, 'instance-state-active')
@@ -909,7 +916,10 @@ test('1c.41b: the idle poll stops when a read signs the app out', async () => {
 test('1c.41b: no poll when the page shows a message or instance-not-found in place of the header', async () => {
   const answers: [string, BffOptions['instances']][] = [
     ['failed read', () => reply(503, { key: 'client-unavailable', args: [] })],
-    ['no such id', [{ id: 'coder', engine: 'llama.cpp', state: 'inactive' }]],
+    [
+      'no such id',
+      [{ id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' }],
+    ],
   ]
   for (const [what, instances] of answers) {
     const { bff } = await open({ instances })

@@ -139,7 +139,7 @@ export default function InstanceProfiles({
   /** A sign-in in the form's dialog: true when the page stays. */
   onRenewed: (session: Session) => boolean
   /** The name of an instance by its id: the Used by cell says the word the
-   *  menu uses, with the shared-name rule of 22 D4.37. */
+   *  menu uses (16 17f.4). */
   nameOf: NameOf
 }) {
   // undefined while the reply is awaited.

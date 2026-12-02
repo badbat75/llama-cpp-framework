@@ -159,9 +159,7 @@ test('1a.21: an id the instances list lacks shows instance-not-found and the ove
   fakeBff()
   render(<App />)
   const main = screen.getByRole('main')
-  expect(
-    await within(main).findByText(en('instance-not-found', 'ghost')),
-  ).toBeTruthy()
+  expect(await within(main).findByText(en('instance-gone'))).toBeTruthy()
   const home = within(main).getByRole('link', { name: en('not-found-home') })
   expect(home.getAttribute('href')).toBe('#/')
   expect(
@@ -169,7 +167,7 @@ test('1a.21: an id the instances list lacks shows instance-not-found and the ove
   ).toBeNull()
 })
 
-test('1a.20 (2.6): while /api/instances fails, the page shows the id, the Overview message and no Server section', async () => {
+test('1a.20 (2.6, 28 ruling 2): while /api/instances fails, the page shows instance-heading, the Overview message and no Server section', async () => {
   for (const [what, answer, key] of [
     [
       '503',
@@ -193,7 +191,11 @@ test('1a.20 (2.6): while /api/instances fails, the page shows the id, the Overvi
     const main = screen.getByRole('main')
     expect(await within(main).findByText(en(key)), what).toBeTruthy()
     expect(
-      within(main).getByRole('heading', { level: 1, name: 'default' }),
+      // 28 ruling 2: while the read fails, the h1 is the kind's word, never the id.
+      within(main).getByRole('heading', {
+        level: 1,
+        name: en('instance-heading'),
+      }),
       what,
     ).toBeTruthy()
     for (const key of ['server-title', 'instance-profile-title'])
@@ -215,14 +217,22 @@ test('1a.20 (2.6, 17a.10): while the instances list loads, the h1 shows at once 
   fakeBff({
     instances: () =>
       gate.promise.then(() =>
-        reply(200, [{ id: 'default', engine: 'llama.cpp', state: 'active' }]),
+        reply(200, [
+          {
+            id: 'default',
+            label: 'default',
+            engine: 'llama.cpp',
+            state: 'active',
+          },
+        ]),
       ),
   })
   render(<App />)
   const main = screen.getByRole('main')
+  // 28 ruling 2: while the list loads, the h1 is instance-heading, not the id.
   const h1 = await within(main).findByRole('heading', {
     level: 1,
-    name: 'default',
+    name: en('instance-heading'),
   })
   const status = within(main).getByRole('status')
   expect(status.tagName).toBe('P')
@@ -431,7 +441,9 @@ test('1a.20, 1c.41b (17a.10): the session is read once on open, no server file a
 test('1a.20: an unknown state is shown by its name in the header', async () => {
   startAt('#/instances/odd')
   fakeBff({
-    instances: [{ id: 'odd', engine: 'llama.cpp', state: 'maintenance' }],
+    instances: [
+      { id: 'odd', label: 'odd', engine: 'llama.cpp', state: 'maintenance' },
+    ],
   })
   render(<App />)
   const main = screen.getByRole('main')
@@ -1224,12 +1236,13 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
     instances: [
       {
         id: 'default',
+        label: 'default',
         engine: 'llama.cpp',
         state: 'active',
         instanceProfile: 'default',
         hostname: '127.0.0.1',
       },
-      { id: 'coder', engine: 'llama.cpp', state: 'inactive' },
+      { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'inactive' },
     ],
     instanceProfiles: [
       { id: 'default', server: 'default', models: [], usedBy: ['default'] },
@@ -1369,6 +1382,7 @@ test('16 17a.10 (as 26.13 amends it): the Instance profile section follows every
     bff.setInstances([
       {
         id: 'default',
+        label: 'default',
         engine: 'llama.cpp',
         state: 'active',
         instanceProfile: 'edge-01',

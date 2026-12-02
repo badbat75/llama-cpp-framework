@@ -434,7 +434,7 @@ function serverKey(id: string, key: string): SaveAnswer | undefined {
     case 'server-changed-elsewhere':
       return { kind: 'changed-elsewhere' }
     case 'client-no-instance':
-      return { kind: 'failed', text: t('instance-not-found', id) }
+      return { kind: 'failed', text: t('instance-gone') }
     case 'client-no-server-profile':
       return { kind: 'failed', text: t('server-profile-not-found', id) }
     default:

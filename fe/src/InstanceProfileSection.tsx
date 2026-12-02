@@ -22,19 +22,14 @@ type Written =
 
 /** The refusal's text by its key (26.13, as 26.6): the instance profile that is
  * gone, the record's own refusals, and a 422 key the fe has no text for. */
-function refusalText(
-  id: string,
-  status: number,
-  key: string,
-  args: string[],
-): string {
+function refusalText(status: number, key: string, args: string[]): string {
   switch (key) {
     case 'no-instance-profile-named':
       return t('api-no-instance-profile-named', ...args)
     case 'address-in-use':
       return t('api-address-in-use', ...args)
     case 'client-no-instance':
-      return t('instance-not-found', args[0] ?? id)
+      return t('instance-gone')
     case 'client-not-authorized':
       return t('api-client-not-authorized')
     case 'client-unavailable':
@@ -76,12 +71,7 @@ async function writeSwitch(id: string, profile: string): Promise<Written> {
     const refusal = apiError(reply.body)
     return {
       ok: false,
-      text: refusalText(
-        id,
-        reply.status,
-        refusal?.key ?? '',
-        refusal?.args ?? [],
-      ),
+      text: refusalText(reply.status, refusal?.key ?? '', refusal?.args ?? []),
       signIn: false,
     }
   } catch {

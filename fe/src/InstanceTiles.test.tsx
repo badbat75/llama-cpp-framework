@@ -170,7 +170,7 @@ test('12 T1.3: no port, no tags and no boot: the tile has no dl', async () => {
 
 test('12 T1.3: a port that is a string and tags that are a string: the list shows, without those rows', async () => {
   const { bff, tile } = await openOverview(() => [
-    { ...ITEM, port: '8080', tags: 'edge' },
+    { ...ITEM, label: 'default', port: '8080', tags: 'edge' },
   ])
   expect(
     screen.queryByText(en('instances-failed')),

@@ -81,15 +81,15 @@ export type Instance = {
 /**
  * The name of an instance (16 17f.1): its label as the bff gives it when it is
  * a non-empty string, else `instance-name-auto` with the engine and the port
- * when the port is above 0, else the id. Every place that shows an instance
- * uses this, and shows the id beside it except when the name IS the id.
+ * when the port is above 0, else `instance-unnamed` (28 V2c.1). Every place
+ * that shows an instance uses this, and none shows the id.
  */
 export function instanceName(item: Instance): string {
   return item.label !== null
     ? item.label
     : item.port > 0
       ? t('instance-name-auto', item.engine, String(item.port))
-      : item.id
+      : t('instance-unnamed')
 }
 
 /** What the bff answered: the instances, or the key of the message saying why
@@ -109,7 +109,7 @@ export function errorText(key: string): string {
 }
 
 /** This instance in a successful answer, undefined when the answer is a failure
- * or the list has no such instance (the page's `instance-not-found`). */
+ * or the list has no such instance (the page's `instance-gone`). */
 export function findInstance(answer: Answer, id: string): Instance | undefined {
   return Array.isArray(answer) ? answer.find((i) => i.id === id) : undefined
 }
@@ -373,16 +373,10 @@ export function instancesStore(): InstancesStore {
 /**
  * The name of every instance of the app's list, by id (16 17f.4): a page that
  * names an instance it did not read, like a server profile's "Used by", says it
- * by the word the menu uses. The id for an instance the list does not have
- * (before the read, or one the manager removed).
- *
- * `sharedOf` answers 22 D4.37: true when the list has another instance showing
- * the same name, the one case where the name alone leaves the reader without
- * the key of the instance they mean.
+ * by the word the menu uses. `instance-unnamed` for an instance the list does
+ * not have (before the read, or one the manager removed).
  */
-export type NameOf = ((id: string) => string) & {
-  sharedOf: (id: string) => boolean
-}
+export type NameOf = (id: string) => string
 
 export function useInstanceNames(store: InstancesStore): NameOf {
   const [names, setNames] = useState<Record<string, string>>({})
@@ -400,25 +394,16 @@ export function useInstanceNames(store: InstancesStore): NameOf {
     })
     return unwatch
   }, [store])
-  return useMemo(() => {
-    // How many instances show each name: the name is shared when two do.
-    const counts = new Map<string, number>()
-    for (const name of Object.values(names))
-      counts.set(name, (counts.get(name) ?? 0) + 1)
-    return Object.assign((id: string) => names[id] ?? id, {
-      sharedOf: (id: string) => (counts.get(names[id] ?? id) ?? 0) > 1,
-    })
-  }, [names])
+  return useMemo(
+    () => (id: string) => names[id] ?? t('instance-unnamed'),
+    [names],
+  )
 }
 
 /**
- * An instance as a link to its page, named as the menu names it, with the id
- * right after the link in a `span.instance-id` (16 17f.4, as brief 22 22 D4.34
- * amends it): the id is the key the reader can act on, and it is plain text,
- * so what a reader hears as the link is the name alone (2.4.4). 22 D4.37 keeps
- * the id for the names more than one instance shares, where the name alone
- * would send the reader to the wrong page: one instance of a name says it once,
- * the id adding nothing (17f.1).
+ * An instance as a link to its page, named as the menu names it (16 17f.4): the
+ * name alone, so what a reader hears as the link is the name (2.4.4). The id is
+ * the route, never text (28 V2c.1).
  */
 export function InstanceLink({
   id,
@@ -426,20 +411,10 @@ export function InstanceLink({
 }: {
   /** The instance's id: the key, and the route. */
   id: string
-  /** The names of the app's list, with its shared-name rule. */
+  /** The names of the app's list. */
   nameOf: NameOf
 }) {
-  return (
-    <>
-      <a href={instanceHref(id)}>{nameOf(id)}</a>
-      {nameOf.sharedOf(id) && (
-        <>
-          {' '}
-          <span className="instance-id">{t('instance-id-shown', id)}</span>
-        </>
-      )}
-    </>
-  )
+  return <a href={instanceHref(id)}>{nameOf(id)}</a>
 }
 
 export default function Instances({
@@ -649,11 +624,7 @@ function Tile({
   store: InstancesStore
 }) {
   const { id, engine, state, port, tags, boot } = instance
-  // The name, and the id beside it except when the name IS the id (16 17f.3):
-  // the eye reads `ID default` under the head, the reader says it inside the
-  // link, so two tiles labelled alike are told apart.
   const name = instanceName(instance)
-  const idShown = name !== id
   // This tile's write (23 A1.2): one at a time, its answer under the verbs.
   const [busy, setBusy] = useState<Action | null>(null)
   const [status, setStatus] = useState<WriteLine | null>(null)
@@ -703,16 +674,12 @@ function Tile({
       <div className="tile-head">
         <a className="tile-id" href={instanceHref(id)}>
           {name}
-          {idShown && (
-            <span className="visually-hidden">{t('instance-id-said', id)}</span>
-          )}
         </a>
         <span className="badge">
           <StateShape state={state} />
           {stateLabel(state)}
         </span>
       </div>
-      {idShown && <p className="instance-id">{t('instance-id-shown', id)}</p>}
       {engines && <p className="tile-engine">{t('instance-engine', engine)}</p>}
       {(port > 0 || tags.length > 0 || boot !== null) && (
         <dl className="tile-facts">
@@ -898,7 +865,9 @@ export async function readPool(): Promise<Pool> {
  * page's switch offers (26.13, 26.15): their ids, in the pool's order, or the
  * words of a read that failed with the Sign in when it says the session is
  * gone. */
-export type ProfileIds = { ids: string[] } | { failed: string; signIn: boolean }
+export type ProfileIds =
+  | { ids: string[]; names: Record<string, string> }
+  | { failed: string; signIn: boolean }
 
 /** `GET /api/profiles/instance` as a list of ids. */
 export async function readInstanceProfileIds(): Promise<ProfileIds> {
@@ -923,28 +892,30 @@ export async function readInstanceProfileIds(): Promise<ProfileIds> {
         signIn: false,
       }
     const ids: string[] = []
+    const names: Record<string, string> = {}
     for (const row of (body as { rows: unknown[] }).rows) {
-      const id =
-        typeof row === 'object' && row !== null
-          ? (row as { id?: unknown }).id
-          : undefined
+      const fields = typeof row === 'object' && row !== null ? row : {}
+      const { id, name } = fields as { id?: unknown; name?: unknown }
       if (typeof id === 'string' && id !== '') ids.push(id)
+      // A row with no string name is not offered: a null name could not be read
+      // (28 V2b.3), and no row is offered by its id.
+      if (typeof id === 'string' && typeof name === 'string') names[id] = name
     }
-    return { ids }
+    return { ids, names }
   } catch {
     return { failed: t('instance-profiles-failed'), signIn: false }
   }
 }
 
-/** The create refusals of 16 17c.5, the brief's table: the keys whose text
- * goes under a field, and the field a key names when the reply does not. */
+/** The create refusals of 16 17c.5 and 28 V2c.3, the brief's table: the keys
+ * whose text goes under Name, and the words of the rest. */
 const CREATE_REFUSALS: RefusalTable = {
   text: (key, args) => {
     switch (key) {
-      case 'instance-bad-id':
-        return t('api-instance-bad-id', ...args)
-      case 'instance-exists':
-        return t('api-instance-exists', ...args)
+      case 'instance-bad-label':
+        return t('api-instance-bad-label', ...args)
+      case 'instance-label-taken':
+        return t('api-instance-label-taken', ...args)
       case 'unknown-engine':
         return t('api-unknown-engine', ...args)
       case 'no-instance-profile-named':
@@ -956,7 +927,10 @@ const CREATE_REFUSALS: RefusalTable = {
         return undefined
     }
   },
-  field: (key) => (key === 'instance-bad-id' ? 'id' : undefined),
+  field: (key) =>
+    key === 'instance-bad-label' || key === 'instance-label-taken'
+      ? 'label'
+      : undefined,
 }
 
 /** The create form's opener: the list's + after the tiles, drawn and named as
@@ -1043,7 +1017,7 @@ function fieldDescribed(id: string, error: string | undefined): string {
 }
 
 /** The form itself, mounted while it is open (16 17c.1a, 17c.2 to 17c.5): the
- * ID, the Server profile the pool leaves free, the note, Create and Cancel,
+ * Name, the Instance profile the pool lists, the note, Create and Cancel,
  * the status line and the alert place. */
 function CreateForm({
   store,
@@ -1063,9 +1037,9 @@ function CreateForm({
   const profileField = `${uid}-profile`
   // undefined while the pool read is awaited (17c.2).
   const [pool, setPool] = useState<ProfileIds | undefined>(undefined)
-  const [id, setId] = useState('')
+  const [label, setLabel] = useState('')
   const [profile, setProfile] = useState('')
-  const [errors, setErrors] = useState<{ id?: string; profile?: string }>({})
+  const [errors, setErrors] = useState<{ label?: string; profile?: string }>({})
   const [status, setStatus] = useState('')
   const [sending, setSending] = useState(false)
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
@@ -1087,33 +1061,36 @@ function CreateForm({
     }
   }, [idField])
 
-  /** Every instance profile, in the pool's order (26.15: no "free" rule). */
-  const ids = pool !== undefined && 'ids' in pool ? pool.ids : []
+  /** Every instance profile with a name, in the pool's order (26.15: no "free"
+   * rule). A profile whose name could not be read is not offered (28 V2b.3). */
+  const options =
+    pool !== undefined && 'ids' in pool
+      ? pool.ids.flatMap((one) =>
+          one in pool.names ? [{ id: one, name: pool.names[one] ?? one }] : [],
+        )
+      : []
   /** Nothing to pick: the select is not there, so Create cannot act. */
-  const pickable = ids.length > 0
+  const pickable = options.length > 0
+  /** Profiles are listed but none has a name to show (28 V2c.3). */
+  const unreadable =
+    pool !== undefined && 'ids' in pool && pool.ids.length > 0 && !pickable
 
   function readPoolAgain() {
     void readInstanceProfileIds().then(setPool)
   }
 
-  /** Create, the client checks first (17c.3): an empty ID and the empty option
-   * answer under their field, and nothing is sent. */
+  /** Create, the client checks first (17c.3): an empty option answers under its
+   * field, and nothing is sent. The Name is the bff's word (28 V2c.3). */
   function create() {
     if (sendingRef.current) return
-    const trimmed = id.trim()
-    const next: { id?: string; profile?: string } = {}
-    if (trimmed === '') next.id = t('field-error-required')
-    if (profile === '') next.profile = t('field-error-required')
-    if (next.id !== undefined || next.profile !== undefined) {
+    if (profile === '') {
       // The error is in the DOM, and names the field, before the focus lands.
-      flushSync(() => setErrors(next))
-      document
-        .getElementById(next.id !== undefined ? idField : profileField)
-        ?.focus()
+      flushSync(() => setErrors({ profile: t('field-error-required') }))
+      document.getElementById(profileField)?.focus()
       return
     }
     setErrors({})
-    void send(trimmed, profile)
+    void send(label.replace(/^[ \t]+|[ \t]+$/g, ''), profile)
   }
 
   async function send(trimmed: string, instanceProfile: string) {
@@ -1126,18 +1103,22 @@ function CreateForm({
       answer = await call('/api/instances', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          engine: 'llama.cpp',
-          id: trimmed,
-          instanceProfile,
-        }),
+        body: JSON.stringify(
+          trimmed === ''
+            ? { engine: 'llama.cpp', instanceProfile }
+            : { engine: 'llama.cpp', instanceProfile, label: trimmed },
+        ),
       })
     } catch {
       answer = undefined
     }
-    sendingRef.current = false
-    setSending(false)
-    setStatus('')
+    // A 201 keeps the form sending until the page leaves: a second submit would
+    // create a second instance (28 V2c.4).
+    if (answer?.ok !== true) {
+      sendingRef.current = false
+      setSending(false)
+      setStatus('')
+    }
     const reply = answer
     if (reply === undefined) {
       setAlert({ text: t('request-failed'), signIn: false })
@@ -1148,15 +1129,16 @@ function CreateForm({
       // than the one typed), and the port it gives is that record's address
       // (26.15): the list read again, then the new instance's page under that
       // id, whatever that read answers (17c.4), shows it. A 201 with no string
-      // id opens no page: the list is read again and the form closes, as after
-      // any success, so that a second create is not invited.
+      // id opens no page: the list is read again and the form closes (28 V2c.4).
       const body = reply.body
       const drawn =
         typeof body === 'object' && body !== null
           ? (body as { id?: unknown }).id
           : undefined
       if (typeof drawn !== 'string' || drawn === '') {
+        // The form closes, and the list says whether the instance is there.
         await store.fresh()
+        sendingRef.current = false
         onClose()
         return
       }
@@ -1186,8 +1168,8 @@ function CreateForm({
       return
     }
     const refusal = refusalOf(reply.body, CREATE_REFUSALS)
-    if (refusal !== undefined && refusal.field === 'id') {
-      flushSync(() => setErrors({ id: refusal.text }))
+    if (refusal !== undefined && refusal.field === 'label') {
+      flushSync(() => setErrors({ label: refusal.text }))
       document.getElementById(idField)?.focus()
       return
     }
@@ -1239,25 +1221,23 @@ function CreateForm({
         <h3 id={titleId}>{t('instances-new-title')}</h3>
         <NewField
           id={idField}
-          label={t('instance-name')}
-          hint={t('instance-new-id-hint')}
-          error={errors.id}
+          label={t('profile-name-label')}
+          hint={t('instance-new-name-hint')}
+          error={errors.label}
         >
           <input
             id={idField}
             type="text"
-            className="mono"
-            value={id}
+            value={label}
             spellCheck={false}
-            autoCapitalize="off"
             autoCorrect="off"
             autoComplete="off"
-            aria-describedby={fieldDescribed(idField, errors.id)}
-            aria-invalid={errors.id === undefined ? undefined : true}
+            aria-describedby={fieldDescribed(idField, errors.label)}
+            aria-invalid={errors.label === undefined ? undefined : true}
             onChange={(e) => {
-              setId(e.target.value)
+              setLabel(e.target.value)
               setErrors((prev) =>
-                prev.id === undefined ? prev : { ...prev, id: undefined },
+                prev.label === undefined ? prev : { ...prev, label: undefined },
               )
             }}
           />
@@ -1283,6 +1263,8 @@ function CreateForm({
                 </button>
               )}
             </>
+          ) : unreadable ? (
+            <p>{t('instance-profiles-failed')}</p>
           ) : (
             <>
               {pickable && (
@@ -1306,9 +1288,9 @@ function CreateForm({
                   <option value="">
                     {t('instance-new-instance-profile-choose')}
                   </option>
-                  {ids.map((one) => (
-                    <option key={one} value={one}>
-                      {one}
+                  {options.map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {one.name}
                     </option>
                   ))}
                 </select>

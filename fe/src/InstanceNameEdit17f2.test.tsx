@@ -440,17 +440,12 @@ test('16 17f2.1 (the sheet): the pencil is drawn by the icon-button rule the lis
 
 // ── 17f2.2: the id line says it stays ─────────────────────────────────────
 
-test('16 17f2.2: the id line under the heading reads instance-id-fixed with the id, and shows too on the page of an instance named by its id, while the tile keeps instance-id-shown', async () => {
+test('16 17f2.2 (28 V2c.2: the id line goes): the page has no id line under the heading, not even on the page of an instance named by its id, and the tile has none either', async () => {
   const { main } = await openPage()
-  const id = idLine(main)
-  expect(id, 'the id line is there').not.toBeNull()
-  expect(
-    id!.textContent,
-    'the instance page reads instance-id-fixed: the id does not change',
-  ).toBe(en('instance-id-fixed', 'default'))
+  expect(idLine(main), 'no id line on the page').toBeNull()
   cleanup()
-  // The name IS the id (no label, port 0): the line shows on this page too, so
-  // the reader always sees which word is the key (17f2.2). The fixture has no
+  // No label and no port: the name is instance-unnamed, never the id (28
+  // V2c.1), and there is no id line either (28 V2c.2). The fixture has no
   // `default`, so the address moves to the page this fixture serves.
   startAt('#/instances/embed')
   const second = await openPage(
@@ -459,25 +454,26 @@ test('16 17f2.2: the id line under the heading reads instance-id-fixed with the 
         { ...ITEM, id: 'embed', engine: 'strata', port: 0, label: null },
       ],
     },
-    'embed',
+    en('instance-unnamed'),
   )
-  await within(second.main).findByText(en('instance-id-fixed', 'embed'))
+  await within(second.main).findByRole('heading', {
+    level: 1,
+    name: en('instance-unnamed'),
+  })
   expect(
-    idLine(second.main)?.textContent,
-    'the page of an instance named by its id says it too',
-  ).toBe(en('instance-id-fixed', 'embed'))
+    idLine(second.main),
+    'the page of an instance named by its id has no id line either',
+  ).toBeNull()
   cleanup()
-  // The tiles keep the short key (17f2.2: "the tiles and Used by keep
-  // instance-id-shown").
+  // 28 V2c.1: the tile has no id line either.
   startAt('#/')
   fakeBff({ instances: [ITEM] })
   render(<App />)
   await screen.findByRole('heading', { level: 2, name: en('instances-title') })
-  await screen.findByText(en('instance-id-shown', 'default'))
   expect(
-    document.querySelector('.tile .instance-id')?.textContent,
-    'the tile keeps instance-id-shown',
-  ).toBe(en('instance-id-shown', 'default'))
+    document.querySelector('.tile .instance-id'),
+    'the tile has no id line',
+  ).toBeNull()
 })
 
 // ── 17f2.3: the form ──────────────────────────────────────────────────────
@@ -489,9 +485,12 @@ test('16 17f2.3: pressing the pencil sets aria-expanded true and opens, right un
   // The form's layout (the --space-3 under the title row, the column, the
   // label above the box, the --space-2 between the buttons) is pinned from the
   // sheet in Reflow.test.ts, "16 17f2.3 (17f review D3)".
-  const id = idLine(main)
-  expect(id, 'the id line is there to sit under').not.toBeNull()
-  expect(before(id!, form), 'the form is under the id line').toBe(true)
+  // 28 V2c.2: the id line is gone, so the form sits under the heading.
+  expect(idLine(main), 'no id line').toBeNull()
+  expect(
+    before(main.querySelector('h1')!, form),
+    'the form is under the heading',
+  ).toBe(true)
   const header = main.querySelector('.instance-header')
   expect(
     header,
@@ -559,7 +558,7 @@ test('16 17f2.4: the hint is always shown, naming the automatic name and the id,
   expect(
     hint!.textContent?.replace(/\s+/g, ' ').trim(),
     'it says what changes and what does not, naming the automatic name and the id',
-  ).toBe(en('instance-name-hint', 'llama.cpp :9931', 'default'))
+  ).toBe(en('instance-name-hint', 'llama.cpp :9931'))
   expect(
     hint!.getAttribute('hidden'),
     'the hint is shown, not hidden behind a toggle',
@@ -590,9 +589,7 @@ test('16 17f2.5: with no label the heading reads the automatic name, the id line
     // 17f.1: no label, port above 0: the name is the engine and the port.
     'llama.cpp :9931',
   )
-  expect(idLine(main)?.textContent, 'the id line reads instance-id-fixed').toBe(
-    en('instance-id-fixed', 'default'),
-  )
+  expect(idLine(main), '28 V2c.2: no id line').toBeNull()
   const form = await openForm(main)
   const box = nameBox(main)
   expect(box.value, 'no label: an empty box').toBe('')
@@ -602,7 +599,7 @@ test('16 17f2.5: with no label the heading reads the automatic name, the id line
       .textContent!.replace(/\s+/g, ' ')
       .trim(),
     'the hint names the automatic name the empty box falls back to',
-  ).toBe(en('instance-name-hint', 'llama.cpp :9931', 'default'))
+  ).toBe(en('instance-name-hint', 'llama.cpp :9931'))
   fireEvent.click(saveButton(main))
   await flushTasks()
   expect(labelWrites(bff), 'nothing to write').toHaveLength(0)
@@ -923,7 +920,7 @@ for (const [what, answer, text] of [
   [
     '404 client-no-instance',
     refused(404, 'client-no-instance'),
-    en('instance-not-found', 'default'),
+    en('instance-gone'),
   ],
   [
     '503 client-unavailable',
@@ -1204,7 +1201,6 @@ test('16 17f2 D3: the form keeps room below it (margin-bottom: var(--space-3), m
 /** 17f2.10: the keys the strings file gains, with the English of the brief. */
 const GAINS = [
   'instance-name-edit',
-  'instance-id-fixed',
   'instance-name-label',
   'instance-name-hint',
   'instance-name-save',

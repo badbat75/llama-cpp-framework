@@ -853,7 +853,7 @@ test('1b reading order of a reply: 401 first, then server-changed-elsewhere, the
     [
       '500 carrying client-no-instance',
       () => reply(500, { key: 'client-no-instance', args: [] }),
-      en('instance-not-found', 'default'),
+      en('instance-gone'),
       { reload: false },
     ],
     [

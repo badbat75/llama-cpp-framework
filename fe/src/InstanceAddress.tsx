@@ -74,7 +74,7 @@ async function writeAddress(
       case 'invalid-hostname':
         return failed(t('api-invalid-hostname', ...args), field)
       case 'client-no-instance':
-        return failed(t('instance-not-found', args[0] ?? id))
+        return failed(t('instance-gone'))
       case 'client-not-authorized':
         return failed(t('api-client-not-authorized'))
       case 'client-unavailable':

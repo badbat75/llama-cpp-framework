@@ -50,6 +50,7 @@ afterEach(() => {
 function item(id: string, boot?: unknown): Instance {
   const base: Record<string, unknown> = {
     id,
+    label: id,
     engine: 'llama.cpp',
     state: 'active',
   }
@@ -276,18 +277,25 @@ describe('H6b.3, H6b.5 and H6b.7: the row as the visitor reads it', () => {
         instances: [
           {
             id: 'default',
+            label: 'default',
             engine: 'llama.cpp',
             state: 'active',
             boot: false,
           },
-          { id: 'coder', engine: 'strata', state: 'inactive', boot: true },
+          {
+            id: 'coder',
+            label: 'coder',
+            engine: 'strata',
+            state: 'inactive',
+            boot: true,
+          },
         ],
       }),
     )
     const list = await tiles()
     for (const i of [
-      { id: 'default', state: stateWord('active') },
-      { id: 'coder', state: stateWord('inactive') },
+      { id: 'default', label: 'default', state: stateWord('active') },
+      { id: 'coder', label: 'coder', state: stateWord('inactive') },
     ]) {
       const dl = await bootRow(list, i.id)
       const tile = await tileIs(list, i.id, i.state)

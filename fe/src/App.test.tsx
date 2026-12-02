@@ -296,9 +296,19 @@ test('1a.1: a session reply that still carries canConfigure signs in the same wa
 test('1a.4: signed in, the nav holds Overview then the host list with one link per instance, in order', async () => {
   fakeBff({
     instances: [
-      { id: 'coder', engine: 'llama.cpp', state: 'active' },
-      { id: 'default', engine: 'llama.cpp', state: 'inactive' },
-      { id: 'big-model', engine: 'llama.cpp', state: 'failed' },
+      { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'active' },
+      {
+        id: 'default',
+        label: 'default',
+        engine: 'llama.cpp',
+        state: 'inactive',
+      },
+      {
+        id: 'big-model',
+        label: 'big-model',
+        engine: 'llama.cpp',
+        state: 'failed',
+      },
     ],
   })
   render(<App />)

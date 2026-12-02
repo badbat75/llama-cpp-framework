@@ -128,11 +128,18 @@ async function open(options: BffOptions = {}) {
 const TWO: Instance[] = [
   {
     id: 'default',
+    label: 'default',
     engine: 'llama.cpp',
     state: 'active',
     serverProfile: 'qwen-27b',
   },
-  { id: 'coder', engine: 'llama.cpp', state: 'inactive', serverProfile: null },
+  {
+    id: 'coder',
+    label: 'coder',
+    engine: 'llama.cpp',
+    state: 'inactive',
+    serverProfile: null,
+  },
 ]
 
 /** The icon a link is drawn with: its first child, decorative. */

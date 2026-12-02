@@ -209,6 +209,7 @@ test('20 N.2 (as 16 17f.2 amends it): no serverProfile shape reaches the nav lin
     serverProfile: string | null | number | undefined,
   ): Instance => ({
     id,
+    label: id,
     engine: 'llama.cpp',
     state: 'active',
     ...(serverProfile === undefined ? {} : { serverProfile }),
@@ -451,6 +452,7 @@ test('20 N.5 (as 16 17f.2 amends it): the link of an instance is a decorative bo
     instances: [
       {
         id: 'default',
+        label: 'default',
         engine: 'llama.cpp',
         state: 'active',
         serverProfile: 'qwen-27b',
@@ -490,18 +492,21 @@ test('20 N.5 (as 16 17f.2 amends it): the links are the instances of the list in
     instances: [
       {
         id: 'alpha',
+        label: 'alpha',
         engine: 'llama.cpp',
         state: 'active',
         serverProfile: 'qwen-27b',
       },
       {
         id: 'beta',
+        label: 'beta',
         engine: 'llama.cpp',
         state: 'inactive',
         serverProfile: null,
       },
       {
         id: 'gamma',
+        label: 'gamma',
         engine: 'llama.cpp',
         state: 'active',
         serverProfile: 'gamma',
@@ -659,6 +664,7 @@ test('20 N.6: a later failed list read keeps the instance links of the last succ
         ? reply(200, [
             {
               id: 'default',
+              label: 'default',
               engine: 'llama.cpp',
               state: 'active',
               serverProfile: 'qwen-27b',

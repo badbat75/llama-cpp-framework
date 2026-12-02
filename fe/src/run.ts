@@ -101,7 +101,7 @@ export function failureText(name: string, key: string): string {
     case 'client-not-authorized':
       return t('api-client-not-authorized')
     case 'client-no-instance':
-      return t('instance-not-found', name)
+      return t('instance-gone')
     // The 17c refusal: trying again cannot help, the instance needs a model
     // profile first.
     case 'instance-no-model-profiles':

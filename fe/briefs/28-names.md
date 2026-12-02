@@ -82,13 +82,15 @@ New keys:
 | `server-profile-heading`, `instance-profile-heading`, `model-profile-heading` | `Server profile`, `Instance profile`, `Model profile` |
 | `instance-gone` | `This instance does not exist: it may have been removed elsewhere.` |
 | `instance-unnamed` | `Unnamed instance` |
+| `instance-heading` | `Instance` |
 | `instance-new-name-hint` | `Optional, 1 to 64 characters. Left empty, it is shown by its engine and port.` |
 
 Reworded: `server-profile-intro` loses `({0})` (the file name); `server-profile-name-hint` and
 `instance-profile-name-hint` become `1 to 64 characters, without ; or #.`; `model-profile-name-hint`
 becomes the text of `model-profile-name-edit-hint` (one key, the old one kept); `instance-name-hint`
 becomes `Shown in the menu, on the overview and on this page. Leave it empty to show {0}.`;
-`api-model-profile-assigned` becomes `{0} is listed by the instance profiles {1}, so it cannot be
+`api-instance-label-taken` becomes `Another instance already shows the display name {0}; pick another
+one.` (its second arg is an id); `api-model-profile-assigned` becomes `{0} is listed by the instance profiles {1}, so it cannot be
 deleted. Remove it from each of them first.`; `api-no-server-profile-named` and
 `api-no-instance-profile-named` become `The server profile was deleted elsewhere.` and `The instance
 profile was deleted elsewhere.`; `api-no-model-profile-named` becomes `The model profile was deleted
@@ -163,14 +165,19 @@ Files: `Instances.tsx`, `InstancePage.tsx`, the UX stub's tester part. Strings: 
 `instance-gone`, `instance-new-name-hint`, the reworded `instance-name-hint`, the removals.
 
 - **28 V2c.1** No id on tiles, in the menu, on the instance page, in Used by, in the tile's hidden text
-  or in dialogs. `instanceName` ends with `instance-unnamed`, not the id; `sharedOf` goes.
+  or in dialogs. `instanceName` and every `nameOf` end with `instance-unnamed`, not the id; `sharedOf` goes. The
+  instance page's h1 is `instance-heading` while the list is read, when it failed and when it has no such
+  instance: "unnamed" says something of an instance that is not there.
 - **28 V2c.2** `instance-id-fixed` goes from the instance page; the pencil and its form (17f2) are
   otherwise as today. The remove question and status say the name; not found says `instance-gone`.
 - **28 V2c.3** The create form has Name (optional, `profile-name-label` with `instance-new-name-hint`)
   in place of ID, and the Instance profile select with names. The focus opens on Name. A blank name
-  sends no `label`; `instance-bad-label` and `instance-label-taken` mark Name.
+  sends no `label`; `instance-bad-label` and `instance-label-taken` mark Name. A profile
+  with `name: null` is not offered; when that leaves none the field says `instance-profiles-failed`, not
+  `instance-new-no-instance-profile`.
 - **28 V2c.4** The 201's `id` and `port` are what the store remembers and where the page goes, never the
-  typed text. A 201 with no `id` reads the list and shows `create-unknown`.
+  typed text. A 201 with no `id` (no contract answer) reads the list and closes the form: the instance was
+  created, so an open form would invite a second one.
 
 ### V2d: rename in place, three profile kinds
 

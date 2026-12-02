@@ -1112,7 +1112,7 @@ describe('15 C1.9: each other answer shows in the field alert, the status stays 
     [
       '404 client-no-instance',
       refused(404, 'client-no-instance'),
-      en('instance-not-found', 'default'),
+      en('instance-gone'),
     ],
     [
       '503 client-unavailable',

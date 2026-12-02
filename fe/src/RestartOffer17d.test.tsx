@@ -338,17 +338,17 @@ test('16 17d.9: an offer appearing moves no focus: it stays on the Save button t
   expect(document.activeElement, 'nothing took the focus').toBe(button)
 })
 
-test('16 17d.1a: an id the app’s instance list lacks shows as the id, in the button and in the status line', async () => {
+test('16 17d.1a (28 ruling 1): an id the app’s instance list lacks is named instance-unnamed, in the button and in the status line, never as the id', async () => {
   const { main } = await modelSave(() =>
     reply(200, { revision: 'r2', running: true, restart: ['ghost'] }),
   )
-  expect(text(barStatus(main)), 'the id, unread').toBe(
-    en('save-saved-restart-ids', 'ghost'),
+  expect(text(barStatus(main)), 'the name, unread').toBe(
+    en('save-saved-restart-ids', en('instance-unnamed')),
   )
   expect(
     offerButtons(main).map((b) => text(b)),
-    'the button names the id',
-  ).toEqual([en('restart-offer-button', 'ghost')])
+    'the button names the instance unnamed',
+  ).toEqual([en('restart-offer-button', en('instance-unnamed'))])
 })
 
 test('16 17d.2, 17d.1a: a click sends POST restart for that id, every button of the offer is aria-disabled and the status reads restart-offer-running with the name, and the 204 leaves restart-offer-sent', async () => {

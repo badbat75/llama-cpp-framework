@@ -179,7 +179,7 @@ test('23 A7.1: the back link is there with an instance that is not found too, so
   fakeBff()
   render(<App />)
   const main = screen.getByRole('main')
-  await within(main).findByText(en('instance-not-found', 'nosuch'))
+  await within(main).findByText(en('instance-gone'))
   expect(
     within(main).getByRole('link', { name: 'Overview' }).getAttribute('href'),
   ).toBe('#/')

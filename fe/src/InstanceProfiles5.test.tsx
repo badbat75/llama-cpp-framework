@@ -108,12 +108,19 @@ const LIST: Instance[] = [ITEM]
 const POOL: InstanceProfile[] = [
   {
     id: 'default',
+    name: 'Default profile',
     server: 'default',
     models: ['Qwen3-27B'],
     usedBy: ['default'],
   },
-  { id: 'coder', server: 'fast', models: [], usedBy: [] },
-  { id: 'lab', server: 'default', models: [], usedBy: [] },
+  {
+    id: 'coder',
+    name: 'Coder profile',
+    server: 'fast',
+    models: [],
+    usedBy: [],
+  },
+  { id: 'lab', name: 'Lab profile', server: 'default', models: [], usedBy: [] },
 ]
 
 /** One row of GET /api/profiles/server, with the instance profiles that name
@@ -788,7 +795,7 @@ async function openForm(main: HTMLElement): Promise<HTMLElement> {
 
 function idBox(form: HTMLElement): HTMLInputElement {
   return within(form).getByRole('textbox', {
-    name: en('instance-name'),
+    name: en('profile-name-label'),
   }) as HTMLInputElement
 }
 
@@ -802,7 +809,7 @@ function buttonIn(form: HTMLElement, key: string): HTMLElement {
   return within(form).getByRole('button', { name: en(key) })
 }
 
-test('26.15: the create form names its select instance-new-instance-profile, opens on instance-new-instance-profile-choose, lists every instance profile of the pool by id alone, is described by its hint, and the form shows no link to the pool', async () => {
+test('26.15: the create form names its select instance-new-instance-profile, opens on instance-new-instance-profile-choose, lists every instance profile of the pool by its name, is described by its hint, and the form shows no link to the pool', async () => {
   const { main } = await overview()
   const form = await openForm(main)
   const select = profileSelectIn(form)
@@ -811,9 +818,9 @@ test('26.15: the create form names its select instance-new-instance-profile, ope
     'the choice, then every instance profile, the ones an instance runs included',
   ).toEqual([
     words('instance-new-instance-profile-choose'),
-    'default',
-    'coder',
-    'lab',
+    'Default profile',
+    'Coder profile',
+    'Lab profile',
   ])
   expect(select.selectedIndex, 'it starts on the choice').toBe(0)
   expect(select.options[0]!.value, 'the choice has no value').toBe('')
@@ -839,7 +846,7 @@ test('26.15: the form says the new note: the first free port from 8581, which it
   ).toBe(rewritten('instance-new-note'))
 })
 
-test('26.15: Create sends POST /api/instances with the engine, the trimmed id and the instance profile, and the page it lands on shows the port the 201 answers with, in its name and in its Port field', async () => {
+test('26.15 (28 V2c.3: the Name for the id): Create sends POST /api/instances with the engine, the trimmed name as label and the instance profile, and the page it lands on shows the port the 201 answers with, in its name and in its Port field', async () => {
   const { bff, main } = await overview({
     instanceCreate: () => {
       // The list read after the create: the record with no port of its own, so
@@ -865,10 +872,10 @@ test('26.15: Create sends POST /api/instances with the engine, the trimmed id an
   choose(profileSelectIn(form), 'coder')
   press(buttonIn(form, 'create-button'))
   await waitFor(() => expect(posts(), 'one create').toHaveLength(1))
-  expect(posts()[0]!.body, 'the body of 26.15').toEqual({
+  expect(posts()[0]!.body, 'the body of 26.15, with no id').toEqual({
     engine: 'llama.cpp',
-    id: 'lab',
     instanceProfile: 'coder',
+    label: 'lab',
   })
   await waitFor(() => {
     if (window.location.hash === '#/instances/lab') return

@@ -364,9 +364,7 @@ test('1c.45a: read once when the header is shown, not polled; not read without a
   vi.unstubAllGlobals()
 
   const missing = await open({}, '#/instances/ghost')
-  expect(
-    within(missing.main).queryByText(en('instance-not-found', 'ghost')),
-  ).not.toBeNull()
+  expect(within(missing.main).queryByText(en('instance-gone'))).not.toBeNull()
   expect(missing.bff.to('GET', '/api/instances/ghost/boot')).toHaveLength(0)
   expect(
     within(missing.main).queryByRole('group', { name: en('boot-label') }),
@@ -420,7 +418,7 @@ const BOOT_WRITE_FAILURES: [
   [
     '404 client-no-instance',
     () => reply(404, { key: 'client-no-instance', args: [] }),
-    en('instance-not-found', 'default'),
+    en('instance-gone'),
   ],
   [
     '502 client-service-failed',

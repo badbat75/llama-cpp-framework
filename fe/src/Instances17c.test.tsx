@@ -111,8 +111,14 @@ const POOL: ServerProfile[] = [profile('default', 8080), profile('lab', 9090)]
 /** The instance profile pool the create form reads (26.15): every one is
  *  listed, none is "free" or taken. */
 const IPOOL: InstanceProfile[] = [
-  { id: 'default', server: 'default', models: [], usedBy: ['default'] },
-  { id: 'lab', server: 'lab', models: [], usedBy: [] },
+  {
+    id: 'default',
+    name: 'Default profile',
+    server: 'default',
+    models: [],
+    usedBy: ['default'],
+  },
+  { id: 'lab', name: 'Lab profile', server: 'lab', models: [], usedBy: [] },
 ]
 
 /** The auto name of `STOPPED`: the engine and the port (17c.4a). */
@@ -202,7 +208,7 @@ async function openForm(main: HTMLElement): Promise<HTMLElement> {
 
 function idBox(form: HTMLElement): HTMLInputElement {
   return within(form).getByRole('textbox', {
-    name: en('instance-name'),
+    name: en('profile-name-label'),
   }) as HTMLInputElement
 }
 
@@ -265,7 +271,7 @@ function removeButton(main: HTMLElement): HTMLButtonElement {
 async function openConfirm(main: HTMLElement): Promise<HTMLElement> {
   press(removeButton(main))
   return within(main).findByRole('group', {
-    name: en('instance-remove-question', STOPPED.id),
+    name: en('instance-remove-question', LAB_NAME),
   })
 }
 
@@ -628,7 +634,7 @@ test('16 17c.1a: with no instance the + follows instances-empty, inside the same
   expect(main.querySelector('form'), 'no form').toBeNull()
 })
 
-test('16 17c.1a: the + opens the form on the line after it, named by its h3 instances-new-title, with the ID field and the Instance profile select, their hints and the note, Create and Cancel, and no display name field', async () => {
+test('16 17c.1a (28 V2c.3: the Name field for the ID): the + opens the form on the line after it, named by its h3 instances-new-title, with the Name field and the Instance profile select, their hints and the note, Create and Cancel, and no display name field', async () => {
   const { main } = await overview()
   const tiles = await within(main).findByRole('list')
   const add = addButton(main)
@@ -656,7 +662,7 @@ test('16 17c.1a: the + opens the form on the line after it, named by its h3 inst
     'the ID and the Instance profile, and nothing else to write: the form has no display name field',
   ).toHaveLength(2)
   expect(described(id), 'the ID shows its hint').toContain(
-    en('instance-new-id-hint'),
+    en('instance-new-name-hint'),
   )
   expect(described(select), 'the select shows its hint').toContain(
     en('instance-new-instance-profile-hint'),
@@ -728,42 +734,35 @@ test('16 17c.2 (26.15 ruling 2026-11-29): with an empty instance profile pool th
 
 // ── 17c.3: the client checks ──────────────────────────────────────────────
 
-test('16 17c.3: Create with an empty ID shows field-error-required under the ID, and with the empty option under the Instance profile; nothing is sent', async () => {
+test('16 17c.3 (28 V2c.3: the Name is optional): Create with no Instance profile shows field-error-required under the select only; nothing is sent', async () => {
   const { bff, main } = await overview()
   const form = await openForm(main)
-  const id = idBox(form)
   const select = profileSelect(form)
   press(buttonIn(form, 'create-button'))
   const errors = await within(form).findAllByText(en('field-error-required'))
-  expect(errors, 'both fields ask').toHaveLength(2)
-  expect(before(id, errors[0]!), 'the ID error is under the ID').toBe(true)
-  expect(described(id), 'the ID is described by its error').toContain(
-    en('field-error-required'),
-  )
+  expect(errors, 'only the profile asks').toHaveLength(1)
   expect(
-    before(select, errors[1]!),
+    before(select, errors[0]!),
     'the select error is under the select',
   ).toBe(true)
   expect(described(select), 'the select is described by its error').toContain(
     en('field-error-required'),
   )
+  expect(described(idBox(form)), 'the Name has no error').not.toContain(
+    en('field-error-required'),
+  )
   expect(sent(bff, 'POST'), 'nothing sent').toHaveLength(0)
-  // The ID alone is not enough.
-  fireEvent.change(select, { target: { value: 'lab' } })
-  press(buttonIn(form, 'create-button'))
-  await within(form).findByText(en('field-error-required'))
-  expect(sent(bff, 'POST'), 'still nothing sent').toHaveLength(0)
 })
 
 // ── 17c.4: the request, and 17c.4a where it lands ─────────────────────────
 
-test('16 17c.4 (as 26.15 amends it): Create sends POST /api/instances with the engine, the trimmed id and the instance profile; while it runs the status says create-creating and both buttons are switched off', async () => {
+test('16 17c.4 (as 26.15 and 28 V2c.3 amend it): Create sends POST /api/instances with the engine, the trimmed name as label and the instance profile; while it runs the status says create-creating and both buttons are switched off', async () => {
   const gate = deferred()
   const { bff, main } = await overview({
     instanceCreate: () => gate.promise,
   })
   const form = await openForm(main)
-  fill(form, '  lab  ', 'lab')
+  fill(form, '  Lab  ', 'lab')
   await within(form).findByText(en('create-creating'))
   expect(formStatus(form).textContent, 'the status').toBe(en('create-creating'))
   expect(
@@ -776,10 +775,10 @@ test('16 17c.4 (as 26.15 amends it): Create sends POST /api/instances with the e
   ).toBe('true')
   const posts = sent(bff, 'POST').filter((c) => c.path === '/api/instances')
   expect(posts, 'one create').toHaveLength(1)
-  expect(posts[0]!.body, 'the body of 17c.4').toEqual({
+  expect(posts[0]!.body, 'the body of 17c.4, with no id').toEqual({
     engine: 'llama.cpp',
-    id: 'lab',
     instanceProfile: 'lab',
+    label: 'Lab',
   })
   gate.resolve(reply(201, { id: 'lab' }))
 })
@@ -920,22 +919,10 @@ test('16 17c.4a (UL1b): a 201 whose id is not a string answers no page: the list
 test('16 17c.5: a refusal naming field id shows under the ID, and one with no field in the alert (26.15: the create names no field of the select); the form stays open with the values typed', async () => {
   const cases: [string, () => Response, string, string][] = [
     [
-      '422 instance-bad-id',
-      () => reply(422, { key: 'instance-bad-id', args: ['Lab'], field: 'id' }),
-      'id',
-      en('api-instance-bad-id', 'Lab'),
-    ],
-    [
       '422 no-instance-profile-named',
       () => reply(422, { key: 'no-instance-profile-named', args: ['lab'] }),
       '',
       en('api-no-instance-profile-named', 'lab'),
-    ],
-    [
-      '409 instance-exists',
-      () => reply(409, { key: 'instance-exists', args: ['lab'] }),
-      '',
-      en('api-instance-exists', 'lab'),
     ],
   ]
   for (const [what, answer, field, text] of cases) {
@@ -1113,7 +1100,7 @@ test('16 17c.7a: Remove opens the confirm on its own line under the head row, na
     'the group is above Start at boot',
   ).toBe(0)
   expect(
-    within(group).getByText(en('instance-remove-question', STOPPED.id)),
+    within(group).getByText(en('instance-remove-question', LAB_NAME)),
     'the question names the instance',
   )
   expect(confirmButton(main, 'confirm-remove').textContent, 'the verb').toBe(
@@ -1168,7 +1155,7 @@ test('16 17c.7a: confirm-remove sends DELETE /api/instances/<id> saying confirm-
     'one delete of the id',
   ).toEqual(['/api/instances/lab'])
   gate.resolve(reply(204))
-  const done = await within(main).findByText(en('instance-removed', STOPPED.id))
+  const done = await within(main).findByText(en('instance-removed', LAB_NAME))
   expect(document.activeElement, 'the paragraph takes the focus').toBe(done)
   expect(done.getAttribute('tabindex'), 'so it can be focused').toBe('-1')
   expect(
@@ -1190,7 +1177,7 @@ test('16 17c.7a: confirm-remove sends DELETE /api/instances/<id> saying confirm-
     'the sections are gone',
   ).toBeNull()
   expect(
-    within(main).queryByText(en('instance-not-found', STOPPED.id)),
+    within(main).queryByText(en('instance-gone')),
     'the page does not say the instance is missing',
   ).toBeNull()
   expect(
@@ -1201,7 +1188,7 @@ test('16 17c.7a: confirm-remove sends DELETE /api/instances/<id> saying confirm-
 
 // ── 17c.8: the remove refusals ────────────────────────────────────────────
 
-test('16 17c.8: a refusal answers in the group’s alert and the group stays open: instance-running, instance-protected, 404 as instance-not-found, 503', async () => {
+test('16 17c.8: a refusal answers in the group’s alert and the group stays open: instance-running, instance-protected, 404 as instance-gone, 503', async () => {
   const cases: [string, () => Response, string][] = [
     [
       '409 instance-running',
@@ -1216,7 +1203,7 @@ test('16 17c.8: a refusal answers in the group’s alert and the group stays ope
     [
       '404 client-no-instance',
       () => reply(404, { key: 'client-no-instance', args: [] }),
-      en('instance-not-found', 'lab'),
+      en('instance-gone'),
     ],
     [
       '503 client-unavailable',
@@ -1237,7 +1224,7 @@ test('16 17c.8: a refusal answers in the group’s alert and the group stays ope
       `${what}: the group stays open`,
     ).not.toBeNull()
     expect(
-      within(main).queryByText(en('instance-removed', STOPPED.id)),
+      within(main).queryByText(en('instance-removed', LAB_NAME)),
       `${what}: the page is still the page`,
     ).toBeNull()
     cleanup()
@@ -1334,7 +1321,7 @@ test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, t
     names.slice(at - 5, at),
     'the tile comes last, before the +: its link, the Address link of 24 A4.3 and its three run buttons',
   ).toEqual([
-    `${LAB_NAME}${en('instance-id-said', STOPPED.id)}`,
+    LAB_NAME,
     'http://localhost:9090',
     `${en('run-start')} ${LAB_NAME}`,
     `${en('run-stop')} ${LAB_NAME}`,
@@ -1344,7 +1331,7 @@ test('16 17c.10a: on the Overview Tab goes the tiles’ links and run buttons, t
   expect(tabbable().map(nameOf).slice(at), 'the +, then the open form').toEqual(
     [
       en('instances-new'),
-      en('instance-name'),
+      en('profile-name-label'),
       en('instance-new-instance-profile'),
       en('create-button'),
       en('create-cancel'),
@@ -1406,13 +1393,12 @@ test('16 17c.10a: on the instance page Tab goes the pencil, Start, Stop, Restart
 
 /** 17c.12: the keys the strings file gains, exactly 17c's of section 2.
  *  `api-instance-no-model-profiles` is not among them: 17c.9 is built, and the
- *  sheet carries that key already. `instance-new-id-hint` stands in for the
- *  brief's `instance-name-hint`, a key 17f2.10 took for the display name. */
+ *  sheet carries that key already. The Name field's hint is
+ *  `instance-new-name-hint` (28 V2c.3). */
 const GAINS = [
   'instances-new',
   'instances-new-title',
-  'instance-name',
-  'instance-new-id-hint',
+  'instance-new-name-hint',
   // 26.15: the Server profile select became the Instance profile select.
   'instance-new-instance-profile',
   'instance-new-instance-profile-hint',
@@ -1427,8 +1413,6 @@ const GAINS = [
   'confirm-remove',
   'confirm-removing',
   'instance-removed',
-  'api-instance-bad-id',
-  'api-instance-exists',
   'api-instance-protected',
   'api-instance-running',
 ]
@@ -1486,7 +1470,7 @@ test('16 17c.6a: pressing the switched-off Remove of a running instance opens no
   ).toBeNull()
   expect(
     within(main).queryByRole('group', {
-      name: en('instance-remove-question', STOPPED.id),
+      name: en('instance-remove-question', LAB_NAME),
     }),
     'nothing asks the question',
   ).toBeNull()
@@ -1546,7 +1530,11 @@ test('16 17c.2: a 401 on the pool read shows session-ended-retry and a Sign in i
       (o.textContent ?? '').replace(/\s+/g, ' ').trim(),
     ),
     'every instance profile of the read',
-  ).toEqual([en('instance-new-instance-profile-choose'), 'default', 'lab'])
+  ).toEqual([
+    en('instance-new-instance-profile-choose'),
+    'Default profile',
+    'Lab profile',
+  ])
   expect(
     buttonIn(form, 'create-button').getAttribute('aria-disabled'),
     'Create can act again',
@@ -1596,7 +1584,7 @@ test('16 17c.8: a 502 client-service-failed on the delete says api-client-servic
     'the group stays open',
   ).not.toBeNull()
   expect(
-    within(main).queryByText(en('instance-removed', STOPPED.id)),
+    within(main).queryByText(en('instance-removed', LAB_NAME)),
     'the page is still the page',
   ).toBeNull()
 })
@@ -1724,4 +1712,331 @@ test('16 17c.6a: below 480 px the Remove of the run row keeps no start margin, s
     reaches(remove, [...TOP, ...NARROW])['margin-inline-start'],
     'narrow: the margin goes, the row wraps anyway. The rule must outweigh the top-level .run-remove: a rule of the same specificity inside the block at index.css 648 sits BEFORE it in the sheet and loses',
   ).toBe('0')
+})
+
+// ── 28 V2c: names shown, ids never (brief 28 section 3, slice V2c) ─────────
+
+/** An instance whose id is generated and never shown (28 V2c.1): the Name it
+ *  has is its label. */
+const GENERATED: Instance = {
+  id: 'c0ffee42',
+  engine: 'llama.cpp',
+  state: 'inactive',
+  port: 9090,
+  label: 'Lab',
+  removable: true,
+}
+
+/** The instance profile pool of the create form, with the names the rows carry
+ *  (28 V2c.3): the select shows a name, its value the id. */
+const NAMED_POOL: InstanceProfile[] = [
+  {
+    id: 'a1b2c3d4',
+    name: 'Lab profile',
+    server: 'lab',
+    models: [],
+    usedBy: [],
+  },
+]
+
+test('28 V2c.1: a tile names its instance and shows no id: no p.instance-id, and no id in the tile, its link or its hidden text', async () => {
+  const { main } = await overview({}, [RUNNING, GENERATED])
+  const tiles = [...main.querySelectorAll<HTMLElement>('li.tile')]
+  expect(tiles, 'two tiles').toHaveLength(2)
+  const tile = tiles[1]!
+  expect(tile.querySelector('.instance-id'), 'no id line').toBeNull()
+  expect(tile.textContent, 'no id in the tile').not.toContain(GENERATED.id)
+  expect(
+    tile.querySelector('a.tile-id')?.textContent,
+    'the link is the name alone',
+  ).toBe('Lab')
+})
+
+test('28 V2c.1: an instance with no label and no port is named instance-unnamed, never by its id, on the Overview and the page', async () => {
+  const bare: Instance = {
+    id: 'c0ffee42',
+    engine: 'llama.cpp',
+    state: 'inactive',
+    removable: true,
+  }
+  const { main } = await overview({}, [bare])
+  const link = main.querySelector<HTMLElement>('li.tile a.tile-id')
+  expect(link?.textContent, 'the tile link').toBe(en('instance-unnamed'))
+  expect(main.textContent, 'no id on the Overview').not.toContain(bare.id)
+  cleanup()
+  startAt(instanceHref(bare.id))
+  fakeBff({ serverProfiles: POOL, instanceProfiles: IPOOL, instances: [bare] })
+  render(<App />)
+  const page = screen.getByRole('main')
+  await within(page).findByRole('heading', {
+    level: 1,
+    name: en('instance-unnamed'),
+  })
+  expect(page.textContent, 'no id on the page').not.toContain(bare.id)
+  expect(document.title, 'no id in the title').not.toContain(bare.id)
+})
+
+test('28 V2c.1, 28 V2c.2: the instance page shows no id: no p.instance-id, and the id is in neither the title nor the page text', async () => {
+  startAt(instanceHref(GENERATED.id))
+  fakeBff({
+    serverProfiles: POOL,
+    instanceProfiles: IPOOL,
+    instances: [RUNNING, GENERATED],
+  })
+  render(<App />)
+  const main = screen.getByRole('main')
+  await within(main).findByRole('heading', { level: 1, name: 'Lab' })
+  expect(main.querySelector('p.instance-id'), 'no id line').toBeNull()
+  expect(main.textContent, 'no id in the page').not.toContain(GENERATED.id)
+  await waitFor(() =>
+    expect(document.title, 'no id in the title').not.toContain(GENERATED.id),
+  )
+})
+
+test('28 V2c.3: the Name field is labelled Name with the hint instance-new-name-hint, and the Instance profile select lists each profile by its name, the value the id', async () => {
+  const { main } = await overview({ instanceProfiles: NAMED_POOL })
+  const form = await openForm(main)
+  const name = idBox(form)
+  expect(described(name), 'the Name shows its hint').toContain(
+    en('instance-new-name-hint'),
+  )
+  expect(document.activeElement, 'the focus opens on Name').toBe(name)
+  const select = profileSelect(form)
+  const option = within(select).getByRole('option', {
+    name: 'Lab profile',
+  }) as HTMLOptionElement
+  expect(option.value, 'the value is the id').toBe('a1b2c3d4')
+  expect(
+    within(select).queryAllByRole('option', { name: 'a1b2c3d4' }),
+    'no option is named by its id',
+  ).toHaveLength(0)
+})
+
+test('28 V2c.3: a blank Name sends no label: the body is the engine and the instance profile', async () => {
+  const { bff, main } = await overview({
+    instanceCreate: () => reply(201, { id: 'c0ffee42', port: 8581 }),
+  })
+  const form = await openForm(main)
+  type(idBox(form), '   ')
+  fireEvent.change(profileSelect(form), { target: { value: 'lab' } })
+  press(buttonIn(form, 'create-button'))
+  await waitFor(() => expect(sent(bff, 'POST'), 'one create').toHaveLength(1))
+  expect(sent(bff, 'POST')[0]!.body, 'no label, no id').toEqual({
+    engine: 'llama.cpp',
+    instanceProfile: 'lab',
+  })
+})
+
+test('28 V2c.3: instance-bad-label sits under Name, which is aria-invalid, with the form open and the Name typed kept', async () => {
+  const { main } = await overview({
+    instanceCreate: () => reply(422, { key: 'instance-bad-label', args: [] }),
+  })
+  const form = await openForm(main)
+  fill(form, 'Lab', 'lab')
+  const text = en('api-instance-bad-label')
+  await within(form).findByText(text)
+  const name = idBox(form)
+  expect(described(name), 'under Name').toContain(text)
+  expect(name.getAttribute('aria-invalid'), 'Name is invalid').toBe('true')
+  expect(alertTexts(form), 'no alert').toEqual([])
+  expect(name.value, 'the Name typed stays').toBe('Lab')
+})
+
+test('28 V2c.3: instance-label-taken sits under Name and its text never names the instance by its id', async () => {
+  const { main } = await overview(
+    {
+      instanceCreate: () =>
+        reply(409, { key: 'instance-label-taken', args: ['Lab', 'c0ffee42'] }),
+    },
+    [RUNNING, GENERATED],
+  )
+  const form = await openForm(main)
+  fill(form, 'Lab', 'lab')
+  await waitFor(() => {
+    if (described(idBox(form)).some((t) => /pick another one/.test(t))) return
+    throw new Error('no refusal under Name')
+  })
+  const under = described(idBox(form)).join(' ')
+  expect(under, 'the text never names the id').not.toContain('c0ffee42')
+  expect(idBox(form).getAttribute('aria-invalid'), 'Name is invalid').toBe(
+    'true',
+  )
+})
+
+test('28 V2c.4 (designer): a 201 with no id reads the list again, closes the form, and shows no create-unknown text anywhere, the hash staying on the list', async () => {
+  const { bff, main } = await overview({
+    instanceCreate: () => reply(201, { port: 9090 }),
+  })
+  const form = await openForm(main)
+  fill(form, 'Lab', 'lab')
+  await waitFor(() =>
+    expect(
+      within(main).queryByRole('form', { name: en('instances-new-title') }),
+      'the form is closed',
+    ).toBeNull(),
+  )
+  await waitFor(() =>
+    expect(
+      sent(bff, 'GET').filter((c) => c.path === '/api/instances').length,
+      'the list read again',
+    ).toBeGreaterThan(1),
+  )
+  expect(document.body.textContent, 'no create-unknown text').not.toContain(
+    en('create-unknown'),
+  )
+  expect(window.location.hash, 'no navigation').toBe('#/')
+})
+
+test('28 V2c.4 (designer): while the list read after a 201 is held, a second Enter or click on Create sends no second POST', async () => {
+  const gate = deferred()
+  let reads = 0
+  startAt('#/')
+  const bff = fakeBff({
+    serverProfiles: POOL,
+    instanceProfiles: IPOOL,
+    instanceCreate: () => reply(201, { id: 'drawn', port: 9090 }),
+    instances: () => {
+      reads += 1
+      return reads === 1 ? reply(200, BOTH) : gate.promise
+    },
+  })
+  render(<App />)
+  const main = screen.getByRole('main')
+  await within(main).findByRole('list')
+  const form = await openForm(main)
+  fill(form, 'Lab', 'lab')
+  await waitFor(() =>
+    expect(sent(bff, 'POST'), 'the first create').toHaveLength(1),
+  )
+  await waitFor(() => expect(reads, 'the list read after the 201').toBe(2))
+  expect(
+    form.isConnected,
+    'the form is still open while the read is held',
+  ).toBe(true)
+  expect(
+    buttonIn(form, 'create-button').getAttribute('aria-disabled'),
+    'Create is switched off while the read is held',
+  ).toBe('true')
+  fireEvent.submit(form)
+  press(buttonIn(form, 'create-button'))
+  await new Promise((r) => setTimeout(r, 0))
+  expect(sent(bff, 'POST'), 'still one create').toHaveLength(1)
+  gate.resolve(reply(200, BOTH))
+})
+
+test('28 reviewer: after a removal whose list read drops the instance, the removed page h1 and status keep the removed instance\u2019s name, not instance-heading', async () => {
+  const { bff, main } = await instancePage({
+    instanceDelete: () => {
+      bff.setInstances([RUNNING])
+      return reply(204)
+    },
+  })
+  const group = await openConfirm(main)
+  press(confirmButton(main, 'confirm-remove'))
+  await within(main).findByText(en('instance-removed', LAB_NAME))
+  await waitFor(() =>
+    expect(
+      sent(bff, 'GET').filter((c) => c.path === '/api/instances').length,
+      'the list read again, without the instance',
+    ).toBeGreaterThan(1),
+  )
+  expect(group.isConnected, 'the group is gone after the 204').toBe(false)
+  expect(
+    within(main).getByRole('heading', { level: 1 }).textContent,
+    'the h1 keeps the removed name',
+  ).toBe(LAB_NAME)
+  expect(
+    within(main).getByText(en('instance-removed', LAB_NAME)).textContent,
+    'the status keeps the removed name',
+  ).toBe(en('instance-removed', LAB_NAME))
+})
+
+test('28 reviewer: an instance profile row with no name key is a null name in the create select: never offered by its id', async () => {
+  const { main } = await overview({
+    instanceProfiles: [
+      { id: 'a1b2c3d4', server: 'lab', models: [], usedBy: [] },
+      {
+        id: 'b2c3d4e5',
+        name: 'Other profile',
+        server: 'lab',
+        models: [],
+        usedBy: [],
+      },
+    ],
+  })
+  const form = await openForm(main)
+  const select = profileSelect(form)
+  expect(
+    within(select).queryAllByRole('option', { name: 'a1b2c3d4' }),
+    'the id of a nameless row is not an option',
+  ).toHaveLength(0)
+  expect(
+    within(select).getByRole('option', { name: 'Other profile' }),
+    'the named row is offered',
+  ).toBeTruthy()
+})
+
+test('28 ruling 5: the Name is trimmed of spaces and tabs only (a no-break space is kept), and its box is no mono field and no autocapitalize off', async () => {
+  const { bff, main } = await overview({
+    instanceCreate: () => reply(201, { id: 'c0ffee42', port: 8581 }),
+  })
+  const form = await openForm(main)
+  const box = idBox(form)
+  expect(box.classList.contains('mono'), 'a name is words, not mono').toBe(
+    false,
+  )
+  expect(box.getAttribute('autocapitalize'), 'no autocapitalize off').not.toBe(
+    'off',
+  )
+  type(box, '\t \u00a0Lab\u00a0 \t')
+  fireEvent.change(profileSelect(form), { target: { value: 'lab' } })
+  press(buttonIn(form, 'create-button'))
+  await waitFor(() => expect(sent(bff, 'POST'), 'one create').toHaveLength(1))
+  expect(
+    sent(bff, 'POST')[0]!.body,
+    'the label keeps the no-break spaces',
+  ).toEqual({
+    engine: 'llama.cpp',
+    instanceProfile: 'lab',
+    label: '\u00a0Lab\u00a0',
+  })
+})
+
+test('28 ruling 4: an instance profile pool that is not empty but whose names are all null shows instance-profiles-failed in the form, not the create-first text', async () => {
+  const { main } = await overview({
+    instanceProfiles: [
+      { id: 'a1b2c3d4', name: null, server: 'lab', models: [], usedBy: [] },
+    ],
+  })
+  const form = await openForm(main)
+  await within(form).findByText(en('instance-profiles-failed'))
+  expect(
+    within(form).queryByText(en('instance-new-no-instance-profile')),
+    'not the create-first text',
+  ).toBeNull()
+})
+
+test('28 rulings 1 and 2: en_US.json holds the instance-heading and label-taken texts the designer gives', () => {
+  const table: Record<string, string | undefined> = strings
+  expect(table['instance-heading']).toBe('Instance')
+  expect(table['api-instance-label-taken']).toBe(
+    'Another instance already shows the display name {0}; pick another one.',
+  )
+})
+
+test('28 V2c: strings/en_US.json holds the texts brief 28 section 2 gives for the instance form and page, and no longer the ID keys', () => {
+  const table: Record<string, string | undefined> = strings
+  expect(table['profile-name-label']).toBe('Name')
+  expect(table['instance-new-name-hint']).toBe(
+    'Optional, 1 to 64 characters. Left empty, it is shown by its engine and port.',
+  )
+  expect(table['instance-gone']).toBe(
+    'This instance does not exist: it may have been removed elsewhere.',
+  )
+  expect(table['instance-unnamed']).toBe('Unnamed instance')
+  expect(table['instance-name-hint']).toBe(
+    'Shown in the menu, on the overview and on this page. Leave it empty to show {0}.',
+  )
+  expect(table['instance-name'], 'the ID label is gone').toBeUndefined()
+  expect(table['instance-new-id-hint'], 'the ID hint is gone').toBeUndefined()
 })

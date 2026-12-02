@@ -756,31 +756,7 @@ test('22 D4.34 (as 26.16 amends it): the Used by cell is one link named by the i
   expect(link.getAttribute('href'), 'to the instance profile page').toBe(
     '#/profiles/instance/default',
   )
-  // 26.16: the instance links went, so no instance id stands beside the link.
-  expect(
-    cell.querySelector('.instance-id'),
-    '26.16: no instance id beside the link',
-  ).toBeNull()
   expect(shownText(cell), '26.16: the cell is the id alone').toBe('default')
-  // Muted plain text on the same line, when it is shown: the sheet keeps the
-  // quiet colour, and drops the block that stacked the id under the name in a
-  // cell (17f review D1, which 22 D4.34 replaces with the id outside the link).
-  expect(values(declsOf('.instance-id'), 'color'), 'the id is muted').toContain(
-    'var(--muted)',
-  )
-  const stacked = TOP.filter((r) =>
-    r.selector
-      .split(',')
-      .some(
-        (p) => p.includes('.server-profiles') && p.includes('.instance-id'),
-      ),
-  ).filter((r) =>
-    values(r.body.split(';').map(norm), 'display').includes('block'),
-  )
-  expect(
-    stacked.map((r) => r.selector),
-    'no rule stacks the id of a Used by cell',
-  ).toEqual([])
 })
 
 test('22 D4.34 (as 26.16 amends it): the server profile page’s Used by row keeps the same shape: the instance profile’s id as the link, and nothing after it', async () => {
@@ -801,10 +777,6 @@ test('22 D4.34 (as 26.16 amends it): the server profile page’s Used by row kee
   const links = within(dd as HTMLElement).queryAllByRole('link')
   expect(links, 'one link').toHaveLength(1)
   expect(text(links[0]!), 'the link is the id alone').toBe('default')
-  expect(
-    dd!.querySelector('.instance-id'),
-    '26.16: no instance id beside the link',
-  ).toBeNull()
   expect(shownText(dd as HTMLElement), '26.16: the row is the id alone').toBe(
     'default',
   )
