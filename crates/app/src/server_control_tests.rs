@@ -1,6 +1,6 @@
 use super::fake::{self, FakeClient};
 use super::*;
-use pai_core::client::InstanceState;
+use pai_core::client::{InstanceState, ProfileName};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -1474,4 +1474,143 @@ fn v3b_reach_port_with_no_record_is_an_error() {
     c.fail_instances = Some(ClientError::Unavailable);
     let got = fake::scoped(fake::backend(c), super::reach_port);
     assert!(got.is_err(), "{got:?}");
+}
+
+// ── V4a: `pai` takes profiles by name (ARCHITECTURE.md "Addressing and showing") ──
+
+fn v4a_row(kind: &str, id: &str, name: &str) -> ProfileName {
+    ProfileName {
+        kind: kind.into(),
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+// The resolver's failure texts are keys of `cli.toml`: `strings::fill` gives a
+// missing key back, so a text that is still the bare key is "not there yet".
+
+#[test]
+fn v4a_1_an_exact_id_of_the_kind_wins_over_a_name() {
+    // `desk` is an id; another profile of the kind is named `desk` too.
+    let rows = [
+        v4a_row("server", "desk", "Garage"),
+        v4a_row("server", "srv-2", "desk"),
+    ];
+    assert_eq!(resolve_profile("server", "desk", &rows), Ok("desk".into()));
+}
+
+#[test]
+fn v4a_1_a_name_matches_ignoring_case_and_outer_spaces() {
+    let rows = [v4a_row("model", "m-1", "Qwen 7B")];
+    for given in ["Qwen 7B", "qwen 7b", "  QWEN 7B  "] {
+        assert_eq!(
+            resolve_profile("model", given, &rows),
+            Ok("m-1".into()),
+            "{given:?}"
+        );
+    }
+}
+
+#[test]
+fn v4a_1_no_match_names_the_candidates_of_that_kind() {
+    let rows = [
+        v4a_row("server", "srv-aaa", "Big"),
+        v4a_row("model", "m-bbb", "Qwen"),
+        v4a_row("server", "srv-ccc", "Small"),
+    ];
+    let err = resolve_profile("server", "Nope", &rows).expect_err("no match");
+    assert!(
+        !err.starts_with("profile-no-match"),
+        "cli.toml has no profile-no-match: {err:?}"
+    );
+    assert!(err.contains("Nope"), "{err}");
+    assert!(err.contains("Big") && err.contains("Small"), "{err}");
+    assert!(!err.contains("Qwen"), "a model is named as a server: {err}");
+    assert!(
+        !err.contains("srv-aaa") && !err.contains("srv-ccc"),
+        "candidates are names, not ids: {err}"
+    );
+}
+
+#[test]
+fn v4a_1_several_matches_name_each_candidate_with_its_id() {
+    let rows = [
+        v4a_row("model", "m-a", "Desk"),
+        v4a_row("model", "m-b", "Desk"),
+        v4a_row("model", "m-c", "Other"),
+    ];
+    let err = resolve_profile("model", "desk", &rows).expect_err("two match");
+    assert!(
+        !err.starts_with("profile-ambiguous"),
+        "cli.toml has no profile-ambiguous: {err:?}"
+    );
+    assert!(
+        err.contains("Desk (m-a)") && err.contains("Desk (m-b)"),
+        "{err}"
+    );
+    assert!(
+        !err.contains("Other"),
+        "a profile that does not match is no candidate: {err}"
+    );
+}
+
+#[test]
+fn v4a_1_a_profile_of_another_kind_never_matches_by_name() {
+    let rows = [v4a_row("server", "srv-1", "Desk")];
+    assert!(resolve_profile("model", "Desk", &rows).is_err());
+}
+
+#[test]
+fn v4a_1_a_profile_of_another_kind_never_matches_by_id() {
+    let rows = [v4a_row("server", "shared", "Big")];
+    assert!(resolve_profile("model", "shared", &rows).is_err());
+}
+
+#[test]
+fn v4a_1_an_empty_list_or_a_blank_name_matches_nothing() {
+    // Assumption: a profile's name is never blank (the name is the id when no
+    // name key is set), so a blank given matches no profile.
+    let rows = [v4a_row("server", "srv-1", "Big")];
+    assert!(resolve_profile("server", "Big", &[]).is_err(), "empty list");
+    assert!(
+        resolve_profile("server", "   ", &rows).is_err(),
+        "blank given"
+    );
+}
+
+#[test]
+fn v4a_2_profile_names_answers_the_managers_rows() {
+    let log = fake::log();
+    let rows = vec![
+        v4a_row("server", "srv-1", "Big"),
+        v4a_row("model", "m-1", "Qwen"),
+    ];
+    let b = fake::backend(FakeClient::new(&log, InstanceState::Inactive).with_names(rows.clone()));
+    assert_eq!(b.profile_names().expect("names"), rows);
+}
+
+#[test]
+fn v4a_2_create_instance_profile_named_sends_the_name_and_answers_the_drawn_id() {
+    let log = fake::log();
+    let b = fake::backend(FakeClient::new(&log, InstanceState::Inactive));
+    let id = b
+        .create_instance_profile_named("Desk", "srv-1", "")
+        .expect("create");
+    assert_eq!(id, "drawn-profile", "the id the manager drew, not the name");
+    assert_eq!(
+        fake::actions(&log),
+        ["create_instance_profile_named name=Desk server=srv-1 from="]
+    );
+}
+
+#[test]
+fn v4a_2_create_instance_profile_named_from_a_source_sends_the_source_id() {
+    let log = fake::log();
+    let b = fake::backend(FakeClient::new(&log, InstanceState::Inactive));
+    b.create_instance_profile_named("Copy", "", "ip-src")
+        .expect("copy");
+    assert_eq!(
+        fake::actions(&log),
+        ["create_instance_profile_named name=Copy server= from=ip-src"]
+    );
 }

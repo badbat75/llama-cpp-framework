@@ -7,7 +7,7 @@ use crate::server_cfg::ServerConfig;
 use crate::strings;
 use pai_core::client::{
     Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
-    ModelProfileSource,
+    ModelProfileSource, ProfileName,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,6 +69,42 @@ pub fn resolve_instance(given: Option<&str>, instances: &[InstanceInfo]) -> Resu
             _ if instances.iter().any(|i| i.id == INSTANCE) => Ok(INSTANCE.to_string()),
             _ => Err(strings::fill("instance-ask", &[&candidates(&all)])),
         },
+    }
+}
+
+/// The profile of `kind` that `given` names (V4a), from the rows of
+/// `profile_names`: an exact id of that kind, else the one whose name matches
+/// it ignoring case and outer spaces.
+pub fn resolve_profile(kind: &str, given: &str, names: &[ProfileName]) -> Result<String, String> {
+    let of_kind: Vec<&ProfileName> = names.iter().filter(|p| p.kind == kind).collect();
+    if let Some(p) = of_kind.iter().find(|p| p.id == given) {
+        return Ok(p.id.clone());
+    }
+    let wanted = given.trim().to_lowercase();
+    let named: Vec<&ProfileName> = of_kind
+        .iter()
+        .copied()
+        .filter(|p| p.name.trim().to_lowercase() == wanted)
+        .collect();
+    match named.as_slice() {
+        [one] => Ok(one.id.clone()),
+        [] => {
+            let all: Vec<&str> = of_kind.iter().map(|p| p.name.as_str()).collect();
+            Err(strings::fill(
+                "profile-no-match",
+                &[&given, &kind, &all.join(", ")],
+            ))
+        }
+        _ => {
+            let each: Vec<String> = named
+                .iter()
+                .map(|p| format!("{} ({})", p.name, p.id))
+                .collect();
+            Err(strings::fill(
+                "profile-ambiguous",
+                &[&given, &kind, &each.join(", ")],
+            ))
+        }
     }
 }
 
@@ -490,15 +526,28 @@ impl Backend {
         }
     }
 
-    /// Copy the instance profile `from` into a new profile `profile` (CP2): the
-    /// section of the source and every entry section, in the source's order,
-    /// appended to the pool. The manager's one verb: no client reads the source,
-    /// so its keys never leave the manager. The pool's record answers nothing
-    /// else: no instance runs the copy.
-    pub fn copy_instance_profile(&self, from: &str, profile: &str) -> Result<(), ClientError> {
+    /// The display names of every profile of the three kinds (V4a).
+    pub fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
-            Backend::Manager(m) => m.client()?.copy_instance_profile(from, profile),
+            Backend::Manager(m) => m.client()?.profile_names(),
+        }
+    }
+
+    /// Creates the instance profile `name` running `server_profile`, or a copy
+    /// of `from` when it is not empty; answers the id the manager drew (V4a).
+    pub fn create_instance_profile_named(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => {
+                m.client()?
+                    .create_instance_profile_named(name, server_profile, from)
+            }
         }
     }
 
@@ -1072,7 +1121,7 @@ pub fn backend() -> &'static Backend {
 pub mod fake {
     use pai_core::client::{
         Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
-        ManagerFile, ModelProfileSource,
+        ManagerFile, ModelProfileSource, ProfileName,
     };
     use std::sync::{Arc, Mutex};
 
@@ -1176,6 +1225,8 @@ pub mod fake {
         /// model and the entry's keys; shared out so a test reads them after
         /// the fake moved into a backend.
         pub entries_set: Arc<Mutex<Vec<KeyWrite>>>,
+        /// The rows `profile_names` answers (V4a); shared out.
+        pub names: Arc<Mutex<Vec<ProfileName>>>,
         /// What create_model_profile fails with (the call is recorded, nothing
         /// is kept).
         pub fail_create_model: Option<ClientError>,
@@ -1225,7 +1276,14 @@ pub mod fake {
                 fail_add_model: None,
                 fail_set_entry: None,
                 models_dir: Ok(String::new()),
+                names: Arc::new(Mutex::new(vec![])),
             }
+        }
+
+        /// The fake with the profile rows `profile_names` answers (V4a).
+        pub fn with_names(self, rows: Vec<ProfileName>) -> FakeClient {
+            *self.names.lock().unwrap() = rows;
+            self
         }
 
         /// The fake with the instance profile `id` running the server profile
@@ -1462,6 +1520,24 @@ pub mod fake {
                 revision: String::new(),
             });
             Ok(())
+        }
+        /// The rows `with_names` set. Deliberately not recorded: a listing
+        /// read is no action.
+        fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+            Ok(self.names.lock().unwrap().clone())
+        }
+        /// V4a: the call is recorded with its arguments, and the manager draws
+        /// the id `drawn-profile`.
+        fn create_instance_profile_named(
+            &self,
+            name: &str,
+            server_profile: &str,
+            from: &str,
+        ) -> Result<String, ClientError> {
+            self.log.lock().unwrap().push(format!(
+                "create_instance_profile_named name={name} server={server_profile} from={from}"
+            ));
+            Ok("drawn-profile".to_string())
         }
         fn create_model_profile(
             &self,

@@ -633,11 +633,15 @@ pub enum InstanceProfileCmd {
     /// profiles it lists.
     List,
     /// One profile as the pool has it: its section and its entry sections.
-    Show { id: String },
+    Show {
+        #[arg(value_name = "PROFILE")]
+        id: String,
+    },
     /// Add a profile: `--server` names the server profile it reads, `--from`
     /// makes it a copy of an instance profile that is there (CP2). Exactly one
     /// of the two, as one create takes one source.
     Create {
+        #[arg(value_name = "NAME")]
         id: String,
         /// The engine's server profile the instance reads.
         #[arg(
@@ -653,9 +657,13 @@ pub enum InstanceProfileCmd {
         from: Option<String>,
     },
     /// Remove a profile. The manager refuses one an instance runs.
-    Delete { id: String },
+    Delete {
+        #[arg(value_name = "PROFILE")]
+        id: String,
+    },
     /// Point a profile at another server profile.
     Server {
+        #[arg(value_name = "PROFILE")]
         id: String,
         /// The engine's server profile to read.
         server: String,
@@ -688,7 +696,12 @@ pub enum InstanceCmd {
     /// and the record's states.
     List,
     /// Point an instance at another instance profile.
-    Profile { id: String, profile: String },
+    Profile {
+        #[arg(value_name = "INSTANCE")]
+        id: String,
+        #[arg(value_name = "PROFILE")]
+        profile: String,
+    },
     /// Set an instance's address. The halves left out stay as the record has
     /// them.
     // The args struct, so clap can require one of the flags and refuse a host
@@ -702,6 +715,7 @@ pub enum InstanceCmd {
 ))]
 pub struct InstanceAddress {
     /// The instance.
+    #[arg(value_name = "INSTANCE")]
     pub id: String,
     /// Address(es) to listen on: one, or several comma-separated. 0.0.0.0 =
     /// all interfaces.
@@ -1907,28 +1921,53 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
     let b = server_control::backend();
     match c {
         InstanceProfileCmd::List => {
+            let names = profile_names(b)?;
             for p in b.instance_profile_list().map_err(refused)? {
                 let models = if p.entries.is_empty() {
                     String::from("-")
                 } else {
-                    p.entries.join(",")
+                    p.entries
+                        .iter()
+                        .map(|m| name_of(&names, "model", m))
+                        .collect::<Vec<_>>()
+                        .join(",")
                 };
-                let cells = [p.id, p.server_profile, models];
+                let cells = [
+                    name_of(&names, "instance", &p.id),
+                    name_of(&names, "server", &p.server_profile),
+                    models,
+                ];
                 println!("{}", cells.join("  "));
             }
             Ok(())
         }
         InstanceProfileCmd::Show { id } => {
             // The pool's text, kept to this profile: its own section, and the
-            // entry section of every model profile it lists.
+            // entry section of every model profile it lists. The sections show
+            // names, the name keys are left out, and a server profile reference
+            // shows as that profile's name.
+            let names = profile_names(b)?;
+            let id = profile_of(&names, "instance", &id)?;
             let pool = b.instance_profile_detail(&id).map_err(refused)?.revision;
             for s in pai_core::ini::parse_sections(&pool) {
                 if s.id != id && !s.id.starts_with(&format!("{id}/")) {
                     continue;
                 }
-                println!("[{}]", s.id);
+                let header = match s.id.split_once('/') {
+                    Some((profile, model)) => format!(
+                        "{}/{}",
+                        name_of(&names, "instance", profile),
+                        name_of(&names, "model", model)
+                    ),
+                    None => name_of(&names, "instance", &s.id),
+                };
+                println!("[{header}]");
                 for (k, v) in s.keys {
-                    println!("{} = {}", k, v);
+                    if k.eq_ignore_ascii_case(pai_core::profile_ids::SERVER_PROFILE_KEY) {
+                        println!("{} = {}", k, name_of(&names, "server", &v));
+                    } else if !pai_core::profile_ids::is_name_key(&k) {
+                        println!("{} = {}", k, v);
+                    }
                 }
             }
             Ok(())
@@ -1936,17 +1975,25 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
         InstanceProfileCmd::Create { id, server, from } => {
             // One create takes one source: the parse refuses the pair and the
             // absence, so a command that runs names exactly one of the two
-            // (CP2: brief 26 CP.0, the same rule the bff answers 422 for).
+            // (CP2: brief 26 CP.0, the same rule the bff answers 422 for). The
+            // source is resolved by name first; the manager draws the id.
+            let names = profile_names(b)?;
             let line = match (server, from) {
                 (Some(server), None) => {
-                    b.create_instance_profile(&id, &server).map_err(refused)?;
-                    strings::fill("instance-profile-created", &[&id, &server])
+                    let server = profile_of(&names, "server", &server)?;
+                    b.create_instance_profile_named(&id, &server, "")
+                        .map_err(refused)?;
+                    let shown = name_of(&names, "server", &server);
+                    strings::fill("instance-profile-created", &[&id, &shown])
                 }
                 (None, Some(from)) => {
                     // The manager's copy, byte for byte through its own verb:
                     // the CLI reads no pool, so the source's keys never cross.
-                    b.copy_instance_profile(&from, &id).map_err(refused)?;
-                    strings::fill("instance-profile-copied", &[&id, &from])
+                    let from = profile_of(&names, "instance", &from)?;
+                    b.create_instance_profile_named(&id, "", &from)
+                        .map_err(refused)?;
+                    let shown = name_of(&names, "instance", &from);
+                    strings::fill("instance-profile-copied", &[&id, &shown])
                 }
                 _ => unreachable!("the parse leaves exactly one source"),
             };
@@ -1954,29 +2001,41 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             Ok(())
         }
         InstanceProfileCmd::Delete { id } => {
+            let names = profile_names(b)?;
+            let id = profile_of(&names, "instance", &id)?;
             b.delete_instance_profile(&id).map_err(refused)?;
-            println!("{}", strings::fill("instance-profile-deleted", &[&id]));
+            let shown = name_of(&names, "instance", &id);
+            println!("{}", strings::fill("instance-profile-deleted", &[&shown]));
             Ok(())
         }
         InstanceProfileCmd::Server { id, server } => {
+            let names = profile_names(b)?;
+            let id = profile_of(&names, "instance", &id)?;
+            let server = profile_of(&names, "server", &server)?;
             let a = b
                 .set_instance_profile_server(&id, &server)
                 .map_err(refused)?;
-            print_affected(&a);
+            print_affected(b, &a);
             Ok(())
         }
         InstanceProfileCmd::Add { profile, model } => {
+            let names = profile_names(b)?;
+            let profile = profile_of(&names, "instance", &profile)?;
+            let model = profile_of(&names, "model", &model)?;
             let a = b
                 .add_instance_profile_model(&profile, &model)
                 .map_err(refused)?;
-            print_affected(&a);
+            print_affected(b, &a);
             Ok(())
         }
         InstanceProfileCmd::Remove { profile, model } => {
+            let names = profile_names(b)?;
+            let profile = profile_of(&names, "instance", &profile)?;
+            let model = profile_of(&names, "model", &model)?;
             let a = b
                 .remove_instance_profile_model(&profile, &model)
                 .map_err(refused)?;
-            print_affected(&a);
+            print_affected(b, &a);
             Ok(())
         }
         InstanceProfileCmd::Placement {
@@ -1984,6 +2043,9 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             model,
             changes,
         } => {
+            let names = profile_names(b)?;
+            let profile = profile_of(&names, "instance", &profile)?;
+            let model = profile_of(&names, "model", &model)?;
             // The entry as the pool has it, edited, sent whole with that text
             // as the revision: a pool that moved under this command is the
             // manager's `Changed`, reported and never retried.
@@ -1997,10 +2059,37 @@ fn run_instance_profile(c: InstanceProfileCmd) -> Result<()> {
             let a = b
                 .set_instance_profile_model(&profile, &model, &entry, &info.revision)
                 .map_err(refused)?;
-            print_affected(&a);
+            print_affected(b, &a);
             Ok(())
         }
     }
+}
+
+/// The names of the profiles the manager holds. A verb that takes a profile by
+/// name reads them once, then resolves every argument from them (V4a).
+fn profile_names(b: &server_control::Backend) -> Result<Vec<pai_core::client::ProfileName>> {
+    b.profile_names().map_err(refused)
+}
+
+/// The profile of `kind` that `given` names, from the names `profile_names`
+/// read (V4a).
+fn profile_of(names: &[pai_core::client::ProfileName], kind: &str, given: &str) -> Result<String> {
+    server_control::resolve_profile(kind, given, names).map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+/// What a profile of `kind` shows as: its name, or its id where it has none
+/// (V4a).
+fn name_of(names: &[pai_core::client::ProfileName], kind: &str, id: &str) -> String {
+    names
+        .iter()
+        .find(|p| p.kind == kind && p.id == id && !p.name.is_empty())
+        .map_or_else(|| id.to_string(), |p| p.name.clone())
+}
+
+/// The instance `given` names, from the record the manager answers (V4a).
+fn instance_of(b: &server_control::Backend, given: &str) -> Result<String> {
+    let instances = b.instances().map_err(refused)?;
+    server_control::resolve_instance(Some(given), &instances).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 /// The `instance` verbs (ARCHITECTURE.md "Commands and their manager methods",
@@ -2014,14 +2103,13 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
     let b = server_control::backend();
     match c {
         InstanceCmd::List => {
+            let names = profile_names(b)?;
             for i in b.instances().map_err(refused)? {
-                let cell = |v: Option<String>| v.unwrap_or_else(|| "-".into());
-                let mut cells = vec![
-                    i.id,
-                    cell(i.label),
-                    cell(i.instance_profile),
-                    address_text(i.hostname.as_deref(), i.port),
-                ];
+                let profile = i
+                    .instance_profile
+                    .map_or_else(|| "-".into(), |p| name_of(&names, "instance", &p));
+                let mut cells = vec![i.display, profile];
+                cells.push(address_text(i.hostname.as_deref(), i.port));
                 if i.pending_restart {
                     cells.push(strings::t("instance-list-restart"));
                 }
@@ -2033,26 +2121,31 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
             Ok(())
         }
         InstanceCmd::Profile { id, profile } => {
-            // The pool's text, read for its revision: the switch points the
-            // instance at a profile the pool has, and a pool that moved under
-            // this command is refused.
+            // The profile and the instance are resolved before anything is
+            // written. The pool's text, read for its revision: the switch
+            // points the instance at a profile the pool has, and a pool that
+            // moved under this command is refused.
+            let names = profile_names(b)?;
+            let profile = profile_of(&names, "instance", &profile)?;
             let pool = b
                 .instance_profile_detail(&profile)
                 .map_err(refused)?
                 .revision;
+            let id = instance_of(b, &id)?;
             let a = b
                 .set_instance_profile(&id, &profile, &pool)
                 .map_err(refused)?;
-            print_affected(&a);
+            print_affected(b, &a);
             Ok(())
         }
         InstanceCmd::Address(a) => {
-            // The record, read once: its text is the revision, and the host
-            // the caller left out is the one the record holds (an empty host
-            // is what takes the record's key away).
+            // The instance is resolved first. The record, read once: its text
+            // is the revision, and the host the caller left out is the one the
+            // record holds (an empty host is what takes the record's key away).
+            let id = instance_of(b, &a.id)?;
             let record = b.instances_record().map_err(refused)?;
             let held = |key: &str| {
-                pai_core::ini::section_keys(&record, &a.id)
+                pai_core::ini::section_keys(&record, &id)
                     .into_iter()
                     .find(|(k, _)| k == key)
                     .map(|(_, v)| v)
@@ -2067,9 +2160,9 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                 .map(|p| p.to_string())
                 .unwrap_or_else(|| held("Port"));
             let aff = b
-                .set_instance_address(&a.id, &host, &port, &record)
+                .set_instance_address(&id, &host, &port, &record)
                 .map_err(refused)?;
-            print_affected(&aff);
+            print_affected(b, &aff);
             Ok(())
         }
     }
@@ -2119,18 +2212,49 @@ fn set_entry_key(entry: &mut Vec<(String, String)>, key: String, value: String) 
 /// a row of the not-converged list is an instance the new text does not fit,
 /// with the manager's reason. The manager answers which instances it rewrote:
 /// every one is shown, the terminal naming the command to run.
-fn print_affected(a: &pai_core::client::Affected) {
+fn print_affected(b: &server_control::Backend, a: &pai_core::client::Affected) {
+    if a.running.is_empty() && a.not_converged.is_empty() {
+        return;
+    }
+    // The manager answers ids; an instance shows by its display name, and by
+    // its id where the record does not name it (V4a).
+    let instances = b.instances().unwrap_or_default();
+    let shown = |id: &str| {
+        instances
+            .iter()
+            .find(|i| i.id == id)
+            .map_or_else(|| id.to_string(), |i| i.display.clone())
+    };
     for id in &a.running {
-        println!("{}", strings::fill("instance-profile-running", &[id]));
+        let command = command_name(&shown(id), id);
+        println!(
+            "{}",
+            strings::fill("instance-profile-running", &[&shown(id), &command])
+        );
     }
     for row in &a.not_converged {
         println!(
             "{}",
             strings::fill(
                 "instance-profile-not-converged",
-                &[&row.instance, &reason_text(&row.key, &row.args)]
+                &[&shown(&row.instance), &reason_text(&row.key, &row.args)]
             )
         );
+    }
+}
+
+/// The value a command takes for an instance: its display name when that is
+/// plain text (ASCII letters, digits, spaces and `. _ : -`), else its id, so
+/// no quote, `$` or backtick in a label reaches the shell (V4a).
+fn command_name(display: &str, id: &str) -> String {
+    let plain = !display.is_empty()
+        && display
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._:-".contains(c));
+    if plain {
+        display.to_string()
+    } else {
+        id.to_string()
     }
 }
 

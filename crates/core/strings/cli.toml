@@ -426,7 +426,7 @@ no-instance-profile-model = "The instance profile {0} has no entry for the model
 # What the instance profile verbs print (slice IP7d): the affected answer of
 # every write that re-renders the pool, and the confirmations of the create
 # (its two sources, CP2) and the delete.
-instance-profile-running = "The instance {0} runs this profile: restart it to apply (pai control restart --instance {0})."
+instance-profile-running = "The instance {0} runs this profile: restart it to apply (pai control restart --instance \"{1}\")."
 instance-profile-not-converged = "The instance {0} is not on the new text yet: {1}"
 instance-profile-created = "The instance profile {0} reads the server profile {1}."
 instance-profile-copied = "The instance profile {0} is a copy of {1}."
@@ -584,3 +584,10 @@ instance-empty = "no instance is there to act on"
 instance-no-match = "no instance is called `{0}`: name one with --instance. Instances: {1}"
 instance-address-unreadable = "the address of the instance {0} cannot be read from the manager: {1}"
 instance-direct-refused = "This system runs one llama-server: --instance names one of the manager's instances, so it is not used here."
+
+# The profile a command acts on (slice V4a, ARCHITECTURE.md "Addressing and
+# showing"): the refusals of resolving the name or the id a profile argument
+# gives, with the profiles of its kind by name, and the ids of the ambiguous
+# ones. {1} is the kind (`server`, `model`, `instance`).
+profile-no-match = "no {1} profile is called `{0}`. The {1} profiles are: {2}"
+profile-ambiguous = "more than one {1} profile is called `{0}`. Candidates, each with its id: {2}"

@@ -2009,6 +2009,38 @@ struct Ip7dManager {
     fail_entry: Option<pai_core::client::ClientError>,
     fail_profile: Option<pai_core::client::ClientError>,
     fail_address: Option<pai_core::client::ClientError>,
+    /// V4a: the rows `profile_names` answers.
+    names: std::sync::Arc<std::sync::Mutex<Vec<pai_core::client::ProfileName>>>,
+    /// V4a: the pool text `instance_profile` answers as its revision.
+    pool: std::sync::Arc<std::sync::Mutex<String>>,
+    /// V4a: what `profile_names` fails with (the names cannot be read).
+    fail_names: Option<pai_core::client::ClientError>,
+}
+
+/// V4a: one row of the names a manager answers.
+fn v4a_row(kind: &str, id: &str, name: &str) -> pai_core::client::ProfileName {
+    pai_core::client::ProfileName {
+        kind: kind.into(),
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+/// V4a: the rows of an install where no profile has a name key: each name is
+/// the id.
+fn ip7d_default_names() -> Vec<pai_core::client::ProfileName> {
+    [
+        ("instance", IP7D_PROFILE),
+        ("server", IP7D_SERVER),
+        ("model", IP7D_MODEL),
+        ("instance", IP7D_SOURCE),
+        ("instance", IP7E_PROFILE),
+        ("instance", "default"),
+        ("server", "default"),
+    ]
+    .iter()
+    .map(|(kind, id)| v4a_row(kind, id, id))
+    .collect()
 }
 
 impl Ip7dManager {
@@ -2025,7 +2057,25 @@ impl Ip7dManager {
             fail_entry: None,
             fail_profile: None,
             fail_address: None,
+            names: std::sync::Arc::new(std::sync::Mutex::new(ip7d_default_names())),
+            pool: std::sync::Arc::new(std::sync::Mutex::new(IP7D_POOL.to_string())),
+            fail_names: None,
         }
+    }
+    /// V4a: the profiles named `(kind, id, name)`, instead of the defaults.
+    fn with_names(self, rows: &[(&str, &str, &str)]) -> Self {
+        *self.names.lock().unwrap() = rows.iter().map(|(k, i, n)| v4a_row(k, i, n)).collect();
+        self
+    }
+    /// V4a: the pool text `instance_profile` answers.
+    fn with_pool(self, text: &str) -> Self {
+        *self.pool.lock().unwrap() = text.to_string();
+        self
+    }
+    /// V4a: the names cannot be read: `profile_names` fails with `e`.
+    fn refusing_names(mut self, e: pai_core::client::ClientError) -> Self {
+        self.fail_names = Some(e);
+        self
     }
     /// Answers `affected` to every write that re-renders.
     fn with_affected(mut self, affected: pai_core::client::Affected) -> Self {
@@ -2165,7 +2215,7 @@ impl pai_core::client::ManagerClient for Ip7dManager {
             id: profile.to_string(),
             server_profile: IP7D_SERVER.into(),
             entries: vec![IP7D_MODEL.into()],
-            revision: IP7D_POOL.into(),
+            revision: self.pool.lock().unwrap().clone(),
         })
     }
     fn create_instance_profile(
@@ -2238,6 +2288,30 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         }
         self.refused()?;
         Ok(self.affected.clone())
+    }
+    // ── V4a: the names, and the create by name ─────────────────────
+    /// The rows of the names: read, not recorded, as `instance_profiles` is.
+    fn profile_names(
+        &self,
+    ) -> Result<Vec<pai_core::client::ProfileName>, pai_core::client::ClientError> {
+        if let Some(e) = &self.fail_names {
+            return Err(e.clone());
+        }
+        Ok(self.names.lock().unwrap().clone())
+    }
+    /// V4a: the create by name is recorded with the name and the ids it sent;
+    /// the manager draws `ip7ddrawn`.
+    fn create_instance_profile_named(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, pai_core::client::ClientError> {
+        self.call(&format!(
+            "create_instance_profile_named name={name} server={server_profile} from={from}"
+        ));
+        self.refused()?;
+        Ok("ip7ddrawn".into())
     }
     // ── IP7e: the instances' record, and the two writes of a row ──────
     fn instances(
@@ -2355,7 +2429,8 @@ fn ip7d_affected_lines(affected: &pai_core::client::Affected) -> Vec<String> {
     let mut out = Vec::new();
     for id in &affected.running {
         let key = "instance-profile-running";
-        let line = strings::fill(key, &[id]);
+        // {1} is the command's value, unquoted: the template quotes it.
+        let line = strings::fill(key, &[id, id]);
         assert!(!line.starts_with(key), "cli.toml has no {key}: {line:?}");
         out.push(line);
     }
@@ -2448,10 +2523,11 @@ fn ip7d_create_sends_the_profile_and_the_server_profile() {
         ],
     )
     .expect("create");
+    // V4a: the create by name, with the server profile's id.
     assert_eq!(
         calls.lock().unwrap().clone(),
         [format!(
-            "create_instance_profile {IP7D_PROFILE} {IP7D_SERVER}"
+            "create_instance_profile_named name={IP7D_PROFILE} server={IP7D_SERVER} from="
         )]
     );
 }
@@ -2515,10 +2591,11 @@ fn ip7d_create_from_a_source_copies_it() {
         ],
     )
     .expect("create --from");
+    // V4a: the copy is a create by name that names the source's id.
     assert_eq!(
         calls.lock().unwrap().clone(),
         [format!(
-            "copy_instance_profile {IP7D_SOURCE} {IP7D_PROFILE}"
+            "create_instance_profile_named name={IP7D_PROFILE} server= from={IP7D_SOURCE}"
         )]
     );
 }
@@ -2883,6 +2960,12 @@ const IP7E_PROFILE: &str = "ip7ep";
 const IP7E_HOST: &str = "127.0.0.1";
 const IP7E_PORT: &str = "8595";
 
+/// V4a: the manager of the address and profile verbs, with the instance
+/// `IP7E_INSTANCE` in its record, so the instance argument resolves to it.
+fn ip7e_manager() -> Ip7dManager {
+    Ip7dManager::new().with_instances(vec![ip7e_row(IP7E_INSTANCE)])
+}
+
 /// One row of the record, every field the list prints set: each test moves the
 /// one its criterion is about. `label` carries the id, so a row's own label is
 /// never the text of another row's.
@@ -2900,8 +2983,7 @@ fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
         pending_restart: false,
         instance_profile: Some(IP7E_PROFILE.into()),
         hostname: Some(IP7E_HOST.into()),
-        // UL1 STUB fill (UL1b): the fixture's row carries no display.
-        display: String::new(),
+        display: format!("{id}-label"),
     }
 }
 
@@ -2938,6 +3020,7 @@ fn ip7e_address_call(host: &str, port: &str) -> String {
 fn ip7e_list_prints_the_record_of_every_instance() {
     let mut plain = ip7e_row("ip7eplain");
     plain.label = None;
+    plain.display = "llama.cpp :8596".into();
     plain.instance_profile = None;
     plain.hostname = None;
     plain.port = 8596;
@@ -3003,7 +3086,7 @@ fn ip7e_list_marks_the_instance_that_needs_a_restart() {
 
 #[test]
 fn ip7e_profile_points_the_instance_at_the_profile() {
-    let c = Ip7dManager::new();
+    let c = ip7e_manager();
     let calls = c.calls.clone();
     let sent = c.profiles.clone();
     ip7d_run(c, &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE]).expect("profile");
@@ -3029,7 +3112,7 @@ fn ip7e_profile_points_the_instance_at_the_profile() {
 fn ip7e_profile_of_a_profile_the_pool_has_not_says_so() {
     use pai_core::client::ClientError;
     let missing = ClientError::NoInstanceProfile(IP7E_PROFILE.into());
-    let c = Ip7dManager::new().refusing(missing.clone());
+    let c = ip7e_manager().refusing(missing.clone());
     let calls = c.calls.clone();
     let e =
         ip7d_run(c, &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE]).expect_err("refused");
@@ -3044,7 +3127,7 @@ fn ip7e_profile_of_a_profile_the_pool_has_not_says_so() {
 #[test]
 fn ip7e_profile_a_stale_pool_text_is_reported_never_retried() {
     use pai_core::client::ClientError;
-    let c = Ip7dManager::new().refusing_profile(ClientError::Changed);
+    let c = ip7e_manager().refusing_profile(ClientError::Changed);
     let calls = c.calls.clone();
     let e = ip7d_run(c, &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE]).expect_err("stale");
     assert!(
@@ -3065,7 +3148,7 @@ fn ip7e_profile_a_stale_pool_text_is_reported_never_retried() {
 fn ip7e_profile_prints_the_running_and_the_not_converged() {
     let out = ip7d_out(
         "cli::tests::ip7e_profile_prints_the_running_and_the_not_converged",
-        || Ip7dManager::new().with_affected(ip7d_affected()),
+        || ip7e_manager().with_affected(ip7d_affected()),
         &["instance", "profile", IP7E_INSTANCE, IP7E_PROFILE],
     );
     let Some(out) = out else { return };
@@ -3078,7 +3161,7 @@ fn ip7e_profile_prints_the_running_and_the_not_converged() {
 
 #[test]
 fn ip7e_address_sends_the_host_with_the_port_the_record_has() {
-    let (calls, rows) = ip7e_address(Ip7dManager::new(), &["--host", "10.20.30.40"]);
+    let (calls, rows) = ip7e_address(ip7e_manager(), &["--host", "10.20.30.40"]);
     assert_eq!(
         calls.lock().unwrap().clone(),
         [
@@ -3099,7 +3182,7 @@ fn ip7e_address_sends_the_host_with_the_port_the_record_has() {
 
 #[test]
 fn ip7e_address_sends_the_port_with_the_host_the_record_has() {
-    let (calls, rows) = ip7e_address(Ip7dManager::new(), &["--port", "8600"]);
+    let (calls, rows) = ip7e_address(ip7e_manager(), &["--port", "8600"]);
     assert_eq!(
         calls.lock().unwrap().clone(),
         [
@@ -3117,7 +3200,7 @@ fn ip7e_address_sends_the_port_with_the_host_the_record_has() {
 
 #[test]
 fn ip7e_clear_host_sends_the_empty_host() {
-    let (calls, rows) = ip7e_address(Ip7dManager::new(), &["--clear-host"]);
+    let (calls, rows) = ip7e_address(ip7e_manager(), &["--clear-host"]);
     assert_eq!(
         calls.lock().unwrap().clone(),
         [
@@ -3129,15 +3212,24 @@ fn ip7e_clear_host_sends_the_empty_host() {
     assert_eq!(rows.lock().unwrap()[0].port, IP7E_PORT, "the port stays");
 }
 
+/// V4a: the instance argument is resolved first, by name or id: one the record
+/// does not hold is refused there, and no write is sent.
 #[test]
 fn ip7e_address_of_an_instance_that_is_not_there_says_so() {
-    use pai_core::client::ClientError;
-    let c = Ip7dManager::new().refusing_address(ClientError::NoInstance);
-    let e =
-        ip7d_run(c, &["instance", "address", "ip7eghost", "--port", "8600"]).expect_err("refused");
+    let c = ip7e_manager();
+    let calls = c.calls.clone();
+    let e = ip7d_run(c, &["instance", "address", "ip7eghost", "--port", "8600"])
+        .expect_err("no such instance");
+    let msg = format!("{e:#}");
     assert!(
-        format!("{e:#}").contains(&ClientError::NoInstance.text()),
-        "{e:#}"
+        !msg.contains("instance-no-match"),
+        "cli.toml has no instance-no-match: {msg}"
+    );
+    assert!(msg.contains("ip7eghost"), "{msg}");
+    let sent = calls.lock().unwrap().clone();
+    assert!(
+        sent.iter().all(|c| !c.starts_with("set_")),
+        "a write was sent: {sent:?}"
     );
 }
 
@@ -3145,7 +3237,7 @@ fn ip7e_address_of_an_instance_that_is_not_there_says_so() {
 fn ip7e_address_an_address_another_instance_holds_says_so() {
     use pai_core::client::ClientError;
     let taken = ClientError::AddressInUse("ip7eother".into());
-    let c = Ip7dManager::new().refusing_address(taken.clone());
+    let c = ip7e_manager().refusing_address(taken.clone());
     let e = ip7d_run(
         c,
         &[
@@ -3163,7 +3255,7 @@ fn ip7e_address_an_address_another_instance_holds_says_so() {
 #[test]
 fn ip7e_address_a_stale_record_is_reported_never_retried() {
     use pai_core::client::ClientError;
-    let c = Ip7dManager::new().refusing_address(ClientError::Changed);
+    let c = ip7e_manager().refusing_address(ClientError::Changed);
     let calls = c.calls.clone();
     let e =
         ip7d_run(c, &["instance", "address", IP7E_INSTANCE, "--port", "8600"]).expect_err("stale");
@@ -3185,7 +3277,7 @@ fn ip7e_address_a_stale_record_is_reported_never_retried() {
 fn ip7e_address_prints_the_running_and_the_not_converged() {
     let out = ip7d_out(
         "cli::tests::ip7e_address_prints_the_running_and_the_not_converged",
-        || Ip7dManager::new().with_affected(ip7d_affected()),
+        || ip7e_manager().with_affected(ip7d_affected()),
         &["instance", "address", IP7E_INSTANCE, "--port", "8600"],
     );
     let Some(out) = out else { return };
@@ -3395,4 +3487,524 @@ fn v3b_parse_the_global_instance_flag() {
     use clap::Parser;
     assert!(Cli::try_parse_from(["pai", "--instance", "kitchen", "server", "show"]).is_ok());
     assert!(Cli::try_parse_from(["pai", "server", "show", "--instance", "kitchen"]).is_ok());
+}
+
+// ── V4a: `pai instance-profile` and `pai instance profile` take profiles by
+// name and print names (ARCHITECTURE.md "Addressing and showing") ─────────
+//
+// Every profile argument resolves through the manager's names (the id when a
+// profile has no name key), the manager is called with ids, and what is printed
+// is the name. `v4a_named()` names the three profiles of the pool, and an
+// instance profile `IP7E_PROFILE` the instance record runs.
+
+/// The profiles of the named tests: `Desk` is `IP7D_PROFILE`, `Big server` the
+/// server profile `IP7D_SERVER`, `Qwen 7B` the model `IP7D_MODEL`, `Source`
+/// the instance profile `IP7D_SOURCE`.
+fn v4a_named() -> Ip7dManager {
+    Ip7dManager::new().with_names(&[
+        ("instance", IP7D_PROFILE, "Desk"),
+        ("server", IP7D_SERVER, "Big server"),
+        ("model", IP7D_MODEL, "Qwen 7B"),
+        ("instance", IP7D_SOURCE, "Source"),
+    ])
+}
+
+/// The pool of the show test: the name key of `ip7dp` is written, and must not
+/// be printed.
+const V4A_POOL: &str = "[default]\nServerProfile = default\n\n[ip7dp]\nName = Desk\nServerProfile = ip7dsrv\n\n[ip7dp/ip7dmodel]\nn-gpu-layers = 20\ntensor-split = 1,1\n";
+
+/// The writing verbs, as argument lists over the names of [`v4a_named`].
+const V4A_WRITES: [&[&str]; 8] = [
+    &["instance-profile", "delete", "nosuch"],
+    &["instance-profile", "server", "Desk", "nosuch"],
+    &["instance-profile", "server", "nosuch", "Big server"],
+    &["instance-profile", "add", "Desk", "nosuch"],
+    &["instance-profile", "remove", "nosuch", "Qwen 7B"],
+    &[
+        "instance-profile",
+        "placement",
+        "Desk",
+        "nosuch",
+        "n-gpu-layers=1",
+    ],
+    &["instance-profile", "create", "Desk2", "--server", "nosuch"],
+    &["instance-profile", "create", "Copy", "--from", "nosuch"],
+];
+
+#[test]
+fn v4a_list_prints_the_names_and_no_ids() {
+    let out = ip7d_out(
+        "cli::tests::v4a_list_prints_the_names_and_no_ids",
+        v4a_named,
+        &["instance-profile", "list"],
+    );
+    let Some(out) = out else { return };
+    let line = out
+        .lines()
+        .find(|l| l.contains("Desk"))
+        .unwrap_or_else(|| panic!("no line names Desk:\n{out}"));
+    for name in ["Big server", "Qwen 7B"] {
+        assert!(line.contains(name), "{name} is not in {line:?}");
+    }
+    for id in [IP7D_PROFILE, IP7D_SERVER, IP7D_MODEL] {
+        assert!(!out.contains(id), "the id {id} is printed:\n{out}");
+    }
+}
+
+#[test]
+fn v4a_show_prints_the_names_in_the_headers_and_no_name_keys() {
+    let out = ip7d_out(
+        "cli::tests::v4a_show_prints_the_names_in_the_headers_and_no_name_keys",
+        || v4a_named().with_pool(V4A_POOL),
+        &["instance-profile", "show", "Desk"],
+    );
+    let Some(out) = out else { return };
+    for line in [
+        "[Desk]",
+        "ServerProfile = Big server",
+        "[Desk/Qwen 7B]",
+        "n-gpu-layers = 20",
+    ] {
+        assert!(out.contains(line), "{line:?} is not in the show:\n{out}");
+    }
+    assert!(
+        !out.lines().any(|l| l.starts_with("Name")),
+        "a name key is printed:\n{out}"
+    );
+    for id in [IP7D_PROFILE, IP7D_SERVER, IP7D_MODEL] {
+        assert!(!out.contains(id), "the id {id} is printed:\n{out}");
+    }
+}
+
+#[test]
+fn v4a_show_by_name_reads_the_profile_by_its_id() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "show", "Desk"]).expect("show");
+    let sent = calls.lock().unwrap().clone();
+    assert!(
+        sent.contains(&format!("instance_profile {IP7D_PROFILE}")),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn v4a_delete_by_name_sends_the_id() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "delete", "Desk"]).expect("delete");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!("delete_instance_profile {IP7D_PROFILE}")]
+    );
+}
+
+#[test]
+fn v4a_delete_by_name_prints_the_name() {
+    let out = ip7d_out(
+        "cli::tests::v4a_delete_by_name_prints_the_name",
+        v4a_named,
+        &["instance-profile", "delete", "Desk"],
+    );
+    let Some(out) = out else { return };
+    let line = strings::fill("instance-profile-deleted", &[&"Desk"]);
+    assert!(!line.starts_with("instance-profile-deleted"), "{line:?}");
+    assert!(out.contains(&line), "{line:?} is not printed:\n{out}");
+    assert!(!out.contains(IP7D_PROFILE), "the id is printed:\n{out}");
+}
+
+#[test]
+fn v4a_server_by_names_sends_both_ids() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "server", "Desk", "Big server"]).expect("server");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "set_instance_profile_server {IP7D_PROFILE} {IP7D_SERVER}"
+        )]
+    );
+}
+
+#[test]
+fn v4a_add_and_remove_by_names_send_both_ids() {
+    let cases = [
+        (
+            vec!["instance-profile", "add", "Desk", "Qwen 7B"],
+            format!("add_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"),
+        ),
+        (
+            vec!["instance-profile", "remove", "Desk", "Qwen 7B"],
+            format!("remove_instance_profile_model {IP7D_PROFILE} {IP7D_MODEL}"),
+        ),
+    ];
+    for (args, call) in cases {
+        let c = v4a_named();
+        let calls = c.calls.clone();
+        ip7d_run(c, &args).expect("add or remove");
+        assert_eq!(calls.lock().unwrap().clone(), [call], "{args:?}");
+    }
+}
+
+#[test]
+fn v4a_placement_by_names_writes_the_entry_of_the_ids() {
+    let c = v4a_named();
+    let saved = c.entries.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "placement",
+            "Desk",
+            "Qwen 7B",
+            "n-gpu-layers=10",
+        ],
+    )
+    .expect("placement");
+    let rows = saved.lock().unwrap();
+    assert_eq!(rows.len(), 1, "one entry sent");
+    assert_eq!(rows[0].profile, IP7D_PROFILE);
+    assert_eq!(rows[0].model, IP7D_MODEL);
+    assert_eq!(
+        rows[0].revision, IP7D_POOL,
+        "the pool text read, as the revision"
+    );
+}
+
+#[test]
+fn v4a_create_by_name_sends_the_typed_name_and_the_server_id() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    ip7d_run(
+        c,
+        &[
+            "instance-profile",
+            "create",
+            "Desk2",
+            "--server",
+            "Big server",
+        ],
+    )
+    .expect("create");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        ["create_instance_profile_named name=Desk2 server=ip7dsrv from="]
+    );
+}
+
+#[test]
+fn v4a_create_prints_the_typed_name_and_never_the_drawn_id() {
+    let out = ip7d_out(
+        "cli::tests::v4a_create_prints_the_typed_name_and_never_the_drawn_id",
+        v4a_named,
+        &[
+            "instance-profile",
+            "create",
+            "Desk2",
+            "--server",
+            "Big server",
+        ],
+    );
+    let Some(out) = out else { return };
+    let line = strings::fill("instance-profile-created", &[&"Desk2", &"Big server"]);
+    assert!(!line.starts_with("instance-profile-created"), "{line:?}");
+    assert!(out.contains(&line), "{line:?} is not printed:\n{out}");
+    assert!(
+        !out.contains("ip7ddrawn"),
+        "the drawn id is printed:\n{out}"
+    );
+}
+
+#[test]
+fn v4a_create_from_a_name_sends_the_source_id() {
+    let c = v4a_named();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance-profile", "create", "Copy", "--from", "Desk"]).expect("copy");
+    assert_eq!(
+        calls.lock().unwrap().clone(),
+        [format!(
+            "create_instance_profile_named name=Copy server= from={IP7D_PROFILE}"
+        )]
+    );
+}
+
+#[test]
+fn v4a_create_from_a_name_prints_both_names() {
+    let out = ip7d_out(
+        "cli::tests::v4a_create_from_a_name_prints_both_names",
+        v4a_named,
+        &["instance-profile", "create", "Copy", "--from", "Desk"],
+    );
+    let Some(out) = out else { return };
+    let line = strings::fill("instance-profile-copied", &[&"Copy", &"Desk"]);
+    assert!(!line.starts_with("instance-profile-copied"), "{line:?}");
+    assert!(out.contains(&line), "{line:?} is not printed:\n{out}");
+}
+
+#[test]
+fn v4a_an_unresolved_name_sends_no_write() {
+    for args in V4A_WRITES {
+        let c = v4a_named();
+        let calls = c.calls.clone();
+        let e = ip7d_run(c, args).expect_err("a name that is not there");
+        let msg = format!("{e:#}");
+        assert!(
+            !msg.contains("profile-no-match"),
+            "cli.toml has no profile-no-match: {msg}"
+        );
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "{args:?} sent {:?}",
+            calls.lock().unwrap()
+        );
+    }
+}
+
+#[test]
+fn v4a_an_ambiguous_name_names_each_id_and_sends_no_write() {
+    let c = Ip7dManager::new().with_names(&[
+        ("instance", IP7D_PROFILE, "Desk"),
+        ("instance", "ip7dq", "Desk"),
+    ]);
+    let calls = c.calls.clone();
+    let e = ip7d_run(c, &["instance-profile", "delete", "Desk"]).expect_err("two match");
+    let msg = format!("{e:#}");
+    assert!(
+        !msg.contains("profile-ambiguous"),
+        "cli.toml has no profile-ambiguous: {msg}"
+    );
+    assert!(
+        msg.contains(&format!("Desk ({IP7D_PROFILE})")) && msg.contains("Desk (ip7dq)"),
+        "{msg}"
+    );
+    assert!(calls.lock().unwrap().is_empty(), "a delete was sent");
+}
+
+#[test]
+fn v4a_a_profile_with_no_name_key_is_named_by_its_id() {
+    // Today's installs: no name key, so the name is the id and the old
+    // commands keep working by it.
+    let out = ip7d_out(
+        "cli::tests::v4a_a_profile_with_no_name_key_is_named_by_its_id",
+        Ip7dManager::new,
+        &["instance-profile", "show", IP7D_PROFILE],
+    );
+    let Some(out) = out else { return };
+    assert!(out.contains(&format!("[{IP7D_PROFILE}]")), "{out}");
+    assert!(
+        out.contains(&format!("ServerProfile = {IP7D_SERVER}")),
+        "{out}"
+    );
+}
+
+#[test]
+fn v4a_the_names_that_cannot_be_read_stop_the_verb() {
+    use pai_core::client::ClientError;
+    let c = v4a_named().refusing_names(ClientError::Unavailable);
+    let calls = c.calls.clone();
+    let e = ip7d_run(c, &["instance-profile", "delete", "Desk"]).expect_err("no names");
+    assert!(
+        format!("{e:#}").contains(&ClientError::Unavailable.text()),
+        "{e:#}"
+    );
+    assert!(calls.lock().unwrap().is_empty(), "a delete was sent");
+}
+
+// ── V4a: `pai instance` takes instances and instance profiles by name ──
+
+/// The record row of `id` shown as `display`: the manager sets the display
+/// name to the label when there is one, so the label is `display` too.
+fn v4a_instance(id: &str, display: &str) -> pai_core::client::InstanceInfo {
+    let mut row = ip7e_row(id);
+    row.label = Some(display.into());
+    row.display = display.into();
+    row
+}
+
+#[test]
+fn v4a_instance_list_prints_the_display_name_and_the_profile_name() {
+    let mut owed = v4a_instance("ip7eothr", "Desk two");
+    owed.pending_restart = true;
+    let rows = vec![v4a_instance("ip7einst", "Desk box"), owed];
+    let out = ip7d_out(
+        "cli::tests::v4a_instance_list_prints_the_display_name_and_the_profile_name",
+        move || {
+            Ip7dManager::new()
+                .with_names(&[("instance", IP7E_PROFILE, "Desk")])
+                .with_instances(rows)
+        },
+        &["instance", "list"],
+    );
+    let Some(out) = out else { return };
+    // The cells: the display name, the profile's name, the address, then the
+    // state. No id and no label cell.
+    let cells_of = |start: &str| -> Vec<String> {
+        let line = out
+            .lines()
+            .find(|l| l.starts_with(start))
+            .unwrap_or_else(|| panic!("no line starts with {start}:\n{out}"));
+        line.split("  ").map(str::to_string).collect()
+    };
+    assert_eq!(
+        cells_of("Desk box"),
+        ["Desk box", "Desk", "127.0.0.1:8595"],
+        "{out}"
+    );
+    let restart = strings::t("instance-list-restart");
+    assert!(!restart.starts_with("instance-list-restart"), "{restart:?}");
+    assert_eq!(
+        cells_of("Desk two"),
+        ["Desk two", "Desk", "127.0.0.1:8595", restart.as_str()],
+        "{out}"
+    );
+}
+
+#[test]
+fn v4a_instance_profile_takes_the_instance_and_the_profile_by_name() {
+    let c = Ip7dManager::new()
+        .with_names(&[("instance", IP7E_PROFILE, "Desk")])
+        .with_instances(vec![v4a_instance("ip7einst", "Desk box")]);
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance", "profile", "Desk box", "Desk"]).expect("profile");
+    let sent = calls.lock().unwrap().clone();
+    assert!(
+        sent.contains(&format!(
+            "set_instance_profile {IP7E_INSTANCE} {IP7E_PROFILE} revision"
+        )),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn v4a_instance_address_takes_the_instance_by_its_display_name() {
+    let c = Ip7dManager::new().with_instances(vec![v4a_instance("ip7einst", "Desk box")]);
+    let calls = c.calls.clone();
+    ip7d_run(c, &["instance", "address", "Desk box", "--port", "8600"]).expect("address");
+    let sent = calls.lock().unwrap().clone();
+    assert!(
+        sent.contains(&ip7e_address_call(IP7E_HOST, "8600")),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn v4a_an_instance_name_that_is_not_there_sends_no_write() {
+    let cases: [&[&str]; 2] = [
+        &["instance", "profile", "nosuch", "Desk"],
+        &["instance", "address", "nosuch", "--port", "8600"],
+    ];
+    for args in cases {
+        let c = Ip7dManager::new()
+            .with_names(&[("instance", IP7E_PROFILE, "Desk")])
+            .with_instances(vec![v4a_instance("ip7einst", "Desk box")]);
+        let calls = c.calls.clone();
+        let e = ip7d_run(c, args).expect_err("no such instance");
+        let msg = format!("{e:#}");
+        assert!(
+            !msg.contains("instance-no-match"),
+            "cli.toml has no instance-no-match: {msg}"
+        );
+        let sent = calls.lock().unwrap().clone();
+        assert!(
+            sent.iter().all(|c| !c.starts_with("set_")),
+            "{args:?} sent {sent:?}"
+        );
+    }
+}
+
+#[test]
+fn v4a_the_restart_line_names_the_instance_by_its_display_name() {
+    let c = Ip7dManager::new()
+        .with_names(&[("instance", IP7E_PROFILE, "Desk")])
+        .with_instances(vec![v4a_instance("ip7einst", "Desk box")])
+        .with_affected(pai_core::client::Affected {
+            running: vec![IP7E_INSTANCE.into()],
+            not_converged: vec![],
+        });
+    let out = ip7d_out(
+        "cli::tests::v4a_the_restart_line_names_the_instance_by_its_display_name",
+        move || c,
+        &["instance", "profile", "Desk box", "Desk"],
+    );
+    let Some(out) = out else { return };
+    let line = out
+        .lines()
+        .find(|l| l.contains("Desk box"))
+        .unwrap_or_else(|| panic!("no line names Desk box:\n{out}"));
+    assert!(!line.contains(IP7E_INSTANCE), "the id is printed: {line:?}");
+}
+
+/// The restart line `instance profile <display> Desk` prints for the running
+/// instance `ip7einst` shown as `display` (V4a).
+fn v4a_restart_line(test_path: &str, display: &str) -> String {
+    let c = Ip7dManager::new()
+        .with_names(&[("instance", IP7E_PROFILE, "Desk")])
+        .with_instances(vec![v4a_instance(IP7E_INSTANCE, display)])
+        .with_affected(pai_core::client::Affected {
+            running: vec![IP7E_INSTANCE.into()],
+            not_converged: vec![],
+        });
+    let out = ip7d_out(
+        test_path,
+        move || c,
+        &["instance", "profile", display, "Desk"],
+    );
+    let Some(out) = out else { return String::new() };
+    out.lines()
+        .find(|l| l.contains("--instance"))
+        .unwrap_or_else(|| panic!("no restart line for {display:?}:\n{out}"))
+        .to_string()
+}
+
+/// A plain display name is the command's value, quoted.
+#[test]
+fn v4a_restart_command_quotes_the_name_when_it_is_plain() {
+    let path = "cli::tests::v4a_restart_command_quotes_the_name_when_it_is_plain";
+    let line = v4a_restart_line(path, "Desk box");
+    if line.is_empty() {
+        return;
+    }
+    assert!(
+        line.contains("--instance \"Desk box\""),
+        "the command is not quoted by name: {line:?}"
+    );
+}
+
+/// A label with `"`, `$` or a backtick is not plain: the command names the id,
+/// and the sentence still names the display name.
+#[test]
+fn v4a_restart_command_quotes_the_id_when_the_name_is_not_safe() {
+    let path = "cli::tests::v4a_restart_command_quotes_the_id_when_the_name_is_not_safe";
+    let display = "a\"b$c";
+    let line = v4a_restart_line(path, display);
+    if line.is_empty() {
+        return;
+    }
+    assert!(
+        line.contains("--instance \"ip7einst\""),
+        "the command is not quoted by id: {line:?}"
+    );
+    assert!(
+        line.contains(display),
+        "{display:?} is not named in {line:?}"
+    );
+}
+
+#[test]
+fn v4a_show_maps_the_server_key_whatever_its_case() {
+    let pool = "[default]\nServerProfile = default\n\n[ip7dp]\nserverprofile = ip7dsrv\n\n[ip7dp/ip7dmodel]\nn-gpu-layers = 20\n";
+    let out = ip7d_out(
+        "cli::tests::v4a_show_maps_the_server_key_whatever_its_case",
+        move || v4a_named().with_pool(pool),
+        &["instance-profile", "show", "Desk"],
+    );
+    let Some(out) = out else { return };
+    assert!(
+        out.contains("Big server"),
+        "the server profile is not named in the show:\n{out}"
+    );
+    assert!(
+        !out.contains(IP7D_SERVER),
+        "the server profile's id is printed:\n{out}"
+    );
 }
