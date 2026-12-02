@@ -803,7 +803,7 @@ fn the_core_ships_a_tmpfiles_entry_for_the_models_folder() {
     assert_eq!(
         lines,
         [
-            "d /var/lib/private-ai 0751 private-ai private-ai -",
+            "d /var/lib/private-ai :0751 private-ai private-ai -",
             "d /var/lib/private-ai/models 2775 private-ai pai -",
             "a+ /var/lib/private-ai/models - - - - d:group:pai:rwx",
         ],
@@ -1359,9 +1359,20 @@ fn the_deb_prerm_and_postrm_stop_on_removal_and_keep_the_users_data() {
         "deb-systemd-helper purge private-ai-manager.service >/dev/null || true",
     );
     assert!(purge < forget, "{postrm}");
+    // The postinst's additive traverse bit on the home (F4a2: the if guard
+    // and its chmod o+x, which only adds a bit) is the one exception.
+    const HOME_TRAVERSE: [&str; 2] = [
+        r#"if [ -d "$DPKG_ROOT/var/lib/private-ai" ]; then"#,
+        r#"chmod o+x "$DPKG_ROOT/var/lib/private-ai" || true"#,
+    ];
     for (name, text) in &scripts {
+        let checked: String = text
+            .lines()
+            .filter(|l| !(*name == "postinst" && HOME_TRAVERSE.contains(&l.trim())))
+            .collect::<Vec<_>>()
+            .join("\n");
         for kept in ["/etc/private-ai", "/var/lib/private-ai", "rm "] {
-            assert!(!text.contains(kept), "{name} touches {kept}:\n{text}");
+            assert!(!checked.contains(kept), "{name} touches {kept}:\n{text}");
         }
     }
 }
@@ -3435,4 +3446,119 @@ fn a_chroot_purge_removes_the_instances_links_inside_dpkg_root() {
             .is_err(),
         "the chroot's link removed on purge: {log:?}"
     );
+}
+
+/// The core's `.deb` postinst adds the other users' traverse bit to an
+/// existing home right after its tmpfiles.d call (ARCHITECTURE.md "The
+/// home's mode": `:0751` creates the home at 0751 only, so an existing
+/// mode is left to this additive `chmod o+x`, never narrowed).
+#[test]
+fn the_core_deb_postinst_adds_other_traverse_to_the_home_after_tmpfiles() {
+    let postinst = deb(Component::Core, "postinst");
+    let tmp = at(&postinst, "--create private-ai.conf");
+    let guard = at(
+        &postinst,
+        r#"if [ -d "$DPKG_ROOT/var/lib/private-ai" ]; then"#,
+    );
+    let chmod = at(
+        &postinst,
+        r#"chmod o+x "$DPKG_ROOT/var/lib/private-ai" || true"#,
+    );
+    assert!(tmp < guard && guard < chmod, "{postinst}");
+}
+
+/// The core's `.rpm` %post does the same as its `.deb` postinst, after
+/// its tmpfiles.d call.
+#[test]
+fn the_core_rpm_post_adds_other_traverse_to_the_home_after_tmpfiles() {
+    let post = scriptlet(&rpm_scriptlets(Component::Core), "%post");
+    let tmp = at(&post, "systemd-tmpfiles --create private-ai.conf || :");
+    let chmod = at(
+        &post,
+        "[ ! -d /var/lib/private-ai ] || chmod o+x /var/lib/private-ai || :",
+    );
+    assert!(tmp < chmod, "{post}");
+}
+
+/// Guard for the no-narrowing rule (green from the start: no package
+/// touches the home's mode yet). Only the core's scripts hold the
+/// `o+x` chmod, and every chmod that names the home only adds bits: no
+/// absolute mode of the home anywhere, in a script, a unit or a tmpfiles.d
+/// line.
+#[test]
+fn only_the_core_scripts_chmod_the_home_and_only_to_add_a_bit() {
+    const HOME: &str = "/var/lib/private-ai";
+    let mut texts: Vec<(String, String)> = Vec::new();
+    for c in [Component::Core, Component::Bff, Component::Llama] {
+        for (name, text) in deb_scripts(c) {
+            texts.push((format!("{c:?} deb {name}"), text));
+        }
+        texts.push((format!("{c:?} rpm"), rpm_scriptlets(c)));
+    }
+    for (path, text) in files() {
+        texts.push((path.to_string(), text));
+    }
+    for (label, text) in &texts {
+        for line in text.lines() {
+            if line.contains("chmod") && line.contains(HOME) {
+                assert!(
+                    line.contains("o+x"),
+                    "{label} narrows or sets the home: {line}"
+                );
+            }
+            if line.contains("o+x") {
+                assert!(
+                    label.starts_with("Core"),
+                    "{label} adds to the home: {line}"
+                );
+            }
+        }
+    }
+}
+
+/// Runs the core's `.deb` postinst on a chroot whose home is `home_mode`
+/// (`None`: no home), systemd's tmpfiles faked so it creates nothing, and
+/// returns the home's mode afterwards (`None` when there is no home).
+fn core_postinst_on_home(name: &str, home_mode: Option<u32>) -> (Option<u32>, Vec<String>) {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new(name);
+    let root = sb.dir.join("root");
+    let home = root.join("var/lib/private-ai");
+    if let Some(m) = home_mode {
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(m)).unwrap();
+    }
+    let log = sb.run_chroot(&deb(Component::Core, "postinst"), &["configure"], &root);
+    let after = home.is_dir().then(|| mode(&home));
+    (after, log)
+}
+
+/// A home at 0755 stays 0755: the packages never narrow it.
+#[test]
+fn the_core_postinst_keeps_a_0755_home() {
+    let (after, log) = core_postinst_on_home("core-home-0755", Some(0o755));
+    assert_eq!(after, Some(0o755), "{log:?}");
+}
+
+/// The 0750 an earlier instance start left becomes 0751, the other users'
+/// traverse bit added and nothing else removed.
+#[test]
+fn the_core_postinst_turns_a_0750_home_into_0751() {
+    let (after, log) = core_postinst_on_home("core-home-0750", Some(0o750));
+    assert_eq!(after, Some(0o751), "{log:?}");
+}
+
+/// An admin's 0700 becomes 0701 at the next core install.
+#[test]
+fn the_core_postinst_turns_a_0700_home_into_0701() {
+    let (after, log) = core_postinst_on_home("core-home-0700", Some(0o700));
+    assert_eq!(after, Some(0o701), "{log:?}");
+}
+
+/// No home: the script creates none (tmpfiles is faked), chmods nothing
+/// and still succeeds (`Sandbox::exec` asserts it).
+#[test]
+fn the_core_postinst_creates_no_home_and_succeeds_without_one() {
+    let (after, log) = core_postinst_on_home("core-home-none", None);
+    assert_eq!(after, None, "{log:?}");
 }

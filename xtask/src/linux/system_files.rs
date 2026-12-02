@@ -124,10 +124,13 @@ pub fn files() -> Vec<(&'static str, String)> {
 /// The core's tmpfiles.d entry: the service user's home, 0751 so the other
 /// users may reach a known path without listing it, and the models folder
 /// the instances and `pai` share, 2775 under the group `pai`, with a default
-/// ACL giving the group write to what either account creates in it.
+/// ACL giving the group write to what either account creates in it. The
+/// `:` makes the home's mode apply only when the folder is created: an
+/// existing home keeps its mode, and the packages' `chmod o+x` adds the
+/// traverse bit to it (ARCHITECTURE.md "The home's mode").
 fn core_tmpfiles() -> String {
     format!(
-        "{}d /var/lib/private-ai 0751 private-ai private-ai -\n\
+        "{}d /var/lib/private-ai :0751 private-ai private-ai -\n\
          d /var/lib/private-ai/models 2775 private-ai pai -\n\
          a+ /var/lib/private-ai/models - - - - d:group:pai:rwx\n",
         header("#")
@@ -483,8 +486,15 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
     // postinst-systemd-restart, plus the bus policy reload. On an upgrade a
     // restart, not a start: the prerm of a release that did not stop the
     // manager before an upgrade left it running.
+    // The home's traverse bit is only ever added (the tmpfiles line's `:`
+    // leaves an existing home's mode alone): an earlier instance start left
+    // it 0750, and an admin's 0700 becomes 0701, never narrowed.
     let tmpfiles = [
         deb_create_tmpfiles(CORE_TMPFILES_NAME, "\t"),
+        "\tif [ -d \"$DPKG_ROOT/var/lib/private-ai\" ]; then\n\
+         \tchmod o+x \"$DPKG_ROOT/var/lib/private-ai\" || true\n\
+         \tfi\n"
+            .to_string(),
         deb_create_tmpfiles(TMPFILES_NAME, "\t"),
     ]
     .concat();
@@ -768,6 +778,7 @@ fi
 %post
 systemd-sysusers private-ai.conf || :
 systemd-tmpfiles --create private-ai.conf || :
+[ ! -d /var/lib/private-ai ] || chmod o+x /var/lib/private-ai || :
 if [ $1 -eq 1 ]; then
     systemctl enable {MANAGER_SERVICE} || :
 fi
