@@ -43,6 +43,8 @@ const ENGINE_ETC: &str = "/etc/llama.cpp";
 const INSTANCE_LINKS: &str = "/etc/systemd/system/multi-user.target.wants/llama.cpp@";
 /// The engine's tmpfiles.d entry, by name.
 const TMPFILES_NAME: &str = "llama.cpp.conf";
+/// The core's tmpfiles.d entry, by name.
+const CORE_TMPFILES_NAME: &str = "private-ai.conf";
 /// The target every instance is ordered before, the one name another unit
 /// gives its `After=` (which takes no globs).
 const TARGET_UNIT: &str = "usr/lib/systemd/system/llama.cpp.target";
@@ -115,7 +117,21 @@ pub fn files() -> Vec<(&'static str, String)> {
             include_str!("../../../crates/core/defaults/instances.ini").to_string(),
         ),
         ("usr/lib/tmpfiles.d/llama.cpp.conf", engine_tmpfiles()),
+        ("usr/lib/tmpfiles.d/private-ai.conf", core_tmpfiles()),
     ]
+}
+
+/// The core's tmpfiles.d entry: the service user's home, 0751 so the other
+/// users may reach a known path without listing it, and the models folder
+/// the instances and `pai` share, 2775 under the group `pai`, with a default
+/// ACL giving the group write to what either account creates in it.
+fn core_tmpfiles() -> String {
+    format!(
+        "{}d /var/lib/private-ai 0751 private-ai private-ai -\n\
+         d /var/lib/private-ai/models 2775 private-ai pai -\n\
+         a+ /var/lib/private-ai/models - - - - d:group:pai:rwx\n",
+        header("#")
+    )
 }
 
 /// The engine's tmpfiles.d entry: the instances' shared default models
@@ -130,12 +146,12 @@ fn engine_tmpfiles() -> String {
     )
 }
 
-/// Applies the engine's tmpfiles.d entry from a `.deb` postinst, as
+/// Applies the tmpfiles.d entry `name` from a `.deb` postinst, as
 /// debhelper's autoscript postinst-init-tmpfiles does, behind `indent`.
-fn deb_create_tmpfiles(indent: &str) -> String {
+fn deb_create_tmpfiles(name: &str, indent: &str) -> String {
     format!(
         "{indent}if [ -x \"$(command -v systemd-tmpfiles)\" ]; then\n\
-         {indent}\tsystemd-tmpfiles ${{DPKG_ROOT:+--root=\"$DPKG_ROOT\"}} --create {TMPFILES_NAME} || true\n\
+         {indent}\tsystemd-tmpfiles ${{DPKG_ROOT:+--root=\"$DPKG_ROOT\"}} --create {name} || true\n\
          {indent}fi\n"
     )
 }
@@ -467,10 +483,16 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
     // postinst-systemd-restart, plus the bus policy reload. On an upgrade a
     // restart, not a start: the prerm of a release that did not stop the
     // manager before an upgrade left it running.
+    let tmpfiles = [
+        deb_create_tmpfiles(CORE_TMPFILES_NAME, "\t"),
+        deb_create_tmpfiles(TMPFILES_NAME, "\t"),
+    ]
+    .concat();
     let postinst = format!(
         r#"{head}if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ] ; then
 	systemd-sysusers ${{DPKG_ROOT:+--root="$DPKG_ROOT"}} private-ai.conf
-	# The engine's shared models folder, owned by the user just created.
+	# The service user's home and the models folder, owned by the users just
+	# created; the engine's entry is applied again here, as its own postinst does.
 {tmpfiles}
 	# was-enabled is true on a first install, false once disabled.
 	if deb-systemd-helper --quiet was-enabled {MANAGER_SERVICE}; then
@@ -491,7 +513,7 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
 	fi
 fi
 "#,
-        tmpfiles = deb_create_tmpfiles("\t")
+        tmpfiles = tmpfiles,
     );
     // Stopped before its files are replaced, on upgrade as on removal.
     let prerm = format!(
@@ -660,7 +682,7 @@ fn engine_deb_scripts() -> Vec<(&'static str, String)> {
 fi
 "#,
         copy = copy_missing_defaults("\t\t", true),
-        tmpfiles = deb_create_tmpfiles("\t\t"),
+        tmpfiles = deb_create_tmpfiles(TMPFILES_NAME, "\t\t"),
         start = start_recorded_instances("\t\t")
     );
     let prerm = format!(
@@ -744,6 +766,7 @@ fi
 
 %post
 systemd-sysusers private-ai.conf || :
+systemd-tmpfiles --create private-ai.conf || :
 if [ $1 -eq 1 ]; then
     systemctl enable {MANAGER_SERVICE} || :
 fi

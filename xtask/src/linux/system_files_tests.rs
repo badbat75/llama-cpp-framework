@@ -100,6 +100,7 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
         DEFAULT_INSTANCE_PROFILES,
         DEFAULT_INSTANCES,
         TMPFILES,
+        CORE_TMPFILES,
     ];
     want.sort();
     assert_eq!(paths, want);
@@ -129,6 +130,7 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
             | DEFAULT_INSTANCE_PROFILES
             | DEFAULT_INSTANCES
             | TMPFILES
+            | CORE_TMPFILES
             | TARGET_UNIT => text.clone(),
             _ => sysusers(),
         };
@@ -506,6 +508,9 @@ fn state_directories(unit: &str) -> Vec<&str> {
 /// The engine's tmpfiles.d entry (tmpfiles.d(5): "Packages should
 /// install their configuration files in /usr/lib/tmpfiles.d").
 const TMPFILES: &str = "usr/lib/tmpfiles.d/llama.cpp.conf";
+/// The core's tmpfiles.d entry: the service user's home and the shared
+/// models folder of the framework (`paths::models_dir`).
+const CORE_TMPFILES: &str = "usr/lib/tmpfiles.d/private-ai.conf";
 
 /// The `.conf` lines of the engine's tmpfiles.d entry, comments and
 /// blanks left out.
@@ -781,6 +786,78 @@ fn the_engine_rpm_creates_the_shared_models_folder_after_the_user() {
     let tmp = at(&posttrans, "systemd-tmpfiles --create llama.cpp.conf || :");
     let start = at(&posttrans, "systemctl start");
     assert!(tmp < start, "{posttrans}");
+}
+
+/// The core's tmpfiles.d entry creates the framework's models folder and
+/// the service user's home (tmpfiles.d(5): `d` adjusts an existing
+/// directory's mode and ownership; `a+` adds ACL entries). The home is
+/// 0751, so the other users may reach a known path without listing it;
+/// the models folder is 2775 under the group `pai`, and the default ACL
+/// gives the group write to what either account creates in it. Exactly
+/// these three lines: the engine's entry keeps the shared folder of its
+/// own, and a StateDirectory= of the instance unit would undo the home's
+/// mode at each start (`StateDirectoryMode=`).
+#[test]
+fn the_core_ships_a_tmpfiles_entry_for_the_models_folder() {
+    assert_eq!(components::of(CORE_TMPFILES), Component::Core);
+    let text = file(CORE_TMPFILES);
+    assert!(
+        text.starts_with(&header_of(Component::Core, "#")),
+        "the core's header:\n{text}"
+    );
+    let lines: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "d /var/lib/private-ai 0751 private-ai private-ai -",
+            "d /var/lib/private-ai/models 2775 private-ai pai -",
+            "a+ /var/lib/private-ai/models - - - - d:group:pai:rwx",
+        ],
+        "{text}"
+    );
+}
+
+/// The core's `.deb` postinst applies its entry right after
+/// systemd-sysusers creates the user and the group `pai` (a tmpfiles.d
+/// line naming an owner or a group that does not exist yet fails), and
+/// before the manager starts, as the engine's entry does; the engine's
+/// own line stays beside it.
+#[test]
+fn the_core_deb_postinst_creates_the_models_folder_after_its_users() {
+    let create = r#"systemd-tmpfiles ${DPKG_ROOT:+--root="$DPKG_ROOT"} --create private-ai.conf"#;
+    let postinst = deb_scripts(Component::Core)
+        .into_iter()
+        .find(|(n, _)| *n == "postinst")
+        .unwrap()
+        .1;
+    let users = at(
+        &postinst,
+        r#"systemd-sysusers ${DPKG_ROOT:+--root="$DPKG_ROOT"} private-ai.conf"#,
+    );
+    let tmp = at(&postinst, create);
+    let running = at(&postinst, "if [ -d /run/systemd/system ]; then");
+    assert!(users < tmp && tmp < running, "{postinst}");
+    assert!(
+        postinst.contains("--create llama.cpp.conf"),
+        "the engine's entry is kept:\n{postinst}"
+    );
+}
+
+/// The core's `.rpm` %post applies its entry right after its sysusers
+/// line, as the engine's %posttrans does for its own (rpm runs %post
+/// before the transaction's %posttrans, and the user exists by then).
+#[test]
+fn the_core_rpm_creates_the_models_folder_after_its_users() {
+    let text = rpm_scriptlets(Component::Core);
+    let post = scriptlet(&text, "%post");
+    let users = at(&post, "systemd-sysusers private-ai.conf || :");
+    let tmp = at(&post, "systemd-tmpfiles --create private-ai.conf || :");
+    assert!(users < tmp, "{post}");
 }
 
 // ── The service user ────────────────────────────────────────────────

@@ -255,6 +255,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   goes in the "Built today" note under each figure and in the tables' status column.
 
 ## Pitfalls
+- An MSI SDDL cannot safely name a group the same MSI creates: use `util:PermissionEx`, applied after `InstallServices`.
 - Before removing a config key, check what rebuilds the file from a key list (the bff's `FIELDS`) and what digests its render (`launch@<id>.ini`): both make the removal unsafe to install early.
 
 - `llama.cpp@.service` ships in the ENGINE's package (`header_of(Component::Llama)`), so a unit change

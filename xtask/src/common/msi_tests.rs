@@ -1417,16 +1417,16 @@ fn data_dirs_in(doc: &Document, root: &str, subs: &[&str]) -> BTreeMap<String, S
     ids
 }
 
-/// The framework's machine tree: `%ProgramData%\private-ai\config` only
-/// (`bff.ini`); the instances' config, logs and models are the engine's,
+/// The framework's machine tree: `%ProgramData%\private-ai\config`
+/// (`bff.ini`) and `%ProgramData%\private-ai\models` (the node's models
+/// folder, F4a); the instances' config, logs and models are the engine's,
 /// under `%ProgramData%\llama.cpp` (llama.cpp's own MSI).
 fn data_dirs(doc: &Document) -> BTreeMap<String, String> {
-    data_dirs_in(doc, "private-ai", &["config"])
+    data_dirs_in(doc, "private-ai", &["config", "models"])
 }
 
-/// The DACL the MSI sets on folder `id` (a CreateFolder with one
-/// PermissionEx, MsiLockPermissionsEx), in a component of `Main`.
-fn folder_dacl(doc: &Document, id: &str) -> Dacl {
+/// The CreateFolder of folder `id`, in a component of `Main`.
+fn create_folder<'a, 'i>(doc: &'a Document<'i>, id: &str) -> Node<'a, 'i> {
     let folders: Vec<_> = elements(doc, "CreateFolder")
         .into_iter()
         .filter(|f| {
@@ -1442,7 +1442,18 @@ fn folder_dacl(doc: &Document, id: &str) -> Dacl {
         in_main_feature(doc, component),
         "component {component} is not in Main"
     );
-    let perms = children(folder, "PermissionEx");
+    folder
+}
+
+/// The DACL the MSI sets on folder `id` (a CreateFolder with one WiX
+/// PermissionEx, MsiLockPermissionsEx), in a component of `Main`. The Util
+/// `util:PermissionEx` beside it is not counted here.
+fn folder_dacl(doc: &Document, id: &str) -> Dacl {
+    let folder = create_folder(doc, id);
+    let perms: Vec<_> = children(folder, "PermissionEx")
+        .into_iter()
+        .filter(|p| p.tag_name().namespace() != Some(UTIL_NS))
+        .collect();
     assert_eq!(perms.len(), 1, "one PermissionEx on {id}");
     assert_eq!(
         perms[0].attribute("Condition"),
@@ -1457,7 +1468,7 @@ fn the_machine_data_tree_is_under_programdata() {
     let text = read(WXS);
     let doc = Document::parse(&text).expect("the .wxs is XML");
     let ids = data_dirs(&doc);
-    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(ids.len(), 3, "{ids:?}");
 }
 
 /// Protected (nothing inherited from `%ProgramData%`, whose default ACL
@@ -1500,6 +1511,90 @@ fn the_config_folder_is_read_by_the_services_and_no_user() {
     for user in [USERS, "S-1-5-11", "S-1-1-0", "S-1-5-4"] {
         assert!(!d.names(user), "config\\ names {user}");
     }
+}
+
+/// The models folder of the framework's tree, `%ProgramData%\private-ai\models`
+/// (F4a): the instances' virtual accounts write to it, the local group `pai`
+/// writes to it through Util, and users only read it.
+#[test]
+fn the_models_folder_is_written_by_the_services_and_nobody_else() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let id = models_id(&doc);
+    let d = folder_dacl(&doc, &id);
+    assert!(d.protected, "models\\ inherits from its parent");
+    assert_eq!(d.granted(SYSTEM) & FULL, FULL);
+    assert_eq!(d.granted(ADMINISTRATORS) & FULL, FULL);
+    assert_eq!(d.granted(ALL_SERVICES) & MODIFY, MODIFY);
+    assert_eq!(d.granted(USERS) & READ, READ);
+    assert_eq!(
+        d.writers(),
+        vec![
+            SYSTEM.to_string(),
+            ADMINISTRATORS.to_string(),
+            ALL_SERVICES.to_string()
+        ]
+    );
+    for user in ["S-1-5-11", "S-1-1-0", "S-1-5-4"] {
+        assert!(!d.names(user), "models\\ names {user}");
+    }
+}
+
+/// The local group `pai` modifies the models folder through the one
+/// `util:PermissionEx` of its CreateFolder: the rights of `0x1301bf`
+/// (modify, what the tests call MODIFY), named as WiX names them
+/// (`GenericRead` is not among them: it does not apply to a folder),
+/// nothing else. Util sets the trustee's entry and keeps the DACL
+/// protected, so a repeat adds no second entry.
+#[test]
+fn the_models_folder_gives_the_group_pai_modify_through_util() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let folder = create_folder(&doc, &models_id(&doc));
+    let perms: Vec<_> = children(folder, "PermissionEx")
+        .into_iter()
+        .filter(|p| p.tag_name().namespace() == Some(UTIL_NS))
+        .collect();
+    assert_eq!(perms.len(), 1, "one util:PermissionEx on the models folder");
+    let perm = perms[0];
+    assert_eq!(perm.attribute("User"), Some("pai"), "User");
+    assert_eq!(perm.attribute("Condition"), None, "always applied");
+    let mut granted: Vec<&str> = perm
+        .attributes()
+        .filter(|a| a.value() == "yes")
+        .map(|a| a.name())
+        .filter(|n| *n != "User")
+        .collect();
+    granted.sort();
+    let mut want = vec![
+        "CreateChild",
+        "CreateFile",
+        "Delete",
+        "Read",
+        "ReadAttributes",
+        "ReadExtendedAttributes",
+        "ReadPermission",
+        "Synchronize",
+        "Traverse",
+        "WriteAttributes",
+        "WriteExtendedAttributes",
+    ];
+    want.sort();
+    assert_eq!(granted, want, "the rights of modify, and no other");
+    assert!(
+        perm.attribute("Inheritable") != Some("no"),
+        "the entry is inherited by what is created in the folder"
+    );
+}
+
+/// The `models` directory under `%ProgramData%\private-ai`, by name.
+fn models_id(doc: &Document) -> String {
+    let dirs: Vec<_> = elements(doc, "Directory")
+        .into_iter()
+        .filter(|d| d.attribute("Name") == Some("models"))
+        .collect();
+    assert_eq!(dirs.len(), 1, "one Directory named models");
+    dirs[0].attribute("Id").expect("Id").to_string()
 }
 
 /// The one `Property` with this id.

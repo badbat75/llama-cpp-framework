@@ -125,13 +125,15 @@
     </StandardDirectory>
     <!--
       The framework's machine data tree, %ProgramData%\private-ai: config\
-      (bff.ini). The instances' config, logs and models are the engine's,
+      (bff.ini) and models\ (the node's models folder, the one the instances
+      and pai share). The instances' config, logs and state are the engine's,
       under %ProgramData%\llama.cpp (llama.cpp's MSI). Each folder has its own
       protected DACL (MachineData below).
     -->
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="MACHINEDATAFOLDER" Name="private-ai">
         <Directory Id="MACHINECONFIGFOLDER" Name="config" />
+        <Directory Id="MACHINEMODELSFOLDER" Name="models" />
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
@@ -251,7 +253,11 @@
       create files; OICI: files and subfolders inherit it). SY is SYSTEM,
       BA Administrators, BU Users, S-1-5-80-0 NT SERVICE\ALL SERVICES (the
       web service's virtual account); 0x1200a9 is read and execute. The root:
-      users read. config\: the services read, users have no ACE. Windows
+      users read. config\: the services read, users have no ACE. models\: the
+      services (the instances' accounts) modify, users read, and the local
+      group pai modifies through the util:PermissionEx of its CreateFolder
+      (Util keeps the DACL protected and adds the one entry; the group exists
+      by then, SchedSecureObjects runs after InstallServices). Windows
       Installer removes such a folder only when it is empty, so the machine's
       data outlives an uninstall.
       The key path of each component is its folder, so the GUIDs are fixed.
@@ -264,6 +270,12 @@
     <Component Id="MachineDataConfig" Directory="MACHINECONFIGFOLDER" Guid="9852B980-4B2A-4844-8502-4739AA86D610" KeyPath="yes">
       <CreateFolder>
         <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-80-0)" />
+      </CreateFolder>
+    </Component>
+    <Component Id="MachineDataModels" Directory="MACHINEMODELSFOLDER" Guid="28F74C84-D534-4947-B481-92BAE61ED6AB" KeyPath="yes">
+      <CreateFolder>
+        <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1301bf;;;S-1-5-80-0)" />
+        <util:PermissionEx User="pai" CreateChild="yes" CreateFile="yes" Delete="yes" Read="yes" ReadAttributes="yes" ReadExtendedAttributes="yes" ReadPermission="yes" Synchronize="yes" Traverse="yes" WriteAttributes="yes" WriteExtendedAttributes="yes" />
       </CreateFolder>
     </Component>
     <!--
@@ -343,6 +355,7 @@
       <ComponentRef Id="BffService" />
       <ComponentRef Id="MachineDataRoot" />
       <ComponentRef Id="MachineDataConfig" />
+      <ComponentRef Id="MachineDataModels" />
       <ComponentRef Id="PaiGroup" />
     </Feature>
     <Feature Id="SystemPathFeature" Title="Add to system PATH"

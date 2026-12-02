@@ -153,8 +153,10 @@ pub fn of(rel: &str) -> Component {
     {
         return Component::Llama;
     }
-    // pai-manager and the system files of its services.
+    // pai-manager and the system files of its services, its tmpfiles.d entry
+    // (the service user's home and the models folder) included.
     if path == "usr/libexec/private-ai/pai-manager"
+        || path == "usr/lib/tmpfiles.d/private-ai.conf"
         || path.starts_with("usr/lib/systemd/")
         || path.starts_with("usr/lib/sysusers.d/")
         || path.starts_with("usr/share/dbus-1/")
