@@ -426,6 +426,11 @@ colour; in dark an enabled field is darker than its card.
 
 Each is one React component, reused by every page.
 
+- **All, some or none** (brief 27, R5): a list key whose absence means "every one" and which also
+  has a "none" word (`[Server] Devices`) is a `fieldset` of three radios (every, only these, none),
+  the check list of the listed items shown under the middle radio only while it is checked; a saved
+  item the list does not show stays as a checked row that says so; a saved order is kept while the
+  set is unchanged.
 - **Card**: a `section` with an `h3` heading (the GUI's `SectionCard`); optional intro paragraph in
   `--muted`. **One card set, two pages** (IP5, IP6): the model profile page and the instance
   profile's model entry page draw the same cards in the same order, each card keeping only the
