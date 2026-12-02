@@ -150,7 +150,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   `npm --prefix fe run typecheck`; `format:check` on your files (`cd fe && npx prettier --write <file>`).
   Never `npx vitest` from the root. The headline counts move between runs: census reds from the
   `❯ src/... N failed` lines, rerun a red file solo x3 before calling it the slice's.
-- `fe/src/test/bff.ts` is the harness: `EN` (the strings mirror), `en(key, ...args)` (fills `{0}`),
+- `fe/src/test/bff.ts` is the harness: `EN` (the strings mirror: a new key goes into it and `en_US.json` together, or `en()` throws before the red), `en(key, ...args)` (fills `{0}`),
   `fakeBff(options)` (routes; GET options take `init` only, so a second answer needs a counter closure in
   the test), `reply`, `deferred`, `held`, `startAt(hash)`, `quiet(bff)` (count pins), `arrived(h1, title)`
   (focus and title), `rowName(cell)` (a row's id without `.muted`), `accName(el)`. Shared model-page tables
