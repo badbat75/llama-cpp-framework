@@ -68,6 +68,8 @@ type Kind = {
   refusalKey: string
   refusalText: string
   pageHash: (id: string) => string
+  /** The h1 of the page at arrival, before its read names it (28 V2b.1). */
+  kindHeading: string
 }
 
 function select(form: HTMLElement, label: string): HTMLSelectElement {
@@ -99,6 +101,7 @@ const KINDS: Kind[] = [
     refusalKey: 'no-server-profile-named',
     refusalText: 'api-no-server-profile-named',
     pageHash: (id) => `#/profiles/server/${id}`,
+    kindHeading: 'server-profile-heading',
   },
   {
     label: 'instance profile form',
@@ -129,6 +132,7 @@ const KINDS: Kind[] = [
     refusalKey: 'no-instance-profile-named',
     refusalText: 'api-no-instance-profile-named',
     pageHash: (id) => `#/profiles/instance/${id}`,
+    kindHeading: 'instance-profile-heading',
   },
 ]
 
@@ -384,6 +388,16 @@ for (const k of KINDS) {
     const { bff, form } = await openForm(k, {
       ...k.full,
       [k.createOption]: () => gate.promise,
+      // The created profile's page reads it: a named 200 (28 V2b.1).
+      instanceProfile: () =>
+        reply(200, {
+          id: 'solo3',
+          name: 'solo3',
+          server: 'svc',
+          models: [],
+          usedBy: [],
+          revision: 'r1',
+        }),
     })
     type(nameBox(k, form), 'solo3')
     press(radio(form, k.radios[1]))
@@ -392,7 +406,16 @@ for (const k of KINDS) {
     await waitFor(() => expect(creates(bff, k)).toHaveLength(1))
     gate.resolve(reply(201, { id: 'solo3' }))
     await waitFor(() => expect(window.location.hash).toBe(k.pageHash('solo3')))
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'solo3' })
+    // 28 V2b.1: the h1 is the kind's heading until a read names the profile
+    // (a server read may land first, and then it is the name).
+    const h1 = await screen.findByRole('heading', { level: 1 })
+    expect([en(k.kindHeading), 'solo3']).toContain(h1.textContent)
+    // 28 V2b.1 (review item 6): the h1 becomes the name once the read names it.
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+        'solo3',
+      ),
+    )
     await waitFor(() => expect(document.activeElement).toBe(h1))
   })
 }

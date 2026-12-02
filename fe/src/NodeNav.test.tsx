@@ -595,6 +595,9 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     name: en('about-title'),
   })
   expect(document.activeElement, 'the page takes the focus on its h1').toBe(h1)
+  // The About rows arrive after the h1: the Tab path is read once they are there.
+  await screen.findByRole('link', { name: en('about-license-name') })
+  await screen.findByRole('link', { name: en('about-source-link') })
   expect(
     tabbable().map(nameOf),
     'the shell order, About the last stop (20 N.10: Node info follows the instances, Model profiles after it)',

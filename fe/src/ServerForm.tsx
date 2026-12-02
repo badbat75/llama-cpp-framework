@@ -50,6 +50,8 @@ type Keys = Record<string, unknown>
 /** The server document of GET /api/profiles/server/{id}, as far as the form reads it. */
 export type ServerDoc = {
   revision?: unknown
+  /** The profile's name (28 V2b.1): null when it could not be read. */
+  name?: string | null
   values: Keys
   defaults: Keys
   limits?: unknown
@@ -429,14 +431,14 @@ const REFUSALS: RefusalTable = {
 }
 
 /** The keys of this page beside the shared ones of `saveAnswer`. */
-function serverKey(id: string, key: string): SaveAnswer | undefined {
+function serverKey(key: string): SaveAnswer | undefined {
   switch (key) {
     case 'server-changed-elsewhere':
       return { kind: 'changed-elsewhere' }
     case 'client-no-instance':
       return { kind: 'failed', text: t('instance-gone') }
     case 'client-no-server-profile':
-      return { kind: 'failed', text: t('server-profile-not-found', id) }
+      return { kind: 'failed', text: t('server-profile-gone') }
     default:
       return undefined
   }
@@ -446,6 +448,7 @@ async function sendSave(
   id: string,
   revision: unknown,
   values: Keys,
+  nameOf: (id: string) => string,
 ): Promise<SaveAnswer> {
   let reply
   try {
@@ -467,10 +470,15 @@ async function sendSave(
         // is marked (16 17a.7).
         return {
           kind: 'refused',
-          text: t('api-model-profile-over-memory', ...args),
+          text: t(
+            'api-model-profile-over-memory',
+            args[0] ?? '',
+            nameOf(args[1] ?? ''),
+            ...args.slice(2),
+          ),
         }
       }
-      return serverKey(id, key)
+      return serverKey(key)
     },
     REFUSALS,
   )
@@ -498,6 +506,8 @@ export type PageDelete = {
    *  switched off, and the Delete names it as its description. No tip, no
    *  hidden span. */
   reason: string
+  /** The id of the page's own line that says the reason, when it has one (28 V2b.2). */
+  reasonId?: string
   onOpen: () => void
   /** The confirm, and the paragraph a refused delete leaves. */
   children?: ReactNode
@@ -699,7 +709,7 @@ export default function ServerForm({
     alerts.setAlert(null)
     setPhase('saving')
     const sent = draft
-    const answer = await sendSave(id, loaded.revision, values)
+    const answer = await sendSave(id, loaded.revision, values, nameOf)
     saving.current = false
     if (answer.kind === 'saved') {
       setLoaded({ revision: answer.revision, values })
@@ -1188,6 +1198,7 @@ export default function ServerForm({
         deleteDisabled={pageDelete?.disabled}
         deleteExpanded={pageDelete?.expanded}
         deleteHint={pageDelete?.reason}
+        deleteReasonId={pageDelete?.reasonId}
         restartNames={restart.map((one) => nameOf(one)).join(', ')}
       >
         {/* 16 17d.3a: the restart the save left to make, a row of the bar under

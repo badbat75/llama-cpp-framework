@@ -203,8 +203,8 @@ test('16 17a.1: signed out, #/profiles/server is the sign-in page with signin-re
   expect(listReads(bff), 'nothing is read').toHaveLength(0)
 })
 
-test('16 17a.1: the ids . and .. of a server profile show server-profile-not-found with the id, the h1 and the back link, and send no read at all', async () => {
-  for (const [hash, id] of [
+test('16 17a.1: the ids . and .. of a server profile show server-profile-gone, the server profile heading (28 V2b.2) and the back link, and send no read at all', async () => {
+  for (const [hash] of [
     ['#/profiles/server/.', '.'],
     ['#/profiles/server/..', '..'],
     ['#/profiles/server/%2E%2E', '..'],
@@ -212,13 +212,18 @@ test('16 17a.1: the ids . and .. of a server profile show server-profile-not-fou
     const { bff, main } = openAt(hash, {
       serverProfile: () => reply(200, {}),
     })
-    const shown = await within(main).findByText(
-      en('server-profile-not-found', id),
-    )
-    const h1 = within(main).getByRole('heading', { level: 1, name: id })
+    const shown = await within(main).findByText(en('server-profile-gone'))
+    const h1 = within(main).getByRole('heading', {
+      level: 1,
+      name: en('server-profile-heading'),
+    })
     // The heading's effect writes the document title after the render that
     // put the h1 in the tree, so it is waited for.
-    await waitFor(() => expect(document.title, hash).toBe(en('page-title', id)))
+    await waitFor(() =>
+      expect(document.title, hash).toBe(
+        en('page-title', en('server-profile-heading')),
+      ),
+    )
     const back = within(main).getByRole('link', {
       name: en('server-profile-back'),
     })

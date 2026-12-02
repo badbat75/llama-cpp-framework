@@ -279,9 +279,10 @@ test('2d.66: 403 and 503 show their api- message as a plain paragraph in place o
       within(main).queryByText(en('model-profile-load-failed')),
       key,
     ).toBeNull()
-    const h1 = await heading1(main, ID)
+    // 28 V2b.2: no name is read, so the h1 is the kind's heading, never the id.
+    const h1 = await heading1(main, en('model-profile-heading'))
     expect(h1.getAttribute('tabindex'), key).toBe('-1')
-    expect(document.title, key).toBe(en('page-title', ID))
+    expect(document.title, key).not.toContain(ID)
     const b = backLink(main)
     expect(before(b, h1), `${key}: back before the h1`).toBe(true)
     expect(before(h1, shown), `${key}: message below the h1`).toBe(true)
@@ -348,7 +349,11 @@ heavyTest(
       expect(shown.tagName, what).toBe('P')
       expect(shown.getAttribute('role'), what).toBeNull()
       expect(within(main).queryByRole('alert'), what).toBeNull()
-      expect(await heading1(main, ID), what).toBeTruthy()
+      // 28 V2b.2: a failed read names nothing, so the h1 is the kind's heading.
+      expect(
+        await heading1(main, en('model-profile-heading')),
+        what,
+      ).toBeTruthy()
       expect(backLink(main), what).toBeTruthy()
       expect(document.body.textContent, what).not.toContain('secret-detail')
       cleanup()
@@ -445,12 +450,13 @@ test('2d.59: a 404 no-model-profile-named shows model-profile-not-found filled w
     modelProfile: () =>
       reply(404, { key: 'no-model-profile-named', args: ['Qwen3-28B'] }),
   })
-  const shown = await message(main, en('model-profile-not-found', 'Qwen3-28B'))
+  const shown = await message(main, en('model-profile-gone'))
   expect(shown.tagName).toBe('P')
   expect(shown.getAttribute('role')).toBeNull()
   expect(within(main).queryByRole('alert')).toBeNull()
   expect(within(main).queryByText(en('model-profile-load-failed'))).toBeNull()
-  const h1 = await heading1(main, 'Qwen3-28B')
+  // 28 V2b.2: the h1 is the kind's heading; the id is in the address only.
+  const h1 = await heading1(main, en('model-profile-heading'))
   const b = backLink(main)
   expect(b.getAttribute('href')).toBe('#/profiles/model')
   expect(before(b, h1), 'back before the h1').toBe(true)
@@ -486,7 +492,7 @@ test('2d.59a: the ids . and .. send no read at all (the URL parser resolves a do
     // with no read to answer it.
     await flush()
     observer.disconnect()
-    const shown = within(main).getByText(en('model-profile-not-found', id))
+    const shown = within(main).getByText(en('model-profile-gone'))
     expect(
       seen.join(' '),
       `${hash}: no loading status in between`,
@@ -502,10 +508,21 @@ test('2d.59a: the ids . and .. send no read at all (the URL parser resolves a do
       within(main).queryByText(en('model-profile-loading')),
       hash,
     ).toBeNull()
-    expect(within(main).queryAllByRole('status'), hash).toHaveLength(0)
-    const h1 = within(main).getByRole('heading', { level: 1, name: id })
+    // 28 V2b: the names status is always there, empty at rest: only a status
+    // with text is a loading status.
+    expect(
+      within(main)
+        .queryAllByRole('status')
+        .filter((s) => (s.textContent ?? '') !== ''),
+      hash,
+    ).toHaveLength(0)
+    // 28 V2b.2: the h1 is the kind's heading, and no id is text.
+    const h1 = within(main).getByRole('heading', {
+      level: 1,
+      name: en('model-profile-heading'),
+    })
     expect(h1.getAttribute('tabindex'), hash).toBe('-1')
-    expect(document.title, hash).toBe(en('page-title', id))
+    expect(document.title, hash).not.toContain(id)
     const b = backLink(main)
     expect(b.getAttribute('href'), hash).toBe('#/profiles/model')
     expect(before(b, h1), `${hash}: back before the h1`).toBe(true)
@@ -522,11 +539,13 @@ test('2d.59a: the ids . and .. send no read at all (the URL parser resolves a do
       bff.to('GET', '/api/profiles/model'),
       `${hash}: not the list`,
     ).toHaveLength(0)
+    expect(within(main).getByText(en('model-profile-gone')), hash).toBe(shown)
     expect(
-      within(main).getByText(en('model-profile-not-found', id)),
+      within(main)
+        .queryAllByRole('status')
+        .filter((s) => (s.textContent ?? '') !== ''),
       hash,
-    ).toBe(shown)
-    expect(within(main).queryAllByRole('status'), hash).toHaveLength(0)
+    ).toHaveLength(0)
     cleanup()
     vi.unstubAllGlobals()
     vi.useRealTimers()
@@ -546,10 +565,7 @@ test('2d.59a: only exactly . and .. are refused: ... and a.b read as usual, with
     // run after that render: both are waited for.
     await waitFor(() => expect(document.title, id).toBe(en('page-title', id)))
     await quiet(bff)
-    expect(
-      within(main).queryByText(en('model-profile-not-found', id)),
-      id,
-    ).toBeNull()
+    expect(within(main).queryByText(en('model-profile-gone')), id).toBeNull()
     expect(modelProfileTexts(bff), id).toEqual(
       arrivalReads(`/api/profiles/model/${id}`),
     )
@@ -770,7 +786,12 @@ test('2d.61: the model-profile-back link is the first thing in main, before the 
   ]
   for (const [what, options] of states) {
     const { main } = open(options)
-    const h1 = await heading1(main, ID)
+    // 28 V2b.1 and V2b.2: only a read that answers names the h1; until then,
+    // and on every failure, it is the kind's heading.
+    const h1 = await heading1(
+      main,
+      what === 'loaded' ? ID : en('model-profile-heading'),
+    )
     const b = backLink(main)
     expect((b.textContent ?? '').trim(), what).toBe(en('model-profile-back'))
     expect(b.getAttribute('href'), what).toBe('#/profiles/model')
@@ -917,11 +938,11 @@ test('2d.63: on arrival from the address the h1 and the title are the id from th
   const { main } = open({ modelProfile: () => pending.promise })
   await screen.findByRole('heading', { level: 1, name: en('overview-title') })
   navigate(HASH)
-  const h1 = await heading1(main, ID)
+  // 28 V2b.1: still loading, the h1 is the kind's heading (no name is read yet).
+  const h1 = await heading1(main, en('model-profile-heading'))
   expect(h1.getAttribute('tabindex')).toBe('-1')
-  expect(document.title).toBe(en('page-title', ID))
+  expect(document.title).not.toContain(ID)
   await waitFor(() => expect(document.activeElement).toBe(h1))
-  // Still loading: the h1 is the address id (the reply cannot be asked for).
   expect(within(main).getByText(en('model-profile-loading'))).toBeTruthy()
 })
 
@@ -929,10 +950,12 @@ test('2d.63: once read, the h1 and the title take the id of the reply, the file 
   startAt('#/profiles/model/qwen3-27b')
   const pending = deferred()
   const { main } = open({ modelProfile: () => pending.promise })
-  await heading1(main, 'qwen3-27b')
-  expect(document.title).toBe(en('page-title', 'qwen3-27b'))
+  // 28 V2b.1: while the read runs the h1 is the kind's heading, and the title
+  // holds no id (the address spelling is not a name).
+  await heading1(main, en('model-profile-heading'))
+  expect(document.title).not.toContain('qwen3-27b')
   await act(async () => {
-    pending.resolve(reply(200, modelProfileDoc({}, { id: ID })))
+    pending.resolve(reply(200, modelProfileDoc({}, { id: ID, name: ID })))
   })
   const h1 = await heading1(main, ID)
   expect(h1.getAttribute('tabindex')).toBe('-1')
@@ -981,8 +1004,14 @@ test('2d.65: while the model profile loads, a status paragraph model-profile-loa
   const status = await within(main).findByText(en('model-profile-loading'))
   expect(status.tagName).toBe('P')
   expect(status.getAttribute('role')).toBe('status')
-  expect(within(main).getAllByRole('status')).toEqual([status])
-  const h1 = await heading1(main, ID)
+  // 28 V2b: the names status is always there, empty until needed.
+  expect(
+    within(main)
+      .getAllByRole('status')
+      .filter((s) => (s.textContent ?? '') !== ''),
+  ).toEqual([status])
+  // 28 V2b.1: no name is read yet, so the h1 is the kind's heading.
+  const h1 = await heading1(main, en('model-profile-heading'))
   expect(before(backLink(main), h1), 'back first').toBe(true)
   expect(before(h1, status), 'the status below the h1').toBe(true)
   await act(async () => {

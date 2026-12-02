@@ -32,7 +32,13 @@ import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
-import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
+import {
+  CopyField,
+  copyOptions,
+  StartFromRadios,
+  type CopyOption,
+  type Source,
+} from './StartFrom.tsx'
 import {
   ConfirmRow,
   DeleteReasons,
@@ -405,7 +411,12 @@ function Body({
         </div>
       )}
       <Create
-        ids={rows.map((p) => p.id)}
+        options={copyOptions(
+          rows.map((p) => ({
+            id: p.id,
+            name: p.name ?? names.nameOf('server', p.id),
+          })),
+        )}
         onRenewed={onRenewed}
         onReload={onReload}
       />
@@ -470,12 +481,12 @@ const CREATE_REFUSALS: RefusalTable = {
  * port is the instance's). Everything the reader typed is the form's own, so
  * closing it clears all of it. */
 function Create({
-  ids,
+  options,
   onRenewed,
   onReload,
 }: {
-  /** The pool's ids: what a copy can start from. */
-  ids: string[]
+  /** The named profiles of the pool: what a copy can start from. */
+  options: CopyOption[]
   onRenewed: (session: Session) => boolean
   onReload: () => void
 }) {
@@ -512,7 +523,7 @@ function Create({
       {open && (
         <CreateForm
           nameId={nameId}
-          ids={ids}
+          options={options}
           sendingRef={sendingRef}
           onClose={close}
           onRenewed={onRenewed}
@@ -527,14 +538,14 @@ function Create({
  * status line and the alert place (17b.1). */
 function CreateForm({
   nameId,
-  ids,
+  options,
   sendingRef,
   onClose,
   onRenewed,
   onReload,
 }: {
   nameId: string
-  ids: string[]
+  options: CopyOption[]
   /** Set while the POST runs, read by the close (17b review R1). */
   sendingRef: { current: boolean }
   onClose: () => void
@@ -698,15 +709,15 @@ function CreateForm({
           onSource={setSource}
           firstLabel={t('server-source-defaults')}
           copyLabel={t('server-source-copy')}
-          showCopy={ids.length > 0}
+          showCopy={options.length > 0}
         />
-        {ids.length > 0 && (
+        {options.length > 0 && (
           <CopyField
             id={`${nameId}-copy`}
             label={t('server-profile-copy-from')}
             hint={t('server-profile-copy-hint')}
             choose={t('server-profile-copy-choose')}
-            ids={ids}
+            options={options}
             value={from}
             error={errors.from}
             hidden={source !== 'copy'}

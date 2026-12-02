@@ -60,14 +60,28 @@ export function StartFromRadios({
   )
 }
 
+/** A copy's source: a profile of the pool, by its name (28 V2b.3). */
+export type CopyOption = { id: string; name: string }
+
+/** The copy options of a pool read: each profile that has a name, in the read's
+ * order; a profile whose name could not be read is not offered. */
+export function copyOptions(
+  rows: { id: string; name: string | null }[],
+): CopyOption[] {
+  return rows.flatMap((row) =>
+    row.name === null ? [] : [{ id: row.id, name: row.name }],
+  )
+}
+
 /** The copy select: its label with the About toggle of its hint, the choose
- * option and the pool's ids, and the refusal's text under it. */
+ * option and the pool's names as options valued by their ids, and the refusal's
+ * text under it. */
 export function CopyField({
   id,
   label,
   hint,
   choose,
-  ids,
+  options,
   value,
   error,
   hidden,
@@ -77,7 +91,7 @@ export function CopyField({
   label: string
   hint: string
   choose: string
-  ids: string[]
+  options: CopyOption[]
   value: string
   /** The check's or the refusal's text under the select, when there is one. */
   error: string | undefined
@@ -110,9 +124,9 @@ export function CopyField({
           onChange={(e) => onValue(e.target.value)}
         >
           <option value="">{choose}</option>
-          {ids.map((one) => (
-            <option key={one} value={one}>
-              {one}
+          {options.map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.name}
             </option>
           ))}
         </select>

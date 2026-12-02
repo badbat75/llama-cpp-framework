@@ -2,7 +2,7 @@
 // status line above the table, which is always in the page and empty while every
 // name is read. A Read again that leaves nothing unread moves the focus to the
 // page's h1, as the pool's Read again does.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { focusHeading } from './ReadAgain.tsx'
 import { useNames } from './names.ts'
 import { t } from './strings.ts'
@@ -22,7 +22,9 @@ export function NamesFailed({ unread }: { unread: boolean }) {
     <button
       type="button"
       className="secondary names-again"
-      onClick={() => {
+      onClick={(event) => {
+        // The press keeps the focus on the button until the read settles (28 V2b.1).
+        event.currentTarget.focus()
         pressed.current = true
         // A read that failed again leaves no press behind: a later read from
         // another cause must not move the focus.
@@ -34,6 +36,38 @@ export function NamesFailed({ unread }: { unread: boolean }) {
       {t('read-again')}
     </button>
   )
+}
+
+/** The focus of a page's Read again (28 V2b.1, V2b.2, round 3). `ownUnread` is
+ *  the page's own name, `unread` every name the page shows. The h1 takes the focus
+ *  as soon as its own name is read and no reference is unread; a read that
+ *  settles with a name still unread only clears the press, and the focus stays on
+ *  the button (28 V2b.2, round 4 F2). `again` runs the reads. */
+export function useReadAgainFocus(
+  ownUnread: boolean,
+  unread: boolean,
+): (work: () => Promise<unknown>) => void {
+  const pressed = useRef(false)
+  const settled = useRef(false)
+  const [round, setRound] = useState(0)
+  useEffect(() => {
+    if (!pressed.current) return
+    if (!ownUnread && !unread) {
+      pressed.current = false
+      settled.current = false
+      focusHeading()
+    } else if (settled.current) {
+      pressed.current = false
+      settled.current = false
+    }
+  }, [round, ownUnread, unread])
+  return (work) => {
+    pressed.current = true
+    void work().finally(() => {
+      settled.current = true
+      setRound((n) => n + 1)
+    })
+  }
 }
 
 /** The list's status line text: its own words, then the names-failed words when a name is unread. */

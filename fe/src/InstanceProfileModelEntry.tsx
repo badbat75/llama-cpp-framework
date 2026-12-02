@@ -84,6 +84,8 @@ import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
 import { RestartOffer } from './RestartOffer.tsx'
+import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
+import { useNames } from './names.ts'
 import { sendFailure } from './save.ts'
 import {
   SaveBar,
@@ -265,7 +267,15 @@ async function readAll(profile: string, model: string): Promise<Answer> {
     readFromModel(model),
     readServerDevices(entry.doc.server),
   ])
-  return { doc: entry.doc, beside: { probe, modelInfo, fromModel, devices } }
+  return {
+    doc: entry.doc,
+    beside: {
+      probe,
+      modelInfo,
+      fromModel,
+      devices,
+    },
+  }
 }
 
 export default function InstanceProfileModelEntry({
@@ -292,6 +302,38 @@ export default function InstanceProfileModelEntry({
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  // The names come from the store alone (28 V2b.3): the instance profile's name
+  // and the model's. Until the first read answers, and when a name is unread, the
+  // kind's heading stands for it, never an id (28 V2b.1, V2b.2).
+  const names = useNames()
+  const profileName = names.nameOf('instance', id)
+  const modelUnread =
+    names.names !== null && names.nameOf('model', model) === null
+  const modelName =
+    names.names === null
+      ? t('model-profile-heading')
+      : (names.nameOf('model', model) ?? t('name-unread'))
+  const modelShown =
+    names.names === null ||
+    modelUnread ||
+    answer === 'missing' ||
+    answer === 'failed'
+      ? t('model-profile-heading')
+      : modelName
+  // The profile's name as the summary and the missing text say it: nothing while
+  // the first names read is awaited, name-unread when the read gave none (28 V2b.3).
+  const profileText =
+    names.names === null ? '' : (profileName ?? t('name-unread'))
+  // The line under the h1 says so when a name the entry shows is unread: its
+  // model, its instance profile or its server (28 V2b.2). Always mounted.
+  const serverUnread =
+    typeof answer === 'object' &&
+    names.names !== null &&
+    answer.doc.server !== '' &&
+    names.nameOf('server', answer.doc.server) === null
+  const entryUnread =
+    names.names !== null &&
+    (modelUnread || profileName === null || serverUnread)
   // Raised by the bar's Reload (145): the read starts again.
   const [reads, setReads] = useState(0)
   // The sign-ins in the bar's dialog (152): `rereads` remounts the form for
@@ -354,10 +396,14 @@ export default function InstanceProfileModelEntry({
       <p className="model-profile-back">
         <a href={instanceProfileHref(id)}>
           <Icon name="chevron-left" />
-          {t('instance-profile-entry-back', id)}
+          {profileName
+            ? t('instance-profile-entry-back', profileName)
+            : t('instance-profile-heading')}
         </a>
       </p>
-      <PageHeading text={model} />
+      <PageHeading text={modelShown} />
+      <p role="status">{statusWithNames('', entryUnread)}</p>
+      <NamesFailed unread={entryUnread} />
       {answer === undefined ||
       answer === 'signed-out' ||
       answer === 'revoked' ? (
@@ -371,13 +417,20 @@ export default function InstanceProfileModelEntry({
           }
         />
       ) : answer === 'missing' ? (
-        <p>{t('instance-profile-entry-missing', model, id)}</p>
+        <p>
+          {t(
+            'instance-profile-entry-missing',
+            modelName,
+            profileText === '' ? t('instance-profile-heading') : profileText,
+          )}
+        </p>
       ) : answer === 'failed' ? (
         <p>{t('request-failed')}</p>
       ) : (
         <Content
           key={signIns.rereads}
           profile={id}
+          profileName={profileText}
           model={model}
           doc={answer.doc}
           beside={answer.beside}
@@ -394,8 +447,19 @@ export default function InstanceProfileModelEntry({
   )
 }
 
-/** The summary line of 26.9: the sentence with its two ids as links. */
-function Summary({ profile, server }: { profile: string; server: string }) {
+/** The summary line of 26.9: the sentence with its two names as links. */
+function Summary({
+  profile,
+  profileName,
+  server,
+  serverName,
+}: {
+  profile: string
+  /** The profile's name as the sentence says it: '' while no name is read. */
+  profileName: string
+  server: string
+  serverName: string
+}) {
   // `t` leaves a placeholder it has no value for, so the sentence splits on them.
   const parts = t('instance-profile-entry-summary').split(/(\{0\}|\{1\})/)
   return (
@@ -403,9 +467,13 @@ function Summary({ profile, server }: { profile: string; server: string }) {
       {parts.map((part, n) => (
         <Fragment key={n}>
           {part === '{0}' ? (
-            <a href={instanceProfileHref(profile)}>{profile}</a>
+            profileName === '' ? null : (
+              <a href={instanceProfileHref(profile)}>{profileName}</a>
+            )
           ) : part === '{1}' ? (
-            <a href={serverProfileHref(server)}>{server}</a>
+            serverName === '' ? null : (
+              <a href={serverProfileHref(server)}>{serverName}</a>
+            )
           ) : (
             part
           )}
@@ -593,6 +661,7 @@ function blankIsDefault(b: Boxed | undefined): Boxed | undefined {
  * writes the entry (26.10, 26.11). */
 function Content({
   profile,
+  profileName,
   model,
   doc,
   beside,
@@ -605,6 +674,8 @@ function Content({
   onInstances,
 }: {
   profile: string
+  /** The instance profile's name, as the sentence says it ('' while none is read). */
+  profileName: string
   model: string
   doc: EntryDoc
   beside: Beside
@@ -637,6 +708,16 @@ function Content({
   const [jumpOpen, setJumpOpen] = useState(false)
   const fields = useFieldErrors<string>()
   const { probe, modelInfo, fromModel, devices } = beside
+  const names = useNames()
+  // Nothing is named while the first names read is awaited (28 V2a.3).
+  const modelName =
+    names.names === null
+      ? ''
+      : (names.nameOf('model', model) ?? t('name-unread'))
+  const serverName =
+    names.names === null
+      ? ''
+      : (names.nameOf('server', doc.server) ?? t('name-unread'))
   const gpus = limitedProbe(probe, devices)
   // The GPUs fieldset's rows: the weights, the ids a check or a refusal marked
   // (`null` is every one that shows) and what the last move announced (GD1.9).
@@ -1291,10 +1372,17 @@ function Content({
     <>
       {/* 26.9: the summary line names the instance profile and the server
           profile, then the link to the model profile's own page. */}
-      <Summary profile={profile} server={doc.server} />
+      <Summary
+        profile={profile}
+        profileName={profileName}
+        server={doc.server}
+        serverName={serverName}
+      />
       <p>
         <a href={modelProfileHref(model)}>
-          {t('instance-profile-entry-model-link', model)}
+          {modelName === ''
+            ? t('model-profile-heading')
+            : t('instance-profile-entry-model-link', modelName)}
         </a>
       </p>
       <section>
@@ -1353,7 +1441,7 @@ function Content({
           errors={fields.errors}
           gpu={gpu}
           tensor={tensor}
-          devicesOf={doc.server}
+          devicesOf={serverName}
         />
         <SaveBar
           bar={bar}

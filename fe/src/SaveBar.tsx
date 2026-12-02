@@ -241,6 +241,7 @@ export function SaveBar({
   deleteDisabled,
   deleteExpanded,
   deleteHint,
+  deleteReasonId,
   restartNames,
   children,
 }: {
@@ -265,6 +266,9 @@ export function SaveBar({
   deleteExpanded?: boolean
   /** The reason it cannot act, the line the bar shows under its buttons. */
   deleteHint?: string
+  /** The id of the page's own line that says the reason (28 V2b.2): the Delete
+   *  is described by it, and the bar keeps no copy of the words. */
+  deleteReasonId?: string
   /** The instances `saved-restart-ids` names, as the page joins them. */
   restartNames?: string
   children?: ReactNode
@@ -407,7 +411,9 @@ export function SaveBar({
             aria-disabled={deleteDisabled ? 'true' : undefined}
             aria-expanded={deleteExpanded ? 'true' : 'false'}
             aria-describedby={
-              deleteReason === undefined ? undefined : `${deleteId}-reason`
+              deleteReason === undefined
+                ? undefined
+                : (deleteReasonId ?? `${deleteId}-reason`)
             }
           >
             {/* The verb's words (the second review of 2026-11-27, D4): the full
@@ -426,7 +432,7 @@ export function SaveBar({
           element the verb describes itself with, kept out of the eye by the
           sheet, and shown as the tip above. The bar shows no line of it, so the
           confirm and a refusal keep their place under its buttons (22 D4.11). */}
-      {deleteReason === undefined ? null : (
+      {deleteReason === undefined || deleteReasonId !== undefined ? null : (
         <p id={`${deleteId}-reason`} className="visually-hidden">
           {deleteReason}
         </p>

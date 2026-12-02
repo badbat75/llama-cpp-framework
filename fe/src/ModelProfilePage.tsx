@@ -52,6 +52,8 @@ import {
   type CheckedRow,
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
+import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
+import { useNames } from './names.ts'
 import PageHeading from './PageHeading.tsx'
 import ModelProfileCards, {
   cardHeadingId,
@@ -118,6 +120,8 @@ type ModelProfileDoc = {
    *  cannot act. A read that names none, a file of an earlier release, is a
    *  profile nobody lists (IP5.6, the list's rule too). */
   usedBy?: string[]
+  /** The profile's name (28 V2b.1): null when it could not be read. */
+  name?: string | null
   values: Record<string, string>
   projectUrl: string
   revision: string
@@ -276,6 +280,8 @@ export default function ModelProfilePage({
   // Raised by the bar's Reload (145): `reads` starts the read again, `asked`
   // holds the model profile the read was asked for.
   const [reads, setReads] = useState(0)
+  // The newest read of the file: a name read that lands after it is dropped (28 V2b.2, round 4 F5).
+  const newest = useRef(0)
   const asked = useRef<string | null>(null)
   // The sign-ins in the bar's dialog (152): `rereads` remounts the form and
   // reads the model profile again for the new session, `dropped` says the edits
@@ -343,15 +349,40 @@ export default function ModelProfilePage({
   /** Reads the model profile again, the edits discarded: the settings give place to
    * the page's loading status until the read lands (145). */
   function reload() {
+    newest.current += 1
     asked.current = id
     setAnswer(undefined)
     setReads((n) => n + 1)
+  }
+
+  /** The name read again beside the form (28 V2b.2, round 3): the form keeps its
+   *  edits, so only the name of the answer changes. true when the read answered. */
+  async function readName(): Promise<boolean> {
+    const mine = newest.current
+    const a = await readModelProfile(id)
+    if (a === 'signed-out' || a === 'revoked') {
+      onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+      return false
+    }
+    if (typeof a !== 'object' || !('doc' in a)) return false
+    // A newer read of the file has answered the name since: its name stands.
+    if (mine !== newest.current) return true
+    const name = a.doc.name
+    flushSync(() =>
+      setAnswer((now) =>
+        typeof now === 'object' && now !== null && 'doc' in now
+          ? { ...now, doc: { ...now.doc, name } }
+          : now,
+      ),
+    )
+    return true
   }
 
   /** Reads the model profile again beside what is on screen, the form and the
    * delete's confirm staying as they are: the read answers the refusal the
    * delete got (22 D.4, 22 D.6, 22 D.7, as 16 17b.9). */
   function reread() {
+    newest.current += 1
     setReads((n) => n + 1)
   }
 
@@ -373,12 +404,29 @@ export default function ModelProfilePage({
     return kept
   }
 
-  // The heading is the id from the address, then the file's spelling as the
-  // read gave it (the bff matches ids case-insensitively).
-  const shown =
+  const names = useNames()
+  // The heading is the model profile's own name (28 V2b.1): the kind's heading
+  // while the read has not answered, and null (the names-failed line) when the
+  // file could not be named.
+  const docName =
     answer !== undefined && typeof answer === 'object' && 'doc' in answer
-      ? answer.doc.id
-      : id
+      ? answer.doc.name
+      : undefined
+  const shown =
+    typeof docName === 'string' ? docName : t('model-profile-heading')
+  const nameUnread = docName === null
+  // A reference the names read does not give (28 V2a.4): the instance profiles
+  // that list the model.
+  const namesUnread =
+    nameUnread ||
+    (names.names !== null &&
+      answer !== undefined &&
+      typeof answer === 'object' &&
+      'doc' in answer &&
+      (answer.doc.usedBy ?? []).some(
+        (one) => names.nameOf('instance', one) === null,
+      ))
+  const again = useReadAgainFocus(nameUnread, namesUnread)
   if (deleted) {
     // The model profile is gone: the page is the one paragraph that says so,
     // focused, and the link back to the list (22 D.3, as 16 17b.8). The form
@@ -404,6 +452,27 @@ export default function ModelProfilePage({
         </a>
       </p>
       <PageHeading text={shown} />
+      {/* The names-failed line is always in the page, so its words land in a
+          node that was already there (28 V2b.2). */}
+      <p role="status" id="model-profile-names-status">
+        {statusWithNames('', namesUnread)}
+      </p>
+      {namesUnread && (
+        <button
+          type="button"
+          className="secondary names-again"
+          onClick={() =>
+            again(() =>
+              Promise.all([
+                nameUnread ? readName() : Promise.resolve(true),
+                names.read(),
+              ]),
+            )
+          }
+        >
+          {t('read-again')}
+        </button>
+      )}
       <Body
         key={signIns.rereads}
         id={id}
@@ -460,7 +529,7 @@ function Body({
   onInstances: () => void
 }) {
   if (modelProfileIdUnreadable(id)) {
-    return <p>{t('model-profile-not-found', id)}</p>
+    return <p>{t('model-profile-gone')}</p>
   }
   if (answer === undefined) {
     // The cards' skeleton (17a.4): two cards, the shape of the page's form.
@@ -507,7 +576,7 @@ function Body({
     // profile (22 D.6, 17b review D2).
     return (
       <p id="model-profile-not-found" tabIndex={-1}>
-        {t('model-profile-not-found', id)}
+        {t('model-profile-gone')}
       </p>
     )
   }
@@ -521,131 +590,154 @@ type Loaded = { revision: string; values: Record<string, string> }
 /** The check keys a model profile save answers (2h's 150): the text of each,
  * and the field each names when the reply does not. One literal t() call per
  * key. */
-const REFUSALS: RefusalTable = {
-  text: (key, args) => {
-    switch (key) {
-      case 'not-whole-number-in-range':
-        return t('api-not-whole-number-in-range', ...args)
-      case 'comment-markers':
-        return t('api-comment-markers', ...args)
-      case 'not-a-number':
-        return t('api-not-a-number', ...args)
-      case 'not-one-of':
-        return t('api-not-one-of', ...args)
-      case 'not-json-object':
-        return t('api-not-json-object', ...args)
-      case 'min-above-max':
-        return t('api-min-above-max', ...args)
-      case 'fit-target-format':
-        return t('api-fit-target-format', ...args)
-      case 'moe-cache-with-tensor-split':
-        return t('api-moe-cache-with-tensor-split', ...args)
-      case 'load-on-startup-over-max':
-        return t('api-load-on-startup-over-max', ...args)
-      case 'load-on-startup-unlimited':
-        return t('api-load-on-startup-unlimited', ...args)
-      case 'model-profile-no-model':
-        return t('api-model-profile-no-model', ...args)
-      // 22 E.6: the sources the picker names.
-      case 'model-profile-model-not-listed':
-        return t('api-model-profile-model-not-listed', ...args)
-      case 'model-profile-file-not-listed':
-        return t('api-model-profile-file-not-listed', ...args)
-      case 'model-profile-bad-source':
-        return t('api-model-profile-bad-source', ...args)
-      case 'hf-repo-invalid':
-        return t('api-hf-repo-invalid', ...args)
-      case 'override-no-pattern':
-        return t('api-override-no-pattern', ...args)
-      case 'override-no-device':
-        return t('api-override-no-device', ...args)
-      // Brief 21 TP2, 21 T.12: the two checks of `override-tensor` the manager
-      // answers beside the pattern and device ones.
-      case 'override-tensor-space':
-        return t('api-override-tensor-space', ...args)
-      case 'override-bad-device':
-        return t('api-override-bad-device', ...args)
-      case 'invalid-model-profile-id':
-        return t('api-invalid-model-profile-id', ...args)
-      case 'model-profile-name-taken':
-        return t('api-model-profile-name-taken', ...args)
-      case 'model-profile-over-memory':
-        return t('api-model-profile-over-memory', ...args)
-      case 'model-profile-model-missing':
-        return t('api-model-profile-model-missing', ...args)
-      case 'device-bad-name':
-        return t('api-device-bad-name', ...args)
-      // Brief 19, 19 G.18: the device the profile names is outside the
-      // instance's server profile. The args are [profile, instance, key,
-      // device].
-      case 'model-profile-device-outside':
-        return t('api-model-profile-device-outside', ...args)
-      case 'tensor-split-format':
-        return t('api-tensor-split-format', ...args)
-      // Brief 22, IP5.7: the setting is the instance profile entry's, so the
-      // bff refuses it by name. The name is the 422's `field`, which
-      // `refusalOf` reads beside the args.
-      case 'model-profile-placement-key':
-        return t('api-model-profile-placement-key', args[0] ?? '')
-      default:
-        return undefined
-    }
-  },
-  field: (key, args) => {
-    switch (key) {
-      case 'not-whole-number-in-range':
-      case 'comment-markers':
-      case 'not-a-number':
-      case 'not-one-of':
-      case 'not-json-object':
-      case 'min-above-max':
-        return args[0]
-      case 'fit-target-format':
-        return 'fit-target'
-      case 'moe-cache-with-tensor-split':
-        return 'moe-cache-mib'
-      case 'load-on-startup-over-max':
-      case 'load-on-startup-unlimited':
-        return 'load-on-startup'
-      case 'model-profile-no-model':
-        return 'model'
-      // Brief 14 GD1.11: the reply names the key, `device`, `device-draft` or
-      // `mmproj-device`; the GPUs fieldset speaks for `device`.
-      case 'device-bad-name':
-        return args[0]
-      // Brief 19, 19 G.18: the L4 route names the device select in `args[2]`
-      // (its args are [profile, instance, key, device]); the reply's `field`
-      // answers for it when it carries one.
-      case 'model-profile-device-outside':
-        return args[2]
-      case 'tensor-split-format':
-        return 'tensor-split'
-      // Brief 22, IP5.7: the key names the setting, and the reply names it too.
-      case 'model-profile-placement-key':
-        return args[0]
-      // Brief 21 TP2, 21 T.12: the card owns the key, so the fallback names it
-      // and the page answers on the rule the args point at.
-      case 'override-no-pattern':
-      case 'override-no-device':
-      case 'override-tensor-space':
-      case 'override-bad-device':
-        return 'override-tensor'
-      default:
-        return undefined
-    }
-  },
+/** The refusals of a model profile save (28 V2b.5): the instance id of the
+ * three render refusals is said by the instance's name. */
+function refusalsFor(instance: (id: string) => string): RefusalTable {
+  return {
+    text: (key, args) => {
+      switch (key) {
+        case 'not-whole-number-in-range':
+          return t('api-not-whole-number-in-range', ...args)
+        case 'comment-markers':
+          return t('api-comment-markers', ...args)
+        case 'not-a-number':
+          return t('api-not-a-number', ...args)
+        case 'not-one-of':
+          return t('api-not-one-of', ...args)
+        case 'not-json-object':
+          return t('api-not-json-object', ...args)
+        case 'min-above-max':
+          return t('api-min-above-max', ...args)
+        case 'fit-target-format':
+          return t('api-fit-target-format', ...args)
+        case 'moe-cache-with-tensor-split':
+          return t('api-moe-cache-with-tensor-split', ...args)
+        case 'load-on-startup-over-max':
+          return t('api-load-on-startup-over-max', ...args)
+        case 'load-on-startup-unlimited':
+          return t('api-load-on-startup-unlimited', ...args)
+        case 'model-profile-no-model':
+          return t('api-model-profile-no-model', ...args)
+        // 22 E.6: the sources the picker names.
+        case 'model-profile-model-not-listed':
+          return t('api-model-profile-model-not-listed', ...args)
+        case 'model-profile-file-not-listed':
+          return t('api-model-profile-file-not-listed', ...args)
+        case 'model-profile-bad-source':
+          return t('api-model-profile-bad-source', ...args)
+        case 'hf-repo-invalid':
+          return t('api-hf-repo-invalid', ...args)
+        case 'override-no-pattern':
+          return t('api-override-no-pattern', ...args)
+        case 'override-no-device':
+          return t('api-override-no-device', ...args)
+        // Brief 21 TP2, 21 T.12: the two checks of `override-tensor` the manager
+        // answers beside the pattern and device ones.
+        case 'override-tensor-space':
+          return t('api-override-tensor-space', ...args)
+        case 'override-bad-device':
+          return t('api-override-bad-device', ...args)
+        case 'invalid-model-profile-id':
+          return t('api-invalid-model-profile-id', ...args)
+        case 'model-profile-name-taken':
+          return t('api-model-profile-name-taken', ...args)
+        case 'model-profile-over-memory':
+          return t(
+            'api-model-profile-over-memory',
+            args[0] ?? '',
+            instance(args[1] ?? ''),
+            ...args.slice(2),
+          )
+        case 'model-profile-model-missing':
+          return t(
+            'api-model-profile-model-missing',
+            args[0] ?? '',
+            instance(args[1] ?? ''),
+            ...args.slice(2),
+          )
+        case 'device-bad-name':
+          return t('api-device-bad-name', ...args)
+        // Brief 19, 19 G.18: the device the profile names is outside the
+        // instance's server profile. The args are [profile, instance, key,
+        // device].
+        case 'model-profile-device-outside':
+          return t(
+            'api-model-profile-device-outside',
+            args[0] ?? '',
+            instance(args[1] ?? ''),
+            ...args.slice(2),
+          )
+        case 'tensor-split-format':
+          return t('api-tensor-split-format', ...args)
+        // Brief 22, IP5.7: the setting is the instance profile entry's, so the
+        // bff refuses it by name. The name is the 422's `field`, which
+        // `refusalOf` reads beside the args.
+        case 'model-profile-placement-key':
+          return t('api-model-profile-placement-key', args[0] ?? '')
+        default:
+          return undefined
+      }
+    },
+    field: (key, args) => {
+      switch (key) {
+        case 'not-whole-number-in-range':
+        case 'comment-markers':
+        case 'not-a-number':
+        case 'not-one-of':
+        case 'not-json-object':
+        case 'min-above-max':
+          return args[0]
+        case 'fit-target-format':
+          return 'fit-target'
+        case 'moe-cache-with-tensor-split':
+          return 'moe-cache-mib'
+        case 'load-on-startup-over-max':
+        case 'load-on-startup-unlimited':
+          return 'load-on-startup'
+        case 'model-profile-no-model':
+          return 'model'
+        // Brief 14 GD1.11: the reply names the key, `device`, `device-draft` or
+        // `mmproj-device`; the GPUs fieldset speaks for `device`.
+        case 'device-bad-name':
+          return args[0]
+        // Brief 19, 19 G.18: the L4 route names the device select in `args[2]`
+        // (its args are [profile, instance, key, device]); the reply's `field`
+        // answers for it when it carries one.
+        case 'model-profile-device-outside':
+          return args[2]
+        case 'tensor-split-format':
+          return 'tensor-split'
+        // Brief 22, IP5.7: the key names the setting, and the reply names it too.
+        case 'model-profile-placement-key':
+          return args[0]
+        // Brief 21 TP2, 21 T.12: the card owns the key, so the fallback names it
+        // and the page answers on the rule the args point at.
+        case 'override-no-pattern':
+        case 'override-no-device':
+        case 'override-tensor-space':
+        case 'override-bad-device':
+          return 'override-tensor'
+        default:
+          return undefined
+      }
+    },
+  }
 }
 
 /** The model profile save's keys, beside the shared ones `saveAnswer` reads
- * (145, 146). The 404 text takes the id of the page: the bff sends empty `args`
- * for an id no model profile can carry, and the id it echoes is not the one the
- * user came for (146). */
-function modelProfileKey(key: string, id: string): SaveAnswer | undefined {
+ * (145, 146). The 404 text names nothing: the profile is gone (28 V2b.5). */
+function modelProfileKey(key: string, args: string[]): SaveAnswer | undefined {
   switch (key) {
     case 'model-profile-changed-elsewhere':
       return { kind: 'changed-elsewhere' }
     case 'no-model-profile-named':
-      return { kind: 'failed', text: t('api-no-model-profile-named', id) }
+      return { kind: 'failed', text: t('api-no-model-profile-named') }
+    // 28 V2b.6: the name is changed with the pencil, never as a setting.
+    case 'model-profile-name-key':
+      return {
+        kind: 'failed',
+        text: t('api-model-profile-name-key', args[0] ?? ''),
+      }
     // 22 E.6: a listing the bff made on Save failed: the bar's alert, nothing
     // marked in the picker, the edits kept.
     case 'hf-unreachable':
@@ -662,6 +754,7 @@ async function sendModelProfileSave(
   id: string,
   revision: string,
   values: Record<string, string | null>,
+  instance: (id: string) => string,
 ): Promise<SaveAnswer> {
   let reply
   try {
@@ -674,7 +767,11 @@ async function sendModelProfileSave(
     // The fe's own 120 s limit of a PUT (148, D7).
     return { kind: 'failed', text: sendFailure(e) }
   }
-  return saveAnswer(reply, (key) => modelProfileKey(key, id), REFUSALS)
+  return saveAnswer(
+    reply,
+    (key, args) => modelProfileKey(key, args),
+    refusalsFor(instance),
+  )
 }
 
 /** The loaded model profile as a form: the settings of 2e, the two Embeddings
@@ -717,6 +814,7 @@ function Content({
   onInstances: () => void
 }) {
   const fid = useId()
+  const names = useNames()
   // The instance profiles that list the model (IP5.0): the head's Used by row,
   // the placement note's link, and the reason the Delete cannot act (IP5.6). A
   // read that names none is a profile nobody lists, the list's rule (IP5.3).
@@ -912,7 +1010,7 @@ function Content({
   // reason as the description (22 D4.2), never hidden. IP5.6: what switches it
   // off is an instance profile listing the model, the same rule and the same
   // reason the list's row minus carries (IP5.3, `modelProfileDelete.ts`).
-  const canDelete = !modelProfileInUse(doc.usedBy)
+  const canDelete = !modelProfileInUse(doc.usedBy) && doc.name !== null
 
   /** The bar's Delete pressed (22 D4.10): it opens the confirm, and is the
    *  place Cancel and Escape bring the focus back to. A pressed Delete that
@@ -1123,7 +1221,12 @@ function Content({
     setPhase('saving')
     alerts.setAlert(null)
     fields.set({})
-    const answer = await sendModelProfileSave(doc.id, loaded.revision, values)
+    const answer = await sendModelProfileSave(
+      doc.id,
+      loaded.revision,
+      values,
+      nameOf,
+    )
     saving.current = false
     if (answer.kind === 'saved') {
       const next = {
@@ -1396,7 +1499,9 @@ function Content({
             {usedBy.map((one, n) => (
               <Fragment key={one}>
                 {n > 0 && ', '}
-                <a href={instanceProfileHref(one)}>{one}</a>
+                <a href={instanceProfileHref(one)}>
+                  {names.nameOf('instance', one) ?? t('name-unread')}
+                </a>
               </Fragment>
             ))}
           </dd>
@@ -1411,7 +1516,10 @@ function Content({
           <>
             {' '}
             <a href={instanceProfileModelHref(usedBy[0]!, doc.id)}>
-              {t('model-profile-placement-link', usedBy[0]!)}
+              {t(
+                'model-profile-placement-link',
+                names.nameOf('instance', usedBy[0]!) ?? t('name-unread'),
+              )}
             </a>
           </>
         )}
@@ -1629,7 +1737,14 @@ function Content({
           onDelete={openDelete}
           deleteDisabled={!canDelete}
           deleteExpanded={confirming}
-          deleteHint={modelProfileInUseReason(doc.usedBy) ?? undefined}
+          deleteHint={
+            doc.name === null
+              ? t('names-failed')
+              : (modelProfileInUseReason(doc.usedBy) ?? undefined)
+          }
+          deleteReasonId={
+            doc.name === null ? 'model-profile-names-status' : undefined
+          }
           restartNames={restart.map((id) => nameOf(id)).join(', ')}
         >
           {/* 16 17d.4a: the restart the save left to make, a row of the bar
@@ -1649,7 +1764,7 @@ function Content({
           )}
           {canDelete && confirming && (
             <ConfirmDelete
-              id={doc.id}
+              name={doc.name ?? ''}
               status={deleteStatus}
               alert={deleteAlert}
               running={deleting}
@@ -1695,7 +1810,7 @@ function Content({
  *  mounted while the delete is asked, so its words and its alert are its own:
  *  closing it clears all of them. */
 function ConfirmDelete({
-  id,
+  name,
   status,
   alert,
   running,
@@ -1703,8 +1818,8 @@ function ConfirmDelete({
   onCancel,
   onSignIn,
 }: {
-  /** The model profile's id, named in the question. */
-  id: string
+  /** The model profile's name, named in the question (28 V2b.4). */
+  name: string
   status: string
   alert: { text: string; signIn: boolean } | null
   /** True while the delete runs: both buttons go inactive, Escape is inert. */
@@ -1730,7 +1845,7 @@ function ConfirmDelete({
         if (e.key === 'Escape' && !running) onCancel()
       }}
     >
-      <p id={questionId}>{t('model-profile-delete-question', id)}</p>
+      <p id={questionId}>{t('model-profile-delete-question', name)}</p>
       <div className="save-actions">
         <button
           type="button"

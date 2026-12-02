@@ -303,7 +303,7 @@ function sentPut(bff: ReturnType<typeof fakeBff>, path: string): unknown[] {
 /** The instance profile section of 26.13, with its link. */
 async function profileSection(main: HTMLElement): Promise<HTMLElement> {
   const s = await section(main, 'instance-profile-title')
-  await within(s).findByRole('link', { name: 'default' })
+  await within(s).findByRole('link', { name: 'Default profile' })
   return s
 }
 
@@ -360,7 +360,7 @@ test('26.13: the page has a section named instance-profile-title that names the 
     level: 2,
     name: words('instance-profile-title'),
   })
-  const link = within(s).getByRole('link', { name: 'default' })
+  const link = within(s).getByRole('link', { name: 'Default profile' })
   expect(before(h2, link), 'the link is under the heading').toBe(true)
   expect(
     link.getAttribute('href'),
@@ -384,7 +384,7 @@ test('26.13: the Switch to field is named instance-profile-switch-label, lists e
   const s = await profileSection(main)
   const select = profileSelect(s)
   const button = profileButton(s)
-  const link = within(s).getByRole('link', { name: 'default' })
+  const link = within(s).getByRole('link', { name: 'Default profile' })
   expect(before(link, select), 'the field follows the link').toBe(true)
   expect(before(select, button), 'the button follows the select').toBe(true)
   expect(
@@ -395,9 +395,14 @@ test('26.13: the Switch to field is named instance-profile-switch-label, lists e
     text(select.options[0]!),
     'the first option is a sentence, not an empty box (IP6f review R17)',
   ).toBe(en('instance-profile-switch-choose'))
+  // 28 V2b.3: each option is its profile's name, valued by its id (26.6).
   expect(
     [...select.options].slice(1).map((o) => text(o)),
-    'each option is its id alone, as 26.6 R8 rules for the select this copies',
+    'each option is its name, as 26.6 R8 rules for the select this copies',
+  ).toEqual(['Coder profile', 'Lab profile'])
+  expect(
+    [...select.options].slice(1).map((o) => o.value),
+    'each option is valued by its id',
   ).toEqual(['coder', 'lab'])
   expect(
     [...select.options].map((o) => text(o)).join(' '),
@@ -425,7 +430,7 @@ test('26.13: the field shows only when another instance profile exists: a pool o
     instanceProfiles: [POOL[0]!],
   })
   const s = await profileSection(main)
-  within(s).getByRole('link', { name: 'default' })
+  within(s).getByRole('link', { name: 'Default profile' })
   expect(
     within(s).queryByRole('combobox'),
     'no select when there is nothing to switch to',
@@ -457,14 +462,15 @@ test('26.13: the switch sends PUT .../profile with the chosen id alone, and on t
     sentPut(bff, PROFILE_PUT)[0],
     'the body names the instance profile alone',
   ).toEqual({ instanceProfile: 'coder' })
-  const sentence = words('instance-profile-switched', 'coder')
+  // 28 V2b.3: the sentence names the profile by its name.
+  const sentence = words('instance-profile-switched', 'Coder profile')
   expect(text(sectionStatus(s)), 'the status says the switch is done').toBe(
     sentence,
   )
   expect(
-    text(await within(s).findByRole('link', { name: 'coder' })),
+    text(await within(s).findByRole('link', { name: 'Coder profile' })),
     'the section names the instance profile it now runs',
-  ).toBe('coder')
+  ).toBe('Coder profile')
   await waitFor(() =>
     expect(
       bff.to('GET', '/api/instances').length,
@@ -483,7 +489,7 @@ test('26.13: a switch answered running reads instance-profile-switched-restart w
   press(profileButton(s))
   await waitFor(() => expect(sentPut(bff, PROFILE_PUT)).toHaveLength(1))
   gate.resolve(reply(200, { running: ['default'], notConverged: [] }))
-  const sentence = words('instance-profile-switched-restart', 'coder')
+  const sentence = words('instance-profile-switched-restart', 'Coder profile')
   await waitFor(() =>
     expect(text(sectionStatus(s)), 'the status asks for a restart').toBe(
       sentence,
@@ -523,9 +529,9 @@ test('26.13: the refusals go in the section alert by their own words and the sec
     await flushTasks(6)
     expect(text(alertOf(s, sentence)), sentence).toBe(sentence)
     expect(
-      text(within(s).getByRole('link', { name: 'default' })),
+      text(within(s).getByRole('link', { name: 'Default profile' })),
       `${sentence}: the section keeps the profile it runs`,
-    ).toBe('default')
+    ).toBe('Default profile')
     cleanup()
   }
   const signed = await instanceLoaded({

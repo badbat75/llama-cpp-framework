@@ -22,9 +22,11 @@ import {
   useModelSource,
 } from './ModelSource.tsx'
 import type { ModelProfile } from './ModelProfiles.tsx'
+import { useNames } from './names.ts'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { modelProfileHref } from './route.ts'
 import type { Session } from './session.ts'
+import { copyOptions } from './StartFrom.tsx'
 import SignIn from './SignIn.tsx'
 import { t } from './strings.ts'
 
@@ -51,6 +53,9 @@ const CREATE_REFUSALS: RefusalTable = {
         return t('api-comment-markers', ...args)
       case 'model-profile-no-model':
         return t('api-model-profile-no-model', ...args)
+      // 28 V2b.6: the name is changed with the pencil, never as a setting.
+      case 'model-profile-name-key':
+        return t('api-model-profile-name-key', ...args)
       default:
         return undefined
     }
@@ -133,6 +138,7 @@ function NewProfileForm({
   /** The list read again with the form left open (22 C.7). */
   onRefresh: () => void
 }) {
+  const names = useNames()
   const uid = useId()
   const titleId = `${uid}-title`
   const nameId = `${uid}-name`
@@ -306,7 +312,8 @@ function NewProfileForm({
       return
     }
     const refusal = refusalOf(reply.body, CREATE_REFUSALS)
-    const field = refusal?.field
+    // The name is changed with the pencil, so its refusal marks no field (28 V2b.6).
+    const field = key === 'model-profile-name-key' ? undefined : refusal?.field
     // The field the reply names, as this form's own key: the two Hugging Face
     // spellings are the one repo field (22 C.6).
     const at =
@@ -484,9 +491,14 @@ function NewProfileForm({
                   })}
             >
               <option value="">{t('model-profile-copy-choose')}</option>
-              {rows.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.id}
+              {copyOptions(
+                rows.map((r) => ({
+                  id: r.id,
+                  name: r.name ?? names.nameOf('model', r.id),
+                })),
+              ).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
                 </option>
               ))}
             </select>

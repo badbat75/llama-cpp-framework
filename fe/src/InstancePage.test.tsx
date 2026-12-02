@@ -340,9 +340,13 @@ test('1a.24: 403 and 503 show their api- message in place of the form', async ()
     const main = screen.getByRole('main')
     expect(await within(main).findByText(english), key).toBeTruthy()
     expect(within(serverSection(main)).queryByRole('group'), key).toBeNull()
-    // In place of the form: the page and its Server section stay.
+    // In place of the form: the page and its Server section stay. No name is
+    // read, so the h1 is the kind's heading (28 V2b.2).
     expect(
-      within(main).getByRole('heading', { level: 1, name: 'default' }),
+      within(main).getByRole('heading', {
+        level: 1,
+        name: en('server-profile-heading'),
+      }),
       key,
     ).toBeTruthy()
     expect(
@@ -468,14 +472,12 @@ test('1a.22 (17a.10): no tab list; the Instance profile section follows the head
 
 // ── The Server section ──────────────────────────────────────────────────
 
-test('1a.23: the section has its h2 and the intro naming server@<id>.ini', async () => {
+test('1a.23: the section has its h2 and the intro (28 V2b: it names no file)', async () => {
   const main = await loaded()
   expect(
     within(main).getByRole('heading', { level: 2, name: en('server-title') }),
   ).toBeTruthy()
-  expect(
-    within(main).getByText(en('server-profile-intro', 'server@default.ini')),
-  ).toBeTruthy()
+  expect(within(main).getByText(en('server-profile-intro'))).toBeTruthy()
 })
 
 test('1a.25: the cards and their fields come in the order of section 5.1', async () => {
@@ -1179,8 +1181,9 @@ const TAB_PATH_INSTANCE = [
 const TAB_PATH_FORM = [
   ...SHELL,
   en('server-profile-back'),
-  // 17a.5: the one Value row, the instance that runs this profile.
-  'default',
+  // 17a.5: the one Value row, the instance that runs this profile, by its name
+  // (28 V2b.3).
+  'Main profile',
   // 23 K.14, K.1: the Cards group, then each card's toggle before its fields.
   en('cards-expand-all'),
   en('cards-collapse-all'),
@@ -1271,7 +1274,14 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
 })
 
 test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of the editable form in table order, then the save bar at the end of the form', async () => {
-  const main = await loaded({ devices: DEVICES })
+  const main = await loaded({
+    devices: DEVICES,
+    profileNames: {
+      server: {},
+      instance: { default: 'Main profile' },
+      model: {},
+    },
+  })
   await waitFor(() =>
     expect(within(main).queryByText(en('server-devices-loading'))).toBeNull(),
   )
@@ -1357,14 +1367,21 @@ test('16 17a.10: the instance page reads and writes no server file, and shows no
   ).toEqual([])
 })
 
-test('16 17a.10 (as 26.13 amends it): the Instance profile section follows every list answer: a polled answer that gives the instance a profile adds the link named by its id', async () => {
+test('16 17a.10 (as 26.13 amends it): the Instance profile section follows every list answer: a polled answer that gives the instance a profile adds the link named by that profile’s name', async () => {
   // The section follows the polls, and the polls run on fake seconds
   // (IDLE_MS): the clock is faked, so the test steps onto the next read.
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
     // The test owns the fake bff (loadedInstance() stubs one of its own), so
     // the page is opened here.
-    const bff = fakeBff()
+    const bff = fakeBff({
+      // 28 V2b.3: the link says the profile's name, never its id.
+      profileNames: {
+        server: {},
+        instance: { 'edge-01': 'Edge profile' },
+        model: {},
+      },
+    })
     startAt('#/instances/default')
     render(<App />)
     const main = screen.getByRole('main')
@@ -1391,7 +1408,9 @@ test('16 17a.10 (as 26.13 amends it): the Instance profile section follows every
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6_000)
     })
-    const link = await within(section).findByRole('link', { name: 'edge-01' })
+    const link = await within(section).findByRole('link', {
+      name: 'Edge profile',
+    })
     expect(link.getAttribute('href')).toBe(instanceProfileHref('edge-01'))
   } finally {
     vi.useRealTimers()

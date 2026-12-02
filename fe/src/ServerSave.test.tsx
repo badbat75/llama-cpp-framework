@@ -892,7 +892,7 @@ test('16 17a.7: client-no-server-profile on the PUT says server-profile-not-foun
   })
   editPort(main)
   await save(main, bff)
-  const text = en('server-profile-not-found', 'default')
+  const text = en('server-profile-gone')
   await within(main).findByText(text)
   expectAlert(main, text)
   // The page is not replaced: header, section and form stay.
@@ -2346,7 +2346,15 @@ test('1b 6: the save bar status is one live region, present before its text chan
 })
 
 test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the back link and the Used by link, then the enabled controls field by field, and the bar’s Discard, Save changes and Delete last', async () => {
-  const { bff, main } = await loaded({ devices: DEVICES })
+  const { bff, main } = await loaded({
+    devices: DEVICES,
+    // 28 V2b.3: the Used by link says the instance profile's name.
+    profileNames: {
+      server: {},
+      instance: { default: 'Main profile' },
+      model: {},
+    },
+  })
   await devicesSettled(bff, main)
   const nav = screen.getByRole('navigation', { name: en('nav-label') })
   await within(nav).findByRole('link', { name: 'coder' })
@@ -2362,7 +2370,7 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       'All server profiles',
       within(main).getByRole('link', { name: en('server-profile-back') }),
     ],
-    ['Used by link', within(main).getByRole('link', { name: 'default' })],
+    ['Used by link', within(main).getByRole('link', { name: 'Main profile' })],
     // 26.16: no Port and no Bind to, the address is the instance's.
     ['Expand all', controls(main).expand],
     ['Collapse all', controls(main).collapse],

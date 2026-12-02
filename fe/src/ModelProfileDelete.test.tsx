@@ -548,7 +548,7 @@ test('22 D.6: a 404 no-model-profile-named shows its text in the group’s alert
     alert.closest('[role="alert"]'),
     'the text is in the group’s alert',
   ).not.toBeNull()
-  const gone = await within(main).findByText(en('model-profile-not-found', ID))
+  const gone = await within(main).findByText(en('model-profile-gone'))
   expect(gone.tagName, 'one paragraph').toBe('P')
   expect(gone.getAttribute('tabindex'), 'a place the focus can take').toBe('-1')
   // The focus is an effect after the render the finder resolves on (as D.7).
@@ -588,7 +588,7 @@ test('22 D.7: a 504 client-timeout shows delete-unknown in the group’s alert a
     alertTexts(group).join(' '),
     'a 504 is never request-failed (17f.10)',
   ).not.toContain(en('request-failed'))
-  const gone = await within(main).findByText(en('model-profile-not-found', ID))
+  const gone = await within(main).findByText(en('model-profile-gone'))
   expect(gone.getAttribute('tabindex'), 'the not-found paragraph').toBe('-1')
   // The paragraph's focus arrives with the effect after the render the finder
   // resolves on: a synchronous activeElement read reds only under load.
@@ -614,7 +614,7 @@ test('22 D.7: a 504 client-timeout shows delete-unknown in the group’s alert a
     'and it is still not request-failed',
   ).toBeNull()
   expect(
-    within(second.main).queryByText(en('model-profile-not-found', ID)),
+    within(second.main).queryByText(en('model-profile-gone')),
     'the page is not the not-found state',
   ).toBeNull()
   await within(second.main).findByRole('button', {

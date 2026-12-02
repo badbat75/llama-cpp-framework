@@ -50,6 +50,14 @@ afterEach(() => {
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /** The page, read from the stub. `usedBy` is who lists the model (IP5.0). */
+/** The names the page reads for its instance profiles (28 V2b.3): the Used by
+ * row and the placement link say these, never the ids. */
+const PROFILE_NAMES = {
+  server: {},
+  instance: { unassigned: 'Spare profile', default: 'Main profile' },
+  model: {},
+}
+
 async function page(options: BffOptions = {}, usedBy: string[] = []) {
   const bff = fakeBff({
     instances: INSTANCES,
@@ -191,7 +199,10 @@ test('IP5.0: the page reads a document that carries usedBy and no enabled', asyn
 // ── IP5.4: the head ─────────────────────────────────────────────────────
 
 test('IP5.4: the page has no switch, and its head Used by row lists the instance profiles that use the model', async () => {
-  const { main } = await page({}, ['unassigned', 'default'])
+  const { main } = await page({ profileNames: PROFILE_NAMES }, [
+    'unassigned',
+    'default',
+  ])
   expect(
     [...main.querySelectorAll('[role="switch"]')],
     'IP5.4: a model profile has no on/off state, so the page shows no switch',
@@ -201,8 +212,8 @@ test('IP5.4: the page has no switch, and its head Used by row lists the instance
     links(dd),
     'IP5.4: the head names the same instance profiles as the list, each reaching its entry page',
   ).toEqual([
-    { text: 'unassigned', href: '#/profiles/instance/unassigned' },
-    { text: 'default', href: '#/profiles/instance/default' },
+    { text: 'Spare profile', href: '#/profiles/instance/unassigned' },
+    { text: 'Main profile', href: '#/profiles/instance/default' },
   ])
 })
 
@@ -332,7 +343,10 @@ test('IP5.5: the page reads no model file facts and no GPU list: they belong to 
 // ── IP5.5: the note under the head ──────────────────────────────────────
 
 test('IP5.5: the note under the head says where the placement lives, and links to the first instance profile that lists the model', async () => {
-  const { main } = await page({}, ['default', 'unassigned'])
+  const { main } = await page({ profileNames: PROFILE_NAMES }, [
+    'default',
+    'unassigned',
+  ])
   const note = [...main.querySelectorAll('p.intro')].find((p) =>
     (p.textContent ?? '').includes(en('model-profile-placement-elsewhere')),
   )
@@ -342,9 +356,9 @@ test('IP5.5: the note under the head says where the placement lives, and links t
   ).not.toBeUndefined()
   expect(
     links(note!.parentElement!),
-    'IP5.5: the first instance profile’s entry page follows as a link named by the key, with the id in it',
+    'IP5.5: the first instance profile’s entry page follows as a link named by the key, with its name in it',
   ).toContainEqual({
-    text: en('model-profile-placement-link', 'default'),
+    text: en('model-profile-placement-link', 'Main profile'),
     href: `#/profiles/instance/default/models/${MODEL_PROFILE_ID}`,
   })
 })

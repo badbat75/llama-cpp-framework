@@ -157,9 +157,7 @@ test('23 K.13: a value that is not an array of strings means the defaults', asyn
 test('23 K.14: the Cards group stands after the Server section’s intro and before Network, and Collapse all and Expand all close and open the five cards, storing them, the focus staying on the button', async () => {
   const main = await openPage()
   const g = group(main)
-  const intro = within(main).getByText(
-    en('server-profile-intro', 'server@default.ini'),
-  )
+  const intro = within(main).getByText(en('server-profile-intro'))
   expect(before(intro, g), 'after the intro').toBe(true)
   expect(before(g, cardOf('server-network').h3), 'before Network').toBe(true)
   const { expand, collapse } = controls(main)
@@ -233,9 +231,16 @@ test('23 K.15: a refusal naming a field opens its card before the focus, and one
 // ── 23 K.16: what stays outside ─────────────────────────────────────────────
 
 test('23 K.16: the Used by row and the Delete stay outside every card and are shown with every card closed', async () => {
-  const main = await openPage()
+  // 28 V2b.3: the names store holds the instance profile's name, the link says it.
+  const main = await openPage(undefined, {
+    profileNames: {
+      server: {},
+      instance: { default: 'Main profile' },
+      model: {},
+    },
+  })
   press(controls(main).collapse)
-  const used = within(main).getByRole('link', { name: 'default' })
+  const used = within(main).getByRole('link', { name: 'Main profile' })
   const del = within(main).getByRole('button', {
     name: en('server-profile-delete'),
   })

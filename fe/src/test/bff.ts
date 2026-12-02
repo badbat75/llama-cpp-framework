@@ -102,8 +102,6 @@ export const EN: Record<string, string> = {
   // Brief 16 slice 17a: the Server form moves from the instance page to a
   // server profile's page, and its intro names the profile's file; the key is
   // new and `server-intro` is gone with the same slice (17a.12).
-  'server-profile-intro':
-    'llama-server settings of the instance that runs this server profile, shared by every model it serves ({0}). Per-model settings belong to the model profiles.',
   'server-loading': 'Loading the server settings…',
   'server-load-failed': 'The server settings could not be read.',
   // Brief 16 slice 17a: the server profiles list and a profile's page.
@@ -205,10 +203,6 @@ export const EN: Record<string, string> = {
   // device, not an instance, so its own key says the chosen server profile.
   'api-instance-profile-device-outside':
     "Model profile {0} sets {1} = {2}, a GPU outside the Devices of the chosen server profile. Change that setting on the model's entry, or choose another server profile.",
-  'api-no-server-profile-named':
-    'There is no server profile {0}: it was deleted elsewhere.',
-  'api-no-instance-profile-named':
-    'There is no instance profile {0}: it was deleted elsewhere.',
   'api-instance-profile-model-listed':
     'This instance profile already lists {0}.',
   'api-no-instance-profile-model':
@@ -280,6 +274,10 @@ export const EN: Record<string, string> = {
   'instance-profile-entry-model-link': 'Model profile {0}',
   'instance-profile-entry-missing': '{0} is not in the instance profile {1}.',
   'instance-profile-entry-devices-of': 'The devices of the server profile {0}.',
+  // Brief 28 (V2b.2, V2b.3, V2b.5): the keys the names tests read, as en_US.json has them.
+  'instance-profile-back': 'All instance profiles',
+  'instance-profile-entry-gpu-intro':
+    'Which GPUs run this model in this instance profile, and how much each holds.',
   // The refusal reasons of 26.8 whose sentence section 3 does not give stay out
   // of this mirror: their words are the coder's to write, and
   // InstanceProfiles2.test.tsx reads them from strings/en_US.json with `words`
@@ -287,7 +285,6 @@ export const EN: Record<string, string> = {
   // 22 D4.12: the page's status row and its two sentences leave with 22 D4.9
   // (`server-profile-unused` and `server-profile-used-by` are gone); the list's
   // Used by cell keeps `server-profiles-unused` and gains the row's −.
-  'server-profile-not-found': 'There is no server profile named {0}.',
   'server-folder-unused-default':
     'unset: the instance that runs this profile uses its own folder',
   'instance-server-none': 'None',
@@ -458,6 +455,25 @@ export const EN: Record<string, string> = {
   'name-unread': 'Name not read',
   'names-failed':
     'Some names could not be read. Profiles with no name shown cannot be renamed or deleted now.',
+  // Brief 28, V2b (section 2): the headings and the gone texts of the profile pages.
+  'server-profile-heading': 'Server profile',
+  'instance-profile-heading': 'Instance profile',
+  'model-profile-heading': 'Model profile',
+  'server-profile-gone':
+    'This server profile does not exist: it may have been deleted elsewhere.',
+  'instance-profile-gone':
+    'This instance profile does not exist: it may have been deleted elsewhere.',
+  'model-profile-gone':
+    'This model profile does not exist: it may have been deleted elsewhere.',
+  'api-model-profile-name-key':
+    "{0} is the profile's name: change it with the pencil beside the name, not as a setting.",
+  'api-no-server-profile-named': 'The server profile was deleted elsewhere.',
+  'api-no-instance-profile-named':
+    'The instance profile was deleted elsewhere.',
+  'api-no-model-profile-named':
+    'The model profile was deleted elsewhere. Open the list of all model profiles again to see them as they are.',
+  'server-profile-intro':
+    'llama-server settings of the instance that runs this server profile, shared by every model it serves. Per-model settings belong to the model profiles.',
   'instances-failed': 'The instances could not be read.',
   'instances-manager-unavailable':
     'The manager is not running or does not answer.',
@@ -785,17 +801,11 @@ export const EN: Record<string, string> = {
   'model-profiles-filter-clear': 'Clear filter',
   'model-profiles-filter-count': 'Model profiles shown: {0} of {1}.',
   'model-profiles-no-match': 'No model profiles match the filter.',
-  // IP5.8: the list's on/off switch (slice 2c) and its words are gone: a model
-  // profile is served by the instance profiles that list it, and the Used by
-  // column says them.
-  'api-no-model-profile-named':
-    'There is no model profile named {0} any more: it was renamed or deleted elsewhere. Open the list of all model profiles again to see them as they are.',
   // Slice 2d (fe/briefs/02-models.md, section 2d.10): the model profile page, the
   // keys the criteria of 2d.1 to 2d.4 use, and those of the content (2d.5 to 2d.8).
   'model-profile-back': 'All model profiles',
   'model-profile-loading': 'Loading the model profile…',
   'model-profile-load-failed': 'The model profile could not be read.',
-  'model-profile-not-found': 'There is no model profile named {0}.',
   // Slice 22D (fe/briefs/22-model-sources.md, section 2): deleting a model
   // profile from its page. `delete-unknown` is 17f's text, brought by 22D.
   'model-profile-delete': 'Delete model profile',
@@ -2846,6 +2856,28 @@ function answer(a: Answer, init?: RequestInit): Promise<Response> {
   return Promise.resolve(typeof a === 'function' ? a(init) : a)
 }
 
+/**
+ * A single profile's read answers its id as `name` when its body names none:
+ * the bff always sends one (28 V2b), so a fixture body that leaves it out reads
+ * as the profile named by its id. A refusal and a body that is no object pass.
+ */
+async function withName(
+  id: string,
+  res: Promise<Response> | Response,
+): Promise<Response> {
+  const r = await res
+  if (!r.ok) return r
+  let body: unknown
+  try {
+    body = await r.clone().json()
+  } catch {
+    return r
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return r
+  if ('name' in body) return r
+  return reply(r.status, { ...body, name: id })
+}
+
 /** Stubs fetch with a fake bff; returns the calls it saw. */
 export function fakeBff(options: BffOptions = {}) {
   const calls: Call[] = []
@@ -3136,10 +3168,13 @@ export function fakeBff(options: BffOptions = {}) {
       route,
     )
     if (instanceProfileRead) {
-      return answer(
-        options.instanceProfile ??
-          (() => reply(404, { key: 'no-instance-profile-named', args: [] })),
-        init,
+      return withName(
+        decodeURIComponent(instanceProfileRead[1]!),
+        answer(
+          options.instanceProfile ??
+            (() => reply(404, { key: 'no-instance-profile-named', args: [] })),
+          init,
+        ),
       )
     }
     const instanceProfileDelete =
@@ -3224,7 +3259,8 @@ export function fakeBff(options: BffOptions = {}) {
     const modelProfileRead = /^GET \/api\/profiles\/model\/([^/]+)$/.exec(route)
     if (modelProfileRead) {
       const id = decodeURIComponent(modelProfileRead[1]!)
-      return Promise.resolve(
+      return withName(
+        id,
         options.modelProfile
           ? options.modelProfile(id, init)
           : reply(200, modelProfileDoc({}, { id })),
@@ -3235,7 +3271,8 @@ export function fakeBff(options: BffOptions = {}) {
     )
     if (serverProfileRead) {
       const id = decodeURIComponent(serverProfileRead[1]!)
-      return Promise.resolve(
+      return withName(
+        id,
         options.serverProfile
           ? options.serverProfile(id, init)
           : reply(200, serverProfileDoc()),

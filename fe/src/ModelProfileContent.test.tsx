@@ -540,6 +540,9 @@ test('2d.79: a screen reader: the h1 is the id at level 1, the Engine row of the
       .filter(
         (s) =>
           s.closest('.save-bar') === null &&
+          // 28 V2b: the names status of the page is always there, empty until
+          // a name is unread: only a status with text counts.
+          (s.textContent ?? '') !== '' &&
           // 23 K.7: the group of Expand all and Collapse all holds a status
           // of its own, empty at rest (CollapsibleCards1 pins it).
           s.closest('[role="group"]')?.getAttribute('aria-label') !==

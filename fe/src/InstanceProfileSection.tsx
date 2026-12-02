@@ -12,6 +12,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { Hint } from './Field.tsx'
 import { readInstanceProfileIds, type ProfileIds } from './Instances.tsx'
+import { NamesFailed } from './NamesFailed.tsx'
+import { useNames } from './names.ts'
 import { instanceProfileHref } from './route.ts'
 import { t } from './strings.ts'
 
@@ -117,10 +119,34 @@ export function InstanceProfileSection({
     void readInstanceProfileIds().then(setPool)
   }, [renewals])
 
+  // The name of a profile: the pool's row, else the app's store (28 V2a.5). A
+  // profile with no name is not offered (28 V2b.3), and no id is shown (28 V2b.1).
+  const names = useNames()
+  const named: Record<string, string> =
+    pool !== undefined && 'ids' in pool ? pool.names : {}
+  const nameOf = (one: string): string | null =>
+    named[one] ?? names.nameOf('instance', one)
+  // Nothing is said while the first names read is awaited (28 V2a.3).
+  const shownOf = (one: string): string =>
+    nameOf(one) ?? (names.names === null ? '' : t('name-unread'))
   const others =
     pool !== undefined && 'ids' in pool
-      ? pool.ids.filter((one) => one !== current)
+      ? pool.ids.filter((one) => one !== current && nameOf(one) !== null)
       : []
+  // The others that have no name: when none is left to offer, names-failed says
+  // why (28 V2b.3).
+  const unnamedOthers =
+    pool !== undefined &&
+    'ids' in pool &&
+    names.names !== null &&
+    pool.ids.some((one) => one !== current && nameOf(one) === null)
+  // The current profile's name is unread: names-failed and Read again sit under
+  // its link (28 V2b.2).
+  const currentUnread =
+    current !== null &&
+    pool !== undefined &&
+    names.names !== null &&
+    nameOf(current) === null
   const canSwitch = !busy && chosen !== ''
 
   const send = async () => {
@@ -134,8 +160,8 @@ export function InstanceProfileSection({
       setChosen('')
       setStatus(
         result.running.length > 0
-          ? t('instance-profile-switched-restart', profile)
-          : t('instance-profile-switched', profile),
+          ? t('instance-profile-switched-restart', shownOf(profile))
+          : t('instance-profile-switched', shownOf(profile)),
       )
       onSwitched()
       readAgain()
@@ -148,11 +174,17 @@ export function InstanceProfileSection({
   return (
     <section className="instance-server-switch">
       <h2>{t('instance-profile-title')}</h2>
-      {current !== null && (
+      {current !== null && pool !== undefined && (
         <p>
-          <a href={instanceProfileHref(current)}>{current}</a>
+          <a href={instanceProfileHref(current)}>{shownOf(current)}</a>
         </p>
       )}
+      {(currentUnread || (others.length === 0 && unnamedOthers)) && (
+        <p>{t('names-failed')}</p>
+      )}
+      <NamesFailed
+        unread={currentUnread || (others.length === 0 && unnamedOthers)}
+      />
       {others.length > 0 && (
         <div className="field">
           <div className="field-label">
@@ -174,7 +206,7 @@ export function InstanceProfileSection({
               <option value="">{t('instance-profile-switch-choose')}</option>
               {others.map((one) => (
                 <option key={one} value={one}>
-                  {one}
+                  {nameOf(one)}
                 </option>
               ))}
             </select>

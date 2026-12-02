@@ -33,7 +33,12 @@ import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
-import { CopyField, StartFromRadios, type Source } from './StartFrom.tsx'
+import {
+  CopyField,
+  copyOptions,
+  StartFromRadios,
+  type Source,
+} from './StartFrom.tsx'
 import {
   ConfirmRow,
   DeleteReasons,
@@ -75,6 +80,7 @@ function rowOf(value: unknown): InstanceProfile | null {
       : []
   return {
     id: item.id,
+    name: typeof item.name === 'string' ? item.name : undefined,
     server: typeof item.server === 'string' ? item.server : '',
     models: words(item.models),
     usedBy: words(item.usedBy),
@@ -637,6 +643,11 @@ function CreateForm({
   onRenewed: (session: Session) => boolean
   onReload: () => void
 }) {
+  const poolNames = useNames()
+  // The pool's names: a profile with no name is left out (28 V2b.3).
+  const serverOptions = copyOptions(
+    servers.map((id) => ({ id, name: poolNames.nameOf('server', id) })),
+  )
   const uid = useId()
   const titleId = `${uid}-title`
   const [name, setName] = useState('')
@@ -887,9 +898,9 @@ function CreateForm({
                 }}
               >
                 <option value="">{t('instance-profile-server-choose')}</option>
-                {servers.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
+                {serverOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
                   </option>
                 ))}
               </select>
@@ -905,7 +916,12 @@ function CreateForm({
             label={t('instance-profile-copy-from')}
             hint={t('instance-profile-copy-hint')}
             choose={t('instance-profile-copy-choose')}
-            ids={rows.map((row) => row.id)}
+            options={copyOptions(
+              rows.map((p) => ({
+                id: p.id,
+                name: p.name ?? poolNames.nameOf('instance', p.id),
+              })),
+            )}
             value={from}
             error={errors.from}
             hidden={source !== 'copy'}

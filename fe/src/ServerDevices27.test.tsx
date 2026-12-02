@@ -50,7 +50,16 @@ async function flushTasks(n = 2) {
 
 /** The page, with its Server form loaded. */
 async function loaded(options: BffOptions = {}) {
-  const bff = fakeBff(options)
+  // The default document is used by the instance profile `default`: its name is
+  // in the store, so the page's references are named (28 V2b.3).
+  const bff = fakeBff({
+    profileNames: {
+      server: {},
+      instance: { default: 'Main profile' },
+      model: {},
+    },
+    ...options,
+  })
   render(<App />)
   const main = screen.getByRole('main')
   await within(main).findByRole('heading', {

@@ -51,6 +51,14 @@ const OTHER = 'edge-box'
 const OTHER_ROUTE = `/api/profiles/server/${OTHER}`
 /** The instance that takes the profile in 17b.9's 409. */
 const TAKEN = 'coder'
+/** The instance profile TAKEN is named: the refusal's arg and the Used by link
+ * say this name (28 V2b.3, V2b.5), never the id. */
+const TAKEN_NAME = 'Coder profile'
+const NAMES = {
+  server: {},
+  instance: { [TAKEN]: TAKEN_NAME },
+  model: {},
+}
 
 let dialogs: ReturnType<typeof stubDialog>
 
@@ -253,9 +261,7 @@ test('16 17b.6 (as 22 D4.9, 22 D4.10 and 22 D4.30 amend it): the status row of 2
   // The intro, the paragraph between the h2 and the bar (16 17a.5 reads it
   // too): 22 D2.5 says the bar starts after it, so the bar's place is pinned
   // against the intro itself, not only against the h2 (the 22D4 review).
-  const intro = within(main).getByText(
-    en('server-profile-intro', `server@${ID}.ini`),
-  )
+  const intro = within(main).getByText(en('server-profile-intro'))
   expect(intro.tagName, 'the Server intro is a paragraph').toBe('P')
   expect(before(h2, intro), 'the intro follows the Server h2').toBe(true)
   expect(
@@ -301,7 +307,11 @@ test('16 17b.6 (as 22 D4.9, 22 D4.10 and 22 D4.30 amend it): the status row of 2
   fakeBff({ serverProfile: () => gate.promise })
   render(<App />)
   const m = screen.getByRole('main')
-  await within(m).findByRole('heading', { level: 1, name: ID })
+  // 28 V2b.1: while the document is open the h1 is the kind's heading.
+  await within(m).findByRole('heading', {
+    level: 1,
+    name: en('server-profile-heading'),
+  })
   expect(
     within(m).queryByRole('button', { name: en('server-profile-delete') }),
     'nothing while the document is open',
@@ -310,6 +320,10 @@ test('16 17b.6 (as 22 D4.9, 22 D4.10 and 22 D4.30 amend it): the status row of 2
   const off = await within(m).findByRole('button', {
     name: en('server-profile-delete'),
   })
+  expect(
+    within(m).getByRole('heading', { level: 1, name: ID }),
+    '28 V2b.1: the name replaces the kind heading once read',
+  ).toBeTruthy()
   expect(
     off.getAttribute('aria-disabled'),
     '22 D4.10: unused, so the delete can act',
@@ -534,27 +548,28 @@ test('16 17b.8: after a delete of one profile the address of another is read and
 test('16 17b.9 (as 22 D4.11 amends it): a 409 client-server-profile-in-use shows its text in the group’s alert, and the document is read again: the Used by row names the instance and the bar’s Delete stays, switched off', async () => {
   let reads = 0
   const { bff, main } = await loaded({
+    profileNames: NAMES,
     serverProfile: () => (++reads === 1 ? freeDoc() : usedDoc(TAKEN)),
     serverProfileDelete: () =>
       reply(409, {
         key: 'client-server-profile-in-use',
-        args: [ID, TAKEN],
+        args: [ID, TAKEN_NAME],
       }),
   })
   const group = await confirmGroup(main)
   press(confirmIn(group, 'confirm-delete'))
   const alert = await within(group).findByText(
-    en('api-client-server-profile-in-use', ID, TAKEN),
+    en('api-client-server-profile-in-use', ID, TAKEN_NAME),
   )
   expect(
     alert.closest('[role="alert"]'),
     'the text is in the group’s alert',
   ).not.toBeNull()
   expect(group.contains(alert), 'the alert is the group’s').toBe(true)
-  await within(usedByCell(main)).findByRole('link', { name: TAKEN })
+  await within(usedByCell(main)).findByRole('link', { name: TAKEN_NAME })
   expect(
     within(usedByCell(main))
-      .getByRole('link', { name: TAKEN })
+      .getByRole('link', { name: TAKEN_NAME })
       .getAttribute('href'),
     'the row names the instance profile, at its page (26.16)',
   ).toBe(`#/profiles/instance/${TAKEN}`)
@@ -570,14 +585,15 @@ test('16 17b.9 (as 22 D4.11 amends it): a 409 client-server-profile-in-use shows
 test('16 17b.9 (as 22 D4.11 amends it): after the 409 client-server-profile-in-use and the read again, the in-use text stays in the bar’s p[role="alert"][tabindex="-1"], the Delete stays switched off and takes the focus: the focus never ends on body (17b review D2)', async () => {
   let reads = 0
   const { main } = await loaded({
+    profileNames: NAMES,
     serverProfile: () => (++reads === 1 ? freeDoc() : usedDoc(TAKEN)),
     serverProfileDelete: () =>
       reply(409, {
         key: 'client-server-profile-in-use',
-        args: [ID, TAKEN],
+        args: [ID, TAKEN_NAME],
       }),
   })
-  const text = en('api-client-server-profile-in-use', ID, TAKEN)
+  const text = en('api-client-server-profile-in-use', ID, TAKEN_NAME)
   const group = await confirmGroup(main)
   press(confirmIn(group, 'confirm-delete'))
   await within(group).findByText(text)
@@ -585,7 +601,7 @@ test('16 17b.9 (as 22 D4.11 amends it): after the 409 client-server-profile-in-u
   expect(dl, 'the Value list').not.toBeNull()
   // The read again lands: the row names the instance, the group goes with it,
   // and the alert must outlive it: it is the bar's.
-  await within(usedByCell(main)).findByRole('link', { name: TAKEN })
+  await within(usedByCell(main)).findByRole('link', { name: TAKEN_NAME })
   expect(queryConfirm(main), 'the confirm is gone').toBeNull()
   const alert = within(main).getByText(text)
   expect(alert.tagName, 'the text is in a paragraph').toBe('P')
@@ -630,7 +646,7 @@ test('16 17b.9: a 404 client-no-server-profile shows its text in the group’s a
     alert.closest('[role="alert"]'),
     'the text is in the group’s alert',
   ).not.toBeNull()
-  const gone = await within(main).findByText(en('server-profile-not-found', ID))
+  const gone = await within(main).findByText(en('server-profile-gone'))
   expect(gone, 'the page is the not-found page').toBeTruthy()
   expect(
     within(main).queryByRole('button', { name: en('server-profile-delete') }),
@@ -652,7 +668,7 @@ test('16 17b.9: after the 404 client-no-server-profile and the read again, the s
   const group = await confirmGroup(main)
   press(confirmIn(group, 'confirm-delete'))
   await within(group).findByText(en('api-client-no-server-profile'))
-  const gone = await within(main).findByText(en('server-profile-not-found', ID))
+  const gone = await within(main).findByText(en('server-profile-gone'))
   expect(gone.tagName, 'one paragraph').toBe('P')
   expect(gone.getAttribute('tabindex'), 'a place the focus can take').toBe('-1')
   expect(document.activeElement, 'it has the focus').toBe(gone)

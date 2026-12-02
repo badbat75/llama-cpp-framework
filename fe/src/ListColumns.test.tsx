@@ -759,25 +759,31 @@ test('22 D4.34 (as 26.16 amends it): the Used by cell is one link named by the i
   expect(shownText(cell), '26.16: the cell is the id alone').toBe('default')
 })
 
-test('22 D4.34 (as 26.16 amends it): the server profile page’s Used by row keeps the same shape: the instance profile’s id as the link, and nothing after it', async () => {
+test('22 D4.34 (as 26.16 amends it): the server profile page’s Used by row keeps the same shape: the instance profile’s name as the link, and nothing after it', async () => {
   startAt('#/profiles/server/qwen-27b')
   fakeBff({
     serverProfile: () =>
       reply(200, serverProfileDoc({}, { instance: 'default' })),
     instances: LABELLED,
+    // 28 V2b.3: the names store holds the instance profile's name.
+    profileNames: {
+      server: {},
+      instance: { default: 'Main profile' },
+      model: {},
+    },
   })
   render(<App />)
   const main = screen.getByRole('main')
   const dd = (
     await within(main).findByRole('link', {
-      name: 'default',
+      name: 'Main profile',
     })
   ).closest('dd')
   expect(dd, "the Value list's Used by row").not.toBeNull()
   const links = within(dd as HTMLElement).queryAllByRole('link')
   expect(links, 'one link').toHaveLength(1)
-  expect(text(links[0]!), 'the link is the id alone').toBe('default')
-  expect(shownText(dd as HTMLElement), '26.16: the row is the id alone').toBe(
-    'default',
+  expect(text(links[0]!), 'the link is the name alone').toBe('Main profile')
+  expect(shownText(dd as HTMLElement), '26.16: the row is the name alone').toBe(
+    'Main profile',
   )
 })

@@ -219,6 +219,15 @@ function heading1(main: HTMLElement): HTMLElement {
   return within(main).getByRole('heading', { level: 1, name: ID })
 }
 
+/** The h1 of a page whose read failed: no name is read, so the kind's heading
+ * (28 V2b.2). */
+function kindHeading1(main: HTMLElement): HTMLElement {
+  return within(main).getByRole('heading', {
+    level: 1,
+    name: en('model-profile-heading'),
+  })
+}
+
 // ── Fake timers (the conventions of Timeout.test.tsx) ───────────────────
 
 /** Fake timers and Date only: the microtask queue stays real. */
@@ -385,7 +394,7 @@ const READ_FAILURES: [string, () => Response, string][] = [
   [
     '404 no-model-profile-named',
     () => reply(404, { key: 'no-model-profile-named', args: [] }),
-    en('model-profile-not-found', ID),
+    en('model-profile-gone'),
   ],
   [
     '500 a key the fe does not know',
@@ -430,7 +439,8 @@ test('2h.145: a Reload whose read fails shows the message a first visit shows fo
       }),
       `${what}: the failed read replaces the settings`,
     ).toBeNull()
-    const h1 = heading1(main)
+    // 28 V2b.2: the failed read names nothing, so the h1 is the kind's heading.
+    const h1 = kindHeading1(main)
     // The message of the read's key, as a plain paragraph below the h1 (2d.66,
     // 59), never the generic one for a key the fe knows.
     expect(
@@ -481,9 +491,7 @@ test('2h.145: a Reload confirmed on one model profile leaves nothing behind for 
   expectNoAlert(main, 'the reload ended the 409 alert')
   // The hash moves to another model profile, as a click on a row does.
   navigate(OTHER_HASH)
-  const shown = await within(main).findByText(
-    en('model-profile-not-found', OTHER),
-  )
+  const shown = await within(main).findByText(en('model-profile-gone'))
   expect(shown.tagName, 'the plain paragraph of a first visit').toBe('P')
   expect(shown.getAttribute('role'), 'not an alert').toBeNull()
   expect(within(main).queryAllByRole('alert'), 'no alert').toEqual([])
@@ -491,7 +499,11 @@ test('2h.145: a Reload confirmed on one model profile leaves nothing behind for 
     within(main).queryByText(en('model-profile-load-failed')),
     'not the generic load failure a Reload leaves behind',
   ).toBeNull()
-  const h1 = await within(main).findByRole('heading', { level: 1, name: OTHER })
+  // 28 V2b.2: a 404 names nothing: the h1 is the kind's heading.
+  const h1 = await within(main).findByRole('heading', {
+    level: 1,
+    name: en('model-profile-heading'),
+  })
   expect(before(h1, shown), 'the sentence below the h1').toBe(true)
   expect(
     bff.to('GET', OTHER_GET),
@@ -536,12 +548,12 @@ test('2h.145: a Reload confirmed on one model profile leaves nothing behind for 
 
 // ── 146: 404 no-model-profile-named ────────────────────────────────────────────
 
-test('2h.146: a 404 no-model-profile-named fills the id into api-no-model-profile-named; the edits stay dirty, there is no Reload and the page is not replaced', async () => {
+test('2h.146: a 404 no-model-profile-named shows api-no-model-profile-named (28 V2b: it names no id); the edits stay dirty, there is no Reload and the page is not replaced', async () => {
   const { bff, main } = await dirty(() =>
     reply(404, { key: 'no-model-profile-named', args: [ID] }),
   )
   await save(main, bff)
-  const text = en('api-no-model-profile-named', ID)
+  const text = en('api-no-model-profile-named')
   await within(main).findByText(text)
   expectAlert(main, text)
   expect(
@@ -567,7 +579,7 @@ test('2h.146: a 404 no-model-profile-named fills the id into api-no-model-profil
   expect(bff.to('GET', GET), 'no read of the model profile').toHaveLength(1)
 })
 
-test('2h.146: the 404 text is filled with the id of the page whatever the reply sends as args: no {0} is left, the reply id is not shown', async () => {
+test('2h.146: the 404 text names no id whatever the reply sends as args (28 V2b: no {0} is left), the reply id is not shown', async () => {
   // The bff sends EMPTY args for an id no model profile can ever carry (a section it
   // refuses before it echoes anything), and an id of its own when it echoes.
   for (const args of [[], ['Qwen3-28B']] as string[][]) {
@@ -576,7 +588,7 @@ test('2h.146: the 404 text is filled with the id of the page whatever the reply 
       reply(404, { key: 'no-model-profile-named', args }),
     )
     await save(main, bff)
-    const text = en('api-no-model-profile-named', ID)
+    const text = en('api-no-model-profile-named')
     await within(main).findByText(text)
     expectAlert(main, text, what)
     const alert = within(main).getByText(text).closest('[role="alert"]')

@@ -19,6 +19,8 @@ import Dialog from './Dialog.tsx'
 import { readGpuRead, type GpuRead } from './GpuSplit.tsx'
 import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
+import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
+import { useNames } from './names.ts'
 import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
 import { deleteRow } from './RowDelete.tsx'
 import SignIn from './SignIn.tsx'
@@ -77,6 +79,7 @@ async function readProfile(id: string): Promise<Answer> {
     const reply = await call(`/api/profiles/server/${encodeURIComponent(id)}`)
     if (reply.status === 401) return 'signed-out'
     if (sessionRevoked(reply)) return 'revoked'
+    if (reply.status === 404) return { error: 'client-no-server-profile' }
     if (!reply.ok) {
       const key = apiError(reply.body)?.key
       switch (key) {
@@ -124,9 +127,13 @@ export default function ServerProfilePage({
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  // The names of the instance profiles the Used by row names (28 V2b.3).
+  const names = useNames()
   // Raised by the bar's Reload: `reads` starts the read again, `asked` holds the
   // profile the read was asked for.
   const [reads, setReads] = useState(0)
+  // The newest read of the file: a name read that lands after it is dropped (28 V2b.2, round 4 F5).
+  const newest = useRef(0)
   const asked = useRef<string | null>(null)
   // The sign-ins in the bar's dialog (16 17a.7): `rereads` remounts the form and
   // reads the file again for the new session, `dropped` says the edits went with
@@ -244,15 +251,40 @@ export default function ServerProfilePage({
   /** Reads the file again, the edits discarded: the form gives place to the
    * page's loading status until the read lands. */
   function reload() {
+    newest.current += 1
     asked.current = id
     setAnswer(undefined)
     setReads((n) => n + 1)
+  }
+
+  /** The name read again beside the form (28 V2b.2, round 3): the form keeps its
+   *  edits, so only the name of the answer changes. true when the read answered. */
+  async function readName(): Promise<boolean> {
+    const mine = newest.current
+    const a = await readProfile(id)
+    if (a === 'signed-out' || a === 'revoked') {
+      onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+      return false
+    }
+    if (typeof a !== 'object' || !('doc' in a)) return false
+    // A newer read of the file has answered the name since: its name stands.
+    if (mine !== newest.current) return true
+    const name = a.doc.name
+    flushSync(() =>
+      setAnswer((now) =>
+        typeof now === 'object' && now !== null && 'doc' in now
+          ? { ...now, doc: { ...now.doc, name } }
+          : now,
+      ),
+    )
+    return true
   }
 
   /** The file read again beside what is on screen, the page keeping its form
    * and the confirm its alert: the read of a 409 and a 404 answers the row the
    * refusal speaks of (16 17b.9). */
   function reread() {
+    newest.current += 1
     setReads((n) => n + 1)
   }
 
@@ -366,6 +398,25 @@ export default function ServerProfilePage({
     document.getElementById('confirm-delete')?.focus()
   }
 
+  // The heading is the profile's own name (28 V2b.1): the kind's heading while
+  // the read has not answered, and null (the names-failed line) when the file
+  // could not be named.
+  const docName =
+    answer !== undefined && typeof answer === 'object' && 'doc' in answer
+      ? answer.doc.name
+      : undefined
+  const shown =
+    typeof docName === 'string' ? docName : t('server-profile-heading')
+  const nameUnread = docName === null
+  // A reference the names read does not give (28 V2a.4) says so as the name does.
+  const namesUnread =
+    nameUnread ||
+    (names.names !== null &&
+      answer !== undefined &&
+      typeof answer === 'object' &&
+      'doc' in answer &&
+      answer.usedBy.some((one) => names.nameOf('instance', one) === null))
+  const again = useReadAgainFocus(nameUnread, namesUnread)
   if (deleted) {
     // The file is gone: the page is the one paragraph that says so, focused,
     // and the link back to the list (16 17b.8). The form went with the profile,
@@ -373,9 +424,9 @@ export default function ServerProfilePage({
     // travels to the list.
     return (
       <>
-        <PageHeading text={id} />
+        <PageHeading text={shown} />
         <p id="server-profile-deleted" tabIndex={-1}>
-          {t('server-profile-deleted', id)}
+          {t('server-profile-deleted', shown)}
         </p>
         <p>
           <a href="#/profiles/server">{t('server-profile-back')}</a>
@@ -387,8 +438,8 @@ export default function ServerProfilePage({
     return (
       <>
         <Back />
-        <PageHeading text={id} />
-        <p>{t('server-profile-not-found', id)}</p>
+        <PageHeading text={shown} />
+        <p>{t('server-profile-gone')}</p>
       </>
     )
   }
@@ -404,7 +455,9 @@ export default function ServerProfilePage({
   // 22 D4.10: the page's Delete, the first button of the Save bar's group. A
   // profile an instance runs keeps it there, switched off, with the list's
   // reason: never hidden.
-  const canDelete = read !== null && read.usedBy.length === 0
+  const canDelete =
+    read !== null && read.usedBy.length === 0 && read.doc.name !== null
+  // A reference the names read does not give (28 V2a.4) says so as the name does.
 
   /** The bar's Delete pressed (22 D4.10): it opens the confirm, and is the
    *  place Cancel and Escape bring the focus back to. The Delete of a profile
@@ -428,13 +481,16 @@ export default function ServerProfilePage({
           label: t('server-profile-delete'),
           disabled: !canDelete,
           expanded: confirming,
-          reason: t('server-profiles-delete-in-use'),
+          reason: nameUnread
+            ? t('names-failed')
+            : t('server-profiles-delete-in-use'),
+          reasonId: nameUnread ? 'server-profile-names-status' : undefined,
           onOpen: openDelete,
           children: (
             <>
               {canDelete && confirming && (
                 <ConfirmDelete
-                  id={id}
+                  name={read?.doc.name ?? ''}
                   status={deleteStatus}
                   alert={deleteAlert}
                   running={deleting}
@@ -459,13 +515,34 @@ export default function ServerProfilePage({
   return (
     <>
       <Back />
-      <PageHeading text={id} />
+      <PageHeading text={shown} />
+      {/* The names-failed line is always in the page, so its words land in a
+          node that was already there (28 V2b.2). */}
+      <p role="status" id="server-profile-names-status">
+        {statusWithNames('', namesUnread)}
+      </p>
+      {namesUnread && (
+        <button
+          type="button"
+          className="secondary names-again"
+          onClick={() =>
+            again(() =>
+              Promise.all([
+                nameUnread ? readName() : Promise.resolve(true),
+                names.read(),
+              ]),
+            )
+          }
+        >
+          {t('read-again')}
+        </button>
+      )}
       {missing ? (
         // No profile by that name: the message, and nothing else (16 17a.6).
         // The paragraph is a place the focus can take: the read again after a
         // delete lands here and the group is gone (17b review D2).
         <p id="server-profile-missing" tabIndex={-1}>
-          {t('server-profile-not-found', id)}
+          {t('server-profile-gone')}
         </p>
       ) : (
         <>
@@ -484,12 +561,14 @@ export default function ServerProfilePage({
                 <dd className="muted">{t('server-profiles-unused')}</dd>
               ) : (
                 // The instance profiles that name it, each a link named by
-                // its id (26.16).
+                // its name (28 V2b.3).
                 <dd>
                   {read.usedBy.map((one, n) => (
                     <Fragment key={one}>
                       {n > 0 && ', '}
-                      <a href={instanceProfileHref(one)}>{one}</a>
+                      <a href={instanceProfileHref(one)}>
+                        {names.nameOf('instance', one) ?? t('name-unread')}
+                      </a>
                     </Fragment>
                   ))}
                 </dd>
@@ -498,9 +577,7 @@ export default function ServerProfilePage({
           )}
           <section>
             <h2>{t('server-title')}</h2>
-            <p className="intro">
-              {t('server-profile-intro', `server@${id}.ini`)}
-            </p>
+            <p className="intro">{t('server-profile-intro')}</p>
             {signIns.dropped && (
               <p role="alert" className="alert">
                 {t('server-edits-dropped')}
@@ -545,7 +622,7 @@ export default function ServerProfilePage({
  *  and the alert place. It is mounted while the delete is asked, so its words
  *  and its alert are its own: closing it clears all of them. */
 function ConfirmDelete({
-  id,
+  name,
   status,
   alert,
   running,
@@ -553,8 +630,8 @@ function ConfirmDelete({
   onCancel,
   onSignIn,
 }: {
-  /** The profile's id, named in the question. */
-  id: string
+  /** The profile's name, named in the question (28 V2b.4). */
+  name: string
   status: string
   alert: { text: string; signIn: boolean } | null
   /** True while the delete runs: both buttons go inactive, Escape is inert. */
@@ -580,7 +657,7 @@ function ConfirmDelete({
         if (e.key === 'Escape' && !running) onCancel()
       }}
     >
-      <p id={questionId}>{t('server-profile-delete-question', id)}</p>
+      <p id={questionId}>{t('server-profile-delete-question', name)}</p>
       <div className="save-actions">
         <button
           type="button"

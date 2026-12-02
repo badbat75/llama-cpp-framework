@@ -82,6 +82,12 @@ const SERVERS: ServerProfile[] = [
   { id: 'svc', tags: [] },
 ]
 
+/** Named server profiles: the create form's select shows these names (28 V2b.3). */
+const NAMED_SERVERS: ServerProfile[] = [
+  { id: 'default', name: 'Main server', tags: [] },
+  { id: 'svc', name: 'Edge server', tags: [] },
+]
+
 const TWO_BOXES: Instance[] = [
   { id: 'box-a', engine: 'llama.cpp', state: 'active', label: 'Box' },
   { id: 'box-b', engine: 'llama.cpp', state: 'inactive', label: 'Box' },
@@ -765,8 +771,8 @@ test('26.3: a 409 instance-profile-in-use keeps the row, reads the list again, p
 
 // ── 26.4: the create form ───────────────────────────────────────────────
 
-test('26.4: the + after the table opens a form in place named by its h2, with the focus on Name, the Name hint shown by its About toggle, a Server profile select of the pool ids led by instance-profile-server-choose, Create primary then Cancel, one empty status line and no alert, and Cancel closes and clears it', async () => {
-  const { bff, main } = await loaded({ serverProfiles: SERVERS })
+test('26.4: the + after the table opens a form in place named by its h2, with the focus on Name, the Name hint shown by its About toggle, a Server profile select of the pool names valued by their ids, led by instance-profile-server-choose, Create primary then Cancel, one empty status line and no alert, and Cancel closes and clears it', async () => {
+  const { bff, main } = await loaded({ serverProfiles: NAMED_SERVERS })
   const box = table(main).closest('div.table-scroll')
   expect(box, 'the table is in its scrolling box').not.toBeNull()
   const opener = newButton(main)
@@ -795,12 +801,19 @@ test('26.4: the + after the table opens a form in place named by its h2, with th
   )
   expect(isHidden(hint), 'About shows the hint').toBe(false)
   const select = selectIn(form, en('instance-profiles-column-server'))
+  const options = [...select.querySelectorAll('option')]
   expect(
-    [...select.querySelectorAll('option')]
-      .map((o) => text(o))
-      .filter((s) => s !== ''),
-    'the pool by id, led by the choose option',
-  ).toEqual([en('instance-profile-server-choose'), 'default', 'svc'])
+    options.map((o) => text(o)).filter((s) => s !== ''),
+    'the pool by name, led by the choose option',
+  ).toEqual([
+    en('instance-profile-server-choose'),
+    'Main server',
+    'Edge server',
+  ])
+  expect(
+    options.map((o) => o.value).filter((v) => v !== ''),
+    'each option valued by its id',
+  ).toEqual(['default', 'svc'])
   const create = buttonIn(form, 'create-button')
   expect(create.classList.contains('primary'), 'Create is the primary').toBe(
     true,
@@ -891,10 +904,30 @@ test('26.4: Create says create-creating while it runs, a 201 sends one POST of t
     id: 'solo2',
     server: 'svc',
   })
-  const h1 = screen.getByRole('heading', { level: 1, name: 'solo2' })
+  // 28 V2b.1: the page opens on its kind's heading (the read finds no profile).
+  const h1 = screen.getByRole('heading', {
+    level: 1,
+    name: en('instance-profile-heading'),
+  })
   await waitFor(() =>
     expect(document.activeElement, 'its h1 takes the focus').toBe(h1),
   )
+})
+
+test('28 V2b.3: the create form’s Server profile select leaves out a profile whose name is null', async () => {
+  const { main } = await loaded({
+    serverProfiles: [
+      { id: 'default', name: 'Main server', tags: [] },
+      { id: 'svc', name: null, tags: [] },
+    ],
+  })
+  const form = await openForm(main)
+  const select = selectIn(form, en('instance-profiles-column-server'))
+  const options = [...select.querySelectorAll('option')]
+  expect(
+    options.map((o) => o.value),
+    'the choose option, then the named profile only',
+  ).toEqual(['', 'default'])
 })
 
 test('26.4: a 409 instance-profile-name-taken answers in the form alert naming the profile, keeps the form open on the list, and sends no second create', async () => {

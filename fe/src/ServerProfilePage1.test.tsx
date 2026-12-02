@@ -34,6 +34,13 @@ import {
 import { instanceProfileHref } from './route.ts'
 
 const HASH = '#/profiles/server/default'
+/** The names the page reads for its instance profiles (28 V2a, V2b.3): the Used
+ * by link says the name, never the id. */
+const NAMES = {
+  server: {},
+  instance: { default: 'Main profile' },
+  model: {},
+}
 const PUT = '/api/profiles/server/default'
 /** The route the instance page used for the same file (17a.10: it is gone). */
 const OLD = '/api/instances/default/server'
@@ -173,7 +180,7 @@ test('16 17a.5: a link server-profile-back to #/profiles/server sits before the 
 })
 
 test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D2.8 gone, a dl.assets row server-profiles-column-used-by holds the document’s instance profiles as links to their pages (26.16), before the h2', async () => {
-  const { main } = await loaded()
+  const { main } = await loaded({ profileNames: NAMES })
   expect(
     main.querySelector('div.page-status'),
     '22 D4.9: the status row is gone',
@@ -186,7 +193,7 @@ test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D
     en('server-profiles-column-used-by'),
   )
   const link = within(dd as HTMLElement).getByRole('link', {
-    name: 'default',
+    name: 'Main profile',
   })
   expect(link.getAttribute('href'), 'to the instance profile page').toBe(
     instanceProfileHref('default'),
@@ -216,15 +223,13 @@ test('16 17a.5: a profile no instance profile uses shows server-profiles-unused 
   expect(dl!.querySelectorAll('dt').length, 'one row').toBe(1)
 })
 
-test('16 17a.5: the Server section is its h2, the paragraph server-profile-intro naming server@<id>.ini, and today’s form with its cards in order', async () => {
+test('16 17a.5: the Server section is its h2, the paragraph server-profile-intro (28 V2b: it names no file), and today’s form with its cards in order', async () => {
   const { main } = await loaded()
   const h2 = within(main).getByRole('heading', {
     level: 2,
     name: en('server-title'),
   })
-  const intro = within(main).getByText(
-    en('server-profile-intro', 'server@default.ini'),
-  )
+  const intro = within(main).getByText(en('server-profile-intro'))
   expect(intro.tagName, 'a paragraph').toBe('P')
   expect(before(h2, intro), 'the intro follows the h2').toBe(true)
   const cards = within(main)
@@ -268,15 +273,18 @@ test('16 17a.6: the page sends one GET /api/profiles/server/<id> per arrival, wi
   )
 })
 
-test('16 17a.6: a 404 client-no-server-profile shows server-profile-not-found with the id, the h1 and the back link, and no dl and no form', async () => {
+test('16 17a.6: a 404 client-no-server-profile shows server-profile-gone, the h1 of the kind’s heading and the back link, and no dl and no form', async () => {
   const { main } = await openAt('#/profiles/server/ghost', {
     serverProfile: () =>
       reply(404, { key: 'client-no-server-profile', args: ['ghost'] }),
   })
-  expect(
-    await within(main).findByText(en('server-profile-not-found', 'ghost')),
-  ).toBeTruthy()
-  const h1 = within(main).getByRole('heading', { level: 1, name: 'ghost' })
+  expect(await within(main).findByText(en('server-profile-gone'))).toBeTruthy()
+  // 28 V2b.2: a profile that is gone has no name to show: the kind's heading.
+  const h1 = within(main).getByRole('heading', {
+    level: 1,
+    name: en('server-profile-heading'),
+  })
+  expect(main.textContent, 'the id is no text').not.toContain('ghost')
   const back = within(main).getByRole('link', {
     name: en('server-profile-back'),
   })
@@ -294,7 +302,7 @@ test('16 17a.6: a 404 client-no-server-profile shows server-profile-not-found wi
     'no Server section',
   ).toBeNull()
   expect(
-    before(h1, within(main).getByText(en('server-profile-not-found', 'ghost'))),
+    before(h1, within(main).getByText(en('server-profile-gone'))),
     'the message follows the h1',
   ).toBe(true)
 })

@@ -387,7 +387,7 @@ test('5b.3: the Model profiles link has aria-current="page" on #/profiles/model 
     expect(
       document.body.textContent,
       'the missing one shows the id sentence',
-    ).toContain(en('model-profile-not-found', 'Gone')),
+    ).toContain(en('model-profile-gone')),
   )
 })
 
@@ -696,7 +696,7 @@ test.each(OLD)(
       // 59a: the id is `..`, no read at all. The page is behind the session
       // read, so an async finder.
       expect(
-        await within(main).findByText(en('model-profile-not-found', '..')),
+        await within(main).findByText(en('model-profile-gone')),
         old,
       ).toBeTruthy()
       expect(profileReads(bff), old).toEqual([])

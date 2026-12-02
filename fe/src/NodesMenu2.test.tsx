@@ -392,6 +392,9 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     name: en('about-title'),
   })
   expect(document.activeElement, 'the page takes the focus on its h1').toBe(h1)
+  // The About rows arrive after the h1: the Tab path is read once they are there.
+  await screen.findByRole('link', { name: en('about-license-name') })
+  await screen.findByRole('link', { name: en('about-source-link') })
   // The Menu button is the shell's, before the theme switch (H5b.7, 13 N.11),
   // and the visible text is what Tab names. 16 17f.2: the entry is the name
   // alone, so the visible text IS the name (brief 20 decision 5 is closed).

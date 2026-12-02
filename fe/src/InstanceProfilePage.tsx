@@ -28,6 +28,12 @@ import {
 import { FieldError, Hint } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import {
+  NamesFailed,
+  statusWithNames,
+  useReadAgainFocus,
+} from './NamesFailed.tsx'
+import { useNames, type NamesView, type Pool as NamePool } from './names.ts'
+import {
   InstanceLink,
   readPool,
   type NameOf,
@@ -49,7 +55,13 @@ type Entry = { id: string; keys: number }
 /** What one profile's read gave: the head's facts and the two sections' file,
  *  a message, or the session. */
 type Answer =
-  | { server: string; models: Entry[]; usedBy: string[] }
+  | {
+      /** The profile's name, null when the file could not be named (28 V2b.2). */
+      name: string | null
+      server: string
+      models: Entry[]
+      usedBy: string[]
+    }
   /** 404 `no-instance-profile-named`: the page says so (26.5). */
   | 'missing'
   | 'failed'
@@ -219,6 +231,7 @@ async function readProfile(id: string): Promise<Answer> {
         )
       : []
     return {
+      name: typeof body.name === 'string' ? body.name : null,
       server: typeof body.server === 'string' ? body.server : '',
       models,
       usedBy,
@@ -255,6 +268,13 @@ const rowId = (model: string) => `model-${encodeURIComponent(model)}`
 /** The DOM id of the add: the focus lands on it when the last row goes (26.8). */
 const ADD_ID = 'instance-profile-models-add'
 
+/** A reference's name for a text (28 V2a.3, V2a.4): nothing while the first
+ *  names read is awaited, else the name, or name-unread when the read gave none. */
+function refName(names: NamesView, pool: NamePool, id: string): string {
+  if (names.names === null) return ''
+  return names.nameOf(pool, id) ?? t('name-unread')
+}
+
 export default function InstanceProfilePage({
   id,
   nameOf,
@@ -273,6 +293,8 @@ export default function InstanceProfilePage({
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  // The names of the server, instance and model profiles the page names (28 V2b).
+  const names = useNames()
   // The model profiles the add lists: null while the read is awaited.
   const [pool, setPool] = useState<Pool | null>(null)
   // The sign-ins the page kept: each section clears the alert the ended session
@@ -322,6 +344,24 @@ export default function InstanceProfilePage({
     return true
   }, [id, onSignedOut])
 
+  const docName = typeof answer === 'object' ? answer.name : undefined
+  const shown =
+    typeof docName === 'string' ? docName : t('instance-profile-heading')
+  const nameUnread = typeof answer === 'object' && docName === null
+  // A reference the names read does not give (28 V2b.1, V2a.4): the page says so
+  // with its own name read fine.
+  const refUnread =
+    typeof answer === 'object' &&
+    names.names !== null &&
+    ((answer.server !== '' && names.nameOf('server', answer.server) === null) ||
+      answer.models.some((m) => names.nameOf('model', m.id) === null))
+  const namesUnread = nameUnread || refUnread
+  // Read again (28 V2b.1, V2b.2): the page's read and the names read together.
+  // The focus goes to the h1 once the name is read; while it is not, it stays
+  // on the button. A failed read says so in the status.
+  const [readFailed, setReadFailed] = useState(false)
+  const again = useReadAgainFocus(nameUnread, namesUnread)
+
   return (
     <>
       {/* The link back to the list, before the h1 (26.5, as the server
@@ -332,8 +372,30 @@ export default function InstanceProfilePage({
           {t('instance-profile-back')}
         </a>
       </p>
-      {/* The id alone as the h1 (26.5): the id is the profile's name. */}
-      <PageHeading text={id} />
+      {/* The h1 is the profile's name (28 V2b.1): the kind's heading while the
+          read has not answered, and the names-failed line when it is unnamed. */}
+      <PageHeading text={shown} />
+      {/* A failed Read again says its failure alone, in the status (28 V2b.2). */}
+      <p role="status">
+        {readFailed
+          ? t('instance-profiles-failed')
+          : statusWithNames('', namesUnread)}
+      </p>
+      {namesUnread && (
+        <button
+          type="button"
+          className="secondary names-again"
+          onClick={() =>
+            again(() =>
+              Promise.all([reread(), names.read()]).then(([ok]) =>
+                setReadFailed(!ok),
+              ),
+            )
+          }
+        >
+          {t('read-again')}
+        </button>
+      )}
       {answer === undefined ? (
         <LoadingText text={t('instance-profiles-loading')} />
       ) : typeof answer === 'object' ? (
@@ -356,6 +418,7 @@ export default function InstanceProfilePage({
           <ServerSection
             profile={id}
             server={answer.server}
+            namesAbove={namesUnread}
             nameOf={nameOf}
             renewals={renewals}
             onRenewed={onRenewed}
@@ -364,6 +427,7 @@ export default function InstanceProfilePage({
           />
           <ModelSection
             profile={id}
+            namesAbove={namesUnread}
             models={answer.models}
             pool={pool}
             nameOf={nameOf}
@@ -376,7 +440,7 @@ export default function InstanceProfilePage({
       ) : answer === 'missing' ? (
         // The read says the profile is not there: the page keeps the back link
         // and the id, and says so (26.5).
-        <p>{t('instance-profile-missing', id)}</p>
+        <p>{t('instance-profile-gone')}</p>
       ) : answer === 'failed' ? (
         <p>{t('instance-profiles-failed')}</p>
       ) : (
@@ -430,6 +494,7 @@ function useSectionSignIn(
 function ServerSection({
   profile,
   server,
+  namesAbove,
   nameOf,
   renewals,
   onRenewed,
@@ -439,6 +504,8 @@ function ServerSection({
   profile: string
   /** The server profile the file says it runs, '' when it names none. */
   server: string
+  /** The page's names-failed line and its Read again are up: the picker says none. */
+  namesAbove: boolean
   nameOf: NameOf
   renewals: number
   onRenewed: (session: Session) => boolean
@@ -448,6 +515,7 @@ function ServerSection({
   onChanged: () => Promise<boolean>
 }) {
   const fieldId = useId()
+  const names = useNames()
   // The server profile the section shows it runs. It starts as the file says
   // and a switch sets it to the profile chosen: the write is the section's own
   // knowledge, and the read that follows it shows the same.
@@ -487,7 +555,18 @@ function ServerSection({
     }
   }, [renewals])
 
-  const free = (rows ?? []).filter((row) => row.id !== runs)
+  // A profile with no name is not offered (28 V2b.3).
+  const free = (rows ?? []).filter(
+    (row) => row.id !== runs && names.nameOf('server', row.id) !== null,
+  )
+  // A profile with no name is not offered: when the rest are unnamed too, the
+  // names-failed words say why (28 V2b.3).
+  const unnamedLeft =
+    names.names !== null &&
+    (rows ?? []).some(
+      (row) => row.id !== runs && names.nameOf('server', row.id) === null,
+    )
+  const pickerUnread = unnamedLeft && !namesAbove
   const canSwitch = !busy && chosen !== ''
 
   const send = async () => {
@@ -521,7 +600,12 @@ function ServerSection({
     )
     if (result.ok) {
       setRuns(chosenId)
-      setStatus(t('instance-profile-server-switched', chosenId))
+      setStatus(
+        t(
+          'instance-profile-server-switched',
+          refName(names, 'server', chosenId),
+        ),
+      )
       setChosen('')
       setOffer(result.running)
       if (!(await onChanged())) {
@@ -551,9 +635,13 @@ function ServerSection({
         <p>{t('instance-server-none')}</p>
       ) : (
         <p>
-          <a href={serverProfileHref(runs)}>{runs}</a>
+          <a href={serverProfileHref(runs)}>{refName(names, 'server', runs)}</a>
         </p>
       )}
+      {/* Always mounted, so its effect moves the focus once the names are read
+          (28 V2b.1), and its words land in a live region (round 4 F6). */}
+      {free.length === 0 && pickerUnread && <p>{t('names-failed')}</p>}
+      <NamesFailed unread={free.length === 0 && pickerUnread} />
       {failed !== null ? (
         <>
           <p>{failed.text}</p>
@@ -598,7 +686,7 @@ function ServerSection({
                 // since IP6, and this profile has none: naming one here would
                 // name a port the profile does not have.
                 <option key={row.id} value={row.id}>
-                  {row.id}
+                  {names.nameOf('server', row.id)}
                 </option>
               ))}
             </select>
@@ -661,6 +749,7 @@ function ModelSection({
   profile,
   models,
   pool,
+  namesAbove,
   nameOf,
   renewals,
   onRenewed,
@@ -671,6 +760,8 @@ function ModelSection({
   models: Entry[]
   /** The model profiles of the node, null while the read is awaited. */
   pool: Pool | null
+  /** The page's names-failed line and its Read again are up: the add says none. */
+  namesAbove: boolean
   nameOf: NameOf
   renewals: number
   onRenewed: (session: Session) => boolean
@@ -680,6 +771,7 @@ function ModelSection({
   onChanged: () => Promise<boolean>
 }) {
   const fieldId = useId()
+  const names = useNames()
   // The add: open, the model chosen, the words under the select, the add in
   // flight.
   const [adding, setAdding] = useState(false)
@@ -710,11 +802,23 @@ function ModelSection({
 
   const listed = models.map((entry) => entry.id)
   // The add lists the node's model profiles the profile does not list yet
-  // (26.8), in the pool's order.
+  // (26.8), in the pool's order; a profile with no name is not offered (28 V2b.3).
   const left =
     pool !== null && 'ids' in pool
-      ? pool.ids.filter((id) => !listed.includes(id))
+      ? pool.ids.filter(
+          (id) => !listed.includes(id) && names.nameOf('model', id) !== null,
+        )
       : []
+  // The add says names-failed when the unlisted ones are unnamed (28 V2b.3).
+  const unnamedLeft =
+    pool !== null &&
+    'ids' in pool &&
+    names.names !== null &&
+    pool.ids.some(
+      (id) => !listed.includes(id) && names.nameOf('model', id) === null,
+    )
+  const pickerUnread = unnamedLeft && !namesAbove
+  const nameOfModel = (id: string) => refName(names, 'model', id)
 
   /** The add's Cancel, and Escape: the form goes with its choice and its
    *  check's words. */
@@ -765,7 +869,7 @@ function ModelSection({
       setAdding(false)
       setChosen('')
       setError('')
-      setStatus(t('instance-profile-model-added', model))
+      setStatus(t('instance-profile-model-added', nameOfModel(model)))
       setOffer(result.running)
       const kept = await onChanged()
       if (kept) {
@@ -823,7 +927,7 @@ function ModelSection({
     )
     if (result.ok) {
       setRemoving(null)
-      setStatus(t('instance-profile-model-removed', model))
+      setStatus(t('instance-profile-model-removed', nameOfModel(model)))
       setOffer(result.running)
       const kept = await onChanged()
       if (kept) {
@@ -915,7 +1019,7 @@ function ModelSection({
                         id={`${rowId(entry.id)}-link`}
                         href={instanceProfileModelHref(profile, entry.id)}
                       >
-                        {entry.id}
+                        {nameOfModel(entry.id)}
                       </a>
                     </td>
                     <td>
@@ -935,7 +1039,10 @@ function ModelSection({
                     <td>
                       <RowDelete
                         domId={`${rowId(entry.id)}-minus`}
-                        name={t('instance-profile-models-remove-row', entry.id)}
+                        name={t(
+                          'instance-profile-models-remove-row',
+                          nameOfModel(entry.id),
+                        )}
                         // A model profile an instance runs is removable here
                         // (26.8): only this profile's entry goes.
                         reason={null}
@@ -957,7 +1064,7 @@ function ModelSection({
                       columns={3}
                       question={t(
                         'instance-profile-models-remove-question',
-                        entry.id,
+                        nameOfModel(entry.id),
                       )}
                       verb={t('instance-profile-models-remove')}
                       // R10: the row removes an entry, the model profile
@@ -1014,6 +1121,12 @@ function ModelSection({
           <h3 id={`${fieldId}-add-title`}>
             {t('instance-profile-models-add-title')}
           </h3>
+          {/* Always mounted, so its effect moves the focus once the names are read
+              (28 V2b.1). */}
+          <p role="status">
+            {statusWithNames('', left.length === 0 && pickerUnread)}
+          </p>
+          <NamesFailed unread={left.length === 0 && pickerUnread} />
           {pool === null ? (
             <LoadingText text={t('instance-models-loading')} />
           ) : 'failed' in pool ? (
@@ -1032,13 +1145,16 @@ function ModelSection({
             </>
           ) : left.length === 0 ? (
             // Every model profile is listed already: the form says so, with the
-            // way to create one, and the add stays (26.8).
-            <>
-              <p>{t('instance-profile-models-add-none')}</p>
-              <p>
-                <a href="#/profiles/model">{t('nav-model-profiles')}</a>
-              </p>
-            </>
+            // way to create one, and the add stays (26.8). When the unlisted ones
+            // are unnamed, the names-failed line above says why instead (28 V2b.3).
+            unnamedLeft ? null : (
+              <>
+                <p>{t('instance-profile-models-add-none')}</p>
+                <p>
+                  <a href="#/profiles/model">{t('nav-model-profiles')}</a>
+                </p>
+              </>
+            )
           ) : (
             <div className="field">
               <div className="field-label">
@@ -1065,7 +1181,7 @@ function ModelSection({
                   </option>
                   {left.map((id) => (
                     <option key={id} value={id}>
-                      {id}
+                      {nameOfModel(id)}
                     </option>
                   ))}
                 </select>

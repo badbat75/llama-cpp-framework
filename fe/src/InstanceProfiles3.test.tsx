@@ -415,10 +415,17 @@ test('26.9: the head is the back link to the instance profile, the h1 of the mod
 })
 
 test('26.9: a 404 leaves instance-profile-entry-missing with the back link, and no cards and no Save bar', async () => {
-  const { main } = await loaded({
+  // 28 V2b.2: a 404 leaves the h1 the model profile's kind heading, not the name.
+  const r = open({
     instanceProfileModelEntry: () =>
       reply(404, { key: 'no-instance-profile-model', args: [PROFILE, MODEL] }),
   })
+  const main = r.main
+  await within(main).findByRole('heading', {
+    level: 1,
+    name: words('model-profile-heading'),
+  })
+  await quiet(r.bff)
   expect(
     text(
       within(main).getByText(
