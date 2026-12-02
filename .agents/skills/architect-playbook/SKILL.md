@@ -256,6 +256,10 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 
 ## Pitfalls
 
+- `llama.cpp@.service` ships in the ENGINE's package (`header_of(Component::Llama)`), so a unit change
+  deploys only with a llama.cpp install (restarts instances), not the framework's standing deploy; and
+  `TimeoutStopSec` bounds each `ExecStop=` and the post-SIGTERM wait alike (systemd.service(5)).
+
 - A tester's "red tests in the tree" may be only a `todo!()` stub: `git status --untracked-files=all`
   and grep the method name before reporting what stands.
 - Before a slice, grep the tester's error keys and wire fields against the design record: the tests

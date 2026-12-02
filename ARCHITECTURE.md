@@ -452,6 +452,75 @@ Then the docs agent updates "Conversation snapshots" and "Through the manager" i
 included), which also fixes the Linux restore the desktop user cannot read; it loads the last model at
 every start.
 
+### Amendment: a stop that ends after the save (PLAN.md step 1, "A stop that hangs"; proposed 2026-12-02)
+
+**What was seen.** Three Linux stops (2026-11-23, 2026-11-25 twice) ran out `TimeoutStopSec=300` and
+systemd sent SIGKILL. Each time the router's child had exited (force-killed by the router's monitor
+about 10 s after the stop's SIGTERM), and the router sat in D state, its stack `do_swap_page ->
+folio_wait_bit_common`: paging its swapped-out heap back in (411 to 414 MB swap peak) on a busy disk.
+A stop with less memory pressure ended in 1 s.
+
+**Where the time goes** (read in llama.cpp v1.1.0, `tools/server/server.cpp` and `server-models.cpp`).
+On Linux `run-instance` execs llama-server, so the unit's main process is the router itself. The unit
+runs `ExecStop=save-slots` first, then systemd sends SIGTERM to every process of the cgroup
+(`KillMode=control-group`, the default). The router's handler only stops the HTTP server; `main` then
+runs `clean_up` (`server_stream_session_manager_stop`, `unload_all`, which waits for every child, the
+monitor force-killing one after its `stop-timeout`, 10 s by default, `DEFAULT_STOP_TIMEOUT`;
+`mcp_mgr.shutdown`; `llama_backend_free`), returns, and the C++ runtime runs the static destructors of
+the GPU runtimes. Each of those touches the router's heap; with that heap in swap and the disk busy,
+every touch is a page fault that waits on the disk. A second SIGTERM is `exit(1)`, which still runs the
+destructors. Nothing the router does after SIGTERM matters to us: the snapshots were written by
+`save-slots` before it, the children are told to exit by the same SIGTERM, and the kernel driver frees
+GPU memory when the process dies. `TimeoutStopSec` bounds each `ExecStop=` AND the wait after SIGTERM
+(systemd.service(5), "TimeoutStopSec="), so a stop can last 300 s of save plus 300 s of cleanup.
+
+**Options.**
+
+| Option | What it does | Costs and risks |
+|---|---|---|
+| A. A shorter `TimeoutStopSec` | systemd kills sooner | The same value bounds the save (`SAVE_BUDGET` 240 s): a short one cuts the snapshots. Rejected. |
+| B. `KillSignal=SIGKILL` in the unit | no cleanup at all | Kills children with no exit command, and every stop ends with the unit `failed` unless SIGKILL is a clean status; changes the engine's package (only a llama.cpp install deploys it, which restarts every instance). |
+| C. `save-slots` ends the stop: after the save it sends SIGTERM to `$MAINPID`, waits a grace for the cgroup to empty, then sends SIGKILL to what is left | the save keeps its 240 s; the cleanup gets a bounded grace (30 s: the router's 10 s child stop plus margin) instead of 300 s; a healthy router exits on its own within the grace and is never killed | Core's binary only, so it deploys with the framework's packages (the standing go-ahead) and works under today's unit. A router that is killed still leaves the unit `failed` (as today) until the unit marks SIGKILL clean (slice S2). Signalling is allowed: `ExecStop=` runs as `User=private-ai`, the router's and its children's user (kill(2)). |
+| D. A patch: the router `_exit`s after `unload_all` (log flushed), skipping `llama_backend_free` and the destructors | removes the teardown work that pages in | A rebase at every llama.cpp release; does not cover `unload_all` and the HTTP stop, which also touch the heap; the trace does not show which user frame faulted, so it may not be enough. Kept as the follow-up if S3's journals show the grace's SIGKILL at most stops. |
+| E. `run-instance` stays the parent (no exec) and handles SIGTERM | full control, the Windows shape | `$MAINPID` becomes ours: `save-slots`' target, `wait-ready` and the drift read all change; the most work for the same outcome as C. Rejected. |
+| F. `MemorySwapMax=0` on the unit | the router's heap is never in swap, so cleanup is fast | cgroup-wide: a model's anonymous host memory (KV or experts on the host with `--no-mmap`) can no longer swap, so pressure turns into an OOM kill of a serving model instead of a slow stop. A policy only the user can choose; not part of the fix. |
+
+**Decision (recommended): C, then S2.** Our side owns the fix (`pai-manager`, then one unit line); no
+llama.cpp patch. It keeps `ExecStop=`, `TimeoutStopSec=300`, `KillMode`, the save and its budget, and
+`run-instance`'s exec; it adds a bounded terminate after the save. It does not make a thrashing router
+exit without a kill: no design short of D does, and D is not sure to. It makes the kill ours, after the
+save, at 30 s instead of systemd's at 300 s, and clean in the unit's state. Budget: 240 s save plus
+30 s grace stays under the 300 s limit, so systemd's own kill never fires. The trust boundary does not
+move: `ExecStop=` already runs as the instance's account inside its cgroup, and it signals only the
+pids listed in its own cgroup's `cgroup.procs` (read from `/proc/self/cgroup`), never a pid from
+outside it; a pid list it cannot read sends SIGTERM to `$MAINPID` only and leaves the rest to systemd
+(fails toward today's behaviour, never toward signalling a stranger). Windows is unchanged:
+`instance_main` already saves, then kills the child.
+
+**Slices.**
+
+- **S1, `save-slots` ends the stop (pai-manager, Linux).** A pure stepper with the process list,
+  the signal and the clock injected. Done when unit tests pin: the save runs before the first signal;
+  a router that leaves within the grace gets SIGTERM only; one still present at the grace gets
+  SIGKILL, as does every other pid of the cgroup except `save-slots` itself; no `$MAINPID` sends
+  nothing; an unreadable `cgroup.procs` sends SIGTERM to `$MAINPID` only; `SAVE_BUDGET` + the grace
+  < 300 s (a test on the two constants). Deploys with the framework's packages.
+- **S2, the unit marks the kill clean (xtask, the engine's package).** `instance_unit` gains
+  `SuccessExitStatus=SIGKILL` (systemd.service(5), "SuccessExitStatus=", its Example 1). Done when an
+  xtask test reads the line in `instance_unit()`. Side effect, accepted: any SIGKILL of the router
+  (another process's `kill -9`) also counts clean, so `Restart=on-abnormal` will not restart after it;
+  a crash (SIGSEGV, SIGABRT) and an OOM kill (systemd's own `oom-kill` result) are unchanged. It ships
+  in llama.cpp's package, so it lands with the next engine install, UL0's single restart at the latest.
+- **S3, manual check (user's go-ahead: a real stop of a running instance).** After S1 is deployed,
+  the user runs `sudo systemctl restart llama.cpp@default` (or UL0's restart does it), then `journalctl
+  -u llama.cpp@default --since -10min`. Expected: the snapshot lines, then the stop within 300 s, at
+  most 30 s after the last snapshot line, with no `State 'stop-sigterm' timed out` line; after S2,
+  `systemctl status llama.cpp@default` shows the unit inactive, not failed. If the grace's SIGKILL
+  shows at most stops, D comes back as a proposal.
+
+Out of scope here: the 9-minute start under the same pressure (backend probing or disk), its own
+finding in step 1.
+
 ### Saving the server file from the web (step 10 slice 8)
 
 Designed 2026-11-16, proposed. `PUT /api/instances/{id}/server`, body `{revision, values}` as
