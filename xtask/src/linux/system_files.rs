@@ -136,8 +136,8 @@ fn core_tmpfiles() -> String {
 
 /// The engine's tmpfiles.d entry: the instances' shared default models
 /// folder (`paths::instance_models_dir`), readable by everyone, written by
-/// the service user. Not a StateDirectory= of the instance unit, whose one
-/// StateDirectoryMode= keeps the service user's home 0750.
+/// the service user. Not a StateDirectory= of the instance unit, which
+/// creates only the data root under the home.
 fn engine_tmpfiles() -> String {
     format!(
         "{}d /var/lib/llama.cpp 0755 root root -\n\
@@ -206,8 +206,8 @@ pub fn instance_unit() -> String {
          User=private-ai\n\
          Group=private-ai\n\
          SupplementaryGroups=render video\n\
-         # The user's home and the launcher's data root under it.\n\
-         StateDirectory=private-ai private-ai/.local/share/private-ai\n\
+         # The launcher's data root; the home is the core's tmpfiles.d line.\n\
+         StateDirectory=private-ai/.local/share/private-ai\n\
          StateDirectoryMode=0750\n\
          ExecStart={MANAGER_EXE} run-instance %i\n\
          # The start job ends once the router answers: systemd counts the start\n\

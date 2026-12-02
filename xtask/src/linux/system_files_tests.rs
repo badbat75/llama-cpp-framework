@@ -464,21 +464,19 @@ fn no_package_script_enables_an_instance() {
 /// the launch sets it as the working directory), `LLAMA_CACHE`
 /// `$HOME/.llama.cpp` and the slot states under the data root. The home
 /// is /var/lib/private-ai, created by systemd at each start, owned by
-/// the user (systemd.exec(5) StateDirectory=: the innermost directories
-/// owned by User=, parents created; StateDirectoryMode= their mode, 0750
-/// since the slot states hold conversations); sysusers.d only records it
-/// (sysusers.d(5) "Home Directory").
+/// the user; sysusers.d only records it (sysusers.d(5) "Home Directory").
+/// The instance unit's StateDirectory= lists the data root alone: the
+/// home's mode is the core's tmpfiles.d line (0751), which the unit's
+/// StateDirectoryMode= would otherwise undo at each start.
 #[test]
 fn the_service_users_home_and_data_root_exist_before_the_launch() {
     let unit = instance_unit();
     let service = section(&unit, "[Service]");
     let dirs = state_directories(&unit);
-    for want in ["private-ai", "private-ai/.local/share/private-ai"] {
-        assert!(
-            dirs.contains(&want),
-            "no {want} in StateDirectory=:\n{unit}"
-        );
-    }
+    assert!(
+        dirs.contains(&"private-ai/.local/share/private-ai"),
+        "no data root in StateDirectory=:\n{unit}"
+    );
     assert!(service.contains(&"StateDirectoryMode=0750"), "{unit}");
     let home = sysusers()
         .lines()
@@ -555,26 +553,17 @@ fn the_engine_ships_a_tmpfiles_entry_for_the_shared_models_folder() {
         ],
         "{text}"
     );
-    // The folder the shipped starting values name is the one created.
-    let server = file(DEFAULT_SERVER);
-    assert!(
-        server
-            .lines()
-            .any(|l| l.trim() == concat!("ModelsDir = /var/lib/llama", ".cpp/models")),
-        "{server}"
-    );
 }
 
-/// The instance unit no longer creates a models folder: its
-/// StateDirectory= keeps the service user's home and data root, 0750
-/// (the slot states hold conversations), and nothing under the home
-/// stands for the models any more.
+/// The instance unit no longer manages the service user's home: its one
+/// StateDirectory= lists the data root alone, 0750 (the slot states hold
+/// conversations), and nothing under the home stands for the models.
 #[test]
-fn the_instance_unit_creates_only_the_home_and_the_data_root() {
+fn the_instance_unit_creates_only_the_data_root() {
     let unit = instance_unit();
     assert_eq!(
         state_directories(&unit),
-        ["private-ai", "private-ai/.local/share/private-ai"],
+        ["private-ai/.local/share/private-ai"],
         "{unit}"
     );
     let modes = section(&unit, "[Service]")
@@ -2000,7 +1989,7 @@ const ENGINE_DEFAULTS: &str = "/usr/share/private-ai/llama.cpp";
 /// The sandbox's stand-in for the shipped server file: the starting
 /// values a fresh install needs, no address (the real one is pinned by
 /// `the_engine_ships_its_defaults_read_only`).
-const SHIPPED_SERVER: &str = "[Server]\nModelsDir = /var/lib/llama.cpp/models\n";
+const SHIPPED_SERVER: &str = "[Server]\n";
 /// The sandbox's stand-in for the shipped instance profile pool (the
 /// real text is pinned by `the_engine_ships_the_instance_profile_pool`).
 const SHIPPED_INSTANCE_PROFILES: &str = "[default]\nServerProfile = default\n";
@@ -2639,9 +2628,10 @@ fn the_rpm_pre_stops_the_manager_and_the_bff_on_an_upgrade() {
 /// /usr/share/private-ai/llama.cpp: `server@default.ini`, the engine's
 /// starting values, checked in as
 /// `crates/core/defaults/server@default.ini` (pai-core pins its content),
-/// and an empty `models.ini`. The server file names the shared models
-/// folder and no state folder: an instance's snapshots go in
-/// `paths::instance_state_dir()/<id>`, which the launch fills in. The
+/// and an empty `models.ini`. The server file names no folder: an
+/// instance without a ModelsDir uses the shared models folder
+/// (`paths::instance_models_dir`), and its snapshots go in
+/// `paths::instance_state_dir()/<id>`, both filled in by the launch. The
 /// files carry no header: the copy
 /// in /etc/llama.cpp is the administrator's and the manager's, never
 /// overwritten.
@@ -2662,10 +2652,10 @@ fn the_engine_ships_its_defaults_read_only() {
              of its own: {server}"
     );
     assert!(
-        server
+        !server
             .lines()
-            .any(|l| l.trim() == concat!("ModelsDir = /var/lib/llama", ".cpp/models")),
-        "the shared models folder is kept: {server}"
+            .any(|l| l.trim_start().starts_with("ModelsDir")),
+        "the shipped file names no models folder: {server}"
     );
     // IP8: the address is not here. A fresh install's `Hostname` and
     // `Port` stand in the instance record, so this file carries none.

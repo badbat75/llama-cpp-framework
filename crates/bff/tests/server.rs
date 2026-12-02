@@ -1603,9 +1603,10 @@ async fn unset_keys_are_null_in_the_shipped_file() {
     assert_eq!(keys, expected, "exactly the server keys");
     // IP8: the shipped file carries no address. An instance's address is the
     // `Hostname` and `Port` of its `[default]` section of `instances.ini`, so
-    // the file the Server page reads sets only the shared models folder: both
-    // address keys read unset, and the page starts a save from the schema's own
-    // port (`server_cfg::DEFAULT_PORT`, pinned in `defaults.Port` below).
+    // the file the Server page reads sets no key at all (F4b: no models folder
+    // either): every key reads unset, and the page starts a save from the
+    // schema's own port (`server_cfg::DEFAULT_PORT`, pinned in `defaults.Port`
+    // below).
     assert_eq!(
         values["Port"],
         Value::Null,
@@ -1621,7 +1622,20 @@ async fn unset_keys_are_null_in_the_shipped_file() {
         json!(pai_core::server_cfg::DEFAULT_PORT),
         "the unset port still starts the form at the schema's port, not at nothing"
     );
-    assert_eq!(values["ModelsDir"], json!("/var/lib/llama.cpp/models"));
+    assert_eq!(
+        values["ModelsDir"],
+        Value::Null,
+        "the shipped file names no models folder"
+    );
+    // The read still answers a set models folder: a fixture that sets it.
+    let set = app_holding("[Server]\nModelsDir = /var/lib/llama.cpp/models\n")
+        .read_default()
+        .await
+        .document();
+    assert_eq!(
+        set["values"]["ModelsDir"],
+        json!("/var/lib/llama.cpp/models")
+    );
     for key in [
         "Threads",
         "ThreadsBatch",
@@ -1912,7 +1926,7 @@ async fn the_revision_follows_the_file_text() {
 /// `00 01 .. 0f`, all 64 of which the `siphasher` implementation reproduces.
 /// The empty file is vector 0 of that list. The shipped file's vector is the
 /// hash of its bytes: the IP8 file, with no `StateDir` line and no address (the
-/// address is `instances.ini`'s), the file ending with `ModelsDir`.
+/// address is `instances.ini`'s), a `[Server]` header and no key (F4b).
 #[tokio::test]
 async fn the_revision_is_the_keyed_hash_of_the_text() {
     assert!(
@@ -1923,12 +1937,12 @@ async fn the_revision_is_the_keyed_hash_of_the_text() {
     );
     assert_eq!(
         SHIPPED.lines().last(),
-        Some(concat!("ModelsDir = /var/lib/llama", ".cpp/models")),
-        "the shipped file ends with the models folder it names: {SHIPPED}"
+        Some("[Server]"),
+        "the shipped file ends with its section header and no key: {SHIPPED}"
     );
     let cases: [(&str, &str); 4] = [
         ("", "726fdb47dd0e0e31"),
-        (SHIPPED, "da5a65f0609de2c1"),
+        (SHIPPED, "8615725eb7b4c496"),
         (WITH_KEY, "188192ef2476e7f0"),
         ("[Server]\nPort = 8580\n", "5124e870d1b0bbad"),
     ];

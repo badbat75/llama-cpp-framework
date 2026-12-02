@@ -13,24 +13,20 @@ fn shipped_default(name: &str) -> String {
 }
 
 /// The engine's starting values for the instance `default`: the keys
-/// llama-server needs to come up under the service, with today's
-/// defaults: the models in the shared `/var/lib/llama.cpp/models` (the
-/// engine's tmpfiles.d entry creates it, everyone reads it). Since IP8
-/// (ARCHITECTURE.md) it is that one key: no `Hostname` and no `Port`,
-/// the address of a fresh install is the record's, `Hostname =
-/// localhost` and `Port = 9931` in `defaults/instances.ini`, pinned
-/// there by `launch_tests`. No StateDir, on every OS: the snapshots of
-/// an instance live in `paths::instance_state_dir()/<id>`, which the
-/// launch fills in (`launch::with_instance_defaults`), so a StateDir
-/// naming the root here would make every instance share one folder (the
-/// snapshots record of ARCHITECTURE.md). Windows ships the `[Server]`
-/// section with no key at all: the manager resolves the folders there
-/// (`defaults/windows/server@default.ini`).
+/// llama-server needs to come up under the service. None of them is a
+/// folder: an instance without a ModelsDir uses the shared models folder
+/// (`launch::with_instance_defaults`), so the shipped file names none
+/// (F4b). No `Hostname` and no `Port` either (IP8): the address of a
+/// fresh install is the record's, `Hostname = localhost` and `Port =
+/// 9931` in `defaults/instances.ini`, pinned there by `launch_tests`. No
+/// StateDir, on every OS: the snapshots of an instance live in
+/// `paths::instance_state_dir()/<id>`, which the launch fills in, so a
+/// StateDir naming the root here would make every instance share one
+/// folder (the snapshots record of ARCHITECTURE.md). Windows ships the
+/// `[Server]` section with no key at all: the manager resolves the
+/// folders there (`defaults/windows/server@default.ini`).
 fn starting_values() -> ServerConfig {
-    ServerConfig {
-        models_dir: Some("/var/lib/llama.cpp/models".into()),
-        ..ServerConfig::default()
-    }
+    ServerConfig::default()
 }
 
 /// The format belongs to the framework: the engine's shipped
@@ -44,10 +40,9 @@ fn the_shipped_default_server_file_holds_only_starting_values() {
     let ids: Vec<&str> = sections.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["Server"], "one [Server] section: {text}");
     let keys: Vec<&str> = sections[0].keys.keys().map(String::as_str).collect();
-    assert_eq!(
-        keys,
-        ["ModelsDir"],
-        "only the starting values: no StateDir, and no Hostname or Port, \
+    assert!(
+        keys.is_empty(),
+        "no key at all: no ModelsDir, no StateDir, no Hostname or Port, \
          the address is the record's (IP8): {text}"
     );
     assert!(
@@ -56,8 +51,8 @@ fn the_shipped_default_server_file_holds_only_starting_values() {
              instance its own folder: {text}"
     );
     assert!(
-        keys.contains(&"ModelsDir"),
-        "the shared models folder is kept: {text}"
+        !keys.contains(&"ModelsDir"),
+        "the shipped file names no models folder: {text}"
     );
     let comments = text
         .lines()
@@ -111,12 +106,10 @@ fn rendering_the_shipped_default_server_file_gives_pais_template() {
         render(&ServerConfig::default()).lines().count(),
         "the whole template: {written}"
     );
-    for line in [
-        "Hostname = localhost",
-        "ModelsDir = /var/lib/llama.cpp/models",
-    ] {
-        assert!(written.lines().any(|l| l == line), "{line}: {written}");
-    }
+    assert!(
+        written.lines().any(|l| l == "Hostname = localhost"),
+        "the record's host stays the template's: {written}"
+    );
     // The address is not in the rendered server profile: an unset Port
     // collapses to its commented hint, whose example carries llama.cpp's
     // default 9931, the same port the record gives a fresh install.

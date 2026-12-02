@@ -203,6 +203,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   `local_addr()`, and skip with `eprintln!` when it fails.
 
 ## Pitfalls
+- A shipped file that changes: grep its `include_str!` in every crate's tests (`crates/bff/tests/server.rs` pins a hash of the Linux `server@default.ini`) and run those crates too.
 - A prune fixture puts its file under `<ModelsDir>/models/` (or `mmprojs`, `mtps`, `dflashs`): `linked_files` prunes only below those.
 - The manager's `ActionLog` records actions only: a read's notice goes to its own sink (`Manager::with_notes`), so assert it there.
 - The save bar shows `save-invalid` and refusals as a `role="alert"`, not in the section's status line: pin them with an alert query, the dirty state with the status.
