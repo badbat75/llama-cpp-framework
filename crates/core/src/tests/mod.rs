@@ -14,6 +14,7 @@
 use crate::isolated::isolated;
 
 mod gui_gone_lint;
+mod node_models_dir;
 mod redirect_lint;
 mod strings_lint;
 
@@ -75,6 +76,39 @@ fn instance_state_dir_e2e() {
     isolated(
         "tests::instance_state_dir_e2e",
         crate::paths::instance_state_dir_e2e,
+    );
+}
+
+#[test]
+fn manager_ini_e2e() {
+    // ── The node's settings file's path (paths.rs `manager_ini`) ─────────
+    isolated("tests::manager_ini_e2e", node_models_dir::manager_ini_e2e);
+}
+
+#[test]
+fn instance_setting_over_profile_e2e() {
+    // ── An instance's LLAMA_CACHE: the node setting over the profile ─────
+    isolated(
+        "tests::instance_setting_over_profile_e2e",
+        node_models_dir::instance_setting_over_profile_e2e,
+    );
+}
+
+#[test]
+fn instance_setting_refused_e2e() {
+    // ── An instance's LLAMA_CACHE: a refused node setting ────────────────
+    isolated(
+        "tests::instance_setting_refused_e2e",
+        node_models_dir::instance_setting_refused_e2e,
+    );
+}
+
+#[test]
+fn instance_without_setting_e2e() {
+    // ── An instance's LLAMA_CACHE: the fallbacks, and launch_command ─────
+    isolated(
+        "tests::instance_without_setting_e2e",
+        node_models_dir::instance_without_setting_e2e,
     );
 }
 

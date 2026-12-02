@@ -300,7 +300,7 @@ pub fn instance_command(
     // The instance's own snapshot folder, below the engine's state root: it is
     // the default `with_instance_defaults` fills in when the profile leaves
     // `StateDir` unset, and `ensure_dir` below creates it before the spawn.
-    let cfg = with_record_address(
+    let mut cfg = with_record_address(
         with_instance_defaults(
             crate::server_cfg::load_from(&ini),
             cfg!(any(windows, target_os = "linux")),
@@ -309,6 +309,15 @@ pub fn instance_command(
         ),
         instance,
     );
+    // The node's `[Node] ModelsDir` in `manager.ini`, when it has the key, over
+    // the profile's folder (`ARCHITECTURE.md`, "The rule until UL0"). A refused
+    // value answers the default folder; an unreadable file is no setting.
+    if let Some(setting) = std::fs::read_to_string(crate::paths::manager_ini())
+        .ok()
+        .and_then(|text| crate::node_config::models_dir_setting(&text))
+    {
+        cfg.models_dir = Some(setting.dir.to_string_lossy().into_owned());
+    }
     // Before the spawn, as in `start()`: llama.cpp refuses a missing
     // `--slot-save-path` directory during argument parsing.
     if cfg.save_state_on_shutdown_or_default() {

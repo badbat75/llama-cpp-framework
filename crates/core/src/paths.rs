@@ -109,6 +109,11 @@ pub fn system_config_dir() -> PathBuf {
     }
 }
 
+/// `manager.ini`, the node's own settings file, in `system_config_dir()`.
+pub fn manager_ini() -> PathBuf {
+    system_config_dir().join("manager.ini")
+}
+
 /// The engine's machine-wide config directory, where the instance files
 /// live (`server@<id>.ini`, `models.ini`, `instance-profiles.ini`, `instances.ini`):
 /// `/etc/llama.cpp` on Linux, `%ProgramData%\llama.cpp\config` on Windows,

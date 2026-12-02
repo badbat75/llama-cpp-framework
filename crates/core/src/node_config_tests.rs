@@ -1,4 +1,4 @@
-use super::{fill_folder, parse_models_dir, ServerProfileFolder};
+use super::{fill_folder, models_dir_setting, parse_models_dir, ServerProfileFolder};
 use crate::paths::{self, default_models_dir};
 use crate::strings;
 use std::path::PathBuf;
@@ -123,6 +123,44 @@ fn parse_finds_models_dir_after_another_section() {
     let setting = parse_models_dir(&text);
     assert_eq!(setting.dir, dir, "the Node section's value, not the Bff's");
     assert!(setting.reason.is_none(), "{:?}", setting.reason);
+}
+
+// ── 1b. The setting form: `None` when the key is absent ────────────────
+
+/// The setting's form answers `None` for every text with no `[Node] ModelsDir`
+/// key, so the caller falls back to the engine's folder rather than the default.
+#[test]
+fn an_absent_models_dir_setting_is_none() {
+    for text in [
+        "",
+        "[Bff]\nListen = 127.0.0.1:8590\n",
+        "[Node]\n",
+        "[Node]\nNodeName = edge\n",
+        "[Bff]\nModelsDir = /mnt/data/llama.cpp\n",
+    ] {
+        assert_eq!(models_dir_setting(text), None, "{text:?}");
+    }
+}
+
+/// A set, absolute value answers its folder with no reason.
+#[test]
+fn a_set_models_dir_setting_is_the_folder() {
+    let dir = absolute_folder();
+    let text = format!("[Node]\nModelsDir = {}\n", dir.display());
+    let setting = models_dir_setting(&text).expect("a set value answers Some");
+    assert_eq!(setting.dir, dir, "{text}");
+    assert!(setting.reason.is_none(), "{:?}", setting.reason);
+}
+
+/// A refused value is not absent: it answers `Some`, the default folder and the
+/// reason, so the caller does not fall through to the server profile's folder.
+#[test]
+fn a_refused_models_dir_setting_is_some_with_the_default() {
+    let setting = models_dir_setting("[Node]\nModelsDir = models\n")
+        .expect("a refused value is Some, not None");
+    let reason = setting.reason.expect("a relative path is refused");
+    reason_names_the_key(&reason);
+    assert_eq!(setting.dir, default_models_dir());
 }
 
 // ── 2. The per-OS default ──────────────────────────────────────────────

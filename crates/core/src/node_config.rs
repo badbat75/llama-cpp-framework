@@ -50,6 +50,16 @@ pub struct ModelsDirReason {
 /// or holds a `;`, and the default with no reason when the section or key is
 /// missing.
 pub fn parse_models_dir(text: &str) -> NodeModelsDir {
+    models_dir_setting(text).unwrap_or_else(|| NodeModelsDir {
+        dir: crate::paths::default_models_dir(),
+        reason: None,
+    })
+}
+
+/// The form of `parse_models_dir` that answers `None` when the text has no
+/// `[Node] ModelsDir` key (a missing section or key), and the resolved value
+/// otherwise, a refused one included.
+pub fn models_dir_setting(text: &str) -> Option<NodeModelsDir> {
     let mut in_node = false;
     let mut value = None;
     for line in text.lines() {
@@ -72,25 +82,20 @@ pub fn parse_models_dir(text: &str) -> NodeModelsDir {
             break;
         }
     }
-    let Some(value) = value else {
-        return NodeModelsDir {
-            dir: crate::paths::default_models_dir(),
-            reason: None,
-        };
-    };
+    let value = value?;
     if value.is_empty() || value.contains(';') || !PathBuf::from(&value).is_absolute() {
-        return NodeModelsDir {
+        return Some(NodeModelsDir {
             dir: crate::paths::default_models_dir(),
             reason: Some(ModelsDirReason {
                 key: "node-models-dir-refused",
                 value,
             }),
-        };
+        });
     }
-    NodeModelsDir {
+    Some(NodeModelsDir {
         dir: PathBuf::from(value),
         reason: None,
-    }
+    })
 }
 
 /// The fill of UL0's migration, over the server profiles' folders and the id of
