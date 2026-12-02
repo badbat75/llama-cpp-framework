@@ -98,10 +98,11 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 17 (the entry save refusing a cleared key), 18 (the download refusing the engine's first state), then
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
 UL0's deploy); designed 2026-12-02 in ARCHITECTURE.md "Amendment: a stop that ends after
-the save": S1 `save-slots` ends the stop itself, SIGTERM to the main process then SIGKILL of what is
-left in the instance's cgroup 120 s later; S2 `SuccessExitStatus=SIGKILL` and `TimeoutStopSec=390` in the instance unit; S3 the
-check, read in the journal of UL0's restart. User's choices the same day: the SIGKILL after a 120 s grace (first proposed 30 s), TimeoutStopSec 390 s, no
-`MemorySwapMax=0`, S3 folded into UL0).
+the save": the instance unit's `TimeoutStopSec` goes from 300 to 250 s with `SuccessExitStatus=SIGKILL` (S2), `save-slots` keeps only
+the save inside its 240 s budget, and systemd's two windows (the `ExecStop=`, then the wait after SIGTERM)
+do the rest; the check is read in the journal of UL0's restart. User's choices the same day: systemd's
+windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed and dropped), no
+`MemorySwapMax=0`, the check folded into UL0).
 
 ### 17. The instance entry page cannot remove a key (step 19 merged in, 2026-12-01)
 

@@ -452,7 +452,7 @@ Then the docs agent updates "Conversation snapshots" and "Through the manager" i
 included), which also fixes the Linux restore the desktop user cannot read; it loads the last model at
 every start.
 
-### Amendment: a stop that ends after the save (PLAN.md step 1, "A stop that hangs"; proposed 2026-12-02)
+### Amendment: a stop that ends after the save (PLAN.md step 1, "A stop that hangs"; decided 2026-12-02)
 
 **What was seen.** Three Linux stops (2026-11-23, 2026-11-25 twice) ran out `TimeoutStopSec=300` and
 systemd sent SIGKILL. Each time the router's child had exited (force-killed by the router's monitor
@@ -485,41 +485,34 @@ GPU memory when the process dies. `TimeoutStopSec` bounds each `ExecStop=` AND t
 | E. `run-instance` stays the parent (no exec) and handles SIGTERM | full control, the Windows shape | `$MAINPID` becomes ours: `save-slots`' target, `wait-ready` and the drift read all change; the most work for the same outcome as C. Rejected. |
 | F. `MemorySwapMax=0` on the unit | the router's heap is never in swap, so cleanup is fast | cgroup-wide: a model's anonymous host memory (KV or experts on the host with `--no-mmap`) can no longer swap, so pressure turns into an OOM kill of a serving model instead of a slow stop. A policy only the user can choose; not part of the fix. |
 
-**Decision (recommended): C, then S2.** Our side owns the fix (`pai-manager`, then one unit line); no
-llama.cpp patch. It keeps `ExecStop=`, `KillMode`, the save and its budget, and
-`run-instance`'s exec; it adds a bounded terminate after the save. It does not make a thrashing router
-exit without a kill: no design short of D does, and D is not sure to. It makes the kill ours, after the
-save, at 120 s instead of systemd's at 300 s, and clean in the unit's state. Budget: 240 s save plus
-120 s grace is 360 s, so the unit's `TimeoutStopSec` rises from 300 to 390 s (S2) and systemd's own kill
-never fires. The grace is 120 s, not the 30 s first proposed (user, 2026-12-02): a router that frees
-its memory slowly gets two minutes before our kill. The trust boundary does not
-move: `ExecStop=` already runs as the instance's account inside its cgroup, and it signals only the
-pids listed in its own cgroup's `cgroup.procs` (read from `/proc/self/cgroup`), never a pid from
-outside it; a pid list it cannot read sends SIGTERM to `$MAINPID` only and leaves the rest to systemd
-(fails toward today's behaviour, never toward signalling a stranger). Windows is unchanged:
-`instance_main` already saves, then kills the child.
+**Decision (user, 2026-12-02): systemd's own two windows, no new code in the manager.** The first
+proposal (C, the save-slots stepper with its own grace) put the save and the grace inside the one
+`ExecStop=`, where `TimeoutStopSec` bounds them together; the user chose instead to let systemd's two
+separate windows do the work (systemd.service(5), "TimeoutStopSec=": it bounds each `ExecStop=`
+command, then, separately, the wait for the service after SIGTERM). `save-slots` keeps doing only the
+save, inside its `SAVE_BUDGET` of 240 s (`crates/core/src/slot_save.rs`); the instance unit's
+`TimeoutStopSec` goes from 300 to 250 s, so the save keeps 10 s of margin in the first window and a
+router that has not left 250 s after its SIGTERM gets systemd's SIGKILL, not 300 s after. It does not
+make a thrashing router exit without a kill: no design short of D does, and D is not sure to. No llama.cpp
+patch, no `MemorySwapMax=0` (user, the same day). The trust boundary does not move. Windows is
+unchanged: `instance_main` already saves, then kills the child.
 
 **Slices.**
 
-- **S1, `save-slots` ends the stop (pai-manager, Linux).** A pure stepper with the process list,
-  the signal and the clock injected. Done when unit tests pin: the save runs before the first signal;
-  a router that leaves within the grace gets SIGTERM only; one still present at the grace gets
-  SIGKILL, as does every other pid of the cgroup except `save-slots` itself; no `$MAINPID` sends
-  nothing; an unreadable `cgroup.procs` sends SIGTERM to `$MAINPID` only; `SAVE_BUDGET` + the grace
-  < the unit's `TimeoutStopSec` of 390 s, with the grace at 120 s (a test on the constants). Deploys
-  with the framework's packages.
-- **S2, the unit marks the kill clean (xtask, the engine's package).** `instance_unit` gains
-  `SuccessExitStatus=SIGKILL` and `TimeoutStopSec=390` (240 s save plus 120 s grace plus a margin) (systemd.service(5), "SuccessExitStatus=", its Example 1). Done when an
-  xtask test reads both lines in `instance_unit()`. Side effect, accepted: any SIGKILL of the router
-  (another process's `kill -9`) also counts clean, so `Restart=on-abnormal` will not restart after it;
-  a crash (SIGSEGV, SIGABRT) and an OOM kill (systemd's own `oom-kill` result) are unchanged. It ships
-  in llama.cpp's package, so it lands with the next engine install, UL0's single restart at the latest.
-- **S3, manual check (user's go-ahead: a real stop of a running instance).** After S1 is deployed,
-  the user runs `sudo systemctl restart llama.cpp@default` (or UL0's restart does it), then `journalctl
-  -u llama.cpp@default --since -10min`. Expected: the snapshot lines, then the stop within 390 s, at
-  most 120 s after the last snapshot line, with no `State 'stop-sigterm' timed out` line; after S2,
-  `systemctl status llama.cpp@default` shows the unit inactive, not failed. If the grace's SIGKILL
-  shows at most stops, D comes back as a proposal.
+- **S2, the unit (xtask, the engine's package).** `instance_unit` carries `TimeoutStopSec=250` and
+  `SuccessExitStatus=SIGKILL` (systemd.service(5), "SuccessExitStatus=", its Example 1), so the
+  kill leaves the unit inactive, not failed. Done when the xtask test that pins `TimeoutStopSec=`
+  reads 250 and a test reads `SuccessExitStatus=SIGKILL`, and a test pins `SAVE_BUDGET` below the
+  unit's `TimeoutStopSec`. Side effect, accepted: any SIGKILL of the router (another process's
+  `kill -9`) also counts clean, so `Restart=on-abnormal` will not restart after it; a crash (SIGSEGV,
+  SIGABRT) and an OOM kill (systemd's own `oom-kill` result) are unchanged. It ships in llama.cpp's
+  package, so it lands with the next engine install, UL0's single restart at the latest.
+- **S1, the save-slots stepper: dropped** (user, 2026-12-02), with its 30 s, then 120 s, grace.
+- **S3, the check, read in UL0's restart (user, 2026-12-02).** `journalctl -u llama.cpp@default
+  --since -10min` after that restart. Expected: the snapshot lines, then the stop, with at most a
+  `State 'stop-sigterm' timed out` and a SIGKILL 250 s after the SIGTERM, never 300; `systemctl status
+  llama.cpp@default` shows the unit inactive, not failed. If the kill shows at most stops, D comes
+  back as a proposal.
 
 Out of scope here: the 9-minute start under the same pressure (backend probing or disk), its own
 finding in step 1.
