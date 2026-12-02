@@ -17,6 +17,51 @@ use std::time::Duration;
 /// The instance every caller of this seam acts on.
 pub const INSTANCE: &str = "default";
 
+/// The instance a command acts on, from the record the manager answers. A
+/// `given` name is an id the record lists, else the one whose display name
+/// matches it (trimmed, ignoring case); with nothing given, the only instance,
+/// else `default`.
+pub fn resolve_instance(given: Option<&str>, instances: &[InstanceInfo]) -> Result<String, String> {
+    fn candidates(list: &[&InstanceInfo]) -> String {
+        list.iter()
+            .map(|i| format!("{} ({})", i.display, i.id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+    if instances.is_empty() {
+        return Err(strings::t("instance-empty"));
+    }
+    let all: Vec<&InstanceInfo> = instances.iter().collect();
+    match given {
+        Some(name) => {
+            if let Some(i) = instances.iter().find(|i| i.id == name) {
+                return Ok(i.id.clone());
+            }
+            let wanted = name.trim().to_lowercase();
+            let named: Vec<&InstanceInfo> = instances
+                .iter()
+                .filter(|i| i.display.trim().to_lowercase() == wanted)
+                .collect();
+            match named.as_slice() {
+                [one] => Ok(one.id.clone()),
+                [] => Err(strings::fill(
+                    "instance-no-match",
+                    &[&name, &candidates(&all)],
+                )),
+                _ => Err(strings::fill(
+                    "instance-ambiguous",
+                    &[&name, &candidates(&named)],
+                )),
+            }
+        }
+        None => match instances {
+            [only] => Ok(only.id.clone()),
+            _ if instances.iter().any(|i| i.id == INSTANCE) => Ok(INSTANCE.to_string()),
+            _ => Err(strings::fill("instance-ask", &[&candidates(&all)])),
+        },
+    }
+}
+
 /// A connected manager client, shared by the GUI's worker threads.
 pub type Client = Box<dyn ManagerClient + Send + Sync>;
 
@@ -42,6 +87,8 @@ pub struct ManagerBackend {
     /// server file in this process: sticky, so a later full read (polkit's
     /// cached authorization) never clears it.
     withheld: AtomicBool,
+    /// The instance the calls name: `INSTANCE` until `Backend::for_instance`.
+    instance: String,
 }
 
 impl ManagerBackend {
@@ -51,6 +98,7 @@ impl ManagerBackend {
             connect,
             client: Mutex::new(None),
             withheld: AtomicBool::new(false),
+            instance: INSTANCE.to_string(),
         }
     }
 
@@ -73,7 +121,7 @@ impl ManagerBackend {
 
     fn is_running(&self) -> bool {
         self.client()
-            .and_then(|c| c.status(INSTANCE))
+            .and_then(|c| c.status(&self.instance))
             .is_ok_and(|s| {
                 matches!(
                     s,
@@ -86,12 +134,12 @@ impl ManagerBackend {
         if self.is_running() {
             return Ok(None);
         }
-        self.client()?.start(INSTANCE)?;
+        self.client()?.start(&self.instance)?;
         Ok(Some(self.server_config()))
     }
 
     fn stop(&self) -> Result<bool, ClientError> {
-        self.client()?.stop(INSTANCE)?;
+        self.client()?.stop(&self.instance)?;
         // The manager queues the stop: wait for the unit to be gone, as
         // `runstate::stop` waits for the process.
         Ok(crate::runstate::wait_gone(
@@ -102,7 +150,7 @@ impl ManagerBackend {
     }
 
     fn restart(&self) -> Result<Option<ServerConfig>, ClientError> {
-        self.client()?.restart(INSTANCE)?;
+        self.client()?.restart(&self.instance)?;
         Ok(Some(self.server_config()))
     }
 
@@ -127,7 +175,7 @@ impl ManagerBackend {
             .client()?
             .instances()?
             .into_iter()
-            .find(|i| i.id == INSTANCE)
+            .find(|i| i.id == self.instance)
             .and_then(|i| i.server_profile)
             .ok_or(ClientError::NoInstance)?;
         Ok(format!("server@{profile}.ini"))
@@ -137,8 +185,10 @@ impl ManagerBackend {
     /// answers, the id's when it cannot be read. A name to show, never one to
     /// read or write.
     fn display_name(&self, file: ConfigFile) -> String {
-        self.manager_name(file)
-            .unwrap_or_else(|_| file.manager_name())
+        self.manager_name(file).unwrap_or_else(|_| match file {
+            ConfigFile::Server => format!("server@{}.ini", self.instance),
+            _ => file.manager_name(),
+        })
     }
 
     fn read_config(&self, file: ConfigFile) -> Result<Option<String>, ClientError> {
@@ -304,6 +354,18 @@ impl Backend {
 }
 
 impl Backend {
+    /// The backend acting on instance `id`. `Direct` runs the one instance
+    /// the configurator owns, so it is returned as it is.
+    pub fn for_instance(self, id: &str) -> Backend {
+        match self {
+            Backend::Direct => Backend::Direct,
+            Backend::Manager(mut m) => {
+                m.instance = id.to_string();
+                Backend::Manager(m)
+            }
+        }
+    }
+
     /// Whether the instance starts when the system starts, as the manager
     /// reads it from the service manager; `Err` with the text to show.
     /// `Direct` has no service manager to ask: no manager is there.
@@ -312,7 +374,7 @@ impl Backend {
             Backend::Direct => Err(ClientError::Unavailable.text()),
             Backend::Manager(m) => m
                 .client()
-                .and_then(|c| c.boot_enabled(INSTANCE))
+                .and_then(|c| c.boot_enabled(&m.instance))
                 .map_err(|e| e.text()),
         }
     }
@@ -324,7 +386,7 @@ impl Backend {
             Backend::Direct => Err(ClientError::Unavailable.text()),
             Backend::Manager(m) => m
                 .client()
-                .and_then(|c| c.set_boot_enabled(INSTANCE, enabled))
+                .and_then(|c| c.set_boot_enabled(&m.instance, enabled))
                 .map_err(|e| e.text()),
         }
     }
@@ -594,7 +656,11 @@ impl Backend {
     /// Where the Log window reads the instance's log: `log_source_for` this
     /// backend's kind on this OS (no call to the manager).
     pub fn log_source(&self) -> LogSource {
-        log_source_for(self.kind(), Os::current())
+        let id = match self {
+            Backend::Direct => INSTANCE,
+            Backend::Manager(m) => m.instance.as_str(),
+        };
+        log_source_of(self.kind(), Os::current(), id)
     }
 
     /// Whether `LogRotate` and `LogRotateKb` apply: only on `Direct`; under the
@@ -606,7 +672,12 @@ impl Backend {
 
 /// The systemd unit of the instance, as the manager names it.
 pub fn instance_unit() -> String {
-    format!("llama.cpp@{INSTANCE}.service")
+    instance_unit_of(INSTANCE)
+}
+
+/// The systemd unit of instance `id`.
+pub fn instance_unit_of(id: &str) -> String {
+    format!("llama.cpp@{id}.service")
 }
 
 /// The arguments after `journalctl` that follow `unit`'s journal, starting
@@ -908,13 +979,19 @@ pub(crate) fn os_backend_for(os: Os) -> Backend {
 
 /// Where the Log window reads the instance's log under `kind` on `os`.
 pub fn log_source_for(kind: Kind, os: Os) -> LogSource {
+    log_source_of(kind, os, INSTANCE)
+}
+
+/// Where the Log window reads instance `id`'s log under `kind` on `os`. The
+/// id comes from the manager's record, so it is a valid instance id.
+fn log_source_of(kind: Kind, os: Os, id: &str) -> LogSource {
     match (kind, os) {
         (Kind::Manager, Os::Linux) => LogSource::Journal {
-            unit: instance_unit(),
+            unit: instance_unit_of(id),
         },
-        (Kind::Manager, _) => LogSource::File(
-            crate::paths::instance_log(INSTANCE).expect("INSTANCE is a valid instance id"),
-        ),
+        (Kind::Manager, _) => {
+            LogSource::File(crate::paths::instance_log(id).expect("the instance id is valid"))
+        }
         (Kind::Direct, _) => LogSource::File(crate::paths::server_log()),
     }
 }

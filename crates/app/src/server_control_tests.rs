@@ -1255,3 +1255,199 @@ fn the_managers_log_text_reads_the_journal_without_a_manager_call() {
     }
     assert!(log.lock().unwrap().is_empty(), "no manager call");
 }
+
+// V3a: the instance a backend acts on is resolved, not `INSTANCE`.
+
+fn v3a_instance(id: &str, label: Option<&str>, port: u16) -> InstanceInfo {
+    InstanceInfo {
+        id: id.into(),
+        engine: "llama.cpp".into(),
+        server_profile: Some(id.into()),
+        port,
+        profile_tags: vec![],
+        instance_tags: vec![],
+        label: label.map(String::from),
+        converged: true,
+        reason: None,
+        pending_restart: false,
+        instance_profile: None,
+        hostname: None,
+        display: label.map_or_else(|| format!("llama.cpp :{port}"), String::from),
+    }
+}
+
+#[test]
+fn v3a_an_exact_id_wins_over_another_instances_name() {
+    let record = [
+        v3a_instance("kitchen", None, 8581),
+        v3a_instance("garage", Some("kitchen"), 8582),
+    ];
+    assert_eq!(
+        resolve_instance(Some("kitchen"), &record),
+        Ok("kitchen".to_string())
+    );
+}
+
+#[test]
+fn v3a_a_name_matches_ignoring_case_and_surrounding_spaces() {
+    let record = [
+        v3a_instance("lan-2", Some("Kitchen Box"), 8581),
+        v3a_instance("default", None, 8580),
+    ];
+    assert_eq!(
+        resolve_instance(Some("  kitchen BOX "), &record),
+        Ok("lan-2".to_string())
+    );
+}
+
+#[test]
+fn v3a_an_unknown_name_or_id_is_refused_naming_the_instances() {
+    let record = [
+        v3a_instance("default", None, 8580),
+        v3a_instance("lan-2", Some("Kitchen Box"), 8581),
+    ];
+    for given in ["garage", "default-2"] {
+        let err = resolve_instance(Some(given), &record).expect_err(given);
+        assert!(err.contains("--instance"), "asks for the flag: {err}");
+        assert!(err.contains("default"), "lists an id: {err}");
+        assert!(err.contains("Kitchen Box"), "lists a name: {err}");
+    }
+    // An id the record does not list is no fall back to `default`.
+    let only_lan = [v3a_instance("lan-2", None, 8581)];
+    assert!(resolve_instance(Some("default"), &only_lan).is_err());
+}
+
+#[test]
+fn v3a_an_ambiguous_name_is_refused_naming_the_candidates() {
+    let record = [
+        v3a_instance("lan-2", Some("Kitchen"), 8581),
+        v3a_instance("lan-3", Some("KITCHEN"), 8582),
+    ];
+    let err = resolve_instance(Some("kitchen"), &record).expect_err("two match");
+    assert!(err.contains("lan-2"), "names the first candidate: {err}");
+    assert!(err.contains("lan-3"), "names the second candidate: {err}");
+}
+
+#[test]
+fn v3a_without_a_given_instance_the_only_one_is_taken() {
+    let record = [v3a_instance("lan-2", None, 8581)];
+    assert_eq!(resolve_instance(None, &record), Ok("lan-2".to_string()));
+}
+
+#[test]
+fn v3a_without_a_given_instance_default_is_taken_among_several() {
+    let record = [
+        v3a_instance("lan-2", None, 8581),
+        v3a_instance("default", None, 8580),
+    ];
+    assert_eq!(resolve_instance(None, &record), Ok("default".to_string()));
+}
+
+#[test]
+fn v3a_without_a_given_instance_and_no_default_it_asks_listing_them() {
+    let record = [
+        v3a_instance("lan-2", None, 8581),
+        v3a_instance("lan-3", Some("Garage"), 8582),
+    ];
+    let err = resolve_instance(None, &record).expect_err("ask");
+    assert!(err.contains("--instance"), "asks for the flag: {err}");
+    assert!(err.contains("lan-2"), "lists an id: {err}");
+    assert!(err.contains("Garage"), "lists a name: {err}");
+}
+
+#[test]
+fn v3a_an_empty_record_is_refused_with_or_without_a_name() {
+    assert!(resolve_instance(None, &[]).is_err());
+    assert!(resolve_instance(Some("default"), &[]).is_err());
+}
+
+#[test]
+fn v3a_start_stop_restart_and_boot_reach_the_given_instance() {
+    let log = fake::log();
+    let c =
+        FakeClient::new(&log, InstanceState::Inactive).with_instance("kitchen", "kitchen", 8581);
+    let b = fake::backend(c).for_instance("kitchen");
+    b.start().expect("start");
+    b.stop().expect("stop");
+    b.restart().expect("restart");
+    b.boot_enabled().expect("boot read");
+    b.set_boot_enabled(true).expect("boot write");
+    let entries = log.lock().unwrap().clone();
+    for want in [
+        "start kitchen",
+        "stop kitchen",
+        "restart kitchen",
+        "boot_enabled kitchen",
+        "set_boot_enabled kitchen on",
+    ] {
+        assert!(entries.iter().any(|e| e == want), "{want}: {entries:?}");
+    }
+    assert!(
+        !entries.iter().any(|e| e.ends_with(" default")),
+        "no call to default: {entries:?}"
+    );
+}
+
+#[test]
+fn v3a_the_server_file_is_the_profile_the_record_names_for_the_instance() {
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("kitchen", "kitchen-profile", 8581)
+        .with_file("server@kitchen-profile.ini", "[Server]\nPort = 8581\n");
+    let b = fake::backend(c).for_instance("kitchen");
+    let text = b
+        .read_config(ConfigFile::Server)
+        .expect("read answers")
+        .expect("the file is there");
+    assert!(text.contains("Port = 8581"), "{text}");
+    b.write_config(ConfigFile::Server, "[Server]\nPort = 8582\n")
+        .expect("write answers");
+    let entries = log.lock().unwrap().clone();
+    assert!(
+        entries
+            .iter()
+            .any(|e| e == "read_file server@kitchen-profile.ini"),
+        "{entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e == "write_file server@kitchen-profile.ini"),
+        "{entries:?}"
+    );
+    assert!(
+        !entries
+            .iter()
+            .any(|e| e.contains("server@default.ini") || e.contains("server@kitchen.ini")),
+        "neither the default's file nor the id's: {entries:?}"
+    );
+}
+
+#[test]
+fn v3a_an_unreadable_record_refuses_the_server_file_and_reads_no_default() {
+    let log = fake::log();
+    let mut c =
+        FakeClient::new(&log, InstanceState::Inactive).with_instance("kitchen", "kitchen", 8581);
+    c.fail_instances = Some(ClientError::Unavailable);
+    let b = fake::backend(c).for_instance("kitchen");
+    assert!(b.read_config(ConfigFile::Server).is_err(), "refused");
+    let entries = log.lock().unwrap().clone();
+    assert!(
+        !entries.iter().any(|e| e.starts_with("read_file server@")),
+        "no server file is read: {entries:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn v3a_the_journal_unit_is_the_given_instances() {
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Active).with_instance("kitchen", "kitchen", 8581);
+    let b = fake::backend(c).for_instance("kitchen");
+    assert_eq!(
+        b.log_source(),
+        LogSource::Journal {
+            unit: "llama.cpp@kitchen.service".into()
+        }
+    );
+}
