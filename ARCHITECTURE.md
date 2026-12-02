@@ -4252,8 +4252,10 @@ shipping `[default]`, which the first start re-keys. Per instance, from the old 
    (`journalctl -u llama.cpp@<o>` still reads it).
 6. **Render** `models@<n>.ini` (and `launch@<n>.ini` once IP3c lands).
 7. **Commit**: `instances.ini` with the section renamed from `o` to `n`, every key kept (label,
-   instance profile, address) and `RekeyTo` dropped, written whole in one atomic write. This is the
-   point after which `n` is the instance.
+   instance profile, address) and `RekeyTo` replaced by `RekeyFrom = <o>`, written whole in one
+   atomic write. This is the point after which `n` is the instance; `RekeyFrom` is how steps 8 and 9
+   know the old id on a resume. The write requires that `o`'s section still holds `RekeyTo = <n>`
+   (a client may have removed the instance during the stop's wait); otherwise the re-key stops there.
 8. **Units**:
    - Linux: enable `llama.cpp@<n>` if `RekeyBoot` was enabled, and disable `llama.cpp@<o>`
      (`EnableUnitFiles`, `DisableUnitFiles`, `Reload`).
@@ -4261,15 +4263,20 @@ shipping `[default]`, which the first start re-keys. Per instance, from the old 
      create path, which grants the new virtual account `NT SERVICE\llama.cpp_<n>` its own ACEs on
      the state and log folders (a new name is a new SID). Then delete `llama.cpp_<o>` and remove the
      old SID's ACEs.
-9. **Start** `n` if `RekeyRun` was set, then drop `RekeyBoot` and `RekeyRun`. Delete
-   `models@<o>.ini`.
+   The stop of `o` that precedes this is bounded as step 4's; past the bound it is an error, the
+   record keeps its keys and the next manager start resumes here.
+   `models@<o>.ini` and `launch@<o>.ini` are deleted after it.
+9. **Start** `n` if `RekeyRun` was set, then drop `RekeyFrom`, `RekeyBoot` and `RekeyRun` in one
+   write.
 
 **Crash safety.** At the next start:
 - A section still named `o` with `RekeyTo` resumes from step 3, using the kept `RekeyBoot` and
   `RekeyRun` when present. Stopping is idempotent, and a move whose target exists is skipped.
-- A section `n` still holding `RekeyBoot` or `RekeyRun` resumes from step 8.
+- A section `n` holding `RekeyFrom` resumes from step 8, with `o` its value. A `RekeyTo` that is no
+  generated id, a `RekeyFrom` that is no valid instance id, or a `RekeyFrom` without both other keys
+  is an error, logged, and nothing is touched (the values build paths and unit names).
 - After that, a unit link, service or render named by an id that is neither in the record nor a
-  `RekeyTo` is removed.
+  `RekeyTo` or `RekeyFrom` value is removed.
 - Only what was running is restarted, once.
 
 **The event.** It all happens in the deploy that installs the manager carrying UL0, at the
@@ -4535,17 +4542,23 @@ built whole beside it, called by tests only. Two last slices call it.
     on the next run, in the same bytes; `migrate_model` on the result changes nothing. An unclean
     leftover `server@<old>.ini` whose new file exists is removed. **Yes.**
 12. **M5** (`rekey.rs`). The instance record steps, pure file and text: `RekeyTo`, `RekeyBoot`,
-    `RekeyRun` written, the commit, the drop. They are in neither `list` nor a render, and
+    `RekeyRun` written, the commit (`RekeyTo` becomes `RekeyFrom`), the drop. They are in neither `list` nor a render, and
     `ensure`-style reads ignore them. Done when: each text step is idempotent. **Yes.**
-13. **M6** (`rekey.rs`). `rekey_instance` over `ServiceControl`, one instance: 3 read boot and run;
+13. **M6** (`rekey.rs`). `rekey_instance` over `ServiceControl`, one instance, given its old id; the new one is its `RekeyTo`, or the section
+    whose `RekeyFrom` is the old id (exactly, never "a section with `RekeyBoot`"): 3 read boot and run;
     4 stop and poll `status` until `Inactive` or `Failed`, at most 620 s (two windows of 300, what
     is installed now, plus 20), else leave the instance as it is with `RekeyTo` and log it; 5 move
     the state folder; 6 render; 7 commit; 8 stop the old id again (a user may have started it), set
     the new boot flag, `remove` the old id; 9 start the new id if `RekeyRun`, drop the keys, remove
     the old pair. The clock and the sleep are injected. Holds `writing` per instance, not across the
     start. Done when: the UL0 fixture; a crash after **2, 3, 4, 5, 7, 8 and 9's start** ends the same,
-    with one start; a stop that never ends moves nothing; the applied digest still equals the pair's
-    (no `pendingRestart`). **Yes.**
+    with one start; a stop that never ends moves nothing; after the commit it is an error and the keys
+    stay; two instances mid re-key, both committed, or one committed and one not, each resume to their
+    own ids; a section removed during the wait ends with no commit, no start. A failed render leaves
+    the folder moved and commits nothing. The manager never writes `applied`: the folder belongs to the
+    instance's account, so root would follow a link planted there, and `create_dir_all` would leave a
+    root-owned folder the launch cannot write. The launch records it at step 9's start; a stopped
+    instance may show `pendingRestart` until its next start. **Yes.**
 14. **D1** (`xtask`, `installer`; llama.cpp's package). `server@default.ini` joins the pair: copied
     only when `instances.ini` is missing (deb, rpm, MSI condition). Done when: the package text tests
     say so. **Yes.** It must be installed before or with M7.
@@ -4562,7 +4575,8 @@ built whole beside it, called by tests only. Two last slices call it.
 18. **F5** (`pai-core`, `pai-app`, `pai-manager`): as (7) item 10. **Not before M7**; installed
     alone it marks every instance `pendingRestart`, which M8's restart clears.
 19. **M8, the wire of the instances (UL0)** (`pai-manager`, then `pai-bff` one line). `dbus::serve`
-    and `windows::entry` spawn, after serving, the loop over the record's non-generated ids; nothing
+    and `windows::entry` spawn, after serving, the loop over the record's non-generated ids and, first, the sections with
+    `RekeyFrom` (called with that value); one failure is logged and the loop goes on; nothing
     when M7 failed. `PROTECTED_INSTANCE` goes (422, 3075; `bff/src/instances.rs` 63). Done when: the
     two entries call it after the name is owned, and the loop's fixtures pass through it. **Not
     alone**: it stops and starts the running instances.
@@ -4573,7 +4587,7 @@ deploys (a question below).
 
 **Crash and resume, in one place.** Profiles: before the map, nothing has moved but backups; with
 the map, the apply repeats to the same bytes; the map gone, done. Instances: `RekeyTo` in a section
-resumes from 3; `RekeyBoot` or `RekeyRun` in a new section resumes from 8. A map or a `Rekey*` key
+resumes from 3; `RekeyFrom` in a new section resumes from 8. A map or a `Rekey*` key
 is the only state, and both are on disk before the step they guard. The manager never draws twice.
 
 **What the deploy must check on this machine first (read-only, seen 2026-12-02).**
