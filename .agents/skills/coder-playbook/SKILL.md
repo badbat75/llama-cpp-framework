@@ -191,6 +191,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
   enabled.
 
 ## Pitfalls
+- `service.rs` in pai-manager may hold no `strings::fill(` (`manager_action_log_e2e` pins it): a notice's text needs a helper in `manager.rs`.
 - An effect that moves focus after an async read moves it only when `document.activeElement` is the control it belongs to or `body`, never from where the user went.
 - A live region (`role="status"`) is always rendered and changes its text; a Read again that runs is `aria-disabled`, not `disabled` (which drops the focus).
 

@@ -105,6 +105,13 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
     Ok(ManagerCommand::RunInstance(id.clone()))
 }
 
+/// The notice a refused `[Node] ModelsDir` leaves on each models-folder read
+/// (ARCHITECTURE.md (7)), the value as written.
+pub fn models_dir_refused_message(value: &str) -> String {
+    use crate::strings;
+    strings::fill("node-models-dir-refused", &[&value])
+}
+
 /// The line the manager prints for a failure of its services' sync: the
 /// SCM itself, or the service of the instance it names.
 pub fn sync_failure_message(failure: &windows::SyncFailure) -> String {

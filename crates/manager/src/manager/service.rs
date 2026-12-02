@@ -347,6 +347,16 @@ impl ActionLog for NoActionLog {
     fn record(&self, _line: &str) {}
 }
 
+/// The sink of the notices a read writes when no other is given: each notice
+/// goes to stderr as one line, as the manager's other notices do.
+pub struct StderrNotes;
+
+impl ActionLog for StderrNotes {
+    fn record(&self, line: &str) {
+        eprintln!("{line}");
+    }
+}
+
 /// A file of the system config directory the manager serves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigFile {
@@ -1048,6 +1058,9 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     node: Box<dyn NodeFacts + Send + Sync>,
     /// Records every guarded call, done or refused, through [`ActionLog`].
     action_log: Box<dyn ActionLog + Send + Sync>,
+    /// The sink of the notices a read writes (a refused `[Node] ModelsDir`),
+    /// the stderr sink [`StderrNotes`] unless [`Self::with_notes`] names another.
+    notes: Box<dyn ActionLog + Send + Sync>,
     /// How many entries the models-folder listing visits before it stops and
     /// answers `truncated` ([`MODELS_WALK_MAX_ENTRIES`], lowered by
     /// [`Self::with_walk_max_entries`]).
@@ -1089,6 +1102,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             gpus: Box::new(NoGpus),
             node: Box::new(NoNodeFacts),
             action_log: Box::new(NoActionLog),
+            notes: Box::new(StderrNotes),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
             port_search: (FIRST_PROPOSED_PORT, LAST_PROPOSED_PORT),
             // The id source of `CreateInstance`: the OS source, so a
@@ -1135,6 +1149,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// `log`, in place of the silent [`NoActionLog`].
     pub fn with_log(mut self, log: impl ActionLog + Send + Sync + 'static) -> Self {
         self.action_log = Box::new(log);
+        self
+    }
+
+    /// This manager writing the notices a read gives (a refused `[Node]
+    /// ModelsDir`) to `notes`, in place of stderr ([`StderrNotes`]). Apart from
+    /// the action log, which a read never writes.
+    pub fn with_notes(mut self, notes: impl ActionLog + Send + Sync + 'static) -> Self {
+        self.notes = Box::new(notes);
         self
     }
 
@@ -3841,9 +3863,29 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ) -> Result<pai_core::client::ModelFilesReply, ManagerError> {
         self.authorize_quietly(who, Action::Control)?;
         Ok(walk_models_dir(
-            &crate::paths::instance_models_dir(),
+            &self.models_folder(),
             self.walk_max_entries,
         ))
+    }
+
+    /// The folder the models listing walks (F2a, ARCHITECTURE.md (7)): the
+    /// node setting of `manager.ini` when it has `[Node] ModelsDir`, and the
+    /// default folder when that value is refused, noted on each read; with no
+    /// setting (no file, no key), the instance folder.
+    fn models_folder(&self) -> std::path::PathBuf {
+        let setting = std::fs::read_to_string(crate::paths::manager_ini())
+            .ok()
+            .and_then(|text| pai_core::node_config::models_dir_setting(&text));
+        match setting {
+            None => crate::paths::instance_models_dir(),
+            Some(node) => {
+                if let Some(reason) = node.reason {
+                    self.notes
+                        .record(&crate::manager::models_dir_refused_message(&reason.value));
+                }
+                node.dir
+            }
+        }
     }
 
     /// L1 of "Layers, MoE and tensor placement on the web model profile page"

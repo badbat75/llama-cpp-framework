@@ -194,6 +194,24 @@ fn manager_model_files_e2e() {
 }
 
 #[test]
+fn manager_model_files_node_setting_e2e() {
+    // ── F2a: the node setting's folder, the refusal guard ──
+    isolated(
+        "tests::manager_model_files_node_setting_e2e",
+        crate::manager::service::manager_model_files_node_setting_e2e,
+    );
+}
+
+#[test]
+fn manager_model_files_default_folder_e2e() {
+    // ── F2a: the instance folder without the key, the refused value's default ──
+    isolated(
+        "tests::manager_model_files_default_folder_e2e",
+        crate::manager::service::manager_model_files_default_folder_e2e,
+    );
+}
+
+#[test]
 fn manager_model_files_walk_bound_e2e() {
     // ── Manager core: the models walk's bound of entries visited (M3 G2) ──
     isolated(

@@ -19927,3 +19927,176 @@ pub(crate) fn manager_ul1b_binding_refusal_names_display_e2e() {
         assert_eq!(record(), seed, "UL1b: the refusal wrote no record");
     }
 }
+
+/// F2a of "One models folder for every engine" (ARCHITECTURE.md amendment
+/// (7)): `model_files` walks the node setting's folder when `manager.ini` has
+/// `[Node] ModelsDir`, and the default folder when the value is refused (the
+/// refusal logged with its value); with no key the instance folder, as today.
+/// Two phases, one data root each.
+fn node_setting_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("config dir");
+    let node = dir.path().join("node-models");
+    std::fs::create_dir_all(&node).expect("node models dir");
+    std::fs::write(node.join("x.gguf"), b"g").expect("node file");
+    (dir, node)
+}
+
+pub(crate) fn manager_model_files_node_setting_e2e() {
+    use fakes::{
+        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    use pai_core::client::ModelFileRow;
+
+    let (_dir, node) = node_setting_fixture();
+    let instance = crate::paths::instance_models_dir();
+    std::fs::create_dir_all(&instance).expect("instance models dir");
+    std::fs::write(instance.join("y.gguf"), b"g").expect("instance file");
+    let bff = Caller(":1.9".into());
+    let member = Requester {
+        caller: bff.clone(),
+        principal: Some(Principal("alice".into())),
+    };
+    let outsider = Requester {
+        caller: bff.clone(),
+        principal: Some(Principal("bob".into())),
+    };
+    let build = |notes: FakeActionLog| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).quietly(true).bff(&bff),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new())
+        .with_notes(notes)
+    };
+
+    // 4 (guard): an outsider is refused as before, and the refused value of
+    // the setting is neither read into the reply nor logged.
+    {
+        let log = FakeActionLog::new();
+        let notes = log.lines.clone();
+        std::fs::write(
+            crate::paths::manager_ini(),
+            "[Node]\nModelsDir = relative/x\n",
+        )
+        .expect("manager.ini");
+        let m = build(log);
+        assert_eq!(
+            m.model_files(&outsider),
+            Err(ManagerError::NotAuthorized),
+            "bob is no member of `pai`"
+        );
+        assert_eq!(
+            *notes.lock().unwrap(),
+            Vec::<String>::new(),
+            "a refused caller logs nothing about the setting"
+        );
+    }
+
+    // 1: the setting's folder is walked and named, not the instance folder.
+    {
+        std::fs::write(
+            crate::paths::manager_ini(),
+            format!("[Node]\nModelsDir = {}\n", node.display()),
+        )
+        .expect("manager.ini");
+        let m = build(FakeActionLog::new());
+        let got = m.model_files(&member).expect("the member is served");
+        assert_eq!(
+            got.dir,
+            node.to_string_lossy(),
+            "the reply names the setting's folder"
+        );
+        assert_eq!(
+            got.files,
+            vec![ModelFileRow {
+                path: node.join("x.gguf").to_string_lossy().into_owned(),
+                size: 1,
+                shards: 1,
+                category: None,
+            }],
+            "the setting's files only, not the instance folder's y.gguf"
+        );
+    }
+}
+
+pub(crate) fn manager_model_files_default_folder_e2e() {
+    use fakes::{
+        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+
+    let (_dir, _node) = node_setting_fixture();
+    let instance = crate::paths::instance_models_dir();
+    std::fs::create_dir_all(&instance).expect("instance models dir");
+    let default = crate::paths::default_models_dir();
+    std::fs::create_dir_all(&default).expect("default models dir");
+    std::fs::write(default.join("d.gguf"), b"g").expect("default file");
+    let bff = Caller(":1.9".into());
+    let member = Requester {
+        caller: bff.clone(),
+        principal: Some(Principal("alice".into())),
+    };
+    let build = |notes: FakeActionLog| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).quietly(true).bff(&bff),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new())
+        .with_notes(notes)
+    };
+
+    // 2 (guard): no manager.ini, and a manager.ini without the key, both list
+    // the instance folder as before.
+    {
+        let m = build(FakeActionLog::new());
+        let got = m.model_files(&member).expect("the member is served");
+        assert_eq!(
+            got.dir,
+            instance.to_string_lossy(),
+            "no manager.ini: the instance folder"
+        );
+        std::fs::write(
+            crate::paths::manager_ini(),
+            "[Node]\n# no key here\n[Other]\nModelsDir = /elsewhere\n",
+        )
+        .expect("manager.ini");
+        let m = build(FakeActionLog::new());
+        let got = m.model_files(&member).expect("the member is served");
+        assert_eq!(
+            got.dir,
+            instance.to_string_lossy(),
+            "manager.ini without [Node] ModelsDir: the instance folder"
+        );
+    }
+
+    // 3: a relative value lists the default folder and logs the refusal
+    // with its value.
+    {
+        std::fs::write(
+            crate::paths::manager_ini(),
+            "[Node]\nModelsDir = relative/models\n",
+        )
+        .expect("manager.ini");
+        let log = FakeActionLog::new();
+        let notes = log.lines.clone();
+        let m = build(log);
+        let got = m.model_files(&member).expect("the member is served");
+        assert_eq!(
+            got.dir,
+            default.to_string_lossy(),
+            "a refused value lists the default folder"
+        );
+        let lines = notes.lock().unwrap().clone();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("ModelsDir = `relative/models` is refused")),
+            "the refusal is logged with its value, got {lines:?}"
+        );
+    }
+}
