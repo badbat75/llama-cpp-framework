@@ -1280,14 +1280,7 @@ fn run_server_boot_with(
 /// below act on the STORED id so the header is hit whatever case the user typed.
 fn find_listed(given: &str) -> Result<model_profiles::Listed> {
     let mut listed = model_profiles::load_listed();
-    let at = listed
-        .iter()
-        .position(|l| l.model_profile.id.eq_ignore_ascii_case(given))
-        .or_else(|| {
-            listed
-                .iter()
-                .position(|l| l.model_profile.name.eq_ignore_ascii_case(given))
-        });
+    let at = model_profiles::position_named(&listed, given, |l| &l.model_profile);
     at.map(|i| listed.remove(i))
         .ok_or_else(|| anyhow::anyhow!(strings::fill("model-profile-not-listed", &[&given])))
 }
@@ -2355,7 +2348,7 @@ fn snapshot_after_start(
     }
     let known: Vec<String> = crate::model_profiles::load_all()
         .into_iter()
-        .map(|p| p.id)
+        .map(|p| p.name)
         .collect();
     println!("{}", strings::t("snapshot-restoring"));
     match crate::slot_state::restore_newest_with(cfg, &known, || server.is_running()) {

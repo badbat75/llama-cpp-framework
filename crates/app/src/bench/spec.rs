@@ -496,6 +496,13 @@ pub fn published_versions(text: &str) -> Vec<(String, String)> {
 /// selection of its legs, not a change of method (each leg is recorded as the
 /// spec's), so a new version can run just the legs it added.
 pub fn run(spec: &Spec, base: &Opts, derive: &Derive, only: &[String]) -> Result<String, String> {
+    // Held by its id; the messages show its name (V4c).
+    let profile = sweep::load_one(&base.model_profile)?;
+    let shown = profile.name.clone();
+    let base = &Opts {
+        model_profile: profile.id,
+        ..base.clone()
+    };
     if base.plan.mode != super::Mode::Live {
         return Err(strings::t("spec-flag-live-only"));
     }
@@ -534,10 +541,7 @@ pub fn run(spec: &Spec, base: &Opts, derive: &Derive, only: &[String]) -> Result
         if super::prompt_has_image(&prompt.1) && !sweep::has_mmproj(&base.model_profile)? {
             println!(
                 "\n{}",
-                strings::fill(
-                    "image-prompt-skipped",
-                    &[&prompt_name(prompt), &base.model_profile]
-                )
+                strings::fill("image-prompt-skipped", &[&prompt_name(prompt), &shown])
             );
             continue;
         }

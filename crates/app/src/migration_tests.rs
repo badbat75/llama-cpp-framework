@@ -800,3 +800,62 @@ fn the_server_file_goes_to_the_profile_the_manager_names() {
         "the file of the id is not the target: {files:?}"
     );
 }
+
+// ── V4d (2, 3): the hand-over and a profile the pool holds by name ───────
+
+/// The manager's pool, a profile under a drawn id whose display-name is `Fast`.
+const HELD_BY_NAME: &str =
+    "[0a1b2c3d]\nmodel = /var/lib/llama.cpp/models/Fast.gguf\ndisplay-name = Fast\n";
+/// The user's switched-off profile named `fast` (ignoring case) with one moved key.
+const DISABLED_BY_NAME: &str =
+    "[fast]\r\nmodel = /mnt/data/models/Fast.gguf\r\nn-gpu-layers = 20\r\n";
+
+/// V4d 2 (red): the hand-over does not write a second profile of a name the
+/// manager's pool already holds under a drawn id; the pool stays byte for byte.
+#[test]
+fn v4d_2_the_hand_over_does_not_append_a_profile_the_pool_holds_by_name() {
+    let dir = user_dir(&[
+        ("server.ini", SERVER),
+        (PRESETS_USER, MODELS),
+        (DISABLED_USER, DISABLED_BY_NAME),
+    ]);
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_file(MODELS_SYS, HELD_BY_NAME);
+    let files = c.files.clone();
+    import_user_config(&fake::backend(c), dir.path());
+    let models = files
+        .lock()
+        .unwrap()
+        .get(MODELS_SYS)
+        .cloned()
+        .expect("models.ini");
+    let ids: Vec<String> = pai_core::ini::parse_sections(&models)
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(ids, ["0a1b2c3d", "Qwen3.8-27B"], "{models:?}");
+}
+
+/// V4d 3 (red unless the coder fixed it): the entries of the `unassigned`
+/// instance profile never name a user profile the pool holds by name: an
+/// entry under `fast` points at no profile of the manager.
+#[test]
+fn v4d_3_no_unassigned_entry_for_a_profile_the_pool_holds_by_name() {
+    let dir = user_dir(&[
+        ("server.ini", SERVER),
+        (PRESETS_USER, MODELS),
+        (DISABLED_USER, DISABLED_BY_NAME),
+    ]);
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_file(MODELS_SYS, HELD_BY_NAME);
+    let entries = c.entries_set.clone();
+    import_user_config(&fake::backend(c), dir.path());
+    let named: Vec<String> = entries
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(p, m, _)| p == "unassigned" && m.eq_ignore_ascii_case("fast"))
+        .map(|(_, m, _)| m.clone())
+        .collect();
+    assert!(named.is_empty(), "an entry names the held name: {named:?}");
+}

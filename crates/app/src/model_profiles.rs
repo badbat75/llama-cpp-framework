@@ -1166,6 +1166,24 @@ pub fn load_all() -> Vec<ModelProfile> {
     model_profiles_in(server_control::backend(), ConfigFile::Models)
 }
 
+/// The index of the model profile `given` names among `items` (`of` reads its
+/// profile): its id first, else its name, both ignoring case (V4b, V4c). The
+/// one lookup every verb takes a typed model profile through.
+pub fn position_named<T>(
+    items: &[T],
+    given: &str,
+    of: impl Fn(&T) -> &ModelProfile,
+) -> Option<usize> {
+    items
+        .iter()
+        .position(|i| of(i).id.eq_ignore_ascii_case(given))
+        .or_else(|| {
+            items
+                .iter()
+                .position(|i| of(i).name.eq_ignore_ascii_case(given))
+        })
+}
+
 #[cfg(test)]
 pub(crate) fn read_model_profiles(path: &Path) -> Vec<ModelProfile> {
     model_profiles_from_text(&fs::read_to_string(path).unwrap_or_default())

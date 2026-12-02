@@ -109,12 +109,12 @@ impl Recorder {
             devices.to_vec()
         };
         self.current = Some(Pending {
-            model_profile: model_profile.id.clone(),
+            model_profile: model_profile.name.clone(),
             label: self
                 .spec
                 .label
                 .clone()
-                .unwrap_or_else(|| model_profile.id.clone()),
+                .unwrap_or_else(|| model_profile.name.clone()),
             started_utc: started_utc.to_string(),
             ended_utc: String::new(),
             model: model_row(Path::new(&model_profile.model)),
@@ -124,7 +124,10 @@ impl Recorder {
                     pairs(server_control::read_section(
                         ConfigFile::Models,
                         &model_profile.id,
-                    )),
+                    ))
+                    .into_iter()
+                    .filter(|(k, _)| !pai_core::profile_ids::is_name_key(k))
+                    .collect(),
                 ),
                 (
                     "server",
@@ -959,5 +962,79 @@ mod tests {
             ..Plan::default()
         };
         assert!(plan_params(&syn).iter().any(|(k, _)| k == "depths"));
+    }
+
+    // ── V4c: a run is recorded under the model profile's NAME ──────────────
+    // The profile below has id `0a1b2c3d` and display-name `Fast`.
+
+    /// A `Recorder` over a temp database (never bench.db) and a fake backend
+    /// whose models.ini holds the profile, started for it.
+    fn v4c_started() -> Recorder {
+        use crate::server_control::fake::{self, FakeClient};
+        use pai_core::client::InstanceState;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let plan = Plan {
+            campaign: Some(Campaign {
+                name: "v4c".into(),
+                question: "v4c".into(),
+                label: None,
+            }),
+            ..Plan::default()
+        };
+        let mut rec = Recorder::begin(&dir.path().join("bench.db"), &plan, "20260901-180000")
+            .expect("a temp database opens");
+        let log = fake::log();
+        let c = FakeClient::new(&log, InstanceState::Inactive).with_file(
+            "models.ini",
+            "[0a1b2c3d]\nmodel = /models/Fast.gguf\ndisplay-name = Fast\n",
+        );
+        let profile = model_profiles::ModelProfile {
+            id: "0a1b2c3d".into(),
+            name: "Fast".into(),
+            model: "/models/Fast.gguf".into(),
+            ..model_profiles::ModelProfile::default()
+        };
+        fake::scoped(fake::backend(c), || {
+            rec.start(
+                &profile,
+                &server_cfg::ServerConfig::default(),
+                &[("GPU0".to_string(), "Test GPU".to_string())],
+                "2026-09-01 18:00:00",
+            )
+        });
+        rec
+    }
+
+    /// V4c 1 (red): the run's model profile is the profile's name.
+    #[test]
+    fn v4c_1_a_run_is_recorded_under_the_profiles_name() {
+        let rec = v4c_started();
+        assert_eq!(rec.current_model_profile(), Some("Fast"));
+    }
+
+    /// V4c 2 (red): with no campaign label the run's label is the name.
+    #[test]
+    fn v4c_2_a_run_label_defaults_to_the_profiles_name() {
+        let rec = v4c_started();
+        assert_eq!(rec.current.as_ref().map(|p| p.label.as_str()), Some("Fast"));
+    }
+
+    /// V4c 3 (red): the stored profile parameters, read by section id, hold no
+    /// name key.
+    #[test]
+    fn v4c_3_the_stored_profile_params_hold_no_name_key() {
+        let rec = v4c_started();
+        let preset = rec
+            .current
+            .as_ref()
+            .and_then(|p| p.params.iter().find(|(k, _)| *k == "preset"))
+            .map(|(_, v)| v.clone())
+            .expect("the preset params are stored");
+        assert!(
+            preset
+                .iter()
+                .all(|(k, _)| !pai_core::profile_ids::is_name_key(k)),
+            "{preset:?}"
+        );
     }
 }

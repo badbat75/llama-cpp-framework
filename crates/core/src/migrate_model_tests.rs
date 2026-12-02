@@ -972,3 +972,36 @@ fn ip8b_an_empty_written_profile_beside_a_migrated_record_is_kept() {
     let done = migrate_model(&old);
     assert_eq!(done.instance_profiles, old.instance_profiles);
 }
+
+// ── V4d (2): a user profile the pool holds by NAME is not appended again ──
+
+/// V4d 2a (red): a user section whose name equals, ignoring case, the
+/// display-name of a profile the pool holds under a drawn id is already held:
+/// the merge does not append it, so the pool keeps one profile of that name.
+#[test]
+fn v4d_2a_a_user_profile_held_by_name_is_not_appended() {
+    let on = "[0a1b2c3d]\nmodel = /var/lib/llama.cpp/models/Fast.gguf\ndisplay-name = Fast\n";
+    let off = "[fast]\nmodel = /mnt/data/models/Fast.gguf\n";
+    let (merged, moved) = crate::migrate_model::merged_pool(on, off);
+    let sections = ini::parse_sections(&merged);
+    assert_eq!(
+        sections.len(),
+        1,
+        "a profile of the name Fast was appended: {merged:?}"
+    );
+    assert!(moved.is_empty(), "{moved:?}");
+}
+
+/// V4d 2b (guard, green on today's code): a user profile the pool does not
+/// hold by its name IS appended under that name, as today.
+#[test]
+fn v4d_2b_a_user_profile_not_held_is_appended_under_its_name() {
+    let on = "[0a1b2c3d]\nmodel = /var/lib/llama.cpp/models/Fast.gguf\ndisplay-name = Fast\n";
+    let off = "[Slow]\nmodel = /mnt/data/models/Slow.gguf\n";
+    let (merged, _) = crate::migrate_model::merged_pool(on, off);
+    let names: Vec<String> = ini::parse_sections(&merged)
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(names, ["0a1b2c3d", "Slow"], "{merged:?}");
+}

@@ -775,8 +775,8 @@ pub const LIVE_PATH: &str = "/v1/chat/completions";
 /// reasoning/answer boundary ([`parse_stream`]). The response is still read
 /// whole: the split comes from the server's cumulative timings on each event,
 /// not from when the events arrive, so nothing is timed on our side.
-pub fn live_body(model_profile_id: &str, plan: &Plan) -> String {
-    live_body_with(model_profile_id, plan, None)
+pub fn live_body(served: &str, plan: &Plan) -> String {
+    live_body_with(served, plan, None)
 }
 
 /// The request's `messages` and `tools` for a prompt text: a JSON object with
@@ -985,7 +985,7 @@ fn image_data_url(bytes: &[u8], size: Option<(u32, u32)>) -> Result<String, Stri
 /// request only decodes). `max_tokens` overrides the plan's (1 to prime, 0 =
 /// no cap).
 pub fn live_body_slot(
-    model_profile_id: &str,
+    served: &str,
     plan: &Plan,
     slot: usize,
     warm: bool,
@@ -996,7 +996,7 @@ pub fn live_body_slot(
         ..plan.clone()
     };
     let mut body: serde_json::Value =
-        serde_json::from_str(&live_body_with(model_profile_id, &plan, None)).unwrap_or_default();
+        serde_json::from_str(&live_body_with(served, &plan, None)).unwrap_or_default();
     body["id_slot"] = serde_json::json!(slot);
     body["cache_prompt"] = serde_json::json!(warm);
     body.to_string()
@@ -1007,10 +1007,10 @@ pub fn live_body_slot(
 /// file can be 100k characters, and a request body nobody can read is not a
 /// preview), and routing both through here is what keeps that the only
 /// difference between them, instead of a second formatter that drifts.
-fn live_body_with(model_profile_id: &str, plan: &Plan, cap: Option<usize>) -> String {
+fn live_body_with(served: &str, plan: &Plan, cap: Option<usize>) -> String {
     let (messages, tools) = prompt_request(&plan.prompt, cap);
     let mut body = serde_json::json!({
-        "model": model_profile_id,
+        "model": served,
         "messages": messages,
         "stream": true,
         "timings_per_token": true,
@@ -1042,10 +1042,10 @@ fn elide(text: &str, cap: usize) -> String {
 
 /// The pasteable preview of a live request: what `curl` would send, with the
 /// prompt elided past `PREVIEW_PROMPT_CHARS`.
-pub fn live_preview(port: u16, model_profile_id: &str, plan: &Plan) -> String {
+pub fn live_preview(port: u16, served: &str, plan: &Plan) -> String {
     format!(
         "POST http://127.0.0.1:{port}{LIVE_PATH}\n{}",
-        live_body_with(model_profile_id, plan, Some(PREVIEW_PROMPT_CHARS))
+        live_body_with(served, plan, Some(PREVIEW_PROMPT_CHARS))
     )
 }
 

@@ -260,7 +260,7 @@ impl Run {
         let devices = self
             .resolved
             .iter()
-            .find(|(id, _)| *id == model_profile.id)
+            .find(|(name, _)| *name == model_profile.name)
             .map(|(_, d)| d.clone())
             .unwrap_or_default();
         let started = super::stamp_human(super::now_secs());
@@ -341,6 +341,28 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     if let Some(problem) = super::validate(plan) {
         return Err(problem);
     }
+    // The model profiles by their NAMES from here on (V4c): the plan, the points
+    // and the db run carry the name, which the engine serves them under.
+    let all = model_profiles::load_all();
+    let chosen: Vec<model_profiles::ModelProfile> = plan
+        .model_profiles
+        .iter()
+        .filter_map(|given| {
+            model_profiles::position_named(&all, given, |p| p).map(|i| all[i].clone())
+        })
+        .collect();
+    if chosen.len() != plan.model_profiles.len() {
+        return Err(
+            "A selected model profile is no longer in models.ini. Refresh (F5) and \
+                    re-select."
+                .into(),
+        );
+    }
+    let named = Plan {
+        model_profiles: chosen.iter().map(|p| p.name.clone()).collect(),
+        ..plan.clone()
+    };
+    let plan = &named;
     // An image prompt's images, read, checked and fitted into the run's size
     // once, before anything is measured, so every request sends the same
     // bytes. bench.db records the prompt as pinned (`as_pinned`), the image
@@ -387,20 +409,6 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
         _ => {}
     }
 
-    let all = model_profiles::load_all();
-    let chosen: Vec<model_profiles::ModelProfile> = plan
-        .model_profiles
-        .iter()
-        .filter_map(|id| all.iter().find(|p| &p.id == id).cloned())
-        .collect();
-    if chosen.len() != plan.model_profiles.len() {
-        return Err(
-            "A selected model profile is no longer in models.ini. Refresh (F5) and \
-                    re-select."
-                .into(),
-        );
-    }
-
     let dir = super::bench_dir();
     std::fs::create_dir_all(&dir)
         .map_err(|e| strings::fill("cannot-create", &[&dir.display(), &e]))?;
@@ -416,7 +424,7 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     let devs = crate::devices::probed();
     let resolved: Vec<(String, Vec<(String, String)>)> = chosen
         .iter()
-        .map(|p| (p.id.clone(), super::device_names(p.device.trim(), &devs)))
+        .map(|p| (p.name.clone(), super::device_names(p.device.trim(), &devs)))
         .collect();
     let mut warnings = Vec::new();
     if let Some(w) = super::unknown_device_warning(&resolved) {
@@ -517,12 +525,12 @@ fn run_live(
         run.begin_model_profile(model_profile, cfg);
         emit(Event::Progress(strings::fill(
             "loading-warm-up",
-            &[&model_profile.id],
+            &[&model_profile.name],
         )));
         // Discarded on purpose, INCLUDING its error: a router that cannot warm
         // the model will fail the first real repetition too, with a message
         // about the actual request rather than about a warm-up.
-        let warm = warmup_body(&model_profile.id);
+        let warm = warmup_body(&model_profile.name);
         let _ = http::request(port, "POST", super::LIVE_PATH, Some(&warm), LIVE_TIMEOUT);
 
         if plan.concurrency != super::Concurrency::Single {
@@ -535,9 +543,9 @@ fn run_live(
         // with the cache on and pinned to that slot.
         let prefix = if plan.warm_prefix {
             let text = super::prompt_prefix(&plan.prompt)
-                .ok_or_else(|| strings::fill("warm-needs-assistant", &[&model_profile.id]))?;
+                .ok_or_else(|| strings::fill("warm-needs-assistant", &[&model_profile.name]))?;
             Some(super::live_body_slot(
-                &model_profile.id,
+                &model_profile.name,
                 &Plan {
                     prompt: text,
                     ..plan.clone()
@@ -550,9 +558,9 @@ fn run_live(
             None
         };
         let body = if plan.warm_prefix {
-            super::live_body_slot(&model_profile.id, &plan, 0, true, plan.max_tokens)
+            super::live_body_slot(&model_profile.name, &plan, 0, true, plan.max_tokens)
         } else {
-            super::live_body(&model_profile.id, &plan)
+            super::live_body(&model_profile.name, &plan)
         };
         let mut first_token: Vec<f64> = Vec::new();
         let mut turn: Vec<f64> = Vec::new();
@@ -572,7 +580,7 @@ fn run_live(
             }
             emit(Event::Progress(strings::fill(
                 "repetition",
-                &[&model_profile.id, &rep, &plan.reps],
+                &[&model_profile.name, &rep, &plan.reps],
             )));
             if let Some(prime) = &prefix {
                 let res = http::request(
@@ -582,12 +590,12 @@ fn run_live(
                     Some(prime),
                     live_timeout(&plan),
                 )
-                .map_err(|e| strings::fill("priming-failed", &[&model_profile.id, &e]))?;
+                .map_err(|e| strings::fill("priming-failed", &[&model_profile.name, &e]))?;
                 if res.status != 200 {
                     let body: String = res.body.chars().take(600).collect();
                     return Err(strings::fill(
                         "priming-http",
-                        &[&model_profile.id, &res.status, &body],
+                        &[&model_profile.name, &res.status, &body],
                     ));
                 }
             }
@@ -599,17 +607,17 @@ fn run_live(
                 Some(&body),
                 live_timeout(&plan),
             )
-            .map_err(|e| format!("{}: {e}", model_profile.id))?;
+            .map_err(|e| format!("{}: {e}", model_profile.name))?;
             if res.status != 200 {
                 let body: String = res.body.chars().take(600).collect();
                 return Err(strings::fill(
                     "server-http",
-                    &[&model_profile.id, &res.status, &body],
+                    &[&model_profile.name, &res.status, &body],
                 ));
             }
             let wall = sent.elapsed().as_secs_f64();
-            let s =
-                super::parse_stream(&res.body).map_err(|e| format!("{}: {e}", model_profile.id))?;
+            let s = super::parse_stream(&res.body)
+                .map_err(|e| format!("{}: {e}", model_profile.name))?;
             fail_if_cut(port, model_profile, &plan, &s)?;
             let t = &s.timings;
             prefill.push(t.prompt_tps);
@@ -668,7 +676,7 @@ fn run_live(
             let (mean, sd) = super::mean_sd(&prefill);
             run.put(
                 Point {
-                    model_profile: model_profile.id.clone(),
+                    model_profile: model_profile.name.clone(),
                     test: super::LIVE_PREFILL.into(),
                     mean,
                     sd,
@@ -687,7 +695,7 @@ fn run_live(
             let (mean, sd) = super::mean_sd(&decode);
             run.put(
                 Point {
-                    model_profile: model_profile.id.clone(),
+                    model_profile: model_profile.name.clone(),
                     test: super::LIVE_DECODE.into(),
                     mean,
                     sd,
@@ -707,7 +715,7 @@ fn run_live(
                 (super::LIVE_DECODE_REASONING, &reasoning),
                 (super::LIVE_DECODE_ANSWER, &answer),
             ] {
-                if let Some(point) = super::phase_point(&model_profile.id, test, spans) {
+                if let Some(point) = super::phase_point(&model_profile.name, test, spans) {
                     run.put(point, emit);
                 }
             }
@@ -721,7 +729,7 @@ fn run_live(
                 let (mean, sd) = super::mean_sd(values);
                 run.put(
                     Point {
-                        model_profile: model_profile.id.clone(),
+                        model_profile: model_profile.name.clone(),
                         test: test.into(),
                         mean,
                         sd,
@@ -764,7 +772,7 @@ fn fail_if_cut(
     }
     let path = format!(
         "/props?model={}",
-        crate::hf::percent_encode(&model_profile.id)
+        crate::hf::percent_encode(&model_profile.name)
     );
     let n_ctx = http::request(port, "GET", &path, None, http::CONNECT_TIMEOUT)
         .ok()
@@ -772,7 +780,7 @@ fn fail_if_cut(
         .and_then(|r| super::props_n_ctx(&r.body));
     Err(format!(
         "{}: {}",
-        model_profile.id,
+        model_profile.name,
         super::context_cut_error(s, cap, n_ctx)
     ))
 }
@@ -809,22 +817,22 @@ fn run_concurrent(
     if n < 2 {
         return Err(strings::fill(
             "concurrency-needs-parallel",
-            &[&model_profile.id, &scenario.as_str(), &n],
+            &[&model_profile.name, &scenario.as_str(), &n],
         ));
     }
     let warm = scenario.warm_slots(n as usize);
     let timeout = live_timeout(plan);
     let post = |body: &str| -> Result<super::Streamed, String> {
         let res = http::request(port, "POST", super::LIVE_PATH, Some(body), timeout)
-            .map_err(|e| format!("{}: {e}", model_profile.id))?;
+            .map_err(|e| format!("{}: {e}", model_profile.name))?;
         if res.status != 200 {
             let body: String = res.body.chars().take(600).collect();
             return Err(strings::fill(
                 "server-http",
-                &[&model_profile.id, &res.status, &body],
+                &[&model_profile.name, &res.status, &body],
             ));
         }
-        super::parse_stream(&res.body).map_err(|e| format!("{}: {e}", model_profile.id))
+        super::parse_stream(&res.body).map_err(|e| format!("{}: {e}", model_profile.name))
     };
 
     // Warm slots hold the prompt (primed once, every repetition then hits
@@ -832,7 +840,7 @@ fn run_concurrent(
     // since the last one left the whole turn in the slot.
     let prime_plan = if plan.warm_prefix {
         let text = super::prompt_prefix(&plan.prompt)
-            .ok_or_else(|| strings::fill("warm-needs-assistant", &[&model_profile.id]))?;
+            .ok_or_else(|| strings::fill("warm-needs-assistant", &[&model_profile.name]))?;
         Plan {
             prompt: text,
             ..plan.clone()
@@ -845,10 +853,10 @@ fn run_concurrent(
             if w {
                 emit(Event::Progress(strings::fill(
                     "priming-slot",
-                    &[&model_profile.id, &slot, &what],
+                    &[&model_profile.name, &slot, &what],
                 )));
                 post(&super::live_body_slot(
-                    &model_profile.id,
+                    &model_profile.name,
                     &prime_plan,
                     slot,
                     true,
@@ -880,7 +888,7 @@ fn run_concurrent(
         emit(Event::Progress(strings::fill(
             "repetition-concurrent",
             &[
-                &model_profile.id,
+                &model_profile.name,
                 &rep,
                 &plan.reps,
                 &scenario.as_str(),
@@ -894,7 +902,7 @@ fn run_concurrent(
                 .enumerate()
                 .map(|(slot, &w)| {
                     let body =
-                        super::live_body_slot(&model_profile.id, plan, slot, w, plan.max_tokens);
+                        super::live_body_slot(&model_profile.name, plan, slot, w, plan.max_tokens);
                     let post = &post;
                     sc.spawn(move || {
                         let sent = t0.elapsed().as_secs_f64();
@@ -1016,7 +1024,7 @@ fn run_concurrent(
             let (mean, sd) = super::mean_sd(values);
             run.put(
                 Point {
-                    model_profile: model_profile.id.clone(),
+                    model_profile: model_profile.name.clone(),
                     test: test.into(),
                     mean,
                     sd,
@@ -1033,9 +1041,9 @@ fn run_concurrent(
 /// The throwaway request that loads the model. A two-word prompt on purpose:
 /// what needs warming is the model load, and prefilling the real prompt here
 /// would double the run's cost for a number nobody reads.
-fn warmup_body(model_profile_id: &str) -> String {
+fn warmup_body(name: &str) -> String {
     serde_json::json!({
-        "model": model_profile_id,
+        "model": name,
         "messages": [{ "role": "user", "content": "hi" }],
         "max_tokens": 1,
         "stream": false,
@@ -1073,12 +1081,12 @@ fn run_synthetic(
             }
             emit(Event::Progress(strings::fill(
                 "llama-bench-sweep",
-                &[&model_profile.id, &sweep.name],
+                &[&model_profile.name, &sweep.name],
             )));
             let argv = super::synthetic_argv(model_profile, cfg, &plan, sweep);
             run.note(&format!(
                 "\n--- {} / {} ---\n{} {}",
-                model_profile.id,
+                model_profile.name,
                 sweep.name,
                 exe.display(),
                 argv.join(" ")
@@ -1154,7 +1162,7 @@ fn run_one(
                 if run.meta.bench_build.is_none() {
                     run.meta.bench_build = super::parse_bench_build(&line);
                 }
-                if let Some(point) = super::parse_bench_line(&line, &model_profile.id, reps) {
+                if let Some(point) = super::parse_bench_line(&line, &model_profile.name, reps) {
                     // The row goes into bench.db VERBATIM beside the point
                     // derived from it (`record::bench_samples`): everything
                     // llama-bench measured that the point drops (flash_attn,
@@ -1164,11 +1172,11 @@ fn run_one(
                         run.sample(sample);
                     }
                     if let Some(fa) = super::parse_bench_flash_attn(&line) {
-                        run.flash_attn.insert(model_profile.id.clone(), fa);
+                        run.flash_attn.insert(model_profile.name.clone(), fa);
                     }
                     emit(Event::Progress(format!(
                         "{}: {}",
-                        model_profile.id, point.test
+                        model_profile.name, point.test
                     )));
                     run.put(point, emit);
                 }
@@ -1190,7 +1198,7 @@ fn run_one(
     if !status.success() {
         return Err(strings::fill(
             "llama-bench-exited",
-            &[&status, &model_profile.id, &log_tail(run, 8)],
+            &[&status, &model_profile.name, &log_tail(run, 8)],
         ));
     }
     Ok(())

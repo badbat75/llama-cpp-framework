@@ -771,14 +771,15 @@ pub fn pending_path(stamp: &str) -> PathBuf {
 /// The marker's content, written BEFORE any leg runs: it carries the value to
 /// restore if the sweep never reaches its own cleanup.
 pub fn header_json(opts: &Opts, original: &str, stamp: &str) -> String {
-    let (file, entry) = marker_place(&opts.model_profile, opts.key.as_deref());
+    let id = id_of(&opts.model_profile);
+    let (file, entry) = marker_place(&id, opts.key.as_deref());
     serde_json::json!({
         "file": file,
         "entry": entry,
         "kind": "sweep",
         "stamp": stamp,
         "mode": opts.plan.mode.as_str(),
-        "preset": opts.model_profile,
+        "preset": id,
         "key": opts.key,
         "values": opts.values,
         "restore": original,
@@ -839,6 +840,7 @@ pub fn sweep_state(content: &str) -> Option<State> {
 
 /// The markers left for this model profile and key, oldest first.
 fn markers(model_profile: &str, key: &str) -> Vec<(PathBuf, State)> {
+    let id = id_of(model_profile);
     let Ok(dir) = std::fs::read_dir(super::bench_dir()) else {
         return Vec::new();
     };
@@ -857,7 +859,7 @@ fn markers(model_profile: &str, key: &str) -> Vec<(PathBuf, State)> {
         .into_iter()
         .filter_map(|p| {
             let state = sweep_state(&std::fs::read_to_string(&p).ok()?)?;
-            (state.model_profile == model_profile && state.key == key).then_some((p, state))
+            (id_of(&state.model_profile) == id && state.key == key).then_some((p, state))
         })
         .collect()
 }
@@ -879,6 +881,17 @@ fn interrupted(model_profile: &str, key: &str) -> Option<(PathBuf, String)> {
 pub fn run(opts: &Opts) -> Result<String, String> {
     let set = opts.key.as_deref().map(setter).transpose()?;
     let base = load_one(&opts.model_profile)?;
+    // Held by its ID from here on: a rename during the sweep, or a name equal to
+    // another profile's id, cannot move the key this sweep writes back. What it
+    // shows (messages, question, summary) is the NAME: `shown` (V4c).
+    let shown = Opts {
+        model_profile: base.name.clone(),
+        ..opts.clone()
+    };
+    let opts = &Opts {
+        model_profile: base.id.clone(),
+        ..opts.clone()
+    };
     // Every value is applied to a throwaway copy up front: a typo in the last of
     // seven values is worth catching now, not forty minutes from now.
     if let Some(set) = set {
@@ -929,13 +942,13 @@ pub fn run(opts: &Opts) -> Result<String, String> {
             (Some(key), true) => format!(
                 "How does `{key}` change {} on model profile {}? Values: {}.",
                 primary_label(opts.plan.mode),
-                opts.model_profile,
+                shown.model_profile,
                 opts.values.join(", ")
             ),
             (None, true) => format!(
                 "What {} does model profile {} reach as it is?",
                 primary_label(opts.plan.mode),
-                opts.model_profile
+                shown.model_profile
             ),
         },
         label: None,
@@ -969,7 +982,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
             "{}",
             strings::fill(
                 "sweeping-key",
-                &[&key, &opts.values.join(", "), &opts.model_profile, &reps]
+                &[&key, &opts.values.join(", "), &shown.model_profile, &reps]
             )
         );
         println!(
@@ -982,7 +995,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
     } else {
         println!(
             "{}",
-            strings::fill("measuring-model-profile", &[&opts.model_profile, &reps])
+            strings::fill("measuring-model-profile", &[&shown.model_profile, &reps])
         );
     }
     // An interrupted sweep left the key on one of ITS leg values, so the value
@@ -1080,7 +1093,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
     }
 
     let summary = render_summary(&Summary {
-        opts,
+        opts: &shown,
         legs: &legs,
         original: &original,
         applied: &applied,
@@ -1090,7 +1103,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
     println!("\n{summary}");
     if record_digest(
         &campaign.name,
-        &campaign_notes(opts, &legs, &original, &applied),
+        &campaign_notes(&shown, &legs, &original, &applied),
         &summary,
     ) {
         println!("{}", strings::fill("campaign-recorded", &[&campaign.name]));
@@ -1141,8 +1154,9 @@ fn leg_label(opts: &Opts, value: &str) -> Option<String> {
 /// pending marker carrying the value to put back, written BEFORE the change,
 /// so an interrupted run is reported (and restorable) like an interrupted
 /// sweep of that key. Returns the current value and the marker.
-pub fn hold_key(model_profile: &str, key: &str) -> Result<(String, PathBuf), String> {
+pub fn hold_key(given: &str, key: &str) -> Result<(String, PathBuf), String> {
     setter(key)?;
+    let model_profile = &id_of(given);
     let original = read_original(model_profile, key)?;
     let (file, entry) = marker_place(model_profile, Some(key));
     let stamp = format!("{}-{key}", super::stamp(super::now_secs()));
@@ -1167,8 +1181,8 @@ pub fn hold_key(model_profile: &str, key: &str) -> Result<(String, PathBuf), Str
 }
 
 /// Write one key of `model_profile` (`unset` removes it).
-pub fn set_key(model_profile: &str, key: &str, value: &str) -> Result<(), String> {
-    write_value(model_profile, key, setter(key)?, value)
+pub fn set_key(given: &str, key: &str, value: &str) -> Result<(), String> {
+    write_value(&id_of(given), key, setter(key)?, value)
 }
 
 /// `set_key` for the interrupt handler, which already holds the gate.
@@ -1187,7 +1201,7 @@ pub(super) fn write_key_at(
 ) -> Result<(), String> {
     match entry.and_then(|e| e.split_once('/')) {
         Some((profile, model)) => write_entry(profile, model, key, value),
-        None => write_unlocked(model_profile, key, setter(key)?, value),
+        None => write_unlocked(&id_of(model_profile), key, setter(key)?, value),
     }
 }
 
@@ -1222,31 +1236,53 @@ fn scenarios_for(parallel: i32) -> Vec<Concurrency> {
     }
 }
 
-fn load_one(id: &str) -> Result<model_profiles::ModelProfile, String> {
+/// The id of the model profile `given` names (V4c), `given` itself when no
+/// profile is named so, which the caller's own error then names.
+fn id_of(given: &str) -> String {
+    let listed = model_profiles::load_listed();
+    model_profiles::position_named(&listed, given, |l| &l.model_profile)
+        .map_or_else(|| given.to_string(), |i| listed[i].model_profile.id.clone())
+}
+
+/// The name of the profile with id `id` (V4c), for a message; `id` when none has it.
+fn name_of(id: &str) -> String {
+    model_profiles::load_listed()
+        .into_iter()
+        .find(|l| l.model_profile.id == id)
+        .map_or_else(|| id.to_string(), |l| l.model_profile.name)
+}
+
+/// The ENABLED model profile `given` names, by its id or its name (V4c).
+pub(super) fn load_one(given: &str) -> Result<model_profiles::ModelProfile, String> {
     let all = model_profiles::load_all();
-    all.iter().find(|p| p.id == id).cloned().ok_or_else(|| {
-        // A switched-off model profile is still listed everywhere else, so say why
-        // this one cannot be swept rather than pretend it does not exist.
-        if model_profiles::load_listed()
-            .iter()
-            .any(|l| !l.enabled && l.model_profile.id == id)
-        {
-            return strings::fill("model-profile-off-cannot-run", &[&id]);
-        }
-        let known: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
-        strings::fill(
-            "unknown-model-profile",
-            &[&id, &"models.ini", &known.join(", ")],
-        )
-    })
+    if let Some(i) = model_profiles::position_named(&all, given, |p| p) {
+        return Ok(all[i].clone());
+    }
+    // A switched-off model profile is still listed everywhere else, so say why
+    // this one cannot be swept rather than pretend it does not exist.
+    let listed = model_profiles::load_listed();
+    if let Some(l) = model_profiles::position_named(&listed, given, |l| &l.model_profile)
+        .map(|i| &listed[i])
+        .filter(|l| !l.enabled)
+    {
+        return Err(strings::fill(
+            "model-profile-off-cannot-run",
+            &[&l.model_profile.name],
+        ));
+    }
+    let known: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+    Err(strings::fill(
+        "unknown-model-profile",
+        &[&given, &"models.ini", &known.join(", ")],
+    ))
 }
 
 /// The key's value as the file has it right now, or `unset` when the section
 /// does not carry it. Read from the INI rather than from the parsed model profile so
 /// the restore puts back exactly what was there.
 #[cfg(test)]
-fn current_value(model_profile: &str, key: &str) -> String {
-    read_original(model_profile, key).unwrap_or_else(|_| UNSET.to_string())
+fn current_value(given: &str, key: &str) -> String {
+    read_original(&id_of(given), key).unwrap_or_else(|_| UNSET.to_string())
 }
 
 /// `current_value` that fails when a moved key's routing is broken, so no
@@ -1293,7 +1329,7 @@ fn entry_in(profile: &str, model: &str) -> Result<(String, Vec<(String, String)>
     if !detail.entries.iter().any(|m| m == model) {
         return Err(strings::fill(
             "no-instance-profile-model",
-            &[&profile, &model],
+            &[&profile, &name_of(model)],
         ));
     }
     let keys = ini::section_keys(&detail.revision, &format!("{profile}/{model}"));

@@ -411,3 +411,40 @@ fn the_standard_spec_pins_the_shipped_prompts() {
         }
     }
 }
+
+// ── V4c review (a): a spec pass's overrides restore into the id after a rename ──
+
+/// V4c review (a, red): `apply_overrides` by name, then the profile is renamed;
+/// the restore, addressed by the id the marker holds, puts the original back.
+#[test]
+fn v4c_a_spec_overrides_restore_into_the_id_after_a_rename() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let fast = "[0a1b2c3d]\nmodel = /models/Fast.gguf\nspec-draft-n-max = 6\ndisplay-name = Fast\n";
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_file("models.ini", fast);
+    let restore = fake::scoped(fake::backend(c), || {
+        apply_overrides("Fast", &[("spec-draft-n-max".into(), "8".into())]).expect("applied")
+    });
+    let marker = restore[0].2.clone();
+    let preset = serde_json::from_str::<serde_json::Value>(
+        &std::fs::read_to_string(&marker).expect("marker"),
+    )
+    .unwrap()["preset"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let renamed =
+        "[0a1b2c3d]\nmodel = /models/Fast.gguf\nspec-draft-n-max = 8\ndisplay-name = Renamed\n";
+    let log2 = fake::log();
+    let c2 = FakeClient::new(&log2, InstanceState::Inactive).with_file("models.ini", renamed);
+    let files = c2.files.clone();
+    fake::scoped(fake::backend(c2), || {
+        restore_overrides(&preset, restore).expect("restored");
+    });
+    let text = files.lock().unwrap().get("models.ini").cloned().unwrap();
+    assert!(text.contains("spec-draft-n-max = 6"), "{text}");
+    super::super::interrupt::release(&marker);
+}

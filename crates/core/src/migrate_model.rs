@@ -18,6 +18,7 @@
 //! Idempotent: run over texts that are already migrated it answers them
 //! unchanged, so the manager's start runs it every time.
 
+use crate::profile_ids::{self, Kind};
 use crate::{assign, checks, ini, instance_profiles, server_cfg};
 use std::collections::BTreeMap;
 
@@ -123,12 +124,35 @@ pub fn merged_pool(on: &str, off: &str) -> (String, MovedKeys) {
     (merged, moved)
 }
 
+/// The id of the profile of `pool` that a section named `name` (of another
+/// pool) is the same profile as: the section of that id, else the profile whose
+/// display-name is `name`, both ignoring case (V4d). `None` when the pool holds
+/// neither.
+pub fn held_as(pool: &str, name: &str) -> Option<String> {
+    let sections: Vec<ini::Section> = ini::parse_sections(pool)
+        .into_iter()
+        .filter(|s| s.id != "*")
+        .collect();
+    if let Some(s) = sections.iter().find(|s| s.id.eq_ignore_ascii_case(name)) {
+        return Some(s.id.clone());
+    }
+    sections
+        .into_iter()
+        .find(|s| {
+            let keys: Vec<(String, String)> =
+                s.keys.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            profile_ids::display_name(&keys, Kind::Model, &s.id).eq_ignore_ascii_case(name)
+        })
+        .map(|s| s.id)
+}
+
 /// The two pool files as one: every section of the switched-off file the
 /// switched-on one does not already hold, appended after it in the pool's own
 /// line-ending style, so a run over a pool that is already merged answers it
 /// byte for byte and no section is copied twice. A file with no section adds
 /// nothing, and a section the pool holds is left as the pool has it: the first
-/// copy is the one the render reads.
+/// copy is the one the render reads. A section named as a held profile's
+/// display-name is held too (V4d).
 fn merge_pool(on: &str, off: &str) -> String {
     // The ending style of the file that holds text: an empty `models.ini`
     // takes the style of the file it merges from.
@@ -140,7 +164,7 @@ fn merge_pool(on: &str, off: &str) -> String {
     let mut out = on.to_string();
     let mut body = String::new();
     for section in ini::parse_sections(off) {
-        if ini::text::section_text(&out, &section.id).is_some() {
+        if held_as(&out, &section.id).is_some() {
             continue;
         }
         let Some(text) = ini::text::section_text(off, &section.id) else {
@@ -261,6 +285,10 @@ fn instance_profile_file(old: &OldFiles) -> String {
     // The models no instance's render holds, with the placement keys that fit
     // no instance profile: one profile of their own, of the only server profile
     // they could have been set against.
+    // A section the pool holds by its display-name is no orphan: the merge
+    // dropped it, so it gets no entry of its own (V4d).
+    let held_by_name =
+        |id: &str| held_as(&old.models, id).is_some_and(|h| !h.eq_ignore_ascii_case(id));
     let mut orphans: Vec<String> = Vec::new();
     for section in ini::parse_sections(&old.models) {
         if section.id != "*" && !held.contains(&section.id.to_lowercase()) {
@@ -268,7 +296,7 @@ fn instance_profile_file(old: &OldFiles) -> String {
         }
     }
     for section in ini::parse_sections(&old.models_disabled) {
-        if !held.contains(&section.id.to_lowercase()) {
+        if !held.contains(&section.id.to_lowercase()) && !held_by_name(&section.id) {
             orphans.push(section.id);
         }
     }

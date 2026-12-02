@@ -688,3 +688,420 @@ fn v3b_entry_of_reads_the_chosen_instance_profile() {
         "default's profile was written"
     );
 }
+
+// ── V4c: bench, sweep and spec take a model profile by its NAME ─────────────
+// The profile below has id `0a1b2c3d` and display-name `Fast`: the name is what
+// the user types, the id is what the files and the manager address.
+
+const V4C_FAST: &str =
+    "[0a1b2c3d]\nmodel = /models/Fast.gguf\nspec-draft-n-max = 6\ndisplay-name = Fast\n";
+
+/// The instance `default` runs `prof`, whose entry `[prof/0a1b2c3d]` holds
+/// the moved keys; models.ini holds the `Fast` section above.
+fn v4c_fake(log: &crate::server_control::fake::Log) -> crate::server_control::fake::FakeClient {
+    use crate::server_control::fake::FakeClient;
+    use pai_core::client::InstanceState;
+    let mut c = FakeClient::new(log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", V4C_FAST)
+        .with_profile_entry_keys(
+            "prof",
+            "default",
+            "0a1b2c3d",
+            &[("n-gpu-layers", "20"), ("ctx-size", "4096")],
+        );
+    c.instances[0].instance_profile = Some("prof".into());
+    c
+}
+
+/// V4c 1 (red): `check_values` finds the profile by its name as typed.
+#[test]
+fn v4c_1_a_profile_is_found_by_its_name() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    fake::scoped(fake::backend(c), || {
+        check_values("Fast", "spec-draft-n-max", &["8".to_string()])
+            .expect("the profile named Fast is found")
+    });
+}
+
+/// V4c 2 (red): the name matches ignoring case, as the other verbs do.
+#[test]
+fn v4c_2_the_name_matches_ignoring_case() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    fake::scoped(fake::backend(c), || {
+        check_values("fAST", "spec-draft-n-max", &["8".to_string()])
+            .expect("fAST matches the name Fast")
+    });
+}
+
+/// V4c 3 (red): an unknown name is refused with the NAMES of the profiles, not
+/// their ids.
+#[test]
+fn v4c_3_an_unknown_name_lists_names_not_ids() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let err = fake::scoped(fake::backend(c), || {
+        check_values("Nope", "spec-draft-n-max", &["8".to_string()])
+            .expect_err("Nope is no profile")
+    });
+    assert!(err.contains("Fast"), "{err}");
+    assert!(!err.contains("0a1b2c3d"), "an id is printed: {err}");
+}
+
+/// V4c 4 (red): a switched-off profile named as typed is refused with the
+/// off-profile message, which names it by its name.
+#[test]
+fn v4c_4_a_switched_off_profile_is_refused_by_its_name() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log)
+        .with_file("models.ini", "[Other]\nmodel = /m/o.gguf\n")
+        .with_file("models.ini.disabled", V4C_FAST);
+    let err = fake::scoped(fake::backend(c), || {
+        set_key("Fast", "spec-draft-n-max", "8").expect_err("Fast is switched off")
+    });
+    assert!(
+        err.contains(&strings::fill("model-profile-off-cannot-run", &[&"Fast"])),
+        "{err}"
+    );
+}
+
+/// V4c 5 (red): a stay key set by name is saved in the section of its id.
+#[test]
+fn v4c_5_a_stay_key_by_name_is_saved_under_the_id_section() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let files = c.files.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Fast", "spec-draft-n-max", "8").expect("the stay key is written")
+    });
+    let text = files.lock().unwrap().get("models.ini").cloned().unwrap();
+    assert!(text.contains("[0a1b2c3d]"), "{text}");
+    assert!(emits(&text, "spec-draft-n-max"), "{text}");
+    assert!(emits(&text, "model"), "{text}");
+}
+
+/// V4c 6 (red): a write keeps `display-name` out of what pai renders (the
+/// manager re-adds it).
+#[test]
+fn v4c_6_a_write_keeps_the_display_name_out_of_the_render() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let files = c.files.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Fast", "spec-draft-n-max", "8").expect("the stay key is written")
+    });
+    let text = files.lock().unwrap().get("models.ini").cloned().unwrap();
+    assert!(!text.contains("display-name"), "{text}");
+}
+
+/// V4c 7 (red): a moved key set by name is written to the entry `[prof/<id>]`.
+#[test]
+fn v4c_7_a_moved_key_by_name_is_written_to_the_entry_of_the_id() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let entries = c.entries_set.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Fast", "n-gpu-layers", "30").expect("the entry takes the key")
+    });
+    let saved = entries
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(p, m, _)| p == "prof" && m == "0a1b2c3d")
+        .map(|(_, _, k)| k.clone())
+        .expect("the entry of the id was saved");
+    assert!(
+        saved.contains(&("n-gpu-layers".into(), "30".into())),
+        "{saved:?}"
+    );
+}
+
+/// V4c 8 (red): the marker of a moved key by name names the entry of the id
+/// and the file that holds it.
+#[test]
+fn v4c_8_the_marker_of_a_moved_key_by_name_names_the_entry_of_the_id() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let text = fake::scoped(fake::backend(c), || {
+        let mut o = opts(&["30"]);
+        o.model_profile = "Fast".into();
+        o.key = Some("n-gpu-layers".into());
+        header_json(&o, "20", "20260901-180000")
+    });
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["file"], "instance-profiles.ini", "{text}");
+    assert_eq!(v["entry"], "prof/0a1b2c3d", "{text}");
+}
+
+/// V4c 9 (red): `hold_key` by name records the entry of the id, as its marker.
+#[test]
+fn v4c_9_a_held_key_by_name_records_the_entry_of_the_id() {
+    isolated(
+        "bench::sweep::tests::v4c_9_a_held_key_by_name_records_the_entry_of_the_id",
+        || {
+            use crate::server_control::fake;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let log = fake::log();
+            let c = v4c_fake(&log);
+            let (original, marker) = fake::scoped(fake::backend(c), || {
+                hold_key("Fast", "n-gpu-layers").expect("held")
+            });
+            assert_eq!(original, "20");
+            let v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&marker).unwrap()).unwrap();
+            assert_eq!(v["entry"], "prof/0a1b2c3d", "{v}");
+            super::super::interrupt::release(&marker);
+        },
+    );
+}
+
+/// V4c 10 (red): the marker `hold_key` writes holds the RESOLVED id as its
+/// preset, whatever name was typed.
+#[test]
+fn v4c_10_a_held_key_marker_holds_the_resolved_id() {
+    isolated(
+        "bench::sweep::tests::v4c_10_a_held_key_marker_holds_the_resolved_id",
+        || {
+            use crate::server_control::fake;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let log = fake::log();
+            let c = v4c_fake(&log);
+            let (_, marker) = fake::scoped(fake::backend(c), || {
+                hold_key("Fast", "spec-draft-n-max").expect("held")
+            });
+            let v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&marker).unwrap()).unwrap();
+            assert_eq!(v["preset"], "0a1b2c3d", "{v}");
+            super::super::interrupt::release(&marker);
+        },
+    );
+}
+
+/// V4c 11 (red): `markers` matches a marker by the name OR the id it was
+/// given, and an older marker whose preset is the name still matches.
+#[test]
+fn v4c_11_markers_match_by_id_or_name_and_an_older_name_marker() {
+    isolated(
+        "bench::sweep::tests::v4c_11_markers_match_by_id_or_name_and_an_older_name_marker",
+        || {
+            use crate::server_control::fake;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let bench = super::super::bench_dir();
+            std::fs::create_dir_all(&bench).unwrap();
+            let marker = |stamp: &str, preset: &str| {
+                serde_json::json!({
+                    "kind": "sweep", "stamp": stamp, "preset": preset,
+                    "key": "spec-draft-n-max", "restore": "6", "file": "models.ini",
+                    "mode": "live", "apply": "original", "reps": 1, "values": ["8"],
+                })
+                .to_string()
+            };
+            std::fs::write(
+                bench.join("sweep-pending-20260901-180000.json"),
+                marker("20260901-180000", "0a1b2c3d"),
+            )
+            .unwrap();
+            std::fs::write(
+                bench.join("sweep-pending-20260901-180001.json"),
+                marker("20260901-180001", "Fast"),
+            )
+            .unwrap();
+            let log = fake::log();
+            let c = v4c_fake(&log);
+            fake::scoped(fake::backend(c), || {
+                assert_eq!(markers("Fast", "spec-draft-n-max").len(), 2, "by name");
+                assert_eq!(markers("0a1b2c3d", "spec-draft-n-max").len(), 2, "by id");
+            });
+        },
+    );
+}
+
+/// V4c 12 (red): restoring a stay key by name puts the original back in the
+/// section of the id.
+#[test]
+fn v4c_12_a_stay_restore_by_name_goes_to_the_section_of_the_id() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let files = c.files.clone();
+    fake::scoped(fake::backend(c), || {
+        write_key_at("Fast", "spec-draft-n-max", "5", None).expect("restored")
+    });
+    let text = files.lock().unwrap().get("models.ini").cloned().unwrap();
+    assert!(text.contains("[0a1b2c3d]"), "{text}");
+    assert!(emits(&text, "spec-draft-n-max"), "{text}");
+    assert!(!text.contains("[Fast]"), "{text}");
+}
+
+/// V4c 13 (guard, green on today's code): a moved-key restore whose marker
+/// names `prof/<id>` writes the entry of that id.
+#[test]
+fn v4c_13_a_moved_restore_from_a_marker_writes_the_entry_of_the_id() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = v4c_fake(&log);
+    let entries = c.entries_set.clone();
+    fake::scoped(fake::backend(c), || {
+        write_key_at("Fast", "n-gpu-layers", "20", Some("prof/0a1b2c3d")).expect("restored")
+    });
+    let last = entries
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(p, m, _)| p == "prof" && m == "0a1b2c3d")
+        .map(|(_, _, k)| k.clone())
+        .expect("the entry of the id was written");
+    assert!(
+        last.contains(&("n-gpu-layers".into(), "20".into())),
+        "{last:?}"
+    );
+}
+
+// ── V4c review must-fix: a held key survives a rename; crossed ids ──────────
+
+const V4C_RENAMED: &str =
+    "[0a1b2c3d]\nmodel = /models/Fast.gguf\nspec-draft-n-max = 6\ndisplay-name = Renamed\n";
+
+/// The marker `hold_key` wrote for `key`, read back: its preset and its entry.
+fn v4c_marker_of(marker: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(marker).expect("marker")).expect("json")
+}
+
+/// V4c review (a, red): a hold by name records the id, so the restore still
+/// lands in [0a1b2c3d] after the profile is renamed.
+#[test]
+fn v4c_a_held_key_restores_into_the_id_after_a_rename() {
+    isolated(
+        "bench::sweep::tests::v4c_a_held_key_restores_into_the_id_after_a_rename",
+        || {
+            use crate::server_control::fake::{self, FakeClient};
+            use pai_core::client::InstanceState;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let log = fake::log();
+            let (_, marker) = fake::scoped(fake::backend(v4c_fake(&log)), || {
+                hold_key("Fast", "spec-draft-n-max").expect("held")
+            });
+            let preset = v4c_marker_of(&marker)["preset"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            super::super::interrupt::release(&marker);
+            // The profile is renamed meanwhile: the same id, a new display-name.
+            let log2 = fake::log();
+            let renamed = FakeClient::new(&log2, InstanceState::Inactive)
+                .with_file("models.ini", V4C_RENAMED);
+            let files = renamed.files.clone();
+            fake::scoped(fake::backend(renamed), || {
+                write_key_at(&preset, "spec-draft-n-max", "8", None).expect("the value is set");
+                write_key_at(&preset, "spec-draft-n-max", "6", None).expect("restored");
+            });
+            let text = files.lock().unwrap().get("models.ini").cloned().unwrap();
+            assert!(text.contains("[0a1b2c3d]"), "{text}");
+            assert!(emits(&text, "spec-draft-n-max"), "{text}");
+            assert!(text.contains("spec-draft-n-max = 6"), "{text}");
+        },
+    );
+}
+
+/// V4c review (b, guard): a sweep started on A by its ID never touches B, even
+/// when B's id is the display-name of A. Hold, write and restore.
+#[test]
+fn v4c_b_a_sweep_by_id_never_touches_the_crossed_profile() {
+    isolated(
+        "bench::sweep::tests::v4c_b_a_sweep_by_id_never_touches_the_crossed_profile",
+        || {
+            use crate::server_control::fake::{self, FakeClient};
+            use pai_core::client::InstanceState;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let crossed = "[1111aaaa]\nmodel = /m/a.gguf\nspec-draft-n-max = 6\ndisplay-name = 0000000b\n\
+                           [0000000b]\nmodel = /m/b.gguf\nspec-draft-n-max = 9\ndisplay-name = Beta\n";
+            let log = fake::log();
+            let c = FakeClient::new(&log, InstanceState::Inactive).with_file("models.ini", crossed);
+            let files = c.files.clone();
+            let (original, marker) = fake::scoped(fake::backend(c), || {
+                let held = hold_key("1111aaaa", "spec-draft-n-max").expect("held");
+                set_key("1111aaaa", "spec-draft-n-max", "8").expect("A takes the value");
+                set_key("1111aaaa", "spec-draft-n-max", &held.0).expect("A is restored");
+                held
+            });
+            assert_eq!(original, "6");
+            super::super::interrupt::release(&marker);
+            let text = files.lock().unwrap().get("models.ini").cloned().unwrap();
+            let b = text.split("[0000000b]").nth(1).expect("B's section");
+            assert!(
+                emits(b, "spec-draft-n-max") && b.contains("spec-draft-n-max = 9"),
+                "{text}"
+            );
+            assert!(b.contains("display-name = Beta"), "{text}");
+        },
+    );
+}
+
+/// V4c review (b, guard): `markers` for A's id does not return B's marker,
+/// whose preset is B's id and which is A's name as well.
+#[test]
+fn v4c_b_markers_by_id_do_not_return_the_crossed_profiles_marker() {
+    isolated(
+        "bench::sweep::tests::v4c_b_markers_by_id_do_not_return_the_crossed_profiles_marker",
+        || {
+            use crate::server_control::fake;
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let bench = super::super::bench_dir();
+            std::fs::create_dir_all(&bench).unwrap();
+            let marker = serde_json::json!({
+                "kind": "sweep", "stamp": "20260901-180000", "preset": "0000000b",
+                "key": "spec-draft-n-max", "restore": "9", "file": "models.ini",
+            });
+            std::fs::write(
+                bench.join("sweep-pending-20260901-180000.json"),
+                marker.to_string(),
+            )
+            .unwrap();
+            let log = fake::log();
+            let c = v4c_fake(&log).with_file(
+                "models.ini",
+                "[1111aaaa]\nmodel = /m/a.gguf\ndisplay-name = 0000000b\n[0000000b]\nmodel = /m/b.gguf\ndisplay-name = Beta\n",
+            );
+            fake::scoped(fake::backend(c), || {
+                assert_eq!(markers("1111aaaa", "spec-draft-n-max").len(), 0, "A's id");
+            });
+        },
+    );
+}
+
+/// V4c review (c, red): a refusal names the profile by its NAME, even when the
+/// user typed the id.
+#[test]
+fn v4c_c_no_instance_profile_model_names_the_profile_not_its_id() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", V4C_FAST)
+        .with_profile_entry_keys("prof", "default", "Other", &[]);
+    c.instances[0].instance_profile = Some("prof".into());
+    let err = fake::scoped(fake::backend(c), || {
+        set_key("0a1b2c3d", "n-gpu-layers", "30").expect_err("no entry for it")
+    });
+    assert!(err.contains("Fast"), "{err}");
+    assert!(!err.contains("0a1b2c3d"), "the id is printed: {err}");
+}

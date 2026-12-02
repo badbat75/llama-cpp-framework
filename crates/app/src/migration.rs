@@ -109,6 +109,11 @@ fn entry_sections(
     pai_core::ini::parse_sections(user_pool)
         .into_iter()
         .filter(|s| s.id != "*")
+        // A section the pool holds by its display-name is no entry (V4d).
+        .filter(|s| {
+            pai_core::migrate_model::held_as(manager_pool, &s.id)
+                .is_none_or(|h| h.eq_ignore_ascii_case(&s.id))
+        })
         .filter(|s| {
             pai_core::ini::parse_sections(manager_pool)
                 .iter()
