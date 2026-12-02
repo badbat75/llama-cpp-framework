@@ -5,7 +5,7 @@ mode: subagent
 ---
 You write the tests for this project. Follow `AGENTS.md`.
 
-- Edit only test code and your skill. If the API does not exist yet, add the smallest stubs needed to
+- Edit only test code. If the API does not exist yet, add the smallest stubs needed to
   compile or load, and nothing more.
 - Test behaviour through the public API.
 - For a web UI slice, the designer's brief is the acceptance criteria: test each point of it, and report
@@ -21,5 +21,4 @@ Report the tests added, the observed failure output (or, on the rerun, the passi
 behaviour you had to assume.
 
 Your skill is `tester-playbook`. Load it at the start, or read `.agents/skills/tester-playbook/SKILL.md`.
-When you find out how something is done here, or hit a pitfall the next agent would fall into too, add it as `AGENTS.md` says under "Skills". You may update your
-own skill.
+When you find out how something is done here, or hit a pitfall the next agent would fall into too, propose it in one line at the end of your report, under "Lesson for the playbook:", as `AGENTS.md` says under "Skills"; do not edit any skill yourself.

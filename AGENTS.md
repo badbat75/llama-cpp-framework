@@ -126,7 +126,10 @@ Each role has a skill in `.agents\skills\` in the standard `SKILL.md` format; `.
 - When a pitfall becomes a way of working, rewrite it as a step in "How to" (or as a rule in this file)
   and remove it from "Pitfalls".
 - Only what is specific to this project or its tools. General good practice does not go in a skill.
-- An agent can update its own skill. The coordinator can update any of them.
+- Only the coordinator edits the skills (user, 2026-12-02: the tester and coder playbooks had grown to 2287 and 1653 lines,
+  ~52k and ~37k tokens, loaded by every run). Another agent proposes a lesson in one line at the end of its report, under
+  "Lesson for the playbook:"; the coordinator adds it as one line, merged with what is there, or drops it. A role
+  playbook stays under about 200 lines: one that grows past it is pruned before the next line goes in.
 - Keep them short, and remove what stops being true. Say why in the commit, like any other change.
 
 ## Roles

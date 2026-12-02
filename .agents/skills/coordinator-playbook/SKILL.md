@@ -21,6 +21,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Say what you expect from a real run before it starts. When the result differs, say so plainly and find
   out why: an unexpected result is often the most useful finding of the run.
 - Ask the user for real runs one at a time, with the exact command and the expected result.
+- Read each report's "Lesson for the playbook:" line: add it to that role's playbook as one line, merged with what is
+  there, or drop it; prune a playbook past about 200 lines first. Only you edit the skills (AGENTS.md "Skills").
 - Check results by the output in the agents' reports, not their summary, and read the end of the log
   before trusting a run.
 - Run an OpenCode agent, or a chain of them, as the Bash tool's `run_in_background` command itself:
