@@ -80,6 +80,16 @@ enum Request {
     SetInstanceProfileName(String, String, Option<Principal>),
     /// The display name of every profile (N4), each row `kind`, `id`, `name`.
     ProfileNames(Option<Principal>),
+    /// `engine`, `name`, `from`: writes a new server profile whose id the
+    /// manager draws, named `name`; `from` the profile to copy (`""` for a
+    /// fresh one). Answers the drawn id (N5t).
+    CreateServerProfileNamed(String, String, String, Option<Principal>),
+    /// `name`, `server_profile`, `from`: writes a new instance profile whose
+    /// id the manager draws (N5t). Answers the drawn id.
+    CreateInstanceProfileNamed(String, String, String, Option<Principal>),
+    /// `name`, `from`, `values`: writes a new model profile whose id the
+    /// manager draws (N5t). Answers the drawn id.
+    CreateModelProfileNamed(String, String, Vec<(String, String)>, Option<Principal>),
     /// `engine`, `profile`, `port`: writes a new server profile (`0` leaves
     /// the file no `Port` key).
     CreateServerProfile(String, String, u16, Option<Principal>),
@@ -438,6 +448,39 @@ impl Request {
                 values()?,
                 principal().map(Some)?,
             ),
+            // The named creates (N5t): the name is required; `from` is required
+            // for the server and instance profiles (`""` for a fresh one) and
+            // optional for the model, as its create's is.
+            "CreateServerProfileNamed" => {
+                Request::CreateServerProfileNamed(arg("engine")?, arg("name")?, arg("from")?, None)
+            }
+            "CreateServerProfileNamedAs" => Request::CreateServerProfileNamed(
+                arg("engine")?,
+                arg("name")?,
+                arg("from")?,
+                principal().map(Some)?,
+            ),
+            "CreateInstanceProfileNamed" => Request::CreateInstanceProfileNamed(
+                arg("name")?,
+                arg("server_profile")?,
+                arg("from")?,
+                None,
+            ),
+            "CreateInstanceProfileNamedAs" => Request::CreateInstanceProfileNamed(
+                arg("name")?,
+                arg("server_profile")?,
+                arg("from")?,
+                principal().map(Some)?,
+            ),
+            "CreateModelProfileNamed" => {
+                Request::CreateModelProfileNamed(arg("name")?, from()?, values()?, None)
+            }
+            "CreateModelProfileNamedAs" => Request::CreateModelProfileNamed(
+                arg("name")?,
+                from()?,
+                values()?,
+                principal().map(Some)?,
+            ),
             // Its removal.
             "DeleteModelProfile" => Request::DeleteModelProfile(arg("profile")?, None),
             "DeleteModelProfileAs" => {
@@ -703,6 +746,24 @@ where
             requester(caller, principal)
                 .and_then(|who| manager.create_model_profile(&who, &profile, &from, &values))
                 .map(|()| Value::Null)
+        }
+        // The named creates (N5t): the drawn id is the answer.
+        Request::CreateServerProfileNamed(engine, name, from, principal) => {
+            requester(caller, principal)
+                .and_then(|who| manager.create_server_profile_named(&who, &engine, &name, &from))
+                .map(Value::String)
+        }
+        Request::CreateInstanceProfileNamed(name, server_profile, from, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.create_instance_profile_named(&who, &name, &server_profile, &from)
+                })
+                .map(Value::String)
+        }
+        Request::CreateModelProfileNamed(name, from, values, principal) => {
+            requester(caller, principal)
+                .and_then(|who| manager.create_model_profile_named(&who, &name, &from, &values))
+                .map(Value::String)
         }
         // Its removal. The delete re-renders, so it answers the apply's rows
         // like every save that re-renders (IP4a).

@@ -2301,3 +2301,131 @@ fn n4_the_name_as_forms_act_for_the_principal() {
     assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
     assert_eq!(calls(&c), vec![]);
 }
+
+// ── N5t: the named creates on the stream ──────────────────────────────────
+
+/// A named create of an engine the manager does not serve, as a member, is
+/// judged by the core's own check, the one refusal the create answers before
+/// any file is read. Asked as the connection's caller, once, and nothing done.
+#[test]
+fn n5t_a_named_server_create_reaches_the_core() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[
+            json!({"method": "CreateServerProfileNamed", "engine": "vllm", "name": "Office", "from": ""}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("Invalid", &refusal("unknown-engine", &["vllm"]))],
+        "the named create is a request the core judges"
+    );
+    assert_eq!(asked(&c), vec![(alice(), Action::Configure)]);
+    assert_eq!(calls(&c), vec![]);
+}
+
+/// The three named creates ask configure as the connection's caller, and a
+/// refused caller changes nothing.
+#[test]
+fn n5t_the_named_creates_ask_configure_and_a_refused_caller_changes_nothing() {
+    let c = core(false);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[
+            json!({"method": "CreateServerProfileNamed", "engine": "llama.cpp", "name": "Office", "from": ""}),
+            json!({"method": "CreateInstanceProfileNamed", "name": "Office box", "server_profile": "default", "from": ""}),
+            json!({"method": "CreateModelProfileNamed", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized"); 3],
+        "each named create is refused"
+    );
+    assert_eq!(asked(&c), vec![(alice(), Action::Configure); 3]);
+    assert_eq!(calls(&c), vec![]);
+}
+
+/// A named create missing an argument, or carrying one of the wrong type (a
+/// name that is no text, `values` that is no object of texts), is no request:
+/// the connection answers a bad request and ends, nothing asked, nothing done.
+#[test]
+fn n5t_a_named_create_missing_its_argument_is_a_bad_request() {
+    for body in [
+        json!({"method": "CreateServerProfileNamed", "name": "Office", "from": ""}),
+        json!({"method": "CreateServerProfileNamed", "engine": "llama.cpp", "from": ""}),
+        json!({"method": "CreateServerProfileNamed", "engine": "llama.cpp", "name": 5, "from": ""}),
+        json!({"method": "CreateServerProfileNamed", "engine": "llama.cpp", "name": "Office"}),
+        json!({"method": "CreateInstanceProfileNamed", "server_profile": "default", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamed", "name": "Office box", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamed", "name": "Office box", "server_profile": "default"}),
+        json!({"method": "CreateModelProfileNamed", "from": "", "values": {"model": "/m/a.gguf"}}),
+        json!({"method": "CreateModelProfileNamed", "name": "Fast", "from": "", "values": "/m/a.gguf"}),
+        json!({"method": "CreateModelProfileNamed", "name": "Fast", "from": "", "values": {"model": 5}}),
+        json!({"method": "CreateModelProfileNamed", "name": "Fast", "from": ""}),
+        json!({"method": "CreateServerProfileNamedAs", "principal": "alice", "engine": "llama.cpp", "name": "Office"}),
+        json!({"method": "CreateServerProfileNamedAs", "engine": "llama.cpp", "name": "Office", "from": ""}),
+        json!({"method": "CreateServerProfileNamedAs", "principal": 5, "engine": "llama.cpp", "name": "Office", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamedAs", "server_profile": "default", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamedAs", "principal": 5, "name": "Office box", "server_profile": "default", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamedAs", "principal": "alice", "server_profile": "default", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamedAs", "principal": "alice", "name": "Office box", "from": ""}),
+        json!({"method": "CreateInstanceProfileNamedAs", "principal": "alice", "name": "Office box", "server_profile": "default"}),
+        json!({"method": "CreateModelProfileNamedAs", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        json!({"method": "CreateModelProfileNamedAs", "principal": 5, "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        json!({"method": "CreateModelProfileNamedAs", "principal": "alice", "from": "", "values": {"model": "/m/a.gguf"}}),
+        json!({"method": "CreateModelProfileNamedAs", "principal": "alice", "name": "Fast", "from": ""}),
+        json!({"method": "CreateModelProfileNamed", "name": "Fast", "from": 5, "values": {"model": "/m/a.gguf"}}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+        assert!(result.is_err(), "{body}");
+        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+        assert_bad_request(&replies[0], &body.to_string());
+        assert_eq!(asked(&c), vec![], "{body}");
+        assert_eq!(calls(&c), vec![], "{body}");
+    }
+}
+
+/// The `As` forms of the named creates act for the principal: a member reaches
+/// the core's own check, and a principal outside `pai` is refused by each verb,
+/// the membership asked for each request and polkit never asked.
+#[test]
+fn n5t_the_named_as_forms_act_for_the_principal() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[
+            json!({"method": "CreateServerProfileNamedAs", "principal": "alice", "engine": "vllm", "name": "Office", "from": ""}),
+            json!({"method": "CreateInstanceProfileNamedAs", "principal": "bob", "name": "Office box", "server_profile": "default", "from": ""}),
+            json!({"method": "CreateModelProfileNamedAs", "principal": "bob", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        ]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies[0],
+        error("Invalid", &refusal("unknown-engine", &["vllm"])),
+        "a member reaches the core's own check"
+    );
+    assert_eq!(
+        replies[1..],
+        [
+            error("NotAuthorized", "NotAuthorized"),
+            error("NotAuthorized", "NotAuthorized")
+        ],
+        "a caller outside `pai` is refused"
+    );
+    assert_eq!(
+        asked_admin(&admins),
+        vec!["alice".to_string(), "bob".to_string(), "bob".to_string()],
+        "the membership of the caller each request vouches for"
+    );
+    assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
+    assert_eq!(calls(&c), vec![]);
+}

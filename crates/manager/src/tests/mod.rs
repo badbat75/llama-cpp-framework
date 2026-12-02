@@ -1224,3 +1224,23 @@ fn manager_pipe_client_n4_names_e2e() {
         pipe_client::manager_pipe_client_n4_names_e2e,
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn manager_dbus_client_n5t_named_creates_e2e() {
+    // ── pai-core's D-Bus client: the three named creates (N5t) ───────────
+    isolated(
+        "tests::manager_dbus_client_n5t_named_creates_e2e",
+        dbus_client::manager_dbus_client_n5t_named_creates_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn manager_pipe_client_n5t_named_creates_e2e() {
+    // ── pai-core's stream client: the three named creates (N5t) ──────────
+    isolated(
+        "tests::manager_pipe_client_n5t_named_creates_e2e",
+        pipe_client::manager_pipe_client_n5t_named_creates_e2e,
+    );
+}

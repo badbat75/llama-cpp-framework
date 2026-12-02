@@ -298,6 +298,16 @@ fn text(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
+/// The id a named create answers: a text, never empty; anything else is
+/// [`ClientError::Other`].
+fn drawn_id(reply: Message) -> Result<String, ClientError> {
+    let id: String = body(reply)?;
+    if id.is_empty() {
+        return Err(ClientError::Other("an empty id".into()));
+    }
+    Ok(id)
+}
+
 /// The body of `reply`; one that is not `T` is [`ClientError::Other`].
 fn body<T>(reply: Message) -> Result<T, ClientError>
 where
@@ -834,6 +844,51 @@ impl ManagerClient for DbusClient {
             .into_iter()
             .map(|(kind, id, name)| ProfileName { kind, id, name })
             .collect())
+    }
+    fn create_server_profile_named(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "CreateServerProfileNamedAs",
+                &(principal, engine, name, from),
+            ),
+            None => self.call("CreateServerProfileNamed", &(engine, name, from)),
+        }?;
+        drawn_id(reply)
+    }
+    fn create_instance_profile_named(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "CreateInstanceProfileNamedAs",
+                &(principal, name, server_profile, from),
+            ),
+            None => self.call("CreateInstanceProfileNamed", &(name, server_profile, from)),
+        }?;
+        drawn_id(reply)
+    }
+    fn create_model_profile_named(
+        &self,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call(
+                "CreateModelProfileNamedAs",
+                &(principal, name, from, values),
+            ),
+            None => self.call("CreateModelProfileNamed", &(name, from, values)),
+        }?;
+        drawn_id(reply)
     }
     fn devices(&self) -> Result<NodeDevices, ClientError> {
         // `(t probed_at, a(ssstt) devices, t ram_mib, u cpu_threads)`: the

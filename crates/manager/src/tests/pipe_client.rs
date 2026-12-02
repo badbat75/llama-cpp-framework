@@ -4568,3 +4568,212 @@ pub(crate) fn manager_pipe_client_n4_names_e2e() {
     );
     hang_up(denied_server, refused);
 }
+
+/// pai-core's stream client, N5t: the three named creates, the same pins as the
+/// D-Bus phase (`manager_dbus_client_n5t_named_creates_e2e`) on the frame: each
+/// created plain and acting for a member, a copy, a clash and every refusal
+/// writing nothing.
+pub(crate) fn manager_pipe_client_n5t_named_creates_e2e() {
+    use crate::manager::service::fakes::{FakeGroup, FakePasswords};
+
+    fn is_id(id: &str) -> bool {
+        id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("server@default.ini"),
+        "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+    )
+    .expect("default");
+    std::fs::write(
+        sys.join("models.ini"),
+        "[Qwen]\nmodel = /models/Qwen.gguf\n",
+    )
+    .expect("models");
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[lan]\nServerProfile = default\n",
+    )
+    .expect("pool");
+    let names = |client: &PipeClient<UnixStream>| -> Vec<(String, String, String)> {
+        client
+            .profile_names()
+            .expect("profile_names")
+            .into_iter()
+            .map(|r| (r.kind, r.id, r.name))
+            .collect()
+    };
+    let row =
+        |kind: &str, id: &str, name: &str| (kind.to_string(), id.to_string(), name.to_string());
+    let state = || {
+        let mut entries: Vec<String> = std::fs::read_dir(&sys)
+            .expect("engine config dir")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        entries.sort();
+        (
+            entries,
+            std::fs::read_to_string(sys.join("server@default.ini")).expect("server"),
+            std::fs::read_to_string(sys.join("models.ini")).expect("models"),
+            std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("pool"),
+        )
+    };
+
+    let passwords = FakePasswords::new();
+    let admins = passwords.admins.clone();
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(BFF_SID.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(passwords),
+    );
+
+    // 1. A plain caller creates each profile and reads the names back.
+    let (server, client) = connect(&c, &Caller(N4_OTHER_SID.into()));
+    let made = client
+        .create_server_profile_named("llama.cpp", "Office", "")
+        .expect("the server profile, named");
+    assert!(is_id(&made), "the id is 8 hex digits: {made}");
+    let instance = client
+        .create_instance_profile_named("Office box", "default", "")
+        .expect("the instance profile, named");
+    assert!(is_id(&instance), "{instance}");
+    let model = client
+        .create_model_profile_named("Fast", "", &[("model".into(), "/models/Fast.gguf".into())])
+        .expect("the model profile, named");
+    assert!(is_id(&model), "{model}");
+    let rows = names(&client);
+    assert!(rows.contains(&row("server", &made, "Office")), "{rows:?}");
+    assert!(
+        rows.contains(&row("instance", &instance, "Office box")),
+        "{rows:?}"
+    );
+    assert!(rows.contains(&row("model", &model, "Fast")), "{rows:?}");
+
+    // A copy of the server profile just made is a new id, named as asked.
+    let copy = client
+        .create_server_profile_named("llama.cpp", "Desk", &made)
+        .expect("a copy, named");
+    assert!(is_id(&copy) && copy != made, "{copy}");
+    assert!(names(&client).contains(&row("server", &copy, "Desk")));
+
+    // A clash with a name taken is refused, and nothing is written.
+    let before = state();
+    assert!(
+        client
+            .create_server_profile_named("llama.cpp", "Office", "")
+            .is_err(),
+        "a name taken is refused"
+    );
+    assert_eq!(state(), before, "the clash wrote no file");
+
+    // 2. The bff acting for a member (`As` form) creates the same kinds.
+    let (bff_server, bff) = connect(&c, &Caller(BFF_SID.into()));
+    let bound = bff.acting_for("alice");
+    let desk = bound
+        .create_server_profile_named("llama.cpp", "Desk srv", "")
+        .expect("the server profile, for alice");
+    let desk_box = bound
+        .create_instance_profile_named("Desk box", "default", "")
+        .expect("the instance profile, for alice");
+    let desk_model = bound
+        .create_model_profile_named(
+            "Desk-Model",
+            "",
+            &[("model".into(), "/models/Desk.gguf".into())],
+        )
+        .expect("the model profile, for alice");
+    let rows = names(&bound);
+    assert!(rows.contains(&row("server", &desk, "Desk srv")), "{rows:?}");
+    assert!(
+        rows.contains(&row("instance", &desk_box, "Desk box")),
+        "{rows:?}"
+    );
+    assert!(
+        rows.contains(&row("model", &desk_model, "Desk-Model")),
+        "{rows:?}"
+    );
+    drop(bound);
+    hang_up(bff_server, bff);
+
+    // 3. A refused caller, plain or acting, creates nothing.
+    let before = state();
+    let denied = core(false, &[]);
+    let (denied_server, refused) = connect(&denied, &Caller(N4_OTHER_SID.into()));
+    assert_eq!(
+        refused.create_server_profile_named("llama.cpp", "Nope", ""),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        refused.create_instance_profile_named("Nope", "default", ""),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        refused.create_model_profile_named(
+            "Nope",
+            "",
+            &[("model".into(), "/models/N.gguf".into())]
+        ),
+        Err(ClientError::NotAuthorized)
+    );
+    hang_up(denied_server, refused);
+    let (denied_bff_server, denied_bff) = connect(&denied, &Caller(BFF_SID.into()));
+    assert_eq!(
+        denied_bff
+            .acting_for("mallory")
+            .create_server_profile_named("llama.cpp", "Nope", ""),
+        Err(ClientError::NotAuthorized),
+        "a principal the manager refuses creates nothing"
+    );
+    hang_up(denied_bff_server, denied_bff);
+    assert_eq!(state(), before, "the refused calls wrote no file");
+
+    // 4. A principal who is no current member of `pai` is refused by each verb;
+    // alice, struck from the admins after her calls above, is refused too.
+    let (bob_server, bob_bff) = connect(&c, &Caller(BFF_SID.into()));
+    let bob = bob_bff.acting_for("bob");
+    assert_eq!(
+        bob.create_server_profile_named("llama.cpp", "Bob", ""),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        bob.create_instance_profile_named("Bob box", "default", ""),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        bob.create_model_profile_named("Bob", "", &[("model".into(), "/models/B.gguf".into())]),
+        Err(ClientError::NotAuthorized)
+    );
+    drop(bob);
+    hang_up(bob_server, bob_bff);
+    admins.lock().unwrap().remove("alice");
+    let (gone_server, gone_bff) = connect(&c, &Caller(BFF_SID.into()));
+    let gone = gone_bff.acting_for("alice");
+    assert_eq!(
+        gone.create_server_profile_named("llama.cpp", "Gone", ""),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        gone.create_instance_profile_named("Gone box", "default", ""),
+        Err(ClientError::NotAuthorized)
+    );
+    assert_eq!(
+        gone.create_model_profile_named("Gone", "", &[("model".into(), "/models/G.gguf".into())]),
+        Err(ClientError::NotAuthorized)
+    );
+    drop(gone);
+    hang_up(gone_server, gone_bff);
+    hang_up(server, client);
+    assert_eq!(
+        state(),
+        before,
+        "the principals outside pai created nothing"
+    );
+}

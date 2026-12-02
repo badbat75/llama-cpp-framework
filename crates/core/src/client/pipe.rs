@@ -328,6 +328,15 @@ fn affected_of(v: &Value) -> Result<Affected, ClientError> {
     })
 }
 
+/// The id a named create answers: a text, never empty; anything else is no
+/// answer.
+fn drawn_id(v: &Value) -> Result<String, ClientError> {
+    match v.as_str() {
+        Some(id) if !id.is_empty() => Ok(id.to_string()),
+        _ => Err(ClientError::Other(v.to_string())),
+    }
+}
+
 /// One row of `ProfileNames`: the kind, the id and the name, each text. A row
 /// missing one of them, or holding a value that is no text, is no answer.
 fn profile_name_row(v: &Value) -> Result<ProfileName, ClientError> {
@@ -911,6 +920,57 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             .as_array()
             .ok_or_else(|| ClientError::Other(v.to_string()))?;
         rows.iter().map(profile_name_row).collect()
+    }
+    fn create_server_profile_named(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        let v = self.call(self.guarded(
+            "CreateServerProfileNamed",
+            &[
+                ("engine", json!(engine)),
+                ("name", json!(name)),
+                ("from", json!(from)),
+            ],
+        ))?;
+        drawn_id(&v)
+    }
+    fn create_instance_profile_named(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        let v = self.call(self.guarded(
+            "CreateInstanceProfileNamed",
+            &[
+                ("name", json!(name)),
+                ("server_profile", json!(server_profile)),
+                ("from", json!(from)),
+            ],
+        ))?;
+        drawn_id(&v)
+    }
+    fn create_model_profile_named(
+        &self,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let v = self.call(self.guarded(
+            "CreateModelProfileNamed",
+            &[
+                ("name", json!(name)),
+                ("from", json!(from)),
+                (
+                    "values",
+                    Value::Object(values.iter().map(|(k, v)| (k.clone(), json!(v))).collect()),
+                ),
+            ],
+        ))?;
+        drawn_id(&v)
     }
     fn devices(&self) -> Result<NodeDevices, ClientError> {
         let v = self.call(self.guarded("Devices", &[]))?;

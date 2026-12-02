@@ -2236,3 +2236,143 @@ fn n4_wrong_shaped_name_answers_are_other() {
         Err(ClientError::Other(_))
     ));
 }
+
+// ── N5t: the named creates on the client ──────────────────────────────────
+
+/// Each named create sends its request: a fresh profile's `from` is `""`, a
+/// copy names its source, and the model's `values` are an object of strings.
+#[test]
+fn n5t_the_named_creates_send_their_request() {
+    let cases: [(Call, Value); 4] = [
+        (
+            |c| {
+                c.create_server_profile_named("llama.cpp", "Office", "")
+                    .err()
+            },
+            json!({"method": "CreateServerProfileNamed", "engine": "llama.cpp", "name": "Office", "from": ""}),
+        ),
+        (
+            |c| {
+                c.create_server_profile_named("llama.cpp", "Desk", "a1b2c3d4")
+                    .err()
+            },
+            json!({"method": "CreateServerProfileNamed", "engine": "llama.cpp", "name": "Desk", "from": "a1b2c3d4"}),
+        ),
+        (
+            |c| {
+                c.create_instance_profile_named("Office box", "default", "")
+                    .err()
+            },
+            json!({"method": "CreateInstanceProfileNamed", "name": "Office box", "server_profile": "default", "from": ""}),
+        ),
+        (
+            |c| {
+                c.create_model_profile_named("Fast", "", &[("model".into(), "/m/a.gguf".into())])
+                    .err()
+            },
+            json!({"method": "CreateModelProfileNamed", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        ),
+    ];
+    for (f, request) in cases {
+        let (client, sent) = client_on(input(&[error_reply("NotAuthorized", "NotAuthorized")]));
+        assert_eq!(f(&client), Some(ClientError::NotAuthorized), "{request}");
+        assert_eq!(sent_frames(&sent), vec![request.clone()], "{request}");
+    }
+}
+
+/// Acting for `alice`, each named create sends its `As` form, the principal
+/// one named field beside the verb's own arguments.
+#[test]
+fn n5t_the_named_creates_act_for_the_principal() {
+    let cases: [Case<'_>; 3] = [
+        (
+            "create_server_profile_named",
+            |c| {
+                c.create_server_profile_named("llama.cpp", "Office", "")
+                    .err()
+            },
+            json!({"method": "CreateServerProfileNamedAs", "principal": "alice", "engine": "llama.cpp", "name": "Office", "from": ""}),
+        ),
+        (
+            "create_instance_profile_named",
+            |c| {
+                c.create_instance_profile_named("Office box", "default", "")
+                    .err()
+            },
+            json!({"method": "CreateInstanceProfileNamedAs", "principal": "alice", "name": "Office box", "server_profile": "default", "from": ""}),
+        ),
+        (
+            "create_model_profile_named",
+            |c| {
+                c.create_model_profile_named("Fast", "", &[("model".into(), "/m/a.gguf".into())])
+                    .err()
+            },
+            json!({"method": "CreateModelProfileNamedAs", "principal": "alice", "name": "Fast", "from": "", "values": {"model": "/m/a.gguf"}}),
+        ),
+    ];
+    for (method, act, request) in cases {
+        assert_eq!(
+            frame_sent_for("alice", error_reply("NotAuthorized", "NotAuthorized"), act),
+            request,
+            "{method}"
+        );
+    }
+}
+
+/// The id each named create answers is the `ok` text of its reply.
+#[test]
+fn n5t_the_named_creates_answer_the_drawn_id() {
+    let (client, _) = client_on(input(&[json!({"ok": "0a1b2c3d"})]));
+    assert_eq!(
+        client.create_server_profile_named("llama.cpp", "Office", ""),
+        Ok("0a1b2c3d".to_string())
+    );
+    let (client, _) = client_on(input(&[json!({"ok": "1f2e3d4c"})]));
+    assert_eq!(
+        client.create_instance_profile_named("Office box", "default", ""),
+        Ok("1f2e3d4c".to_string())
+    );
+    let (client, _) = client_on(input(&[json!({"ok": "a0b1c2d3"})]));
+    assert_eq!(
+        client.create_model_profile_named("Fast", "", &[]),
+        Ok("a0b1c2d3".to_string())
+    );
+}
+
+/// A named create's answer that is no id text, whatever the verb (a number,
+/// null, a list, an object, an empty text), is `Other`.
+#[test]
+fn n5t_a_named_create_answer_of_the_wrong_shape_is_other() {
+    for reply in [
+        json!({"ok": 5}),
+        json!({"ok": null}),
+        json!({"ok": ["0a1b2c3d"]}),
+        json!({"ok": {"id": "0a1b2c3d"}}),
+        json!({"ok": ""}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        assert!(
+            matches!(
+                client.create_server_profile_named("llama.cpp", "Office", ""),
+                Err(ClientError::Other(_))
+            ),
+            "server: {reply}"
+        );
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        assert!(
+            matches!(
+                client.create_instance_profile_named("Office box", "default", ""),
+                Err(ClientError::Other(_))
+            ),
+            "instance: {reply}"
+        );
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        assert!(
+            matches!(
+                client.create_model_profile_named("Fast", "", &[]),
+                Err(ClientError::Other(_))
+            ),
+            "model: {reply}"
+        );
+    }
+}

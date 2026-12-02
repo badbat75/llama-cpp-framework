@@ -1499,6 +1499,99 @@ where
             .await?)
     }
 
+    /// `CreateServerProfileNamed`: writes a new server profile whose id the
+    /// manager draws, `(sss)`: the engine, the name and the profile to copy
+    /// (`""` for a fresh one). Its reply is the drawn id (N5t).
+    async fn create_server_profile_named(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        engine: String,
+        name: String,
+        from: String,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.create_server_profile_named(&who, &engine, &name, &from))
+            .await?)
+    }
+
+    /// `CreateServerProfileNamed` for `principal`, the principal first (`ssss`).
+    async fn create_server_profile_named_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        engine: String,
+        name: String,
+        from: String,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.create_server_profile_named(&who, &engine, &name, &from))
+            .await?)
+    }
+
+    /// `CreateInstanceProfileNamed`: writes a new instance profile whose id the
+    /// manager draws, `(sss)`: the name, the server profile it runs and the
+    /// profile to copy (`""` for a fresh one). Its reply is the drawn id (N5t).
+    async fn create_instance_profile_named(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        name: String,
+        server_profile: String,
+        from: String,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.create_instance_profile_named(&who, &name, &server_profile, &from))
+            .await?)
+    }
+
+    /// `CreateInstanceProfileNamed` for `principal`, the principal first (`ssss`).
+    async fn create_instance_profile_named_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        name: String,
+        server_profile: String,
+        from: String,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.create_instance_profile_named(&who, &name, &server_profile, &from))
+            .await?)
+    }
+
+    /// `CreateModelProfileNamed`: writes a new model profile whose id the
+    /// manager draws, `(ssa(ss))`: the name, the profile to copy (`""` for
+    /// none) and the keys of the file pick. Its reply is the drawn id (N5t).
+    async fn create_model_profile_named(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        name: String,
+        from: String,
+        values: Vec<(String, String)>,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.create_model_profile_named(&who, &name, &from, &values))
+            .await?)
+    }
+
+    /// `CreateModelProfileNamed` for `principal`, the principal first (`sssa(ss)`).
+    async fn create_model_profile_named_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        name: String,
+        from: String,
+        values: Vec<(String, String)>,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.create_model_profile_named(&who, &name, &from, &values))
+            .await?)
+    }
+
     /// `DeleteModelProfile`: removes a switched-off, unassigned model profile,
     /// `(s)`, its id.
     async fn delete_model_profile(

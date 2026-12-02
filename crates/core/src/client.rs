@@ -967,6 +967,48 @@ pub trait ManagerClient {
             "this transport of the manager has no ProfileNames".into(),
         ))
     }
+    /// Creates a server profile of engine `engine` named `name`, its id drawn
+    /// by the manager, or a copy of the profile `from` when it is not empty.
+    /// Answers the id. The default answers [`ClientError::Other`].
+    fn create_server_profile_named(
+        &self,
+        engine: &str,
+        name: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        let _ = (engine, name, from);
+        Err(ClientError::Other(
+            "this transport of the manager has no CreateServerProfileNamed".into(),
+        ))
+    }
+    /// Creates an instance profile named `name` running `server_profile`, or a
+    /// copy of the instance profile `from` when it is not empty. Answers the
+    /// drawn id. The default answers [`ClientError::Other`].
+    fn create_instance_profile_named(
+        &self,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, ClientError> {
+        let _ = (name, server_profile, from);
+        Err(ClientError::Other(
+            "this transport of the manager has no CreateInstanceProfileNamed".into(),
+        ))
+    }
+    /// Creates a model profile named `name` from its `values` (or a copy of the
+    /// model profile `from` when it is not empty). Answers the drawn id. The
+    /// default answers [`ClientError::Other`].
+    fn create_model_profile_named(
+        &self,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let _ = (name, from, values);
+        Err(ClientError::Other(
+            "this transport of the manager has no CreateModelProfileNamed".into(),
+        ))
+    }
     /// The node's compute devices, from the engine's own probe, with the
     /// moment of that probe: the list a model profile distributes a model
     /// over, the CPU pseudo-device left out. The reply carries the host's
