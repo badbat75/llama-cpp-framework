@@ -96,3 +96,70 @@ fn web_open_e2e() {
     // ── `pai web` opens `[Bff] Listen` of the framework's bff.ini (web.rs) ─
     isolated("tests::web_open_e2e", crate::web::web_open_e2e);
 }
+
+// V3b: `pai --instance` (instance_flag.rs), each phase isolated.
+mod instance_flag;
+
+#[test]
+fn v3b_start_reaches_the_given_instance() {
+    isolated(
+        "tests::v3b_start_reaches_the_given_instance",
+        instance_flag::v3b_start_reaches_the_given_instance,
+    );
+}
+
+#[test]
+fn v3b_the_choice_ends_with_its_command() {
+    isolated(
+        "tests::v3b_the_choice_ends_with_its_command",
+        instance_flag::v3b_the_choice_ends_with_its_command,
+    );
+}
+
+#[test]
+fn v3b_show_reads_the_chosen_instances_profile() {
+    isolated(
+        "tests::v3b_show_reads_the_chosen_instances_profile",
+        instance_flag::v3b_show_reads_the_chosen_instances_profile,
+    );
+}
+
+#[test]
+fn v3b_an_ambiguous_name_fails_with_nothing_done() {
+    isolated(
+        "tests::v3b_an_ambiguous_name_fails_with_nothing_done",
+        instance_flag::v3b_an_ambiguous_name_fails_with_nothing_done,
+    );
+}
+
+#[test]
+fn v3b_no_flag_with_two_and_no_default_asks() {
+    isolated(
+        "tests::v3b_no_flag_with_two_and_no_default_asks",
+        instance_flag::v3b_no_flag_with_two_and_no_default_asks,
+    );
+}
+
+#[test]
+fn v3b_given_name_with_no_record_fails_with_nothing_done() {
+    isolated(
+        "tests::v3b_given_name_with_no_record_fails_with_nothing_done",
+        instance_flag::v3b_given_name_with_no_record_fails_with_nothing_done,
+    );
+}
+
+#[test]
+fn v3b_direct_backend_refuses_the_flag() {
+    isolated(
+        "tests::v3b_direct_backend_refuses_the_flag",
+        instance_flag::v3b_direct_backend_refuses_the_flag,
+    );
+}
+
+#[test]
+fn v3b_pool_commands_make_no_instances_call() {
+    isolated(
+        "tests::v3b_pool_commands_make_no_instances_call",
+        instance_flag::v3b_pool_commands_make_no_instances_call,
+    );
+}

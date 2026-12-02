@@ -10,16 +10,22 @@ fn restore_asks_the_probe_it_is_given() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join(state_file_name("Qwen3.8-27B")), b"dump").expect("dump");
     let port = free_port();
+    // The port is the instance's record row (IP7e: a profile carries none).
     let cfg = crate::server_cfg::ServerConfig {
-        port: Some(i32::from(port)),
         state_dir: Some(dir.path().display().to_string()),
         ..Default::default()
     };
     let log = fake::log();
-    let b = fake::backend(FakeClient::new(&log, InstanceState::Inactive));
+    let client =
+        FakeClient::new(&log, InstanceState::Inactive).with_instance("default", "default", port);
     let (tx, rx) = std::sync::mpsc::channel();
+    // The scoped backend is per thread: the restore runs on the thread that holds it.
     std::thread::spawn(move || {
-        let r = restore_newest_with(&cfg, &["Qwen3.8-27B".to_string()], || b.is_running());
+        let r = fake::scoped(fake::backend(client), || {
+            restore_newest_with(&cfg, &["Qwen3.8-27B".to_string()], || {
+                fake::current().is_running()
+            })
+        });
         let _ = tx.send(r.map(|t| t.map(|t| t.model)));
     });
     let result = match rx.recv_timeout(Duration::from_secs(20)) {
@@ -402,12 +408,19 @@ fn the_wrapper_saves_through_the_core_and_lands_the_dump() {
     .to_string();
     let (port, router) = saving_router(dir.path(), &list, 2);
     let cfg = crate::server_cfg::ServerConfig {
-        port: Some(i32::from(port)),
         state_dir: Some(dir.path().display().to_string()),
         ..Default::default()
     };
-
-    let (done, errors) = save_all(&cfg);
+    // The port is the instance's record row (IP7e: a profile carries none).
+    let log = crate::server_control::fake::log();
+    let backend = crate::server_control::fake::backend(
+        crate::server_control::fake::FakeClient::new(
+            &log,
+            pai_core::client::InstanceState::Inactive,
+        )
+        .with_instance("default", "default", port),
+    );
+    let (done, errors) = crate::server_control::fake::scoped(backend, || save_all(&cfg));
     assert_eq!(
         errors,
         Vec::<String>::new(),

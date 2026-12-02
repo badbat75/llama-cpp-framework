@@ -3387,3 +3387,12 @@ fn ip7f_model_profile_list_under_the_manager_prints_no_switched_off_mark() {
         "IP7f: the list names the switched-off file:\n{out}"
     );
 }
+
+/// V3b: `--instance` is a global option, before or after the subcommand, and
+/// takes the id or the name of an instance.
+#[test]
+fn v3b_parse_the_global_instance_flag() {
+    use clap::Parser;
+    assert!(Cli::try_parse_from(["pai", "--instance", "kitchen", "server", "show"]).is_ok());
+    assert!(Cli::try_parse_from(["pai", "server", "show", "--instance", "kitchen"]).is_ok());
+}

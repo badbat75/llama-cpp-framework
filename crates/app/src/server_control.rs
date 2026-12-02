@@ -17,6 +17,16 @@ use std::time::Duration;
 /// The instance every caller of this seam acts on.
 pub const INSTANCE: &str = "default";
 
+/// The instance the command in progress acts on (V3b): `pai` sets it from
+/// `--instance` and `resolve_instance`, and clears it when the command ends.
+/// `None` leaves every backend on the instance it was made for.
+static CHOSEN: Mutex<Option<String>> = Mutex::new(None);
+
+/// Set the instance the command acts on, or clear it with `None`.
+pub fn choose_instance(id: Option<String>) {
+    *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = id;
+}
+
 /// The instance a command acts on, from the record the manager answers. A
 /// `given` name is an id the record lists, else the one whose display name
 /// matches it (trimmed, ignoring case); with nothing given, the only instance,
@@ -119,9 +129,19 @@ impl ManagerBackend {
         self.client()?.models_dir()
     }
 
+    /// The instance the calls name: the one the command chose
+    /// (`choose_instance`), else the one `Backend::for_instance` made this for.
+    fn instance_id(&self) -> String {
+        CHOSEN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| self.instance.clone())
+    }
+
     fn is_running(&self) -> bool {
         self.client()
-            .and_then(|c| c.status(&self.instance))
+            .and_then(|c| c.status(&self.instance_id()))
             .is_ok_and(|s| {
                 matches!(
                     s,
@@ -134,12 +154,12 @@ impl ManagerBackend {
         if self.is_running() {
             return Ok(None);
         }
-        self.client()?.start(&self.instance)?;
+        self.client()?.start(&self.instance_id())?;
         Ok(Some(self.server_config()))
     }
 
     fn stop(&self) -> Result<bool, ClientError> {
-        self.client()?.stop(&self.instance)?;
+        self.client()?.stop(&self.instance_id())?;
         // The manager queues the stop: wait for the unit to be gone, as
         // `runstate::stop` waits for the process.
         Ok(crate::runstate::wait_gone(
@@ -150,7 +170,7 @@ impl ManagerBackend {
     }
 
     fn restart(&self) -> Result<Option<ServerConfig>, ClientError> {
-        self.client()?.restart(&self.instance)?;
+        self.client()?.restart(&self.instance_id())?;
         Ok(Some(self.server_config()))
     }
 
@@ -162,20 +182,21 @@ impl ManagerBackend {
     }
 
     /// The manager's name of `file`: the model profiles pair keeps its name,
-    /// the server file is the profile the record names for `INSTANCE`,
-    /// `server@<server_profile>.ini`. `Instances()` is the only source of the
-    /// name: a record that cannot be read, and an `INSTANCE` the record does
-    /// not list, answer the manager's own error, never a fall back to the file
-    /// named after the id, which the instance does not read.
+    /// the server file is the profile the record names for the instance the
+    /// calls name, `server@<server_profile>.ini`. `Instances()` is the only
+    /// source of the name: a record that cannot be read, and an instance the
+    /// record does not list, answer the manager's own error, never a fall back
+    /// to the file named after the id, which the instance does not read.
     fn manager_name(&self, file: ConfigFile) -> Result<String, ClientError> {
         if file != ConfigFile::Server {
             return Ok(file.manager_name());
         }
+        let id = self.instance_id();
         let profile = self
             .client()?
             .instances()?
             .into_iter()
-            .find(|i| i.id == self.instance)
+            .find(|i| i.id == id)
             .and_then(|i| i.server_profile)
             .ok_or(ClientError::NoInstance)?;
         Ok(format!("server@{profile}.ini"))
@@ -186,7 +207,7 @@ impl ManagerBackend {
     /// read or write.
     fn display_name(&self, file: ConfigFile) -> String {
         self.manager_name(file).unwrap_or_else(|_| match file {
-            ConfigFile::Server => format!("server@{}.ini", self.instance),
+            ConfigFile::Server => format!("server@{}.ini", self.instance_id()),
             _ => file.manager_name(),
         })
     }
@@ -236,9 +257,8 @@ impl ConfigFile {
         ConfigFile::ModelsDisabled,
     ];
 
-    /// The file's name among the manager's files, named after the instance's
-    /// id. The server file is the profile the record names for `INSTANCE`,
-    /// which is what the seam reads and writes
+    /// The file's name among the manager's files, for the `default` instance.
+    /// The seam names the server file of the instance a command acts on itself
     /// ([`ManagerBackend::manager_name`]).
     pub fn manager_name(self) -> String {
         match self {
@@ -374,7 +394,7 @@ impl Backend {
             Backend::Direct => Err(ClientError::Unavailable.text()),
             Backend::Manager(m) => m
                 .client()
-                .and_then(|c| c.boot_enabled(&m.instance))
+                .and_then(|c| c.boot_enabled(&m.instance_id()))
                 .map_err(|e| e.text()),
         }
     }
@@ -386,7 +406,7 @@ impl Backend {
             Backend::Direct => Err(ClientError::Unavailable.text()),
             Backend::Manager(m) => m
                 .client()
-                .and_then(|c| c.set_boot_enabled(&m.instance, enabled))
+                .and_then(|c| c.set_boot_enabled(&m.instance_id(), enabled))
                 .map_err(|e| e.text()),
         }
     }
@@ -653,14 +673,19 @@ impl Backend {
         }
     }
 
+    /// The instance this backend acts on: the one the command chose, else the
+    /// one it was made for; `Direct` has only `default`.
+    pub fn instance_id(&self) -> String {
+        match self {
+            Backend::Direct => INSTANCE.to_string(),
+            Backend::Manager(m) => m.instance_id(),
+        }
+    }
+
     /// Where the Log window reads the instance's log: `log_source_for` this
     /// backend's kind on this OS (no call to the manager).
     pub fn log_source(&self) -> LogSource {
-        let id = match self {
-            Backend::Direct => INSTANCE,
-            Backend::Manager(m) => m.instance.as_str(),
-        };
-        log_source_of(self.kind(), Os::current(), id)
+        log_source_of(self.kind(), Os::current(), &self.instance_id())
     }
 
     /// Whether `LogRotate` and `LogRotateKb` apply: only on `Direct`; under the
@@ -1002,6 +1027,30 @@ pub fn log_rotate_note_key(os: Os) -> &'static str {
     match os {
         Os::Linux => strings::key("log-rotate-journald"),
         _ => strings::key("log-rotate-service"),
+    }
+}
+
+/// The port of the chosen instance: its record row's under the manager, the
+/// server file's under `Direct`. A row that cannot be read is an error, never
+/// the profile's port or the default.
+pub fn reach_port() -> Result<u16, String> {
+    let b = backend();
+    match b {
+        Backend::Direct => {
+            let cfg = crate::server_cfg::load().unwrap_or_default();
+            u16::try_from(cfg.port_or_default()).map_err(|_| strings::t("invalid-port"))
+        }
+        Backend::Manager(_) => {
+            let id = b.instance_id();
+            let unreadable =
+                |why: String| strings::fill("instance-address-unreadable", &[&id, &why]);
+            b.instances()
+                .map_err(|e| unreadable(e.text()))?
+                .into_iter()
+                .find(|i| i.id == id)
+                .map(|row| row.port)
+                .ok_or_else(|| unreadable(strings::t("client-no-instance")))
+        }
     }
 }
 

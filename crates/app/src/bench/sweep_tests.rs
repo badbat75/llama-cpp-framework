@@ -648,3 +648,43 @@ fn ip7b_the_restore_message_names_its_place_from_a_strings_key() {
         );
     }
 }
+
+/// V3b: the entry a moved key is written to is the one of the instance the
+/// command chose (`Backend::for_instance`), not the one of `default`.
+#[test]
+fn v3b_entry_of_reads_the_chosen_instance_profile() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file(
+            "models.ini",
+            "[Qwen]\nmodel = /models/Qwen.gguf\nspec-draft-n-max = 6\n",
+        )
+        .with_profile_entry_keys("pdef", "default", "Other", &[])
+        .with_profile_entry_keys(
+            "prof",
+            "default",
+            "Qwen",
+            &[("n-gpu-layers", "20"), ("ctx-size", "4096")],
+        );
+    let entries = c.entries_set.clone();
+    c.instances[0].instance_profile = Some("pdef".into());
+    let mut kitchen = c.instances[0].clone();
+    kitchen.id = "kitchen".into();
+    kitchen.instance_profile = Some("prof".into());
+    c.instances.push(kitchen);
+    fake::scoped(fake::backend(c).for_instance("kitchen"), || {
+        set_key("Qwen", "n-gpu-layers", "30").expect("the chosen instance's entry takes the key")
+    });
+    let keys = ip7b_entry(&entries).expect("the entry of kitchen's profile was saved");
+    assert!(
+        keys.contains(&("n-gpu-layers".into(), "30".into())),
+        "{keys:?}"
+    );
+    assert!(
+        entries.lock().unwrap().iter().all(|(p, _, _)| p != "pdef"),
+        "default's profile was written"
+    );
+}

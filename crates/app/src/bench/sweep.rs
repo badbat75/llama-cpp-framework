@@ -59,7 +59,7 @@ use std::time::{Duration, Instant};
 use super::exec::Event;
 use super::{Concurrency, Mode, Plan, Point};
 use crate::server_control::ConfigFile;
-use crate::{http, ini, model_profiles, server_cfg, server_control};
+use crate::{http, ini, model_profiles, server_control};
 
 /// The value that means "the key is absent from the section". Spelled rather
 /// than left blank so it survives a round trip through a comma-separated list
@@ -905,8 +905,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
     };
     let was_running = server_control::backend().is_running();
     super::interrupt::note_server(was_running);
-    let port = u16::try_from(server_cfg::load().unwrap_or_default().port_or_default())
-        .map_err(|_| strings::t("invalid-port"))?;
+    let port = server_control::reach_port()?;
 
     // BEFORE this sweep's own marker exists, and that ordering is the whole
     // correctness of the check: `interrupted` answers with the NEWEST marker of
@@ -1270,11 +1269,13 @@ type Entry = (String, String, Vec<(String, String)>);
 /// The entry `[<p>/<m>]` of the instance profile `default` runs (IP7b): the
 /// profile, the pool text it was read from and the entry's keys.
 fn entry_of(model_profile: &str) -> Result<Entry, String> {
-    let instance = server_control::backend()
+    let backend = server_control::backend();
+    let id = backend.instance_id();
+    let instance = backend
         .instances()
         .map_err(|e| e.text())?
         .into_iter()
-        .find(|i| i.id == "default")
+        .find(|i| i.id == id)
         .ok_or_else(|| strings::t("client-no-instance"))?;
     let profile = instance
         .instance_profile

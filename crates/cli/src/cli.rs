@@ -17,6 +17,9 @@ use crate::{bench, model_profiles, server_cfg, strings};
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
+    /// The instance the command acts on: an id, or the name it shows.
+    #[arg(long, global = true)]
+    pub instance: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -715,7 +718,49 @@ pub struct InstanceAddress {
 // ── Dispatch & rendering ─────────────────────────────────────────────────
 
 pub fn run(cli: Cli) -> Result<()> {
-    match cli.command {
+    choose_instance(&cli)?;
+    let out = run_command(cli.command);
+    server_control::choose_instance(None);
+    out
+}
+
+/// Whether `command` acts on one instance (V3b): its llama-server, its profile
+/// file or its state. The pools, the instance verbs (which name their own),
+/// the import, the web UI and the bench queries act on none.
+fn acts_on_instance(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Server(_) | Command::Control(_) | Command::Bench(BenchCmd::Run(_))
+    )
+}
+
+/// Choose the instance a command acts on (V3b): `--instance` names it, else the
+/// record's only instance, else `default`, else the error and nothing is done.
+/// A record that cannot be read leaves `default`, unless a name was given.
+fn choose_instance(cli: &Cli) -> Result<()> {
+    if !acts_on_instance(&cli.command) {
+        return Ok(());
+    }
+    let b = server_control::backend();
+    if matches!(b, server_control::Backend::Direct) {
+        if cli.instance.is_some() {
+            return Err(anyhow::anyhow!(strings::t("instance-direct-refused")));
+        }
+        return Ok(());
+    }
+    match (b.instances(), cli.instance.as_deref()) {
+        (Ok(list), given) => {
+            let id = server_control::resolve_instance(given, &list).map_err(anyhow::Error::msg)?;
+            server_control::choose_instance(Some(id));
+        }
+        (Err(e), Some(_)) => return Err(refused(e)),
+        (Err(_), None) => {}
+    }
+    Ok(())
+}
+
+fn run_command(command: Command) -> Result<()> {
+    match command {
         Command::Server(c) => run_server(c),
         Command::ModelProfile(c) => run_model_profile(c),
         Command::InstanceProfile(c) => run_instance_profile(c),
@@ -1122,7 +1167,7 @@ fn run_server(c: ServerCmd) -> Result<()> {
                     .ok()
                     .and_then(|rows| {
                         rows.into_iter()
-                            .find(|i| i.id == server_control::INSTANCE)
+                            .find(|i| i.id == b.instance_id())
                             .map(|i| address_text(i.hostname.as_deref(), i.port))
                     })
                     .unwrap_or_else(|| "-".into());
@@ -1131,7 +1176,7 @@ fn run_server(c: ServerCmd) -> Result<()> {
             // The StateDir shown as the default is the folder of the instance
             // this command drives: the engine's state root joined with its id,
             // as the launch passes it.
-            let instance_state = crate::paths::instance_state_dir().join("default");
+            let instance_state = crate::paths::instance_state_dir().join(b.instance_id());
             print!(
                 "{}",
                 show_lines_for(
@@ -2290,8 +2335,18 @@ pub(crate) fn cli_control_e2e() {
     // llama-server: the instance saves the snapshots as it stops, a second
     // save here would write the same gigabytes twice.
     log.lock().unwrap().clear();
-    let b = fake::backend(FakeClient::new(&log, InstanceState::Active));
-    run_control_with(ControlCmd::Stop, &b).expect("stop");
+    fake::scoped(
+        fake::backend(
+            FakeClient::new(&log, InstanceState::Active)
+                .with_instance("default", "default", port)
+                .with_file(
+                    "models.ini",
+                    "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\n",
+                ),
+        ),
+        || run_control(ControlCmd::Stop),
+    )
+    .expect("stop");
     let entries = log.lock().unwrap().clone();
     assert!(
         served(&entries).is_empty(),
@@ -2306,11 +2361,19 @@ pub(crate) fn cli_control_e2e() {
 
     // Start: the manager's start of default, then the restore.
     log.lock().unwrap().clear();
-    let b = fake::backend(
-        FakeClient::new(&log, InstanceState::Inactive)
-            .with_file("server@default.ini", &server_text),
-    );
-    run_control_with(ControlCmd::Start, &b).expect("start");
+    fake::scoped(
+        fake::backend(
+            FakeClient::new(&log, InstanceState::Inactive)
+                .with_instance("default", "default", port)
+                .with_file(
+                    "models.ini",
+                    "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\n",
+                )
+                .with_file("server@default.ini", &server_text),
+        ),
+        || run_control(ControlCmd::Start),
+    )
+    .expect("start");
     let entries = log.lock().unwrap().clone();
     assert!(
         position(&entries, "start default") < position(&entries, RESTORE),
@@ -2319,8 +2382,18 @@ pub(crate) fn cli_control_e2e() {
 
     // Already running: nothing started, nothing restored over a live slot.
     log.lock().unwrap().clear();
-    let b = fake::backend(FakeClient::new(&log, InstanceState::Active));
-    run_control_with(ControlCmd::Start, &b).expect("start when running");
+    fake::scoped(
+        fake::backend(
+            FakeClient::new(&log, InstanceState::Active)
+                .with_instance("default", "default", port)
+                .with_file(
+                    "models.ini",
+                    "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\n",
+                ),
+        ),
+        || run_control(ControlCmd::Start),
+    )
+    .expect("start when running");
     let entries = log.lock().unwrap().clone();
     assert!(
         !entries
@@ -2332,10 +2405,19 @@ pub(crate) fn cli_control_e2e() {
     // Restart: the manager's restart, then the restore of the dump the
     // instance wrote as it stopped. No save request of the command's own.
     log.lock().unwrap().clear();
-    let b = fake::backend(
-        FakeClient::new(&log, InstanceState::Active).with_file("server@default.ini", &server_text),
-    );
-    run_control_with(ControlCmd::Restart, &b).expect("restart");
+    fake::scoped(
+        fake::backend(
+            FakeClient::new(&log, InstanceState::Active)
+                .with_instance("default", "default", port)
+                .with_file(
+                    "models.ini",
+                    "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\n",
+                )
+                .with_file("server@default.ini", &server_text),
+        ),
+        || run_control(ControlCmd::Restart),
+    )
+    .expect("restart");
     let entries = log.lock().unwrap().clone();
     let restart = position(&entries, "restart default");
     assert!(
@@ -2360,7 +2442,12 @@ pub(crate) fn cli_control_e2e() {
         (ControlCmd::Restart, ClientError::NotAuthorized),
     ] {
         let label = format!("{cmd:?} {e:?}");
-        let mut c = FakeClient::new(&log, InstanceState::Inactive);
+        let mut c = FakeClient::new(&log, InstanceState::Inactive)
+            .with_instance("default", "default", port)
+            .with_file(
+                "models.ini",
+                "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\n",
+            );
         c.fail_actions = Some(e.clone());
         if e == ClientError::Unavailable {
             c.fail_status = Some(e.clone());

@@ -18,6 +18,7 @@ use pai_core::isolated::isolated;
 mod deps_lint;
 mod lock_walk;
 mod mod_readers;
+mod v3b;
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -129,5 +130,37 @@ fn sweep_checks_values_with_the_save_e2e() {
     isolated(
         "tests::sweep_checks_values_with_the_save_e2e",
         crate::bench::sweep::sweep_checks_values_with_the_save_e2e,
+    );
+}
+
+#[test]
+fn v3b_restore_reads_the_chosen_instance_state_dir() {
+    isolated(
+        "tests::v3b_restore_reads_the_chosen_instance_state_dir",
+        crate::tests::v3b::v3b_restore_reads_the_chosen_instance_state_dir,
+    );
+}
+
+#[test]
+fn v3b_save_reaches_the_chosen_instances_port() {
+    isolated(
+        "tests::v3b_save_reaches_the_chosen_instances_port",
+        crate::tests::v3b::v3b_save_reaches_the_chosen_instances_port,
+    );
+}
+
+#[test]
+fn v3b_restore_reaches_the_chosen_instances_port() {
+    isolated(
+        "tests::v3b_restore_reaches_the_chosen_instances_port",
+        crate::tests::v3b::v3b_restore_reaches_the_chosen_instances_port,
+    );
+}
+
+#[test]
+fn v3b_reach_port_direct_reads_the_config() {
+    isolated(
+        "tests::v3b_reach_port_direct_reads_the_config",
+        crate::tests::v3b::v3b_reach_port_direct_reads_the_config,
     );
 }

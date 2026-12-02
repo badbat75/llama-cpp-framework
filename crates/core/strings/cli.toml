@@ -582,3 +582,5 @@ instance-ambiguous = "more than one instance is called `{0}`: name the one to ac
 instance-ask = "more than one instance is there: name the one to act on with --instance. Instances: {0}"
 instance-empty = "no instance is there to act on"
 instance-no-match = "no instance is called `{0}`: name one with --instance. Instances: {1}"
+instance-address-unreadable = "the address of the instance {0} cannot be read from the manager: {1}"
+instance-direct-refused = "This system runs one llama-server: --instance names one of the manager's instances, so it is not used here."

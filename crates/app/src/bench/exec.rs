@@ -124,8 +124,7 @@ fn run_steps(
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
 ) -> Result<String, String> {
-    let port = u16::try_from(server_cfg::load().unwrap_or_default().port_or_default())
-        .map_err(|_| strings::t("invalid-port"))?;
+    let port = crate::server_control::reach_port()?;
     let was_running = crate::server_control::backend().is_running();
     // models.ini differs from what the running router read.
     let mut dirty = false;
@@ -508,7 +507,7 @@ fn run_live(
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
 ) -> Result<(), String> {
-    let port = u16::try_from(cfg.port_or_default()).map_err(|_| strings::t("invalid-port"))?;
+    let port = crate::server_control::reach_port()?;
     let plan = run.plan.clone();
 
     for model_profile in chosen {

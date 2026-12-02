@@ -270,7 +270,10 @@ fn transfer_from_json(model: &str, parsed: &serde_json::Value) -> Transfer {
 /// worth reporting, since one model failing to snapshot says nothing about the
 /// others.
 pub fn save_all(cfg: &crate::server_cfg::ServerConfig) -> (Vec<Transfer>, Vec<String>) {
-    let port = cfg.port_or_default() as u16;
+    let port = match crate::server_control::reach_port() {
+        Ok(port) => port,
+        Err(e) => return (Vec::new(), vec![e]),
+    };
     let dir = match ensure_dir(cfg) {
         Ok(d) => d,
         Err(e) => return (Vec::new(), vec![strings::fill("state-dir-failed", &[&e])]),
@@ -318,7 +321,7 @@ pub fn restore_newest_with(
     known_models: &[String],
     alive: impl FnMut() -> bool,
 ) -> Result<Option<Transfer>, String> {
-    let port = cfg.port_or_default() as u16;
+    let port = crate::server_control::reach_port()?;
     let dir = crate::server_cfg::effective_state_dir(
         cfg,
         crate::server_control::backend().kind(),
@@ -326,7 +329,7 @@ pub fn restore_newest_with(
         // The instance the configurator drives: an unset StateDir is that
         // instance's folder, the one the launch passes, never the root of
         // every instance's folders.
-        &crate::paths::instance_state_dir().join("default"),
+        &crate::paths::instance_state_dir().join(crate::server_control::backend().instance_id()),
     );
     let Some(newest) = dumps_newest_first(&dir).into_iter().next() else {
         return Ok(None);
