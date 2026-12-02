@@ -89,10 +89,13 @@ exist yet. Change this file first when a shape changes.
 | `PUT /api/profiles/model/{id}/enabled` | administrator (`configure`) | 2c, served (3a63244); `restart` 15; **removed by IP4 (404)** | `{"enabled", "running", "restart"}` |
 | `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d) | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy"}` |
 | `PUT /api/profiles/model/{id}` | administrator (`configure`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
-| `POST /api/profiles/model` | administrator (`configure`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9) | 201 `{"id"}` |
+| `POST /api/profiles/model` | administrator (`configure`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9); `name` in place of `id` (V1c, 98081817) | 201 `{"id"}` |
+| `GET /api/profiles/names` | signed in | V1e, served (5c6eb0c4) | `{"server", "instance", "model"}`, each `{id: name}` |
+| `PUT /api/profiles/{server,instance}/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 204 |
+| `PUT /api/profiles/model/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 200 `{"running", "notConverged"}` |
 | `DELETE /api/profiles/model/{id}` | administrator (`configure`) | MP2, served (76163d1); IP4f (3a378163) drops the 409 `model-profile-enabled`, the guard reading the pool | 204 |
 | `GET /api/profiles/model/{id}/model-info` | administrator | L2, served (e1de6be); `tensors` J1 (6570557) | `{"model", "info", "reason"}`: [crates/bff/README.md](../../crates/bff/README.md#the-model-info) |
-| `GET` / `POST /api/profiles/server` | signed in / administrator (`configure`) | 4b, served (b535304); `usedBy` IP4g, served (d53a3c92); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `[{"id", "engine", "port", "tags", "instance", "usedBy"}]` / 201 `{"id"}` |
+| `GET` / `POST /api/profiles/server` | signed in / administrator (`configure`) | 4b, served (b535304); `name` on rows and pages, V1a (05348241); a create by name, V1c (98081817); `usedBy` IP4g, served (d53a3c92); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `[{"id", "engine", "port", "tags", "instance", "usedBy"}]` / 201 `{"id"}` |
 | `GET` / `PUT /api/profiles/server/{id}` | administrator / administrator (`configure`) | 4b, served (b535304); `usedBy` IP4g, served (d53a3c92); the affected answer IP4e | the server document + `usedBy` / `{"revision", "running", "notConverged"}` |
 | `DELETE /api/profiles/server/{id}` | administrator (`configure`) | 4b, served (b535304) | 204 |
 | `PUT /api/instances/{id}/profiles/server` | administrator (`configure`) | 15, served (2d9a4c8); **removed by IP4 (404)** | `{"running"}` |
@@ -101,7 +104,7 @@ exist yet. Change this file first when a shape changes.
 | `PUT /api/instances/{id}/profiles/model` | administrator (`configure`) | 15, served (2d9a4c8); **removed by IP4 (404)** | `{"running"}` |
 | `POST /api/instances` | administrator (`configure`) | 16, served (e262708); IP4d's `instanceProfile` body and `{id, port}` answer, served (870fa961) | 201 `{"id", "port"}` |
 | `DELETE /api/instances/{id}` | administrator (`configure`) | 16, served (e262708) | 204 |
-| `GET` / `POST /api/profiles/instance` | signed in / administrator (`configure`) | IP4c, served (e69b8f98); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `{"rows": [rows]}` / 201 `{"id"}` |
+| `GET` / `POST /api/profiles/instance` | signed in / administrator (`configure`) | IP4c, served (e69b8f98); `name` V1a, V1c (05348241, 98081817); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `{"rows": [rows]}` / 201 `{"id"}` |
 | `GET` / `DELETE /api/profiles/instance/{p}` | administrator / administrator (`configure`) | IP4c, served (e69b8f98) | `{id, server, models, usedBy, revision}` / 204 |
 | `PUT /api/profiles/instance/{p}/server` | administrator (`configure`) | IP4c, served (e69b8f98) | `{"running", "notConverged"}` |
 | `POST /api/profiles/instance/{p}/models` | administrator (`configure`) | IP4c, served (e69b8f98) | 201 `{"running", "notConverged"}` |
@@ -834,7 +837,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 | Method and path | Body | Answer | Refusals beside the rules above |
 | --- | --- | --- | --- |
 | `GET /api/profiles/instance` | none | `{"rows": [{id, server, models: [<model id>…], usedBy: [<instance id>…]}]}`, pool order | none of its own: the list's 503 and 502 |
-| `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`) |
+| `POST /api/profiles/instance` | `{"id", "server"}` or `{"id", "from"}` (CP2, 1724495d), or `name` in place of `id` (V1c) | 201 `{"id"}` | 422 `invalid-instance-profile-id` (`field` `id`), 409 `instance-profile-name-taken` (`field` `id`), 422 `no-server-profile-named` (`field` `server`), 422 `no-instance-profile-named` (`field` `from`) |
 | `GET /api/profiles/instance/{p}` | none | `{id, server, models: [{id, keys: <count of entry keys>}], usedBy, revision}` | 404 `no-instance-profile-named` |
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
 | `PUT /api/profiles/instance/{p}/server` | `{"server"}`, no revision | the affected answer | 404, 422 `no-server-profile-named` (`field` `server`) |
@@ -864,7 +867,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 | `GET /api/instances` | none | each row gains `instanceProfile`, `hostname` (`null` when the record sets none), `converged`, `reason` (`{"key", "args"}` or `null`) and `pendingRestart`; the last three off the manager's `Instances()` rows, an instance with no row being converged, reasonless and not pending a restart | unchanged |
 | `PUT /api/instances/{id}/profile` | `{"instanceProfile"}`, no revision | the affected answer | 404 `client-no-instance` (the bff compares the path's id with the record's ids first, no case, nothing written), 422 `no-instance-profile-named`, 409 `stale-revision`, 409 `address-in-use` `[instance]` |
 | `PUT /api/instances/{id}/address` | `{"hostname", "port"}`; `hostname` `null` clears it, `port` a string, no revision | the affected answer | 404 `client-no-instance`, 422 `invalid-port`, 422 `invalid-hostname`, 409 `stale-revision`, 409 `address-in-use` `[instance]`, 400 `address-malformed` |
-| `POST /api/instances` | `{"engine", "id", "instanceProfile"}` | 201 `{"id", "port"}`, the port the manager picked (it walks up from 8581, every port of the node belonging to an instance it runs or to the web service) | 409 `instance-exists`, 422 `no-instance-profile-named`, 503 `no-free-port` |
+| `POST /api/instances` | `{"engine", "instanceProfile"}`, `label` optional, `id` read and not sent (V1b, 98081817) | 201 `{"id", "port"}`, the id the manager drew and the port it picked (it walks up from 8581, every port of the node belonging to an instance it runs or to the web service) | 409 `instance-exists`, 422 `no-instance-profile-named`, 503 `no-free-port` |
 
 - The address's keys are the manager's names, the bff mapping any that differ.
 - The create supersedes the served one (e262708), whose body names a **server** profile and whose
