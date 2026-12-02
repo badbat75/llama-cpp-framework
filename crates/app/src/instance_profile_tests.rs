@@ -203,6 +203,7 @@ fn ip7c_profile(dir: &std::path::Path) -> crate::model_profiles::ModelProfile {
     std::fs::write(&model, b"gguf").expect("model file");
     crate::model_profiles::ModelProfile {
         id: "ip7c-m".into(),
+        name: "ip7c-m".into(),
         model: model.to_string_lossy().into_owned(),
         temp: Some(0.6),
         device: "CUDA0,CUDA1".into(),
@@ -279,13 +280,13 @@ fn ip7c2_the_entry_holds_the_fits_keys() {
     assert!(matches!(r, Ok(None)), "the entry save goes through: {r:?}");
     let acts = fake::actions(&log);
     assert!(
-        acts.contains(&"add_instance_profile_model desk ip7c-m".to_string()),
+        acts.contains(&"add_instance_profile_model desk drawn-model".to_string()),
         "the add is asked: {acts:?}"
     );
     let sets = entries_set.lock().unwrap();
     let values = sets
         .iter()
-        .find(|(profile, model, _)| profile == "desk" && model == "ip7c-m")
+        .find(|(profile, model, _)| profile == "desk" && model == "drawn-model")
         .map(|(_, _, values)| values.clone())
         .expect("the entry save is asked");
     for (key, value) in IP7C_FIT {
@@ -324,14 +325,16 @@ fn ip7c3_a_refused_entry_leaves_the_profile_created_and_says_so() {
             .lock()
             .unwrap()
             .iter()
-            .any(|(id, _from, _values)| id == "ip7c-m"),
+            .any(|(id, _from, _values)| id == "drawn-model"),
         "the model profile stays created"
     );
     let acts = fake::actions(&log);
-    let create = acts.iter().position(|e| e == "create_model_profile ip7c-m");
+    let create = acts
+        .iter()
+        .position(|e| e == "create_model_profile_named ip7c-m");
     let add = acts
         .iter()
-        .position(|e| e == "add_instance_profile_model desk ip7c-m");
+        .position(|e| e == "add_instance_profile_model desk drawn-model");
     assert!(
         matches!((&create, &add), (Some(c), Some(a)) if c < a),
         "the create precedes the add: {acts:?}"
@@ -351,4 +354,71 @@ fn the_model_profiles_files_keep_their_names() {
     );
     assert_eq!(b.read_config(ConfigFile::ModelsDisabled), Ok(None));
     assert_eq!(names_asked(&log), ["models.ini", "models.ini.disabled"]);
+}
+
+// ── V4b: a download creates its model profile under its name ───────────────
+
+/// V4b 4 (red): the download creates the profile by `create_model_profile_named`
+/// with the name it was given.
+#[test]
+fn v4b_download_creates_the_profile_under_its_name() {
+    let (log, c) = manager_with_big();
+    let c = c.with_profile("desk", "big", "rev-1");
+    let b = fake::backend(c);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut p = ip7c_profile(dir.path());
+    p.name = "Fast".into();
+    fake::scoped(b, || {
+        crate::hf::save_downloaded_profile(&p, dir.path(), None)
+    })
+    .expect("the profile is created");
+    let acts = fake::actions(&log);
+    assert!(
+        acts.iter().any(|e| e == "create_model_profile_named Fast"),
+        "{acts:?}"
+    );
+}
+
+/// V4b 5 (red): the entry goes to the id the manager drew, not the derived one.
+#[test]
+fn v4b_the_entry_is_added_under_the_id_the_manager_drew() {
+    let (log, c) = manager_with_big();
+    let c = c.with_profile("desk", "big", "rev-1");
+    let b = fake::backend(c);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut p = ip7c_profile(dir.path());
+    p.name = "Fast".into();
+    fake::scoped(b, || {
+        crate::hf::save_downloaded_profile(&p, dir.path(), Some("desk"))
+    })
+    .expect("the profile is created");
+    let acts = fake::actions(&log);
+    assert!(
+        acts.iter()
+            .any(|e| e == "add_instance_profile_model desk drawn-model"),
+        "{acts:?}"
+    );
+}
+
+/// V4b 6 (guard, green on today's code): a refused create adds no entry.
+#[test]
+fn v4b_a_refused_named_create_adds_no_entry() {
+    let (log, c) = manager_with_big();
+    let mut c = c.with_profile("desk", "big", "rev-1");
+    c.fail_create_model = Some(ClientError::Other("V4b refused".into()));
+    let b = fake::backend(c);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut p = ip7c_profile(dir.path());
+    p.name = "Fast".into();
+    let r = fake::scoped(b, || {
+        crate::hf::save_downloaded_profile(&p, dir.path(), Some("desk"))
+    });
+    assert!(r.is_err(), "a refused create is an error: {r:?}");
+    let acts = fake::actions(&log);
+    assert!(
+        !acts
+            .iter()
+            .any(|e| e.starts_with("add_instance_profile_model")),
+        "{acts:?}"
+    );
 }

@@ -161,15 +161,18 @@ fn referenced(p: &ModelProfile) -> Vec<PathBuf> {
 }
 
 /// The model profiles other than `target_id` (compared ignoring ASCII case, like the
-/// INI layer) that reference any of `files`, in the order of `all`.
+/// INI layer) that reference any of `files`, in the order of `all`, each named
+/// by its name (its id where it has none).
 pub fn users(files: &[PathBuf], target_id: &str, all: &[ModelProfile]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in all.iter().filter(|p| !p.id.eq_ignore_ascii_case(target_id)) {
         let hit = referenced(p)
             .iter()
             .any(|r| files.iter().any(|f| same_path(f, r)));
-        if hit && !out.iter().any(|id| id.eq_ignore_ascii_case(&p.id)) {
-            out.push(p.id.clone());
+        // A user is named by its name (its id where it has none, V4b).
+        let shown = if p.name.is_empty() { &p.id } else { &p.name };
+        if hit && !out.iter().any(|n| n.eq_ignore_ascii_case(shown)) {
+            out.push(shown.clone());
         }
     }
     out

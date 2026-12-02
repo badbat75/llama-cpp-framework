@@ -612,7 +612,7 @@ pub struct ModelProfileDownload {
     /// Also fetch a speculative drafter: mtp, dflash or dspark.
     #[arg(long, value_name = "KIND")]
     pub draft: Option<String>,
-    /// The model profile id. Default: derived from the model's file name.
+    /// The model profile's name. Default: derived from the model's file name.
     #[arg(long)]
     pub id: Option<String>,
     /// Add the model to this instance profile and save the fit's placement
@@ -1167,12 +1167,32 @@ fn config_path(file: ConfigFile) -> std::path::PathBuf {
     server_control::backend().config_path(file)
 }
 
+/// The name of the server profile the instance runs, from the names the manager
+/// answers; `None` when they cannot be read, or the profile has no name (V4b).
+fn server_profile_name(b: &server_control::Backend) -> Option<String> {
+    let id = b
+        .instances()
+        .ok()?
+        .into_iter()
+        .find(|i| i.id == b.instance_id())?
+        .server_profile?;
+    profile_names(b)
+        .ok()?
+        .into_iter()
+        .find(|p| p.kind == "server" && p.id == id)
+        .map(|p| p.name)
+        .filter(|name| !name.is_empty())
+}
+
 fn run_server(c: ServerCmd) -> Result<()> {
     match c {
         ServerCmd::Show => {
             let cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
             println!("server.ini: {}", config_path(ConfigFile::Server).display());
             let b = server_control::backend();
+            if let Some(name) = server_profile_name(b) {
+                println!("  {:<21} {}", strings::t("show-label-server-profile"), name);
+            }
             // The address is the instance's record under the manager (IP7e):
             // its row rides above the profile's, which carries neither key.
             if server_control::address_in_record(b.kind()) {
@@ -1254,15 +1274,31 @@ fn run_server_boot_with(
     })
 }
 
-/// Look a model profile up in BOTH files, case-insensitively like the whole INI section
-/// layer (read_section, rename_section, delete_section all use
-/// eq_ignore_ascii_case). The writers below act on the STORED id so the header
-/// is hit whatever case the user typed.
-fn find_listed(id: &str) -> Result<model_profiles::Listed> {
+/// The model profile `given` names: an id it is first, else the name it shows as
+/// (V4b), both ignoring case like the whole INI section layer (read_section,
+/// rename_section, delete_section all use eq_ignore_ascii_case). The writers
+/// below act on the STORED id so the header is hit whatever case the user typed.
+fn find_listed(given: &str) -> Result<model_profiles::Listed> {
+    let mut listed = model_profiles::load_listed();
+    let at = listed
+        .iter()
+        .position(|l| l.model_profile.id.eq_ignore_ascii_case(given))
+        .or_else(|| {
+            listed
+                .iter()
+                .position(|l| l.model_profile.name.eq_ignore_ascii_case(given))
+        });
+    at.map(|i| listed.remove(i))
+        .ok_or_else(|| anyhow::anyhow!(strings::fill("model-profile-not-listed", &[&given])))
+}
+
+/// The ids and the names the model profiles hold: a new id or name must clash
+/// with neither (V4b).
+fn taken_ids_and_names() -> Vec<String> {
     model_profiles::load_listed()
         .into_iter()
-        .find(|l| l.model_profile.id.eq_ignore_ascii_case(id))
-        .ok_or_else(|| anyhow::anyhow!(strings::fill("model-profile-not-listed", &[&id])))
+        .flat_map(|l| [l.model_profile.id, l.model_profile.name])
+        .collect()
 }
 
 fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
@@ -1294,7 +1330,7 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
                 };
                 println!(
                     "  [{}]{off}  model={}",
-                    l.model_profile.id, l.model_profile.model
+                    l.model_profile.name, l.model_profile.model
                 );
             }
             Ok(())
@@ -1304,7 +1340,11 @@ fn run_model_profile(c: ModelProfileCmd) -> Result<()> {
             if !l.enabled {
                 println!("{}", strings::t("model-profile-parked"));
             }
-            println!("{}", model_profiles::render_section(&l.model_profile));
+            // Shown under its name: the header is the name, and the name key is
+            // not written (V4b).
+            let mut shown = l.model_profile.clone();
+            shown.id = shown.name.clone();
+            println!("{}", model_profiles::render_section(&shown));
             Ok(())
         }
         ModelProfileCmd::Delete {
@@ -1331,6 +1371,7 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
     let listed = model_profiles::load_listed();
     let l = find_listed(id)?;
     let real_id = l.model_profile.id.clone();
+    let name = l.model_profile.name.clone();
     let all: Vec<model_profiles::ModelProfile> =
         listed.into_iter().map(|l| l.model_profile).collect();
     let linked = linked_files::linked_files(&l.model_profile, &all);
@@ -1340,7 +1381,7 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
             let word = clap::ValueEnum::to_possible_value(kind)
                 .map(|v| v.get_name().to_string())
                 .unwrap_or_default();
-            eprintln!("{}", strings::fill("no-file-of-kind", &[&word, &real_id]));
+            eprintln!("{}", strings::fill("no-file-of-kind", &[&word, &name]));
         }
     }
     if !even_if_shared {
@@ -1370,7 +1411,14 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
             .map_err(|e| anyhow::anyhow!(e.text()))?,
         )
     };
-    model_profiles::delete(&real_id).with_context(|| strings::t("delete-model-profile-failed"))?;
+    let b = server_control::backend();
+    if b.kind() == server_control::Kind::Direct {
+        model_profiles::delete(&real_id)
+            .with_context(|| strings::t("delete-model-profile-failed"))?;
+    } else {
+        let a = b.delete_model_profile(&real_id).map_err(refused)?;
+        print_affected(b, &a);
+    }
     let file = if l.enabled {
         config_path(ConfigFile::Models)
     } else {
@@ -1378,7 +1426,7 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
     };
     println!(
         "{}",
-        strings::fill("removed-model-profile-from", &[&real_id, &file.display()])
+        strings::fill("removed-model-profile-from", &[&name, &file.display()])
     );
     let mut failed = 0;
     if chosen.is_empty() {
@@ -1473,10 +1521,7 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
             return Ok(());
         }
     };
-    let existing: Vec<String> = model_profiles::load_listed()
-        .into_iter()
-        .map(|l| l.model_profile.id)
-        .collect();
+    let existing = taken_ids_and_names();
     if let Some(id) = &a.id {
         check_download_id(id, &existing)?;
     }
@@ -1635,17 +1680,15 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     }
 
     // Re-read: another process may have added a model profile during the transfer.
-    let existing: Vec<String> = model_profiles::load_listed()
-        .into_iter()
-        .map(|l| l.model_profile.id)
-        .collect();
+    let existing = taken_ids_and_names();
     // The placement the --list rows show, from the downloaded headers on this
     // machine (`hf_fit::placement`); left to the fit without a GPU estimate.
     let budget = crate::hf_fit::budget(&crate::devices::list(), crate::hf_fit::system_ram_total());
     let mut model_profile = hf::model_profile_from_download(&d, &existing, budget.as_ref());
     if let Some(id) = a.id {
         check_download_id(&id, &existing)?;
-        model_profile.id = id;
+        model_profile.id = id.clone();
+        model_profile.name = id;
     }
     let entry = a.instance_profile.as_deref();
     let refusal = hf::save_downloaded_profile(&model_profile, &models_dir, entry)
@@ -1655,7 +1698,7 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
         strings::fill(
             "created-model-profile-in",
             &[
-                &model_profile.id,
+                &model_profile.name,
                 &config_path(ConfigFile::Models).display()
             ]
         )
@@ -1677,7 +1720,7 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
                 "{}",
                 strings::fill(
                     "download-entry-refused",
-                    &[&profile, &model_profile.id, &e.text()],
+                    &[&profile, &model_profile.name, &e.text()],
                 )
             );
         }

@@ -1415,6 +1415,18 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
                 withheld: false,
             }))
     }
+    fn delete_model_profile(
+        &self,
+        profile: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        // The section goes out of the served `models.ini`, as the manager removes it.
+        let mut files = self.files.lock().unwrap();
+        let text = files.get("models.ini").cloned().unwrap_or_default();
+        if let Some(rest) = pai_core::ini::text::delete_section(&text, profile) {
+            files.insert("models.ini".to_string(), rest);
+        }
+        Ok(pai_core::client::Affected::default())
+    }
     fn write_file(
         &self,
         name: &str,
@@ -2015,6 +2027,8 @@ struct Ip7dManager {
     pool: std::sync::Arc<std::sync::Mutex<String>>,
     /// V4a: what `profile_names` fails with (the names cannot be read).
     fail_names: Option<pai_core::client::ClientError>,
+    /// V4b: what `delete_model_profile` fails with.
+    fail_model_delete: Option<pai_core::client::ClientError>,
 }
 
 /// V4a: one row of the names a manager answers.
@@ -2060,6 +2074,7 @@ impl Ip7dManager {
             names: std::sync::Arc::new(std::sync::Mutex::new(ip7d_default_names())),
             pool: std::sync::Arc::new(std::sync::Mutex::new(IP7D_POOL.to_string())),
             fail_names: None,
+            fail_model_delete: None,
         }
     }
     /// V4a: the profiles named `(kind, id, name)`, instead of the defaults.
@@ -2075,6 +2090,11 @@ impl Ip7dManager {
     /// V4a: the names cannot be read: `profile_names` fails with `e`.
     fn refusing_names(mut self, e: pai_core::client::ClientError) -> Self {
         self.fail_names = Some(e);
+        self
+    }
+    /// V4b: refuses `delete_model_profile` with `e`.
+    fn refusing_model_delete(mut self, e: pai_core::client::ClientError) -> Self {
+        self.fail_model_delete = Some(e);
         self
     }
     /// Answers `affected` to every write that re-renders.
@@ -2167,6 +2187,19 @@ impl pai_core::client::ManagerClient for Ip7dManager {
         _keep_api_key: bool,
     ) -> Result<(), pai_core::client::ClientError> {
         Ok(())
+    }
+    fn models_dir(&self) -> Result<String, pai_core::client::ClientError> {
+        Ok(String::new())
+    }
+    fn delete_model_profile(
+        &self,
+        profile: &str,
+    ) -> Result<pai_core::client::Affected, pai_core::client::ClientError> {
+        self.call(&format!("delete_model_profile {profile}"));
+        if let Some(e) = &self.fail_model_delete {
+            return Err(e.clone());
+        }
+        Ok(self.affected.clone())
     }
     fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
         Ok(false)
@@ -4007,4 +4040,259 @@ fn v4a_show_maps_the_server_key_whatever_its_case() {
         !out.contains(IP7D_SERVER),
         "the server profile's id is printed:\n{out}"
     );
+}
+
+// ── V4b: `pai model-profile` takes a profile by its NAME and prints it ──────
+// Under the manager a section is named by its id (8 hex) and carries
+// `display-name = <name>`. Both profiles of `V4B_MODELS` share one model file,
+// so deleting one is refused while the other lists it.
+
+const V4B_MODELS: &str = "[abc12345]\ndisplay-name = Fast\nmodel = /m/shared.gguf\n\n[bbbbbbbb]\ndisplay-name = Other\nmodel = /m/shared.gguf\n";
+
+/// The id `abc12345` is named `Fast`, the id `bbbbbbbb` `Other`.
+fn v4b_named() -> Ip7dManager {
+    Ip7dManager::new()
+        .with_file("models.ini", V4B_MODELS)
+        .with_instances(vec![ip7e_row("default")])
+}
+
+/// V4b 7 (guard): a text no name or id matches keeps today's refusal.
+#[test]
+fn v4b_show_of_a_profile_that_is_not_there_keeps_its_text() {
+    let e = ip7d_run(v4b_named(), &["model-profile", "show", "nosuch"])
+        .expect_err("no profile matches");
+    let text = strings::fill("model-profile-not-listed", &[&"nosuch"]);
+    assert!(format!("{e:#}").contains(&text), "{e:#}");
+}
+
+/// V4b 8 (red): `list` prints the name in brackets and never the id.
+#[test]
+fn v4b_list_prints_the_name_and_no_id() {
+    let out = ip7d_out(
+        "cli::tests::v4b_list_prints_the_name_and_no_id",
+        v4b_named,
+        &["model-profile", "list"],
+    );
+    let Some(out) = out else { return };
+    assert!(out.contains("[Fast]  model=/m/shared.gguf"), "{out}");
+    assert!(!out.contains("abc12345"), "the id is printed:\n{out}");
+}
+
+/// V4b 9 (red): `show` takes the name and prints it as the header, with no
+/// display-name line and no id.
+#[test]
+fn v4b_show_by_name_prints_the_name_as_the_header() {
+    let out = ip7d_out(
+        "cli::tests::v4b_show_by_name_prints_the_name_as_the_header",
+        v4b_named,
+        &["model-profile", "show", "Fast"],
+    );
+    let Some(out) = out else { return };
+    assert!(out.contains("[Fast]"), "{out}");
+    assert!(
+        !out.contains("display-name"),
+        "a name key is printed:\n{out}"
+    );
+    assert!(!out.contains("abc12345"), "the id is printed:\n{out}");
+}
+
+/// V4b 10 (red): a name matches ignoring case.
+#[test]
+fn v4b_show_by_name_ignores_case() {
+    let out = ip7d_out(
+        "cli::tests::v4b_show_by_name_ignores_case",
+        v4b_named,
+        &["model-profile", "show", "fast"],
+    );
+    let Some(out) = out else { return };
+    assert!(out.contains("[Fast]"), "{out}");
+}
+
+/// V4b 11 (guard): an id is the profile it names before any name equal to it.
+#[test]
+fn v4b_an_id_is_the_profile_before_a_name_equal_to_it() {
+    let clash = "[aaaaaaaa]\ndisplay-name = Xname\nmodel = /m/x.gguf\n\n[bbbbbbbb]\ndisplay-name = aaaaaaaa\nmodel = /m/y.gguf\n";
+    let out = ip7d_out(
+        "cli::tests::v4b_an_id_is_the_profile_before_a_name_equal_to_it",
+        || Ip7dManager::new().with_file("models.ini", clash),
+        &["model-profile", "show", "aaaaaaaa"],
+    );
+    let Some(out) = out else { return };
+    assert!(
+        out.contains("model = /m/x.gguf"),
+        "not the id's profile:\n{out}"
+    );
+    assert!(!out.contains("/m/y.gguf"), "the name's profile:\n{out}");
+}
+
+/// V4b 12 (red): `delete` by name asks the manager's `delete_model_profile`
+/// for the id.
+#[test]
+fn v4b_delete_by_name_asks_the_manager_for_the_id() {
+    let c = v4b_named();
+    let calls = c.calls.clone();
+    ip7d_run(c, &["model-profile", "delete", "Fast"]).expect("delete");
+    let sent = calls.lock().unwrap().clone();
+    assert!(
+        sent.contains(&"delete_model_profile abc12345".to_string()),
+        "{sent:?}"
+    );
+}
+
+/// V4b 13 (red): the manager's refusal of a delete is shown.
+#[test]
+fn v4b_delete_shows_the_managers_refusal() {
+    use pai_core::client::ClientError;
+    let refusal = ClientError::Other("V4b refusal".into());
+    let c = v4b_named().refusing_model_delete(refusal.clone());
+    let e = ip7d_run(c, &["model-profile", "delete", "Fast"]).expect_err("refused");
+    assert!(format!("{e:#}").contains(&refusal.text()), "{e:#}");
+}
+
+/// V4b 14 (red): the delete's message names the profile, never its id.
+#[test]
+fn v4b_delete_by_name_prints_the_name_and_no_id() {
+    let out = ip7d_out(
+        "cli::tests::v4b_delete_by_name_prints_the_name_and_no_id",
+        v4b_named,
+        &["model-profile", "delete", "Fast"],
+    );
+    let Some(out) = out else { return };
+    assert!(out.contains("Fast"), "{out}");
+    assert!(!out.contains("abc12345"), "the id is printed:\n{out}");
+}
+
+/// V4b 15 (red): a delete refused for a shared file names the other profile by
+/// its name, not its id. The model is a real file in a tempdir, referenced by
+/// both profiles; the refusal leaves it on disk.
+#[test]
+fn v4b_delete_refused_while_shared_names_the_other_profile() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let shared = dir.path().join("shared.gguf");
+    std::fs::write(&shared, b"gguf").expect("the shared file");
+    let file = shared.display();
+    let text = format!(
+        "[abc12345]\ndisplay-name = Fast\nmodel = {file}\n\n[bbbbbbbb]\ndisplay-name = Other\nmodel = {file}\n"
+    );
+    let c = Ip7dManager::new()
+        .with_file("models.ini", &text)
+        .with_instances(vec![ip7e_row("default")]);
+    let calls = c.calls.clone();
+    let e = ip7d_run(
+        c,
+        &["model-profile", "delete", "Fast", "--delete-files", "all"],
+    )
+    .expect_err("the file is shared");
+    let t = format!("{e:#}");
+    assert!(t.contains("Other"), "{t}");
+    assert!(!t.contains("[bbbbbbbb]"), "the refusal prints the id: {t}");
+    assert!(shared.exists(), "the refused delete removed the file");
+    assert!(
+        !calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.starts_with("delete_model_profile")),
+        "a shared file is refused before the manager is asked"
+    );
+}
+
+/// V4b 15b (red): when the manager refuses the delete, `--delete-files` removes
+/// no file: the section goes first, so a refusal ends the command before any
+/// file is touched.
+#[test]
+fn v4b_a_manager_refusal_of_the_delete_removes_no_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let model = dir.path().join("fast.gguf");
+    std::fs::write(&model, b"gguf").expect("the model file");
+    let text = format!(
+        "[abc12345]\ndisplay-name = Fast\nmodel = {}\n",
+        model.display()
+    );
+    let refusal = pai_core::client::ClientError::Other("V4b refusal".into());
+    let c = Ip7dManager::new()
+        .with_file("models.ini", &text)
+        .with_instances(vec![ip7e_row("default")])
+        .refusing_model_delete(refusal.clone());
+    let e = ip7d_run(
+        c,
+        &["model-profile", "delete", "Fast", "--delete-files", "all"],
+    )
+    .expect_err("the manager refuses");
+    assert!(format!("{e:#}").contains(&refusal.text()), "{e:#}");
+    assert!(model.exists(), "a refused delete removed the file");
+}
+
+/// V4b 16 (red): `server show` prints the name of the server profile the
+/// instance runs (the default instance's `default`, the one the names answer).
+#[test]
+fn v4b_server_show_prints_the_name_of_its_server_profile() {
+    let out = ip7d_out(
+        "cli::tests::v4b_server_show_prints_the_name_of_its_server_profile",
+        || {
+            Ip7dManager::new()
+                .with_names(&[("server", "default", "Main box")])
+                .with_instances(vec![ip7e_row("default")])
+        },
+        &["server", "show"],
+    );
+    let Some(out) = out else { return };
+    assert!(out.lines().any(|l| l.contains("Main box")), "{out}");
+}
+
+/// V4b 17 (guard): a names read that fails does not fail `server show`.
+#[test]
+fn v4b_server_show_still_answers_when_the_names_cannot_be_read() {
+    use pai_core::client::ClientError;
+    let c = Ip7dManager::new()
+        .with_instances(vec![ip7e_row("default")])
+        .refusing_names(ClientError::Other("V4b names".into()));
+    ip7d_run(c, &["server", "show"]).expect("the command answers without the name");
+}
+
+/// V4b 18 (red): `download --id` is checked against the NAMES: a name of a
+/// profile another id holds is taken. The refusal comes before any fetch; the
+/// endpoint is a closed port, so nothing reaches the network.
+#[test]
+fn v4b_download_id_is_checked_against_the_names() {
+    std::env::set_var("HF_ENDPOINT", "http://127.0.0.1:9/");
+    let e = ip7d_run(
+        v4b_named(),
+        &["model-profile", "download", "org/repo", "--id", "Fast"],
+    )
+    .expect_err("the name is taken");
+    let text = strings::fill("id-flag-taken", &[&"Fast"]);
+    assert!(format!("{e:#}").contains(&text), "{e:#}");
+}
+
+/// V4b 19 (guard): `download --id` still refuses an id a profile holds.
+#[test]
+fn v4b_download_id_still_refuses_an_id_taken() {
+    std::env::set_var("HF_ENDPOINT", "http://127.0.0.1:9/");
+    let e = ip7d_run(
+        v4b_named(),
+        &["model-profile", "download", "org/repo", "--id", "abc12345"],
+    )
+    .expect_err("the id is taken");
+    let text = strings::fill("id-flag-taken", &[&"abc12345"]);
+    assert!(format!("{e:#}").contains(&text), "{e:#}");
+}
+
+/// V4b 20 (red): the `--id` help's first sentence says the value is a name
+/// (today's first sentence says "id"; "file name" alone is not enough).
+#[test]
+fn v4b_download_id_help_says_it_is_the_name() {
+    use clap::CommandFactory;
+    let cmd = Cli::command();
+    let download = cmd
+        .find_subcommand("model-profile")
+        .and_then(|m| m.find_subcommand("download"))
+        .expect("model-profile download");
+    let arg = download
+        .get_arguments()
+        .find(|a| a.get_id() == "id")
+        .expect("the --id flag");
+    let help = arg.get_help().map(|h| h.to_string()).unwrap_or_default();
+    let first = help.split('.').next().unwrap_or("").to_lowercase();
+    assert!(first.contains("name"), "{help:?}");
 }

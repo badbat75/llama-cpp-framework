@@ -740,6 +740,7 @@ fn from_keys_parses_mtp_keys() {
 fn full_model_profile() -> ModelProfile {
     ModelProfile {
         id: "full".into(),
+        name: "full".into(),
         model: r"E:\m\model.gguf".into(),
         // The other source, as the web's picker writes it: the repository
         // with the quant tag after `:`, and the file inside it.
@@ -1724,4 +1725,43 @@ fn the_save_refuses_a_moe_cache_below_the_floor() {
         validate_for_save(&with(26, &missing)).is_ok(),
         "unread model"
     );
+}
+
+// ── V4b: a model profile is listed, shown and deleted by its NAME ───────────
+// The name is a section's `display-name`, else its id (today's installs have
+// no display-name). It is never an INI key the render writes.
+
+/// V4b 1 (red): the name of a section is its `display-name`.
+#[test]
+fn v4b_the_name_is_the_display_name_of_the_section() {
+    let text = "[0a1b2c3d]\nmodel = /m/a.gguf\ndisplay-name = Fast\n";
+    let ps = model_profiles_from_text(text);
+    assert_eq!(ps.len(), 1, "{ps:?}");
+    assert_eq!(ps[0].id, "0a1b2c3d");
+    assert_eq!(ps[0].name, "Fast");
+}
+
+/// V4b 2 (red): a section with no display-name is named by its id.
+#[test]
+fn v4b_a_section_without_a_display_name_is_named_by_its_id() {
+    let text = "[0a1b2c3d]\nmodel = /m/a.gguf\n";
+    let ps = model_profiles_from_text(text);
+    assert_eq!(ps.len(), 1, "{ps:?}");
+    assert_eq!(ps[0].name, "0a1b2c3d");
+}
+
+/// V4b 3 (guard, green on today's code): the render writes the id as the
+/// header and never the name: `name` is not an INI key.
+#[test]
+fn v4b_the_render_writes_no_name_key() {
+    let p = ModelProfile {
+        id: "0a1b2c3d".into(),
+        name: "Fast".into(),
+        model: "/m/a.gguf".into(),
+        ..ModelProfile::default()
+    };
+    let text = render_section(&p);
+    assert!(text.contains("[0a1b2c3d]\r\n"), "{text}");
+    assert!(!text.contains("display-name"), "{text}");
+    assert!(!text.contains("Fast"), "{text}");
 }

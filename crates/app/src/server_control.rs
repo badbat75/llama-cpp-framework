@@ -7,7 +7,7 @@ use crate::server_cfg::ServerConfig;
 use crate::strings;
 use pai_core::client::{
     Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
-    ModelProfileSource, ProfileName,
+    ProfileName,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -454,16 +454,26 @@ impl Backend {
     /// profile pool, only the per-user files `model_profiles::save` writes, so
     /// every one of these answers there that no manager is there.
     ///
-    /// Write a new model profile `id` from `source`: the manager checks each
-    /// key, the id and the pool, and appends the section to `models.ini`.
-    pub fn create_model_profile(
-        &self,
-        id: &str,
-        source: &ModelProfileSource,
-    ) -> Result<(), ClientError> {
+    /// Remove the model profile `id` from the pool, answering what the delete
+    /// re-rendered (V4b). The manager refuses one an instance profile lists.
+    pub fn delete_model_profile(&self, id: &str) -> Result<Affected, ClientError> {
         match self {
             Backend::Direct => Err(ClientError::Unavailable),
-            Backend::Manager(m) => m.client()?.create_model_profile(id, source),
+            Backend::Manager(m) => m.client()?.delete_model_profile(id),
+        }
+    }
+
+    /// Create a model profile named `name` from its `values`, or a copy of
+    /// `from` when it is not empty; answers the id the manager drew (V4b).
+    pub fn create_model_profile_named(
+        &self,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.create_model_profile_named(name, from, values),
         }
     }
 
@@ -1571,6 +1581,33 @@ pub mod fake {
             drop(files);
             Ok(())
         }
+        fn create_model_profile_named(
+            &self,
+            name: &str,
+            from: &str,
+            values: &[(String, String)],
+        ) -> Result<String, ClientError> {
+            self.record("create_model_profile_named", name);
+            if let Some(e) = &self.fail_create_model {
+                return Err(e.clone());
+            }
+            let mut files = self.files.lock().unwrap();
+            let pool = files.entry("models.ini".to_string()).or_default();
+            if !pool.is_empty() && !pool.ends_with('\n') {
+                pool.push('\n');
+            }
+            pool.push_str("[drawn-model]\n");
+            for (key, value) in values {
+                pool.push_str(&format!("{key} = {value}\n"));
+            }
+            drop(files);
+            self.created.lock().unwrap().push((
+                "drawn-model".to_string(),
+                from.to_string(),
+                values.to_vec(),
+            ));
+            Ok("drawn-model".to_string())
+        }
         fn add_instance_profile_model(
             &self,
             profile: &str,
@@ -1746,6 +1783,20 @@ pub mod fake {
                 std::fs::create_dir_all(parent).map_err(io)?;
             }
             crate::ini::atomic_write(&path, contents).map_err(io)
+        }
+        fn delete_model_profile(&self, profile: &str) -> Result<Affected, ClientError> {
+            // V4b: the section goes out of the one pool file, as the manager removes it.
+            let path = Self::path("models.ini")?;
+            let io = |e: std::io::Error| ClientError::Io(format!("{:?}", e.kind()));
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(io(e)),
+            };
+            if let Some(rest) = crate::ini::text::delete_section(&text, profile) {
+                crate::ini::atomic_write(&path, &rest).map_err(io)?;
+            }
+            Ok(Affected::default())
         }
         fn boot_enabled(&self, _id: &str) -> Result<bool, ClientError> {
             Err(ClientError::Unavailable)

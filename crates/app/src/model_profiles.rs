@@ -77,6 +77,8 @@ use pai_core::checks::LLAMA_MODELS_MAX_DEFAULT;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelProfile {
     pub id: String,
+    /// The name the profile shows as: its section's `display-name`, else its id.
+    pub name: String,
     pub model: String,
     /// The Hugging Face repository the engine downloads the model from
     /// (`hf-repo`), the web's picker writing it with the quant tag the pick
@@ -682,6 +684,7 @@ impl Default for ModelProfile {
     fn default() -> Self {
         Self {
             id: String::new(),
+            name: String::new(),
             model: String::new(),
             hf_repo: String::new(),
             hf_file: String::new(),
@@ -770,6 +773,7 @@ impl Default for ModelProfile {
 impl ModelProfile {
     pub fn new_default(id: String, model: String) -> Self {
         Self {
+            name: id.clone(),
             id,
             model,
             ..Default::default()
@@ -781,6 +785,7 @@ impl ModelProfile {
         let getb = |key: &str| k.get(key).and_then(|v| ini::parse_bool(v));
         Self {
             id: id.to_string(),
+            name: id.to_string(),
             model: get("model"),
             hf_repo: get("hf-repo"),
             hf_file: get("hf-file"),
@@ -898,6 +903,14 @@ impl ModelProfile {
     /// comment-borne `project_url` and `placement_note`.
     fn from_section(s: &ini::Section) -> Self {
         Self {
+            name: pai_core::profile_ids::display_name(
+                &s.keys
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect::<Vec<_>>(),
+                pai_core::profile_ids::Kind::Model,
+                &s.id,
+            ),
             project_url: project_url_of(&s.comments),
             placement_note: ini::comment_value(&s.comments, "placement"),
             ..Self::from_keys(&s.id, &s.keys)

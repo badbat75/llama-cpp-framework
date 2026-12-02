@@ -441,6 +441,7 @@ no-id-space = "The id source answered {0} times without drawing a free id: every
 # record, and the retirement of the server profile's two address keys.
 instance-list-restart = "(needs a restart)"
 show-label-address = "Address:"
+show-label-server-profile = "Server profile:"
 server-set-address-retired = "The address is the instance's, not the server profile's: run pai instance address <id> [--host <h> | --clear-host] [--port <n>], and pai instance list shows every instance's address."
 
 # What retires the model profile switch (slice IP7f, ARCHITECTURE.md

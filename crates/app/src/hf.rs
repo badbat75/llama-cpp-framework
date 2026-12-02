@@ -1866,14 +1866,14 @@ pub fn save_model_profile(p: &ModelProfile, models_dir: &Path) -> std::io::Resul
 /// per-user save is kept there, the profile's own keys and all.
 /// `Ok(None)`: created, the entry saved or not asked for.
 /// `Ok(Some(refusal))`: created, the entry refused, the caller says so.
-/// `Err`: nothing created.
+/// `Err`: nothing created. The profile is created under its name; the manager
+/// draws its id, and the entry names that id (V4b).
 pub fn save_downloaded_profile(
     p: &ModelProfile,
     models_dir: &Path,
     instance_profile: Option<&str>,
 ) -> Result<Option<pai_core::client::ClientError>, pai_core::client::ClientError> {
     use pai_core::checks;
-    use pai_core::client::ModelProfileSource;
     use pai_core::ini;
     let files = crate::server_control::backend();
     // `Direct` (macOS) has no manager, no instance profile pool and no
@@ -1903,14 +1903,14 @@ pub fn save_downloaded_profile(
     if values.iter().any(|(key, _)| key == "hf-repo") {
         values.retain(|(key, _)| key != "model");
     }
-    files.create_model_profile(&p.id, &ModelProfileSource::Keys(values))?;
+    let drawn = files.create_model_profile_named(&p.name, "", &values)?;
     let Some(entry) = instance_profile else {
         return Ok(None);
     };
     // The entry first empty, then whole: `SetInstanceProfileModel` saves the
     // entry it is given, so the placement of a fit that found nothing leaves
     // the entry with no key, and the model stays listed.
-    if let Err(e) = files.add_instance_profile_model(entry, &p.id) {
+    if let Err(e) = files.add_instance_profile_model(entry, &drawn) {
         return Ok(Some(e));
     }
     if placement.is_empty() {
@@ -1921,7 +1921,7 @@ pub fn save_downloaded_profile(
         Err(e) => return Ok(Some(e)),
     };
     Ok(files
-        .set_instance_profile_model(entry, &p.id, &placement, &pool)
+        .set_instance_profile_model(entry, &drawn, &placement, &pool)
         .err())
 }
 
