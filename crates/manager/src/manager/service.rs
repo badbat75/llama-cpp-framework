@@ -1578,7 +1578,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             create_value_text(key, value).map_err(ManagerError::Invalid)?;
         }
         if !create_source_shape(from, values) {
-            return Err(one_value_refusal("model-profile-bad-source", profile));
+            let label = model_label(&engine_file_text("models.ini"), profile);
+            return Err(one_value_refusal("model-profile-bad-source", &label));
         }
         pai_core::checks::model_profile_id(profile).map_err(ManagerError::Invalid)?;
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
@@ -1586,7 +1587,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let pool = read_models_pool()?;
         let holds = |text: &str| pai_core::ini::text::section_text(text, profile).is_some();
         if holds(&pool) {
-            return Err(one_value_refusal("model-profile-name-taken", profile));
+            return Err(one_value_refusal(
+                "model-profile-name-taken",
+                &model_label(&pool, profile),
+            ));
         }
         if let Some(name) = name {
             use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
@@ -1733,9 +1737,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             let holders = entry_profile_owners(&profiles, profile);
             if !holders.is_empty() {
+                let names: Vec<String> = holders
+                    .iter()
+                    .map(|id| instance_label(&profiles, id))
+                    .collect();
                 return Err(ManagerError::Invalid(pai_core::checks::Refusal {
                     key: "model-profile-assigned",
-                    values: vec![profile.to_string(), holders.join(", ")],
+                    values: vec![model_label(&text, profile), names.join(", ")],
                 }));
             }
             let mut after = text;
@@ -2214,7 +2222,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let path = crate::paths::instance_ini(profile)
             .ok_or_else(|| one_value_refusal("server-profile-bad-id", profile))?;
         if std::fs::symlink_metadata(&path).is_ok() {
-            return Err(ManagerError::ServerProfileExists(profile.to_string()));
+            return Err(ManagerError::ServerProfileExists(server_label_on_disk(
+                profile,
+            )));
         }
         if let Some(name) = name {
             check_name(Kind::Server, name).map_err(ManagerError::Invalid)?;
@@ -2343,7 +2353,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let text = self.pool_text()?;
         let rows = profile_rows(&text);
         if rows.iter().any(|row| row.id == profile) {
-            return Err(ManagerError::InstanceProfileExists(profile.to_string()));
+            return Err(ManagerError::InstanceProfileExists(instance_label(
+                &text, profile,
+            )));
         }
         if let Some(name) = name {
             check_name(Kind::InstanceProfile, name).map_err(ManagerError::Invalid)?;
@@ -2484,7 +2496,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE)).map_err(io)?;
             if let Some(holder) = record_holder(&record, profile) {
                 return Err(ManagerError::ServerProfileInUse(
-                    profile.to_string(),
+                    server_label_on_disk(profile),
                     holder,
                 ));
             }
@@ -2636,14 +2648,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 // else `<engine> :<port>` (`ARCHITECTURE.md`, "The display
                 // name"): the page names the instance with the name it shows.
                 return Err(ManagerError::InstanceProfileInUse(
-                    profile.to_string(),
+                    instance_label(&text, profile),
                     pai_core::ids::instance_display(&record, &holder),
                 ));
             }
             if let Some(owner) = instance_owning_profile(&record, profile) {
-                let runs = instance_profile_of(&record, &owner)
-                    .or_else(|| record_key(&record, &owner, "ServerProfile"))
-                    .unwrap_or_else(|| profile.to_string());
+                let runs = match instance_profile_of(&record, &owner) {
+                    Some(id) => instance_label(&text, &id),
+                    None => match record_key(&record, &owner, "ServerProfile") {
+                        Some(id) => server_label_on_disk(&id),
+                        None => instance_label(&text, profile),
+                    },
+                };
                 return Err(ManagerError::InstanceProfileInUse(
                     runs,
                     pai_core::ids::instance_display(&record, &owner),
@@ -3307,7 +3323,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .server_profile
                 .map(|name| name.trim().to_string())
                 .filter(|name| !name.is_empty())
-                .ok_or_else(|| ManagerError::NoServerProfile(instance_profile.to_string()))?;
+                .ok_or_else(|| {
+                    ManagerError::NoServerProfile(instance_label(&pool, instance_profile))
+                })?;
             let no_profile = || ManagerError::NoServerProfile(server_profile.clone());
             let path = crate::paths::instance_ini(&server_profile).ok_or_else(no_profile)?;
             if std::fs::symlink_metadata(&path).is_err() {
@@ -3360,7 +3378,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             if let Some(holder) = record_profile_owner(&record, &server_profile) {
                 return Err(ManagerError::ServerProfileInUse(
-                    server_profile.clone(),
+                    server_label(&contents, &server_profile),
                     holder,
                 ));
             }
@@ -4057,6 +4075,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
         let record = on_disk(INSTANCES_FILE);
+        let names = on_disk("models.ini");
         // The shape of the record, which decides below whether a render that
         // already holds its text is rewritten.
         let migrated = record_is_migrated(&record);
@@ -4095,7 +4114,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 std::fs::read_to_string(&path).unwrap_or_default(),
                 std::fs::read_to_string(&launch_path).ok(),
             );
-            if let Err(refusal) = self.pair_fit(&id, &pair, &today) {
+            if let Err(refusal) = self.pair_fit(&id, &pair, &today, &names) {
                 failures.push((id, ManagerError::Invalid(refusal)));
                 continue;
             }
@@ -4199,6 +4218,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         id: &str,
         pair: &(String, Option<String>),
         today: &(String, Option<String>),
+        names: &str,
     ) -> Result<(), pai_core::checks::Refusal> {
         check_render_memory(
             &pair.0,
@@ -4207,6 +4227,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &*self.gpus,
             &pair_devices(today, id),
             &pair_devices(pair, id),
+            names,
         )?;
         check_pair_startup_count(
             &pair.0,
@@ -4221,6 +4242,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             id,
             &pair_devices(today, id),
             &pair_devices(pair, id),
+            names,
         )
     }
 
@@ -5235,6 +5257,45 @@ fn entry_profile_owners(text: &str, model: &str) -> Vec<String> {
     owners
 }
 
+/// The name a server profile shows, from the text of its file: the name key of
+/// its `[Server]` section, else its id.
+fn server_label(text: &str, id: &str) -> String {
+    label(text, "Server", pai_core::profile_ids::Kind::Server, id)
+}
+
+/// [`server_label`] of the server profile `id` as its file is on disk. A file
+/// that cannot be read gives the id: the read is never a refusal of its own.
+fn server_label_on_disk(id: &str) -> String {
+    let text = crate::paths::instance_ini(id)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    server_label(&text, id)
+}
+
+/// The name an instance profile shows, from the text of the pool: the name key
+/// of its section, else its id.
+fn instance_label(pool: &str, id: &str) -> String {
+    label(pool, id, pai_core::profile_ids::Kind::InstanceProfile, id)
+}
+
+/// The name a model profile shows, from the text of `models.ini`: the name key
+/// of its section, else its id.
+fn model_label(models: &str, id: &str) -> String {
+    label(models, id, pai_core::profile_ids::Kind::Model, id)
+}
+
+/// The name of the profile `id` of `kind` in `text`, in its `section`: the name
+/// key of the section, else the id (the one body of the three labels).
+fn label(text: &str, section: &str, kind: pai_core::profile_ids::Kind, id: &str) -> String {
+    pai_core::profile_ids::display_name(&pai_core::ini::section_keys(text, section), kind, id)
+}
+
+/// A file of the engine's directory as it is on disk, for a name only: a file
+/// that cannot be read is empty, and its names are their ids.
+fn engine_file_text(name: &str) -> String {
+    std::fs::read_to_string(crate::paths::engine_config_dir().join(name)).unwrap_or_default()
+}
+
 /// The refusal of a rule that carries one value: the key, and the name the
 /// rule refused.
 fn one_value_refusal(key: &'static str, value: &str) -> ManagerError {
@@ -5531,6 +5592,7 @@ fn check_pair_devices(
     id: &str,
     devices_today: &str,
     devices_new: &str,
+    names: &str,
 ) -> Result<(), pai_core::checks::Refusal> {
     let was = outside_devices(today, devices_today);
     if let Some((profile, key, device)) = outside_devices(render, devices_new)
@@ -5539,7 +5601,7 @@ fn check_pair_devices(
     {
         return Err(pai_core::checks::Refusal {
             key: "model-profile-device-outside",
-            values: vec![profile, id.to_string(), key, device],
+            values: vec![model_label(names, &profile), id.to_string(), key, device],
         });
     }
     Ok(())
@@ -6317,6 +6379,7 @@ fn check_model_files(
     old: &str,
     off: &str,
 ) -> Result<(), pai_core::checks::Refusal> {
+    let names = format!("{enabled}\n{disabled}");
     for id in crate::paths::instance_ids() {
         check_model_files_of(
             assignments,
@@ -6324,6 +6387,7 @@ fn check_model_files(
             enabled,
             disabled,
             &render_of(&id, old, off),
+            &names,
         )?;
     }
     Ok(())
@@ -6384,6 +6448,7 @@ fn check_model_files_of(
     enabled: &str,
     disabled: &str,
     today: &str,
+    names: &str,
 ) -> Result<(), pai_core::checks::Refusal> {
     let assignment = pai_core::ini::text::section_text(assignments, id);
     let render = pai_core::assign::render(enabled, disabled, assignment.as_deref());
@@ -6399,7 +6464,7 @@ fn check_model_files_of(
     {
         return Err(pai_core::checks::Refusal {
             key: "model-profile-model-missing",
-            values: vec![profile.clone(), id.to_string(), path.clone()],
+            values: vec![model_label(names, profile), id.to_string(), path.clone()],
         });
     }
     Ok(())
@@ -6474,6 +6539,7 @@ fn check_render_memory(
     gpus: &dyn GpuTotals,
     devices_today: &str,
     devices_new: &str,
+    names: &str,
 ) -> Result<(), pai_core::checks::Refusal> {
     let cwd = crate::launch::instance_current_dir(
         cfg!(windows),
@@ -6518,7 +6584,7 @@ fn check_render_memory(
         return Err(pai_core::checks::Refusal {
             key: "model-profile-over-memory",
             values: vec![
-                need.id.clone(),
+                model_label(names, &need.id),
                 id.to_string(),
                 (need.bytes.div_ceil(pai_core::gguf_shape::MIB)).to_string(),
                 (available / pai_core::gguf_shape::MIB).to_string(),

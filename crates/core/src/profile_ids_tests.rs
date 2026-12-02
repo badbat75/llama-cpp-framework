@@ -591,6 +591,30 @@ fn n1_display_name_falls_back_to_the_id_when_no_name() {
     );
 }
 
+/// N6: a name holding a control character (U+001F, which the wire splits on,
+/// or NUL, from a hand-edited file) is no name: `display_name` answers the id.
+#[test]
+fn n6_display_name_with_a_control_character_is_no_name() {
+    let id = "3f9a2c1e";
+    let cases = [
+        ("U+001F inside", "Lab\u{1f}server"),
+        ("NUL inside", "Lab\0server"),
+        ("NUL alone", "\0"),
+    ];
+    let mut bad: Vec<String> = Vec::new();
+    for (what, name) in cases {
+        let got = display_name(&[pair("Name", name)], Kind::Server, id);
+        if got != id {
+            bad.push(format!("{what}: got {got:?}, want the id {id:?}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "N6: a name with a control character is no name:\n{}",
+        bad.join("\n")
+    );
+}
+
 /// N1 criterion: `display_name` reads only the name key of its kind: a model's
 /// `display-name` is no server profile's name.
 #[test]

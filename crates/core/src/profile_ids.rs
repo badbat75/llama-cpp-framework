@@ -65,9 +65,13 @@ fn named_value(keys: &[(String, String)], key: &str) -> Option<String> {
 }
 
 /// The name of a profile of `kind` with the keys `keys` of its section: the
-/// trimmed value of the kind's name key, else `id`.
+/// trimmed value of the kind's name key, else `id`; a value holding a control
+/// character is no name.
 pub fn display_name(keys: &[(String, String)], kind: Kind, id: &str) -> String {
-    named_value(keys, name_key(kind)).unwrap_or_else(|| id.to_string())
+    match named_value(keys, name_key(kind)) {
+        Some(name) if !name.chars().any(char::is_control) => name,
+        _ => id.to_string(),
+    }
 }
 
 /// `text` with `name` set as `key` of `section`, unless the section already

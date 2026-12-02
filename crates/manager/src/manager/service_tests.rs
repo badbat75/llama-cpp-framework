@@ -22090,3 +22090,284 @@ pub(crate) fn manager_n5_model_profile_create_e2e() {
         "N5: a section in another letter case is taken"
     );
 }
+
+/// E2E phase: N6, a refusal that names a profile in its values names it by its
+/// display name (`ARCHITECTURE.md`, "Amendment: UR2, F2c, F3b, F3c, F5 and UL0
+/// resliced", item 6): the server, instance and model profiles of the fixture
+/// each carry a name key, and every refusal below answers the name. A caller's
+/// id with no section, a mistyped one included, is echoed as the caller gave it.
+/// Every refusal is checked and the mismatches are collected, so one run shows
+/// each red.
+#[cfg(test)]
+pub(crate) fn n6_refusals_name_profiles_e2e() {
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::write(
+        sys.join("server@srv.ini"),
+        "[Server]\nName = Lab server\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@srv.ini");
+    // `lab` runs `srv` and is named; `spare` names no server profile; `ghost`
+    // runs a server profile with no file. `lab/gpu` and `spare/gpu` list the
+    // model profile `gpu`.
+    std::fs::write(
+        sys.join(INSTANCE_PROFILES_FILE),
+        "[lab]\nName = Coding\nServerProfile = srv\n\n[spare]\nName = Spare\n\n\
+         [ghost]\nServerProfile = gone\n\n[lab/gpu]\n\n[spare/gpu]\n",
+    )
+    .expect(INSTANCE_PROFILES_FILE);
+    std::fs::write(sys.join("models.ini"), "[gpu]\ndisplay-name = GPU model\n")
+        .expect("models.ini");
+    let seed =
+        |record: &str| std::fs::write(sys.join(INSTANCES_FILE), record).expect(INSTANCES_FILE);
+    let mut bad: Vec<String> = Vec::new();
+    let mut want = |what: &str, got: Result<(), ManagerError>, expect: ManagerError| {
+        if got != Err(expect) {
+            bad.push(format!("{what}: got {got:?}"));
+        }
+    };
+
+    // A server profile in use by an instance's section names the profile.
+    seed("[run]\nServerProfile = srv\n");
+    let m = ip3fix_manager(&bff);
+    want(
+        "delete_server_profile srv in use",
+        m.delete_server_profile(&alice, ENGINE, "srv"),
+        ManagerError::ServerProfileInUse("Lab server".into(), "run".into()),
+    );
+    want(
+        "create_instance on lab, its server in use",
+        m.create_instance(&alice, ENGINE, "newbox", "lab")
+            .map(|_| ()),
+        ManagerError::ServerProfileInUse("Lab server".into(), "run".into()),
+    );
+
+    // An instance profile with no server profile, and one whose server has no file.
+    seed("");
+    want(
+        "create_instance on spare, no server profile",
+        ip3fix_manager(&bff)
+            .create_instance(&alice, ENGINE, "box2", "spare")
+            .map(|_| ()),
+        ManagerError::NoServerProfile("Spare".into()),
+    );
+    want(
+        "create_instance on ghost, its server has no file",
+        ip3fix_manager(&bff)
+            .create_instance(&alice, ENGINE, "box3", "ghost")
+            .map(|_| ()),
+        ManagerError::NoServerProfile("gone".into()),
+    );
+
+    // An instance profile in use by an instance; the mistyped `LAB` is echoed.
+    seed("[first]\nInstanceProfile = lab\nPort = 8699\n");
+    want(
+        "delete_instance_profile lab in use",
+        ip3fix_manager(&bff).delete_instance_profile(&alice, "lab"),
+        ManagerError::InstanceProfileInUse("Coding".into(), "llama.cpp :8699".into()),
+    );
+    want(
+        "delete_instance_profile LAB, mistyped",
+        ip3fix_manager(&bff).delete_instance_profile(&alice, "LAB"),
+        ManagerError::NoInstanceProfile("LAB".into()),
+    );
+    want(
+        "create_instance_profile lab, already there",
+        ip3fix_manager(&bff).create_instance_profile(&alice, "lab", "srv"),
+        ManagerError::InstanceProfileExists("Coding".into()),
+    );
+
+    // An instance whose section is the profile's own id and runs its server profile.
+    seed("[lab]\nServerProfile = srv\nPort = 8698\n");
+    want(
+        "delete_instance_profile lab, its own instance runs srv",
+        ip3fix_manager(&bff).delete_instance_profile(&alice, "lab"),
+        ManagerError::InstanceProfileInUse("Lab server".into(), "llama.cpp :8698".into()),
+    );
+
+    // Creates over the existing server profile and model profile, and the
+    // model profile's entries.
+    seed("");
+    want(
+        "create_server_profile srv, already there",
+        ip3fix_manager(&bff).create_server_profile(&alice, ENGINE, "srv", None),
+        ManagerError::ServerProfileExists("Lab server".into()),
+    );
+    want(
+        "create_model_profile gpu, already there",
+        ip3fix_manager(&bff).create_model_profile(
+            &alice,
+            "gpu",
+            "",
+            &[(String::from("model"), String::from("x.gguf"))],
+        ),
+        ip3fix_refusal("model-profile-name-taken", &["GPU model"]),
+    );
+    want(
+        "create_model_profile gpu, a pick repeating its model key",
+        ip3fix_manager(&bff).create_model_profile(
+            &alice,
+            "gpu",
+            "",
+            &[
+                (String::from("model"), String::from("x.gguf")),
+                (String::from("model"), String::from("y.gguf")),
+            ],
+        ),
+        ip3fix_refusal("model-profile-bad-source", &["GPU model"]),
+    );
+    want(
+        "delete_model_profile gpu, listed by two profiles",
+        ip3fix_manager(&bff)
+            .delete_model_profile(&alice, "gpu")
+            .map(|_| ()),
+        ip3fix_refusal("model-profile-assigned", &["GPU model", "Coding, Spare"]),
+    );
+    want(
+        "delete_model_profile gpu2, no section",
+        ip3fix_manager(&bff)
+            .delete_model_profile(&alice, "gpu2")
+            .map(|_| ()),
+        ip3fix_refusal("no-model-profile-named", &["gpu2"]),
+    );
+
+    assert!(
+        bad.is_empty(),
+        "N6: {} refusal(s) do not name their profile by its display name:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+}
+
+/// E2E phase: N6b, the render refusals of a save name the model profile
+/// they carry (`ARCHITECTURE.md`, "Amendment: UR2, F2c, F3b, F3c, F5 and UL0
+/// resliced", item 6): `model-profile-model-missing` and
+/// `model-profile-device-outside` answer the model profile's display name in
+/// their first value, the instance keeps its id. The fixtures are the smallest
+/// that reach each refusal from an entry add, and are not the id-form fixtures
+/// of the phases above, which stay as the no-name guards.
+#[cfg(test)]
+pub(crate) fn n6_render_refusals_name_profiles_e2e() {
+    use fakes::{FakeGpus, FakeGroup, FakePasswords, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let _tree = ip3fix_tree();
+    let sys = crate::paths::engine_config_dir();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    let models = dir.path().join("models");
+    std::fs::create_dir_all(&models).expect("models dir");
+    let mut bad: Vec<String> = Vec::new();
+
+    // The node's shape of one instance `box` running the profile `lab` (named
+    // `Coding`) on server `srv`; the model profile `gpu` named `GPU model`.
+    let seed = |server: &str| {
+        std::fs::write(sys.join("server@srv.ini"), server).expect("server@srv.ini");
+        std::fs::write(
+            sys.join(INSTANCE_PROFILES_FILE),
+            "[lab]\nName = Coding\nServerProfile = srv\n\n[lab/gpu]\n",
+        )
+        .expect(INSTANCE_PROFILES_FILE);
+        std::fs::write(
+            sys.join(INSTANCES_FILE),
+            "[box]\nInstanceProfile = lab\nPort = 8699\n",
+        )
+        .expect(INSTANCES_FILE);
+        std::fs::write(sys.join("models.ini"), "[gpu]\ndisplay-name = GPU model\n")
+            .expect("models.ini");
+    };
+    // `box` runs, so the render is judged: a stopped instance is not.
+    let manager = || {
+        Manager::new(
+            FakeService {
+                running: vec!["box".into()],
+                ..FakeService::new()
+            },
+            fakes::FakeAuthority::new(true).bff(&bff),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new())
+        .with_gpus(FakeGpus::new(&[("ROCm0", 8192)]))
+    };
+
+    // The model file is absent: `model-profile-model-missing` names the model
+    // profile by its display name, the instance by its id, and the path.
+    let absent = models.join("absent.gguf").to_string_lossy().into_owned();
+    seed("[Server]\nHostname = 127.0.0.1\nPort = 8699\n");
+    let model_text = format!("[gpu]\ndisplay-name = GPU model\nmodel = {absent}\n");
+    let got = manager().write_file(&alice, "models.ini", &model_text, false);
+    if got
+        != Err(ip3fix_refusal(
+            "model-profile-model-missing",
+            &["GPU model", "box", &absent],
+        ))
+    {
+        bad.push(format!("model-profile-model-missing: got {got:?}"));
+    }
+
+    assert!(
+        bad.is_empty(),
+        "N6b: {} render refusal(s) do not name their model profile by its display name:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+}
+
+/// N6b, the device refusal of a render pair names the model profile by its
+/// display name, and the instance by its id (the second value is the instance
+/// `id` of `pair_fit`, not an instance profile). A pure check of the render
+/// against the cards the switch names: no path is reached, so this is a plain
+/// test.
+#[test]
+fn n6_device_outside_names_the_model_profile() {
+    let names = "[gpu]\ndisplay-name = GPU model\n";
+    let got = check_pair_devices(
+        "[gpu]\ndevice-draft = ROCm0\n",
+        "",
+        "box",
+        "",
+        "none",
+        names,
+    );
+    assert_eq!(
+        got,
+        Err(pai_core::checks::Refusal {
+            key: "model-profile-device-outside",
+            values: vec![
+                "GPU model".into(),
+                "box".into(),
+                "device-draft".into(),
+                "ROCm0".into()
+            ],
+        }),
+        "N6b: the device refusal names the model profile by its display name"
+    );
+}
+
+/// E2E phase: N6b, the over-memory refusal of a render pair names the model
+/// profile by its display name (values: the model profile, the instance `id`,
+/// the need and the available, in MiB). The file the render names is written
+/// under the redirected data root, so this is an isolated phase.
+pub(crate) fn n6_over_memory_names_profile_e2e() {
+    use fakes::FakeGpus;
+
+    let tree = ip3fix_tree();
+    let model = tree.path().join("big.gguf");
+    // 64 MiB of weights on one 8 MiB card: the need is over what is usable.
+    write_gguf(&model, 8, &[("blk.0.attn_q.weight", 12 << 30)]);
+    let render = format!("[gpu]\nmodel = {}\nctx-size = 8\n", model.to_string_lossy());
+    let names = "[gpu]\ndisplay-name = GPU model\n";
+    let gpus = FakeGpus::new(&[("ROCm0", 8192)]);
+    let got = check_render_memory(&render, "", "box", &gpus, "", "ROCm0", names);
+    match got {
+        Err(r)
+            if r.key == "model-profile-over-memory"
+                && r.values.len() == 4
+                && r.values[0] == "GPU model"
+                && r.values[1] == "box" => {}
+        other => panic!("N6b: the over-memory refusal names the model profile: {other:?}"),
+    }
+}

@@ -1244,3 +1244,30 @@ fn manager_pipe_client_n5t_named_creates_e2e() {
         pipe_client::manager_pipe_client_n5t_named_creates_e2e,
     );
 }
+
+#[test]
+fn n6_refusals_name_profiles_e2e() {
+    // ── N6: the refusals that name a profile answer its display name ─────
+    isolated(
+        "tests::n6_refusals_name_profiles_e2e",
+        crate::manager::service::n6_refusals_name_profiles_e2e,
+    );
+}
+
+#[test]
+fn n6_render_refusals_name_profiles_e2e() {
+    // ── N6b: the render refusals of an entry add name the model profile ──
+    isolated(
+        "tests::n6_render_refusals_name_profiles_e2e",
+        crate::manager::service::n6_render_refusals_name_profiles_e2e,
+    );
+}
+
+#[test]
+fn n6_over_memory_names_profile_e2e() {
+    // ── N6b: the over-memory refusal names the model profile ─────────────
+    isolated(
+        "tests::n6_over_memory_names_profile_e2e",
+        crate::manager::service::n6_over_memory_names_profile_e2e,
+    );
+}
