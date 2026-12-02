@@ -372,7 +372,7 @@ keeps every manager call a short job submission.
    `MANAGER_TIMEOUT`; the save shows as `deactivating` in `GET /api/instances`, which the fe already
    polls. The longer limit `PLAN.md` step 10 item 9 asks for is not needed for 9b.
 
-**Budget** (a preference; no save time is measured): 240 s for the save, `TimeoutStopSec=300` and a
+**Budget** (a preference; no save time is measured): 240 s for the save, `TimeoutStopSec=300` (250 since "Amendment: a stop that ends after the save") and a
 preshutdown timeout of 300 s, so llama-server keeps a minute to exit after the save. A stop, a restart
 and a reboot can then wait up to five minutes while a snapshot is written. The first run on a real
 machine should time a save (the size: about 4.4 GiB at 128k tokens, `AGENTS.md`) and set the value
@@ -403,7 +403,7 @@ type-checked only, never run on Windows, and the save never run against a real l
    reading the last `--slot-save-path` and `--port` in their space form. `SAVE_BUDGET` (240 s) is the
    one constant every caller passes, `pai-app`'s wrapper included. A missing state folder saves
    nothing. The prune keeps the dump of every model the server reports loaded, saved or not.
-2. **Linux**: the unit has `ExecStop=<manager> save-slots %i` and `TimeoutStopSec=300`
+2. **Linux**: the unit has `ExecStop=<manager> save-slots %i` and `TimeoutStopSec=250` (300 before "Amendment: a stop that ends after the save")
    (`xtask/src/linux/system_files.rs` `instance_unit`). `save-slots` reads `$MAINPID` and its
    `/proc/<pid>/cmdline` (`manager.rs` `save_slots_target`), writes one stderr line per model saved or
    failed (the unit's journal), always exits 0; off Linux it refuses.
