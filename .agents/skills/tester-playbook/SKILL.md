@@ -203,6 +203,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   `local_addr()`, and skip with `eprintln!` when it fails.
 
 ## Pitfalls
+- The save bar shows `save-invalid` and refusals as a `role="alert"`, not in the section's status line: pin them with an alert query, the dirty state with the status.
 
 - `cmd | tail` reports tail's exit code, and piping a long cargo log into `grep` can die on SIGPIPE.
 - A background run killed by a timeout leaves a partial log of `ok` lines: judge only a run with its exit line.
