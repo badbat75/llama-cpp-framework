@@ -3320,7 +3320,7 @@ keeps the rights it already has, as `ModelsDir` did.
     `%ProgramData%\private-ai\config\manager.ini`. This is the file the monitoring design names
     for `[Metrics]`, so there is still one manager file.
   - Writers: the administrator by hand, or the migration below. No web edit in 2.99.2.
-  - Reader: the manager only, at its start.
+  - Reader: the manager, and `run-instance` at each launch (amended in (7)).
   - Unset or no file: the per-OS default (Linux `/var/lib/private-ai/models`; Windows
     `%ProgramData%\private-ai\models`; macOS unchanged, `~/.llama.cpp` per user, no manager).
   - Validation: a relative path, an empty path or a `;` is logged with its key, and the manager
@@ -3348,7 +3348,7 @@ keeps the rights it already has, as `ModelsDir` did.
      (through its instance profile's `ServerProfile`). Log the conflict naming each profile and
      its folder; the manager's log is where the deploy is checked.
   4. Step 3's render of every `server@*.ini` then drops the line (option A of (2)), so the
-     condition is false at the next start.
+     condition is false at the next start. No line anywhere: see the hole closed in (7).
 
   The restore script also removes `manager.ini`'s `[Node] ModelsDir` (the old manager ignores it).
   On a stock install the shipped `server@default.ini` sets `/var/lib/llama.cpp/models`, so that
@@ -3360,36 +3360,98 @@ keeps the rights it already has, as `ModelsDir` did.
     existing folder.
   - (2)'s option A stands.
   - IP7a's `ModelsDir` failure class goes, because the server profile no longer holds the folder.
-- **Slices** (each test first). **All four land before UL0's deploy**: they change the launch and
-  the instance template, and that deploy's single restart applies them. In code order, F1 comes
-  first, F2 lands with UR2 (its fill is UR2's step 1b), and F3 and F4 come after F2.
-  - **F1** (`pai-core`): the `manager.ini` `[Node]` parse and its validation;
-    `paths::default_models_dir()` per OS (redirected to `<root>/models`); `ServerConfig` without
-    `models_dir`, and `checks.rs` without it; the pure fill function.
-    - Done when: a server file holding `ModelsDir` loads and renders without the line.
-    - A relative or empty value gives the default with a keyed reason.
-    - The fill gives the agreed folder; on a conflict it gives `default`'s folder and lists every
-      conflicting profile; an unset profile counts as the engine's old folder.
-  - **F2** (`pai-manager`, with UR2): `LLAMA_CACHE` and `ModelFilesAs` from the setting; `ModelsDir()`
-    on D-Bus, the pipe and the client; the fill as step 1b.
-    - Done when: an instance's `LLAMA_CACHE` is the setting whatever its server profile says.
-    - With fixtures `/x` and `/x`, `manager.ini` gets `/x`.
-    - With `/x` (default) and `/y`, it gets `/x` and the log names both profiles.
-    - A second start writes nothing.
-    - A crash after the write resumes to the same end.
-  - **F3** (clients, replacing IP7a's read): the bff's key list without `ModelsDir`; `pai server set
-    ModelsDir` refused as unknown; `pai`'s download, scan and delete use `ModelsDir()`; no
-    `set_server_key("ModelsDir")`.
-    - Done when: with a fake manager answering `/x`, the download's target is under `/x`.
-    - A refused read exits non-zero and writes nothing.
-    - A body carrying `ModelsDir` saves a file without it.
-  - **F4** (packaging): F3 of (4) without the engine's lines.
-    - Done when: the package tests show the three tmpfiles lines and the reduced
-      `StateDirectory=`, and the shipped defaults carry no `ModelsDir`.
-    - The MSI text checks show the new folder's SDDL with `pai` and `S-1-5-80-0` modify.
-    - On the user's install after the deploy: `manager.ini` holds `ModelsDir = /mnt/data/llama.cpp`,
-      the instances' environment shows that `LLAMA_CACHE`, and the picker lists the same files as
-      before.
+- **Slices**: F1a (`000d1c44`: the parse, the default, the pure fill) is built. The rest is (7).
+
+**(7) Reslice of F1b to F4 (2026-12-02), installable at each step.** Line numbers are those of
+`abb9868f`. What the code says, and what it corrects above:
+
+- **A web save rebuilds the whole server profile.** `body_to_file` (`crates/bff/src/server.rs` 460 to
+  486) starts from an empty config and fills it from `FIELDS`, so taking `ModelsDir` out of `FIELDS`
+  makes the next web save of any profile delete its line. That slice must not be installed before
+  the fill has run.
+- **The launch render is `render_for` of the config** (`service.rs` 5418) and is half of the applied
+  digest. Once `render_for` drops the line, every instance reads `pendingRestart`. So it ships in
+  UL0's deploy, whose restart clears it.
+- **The picker lists `paths::instance_models_dir()`** (`service.rs` 3844), never a server profile's
+  `ModelsDir`. Today it does not list a custom folder. "The same files as before" in (6) was wrong:
+  after the fill it lists the filled folder.
+- **macOS keeps its key.** `ServerConfig` is also the per-user `server.ini` of `Direct`, and the user
+  said "macOS unchanged". So **`ServerConfig.models_dir`, its check (`checks.rs` 580, `server_cfg.rs`
+  559, 609), the seeds (`hf.rs` 1846, `model_profiles.rs` 1414, 1748) and `pai server set
+  --models-dir` stay, for `Direct` only.** Under the manager the key is read past and not rendered.
+  This replaces F1b's "ServerConfig without `models_dir`" and most of its 35 files.
+- **Who reads the file**: the manager, and the manager's own `run-instance` at each launch, so a hand
+  edit applies at the instance's next start, without a render change. Both may: `/etc/private-ai` is
+  0755 and the file 0644; on Windows NT SERVICE\ALL SERVICES has read on `config\`
+  (`private-ai-framework.wxs` 264) and users have none, hence `ModelsDir()` for `pai`.
+- **The fill had a hole.** `fill_folder` answers `None` when no profile has a line, but such a node
+  ran on the engine's old folder, which the new default would orphan (Windows ships no line). The
+  fill's caller writes `instance_models_dir()` then, when that folder exists and is not empty.
+
+**The rule until UL0** (under the manager): the node setting when `manager.ini` has the key (a refused
+value gives the default folder, logged); else the server profile's `ModelsDir`; else
+`instance_models_dir()`. No `manager.ini` exists before the fill, so F1b to F3a change nothing on
+an installed node.
+
+In order, each leaving every crate green:
+
+1. **F1b** (`pai-core`). `paths::manager_ini()`; in `node_config.rs` (52) a form of the parse that
+   answers `None` when the key is absent; `instance_command` (`launch.rs` 303 to 311) puts the
+   setting over `cfg.models_dir`. `launch_command` (211) is untouched. Done when: an instance's
+   `LLAMA_CACHE` is `/x` with the setting `/x` and the profile `/y`; `/y` with no file or no key;
+   the old folder with neither; the default with a refused value.
+2. **F2a** (`pai-manager`). `model_files` (`service.rs` 3844) walks the setting, else
+   `instance_models_dir()`. Done when: both cases list their folder; a refused value lists the
+   default and the log carries `node-models-dir-refused`.
+3. **F2b** (`pai-core` client, `pai-manager`). Plain `ModelsDir()` on D-Bus (beside `dbus.rs` 563),
+   the pipe (`pipe.rs` 142, 452, 874), `client.rs` (beside 995, with its default body, so no fake
+   of another crate changes) and both transports (`client/dbus.rs` 902, `client/pipe.rs` 1092). It
+   answers the setting's folder, or the empty text when the key is absent. Additive: no protocol
+   bump of its own. Done when: both transports answer `/x`, and empty with no file; the service
+   manager and polkit are not asked.
+4. **F3a** (`pai-app`, `pai-cli`). `server_cfg.rs` `effective_models_dir` (64) and `models_dir` (115)
+   take the manager's answer first, then today's rule; callers `cli.rs` 1304 (delete) and 1389
+   (download). Done when: with a fake manager answering `/x` the download lands under `/x` and the
+   prune uses `/x`; empty falls to the profile's folder; a refused `ModelsDir()` exits non-zero and
+   writes nothing; `Direct` never asks.
+5. **F4a** (`xtask`, `installer`). `-core`'s tmpfiles file and postinst (the home 0751, the models
+   folder 2775 and its ACL), the framework MSI's `models` folder and SDDL. Done when: the package
+   and MSI text tests show them.
+6. **F4b** (`xtask`, `crates/core/defaults/server@default.ini`; llama.cpp's package). The instance
+   template's `StateDirectory=` (`system_files.rs` 183) reduced to the data root, the shipped
+   default without its `ModelsDir` line (tests `system_files_tests.rs` 558, 1926, 2590). Done when:
+   those tests say so. Until llama.cpp's package is installed, an instance start puts the home back
+   to 0750; UL0's deploy already installs that package for the stop unit.
+7. **F2c** (`pai-manager`, inside UR2, as step 1b). The fill and its write of `manager.ini`
+   (temporary file and rename, other sections kept), called by the migration only. Done when: (6)'s
+   fixtures; no line with a non-empty old folder writes that folder, with an empty or missing one
+   writes nothing; a failed write stops the migration before any instance is stopped and any file
+   is renamed; a resume after the write writes nothing.
+8. **F3b** (`pai-cli`). Under the manager `server set --models-dir` (`cli.rs` 345, 431) is refused
+   with a keyed text naming `manager.ini`, and `server show` (1005, 1141) prints the node's folder.
+   Done when: the fakes show both, and `Direct` is unchanged.
+9. **F3c** (`pai-bff`, `fe`; designer's brief first). `ModelsDir` out of `FIELDS` (`server.rs` 289)
+   and `defaults` (145), and out of `ServerForm.tsx` (85, 114, 179, 306, 375, 1016) with its two
+   strings. Done when: the read has no `ModelsDir`; a body carrying it saves without it; the form
+   has no such field.
+10. **F5** (`pai-core`, `pai-app`). Under the manager the profile's key is not used:
+   `with_instance_defaults` (`launch.rs` 346) sets the folder always, `render_for(.., true)` writes
+   no `ModelsDir` line and no hint (`server_cfg.rs` 656), `effective_models_dir` drops its fallback.
+   With the key absent the folder is `paths::default_models_dir()`, in `launch`, `model_files` and
+   `ModelsDir()` (a third crate, one line each). Done when: a profile holding `/y` gives
+   `LLAMA_CACHE` the setting, or the default with none, and its render has no line; `Direct` renders
+   as today.
+
+**Deploys.** F1b, F2a, F2b, F3a and F4a are safe to install alone. F4b is safe but inert until
+llama.cpp's package goes in. **F2c (with UR2), F3b, F3c and F5 are installed only together with UL0**.
+So they are coded last, after every other slice meant to be deployed on its own, and the manager's
+start calls the migration only from UL0's last slice; between F3c's commit and UL0's, main is not
+deployed. After the deploy: `manager.ini` holds the folder the profiles named, the instances'
+environment has that `LLAMA_CACHE`, and the picker lists that folder.
+
+**Order against UL0**: F1b, F2a, F2b, F3a, F4a, F4b, then UR2 with F2c, then F3b, F3c, F5, then UL0
+and the one deploy. Changed from "UR2, F2, F3, F4, UL0": the reads move before UR2, and the key goes
+out after it.
 
 ### Tags on model profiles (user, 2026-11-22, `PLAN.md` "Tags on model profiles"): accepted (user, 2026-11-22), a side record
 
