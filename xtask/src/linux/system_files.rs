@@ -618,10 +618,11 @@ fn start_recorded_instances(indent: &str) -> String {
 /// over an existing file: the server file 0640 with the group private-ai
 /// once that group exists (the core package creates it), else 0644 root:root
 /// until the manager's first write; the model profiles and the instance
-/// record 0644, as none of them holds a secret. The record and the instance
-/// profile pool go as a pair: the pool is copied only when the record is
-/// missing, because a pool alone hands the migration a written `[default]`
-/// with no entries, and `migrate_model` keeps a profile already written
+/// record 0644, as none of them holds a secret. The server file, the record
+/// and the instance profile pool are copied only when the record is missing,
+/// and the server file only when it is absent too: a pool alone
+/// hands the migration a written `[default]` with no entries, and
+/// `migrate_model` keeps a profile already written
 /// (`profile_is_written`) while it strips the moved keys from `models.ini`,
 /// so `default`'s placement keys are lost (ARCHITECTURE.md IP8). With
 /// `chroot` (the `.deb`), every
@@ -641,21 +642,21 @@ fn copy_missing_defaults(indent: &str, chroot: bool) -> String {
     let share = format!("\"{root}{ENGINE_DEFAULTS}\"");
     format!(
         "{indent}install -d -m 0755 {etc}\n\
-         {indent}if [ ! -e {etc}/{server} ]; then\n\
-         {indent}\tif {host}getent group private-ai >/dev/null; then\n\
-         {indent}\t\tinstall -m 0640 -g private-ai {share}/{server} {etc}/{server}\n\
-         {indent}\telse\n\
-         {indent}\t\tinstall -m 0644 {share}/{server} {etc}/{server}\n\
-         {indent}\tfi\n\
-         {indent}fi\n\
-         {indent}if [ ! -e {etc}/{model_profiles} ]; then\n\
-         {indent}\tinstall -m 0644 {share}/{model_profiles} {etc}/{model_profiles}\n\
-         {indent}fi\n\
          {indent}if [ ! -e {etc}/{instances} ]; then\n\
+         {indent}\tif [ ! -e {etc}/{server} ]; then\n\
+         {indent}\t\tif {host}getent group private-ai >/dev/null; then\n\
+         {indent}\t\t\tinstall -m 0640 -g private-ai {share}/{server} {etc}/{server}\n\
+         {indent}\t\telse\n\
+         {indent}\t\t\tinstall -m 0644 {share}/{server} {etc}/{server}\n\
+         {indent}\t\tfi\n\
+         {indent}\tfi\n\
          {indent}\tinstall -m 0644 {share}/{instances} {etc}/{instances}\n\
          {indent}\tif [ ! -e {etc}/{pool} ]; then\n\
          {indent}\t\tinstall -m 0644 {share}/{pool} {etc}/{pool}\n\
          {indent}\tfi\n\
+         {indent}fi\n\
+         {indent}if [ ! -e {etc}/{model_profiles} ]; then\n\
+         {indent}\tinstall -m 0644 {share}/{model_profiles} {etc}/{model_profiles}\n\
          {indent}fi\n"
     )
 }

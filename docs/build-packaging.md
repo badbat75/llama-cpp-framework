@@ -189,7 +189,7 @@ holding only `[Server]` (the manager resolves the folders), an empty `models.ini
 profile pool `instance-profiles.ini` with one `[default]` section naming `ServerProfile = default`,
 and `instances.ini`, the instance record: one `[default]` section with `InstanceProfile = default`
 and the address it listens on, `Hostname = localhost` and `Port = 9931`. The record and the pool copy
-as a pair: the pool only when `instances.ini` is missing, so an installed record is never left
+as a set: the server file and the pool only when `instances.ini` is missing, so an installed record is never left
 without the pool the data model reads (IP8, c828957d: `installer/llama.cpp.wxs`'s
 `LLAMA_INSTANCE_RECORD_FOUND` AppSearch). As on Linux the manager reads the server file with pai's
 defaults for every other key and rewrites it in pai's template at its first write. The instance
@@ -369,7 +369,7 @@ been run for real.
 | `/usr/lib/private-ai/.kpack/` | `llama.cpp-rocm` | hipBLASLt's `blas_lib_*` and RCCL's `rccl_lib_*` archives; ROCm looks in `<libdir>/../.kpack`, so they cannot sit at the top |
 | `/usr/share/private-ai/benchmarks/` | `cli` | The benchmark method |
 | `/usr/share/private-ai/strings/` | `core` | `cli.toml`, the text every program prints |
-| `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, the instance profile pool `instance-profiles.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing (the pool only with a missing record) |
+| `/usr/share/private-ai/llama.cpp/` | `llama.cpp` | The defaults `server@default.ini`, an empty `models.ini`, the instance profile pool `instance-profiles.ini` and the instance record `instances.ini`, copied into `/etc/llama.cpp/` when missing (the server file and the pool only while the record is missing) |
 | `/usr/share/private-ai/llama.cpp/versions/` | Each its own: `llama.cpp`, `llama.cpp-cuda`, `llama.cpp-rocm`, `llama.cpp-vulkan` | `versions/<package>`: one file per package, named after it, holding that package's version on one line (empty for an SDK outside the dist layout, which is no version). The web service reads the folder for `GET /api/node` ([crates/bff/README.md](../crates/bff/README.md#the-node)) |
 | `/usr/share/private-ai/licenses/<component>/` | Each its own (`llama/` for `llama.cpp`) | The licence texts and their `README.txt` |
 | `/usr/share/` | each package | `doc/<package>/copyright`, the copyright file |
@@ -459,7 +459,7 @@ at its first write (`server_cfg.rs` tests, which also check that the manager acc
 when it is missing, never over a file, so an upgrade leaves what the user or the manager wrote and
 dpkg asks nothing: `server@default.ini` 0640 `root:private-ai` when that group exists, else 0644,
 `models.ini`, `instances.ini` and `instance-profiles.ini` 0644, none of them holding a secret. The
-record and the pool go as a pair: the pool is copied only when `instances.ini` is missing, because a
+record and the pool go as a pair: the server file and the pool are copied only when `instances.ini` is missing, because a
 pool alone hands the manager's migration a written `[default]` with no entries, and `migrate_model`
 keeps a profile already written while it strips the moved keys out of `models.ini`, so `default`'s
 placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are

@@ -3030,6 +3030,49 @@ fn the_engine_postrm_keeps_the_configuration_on_remove_and_purges_it() {
     assert!(!sb.etc().exists(), "/etc/llama.cpp purged: {log:?}");
 }
 
+/// D1 (ARCHITECTURE.md D1): `server@default.ini` joins the pair of
+/// `instances.ini` and `instance-profiles.ini`. The postinst copies it
+/// only while the record is missing, so after the migration removed it
+/// (the manager's re-key deletes `server@default.ini` once the record
+/// names the profiles) an upgrade with the record in place does not bring
+/// it back. `models.ini` keeps its own copy-when-missing rule.
+#[test]
+fn the_engine_postinst_copies_the_server_file_only_when_the_record_is_missing() {
+    let postinst = deb(Component::Llama, "postinst");
+
+    // The record stands (the migrated tree): the server file stays absent,
+    // and the pool is not copied beside the record either.
+    let sb = Sandbox::new("engine-server-record-present");
+    sb.set_group(true);
+    std::fs::create_dir_all(sb.etc()).unwrap();
+    std::fs::write(sb.etc().join("instances.ini"), SHIPPED_INSTANCES).unwrap();
+    let log = sb.run(&postinst, &["configure", "1:1.0.0+pai1"], true, None);
+    assert!(
+        !sb.etc().join("server@default.ini").exists(),
+        "a standing record keeps the server file absent: {log:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sb.etc().join("models.ini"))
+            .ok()
+            .as_deref(),
+        Some(""),
+        "models.ini keeps its copy-when-missing rule: {log:?}"
+    );
+
+    // No record (a first install): the server file is copied as before.
+    let sb = Sandbox::new("engine-server-record-missing");
+    sb.set_group(true);
+    let log = sb.run(&postinst, &["configure"], true, None);
+    assert_eq!(
+        std::fs::read_to_string(sb.etc().join("server@default.ini"))
+            .ok()
+            .as_deref(),
+        Some(SHIPPED_SERVER),
+        "a missing record copies the server file: {log:?}"
+    );
+    assert_eq!(mode(&sb.etc().join("server@default.ini")), 0o640, "{log:?}");
+}
+
 /// The `.rpm` does the same in %posttrans, which runs after the whole
 /// transaction (the core's user exists by then): each default copied
 /// when missing (`server@default.ini` 0640 with the group, `models.ini`
@@ -3131,6 +3174,46 @@ fn the_engine_rpm_copies_the_defaults_when_missing_and_keeps_them() {
             "{name} on erase keeps the configuration"
         );
     }
+}
+
+/// D1 for the `.rpm`: its %posttrans copies `server@default.ini` only while
+/// `instances.ini` is missing, the same pair rule as the `.deb`. A record in
+/// place leaves the server file absent (the migrated tree), a missing record
+/// copies it 0640 with the group.
+#[test]
+fn the_engine_rpm_copies_the_server_file_only_when_the_record_is_missing() {
+    let text = rpm_scriptlets(Component::Llama);
+    let posttrans = format!("#!/bin/sh\n{}\n", scriptlet(&text, "%posttrans"));
+
+    let sb = Sandbox::new("engine-rpm-server-record-present");
+    sb.set_group(true);
+    std::fs::create_dir_all(sb.etc()).unwrap();
+    std::fs::write(sb.etc().join("instances.ini"), SHIPPED_INSTANCES).unwrap();
+    let log = sb.run(&posttrans, &[], true, None);
+    assert!(
+        !sb.etc().join("server@default.ini").exists(),
+        "a standing record keeps the server file absent: {log:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sb.etc().join("models.ini"))
+            .ok()
+            .as_deref(),
+        Some(""),
+        "models.ini keeps its copy-when-missing rule: {log:?}"
+    );
+
+    let sb = Sandbox::new("engine-rpm-server-record-missing");
+    sb.set_group(true);
+    let log = sb.run(&posttrans, &[], true, None);
+    assert_eq!(
+        std::fs::read_to_string(sb.etc().join("server@default.ini"))
+            .ok()
+            .as_deref(),
+        Some(SHIPPED_SERVER),
+        "a missing record copies the server file: {log:?}"
+    );
+    assert_eq!(mode(&sb.etc().join("server@default.ini")), 0o640, "{log:?}");
+    assert!(grouped(&log, "server@default.ini"), "{log:?}");
 }
 
 /// A chroot install (dpkg's `--root`, `DPKG_ROOT` set): the engine's

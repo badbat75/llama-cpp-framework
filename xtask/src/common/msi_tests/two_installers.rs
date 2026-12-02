@@ -771,6 +771,39 @@ fn the_engine_ships_the_default_pool_only_as_the_record_s_pair() {
     );
 }
 
+/// D1 (ARCHITECTURE.md D1): `server@default.ini` joins the pair. Its
+/// component carries the same condition as the pool, so a repair or an
+/// upgrade with `instances.ini` in place does not copy the server file back
+/// (the migration removed it), and a fresh install (no record) copies it.
+/// `models.ini`'s component keeps no condition: its copy-when-missing rule
+/// is unchanged.
+#[test]
+fn the_engine_ships_the_server_default_only_when_the_record_is_missing() {
+    let text = engine_text();
+    let doc = Document::parse(&text).expect("llama.cpp.wxs is XML");
+    let server = by_id(&doc, "Component", "DefaultServerIni");
+    assert_eq!(
+        server.attribute("Condition"),
+        Some("NOT LLAMA_INSTANCE_RECORD_FOUND"),
+        "the server file copies only while the record is missing"
+    );
+    let server_files = children(server, "File");
+    assert_eq!(server_files.len(), 1, "the server file is the key file");
+    assert_eq!(
+        server_files[0].attribute("Name").or_else(|| server_files[0]
+            .attribute("Source")
+            .and_then(|s| s.rsplit('\\').next())),
+        Some("server@default.ini"),
+        "the conditioned component carries the server file"
+    );
+    let presets = by_id(&doc, "Component", "DefaultPresetsIni");
+    assert_eq!(
+        presets.attribute("Condition"),
+        None,
+        "models.ini keeps its copy-when-missing rule"
+    );
+}
+
 // ── llama.cpp's MSI: removal ─────────────────────────────────────────────
 
 /// On an uninstall that is not the old half of an upgrade, the instance

@@ -78,10 +78,11 @@
 
     <!--
       The instance record, %ProgramData%\llama.cpp\config\instances.ini: set
-      when it exists. The instance profile pool is copied beside it as a pair,
-      never on its own (DefaultInstanceProfilesIni): a pool alone hands the
-      migration a written [default] with no entries, and migrate_model keeps a
-      profile already written while it strips the moved keys from models.ini,
+      when it exists. The server file and the instance profile pool are copied
+      beside it, never on their own (DefaultServerIni, DefaultInstanceProfilesIni):
+      a pool alone hands the migration a written [default] with no entries, and
+      migrate_model keeps a profile already written while it strips the moved
+      keys from models.ini,
       so default's placement keys are lost (ARCHITECTURE.md IP8).
       AppSearch runs in the UI and the execute sequence both, so a repair
       evaluates it too.
@@ -217,12 +218,13 @@
       (not installed when the key file exists, so what the user or the
       manager wrote stays, on repair and upgrade too) and Permanent (an
       uninstall or the old half of an upgrade leaves the file). Writable: the
-      manager rewrites it. The pool goes with the record as a pair, so its
-      component stands only while the record is missing (see
+      manager rewrites it. The server file and the pool go with the record,
+      so their components stand only while the record is missing (see
       LLAMA_INSTANCE_RECORD_FOUND): a pool alone on a tree that has not been
       migrated yet loses the migrated profile's placement keys.
     -->
-    <Component Id="DefaultServerIni" Directory="ENGINECONFIGFOLDER" NeverOverwrite="yes" Permanent="yes">
+    <Component Id="DefaultServerIni" Directory="ENGINECONFIGFOLDER" NeverOverwrite="yes" Permanent="yes"
+               Condition="NOT LLAMA_INSTANCE_RECORD_FOUND">
       <File Id="DefaultServerIni" Source="$(var.StagingDir)\share\defaults\server@default.ini" KeyPath="yes" />
     </Component>
     <Component Id="DefaultPresetsIni" Directory="ENGINECONFIGFOLDER" NeverOverwrite="yes" Permanent="yes">
