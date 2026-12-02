@@ -55,6 +55,31 @@ pub fn name_key(kind: Kind) -> &'static str {
     }
 }
 
+/// The value of `key` in `keys`, trimmed; `None` when the key is absent or its
+/// value is blank.
+fn named_value(keys: &[(String, String)], key: &str) -> Option<String> {
+    keys.iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// The name of a profile of `kind` with the keys `keys` of its section: the
+/// trimmed value of the kind's name key, else `id`.
+pub fn display_name(keys: &[(String, String)], kind: Kind, id: &str) -> String {
+    named_value(keys, name_key(kind)).unwrap_or_else(|| id.to_string())
+}
+
+/// `text` with `name` set as `key` of `section`, unless the section already
+/// names itself: a name set before the map is kept, a blank one is no name.
+/// A missing section changes nothing.
+fn name_if_none(text: &str, section: &str, key: &str, name: &str) -> String {
+    if named_value(&ini::section_keys(text, section), key).is_some() {
+        return text.to_string();
+    }
+    ini::text::set_key(text, section, key, name)
+}
+
 /// True when `key` names one of [`NAME_KEYS`], in any letter case. A longer
 /// key that starts with one (`Named`, `display-name-alt`) is not one.
 pub fn is_name_key(key: &str) -> bool {
@@ -190,13 +215,11 @@ fn map_profile_header(id: &str, map: &RekeyMap) -> Option<String> {
 pub fn apply_map_models(models: &str, map: &RekeyMap) -> String {
     let mut out = models.to_string();
     for (old, id) in &map.model {
+        // A section already at its id takes its old name too, unless a name is
+        // set: a resumed apply keeps a display-name the user renamed (UR1
+        // review gap 1).
         let renamed = rename_section(&out, old, id);
-        // Only a section that really moved takes its old name: a resumed apply
-        // finds its id and writes nothing, so a display-name the user renamed
-        // survives (UR1 review gap 1).
-        if renamed != out {
-            out = ini::text::set_key(&renamed, id, MODEL_NAME_KEY, old);
-        }
+        out = name_if_none(&renamed, id, MODEL_NAME_KEY, old);
     }
     out
 }
@@ -214,8 +237,12 @@ pub fn apply_map_instance_profiles(profiles: &str, map: &RekeyMap) -> String {
         out = rename_section(&out, &id, &new);
         // An entry names no profile of its own, so it takes no name.
         if !id.contains('/') {
-            out = ini::text::set_key(&out, &new, INSTANCE_PROFILE_NAME_KEY, &id);
+            out = name_if_none(&out, &new, INSTANCE_PROFILE_NAME_KEY, &id);
         }
+    }
+    // A profile already at its id takes its old name too, unless a name is set.
+    for (old, new) in &map.instance {
+        out = name_if_none(&out, new, INSTANCE_PROFILE_NAME_KEY, old);
     }
     map_values(&out, SERVER_PROFILE_KEY, &map.server)
 }
@@ -229,10 +256,11 @@ pub fn apply_map_instances(instances: &str, map: &RekeyMap) -> String {
 }
 
 /// A `server@<old>.ini`'s text as `server@<id>.ini`: the old name goes into
-/// `[Server]` as [`SERVER_PROFILE_NAME_KEY`], every other key kept. Idempotent:
-/// a file that has its `Name` comes back byte for byte.
+/// `[Server]` as [`SERVER_PROFILE_NAME_KEY`] unless a name is set already, every
+/// other key kept. Idempotent: a file that has its `Name` comes back byte for
+/// byte.
 pub fn apply_map_server_file(text: &str, old_name: &str) -> String {
-    ini::text::set_key(text, "Server", SERVER_PROFILE_NAME_KEY, old_name)
+    name_if_none(text, "Server", SERVER_PROFILE_NAME_KEY, old_name)
 }
 
 /// `text` with the section `old` renamed to `new`, unchanged when the rename is

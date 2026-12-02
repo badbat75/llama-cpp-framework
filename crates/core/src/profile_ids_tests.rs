@@ -560,3 +560,139 @@ fn ur1_map_apply_render_keeps_served_names_and_key_sets() {
         );
     }
 }
+
+/// N1 criterion: `display_name` answers the trimmed value of the name key of
+/// the kind: `Name` for a server profile.
+#[test]
+fn n1_display_name_is_the_trimmed_name_key() {
+    let keys = vec![pair("Name", "  Lab server  ")];
+    assert_eq!(
+        display_name(&keys, Kind::Server, "3f9a2c1e"),
+        "Lab server",
+        "the name key's value, trimmed"
+    );
+}
+
+/// N1 criterion: `display_name` falls back to the id when the name is absent,
+/// empty or blank.
+#[test]
+fn n1_display_name_falls_back_to_the_id_when_no_name() {
+    let id = "3f9a2c1e";
+    assert_eq!(display_name(&[], Kind::Server, id), id, "no name key");
+    assert_eq!(
+        display_name(&[pair("Name", "")], Kind::Server, id),
+        id,
+        "an empty name"
+    );
+    assert_eq!(
+        display_name(&[pair("Name", "   ")], Kind::Server, id),
+        id,
+        "a blank name"
+    );
+}
+
+/// N1 criterion: `display_name` reads only the name key of its kind: a model's
+/// `display-name` is no server profile's name.
+#[test]
+fn n1_display_name_reads_the_key_of_its_kind_only() {
+    let keys = vec![pair("display-name", "Strata")];
+    assert_eq!(
+        display_name(&keys, Kind::Model, "b07d41aa"),
+        "Strata",
+        "the model's own name key"
+    );
+    assert_eq!(
+        display_name(&keys, Kind::Server, "3f9a2c1e"),
+        "3f9a2c1e",
+        "a model's key is no server name"
+    );
+}
+
+/// N1 criterion: a model's name set before the map is kept. Red today: the
+/// apply writes the old name `Alpha` over `display-name`.
+#[test]
+fn n1_apply_models_keeps_a_name_set_before_the_map() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[Alpha]\nmodel = /models/alpha.gguf\ndisplay-name = Strata\n";
+    let after = apply_map_models(before, &map);
+    assert!(
+        ini::section_keys(&after, "b07d41aa").contains(&pair("display-name", "Strata")),
+        "the name set before the map is overwritten: {after}"
+    );
+}
+
+/// N1 criterion: a profile's name set before the map is kept. Red today: the
+/// apply writes the old name `default` over `Name`.
+#[test]
+fn n1_apply_instance_profiles_keeps_a_name_set_before_the_map() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[default]\nServerProfile = default\nName = Home\n";
+    let after = apply_map_instance_profiles(before, &map);
+    assert!(
+        ini::section_keys(&after, "a5b4c3d2").contains(&pair("Name", "Home")),
+        "the name set before the map is overwritten: {after}"
+    );
+}
+
+/// N1 guard: a profile already at its id keeps its name. Green today: the map
+/// names no id that is already new, so the section is left alone.
+#[test]
+fn n1_apply_instance_profiles_keeps_a_name_on_a_section_at_its_id() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[a5b4c3d2]\nServerProfile = 3f9a2c1e\nName = Home\n";
+    assert_eq!(
+        apply_map_instance_profiles(before, &map),
+        before,
+        "a section already at its id is left alone, its name included"
+    );
+}
+
+/// N1 criterion: a server file's name set before the map is kept. Red today:
+/// the apply writes the old name `default` over `Name`.
+#[test]
+fn n1_apply_server_file_keeps_a_name_already_set() {
+    let before = "[Server]\nName = Home\nport = 9090\n";
+    let after = apply_map_server_file(before, "default");
+    assert!(
+        ini::section_keys(&after, "Server").contains(&pair("Name", "Home")),
+        "the name already set is overwritten: {after}"
+    );
+}
+
+/// N1 guard: a second apply of `apply_map_models` changes no byte when a name
+/// was set before the map (the first apply keeps it).
+#[test]
+fn n1_second_apply_models_keeps_a_name_set_before_the_map() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[Alpha]\nmodel = /models/alpha.gguf\ndisplay-name = Strata\n";
+    let once = apply_map_models(before, &map);
+    let second = apply_map_models(&once, &map);
+    assert_eq!(second, once, "a second apply changes models.ini: {second}");
+}
+
+/// N1 guard: a second apply of `apply_map_instance_profiles` changes no byte
+/// when a name was set before the map (the first apply keeps it).
+#[test]
+fn n1_second_apply_instance_profiles_keeps_a_name_set_before_the_map() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[default]\nServerProfile = default\nName = Home\n";
+    let once = apply_map_instance_profiles(before, &map);
+    let second = apply_map_instance_profiles(&once, &map);
+    assert_eq!(
+        second, once,
+        "a second apply changes instance-profiles.ini: {second}"
+    );
+}
+
+/// N1 guard: a second apply of `apply_map_server_file` changes no byte when a
+/// name was set before the map (the first apply keeps it).
+#[test]
+fn n1_second_apply_server_file_keeps_a_name_set_before_the_map() {
+    let before = "[Server]\nName = Home\nport = 9090\n";
+    let once = apply_map_server_file(before, "default");
+    let second = apply_map_server_file(&once, "default");
+    assert_eq!(
+        second, once,
+        "a second apply changes the server file: {second}"
+    );
+}

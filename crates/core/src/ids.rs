@@ -26,6 +26,11 @@ pub fn generate_id(
     None
 }
 
+/// True when `id` has the shape [`generate_id`] draws: 8 lowercase hex digits.
+pub fn is_generated_id(id: &str) -> bool {
+    id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// The name an instance is shown by, in the record `record` (the text of
 /// `instances.ini`): its section's `Label` when set (a blank value is no
 /// label, as the manager reads it), else `<engine> :<port>`, spelled with one

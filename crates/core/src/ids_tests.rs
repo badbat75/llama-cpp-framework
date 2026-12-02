@@ -98,3 +98,39 @@ fn ul1a_display_engine_comes_from_the_record() {
     assert_eq!(instance_display(record, "3f9a2c1e"), "llama.cpp :8581");
     assert_eq!(instance_display(record, "a1b2c3d4"), "othercpp :1234");
 }
+
+/// N1 criterion: `is_generated_id` accepts every id the generator draws: 8
+/// lowercase hex digits.
+#[test]
+fn n1_generated_id_accepts_every_drawn_id() {
+    for chunk in [
+        [0x3f, 0x9a, 0x2c, 0x1e],
+        [0x00, 0x11, 0x22, 0x33],
+        [0xab, 0xcd, 0xef, 0x01],
+        [0xff, 0xff, 0xff, 0xff],
+    ] {
+        let id = generate_id(|_| false, &mut [chunk].into_iter()).expect("the chunk gives an id");
+        assert!(is_generated_id(&id), "a drawn id is refused: {id:?}");
+    }
+}
+
+/// N1 guard: `is_generated_id` refuses an id that is not 8 characters. Green
+/// today only because the stub refuses everything.
+#[test]
+fn n1_generated_id_refuses_a_wrong_length() {
+    for bad in ["3f9a2c1", "3f9a2c1e0", ""] {
+        assert!(!is_generated_id(bad), "a wrong length is accepted: {bad:?}");
+    }
+}
+
+/// N1 guard: `is_generated_id` refuses an uppercase letter or a character
+/// outside `0-9a-f`. Green today only because the stub refuses everything.
+#[test]
+fn n1_generated_id_refuses_a_character_outside_lowercase_hex() {
+    for bad in ["3F9A2C1E", "3f9a2c1g"] {
+        assert!(
+            !is_generated_id(bad),
+            "a character outside lowercase hex is accepted: {bad:?}"
+        );
+    }
+}
