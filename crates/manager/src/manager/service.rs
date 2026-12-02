@@ -1843,6 +1843,175 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         answer
     }
 
+    /// Sets the name of server profile `profile` (N3): the `Name` line of its
+    /// `[Server]` section, written in place. The rule is
+    /// [`with_profile_name`], judged against the display name of every OTHER
+    /// server profile file. Guarded as `set_instance_label` is: the principal
+    /// and the `configure` gate, the `writing` lock, and one action record for
+    /// the whole call, done or refused. A profile with no file is
+    /// [`ManagerError::NoServerProfile`]. Nothing is rendered: no instance
+    /// reads the name, so no service is asked.
+    pub fn set_server_profile_name<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+        name: &str,
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            // A poisoned lock is taken over: it guards no data of its own.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let io = |e: std::io::Error| ManagerError::Io(e.kind());
+            let no_profile = || ManagerError::NoServerProfile(profile.to_string());
+            let path = crate::paths::instance_ini(profile).ok_or_else(no_profile)?;
+            if std::fs::symlink_metadata(&path).is_err() {
+                return Err(no_profile());
+            }
+            let dir = crate::paths::engine_config_dir();
+            let mut others = Vec::new();
+            for entry in std::fs::read_dir(&dir).map_err(io)?.flatten() {
+                let file = entry.file_name().to_string_lossy().into_owned();
+                if let Some(ConfigFile::ServerProfile(id)) = config_file(&file) {
+                    if id != profile {
+                        let text = std::fs::read_to_string(entry.path()).map_err(io)?;
+                        others.push((id, pai_core::ini::section_keys(&text, "Server")));
+                    }
+                }
+            }
+            let text = std::fs::read_to_string(&path).map_err(io)?;
+            let text = with_profile_name(
+                &text,
+                "Server",
+                pai_core::profile_ids::Kind::Server,
+                name,
+                others,
+            )?;
+            write_served_file(
+                &path,
+                &ConfigFile::ServerProfile(profile.to_string()),
+                &text,
+                &*self.group,
+            )
+            .map_err(io)
+        };
+        let answer = run();
+        self.record_action("set_server_profile_name", profile, Some(&who), &answer);
+        answer
+    }
+
+    /// Sets the name of model profile `model` (N3): the `display-name` key of
+    /// its section of `models.ini`, written in place. The rule is
+    /// [`with_profile_name`], judged against the display name of every OTHER
+    /// model section; the section is found as the file spells it, in any letter
+    /// case. Guarded as `set_instance_profile_name` is, one action record for
+    /// the call. An id no model profile can have (empty, `*`, or outside the
+    /// model id rule) and a model the file has no section for are the keyed
+    /// refusal `no-model-profile-named`, the first answered before the file is
+    /// read. The write is a save that re-renders.
+    pub fn set_model_profile_name<W: AsRequester>(
+        &self,
+        who: &W,
+        model: &str,
+        name: &str,
+    ) -> Result<Affected, ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<Affected, ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            // A poisoned lock is taken over: it guards no data of its own.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let path = crate::paths::engine_config_dir().join("models.ini");
+            // The id is judged before the file, as the delete judges it: no
+            // `*` and no empty id, so the refusal names the model and no more.
+            let valid = !model.is_empty() && model != "*";
+            if !valid || !pai_core::checks::valid_model_profile_id(model) {
+                return Err(one_value_refusal("no-model-profile-named", model));
+            }
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(ManagerError::Io(e.kind())),
+            };
+            // The section is the one the file spells, whatever the letter case
+            // the caller sent, so it is never compared against itself.
+            let sections = pai_core::ini::parse_sections(&text);
+            let Some(section) = sections
+                .iter()
+                .find(|section| section.id.eq_ignore_ascii_case(model))
+                .map(|section| section.id.clone())
+            else {
+                return Err(one_value_refusal("no-model-profile-named", model));
+            };
+            let others = sections
+                .into_iter()
+                .filter(|other| other.id != section)
+                .map(|other| (other.id, other.keys.into_iter().collect()))
+                .collect();
+            let text = with_profile_name(
+                &text,
+                &section,
+                pai_core::profile_ids::Kind::Model,
+                name,
+                others,
+            )?;
+            // The name is a save that re-renders: the render moves only the
+            // header of this model in the instances listing it, and the answer
+            // is the apply's, as every save answers it.
+            self.write_served("models.ini", &text)
+                .and_then(|pass| Ok(self.affected_of(&pass, self.running_listing(model)?)))
+        };
+        let answer = run();
+        self.record_action("set_model_profile_name", model, Some(&who), &answer);
+        answer
+    }
+
+    /// Sets the name of instance profile `profile` (N3): the `Name` line of its
+    /// section of the pool, written in place. The rule is [`with_profile_name`],
+    /// judged against the display name of every OTHER profile of the pool (the
+    /// entry sections `[<p>/<m>]` are no profile). Guarded as
+    /// `set_server_profile_name` is, one action record for the call. A profile
+    /// the pool has no section for is [`ManagerError::NoInstanceProfile`]. The
+    /// pool is written quietly: no instance's render moves.
+    pub fn set_instance_profile_name<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+        name: &str,
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            // A poisoned lock is taken over: it guards no data of its own.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            // An entry id `<p>/<m>` names no instance profile: refused before
+            // the pool is read, so nothing is looked up or written.
+            if !crate::paths::valid_instance_id(profile) {
+                return Err(ManagerError::NoInstanceProfile(profile.to_string()));
+            }
+            let pool = self.pool_text()?;
+            let sections = pai_core::ini::parse_sections(&pool);
+            if !sections.iter().any(|section| section.id == profile) {
+                return Err(ManagerError::NoInstanceProfile(profile.to_string()));
+            }
+            let others = sections
+                .into_iter()
+                .filter(|section| section.id != profile && !section.id.contains('/'))
+                .map(|section| (section.id, section.keys.into_iter().collect()))
+                .collect();
+            let text = with_profile_name(
+                &pool,
+                profile,
+                pai_core::profile_ids::Kind::InstanceProfile,
+                name,
+                others,
+            )?;
+            self.write_pool_quiet(&text)
+        };
+        let answer = run();
+        self.record_action("set_instance_profile_name", profile, Some(&who), &answer);
+        answer
+    }
+
     /// Writes a new server profile of the engine `engine`: `server@<profile>.ini`
     /// rendered from the server config's defaults with `port` (`None` leaves the
     /// file no `Port` key, so the default port answers), written as a save
@@ -2619,6 +2788,37 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             .into_iter()
             .map(|section| section.id)
             .filter(|id| instance_profile_of(&record, id).as_deref() == Some(profile))
+            .filter(|id| self.pair_moved(id))
+            .filter(|id| {
+                self.service
+                    .status(id)
+                    .is_ok_and(|state| state == UnitState::Active)
+            })
+            .collect())
+    }
+
+    /// The active instances of this node whose instance profile lists the model
+    /// `model` as an entry and whose launch pair has moved, as the other save
+    /// answers do (`pair_moved`): the rename moves the header they render. Taken
+    /// under the `writing` lock, after the write.
+    fn running_listing(&self, model: &str) -> Result<Vec<String>, ManagerError> {
+        let record = self.read_record_locked()?;
+        let pool = match read_pool() {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        let rows = profile_rows(&pool);
+        Ok(pai_core::ini::parse_sections(&record)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| {
+                instance_profile_of(&record, id).is_some_and(|profile| {
+                    rows.iter().any(|row| {
+                        row.id == profile && row.entries.iter().any(|entry| entry == model)
+                    })
+                })
+            })
             .filter(|id| self.pair_moved(id))
             .filter(|id| {
                 self.service
@@ -5059,6 +5259,30 @@ fn instance_profile_of(record: &str, id: &str) -> Option<String> {
 /// Taken under the `writing` lock, as every write of the pool is.
 fn read_pool() -> std::io::Result<String> {
     read_record(&crate::paths::engine_config_dir().join(INSTANCE_PROFILES_FILE))
+}
+
+/// `text` with `name` set as the name key of `kind` in `section` (N3): the
+/// rule of `pai_core::profile_ids::check_name`, then the name unique among the
+/// display names of `others`, every other profile of the kind as its id and
+/// its keys. The name is written as given, by one `set_key`, in place. The
+/// three name verbs share it; the model one checks its own id rule first.
+fn with_profile_name(
+    text: &str,
+    section: &str,
+    kind: pai_core::profile_ids::Kind,
+    name: &str,
+    others: Vec<(String, Vec<(String, String)>)>,
+) -> Result<String, ManagerError> {
+    use pai_core::profile_ids::{check_name, check_names_unique, display_name, name_key};
+    check_name(kind, name).map_err(ManagerError::Invalid)?;
+    let taken = others.iter().map(|(id, keys)| display_name(keys, kind, id));
+    check_names_unique(name, taken).map_err(ManagerError::Invalid)?;
+    Ok(pai_core::ini::text::set_key(
+        text,
+        section,
+        name_key(kind),
+        name,
+    ))
 }
 
 /// The pool text `text` as the rows the manager answers: each profile its id,

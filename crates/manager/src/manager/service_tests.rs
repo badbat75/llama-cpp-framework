@@ -20500,3 +20500,781 @@ pub(crate) fn n2_copies_drop_the_name_e2e() {
         "the model profile clone carries the source's display-name: {pool}"
     );
 }
+
+/// N3: the name of a server profile is one `Name` line of its `[Server]`
+/// section. A clash in another letter case, an unknown profile and a non-member
+/// write nothing; each call records one action.
+pub(crate) fn manager_server_profile_name_e2e() {
+    use fakes::{FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use pai_core::profile_ids::Kind;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+
+    let desktop = Caller(":1.42".into());
+    const DEFAULT: &str = "[Server]\nPort = 8080\nHostname = 127.0.0.1\nTags = edge,v2\n";
+    const GPU: &str = "[Server]\nName = GPU box\nPort = 8081\nHostname = 127.0.0.1\n";
+    const LAN: &str = "[Server]\nPort = 8082\nHostname = 127.0.0.1\n";
+    let seed = |default: &str| {
+        std::fs::write(sys.join("server@default.ini"), default).expect("default");
+        std::fs::write(sys.join("server@gpu-1.ini"), GPU).expect("gpu-1");
+        std::fs::write(sys.join("server@lan.ini"), LAN).expect("lan");
+    };
+    let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
+    let listing = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&sys)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    };
+    let records =
+        |lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| lines.lock().unwrap().clone();
+    let refused = |key: &'static str, value: &str| -> Result<(), ManagerError> {
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key,
+            values: vec![value.to_string()],
+        }))
+    };
+    let core = |allow: bool, log: FakeActionLog| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_log(log)
+    };
+
+    // 1. One line of one file moves: the key is added after the header, then
+    // replaced in place by a second name; no other byte and no other file.
+    {
+        seed(DEFAULT);
+        let before = listing();
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "Office"),
+            Ok(()),
+            "a name for a profile with none"
+        );
+        assert_eq!(
+            text_of("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nTags = edge,v2\nName = Office\n",
+            "one key at the section's end, every other byte kept"
+        );
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "Head office"),
+            Ok(()),
+            "a second name for the same profile"
+        );
+        assert_eq!(
+            text_of("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\nTags = edge,v2\nName = Head office\n",
+            "the second name replaces the key in place, it does not add one"
+        );
+        assert_eq!(listing(), before, "the verb writes that file and no other");
+    }
+
+    // 2. No render moves for a server name, and no service is called.
+    {
+        seed(DEFAULT);
+        let render = crate::paths::instance_models("default").expect("render path");
+        std::fs::write(&render, "MARK\n").expect("render");
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "Office"),
+            Ok(()),
+            "a name the render never reads"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&render).expect("render"),
+            "MARK\n",
+            "no instance render moves for a server name"
+        );
+        assert_eq!(
+            m.service().calls.lock().unwrap().clone(),
+            Vec::<fakes::Call>::new(),
+            "and no service is asked anything"
+        );
+    }
+
+    // 3. A name held by another profile's display name, in any letter case,
+    // is refused and writes nothing; `lan` has no name, so its id is its name.
+    // Changing the case of its own name is allowed.
+    {
+        seed(DEFAULT);
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "GPU BOX"),
+            refused("profile-name-taken", "GPU BOX"),
+            "another profile's name in another letter case"
+        );
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "lan"),
+            refused("profile-name-taken", "lan"),
+            "a profile with no name is held under its id"
+        );
+        assert_eq!(
+            text_of("server@default.ini"),
+            DEFAULT,
+            "every refused name wrote nothing"
+        );
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", ""),
+            refused("profile-bad-name", ""),
+            "an empty name is refused by check_name"
+        );
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "gpu-1", "GPU Box"),
+            Ok(()),
+            "changing the letter case of its own name is allowed"
+        );
+        assert_eq!(
+            text_of("server@gpu-1.ini"),
+            GPU.replacen("GPU box", "GPU Box", 1),
+            "the case change replaces the one line"
+        );
+        // A blank name answers whatever check_name says, mapped to the verb.
+        seed(DEFAULT);
+        let blank =
+            pai_core::profile_ids::check_name(Kind::Server, "   ").map_err(ManagerError::Invalid);
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "   "),
+            blank,
+            "a blank name answers what check_name answers"
+        );
+    }
+
+    // 4. An unknown profile is refused with NoServerProfile; a non-member is
+    // refused first, reading and writing nothing. One record per call.
+    {
+        seed(DEFAULT);
+        let log = FakeActionLog::new();
+        let lines = log.lines.clone();
+        let m = core(true, log);
+        let before = listing();
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "lan-9", "Office"),
+            Err(ManagerError::NoServerProfile("lan-9".into())),
+            "an unknown profile"
+        );
+        assert_eq!(listing(), before, "and no file is created for it");
+        let log = FakeActionLog::new();
+        let outsider_lines = log.lines.clone();
+        let outsider = core(false, log);
+        assert_eq!(
+            outsider.set_server_profile_name(&desktop, "default", "Office"),
+            Err(ManagerError::NotAuthorized),
+            "a non-member is refused first"
+        );
+        assert_eq!(
+            text_of("server@default.ini"),
+            DEFAULT,
+            "the refused caller's call wrote nothing"
+        );
+        assert_eq!(
+            records(&lines),
+            vec![
+                r#"action="set_server_profile_name" target="lan-9" caller=":1.42" principal=- outcome="NoServerProfile""#
+                    .to_string()
+            ],
+            "one record for the unknown profile"
+        );
+        assert_eq!(
+            records(&outsider_lines),
+            vec![
+                r#"action="set_server_profile_name" target="default" caller=":1.42" principal=- outcome=refused"#
+                    .to_string()
+            ],
+            "one record for the refused caller"
+        );
+    }
+
+    // 5. A rename is not undone by a whole-file save without the key (N2):
+    // the disk's name is kept.
+    {
+        seed(DEFAULT);
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_server_profile_name(&desktop, "default", "Office"),
+            Ok(()),
+            "the rename"
+        );
+        let saved = pai_core::profile_ids::strip_name_keys(&text_of("server@default.ini"));
+        assert_eq!(
+            m.write_file(&desktop, "server@default.ini", &saved, false),
+            Ok(()),
+            "a whole-file save without the name key"
+        );
+        assert!(
+            text_of("server@default.ini")
+                .lines()
+                .any(|line| line == "Name = Office"),
+            "the new name stays after the save"
+        );
+    }
+}
+
+/// N3: the name of a model profile is its `display-name` key in `models.ini`;
+/// the answer is [`Affected`]. Only the renamed model's header moves in the
+/// render of the instance that lists it. `cfg(unix)`: the running fake.
+#[cfg(unix)]
+pub(crate) fn manager_model_profile_name_e2e() {
+    use fakes::{FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use pai_core::profile_ids::Kind;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+
+    let desktop = Caller(":1.42".into());
+    const MODELS: &str = "[Qwen]\nmodel = /models/Qwen.gguf\n\n[Other]\ndisplay-name = Fast\nmodel = /models/Other.gguf\n\n[Plain]\nmodel = /models/Plain.gguf\n";
+    const POOL: &str = "[default]\nServerProfile = default\n\n[default/Qwen]\n\n[default/Other]\n\n[lan]\nServerProfile = default\n\n[lan/Other]\n";
+    const RENDER: &str =
+        "[Qwen]\nmodel = /models/Qwen.gguf\n\n[Fast]\nmodel = /models/Other.gguf\n";
+    let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
+    let records =
+        |lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| lines.lock().unwrap().clone();
+    let refused = |key: &'static str, value: &str| -> Result<(), ManagerError> {
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key,
+            values: vec![value.to_string()],
+        }))
+    };
+    let core = |allow: bool, log: FakeActionLog| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_log(log)
+    };
+    let headers = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|line| line.starts_with('['))
+            .map(str::to_string)
+            .collect()
+    };
+
+    // 1. A name for a model with none: one display-name line after its header.
+    {
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        let m = core(true, FakeActionLog::new());
+        let answer = m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast");
+        assert!(answer.is_ok(), "a name for a model with none");
+        assert_eq!(
+            text_of("models.ini"),
+            MODELS.replacen(
+                "[Qwen]\nmodel = /models/Qwen.gguf\n",
+                "[Qwen]\nmodel = /models/Qwen.gguf\ndisplay-name = Qwen-Fast\n",
+                1
+            ),
+            "one key at the section's end, every other byte kept"
+        );
+    }
+
+    // 2. The render of the instance that lists the model moves its header only;
+    // the answer names the running instance it drifted. An instance that does
+    // not list the model keeps its render.
+    {
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        std::fs::write(
+            sys.join("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+        )
+        .expect("default");
+        write_record_running(&sys, &["default", "lan"]);
+        std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+        std::fs::write(
+            crate::paths::instance_models("default").expect("render path"),
+            RENDER,
+        )
+        .expect("render");
+        std::fs::write(
+            crate::paths::instance_models("lan").expect("render path"),
+            "MARK\n",
+        )
+        .expect("lan render");
+        write_applied("default").expect("applied default");
+        let m = Manager::new(
+            FakeService::new().running(&["default"]),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_log(FakeActionLog::new());
+        let answer = m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast");
+        assert_eq!(
+            answer.map(|affected| affected.running),
+            Ok(vec!["default".to_string()]),
+            "the running instance listing the model is the one the answer names"
+        );
+        let rendered =
+            std::fs::read_to_string(crate::paths::instance_models("default").expect("render path"))
+                .expect("render");
+        assert_eq!(
+            headers(&rendered),
+            headers(RENDER)
+                .iter()
+                .map(|h| h.replace("[Qwen]", "[Qwen-Fast]"))
+                .collect::<Vec<String>>(),
+            "only the renamed model's header moves in the render"
+        );
+        // `lan` lists `Other` only: its render is rewritten from the pool as
+        // it always is, and names no `Qwen` header, before or after the rename.
+        let lan =
+            std::fs::read_to_string(crate::paths::instance_models("lan").expect("render path"))
+                .expect("lan render");
+        assert_eq!(
+            headers(&lan),
+            vec!["[Fast]".to_string()],
+            "the instance that does not list the model has no Qwen header"
+        );
+    }
+
+    // 3. A clash with another model's display name, or with an id that has no
+    // key, is refused in any letter case and writes nothing. `Other` is held
+    // under `Fast`, so its id is free; its own letter case may change.
+    {
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "Qwen", "fast")
+                .map(|_| ()),
+            refused("profile-name-taken", "fast"),
+            "another model's display name in another letter case"
+        );
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "Qwen", "plain")
+                .map(|_| ()),
+            refused("profile-name-taken", "plain"),
+            "a model with no name is held under its id"
+        );
+        assert_eq!(
+            text_of("models.ini"),
+            MODELS,
+            "every refused name wrote nothing"
+        );
+        assert!(
+            m.set_model_profile_name(&desktop, "Qwen", "Other").is_ok(),
+            "the id of a model that has a name is not a name held"
+        );
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        assert!(
+            m.set_model_profile_name(&desktop, "Other", "FAST").is_ok(),
+            "changing the letter case of its own name is allowed"
+        );
+        assert_eq!(
+            text_of("models.ini"),
+            MODELS.replacen("display-name = Fast", "display-name = FAST", 1),
+            "the case change replaces the one line"
+        );
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        let empty =
+            pai_core::profile_ids::check_name(Kind::Model, "").map_err(ManagerError::Invalid);
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "Qwen", "").map(|_| ()),
+            empty.map(|_| ()),
+            "an empty name answers what check_name answers"
+        );
+    }
+
+    // 4. An unknown model is refused with the keyed no-model-profile-named; a
+    // non-member is refused first. One record per call.
+    {
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        let log = FakeActionLog::new();
+        let lines = log.lines.clone();
+        let m = core(true, log);
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "Nope", "X").map(|_| ()),
+            Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "no-model-profile-named",
+                values: vec!["Nope".to_string()],
+            })),
+            "an unknown model"
+        );
+        let log = FakeActionLog::new();
+        let outsider_lines = log.lines.clone();
+        let outsider = core(false, log);
+        assert_eq!(
+            outsider
+                .set_model_profile_name(&desktop, "Qwen", "Qwen-Fast")
+                .map(|_| ()),
+            Err(ManagerError::NotAuthorized),
+            "a non-member is refused first"
+        );
+        assert_eq!(
+            text_of("models.ini"),
+            MODELS,
+            "the refused caller wrote nothing"
+        );
+        assert_eq!(
+            records(&lines),
+            vec![
+                r#"action="set_model_profile_name" target="Nope" caller=":1.42" principal=- outcome="Invalid""#
+                    .to_string()
+            ],
+            "one record for the unknown model"
+        );
+        assert_eq!(
+            records(&outsider_lines),
+            vec![
+                r#"action="set_model_profile_name" target="Qwen" caller=":1.42" principal=- outcome=refused"#
+                    .to_string()
+            ],
+            "one record for the refused caller"
+        );
+    }
+
+    // 5. A whole-file save of models.ini without the key keeps the rename (N2),
+    // and the other model's name, held on disk, is kept too.
+    {
+        let seeded = real_model_files(dir.path(), MODELS);
+        std::fs::write(sys.join("models.ini"), &seeded).expect("models");
+        let m = core(true, FakeActionLog::new());
+        assert!(
+            m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast")
+                .is_ok(),
+            "the rename"
+        );
+        let saved = pai_core::profile_ids::strip_name_keys(&text_of("models.ini"));
+        assert_eq!(
+            m.write_file(&desktop, "models.ini", &saved, false),
+            Ok(()),
+            "a whole-file save without the name keys"
+        );
+        let lines = text_of("models.ini");
+        assert!(
+            lines.lines().any(|line| line == "display-name = Qwen-Fast"),
+            "the rename stays after the save"
+        );
+        assert!(
+            lines.lines().any(|line| line == "display-name = Fast"),
+            "the other model's name, held on disk, stays too"
+        );
+    }
+    // Reviewer 2: `*` is no model profile id, with or without a `[*]` section.
+    {
+        let text = format!("{MODELS}\n[*]\n");
+        std::fs::write(sys.join("models.ini"), &text).expect("models");
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "*", "X").map(|_| ()),
+            refused("no-model-profile-named", "*"),
+            "the wildcard is refused as no model"
+        );
+        assert_eq!(text_of("models.ini"), text, "nothing written");
+    }
+
+    // Reviewer 3: a model id resolves as the sibling delete resolves it:
+    // `section_text` matches a section header ignoring letter case, so `qwen`
+    // is the `[Qwen]` section, renamed in place, with no section of its own.
+    {
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        let m = core(true, FakeActionLog::new());
+        assert!(
+            m.set_model_profile_name(&desktop, "qwen", "Qwen-Fast")
+                .is_ok(),
+            "the id in another letter case names the section that holds it"
+        );
+        assert_eq!(
+            text_of("models.ini"),
+            MODELS.replacen(
+                "[Qwen]\nmodel = /models/Qwen.gguf\n",
+                "[Qwen]\nmodel = /models/Qwen.gguf\ndisplay-name = Qwen-Fast\n",
+                1
+            ),
+            "the one key of the [Qwen] section, and no section of the other case"
+        );
+    }
+
+    // Reviewer 4: the running answer names the running instance whose pair
+    // moved and leaves out one whose pair did not. `lan` lists `Other` only, so
+    // the rename leaves its render alone, and its applied record is that pair.
+    {
+        let lan_render = "; Generated by pai-manager from the model profile pool: do not edit.\n[Fast]\nmodel = /models/Other.gguf\n\n";
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        std::fs::write(
+            sys.join("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+        )
+        .expect("default");
+        write_record_running(&sys, &["default", "lan"]);
+        std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+        std::fs::write(
+            crate::paths::instance_models("default").expect("render path"),
+            RENDER,
+        )
+        .expect("render");
+        std::fs::write(
+            crate::paths::instance_models("lan").expect("render path"),
+            lan_render,
+        )
+        .expect("lan render");
+        write_applied("default").expect("applied default");
+        write_applied("lan").expect("applied lan");
+        let m = Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_log(FakeActionLog::new());
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast")
+                .map(|affected| affected.running),
+            Ok(vec!["default".to_string()]),
+            "the running instance whose pair moved is named; the one whose pair did not is not"
+        );
+    }
+    // Reviewer 4b: `gpu` lists `Qwen` and is active, but its pair did not move:
+    // the rename writes its render first, its applied record is taken after
+    // that, and the no-op rename after it leaves its pair as recorded. `default`
+    // lists `Qwen` and its pair moved, so it is the only one named.
+    {
+        std::fs::write(sys.join("models.ini"), MODELS).expect("models");
+        std::fs::write(
+            sys.join("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+        )
+        .expect("default");
+        write_record_running(&sys, &["default", "gpu"]);
+        std::fs::write(
+            sys.join("instance-profiles.ini"),
+            "[default]\nServerProfile = default\n\n[default/Qwen]\n\n[default/Other]\n\n[gpu]\nServerProfile = default\n\n[gpu/Qwen]\n",
+        )
+        .expect("pool");
+        std::fs::write(
+            crate::paths::instance_models("default").expect("render path"),
+            RENDER,
+        )
+        .expect("render");
+        write_applied("default").expect("applied default");
+        let m = Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_log(FakeActionLog::new());
+        assert!(
+            m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast")
+                .is_ok(),
+            "the first rename renders gpu too"
+        );
+        write_applied("gpu").expect("applied gpu");
+        assert_eq!(
+            m.set_model_profile_name(&desktop, "Qwen", "Qwen-Fast")
+                .map(|affected| affected.running),
+            Ok(vec!["default".to_string()]),
+            "gpu lists the model and is active, but its pair did not move: it is absent"
+        );
+    }
+}
+
+/// N3: the name of an instance profile is the `Name` key of its section in
+/// `instance-profiles.ini`. No render moves for it.
+pub(crate) fn manager_instance_profile_name_e2e() {
+    use fakes::{FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use pai_core::profile_ids::Kind;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+
+    let desktop = Caller(":1.42".into());
+    const POOL: &str = "[p]\nServerProfile = default\n\n[q]\nServerProfile = default\nName = Night\n\n[r]\nServerProfile = default\n";
+    let seed = || {
+        std::fs::write(sys.join("instance-profiles.ini"), POOL).expect("pool");
+        std::fs::write(
+            sys.join("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+        )
+        .expect("default");
+    };
+    let text_of = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
+    let listing = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&sys)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    };
+    let records =
+        |lines: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| lines.lock().unwrap().clone();
+    let refused = |key: &'static str, value: &str| -> Result<(), ManagerError> {
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key,
+            values: vec![value.to_string()],
+        }))
+    };
+    let core = |allow: bool, log: FakeActionLog| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_log(log)
+    };
+
+    // 1. One `Name` line after the header of the profile's section.
+    {
+        seed();
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "p", "Day"),
+            Ok(()),
+            "a name for a profile with none"
+        );
+        assert_eq!(
+            text_of("instance-profiles.ini"),
+            POOL.replacen(
+                "[p]\nServerProfile = default\n",
+                "[p]\nServerProfile = default\nName = Day\n",
+                1
+            ),
+            "one key at the section's end, every other byte kept"
+        );
+    }
+
+    // 2. No render moves and no service is called.
+    {
+        seed();
+        let before = listing();
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "p", "Day"),
+            Ok(()),
+            "the rename"
+        );
+        assert_eq!(
+            listing(),
+            before,
+            "no render file is written for a profile name"
+        );
+        assert_eq!(
+            m.service().calls.lock().unwrap().clone(),
+            Vec::<fakes::Call>::new(),
+            "and no service is asked anything"
+        );
+    }
+
+    // 3. A clash with another profile's name, or with an id that has no key,
+    // is refused in any letter case and writes nothing; `q` may change its case.
+    {
+        seed();
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "p", "night"),
+            refused("profile-name-taken", "night"),
+            "another profile's name in another letter case"
+        );
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "p", "r"),
+            refused("profile-name-taken", "r"),
+            "a profile with no name is held under its id"
+        );
+        assert_eq!(
+            text_of("instance-profiles.ini"),
+            POOL,
+            "every refused name wrote nothing"
+        );
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "q", "NIGHT"),
+            Ok(()),
+            "changing the letter case of its own name is allowed"
+        );
+        assert_eq!(
+            text_of("instance-profiles.ini"),
+            POOL.replacen("Name = Night", "Name = NIGHT", 1),
+            "the case change replaces the one line"
+        );
+        let empty = pai_core::profile_ids::check_name(Kind::InstanceProfile, "")
+            .map_err(ManagerError::Invalid);
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "p", ""),
+            empty,
+            "an empty name answers what check_name answers"
+        );
+    }
+
+    // 4. An unknown profile is refused with NoInstanceProfile; a non-member is
+    // refused first. One record per call.
+    {
+        seed();
+        let log = FakeActionLog::new();
+        let lines = log.lines.clone();
+        let m = core(true, log);
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "zz", "Day"),
+            Err(ManagerError::NoInstanceProfile("zz".into())),
+            "an unknown profile"
+        );
+        let log = FakeActionLog::new();
+        let outsider_lines = log.lines.clone();
+        let outsider = core(false, log);
+        assert_eq!(
+            outsider.set_instance_profile_name(&desktop, "p", "Day"),
+            Err(ManagerError::NotAuthorized),
+            "a non-member is refused first"
+        );
+        assert_eq!(
+            text_of("instance-profiles.ini"),
+            POOL,
+            "the refused caller wrote nothing"
+        );
+        assert_eq!(
+            records(&lines),
+            vec![
+                r#"action="set_instance_profile_name" target="zz" caller=":1.42" principal=- outcome="NoInstanceProfile""#
+                    .to_string()
+            ],
+            "one record for the unknown profile"
+        );
+        assert_eq!(
+            records(&outsider_lines),
+            vec![
+                r#"action="set_instance_profile_name" target="p" caller=":1.42" principal=- outcome=refused"#
+                    .to_string()
+            ],
+            "one record for the refused caller"
+        );
+    }
+    // Reviewer 1: an entry section of the pool (`[p/m]`) is no instance profile:
+    // refused, and the file keeps every byte.
+    {
+        let pool = "[p]\nServerProfile = default\n\n[p/m]\n";
+        std::fs::write(sys.join("instance-profiles.ini"), pool).expect("pool");
+        std::fs::write(
+            sys.join("server@default.ini"),
+            "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+        )
+        .expect("default");
+        let m = core(true, FakeActionLog::new());
+        assert_eq!(
+            m.set_instance_profile_name(&desktop, "p/m", "X"),
+            Err(ManagerError::NoInstanceProfile("p/m".into())),
+            "an entry section is no instance profile"
+        );
+        assert_eq!(
+            text_of("instance-profiles.ini"),
+            pool,
+            "the file keeps every byte"
+        );
+    }
+}
