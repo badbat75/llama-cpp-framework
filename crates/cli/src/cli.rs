@@ -1301,12 +1301,15 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
         None
     } else {
         let cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
-        Some(server_cfg::effective_models_dir(
-            &cfg,
-            server_control::backend().kind(),
-            server_control::Os::current(),
-            &crate::paths::instance_models_dir(),
-        ))
+        Some(
+            server_cfg::models_dir_from(
+                &cfg,
+                server_control::backend(),
+                server_control::Os::current(),
+                &crate::paths::instance_models_dir(),
+            )
+            .map_err(|e| anyhow::anyhow!(e.text()))?,
+        )
     };
     model_profiles::delete(&real_id).with_context(|| strings::t("delete-model-profile-failed"))?;
     let file = if l.enabled {
@@ -1386,12 +1389,15 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
     // a refusal there into the defaults, so the files would land in the
     // instance default folder, not the one the profile names.
     let cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
-    let models_dir = std::path::PathBuf::from(server_cfg::effective_models_dir(
-        &cfg,
-        server_control::backend().kind(),
-        server_control::Os::current(),
-        &crate::paths::instance_models_dir(),
-    ));
+    let models_dir = std::path::PathBuf::from(
+        server_cfg::models_dir_from(
+            &cfg,
+            server_control::backend(),
+            server_control::Os::current(),
+            &crate::paths::instance_models_dir(),
+        )
+        .map_err(|e| anyhow::anyhow!(e.text()))?,
+    );
     // The dialog's rule (`hf::classify_input`): a spec lists, words search.
     let input = if a.search {
         hf::Input::Query(hf::parse_query(&a.spec)?)

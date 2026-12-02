@@ -33,7 +33,7 @@ fn the_cli_resolves_models_dir_for_the_backend_and_os() {
         !code.contains(concat!("server_cfg::", "models_dir(")),
         "cli.rs still calls server_cfg::models_dir(): it reads the profile a second time"
     );
-    let resolver = concat!("server_cfg::", "effective_models_dir(");
+    let resolver = concat!("server_cfg::", "models_dir_from(");
     assert_eq!(
         code.matches(resolver).count(),
         2,
@@ -1351,6 +1351,8 @@ type Ip7aFiles = std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<Stri
 /// is refused.
 struct Ip7aServerRefused {
     files: Ip7aFiles,
+    /// What `ModelsDir()` answers (F3a): `""` is no answer, an error a failed call.
+    models_dir: Result<String, pai_core::client::ClientError>,
     /// The reads of `server@*` so far, counted on every one, refused or not.
     server_reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     refuse_after: Option<usize>,
@@ -1361,6 +1363,7 @@ impl Ip7aServerRefused {
     fn new(files: Ip7aFiles) -> Self {
         Self {
             files,
+            models_dir: Ok(String::new()),
             server_reads: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             refuse_after: None,
         }
@@ -1368,6 +1371,9 @@ impl Ip7aServerRefused {
 }
 
 impl pai_core::client::ManagerClient for Ip7aServerRefused {
+    fn models_dir(&self) -> Result<String, pai_core::client::ClientError> {
+        self.models_dir.clone()
+    }
     fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
         Ok(vec!["default".into()])
     }
@@ -1709,6 +1715,7 @@ fn ip7a2_c_the_delete_resolves_the_folder_from_the_read_it_already_made() {
         files,
         server_reads: reads.clone(),
         refuse_after: Some(1),
+        models_dir: Ok(String::new()),
     };
     ip7a_run(
         client,
@@ -1753,6 +1760,7 @@ fn ip7a2_download_once_phase() {
         files: files.clone(),
         server_reads: reads.clone(),
         refuse_after: Some(1),
+        models_dir: Ok(String::new()),
     };
     let r = ip7a_run(client, &["model-profile", "download", "org/Ip7a-GGUF"]);
     assert!(
@@ -1771,6 +1779,148 @@ fn ip7a2_download_once_phase() {
         "the download wrote nothing under the instance default: {landed:?}"
     );
     assert!(model.exists(), "the download wrote nothing in the fixture");
+}
+
+// ── F3a: the folder the manager names, for the writes into it ───────
+
+/// The F3a delete fixture: model profile `ip7a` with its file under
+/// `<temp>/x/models/org/Ip7a-GGUF`, where the manager's `ModelsDir()` names
+/// `<temp>/x` (a prune reaches only below its `models` subfolder),
+/// and the instance's server profile naming `<temp>/models`, the folder the
+/// profile's own rule would give.
+fn f3a_delete_fixture() -> (tempfile::TempDir, Ip7aFiles, std::path::PathBuf, String) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let folder = dir
+        .path()
+        .join("x")
+        .join("models")
+        .join("org")
+        .join("Ip7a-GGUF");
+    let model = folder.join("ip7a.gguf");
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(&model, b"gguf").expect("file");
+    let ini = format!("[ip7a]\nmodel = {}\n", model.display());
+    let files = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    {
+        let mut map = files.lock().unwrap();
+        map.insert(
+            "server@big.ini".to_string(),
+            format!(
+                "[Server]\nModelsDir = {}\n",
+                dir.path().join("models").display()
+            ),
+        );
+        map.insert("models.ini".to_string(), ini.clone());
+    }
+    (dir, files, model, ini)
+}
+
+/// The refusing fake of the IP7a runs, its server profile readable, and
+/// `ModelsDir()` answering `answer`.
+fn f3a_client(
+    files: &Ip7aFiles,
+    answer: Result<String, pai_core::client::ClientError>,
+) -> Ip7aServerRefused {
+    Ip7aServerRefused {
+        files: files.clone(),
+        server_reads: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        refuse_after: Some(1000),
+        models_dir: answer,
+    }
+}
+
+/// F3a 3 (red): `model-profile delete --delete-files` prunes under the folder
+/// the manager's `ModelsDir()` names, not the profile's: the file sits under
+/// `<temp>/x/models` and the folders it empties are `<temp>/x`'s.
+#[test]
+fn f3a3_a_the_delete_prunes_under_the_managers_folder() {
+    let (dir, files, model, _ini) = f3a_delete_fixture();
+    let x = dir.path().join("x");
+    let client = f3a_client(&files, Ok(x.display().to_string()));
+    ip7a_run(
+        client,
+        &["model-profile", "delete", "ip7a", "--delete-files", "all"],
+    )
+    .expect("the delete runs on the manager's folder");
+    assert!(!model.exists(), "the picked file is gone");
+    assert!(
+        !x.join("models").join("org").exists(),
+        "the folders pruned are the manager's folder's: {x:?}"
+    );
+}
+
+/// F3a 3 (red): a failed `ModelsDir()` call ends the delete, naming the
+/// refusal.
+#[test]
+fn f3a3_b_a_failed_models_dir_call_ends_the_delete_with_an_error() {
+    let (_dir, files, _model, _ini) = ip7a_delete_fixture();
+    let client = f3a_client(&files, Err(pai_core::client::ClientError::NotAuthorized));
+    let e = ip7a_run(
+        client,
+        &["model-profile", "delete", "ip7a", "--delete-files", "all"],
+    )
+    .expect_err("a failed ModelsDir() call must end the delete");
+    assert!(
+        format!("{e:#}").contains(&pai_core::client::ClientError::NotAuthorized.text()),
+        "the error must name the refusal: {e:#}"
+    );
+}
+
+/// F3a 3 (red): a failed `ModelsDir()` call deletes neither the model profile
+/// nor its file.
+#[test]
+fn f3a3_c_a_failed_models_dir_call_deletes_neither_the_profile_nor_the_file() {
+    let (_dir, files, model, ini) = ip7a_delete_fixture();
+    let client = f3a_client(&files, Err(pai_core::client::ClientError::NotAuthorized));
+    let _ = ip7a_run(
+        client,
+        &["model-profile", "delete", "ip7a", "--delete-files", "all"],
+    );
+    let map = files.lock().unwrap();
+    assert_eq!(
+        map.get("models.ini").map(String::as_str),
+        Some(ini.as_str()),
+        "a failed call leaves the model profile in models.ini"
+    );
+    assert!(model.exists(), "a failed call leaves the file on disk");
+}
+
+/// F3a 2 (red): a failed `ModelsDir()` call ends the download before any
+/// byte is asked for, naming the refusal, and writes no model profile.
+///
+/// An isolated phase, as the IP7a download runs are: the endpoint comes from
+/// `HF_ENDPOINT`, read from the process environment.
+#[test]
+fn f3a2_a_a_failed_models_dir_call_ends_the_download_before_any_fetch() {
+    pai_core::isolated::isolated(
+        "cli::tests::f3a2_a_a_failed_models_dir_call_ends_the_download_before_any_fetch",
+        f3a2_download_failed_phase,
+    );
+}
+
+fn f3a2_download_failed_phase() {
+    let asked = crate::server_control::fake::log();
+    let port = ip7a2_hf_stub(&asked);
+    std::env::set_var("HF_ENDPOINT", format!("http://127.0.0.1:{port}/"));
+    let (_dir, files, _model, ini) = ip7a_delete_fixture();
+    let client = f3a_client(&files, Err(pai_core::client::ClientError::NotAuthorized));
+    let r = ip7a_run(client, &["model-profile", "download", "org/Ip7a-GGUF"]);
+    let asked = asked.lock().unwrap().clone();
+    assert!(
+        asked.is_empty(),
+        "a failed ModelsDir() call must end the download before a byte is asked for: {asked:?}"
+    );
+    let e = r.expect_err("a failed ModelsDir() call must end the download");
+    assert!(
+        format!("{e:#}").contains(&pai_core::client::ClientError::NotAuthorized.text()),
+        "the error must name the refusal: {e:#}"
+    );
+    let map = files.lock().unwrap();
+    assert_eq!(
+        map.get("models.ini").map(String::as_str),
+        Some(ini.as_str()),
+        "the download wrote no model profile"
+    );
 }
 
 /// IP7a 2 (day-one guard): an error out of `run` exits the command

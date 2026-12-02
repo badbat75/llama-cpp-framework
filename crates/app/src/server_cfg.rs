@@ -57,16 +57,21 @@ pub fn save(cfg: &ServerConfig) -> io::Result<()> {
 }
 
 /// The ModelsDir the configurator scans, downloads into and browses from
-/// (pure): the configured one; when unset or blank, the instance's default
-/// folder `instance_models` where a save leaves the folders unset
-/// (`server_control::dirs_left_unset`, the Windows manager), else the
-/// user's `models_dir_or_default()`.
+/// (pure): where a save leaves the folders unset (`server_control::dirs_left_unset`,
+/// the manager), the folder the manager names (`reported`, the node's models
+/// folder, F3a) when it is not blank; else the configured one; when unset or
+/// blank, the instance's default folder `instance_models` where a save leaves
+/// the folders unset, else the user's `models_dir_or_default()`.
 pub fn effective_models_dir(
     cfg: &ServerConfig,
     kind: server_control::Kind,
     os: Os,
     instance_models: &std::path::Path,
+    reported: &str,
 ) -> String {
+    if server_control::dirs_left_unset(kind, os) && !reported.trim().is_empty() {
+        return reported.to_string();
+    }
     if server_control::dirs_left_unset(kind, os) && configured_models_dir(cfg).is_none() {
         return instance_models.to_string_lossy().into_owned();
     }
@@ -107,18 +112,43 @@ fn configured_models_dir(cfg: &ServerConfig) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// `effective_models_dir` for the saved config, the real backend and OS. A
-/// refused read answers the defaults, as the core's `load` reads a missing
-/// file: the folder a panel shows and scans. A command that writes into the
-/// folder reads the profile first (`load()`), so the manager's refusal ends it
-/// before anything is written.
+/// `models_dir_from` for the saved config, the real backend and OS. A refused
+/// read answers the defaults, as the core's `load` reads a missing file, and
+/// a failed `ModelsDir()` call the rule without the manager's folder: the
+/// folder a panel shows and scans. A command that writes into the folder asks
+/// `models_dir_from` itself and ends on its error, so nothing is written into
+/// a folder it did not resolve.
 pub fn models_dir() -> String {
-    effective_models_dir(
-        &load().unwrap_or_default(),
-        server_control::backend().kind(),
-        Os::current(),
-        &crate::paths::instance_models_dir(),
-    )
+    let cfg = load().unwrap_or_default();
+    let backend = server_control::backend();
+    let instance_models = crate::paths::instance_models_dir();
+    models_dir_from(&cfg, backend, Os::current(), &instance_models).unwrap_or_else(|_| {
+        effective_models_dir(&cfg, backend.kind(), Os::current(), &instance_models, "")
+    })
+}
+
+/// The folder a command that writes into it uses (pure of the rule, one
+/// question of the manager): on a `Manager` backend the folder `ModelsDir()`
+/// names when it is not blank, else `effective_models_dir`; `Direct` never
+/// asks. A failed call is an error, not the profile's folder: a command that
+/// writes must not guess one.
+pub fn models_dir_from(
+    cfg: &ServerConfig,
+    backend: &server_control::Backend,
+    os: Os,
+    instance_models: &std::path::Path,
+) -> Result<String, pai_core::client::ClientError> {
+    let reported = match backend {
+        server_control::Backend::Direct => String::new(),
+        server_control::Backend::Manager(m) => m.models_dir()?,
+    };
+    Ok(effective_models_dir(
+        cfg,
+        backend.kind(),
+        os,
+        instance_models,
+        &reported,
+    ))
 }
 
 #[cfg(test)]
@@ -173,12 +203,12 @@ mod tests {
         ] {
             for cfg in unset_configs() {
                 assert_eq!(
-                    effective_models_dir(&cfg, Kind::Manager, os, models),
+                    effective_models_dir(&cfg, Kind::Manager, os, models, ""),
                     models.to_string_lossy(),
                     "{os:?} {cfg:?}"
                 );
                 assert_ne!(
-                    effective_models_dir(&cfg, Kind::Manager, os, models),
+                    effective_models_dir(&cfg, Kind::Manager, os, models, ""),
                     cfg.models_dir_or_default(),
                     "{os:?} {cfg:?}"
                 );
@@ -192,7 +222,7 @@ mod tests {
         for kind in [Kind::Manager, Kind::Direct] {
             for os in [Os::Windows, Os::Linux, Os::MacOs] {
                 assert_eq!(
-                    effective_models_dir(&set_config(), kind, os, instance_models()),
+                    effective_models_dir(&set_config(), kind, os, instance_models(), ""),
                     r"E:\models",
                     "{kind:?} {os:?}"
                 );
@@ -213,7 +243,7 @@ mod tests {
         for (kind, os) in cases {
             for cfg in unset_configs() {
                 assert_eq!(
-                    effective_models_dir(&cfg, kind, os, instance_models()),
+                    effective_models_dir(&cfg, kind, os, instance_models(), ""),
                     cfg.models_dir_or_default(),
                     "{kind:?} {os:?} {cfg:?}"
                 );
@@ -338,18 +368,159 @@ mod tests {
         rest[..rest.find("\n}\n").expect("end of fn")].to_string()
     }
 
+    /// A `Manager` backend whose `ModelsDir()` answers `answer`, and the log
+    /// of the calls it was asked (the `models_dir` entries).
+    fn manager_asked(
+        answer: Result<String, pai_core::client::ClientError>,
+    ) -> (
+        crate::server_control::Backend,
+        crate::server_control::fake::Log,
+    ) {
+        let log = crate::server_control::fake::log();
+        let mut client = crate::server_control::fake::FakeClient::new(
+            &log,
+            pai_core::client::InstanceState::Inactive,
+        );
+        client.models_dir = answer;
+        (crate::server_control::fake::backend(client), log)
+    }
+
+    /// How many times the fake's `ModelsDir()` was asked.
+    fn models_dir_asked(log: &crate::server_control::fake::Log) -> usize {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e.starts_with("models_dir "))
+            .count()
+    }
+
+    /// F3a 1 (red): a folder the manager names is the folder, ahead of a
+    /// configured ModelsDir of the profile.
+    #[test]
+    fn f3a1_the_managers_answer_wins_over_a_configured_profile() {
+        assert_eq!(
+            effective_models_dir(
+                &set_config(),
+                Kind::Manager,
+                Os::Linux,
+                instance_models(),
+                "/x"
+            ),
+            "/x"
+        );
+    }
+
+    /// F3a 1 (day-one guard): an empty answer falls through to the profile's
+    /// folder, as before.
+    #[test]
+    fn f3a1_an_empty_answer_falls_through_to_the_profile_folder() {
+        assert_eq!(
+            effective_models_dir(
+                &set_config(),
+                Kind::Manager,
+                Os::Linux,
+                instance_models(),
+                ""
+            ),
+            r"E:\models"
+        );
+    }
+
+    /// F3a 1 (day-one guard): `Direct` (macOS) never asks the manager: it has
+    /// no client to ask, so the folder is the profile's, as before. The
+    /// "never asks" half is a fact of the variant, not a count.
+    #[test]
+    fn f3a1_direct_never_asks_the_manager() {
+        assert_eq!(
+            models_dir_from(
+                &set_config(),
+                &crate::server_control::Backend::Direct,
+                Os::Linux,
+                instance_models(),
+            )
+            .expect("Direct answers"),
+            r"E:\models"
+        );
+    }
+
+    /// F3a 1 (red): on a `Manager` backend the folder is the one `ModelsDir()`
+    /// answers, ahead of the profile's.
+    #[test]
+    fn f3a1_a_manager_answer_is_the_folder() {
+        let (b, _log) = manager_asked(Ok("/x".into()));
+        assert_eq!(
+            models_dir_from(&set_config(), &b, Os::Linux, instance_models()).expect("answered"),
+            "/x"
+        );
+    }
+
+    /// F3a 1 (red): the manager is asked exactly once for the folder.
+    #[test]
+    fn f3a1_the_manager_is_asked_once_for_the_folder() {
+        let (b, log) = manager_asked(Ok("/x".into()));
+        let _ = models_dir_from(&set_config(), &b, Os::Linux, instance_models());
+        assert_eq!(models_dir_asked(&log), 1);
+    }
+
+    /// F3a 1 (red): a failed `ModelsDir()` call is an error, not the
+    /// profile's folder: a command that writes must not guess one.
+    #[test]
+    fn f3a1_a_failed_answer_is_an_error() {
+        let (b, _log) = manager_asked(Err(pai_core::client::ClientError::NotAuthorized));
+        assert!(
+            models_dir_from(&set_config(), &b, Os::Linux, instance_models()).is_err(),
+            "a failed ModelsDir() call must end the caller, not answer a folder"
+        );
+    }
+
+    /// F3a 1 (day-one guard): the display read keeps today's rule when the
+    /// manager's call fails: the profile's folder answers, no error.
+    #[test]
+    fn f3a1_the_display_read_keeps_the_rule_when_the_call_fails() {
+        let log = crate::server_control::fake::log();
+        let mut client = crate::server_control::fake::FakeClient::new(
+            &log,
+            pai_core::client::InstanceState::Inactive,
+        )
+        .with_file(
+            "server@default.ini",
+            "[Server]\nModelsDir = /profile/models\n",
+        );
+        client.models_dir = Err(pai_core::client::ClientError::NotAuthorized);
+        let got = crate::server_control::fake::scoped(
+            crate::server_control::fake::backend(client),
+            models_dir,
+        );
+        assert_eq!(got, "/profile/models");
+    }
+
+    /// F3a 1 (red): the display read shows the folder the manager names.
+    #[test]
+    fn f3a1_the_display_read_shows_the_managers_answer() {
+        let log = crate::server_control::fake::log();
+        let mut client = crate::server_control::fake::FakeClient::new(
+            &log,
+            pai_core::client::InstanceState::Inactive,
+        )
+        .with_file(
+            "server@default.ini",
+            "[Server]\nModelsDir = /profile/models\n",
+        );
+        client.models_dir = Ok("/x".into());
+        let got = crate::server_control::fake::scoped(
+            crate::server_control::fake::backend(client),
+            models_dir,
+        );
+        assert_eq!(got, "/x");
+    }
+
     /// `models_dir()` resolves for the real backend and OS through the pure
     /// rule above. The Windows branch only type-checks on Linux, hence a
     /// check on the text.
     #[test]
     fn models_dir_resolves_for_the_backend_and_os() {
         let body = fn_body(include_str!("server_cfg.rs"), "models_dir");
-        for want in [
-            "effective_models_dir(",
-            "Os::current()",
-            "instance_models_dir()",
-            ".kind()",
-        ] {
+        for want in ["models_dir_from(", "Os::current()", "instance_models_dir()"] {
             assert!(body.contains(want), "models_dir has no {want}:\n{body}");
         }
     }

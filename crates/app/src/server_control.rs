@@ -65,6 +65,12 @@ impl ManagerBackend {
         Ok(c)
     }
 
+    /// The node's models folder the manager names (`ModelsDir()`, F3a): `""`
+    /// when none is set, `Err` when the call fails.
+    pub fn models_dir(&self) -> Result<String, ClientError> {
+        self.client()?.models_dir()
+    }
+
     fn is_running(&self) -> bool {
         self.client()
             .and_then(|c| c.status(INSTANCE))
@@ -962,6 +968,7 @@ pub mod fake {
                 !e.starts_with("status ")
                     && !e.starts_with("read_file ")
                     && !e.starts_with("boot_enabled ")
+                    && !e.starts_with("models_dir ")
             })
             .cloned()
             .collect()
@@ -1050,6 +1057,8 @@ pub mod fake {
         pub fail_add_model: Option<ClientError>,
         /// What set_instance_profile_model fails with (no keys are kept).
         pub fail_set_entry: Option<ClientError>,
+        /// What `models_dir()` answers (F3a); `""` is no answer.
+        pub models_dir: Result<String, ClientError>,
     }
 
     impl FakeClient {
@@ -1089,6 +1098,7 @@ pub mod fake {
                 fail_create_model: None,
                 fail_add_model: None,
                 fail_set_entry: None,
+                models_dir: Ok(String::new()),
             }
         }
 
@@ -1192,6 +1202,10 @@ pub mod fake {
     }
 
     impl ManagerClient for FakeClient {
+        fn models_dir(&self) -> Result<String, ClientError> {
+            self.record("models_dir", "");
+            self.models_dir.clone()
+        }
         fn list_instances(&self) -> Result<Vec<String>, ClientError> {
             self.record("list_instances", "");
             Ok(vec!["default".into()])
@@ -1469,6 +1483,10 @@ pub mod fake {
     }
 
     impl ManagerClient for DiskClient {
+        /// F3a: no folder named, so the per-user rule applies as before.
+        fn models_dir(&self) -> Result<String, ClientError> {
+            Ok(String::new())
+        }
         fn list_instances(&self) -> Result<Vec<String>, ClientError> {
             Err(ClientError::Unavailable)
         }
