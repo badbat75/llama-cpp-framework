@@ -57,6 +57,7 @@ mod instance_profile_entries;
 // are read over the stream, so this module is Unix, as `pipe_client` is.
 #[cfg(unix)]
 mod convergence;
+mod rekey_instance_e2e;
 
 #[test]
 fn manager_e2e() {
@@ -844,6 +845,23 @@ fn manager_dbus_client_models_dir_e2e() {
     isolated(
         "tests::manager_dbus_client_models_dir_e2e",
         dbus_client::manager_dbus_client_models_dir_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn rekey_instance_applied_e2e() {
+    isolated(
+        "tests::rekey_instance_applied_e2e",
+        rekey_instance_e2e::rekey_instance_applied_e2e,
+    );
+}
+
+#[test]
+fn rekey_instance_records_e2e() {
+    isolated(
+        "tests::rekey_instance_records_e2e",
+        rekey_instance_e2e::rekey_instance_records_e2e,
     );
 }
 

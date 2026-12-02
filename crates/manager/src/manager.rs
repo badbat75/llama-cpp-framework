@@ -16,6 +16,7 @@ pub mod action_log;
 pub mod dbus;
 pub mod pipe;
 pub mod rekey;
+pub mod rekey_instance;
 pub mod service;
 // The `vulkan-probe` child: the node's Vulkan drivers, printed by the child the
 // manager spawns to read them.

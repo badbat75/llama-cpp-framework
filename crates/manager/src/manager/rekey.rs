@@ -34,7 +34,7 @@ const INSTANCES_FILE: &str = "instances.ini";
 /// The mode of a new server profile (`file_mode`, `ConfigFile::ServerProfile`).
 const SERVER_MODE: u32 = 0o640;
 /// The mode of a new pool or map file (`file_mode`, `ConfigFile::Models`).
-const POOL_MODE: u32 = 0o644;
+pub(super) const POOL_MODE: u32 = 0o644;
 
 /// Why the map could not be drawn or read back: the file it failed on, and why.
 #[derive(Debug)]
@@ -534,7 +534,7 @@ fn with_models_dir(text: &str, dir: &Path) -> String {
 /// and owner of the file it replaces (`new_mode` and the caller's owner for a new
 /// file), flushed, passed through `group` when one is given, renamed over `path`,
 /// and the directory flushed (unix). The temporary file is removed when a step fails.
-fn write_whole(
+pub(super) fn write_whole(
     path: &Path,
     text: &str,
     group: Option<&dyn FileGroup>,

@@ -144,7 +144,7 @@ Files: `ServerProfilePage.tsx` (and `ServerForm.tsx` for refusals), `InstancePro
 options in `StartFrom.tsx` users. One coder run per page. Strings: the `-heading` and `-gone` keys, the
 reworded texts of section 2 that these pages show, `api-model-profile-name-key`.
 
-- **28 V2b.1** The h1 and so `document.title` ("<name> · Private AI Framework", as `page-title`) are the
+- **28 V2b.1** The h1 and so `document.title` ("<name> | Private AI Framework", as `page-title`) are the
   name. While the first read runs the h1 is the kind's heading; the name replaces it without moving the
   focus ([2.4.2](https://www.w3.org/TR/WCAG22/#page-titled)).
 - **28 V2b.2** A 404 or an unreadable id: the h1 is the kind's heading, the text the `-gone` key, the
