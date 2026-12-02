@@ -4384,8 +4384,10 @@ file a later engine loads.
 render, so it is untouched: its section names stay the served names.
 
 **The migration (step 0 of UL0's re-key, before the instances, at the same manager start).**
-1. **Backup** once as `<name>.pre-uuid`: `models.ini`, `instance-profiles.ini`, the tag record,
-   every `server@*.ini`, and `instances.ini` (shared with UL0's backup).
+1. **Backup** once as `<name>.pre-uuid`: `models.ini`, `instance-profiles.ini`, every
+   `server@<valid id>.ini`, `instances.ini` (shared with UL0's backup), and `manager.ini` in its own
+   directory when it exists. Not the tag record (MT1 creates it after this, keyed by id), nor
+   `models.ini.disabled` or `assignments.ini` (`migrate_model` retires and backs those up).
    1b. **The node's models folder**: fill `manager.ini` `[Node] ModelsDir` from the server profiles
    ("One models folder for every engine" (6), slice F2).
 2. **Intent**: write the map `rekey-map.ini` with one section per kind and `old = <new id>` lines,
@@ -4395,7 +4397,6 @@ render, so it is untouched: its section names stay the served names.
 3. **Apply the map**, each rewrite idempotent (an old name present is mapped; a new id is left
    alone):
    - `models.ini`: header `[old]` becomes `[<id>]` with `display-name = old` added;
-   - the tag record's sections;
    - `server@old.ini`: written as `server@<id>.ini` with `Name = old`, then the old file is
      removed (skipped when the new one exists);
    - `instance-profiles.ini`: headers, entry prefixes and halves, `ServerProfile` values, plus
@@ -4508,22 +4509,31 @@ built whole beside it, called by tests only. Two last slices call it.
    file group. V1 to V4 must be in before M8.
 8. **M1** (`pai-manager`, new `manager/rekey.rs`). `draw_map(dir, random)`: reads the three pools,
    maps every id that is not generated, checks each draw against the kind's ids and the map's own,
-   and writes `rekey-map.ini` whole (temporary file, synced, rename). An existing map is read back
+   and writes `rekey-map.ini` whole (temporary file, synced, rename). Ids of one kind that differ only in case are
+   **all** left unmapped and logged: `mapped` ignores case, so mapping one would rewrite the other's
+   references. Only a hand-edited file holds them. An existing map is read back
    and extended, never redrawn. Plus `parse` by `profile_ids`. Done when: a crash before the rename
    leaves no map; a second call answers the same ids. **Yes** (nothing calls it).
 9. **M2** (`rekey.rs`). The backups: `.pre-uuid` once, through the temporary-and-rename of
-   `ensure_backup` (5193), of the files the design names that exist. Done when: an existing backup
+   `ensure_backup` (5193), of the files UR's migration step 1 names that exist; `manager.ini`'s path is a
+   parameter, its directory is not the pools'. Done when: an existing backup
    is kept; a failed copy stops before the map. **Yes.**
-10. **M3 (F2c)** (`rekey.rs`, `node_config.rs` read only). The fill, as (7) item 7. Done when: its
-    cases, and a failed write stops before the map. **Yes.**
+10. **M3 (F2c)** (`rekey.rs`, `node_config.rs` read only). The fill, as (7) item 7, before the map,
+    so ids are the old names. The `default_profile` given to `fill_folder` is the `ServerProfile` of
+    the instance profile of instance `default`, read from `instances.ini` and `instance-profiles.ini`
+    in the given directory (the rule of `paths::instance_server_profile`); when that names no
+    existing server profile, the first instance in record order that resolves, else the first
+    server profile by id. Never the server profile named `default` as such. A blank `ModelsDir` is no line. When
+    `fill_folder` answers `None` the caller writes the old folder if it exists and is not empty; that
+    folder is a **parameter** (`paths::instance_models_dir()` in production), so no test sees this
+    machine's. Done when: its cases, a `default` running `embedding` beside another `server@default.ini`, and a failed write stops before the map. **Yes.**
 11. **M4** (`rekey.rs`). `apply_map(dir, map, group)` in this order: every `server@<new>.ini`
     written, `instance-profiles.ini`, `models.ini`, `instances.ini`, the old server files removed,
     the map removed. **A reader between two writes must not matter**: it runs before any service
     answers, under `writing`. Done when: the fixture's renders are byte-identical before and after;
     a crash injected after **each** of those writes (a writer seam that fails at the n-th call) ends,
     on the next run, in the same bytes; `migrate_model` on the result changes nothing. An unclean
-    leftover `server@<old>.ini` whose new file exists is removed. A name that clashes ignoring case
-    leaves that profile unmapped and logged. **Yes.**
+    leftover `server@<old>.ini` whose new file exists is removed. **Yes.**
 12. **M5** (`rekey.rs`). The instance record steps, pure file and text: `RekeyTo`, `RekeyBoot`,
     `RekeyRun` written, the commit, the drop. They are in neither `list` nor a render, and
     `ensure`-style reads ignore them. Done when: each text step is idempotent. **Yes.**
