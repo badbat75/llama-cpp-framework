@@ -21,6 +21,8 @@ import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import Dialog from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
 import { NewProfile } from './NewModelProfile.tsx'
+import { useNames, type NamesView } from './names.ts'
+import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import {
   modelProfileInUse,
@@ -45,6 +47,8 @@ import { t } from './strings.ts'
 
 export type ModelProfile = {
   id: string
+  /** The row's own name, when the pool gives one (28 V2a.5); the store's otherwise. */
+  name?: string
   engine: string
   engineAvailable: boolean
   /** The instance profiles that list this model, in their file order (IP5.0).
@@ -163,6 +167,8 @@ export default function ModelProfiles({
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
   // Raised by a sign-in as another session: the model profiles are read again.
   const [reads, setReads] = useState(0)
+  // The names of the rows (28 V2a.1): read again whenever the list is.
+  const readNames = useNames().read
 
   useEffect(() => {
     let live = true
@@ -178,6 +184,7 @@ export default function ModelProfiles({
   }, [onSignedOut, reads])
 
   const reread = () => {
+    void readNames()
     setAnswer(undefined)
     setReads((n) => n + 1)
   }
@@ -186,6 +193,7 @@ export default function ModelProfiles({
    * did not arrive in time shows the new profile if the manager made one, and
    * the form the visitor typed in stays open (22 C.7). */
   const refresh = () => {
+    void readNames()
     void readModelProfiles().then((a) => {
       if (a === 'signed-out' || a === 'revoked')
         onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
@@ -197,6 +205,7 @@ export default function ModelProfiles({
    * focus on the h1. */
   const readAgain = async () => {
     const a = await readModelProfiles()
+    void readNames()
     if (a === 'signed-out' || a === 'revoked')
       onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
     else {
@@ -248,7 +257,9 @@ function Body({
   onReread: () => void
   onReadAgain: () => Promise<void>
 }) {
-  if (answer === undefined) {
+  // The first names read is awaited with the rows (28 V2a.3).
+  const names = useNames()
+  if (answer === undefined || names.names === null) {
     // The rows' skeleton (17a.4): three lines in the table's place.
     return (
       <Loading text={t('model-profiles-loading')} shape={<Lines n={3} />} />
@@ -287,14 +298,20 @@ function Body({
   )
 }
 
-/** The GUI's rule: the whole text, lowercased, in the id or the model; and
- * (23 A3.2) in the id of an instance profile that lists the row. */
-function matches(p: ModelProfile, filter: string): boolean {
+/** The GUI's rule: the whole text, lowercased, in the name or the model; and
+ * (23 A3.2) in the name of an instance profile that lists the row (28 V2a.6). */
+function matches(
+  p: ModelProfile,
+  filter: string,
+  nameOf: NamesView['nameOf'],
+): boolean {
   const text = filter.toLowerCase()
   return (
-    p.id.toLowerCase().includes(text) ||
+    (p.name ?? nameOf('model', p.id) ?? '').toLowerCase().includes(text) ||
     p.model.toLowerCase().includes(text) ||
-    (p.usedBy ?? []).some((id) => id.toLowerCase().includes(text))
+    (p.usedBy ?? []).some((id) =>
+      (nameOf('instance', id) ?? '').toLowerCase().includes(text),
+    )
   )
 }
 
@@ -335,18 +352,31 @@ function Filtered({
   const [asking, setAsking] = useState(false)
   const field = useRef<HTMLInputElement>(null)
   const deferred = useDeferredValue(filter)
+  const names = useNames()
+  /** A row's name by its id: its own, else the store's (28 V2a.5). */
+  const nameFor = (id: string) =>
+    rows.find((p) => p.id === id)?.name ?? names.nameOf('model', id)
   // The rows the filter lets through, in the sort's order: the file order is
   // the order they were read in, so a tie keeps it (U17c.5).
   const shown = useMemo(() => {
     const listed = rows
       .map((p, i) => ({ p, i }))
-      .filter(({ p }) => matches(p, deferred))
+      .filter(({ p }) => matches(p, deferred, names.nameOf))
     if (sort === null) return listed
-    const key = (p: ModelProfile) => (sort.column === 'name' ? p.id : p.engine)
+    const key = (p: ModelProfile) =>
+      sort.column === 'name'
+        ? (p.name ?? names.nameOf('model', p.id) ?? '')
+        : p.engine
     return listed.sort(
       (a, b) => compare(key(a.p), key(b.p), sort.dir) || a.i - b.i,
     )
-  }, [rows, deferred, sort])
+  }, [rows, deferred, sort, names])
+  /** A name the read did not give (28 V2a.4): the row's own, or an instance's. */
+  const unread = rows.some(
+    (p) =>
+      (p.name ?? names.nameOf('model', p.id)) === null ||
+      (p.usedBy ?? []).some((id) => names.nameOf('instance', id) === null),
+  )
   // The header clicked: the shell keeps the new sort, the status line says it.
   const sortBy = useCallback(
     (column: Column) => {
@@ -362,7 +392,8 @@ function Filtered({
    *  of a refusal outlive the read that brings them (22 D4.7). */
   const del = useRowDelete({
     path: (id) => `/api/profiles/model/${encodeURIComponent(id)}`,
-    deleted: (id) => t('model-profiles-deleted', id),
+    deleted: (id) =>
+      t('model-profiles-deleted', nameFor(id) ?? t('name-unread')),
     remove: (id) => setRows((ps) => ps.filter((p) => p.id !== id)),
     reread: async () => {
       const again = await readModelProfiles()
@@ -470,7 +501,7 @@ function Filtered({
           go with the row switch. The row delete's words (22 D4.7) keep a line
           above the table, as on the Server profiles list. */}
       <p role="status" className="save-status">
-        {status}
+        {statusWithNames(status, unread)}
       </p>
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (
@@ -483,6 +514,7 @@ function Filtered({
           {t('session-sign-in')}
         </button>
       )}
+      <NamesFailed unread={unread} />
       {shown.length > 0 && (
         <Table
           uid={uid}
@@ -504,10 +536,18 @@ function Filtered({
           row an instance profile lists cannot be deleted (IP5.3). */}
       <DeleteReasons
         items={shown
-          .filter(({ p }) => (p.usedBy ?? []).length > 0)
+          .filter(
+            ({ p }) =>
+              (p.name ?? names.nameOf('model', p.id)) === null ||
+              (p.usedBy ?? []).length > 0,
+          )
           .map(({ p }) => ({
             id: `${uid}-delete-${p.id}`,
-            reason: t('model-profiles-delete-in-use'),
+            // A name the read did not give wins over the use (28 V2a.4).
+            reason:
+              (p.name ?? names.nameOf('model', p.id)) === null
+                ? t('names-failed')
+                : t('model-profiles-delete-in-use'),
           }))}
       />
       {asking && (
@@ -591,6 +631,7 @@ const Table = memo(function Table({
       </th>
     )
   }
+  const names = useNames()
   return (
     <div className="table-scroll">
       <table className="model-profiles" aria-labelledby="page-heading">
@@ -622,15 +663,18 @@ const Table = memo(function Table({
             // The instance profiles that list this model (IP5.2): each is a
             // link named by its id alone, the D4.37 rule.
             const usedBy = p.usedBy ?? []
+            const name = p.name ?? names.nameOf('model', p.id)
             return (
               <Fragment key={p.id}>
                 <tr>
                   <td>
                     <span id={`${uid}-name-${i}`}>
                       {modelProfileIdUnreadable(p.id) ? (
-                        p.id
+                        (name ?? t('name-unread'))
                       ) : (
-                        <a href={modelProfileHref(p.id)}>{p.id}</a>
+                        <a href={modelProfileHref(p.id)}>
+                          {name ?? t('name-unread')}
+                        </a>
                       )}
                     </span>
                     <span className="muted">{engine}</span>
@@ -645,7 +689,9 @@ const Table = memo(function Table({
                       usedBy.map((id, n) => (
                         <Fragment key={id}>
                           {n > 0 && ', '}
-                          <a href={instanceProfileHref(id)}>{id}</a>
+                          <a href={instanceProfileHref(id)}>
+                            {names.nameOf('instance', id) ?? t('name-unread')}
+                          </a>
                         </Fragment>
                       ))
                     )}
@@ -655,9 +701,16 @@ const Table = memo(function Table({
                   <td>
                     <RowDelete
                       domId={`${uid}-delete-${p.id}`}
-                      name={t('model-profiles-delete-row', p.id)}
-                      reason={modelProfileInUseReason(p.usedBy)}
-                      disabled={modelProfileInUse(p.usedBy)}
+                      name={t(
+                        'model-profiles-delete-row',
+                        name ?? t('name-unread'),
+                      )}
+                      reason={
+                        name === null
+                          ? t('names-failed')
+                          : modelProfileInUseReason(p.usedBy)
+                      }
+                      disabled={name === null || modelProfileInUse(p.usedBy)}
                       busy={deleting}
                       open={confirming === p.id}
                       onPress={() => onDelete(p.id)}
@@ -667,7 +720,10 @@ const Table = memo(function Table({
                 {confirming === p.id && (
                   <ConfirmRow
                     columns={4}
-                    question={t('model-profiles-delete-question', p.id)}
+                    question={t(
+                      'model-profiles-delete-question',
+                      name ?? t('name-unread'),
+                    )}
                     status={confirmStatus}
                     alert={confirmAlert}
                     running={deleting}

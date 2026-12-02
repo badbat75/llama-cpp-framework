@@ -72,6 +72,8 @@ const MISSING_ID = 'No-Such-Model-Profile'
 // `pool=long`), a 32-character id with the 8 tags of 32 characters, run by no
 // instance: the row the list page has to fit at 320 px and at 200 % text.
 const LONG_POOL_ID = 'abcdefghijklmnopqrstuvwxyz01234x'
+// Brief 28 V2a.8: the widest row's name, 64 characters with no space.
+const LONG_POOL_NAME = 'Ab'.repeat(32)
 // The host's name (stub.py `VERSION`), which the nav's host label reads (20 N.4).
 const HOST = 'gpu-box'
 // The instances of stub.py `list=many`, as the stub spells them (brief 20
@@ -542,8 +544,20 @@ const STATES = [
       { selector: '#page-heading', text: S['server-profiles-title'] },
       {
         selector: `a[href="#/profiles/server/${LONG_POOL_ID}"]`,
-        text: LONG_POOL_ID,
+        text: LONG_POOL_NAME,
       },
+    ],
+  },
+  {
+    // Brief 28 V2a.8: the names store has no name (the names read answers
+    // 503): the list shows the words Name not read and the names-failed line
+    // above its table, at 320 px and at 200 % text.
+    name: 'profiles-names-failed',
+    set: 'session=admin&names=failed',
+    hash: '#/profiles/server',
+    expect: [
+      { selector: '#page-heading', text: S['server-profiles-title'] },
+      { selector: '[role="status"]', text: 'Some names could not be read' },
     ],
   },
   {
@@ -1965,7 +1979,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

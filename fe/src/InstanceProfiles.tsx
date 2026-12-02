@@ -28,6 +28,8 @@ import Dialog from './Dialog.tsx'
 import { FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
+import { useNames } from './names.ts'
+import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
@@ -51,6 +53,8 @@ import { t } from './strings.ts'
 /** One row of the pool, as the page reads it. */
 type InstanceProfile = {
   id: string
+  /** The row's own name, when the pool gives one (28 V2a.5); the store's otherwise. */
+  name?: string
   /** The server profile it runs. */
   server: string
   /** The model profiles it serves. */
@@ -144,6 +148,8 @@ export default function InstanceProfiles({
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  // The names of the profiles (28 V2a.1): read again whenever the pool is.
+  const readNames = useNames().read
   // The server profiles the create form chooses from, read with the list.
   const [servers, setServers] = useState<string[]>([])
 
@@ -172,12 +178,13 @@ export default function InstanceProfiles({
   /** The pool read again for the rows already on screen: a create the manager
    *  could not answer is answered by the list, and the form stays open (17b.5). */
   const reload = useCallback(() => {
+    void readNames()
     readInstancePool().then((a) => {
       if (a === 'signed-out' || a === 'revoked')
         onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
       else setAnswer(a)
     })
-  }, [onSignedOut])
+  }, [onSignedOut, readNames])
 
   /** The pool read again by a row delete (22 D4.7): the same read, and the ids
    *  it brought, so the list knows whether the row is there. */
@@ -195,13 +202,14 @@ export default function InstanceProfiles({
    *  focus on the h1. */
   const readAgain = useCallback(async () => {
     const a = await readInstancePool()
+    void readNames()
     if (a === 'signed-out' || a === 'revoked')
       onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
     else {
       flushSync(() => setAnswer(a))
       focusHeading()
     }
-  }, [onSignedOut])
+  }, [onSignedOut, readNames])
 
   return (
     <>
@@ -255,12 +263,19 @@ function Body({
   // The rows a delete removed: a 204 takes the row out with no read (22 D4.6),
   // and the next read of the pool replaces the list.
   const [removed, setRemoved] = useState<string[]>([])
+  const poolNames = useNames()
+  /** A row's name by its id: its own, else the store's (28 V2a.5). */
+  const nameFor = (id: string) =>
+    (Array.isArray(answer)
+      ? answer.find((p) => p.id === id)?.name
+      : undefined) ?? poolNames.nameOf('instance', id)
   const rows = Array.isArray(answer)
     ? answer.filter((p) => !removed.includes(p.id))
     : []
   const del = useRowDelete({
     path: (id) => `/api/profiles/instance/${encodeURIComponent(id)}`,
-    deleted: (id) => t('instance-profiles-deleted', id),
+    deleted: (id) =>
+      t('instance-profiles-deleted', nameFor(id) ?? t('name-unread')),
     remove: (id) => setRemoved((ids) => [...ids, id]),
     reread: onReread,
     order: rows.map((p) => p.id),
@@ -272,7 +287,8 @@ function Body({
     onSignIn: () => setAsking(true),
   })
 
-  if (answer === undefined) {
+  // The first names read is awaited with the rows (28 V2a.3).
+  if (answer === undefined || poolNames.names === null) {
     // The rows' skeleton (17a.3): three lines in the table's place, the read's
     // words in the DOM and out of sight from the first frame. No opener: a
     // profile is made in a pool that is there (17b.1).
@@ -299,6 +315,12 @@ function Body({
    *  pool emptied by the reader's own deletes keeps the table, whose rows the
    *  list is answering for (22 D4.6). */
   const empty = rows.length === 0 && removed.length === 0
+  /** A name the read did not give (28 V2a.4): the row's own, or its server's. */
+  const unread = rows.some(
+    (p) =>
+      (p.name ?? poolNames.nameOf('instance', p.id)) === null ||
+      (p.server !== '' && poolNames.nameOf('server', p.server) === null),
+  )
 
   function closeAsking() {
     flushSync(() => setAsking(false))
@@ -320,7 +342,7 @@ function Body({
   return (
     <>
       <p role="status" className="save-status" aria-live="polite">
-        {status}
+        {statusWithNames(status, unread)}
       </p>
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (
@@ -333,6 +355,7 @@ function Body({
           {t('session-sign-in')}
         </button>
       )}
+      <NamesFailed unread={unread} />
       {empty ? (
         <p>{t('instance-profiles-empty')}</p>
       ) : (
@@ -375,9 +398,13 @@ function Body({
                 // line's link takes the line's colour (the sheet's `.muted a`),
                 // so a row shows one purple link, the row's (IP6a review R2).
                 // The DOM always holds both copies.
+                const name = p.name ?? poolNames.nameOf('instance', p.id)
+                const serverName = poolNames.nameOf('server', p.server)
                 const server =
                   p.server === '' ? null : (
-                    <a href={serverProfileHref(p.server)}>{p.server}</a>
+                    <a href={serverProfileHref(p.server)}>
+                      {serverName ?? t('name-unread')}
+                    </a>
                   )
                 const line =
                   server === null ? null : (
@@ -390,7 +417,9 @@ function Body({
                   <Fragment key={p.id}>
                     <tr>
                       <td>
-                        <a href={instanceProfileHref(p.id)}>{p.id}</a>
+                        <a href={instanceProfileHref(p.id)}>
+                          {name ?? t('name-unread')}
+                        </a>
                         {line}
                       </td>
                       <td>{server}</td>
@@ -420,13 +449,18 @@ function Body({
                       <td>
                         <RowDelete
                           domId={`${uid}-delete-${p.id}`}
-                          name={t('instance-profiles-delete-row', p.id)}
+                          name={t(
+                            'instance-profiles-delete-row',
+                            name ?? t('name-unread'),
+                          )}
                           reason={
-                            p.usedBy.length === 0
-                              ? null
-                              : t('instance-profiles-delete-in-use')
+                            name === null
+                              ? t('names-failed')
+                              : p.usedBy.length === 0
+                                ? null
+                                : t('instance-profiles-delete-in-use')
                           }
-                          disabled={p.usedBy.length > 0}
+                          disabled={name === null || p.usedBy.length > 0}
                           busy={del.deleting}
                           open={del.confirming === p.id}
                           onPress={() => del.open(p.id)}
@@ -436,7 +470,10 @@ function Body({
                     {del.confirming === p.id && (
                       <ConfirmRow
                         columns={5}
-                        question={t('instance-profiles-delete-question', p.id)}
+                        question={t(
+                          'instance-profiles-delete-question',
+                          name ?? t('name-unread'),
+                        )}
                         status={del.status}
                         alert={del.alert}
                         running={del.deleting}
@@ -463,10 +500,18 @@ function Body({
           stands above the table and the + keeps its place after the box. */}
       <DeleteReasons
         items={rows
-          .filter((p) => p.usedBy.length > 0)
+          .filter(
+            (p) =>
+              (p.name ?? poolNames.nameOf('instance', p.id)) === null ||
+              p.usedBy.length > 0,
+          )
           .map((p) => ({
             id: `${uid}-delete-${p.id}`,
-            reason: t('instance-profiles-delete-in-use'),
+            // A name the read did not give wins over the use (28 V2a.4).
+            reason:
+              (p.name ?? poolNames.nameOf('instance', p.id)) === null
+                ? t('names-failed')
+                : t('instance-profiles-delete-in-use'),
           }))}
       />
       {asking && (

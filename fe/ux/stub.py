@@ -35,6 +35,9 @@ PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 # of 253, the widest the node page takes).
 STATE = {
     "session": "admin",
+    # Brief 28 V2a (the state `profiles-names-failed` of check.js): `failed`
+    # answers GET /api/profiles/names 503, so the names store keeps none.
+    "names": "ok",
     "inst": "active",
     "key": "withheld",
     "list": "one",
@@ -168,8 +171,13 @@ SERVER_PROFILES = [
 # 32-character id (ID_MAX) with the 8 tags of 32 characters the tags states
 # use, run by no instance. The other states keep the pool above, so the
 # new-tag pill's suggestions do not change.
+# Brief 28 V2a.8: the widest row's name, 64 characters with no space, unlike
+# its 32-character id.
+LONG_POOL_NAME = "Ab" * 32
+
 LONG_POOL_ROW = {
     "id": LONG_TAG + "x",  # 32 characters, the cap of an id
+    "name": LONG_POOL_NAME,
     "engine": "llama.cpp",
     "port": 9931,
     "tags": LONG_OWN,
@@ -687,7 +695,38 @@ class Handler(SimpleHTTPRequestHandler):
                 [LONG_POOL_ROW] if STATE["pool"] == "long" else []
             )
             return self.json(
-                200, [dict(r, usedBy=server_used_by(r["id"])) for r in rows]
+                200,
+                [
+                    dict(
+                        r,
+                        usedBy=server_used_by(r["id"]),
+                        name=None
+                        if STATE["names"] == "failed"
+                        else r.get("name", r["id"]),
+                    )
+                    for r in rows
+                ],
+            )
+        # Brief 28 V1e (the names store of V2a, the state `profiles-names-failed`
+        # of check.js): the three pools' names in one answer, or 503 when the
+        # state says so. A row names itself by its id unless it says otherwise.
+        if p == "/api/profiles/names":
+            if STATE["names"] == "failed":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            rows = SERVER_PROFILES + (
+                [LONG_POOL_ROW] if STATE["pool"] == "long" else []
+            )
+            return self.json(
+                200,
+                {
+                    "server": {r["id"]: r.get("name", r["id"]) for r in rows},
+                    "instance": {
+                        r["id"]: r.get("name", r["id"]) for r in INSTANCE_PROFILES
+                    },
+                    "model": {
+                        r["id"]: r.get("name", r["id"]) for r in MODEL_PROFILES
+                    },
+                },
             )
         # Brief 26 section 0 (the states `instance-profiles` and
         # `instance-profiles-new` of check.js): the instance profile pool, in

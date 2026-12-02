@@ -739,6 +739,17 @@ test('22 D4.6: a 204 removes the profile’s row and the confirm row, the region
 test('22 D4.7: a 409 client-server-profile-in-use reads the list again, the confirm row goes, the row shows the profile used by the instance with its − disabled and focusable, api-client-server-profile-in-use is in the region’s alert above the table and the focus is on the row’s −', async () => {
   let reads = 0
   const { bff, main } = await loaded({
+    // The instance profile that uses the row, as the manager names it (28 V2a):
+    // the names read knows it before the refusal brings the row's use.
+    instanceProfiles: [
+      {
+        id: 'coder',
+        name: 'coder',
+        server: 'qwen-27b',
+        models: [],
+        usedBy: [],
+      },
+    ],
     serverProfiles: () =>
       reply(
         200,

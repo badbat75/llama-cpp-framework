@@ -22,6 +22,7 @@ import {
 } from './api.ts'
 import { HintTip, useHint } from './Hint.tsx'
 import { Icon, type IconName } from './Icon.tsx'
+import { useNames } from './names.ts'
 import { t } from './strings.ts'
 
 /** Where the answer of a DELETE goes:
@@ -352,6 +353,8 @@ export type RowDeleteHost = {
  *  group's status and alert, and the three handles. One at a time (22 D4.4),
  *  and one in flight (22 D4.5). */
 export function useRowDelete(host: RowDeleteHost) {
+  // A delete changes the pool: the names are read again (28 V2a.1).
+  const readNames = useNames().read
   const [confirming, setConfirming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [status, setStatus] = useState('')
@@ -415,6 +418,8 @@ export function useRowDelete(host: RowDeleteHost) {
     setStatus(t('confirm-deleting'))
     const h = kept.current
     const answer = await deleteRow(h.path(id))
+    // Every answer of a delete reads the names again (28 V2a.1), once.
+    void readNames()
     running.current = false
     setDeleting(false)
     setStatus('')
@@ -456,7 +461,7 @@ export function useRowDelete(host: RowDeleteHost) {
       return
     }
     focusNeighbour(h.order, id)
-  }, [])
+  }, [readNames])
 
   return { confirming, deleting, status, alert, open, close, confirm }
 }

@@ -455,6 +455,9 @@ export const EN: Record<string, string> = {
   // Brief 24 (24 A7.1, A9.2).
   'instance-back': 'Overview',
   'read-again': 'Read again',
+  'name-unread': 'Name not read',
+  'names-failed':
+    'Some names could not be read. Profiles with no name shown cannot be renamed or deleted now.',
   'instances-failed': 'The instances could not be read.',
   'instances-manager-unavailable':
     'The manager is not running or does not answer.',
@@ -1782,6 +1785,8 @@ export const MODEL_INFO: ModelInfo = {
  */
 export type ModelProfile = {
   id: string
+  /** The display name (28 section 0); the id when unnamed, null when unread. */
+  name?: string | null
   engine: string
   engineAvailable: boolean
   enabled?: boolean
@@ -1799,6 +1804,7 @@ export type ModelProfile = {
 export const MODEL_PROFILES: ModelProfile[] = [
   {
     id: 'Qwen3.6-35B-A3B-UD-Q4_K_XL',
+    name: 'Qwen3.6-35B-A3B-UD-Q4_K_XL',
     engine: 'llama.cpp',
     engineAvailable: true,
     enabled: false,
@@ -1808,6 +1814,7 @@ export const MODEL_PROFILES: ModelProfile[] = [
   },
   {
     id: 'gemma-3-12b-it',
+    name: 'gemma-3-12b-it',
     engine: 'llama.cpp',
     engineAvailable: true,
     enabled: false,
@@ -1823,6 +1830,8 @@ export const MODEL_PROFILES: ModelProfile[] = [
  */
 export type ServerProfile = {
   id: string
+  /** The display name (28 section 0); the id when unnamed, null when unread. */
+  name?: string | null
   tags: string[]
   engine?: string
   port?: number
@@ -1835,7 +1844,9 @@ export type ServerProfile = {
 }
 
 /** The default server profile list: the `default` profile, with no tags. */
-export const SERVER_PROFILES: ServerProfile[] = [{ id: 'default', tags: [] }]
+export const SERVER_PROFILES: ServerProfile[] = [
+  { id: 'default', name: 'default', tags: [] },
+]
 
 /**
  * One row of GET /api/profiles/instance (brief 26, section 0): the profile's
@@ -2380,6 +2391,67 @@ export function serverProfileDoc(
 
 type Answer = Response | ((init?: RequestInit) => Response | Promise<Response>)
 
+/** GET /api/profiles/names: each pool's `{id: name}` (28 V1e). */
+export type ProfileNamesBody = {
+  server: Record<string, string>
+  instance: Record<string, string>
+  model: Record<string, string>
+}
+
+/** The fields of a pool row the names read: its id, name and references. */
+type NamedRow = {
+  id: string
+  name?: string | null
+  usedBy?: string[]
+  server?: string
+  models?: string[]
+}
+
+type PoolKind = 'server' | 'model' | 'instance'
+
+/**
+ * Records the rows a pool route answers with (28 V2a): the names read follows
+ * them, so a pool given as a function is never called twice (its counters and
+ * its sequence of answers stay the test's). The route's own answer is returned
+ * unchanged; the record reads a clone of it.
+ */
+function track(
+  answered: Partial<Record<PoolKind, Promise<NamedRow[]>>>,
+  kind: PoolKind,
+  res: Promise<Response>,
+  shape: 'list' | 'rows',
+): Promise<Response> {
+  answered[kind] = res.then(
+    async (r) => {
+      try {
+        if (!r.ok) return []
+        const body: unknown = await r.clone().json()
+        const rows =
+          shape === 'rows' ? (body as { rows?: unknown } | null)?.rows : body
+        return Array.isArray(rows) ? (rows as NamedRow[]) : []
+      } catch {
+        return []
+      }
+    },
+    () => [],
+  )
+  return res
+}
+
+/**
+ * One pool's `{id: name}`: a row's name, its id when none, nothing when null.
+ * An id a row references and no row of the pool holds is named as itself, so a
+ * test that names no row of a reference still reads name == id (28 V2a).
+ */
+function nameMap(rows: NamedRow[], refs: string[]): Record<string, string> {
+  const map = new Map<string, string | null>()
+  for (const r of rows) map.set(r.id, r.name === undefined ? r.id : r.name)
+  for (const id of refs) if (!map.has(id)) map.set(id, id)
+  return Object.fromEntries(
+    [...map].filter((e): e is [string, string] => e[1] !== null),
+  )
+}
+
 export type BffOptions = {
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
@@ -2452,6 +2524,13 @@ export type BffOptions = {
    * says nothing suggests nothing.
    */
   serverProfiles?: ServerProfile[] | Answer
+  /**
+   * GET /api/profiles/names (28 V1e, V2a): the reply, or the three maps
+   * {server, instance, model} as the bff answers them. Default: the names of
+   * the pools that are arrays (a row's name, its id when none, nothing for a
+   * null row); a pool that is not an array counts as its default rows.
+   */
+  profileNames?: ProfileNamesBody | Answer
   /**
    * GET /api/profiles/model/{id}: the reply per decoded id. Default 200 modelProfileDoc
    * with the `id` of the request (the file spells it as asked).
@@ -2770,6 +2849,19 @@ function answer(a: Answer, init?: RequestInit): Promise<Response> {
 /** Stubs fetch with a fake bff; returns the calls it saw. */
 export function fakeBff(options: BffOptions = {}) {
   const calls: Call[] = []
+  // The rows each pool last answered, for the names read (28 V2a).
+  const answered: Partial<Record<PoolKind, Promise<NamedRow[]>>> = {}
+  // A pool's rows for the names read: an array as given, a function's as the
+  // route last answered them, the defaults before it answers.
+  const rowsOf = (
+    kind: PoolKind,
+    option: unknown,
+    fallback: NamedRow[],
+  ): Promise<NamedRow[]> => {
+    if (option === undefined) return Promise.resolve(fallback)
+    if (Array.isArray(option)) return Promise.resolve(option as NamedRow[])
+    return answered[kind] ?? Promise.resolve(fallback)
+  }
   // What GET /api/instances answers from now on (setInstances changes it).
   let instances = options.instances
   const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
@@ -2869,7 +2961,7 @@ export function fakeBff(options: BffOptions = {}) {
     if (route === 'GET /api/profiles/model') {
       const p = options.modelProfiles ?? MODEL_PROFILES
       if (Array.isArray(p)) return Promise.resolve(reply(200, p))
-      return answer(p, init)
+      return track(answered, 'model', answer(p, init), 'list')
     }
     // Brief 22, 22 P.4: the models folder the picker reads. The rows answer 200
     // as the bff spells them; a test names the reply for a failure, an empty
@@ -2901,10 +2993,38 @@ export function fakeBff(options: BffOptions = {}) {
           : reply(201, { id: (body as { id?: string })?.id ?? '' }),
       )
     }
+    // 28 V1e: the names of the three pools in one answer. The answer follows
+    // the pools the test names, so the names a page reads match its rows.
+    if (route === 'GET /api/profiles/names') {
+      const n = options.profileNames
+      if (n !== undefined && (typeof n === 'function' || n instanceof Response))
+        return answer(n, init)
+      if (n !== undefined) return Promise.resolve(reply(200, n))
+      return Promise.all([
+        rowsOf('server', options.serverProfiles, SERVER_PROFILES),
+        rowsOf('model', options.modelProfiles, MODEL_PROFILES),
+        rowsOf('instance', options.instanceProfiles, []),
+      ]).then(([servers, models, instances]) =>
+        reply(200, {
+          server: nameMap(
+            servers,
+            instances.flatMap((i) => (i.server ? [i.server] : [])),
+          ),
+          instance: nameMap(
+            instances,
+            [...servers, ...models].flatMap((r) => r.usedBy ?? []),
+          ),
+          model: nameMap(
+            models,
+            instances.flatMap((i) => i.models ?? []),
+          ),
+        }),
+      )
+    }
     if (route === 'GET /api/profiles/server') {
       const p = options.serverProfiles ?? SERVER_PROFILES
       if (Array.isArray(p)) return Promise.resolve(reply(200, p))
-      return answer(p, init)
+      return track(answered, 'server', answer(p, init), 'list')
     }
     // Brief 26, section 0: the instance profile pool. A test that names no
     // rows gets the rejection of an unknown route, so a page that never lists
@@ -2914,7 +3034,7 @@ export function fakeBff(options: BffOptions = {}) {
       if (p === undefined)
         return Promise.reject(new TypeError(`unexpected ${route}`))
       if (Array.isArray(p)) return Promise.resolve(reply(200, { rows: p }))
-      return answer(p, init)
+      return track(answered, 'instance', answer(p, init), 'rows')
     }
     if (route === 'POST /api/profiles/server') {
       const n = calls.filter(

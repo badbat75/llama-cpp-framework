@@ -1234,16 +1234,6 @@ tr:last-child td {
   margin: 0;
 }
 
-/* The id as the stable key, shown small under the name the label gives (16
-   17f.8): a quiet line, and `anywhere` because an id is one long word with no
-   break point (CSS Text 3, overflow-wrap). */
-.instance-id {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  overflow-wrap: anywhere;
-  margin: 0;
-}
-
 /* The display name form of the heading (16 17f2.3, laid out as 17f's form of
    its review D3): a column like the page's other fields, so the label sits
    above the box and the box takes the form's width (17f2.3, 1.4.10). It starts
@@ -2962,6 +2952,12 @@ html:has(.save-bar) {
 
 .save-status.saved-restart {
   color: var(--warning);
+}
+
+/* 28 V2a.4: the names' Read again leaves the block gap below it, as a list
+   leaves before the control after it (DESIGN.md 9: --space-3). */
+.names-again {
+  margin-bottom: var(--space-3);
 }
 
 .save-alert {

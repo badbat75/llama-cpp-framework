@@ -533,10 +533,9 @@ test('26.2: the Used by cell lists the instances that run the profile, comma-sep
     links.map((a) => text(a)),
     'each link is named by the instance name (D4.37)',
   ).toEqual(['Box', 'Box'])
-  expect(
-    text(used),
-    'the cell reads the names comma-separated (the shared-name id is L2InstanceLink.test.tsx)',
-  ).toContain('Box, Box')
+  expect(text(used), 'the cell reads the names comma-separated').toContain(
+    'Box, Box',
+  )
   const free = cells(main, 'solo')[3]
   expect(within(free).queryAllByRole('link'), 'not a link').toHaveLength(0)
   expect(text(free), 'the free row says it').toBe(

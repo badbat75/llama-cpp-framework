@@ -18,6 +18,7 @@ import InstancePage from './InstancePage.tsx'
 import InstanceProfileModelEntry from './InstanceProfileModelEntry.tsx'
 import InstanceProfilePage from './InstanceProfilePage.tsx'
 import InstanceProfiles from './InstanceProfiles.tsx'
+import { NamesContext, useNamesStore } from './names.ts'
 import {
   instancesStore,
   instanceName,
@@ -150,6 +151,9 @@ export default function App() {
   // the bar moves.
   const at = session && hash === '#/sign-in' ? '#/' : hash
   const route = parseRoute(at)
+  // The names of the profiles the lists show (28 V2a.1): read at sign-in and on
+  // each page change.
+  const names = useNamesStore(session !== null && session !== undefined, at)
 
   // The address in the bar when the app opens: an old bookmark is rewritten
   // before any page reads (5b.8). The route already reads the rewritten one.
@@ -589,22 +593,24 @@ export default function App() {
               onSignedIn={signedIn}
             />
           ) : (
-            <Page
-              key={at}
-              route={route}
-              store={store}
-              session={session}
-              host={host}
-              nameOf={nameOf}
-              onInstances={readInstances}
-              filterText={filter?.text ?? ''}
-              onFilterText={typedFilter}
-              sort={sort}
-              onSort={setSort}
-              onSignedOut={signedOut}
-              onRenewed={renewed}
-              onDirty={setDirty}
-            />
+            <NamesContext.Provider value={names}>
+              <Page
+                key={at}
+                route={route}
+                store={store}
+                session={session}
+                host={host}
+                nameOf={nameOf}
+                onInstances={readInstances}
+                filterText={filter?.text ?? ''}
+                onFilterText={typedFilter}
+                sort={sort}
+                onSort={setSort}
+                onSignedOut={signedOut}
+                onRenewed={renewed}
+                onDirty={setDirty}
+              />
+            </NamesContext.Provider>
           )}
         </main>
       </div>

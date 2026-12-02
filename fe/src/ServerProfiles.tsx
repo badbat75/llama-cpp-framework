@@ -27,6 +27,8 @@ import {
 import Dialog from './Dialog.tsx'
 import { FieldError, Hint, HintToggle } from './Field.tsx'
 import { Icon } from './Icon.tsx'
+import { useNames } from './names.ts'
+import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
@@ -46,6 +48,8 @@ import { t } from './strings.ts'
 /** One row of the pool, as the page reads it. */
 type ServerProfile = {
   id: string
+  /** The row's own name, when the pool gives one (28 V2a.5); the store's otherwise. */
+  name?: string
   tags: string[]
   /** The instance profiles that name it, in the pool's order (26.16). */
   usedBy: string[]
@@ -59,6 +63,7 @@ function rowOf(value: unknown): ServerProfile | null {
   if (typeof item.id !== 'string' || item.id === '') return null
   return {
     id: item.id,
+    name: typeof item.name === 'string' ? item.name : undefined,
     tags: Array.isArray(item.tags)
       ? item.tags.filter((tag): tag is string => typeof tag === 'string')
       : [],
@@ -105,6 +110,8 @@ export default function ServerProfiles({
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
+  // The names of the rows (28 V2a.1): read again whenever the pool is.
+  const readNames = useNames().read
 
   // The arrival focus (fe/DESIGN.md 2.3, 16 17a.1): the shell raises its focus
   // request on a navigation, and the session read that brings this page is an
@@ -130,12 +137,13 @@ export default function ServerProfiles({
    * back to the skeleton, so a create the manager could not answer (17b.5) is
    * answered by the list, and the form the reader was typing stays open. */
   const reload = useCallback(() => {
+    void readNames()
     readServerPool().then((a) => {
       if (a === 'signed-out' || a === 'revoked')
         onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
       else setAnswer(a)
     })
-  }, [onSignedOut])
+  }, [onSignedOut, readNames])
 
   /** The pool read again by a row delete (22 D4.7): the same read, and the ids
    * it brought, so the list knows whether the row is there. */
@@ -153,13 +161,14 @@ export default function ServerProfiles({
    * focus on the h1. */
   const readAgain = useCallback(async () => {
     const a = await readServerPool()
+    void readNames()
     if (a === 'signed-out' || a === 'revoked')
       onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
     else {
       flushSync(() => setAnswer(a))
       focusHeading()
     }
-  }, [onSignedOut])
+  }, [onSignedOut, readNames])
 
   return (
     <>
@@ -196,6 +205,12 @@ function Body({
   onReadAgain: () => Promise<void>
 }) {
   const uid = useId()
+  const names = useNames()
+  /** A row's name by its id: its own, else the store's (28 V2a.5). */
+  const nameFor = (id: string) =>
+    (Array.isArray(answer)
+      ? answer.find((p) => p.id === id)?.name
+      : undefined) ?? names.nameOf('server', id)
   // The list's own lines, above the table (22 D4.6).
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
@@ -211,7 +226,8 @@ function Body({
     : []
   const del = useRowDelete({
     path: (id) => `/api/profiles/server/${encodeURIComponent(id)}`,
-    deleted: (id) => t('server-profiles-deleted', id),
+    deleted: (id) =>
+      t('server-profiles-deleted', nameFor(id) ?? t('name-unread')),
     remove: (id) => setRemoved((ids) => [...ids, id]),
     reread: onReread,
     order: rows.map((p) => p.id),
@@ -223,7 +239,8 @@ function Body({
     onSignIn: () => setAsking(true),
   })
 
-  if (answer === undefined) {
+  // The first names read is awaited with the rows (28 V2a.3).
+  if (answer === undefined || names.names === null) {
     // The rows' skeleton (17a.3): three lines in the table's place, the read's
     // words in the DOM and out of sight from the first frame. No opener: a
     // profile is made in a pool that is there (17b.1).
@@ -250,6 +267,12 @@ function Body({
    * pool emptied by the reader's own deletes keeps the table, whose rows the
    * list is answering for (22 D4.6). */
   const empty = rows.length === 0 && removed.length === 0
+  /** A name the read did not give (28 V2a.4): the row's own, or a reference's. */
+  const unread = rows.some(
+    (p) =>
+      (p.name ?? names.nameOf('server', p.id)) === null ||
+      p.usedBy.some((one) => names.nameOf('instance', one) === null),
+  )
 
   function closeAsking() {
     flushSync(() => setAsking(false))
@@ -271,7 +294,7 @@ function Body({
   return (
     <>
       <p role="status" className="save-status" aria-live="polite">
-        {status}
+        {statusWithNames(status, unread)}
       </p>
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (
@@ -284,6 +307,7 @@ function Body({
           {t('session-sign-in')}
         </button>
       )}
+      <NamesFailed unread={unread} />
       {empty ? (
         <p>{t('server-profiles-empty')}</p>
       ) : (
@@ -305,61 +329,77 @@ function Body({
               </tr>
             </thead>
             <tbody>
-              {rows.map((p) => (
-                <Fragment key={p.id}>
-                  <tr>
-                    <td>
-                      <a href={serverProfileHref(p.id)}>{p.id}</a>
-                    </td>
-                    <td>{p.tags.join(', ')}</td>
-                    <td>
-                      {p.usedBy.length === 0 ? (
-                        <span className="muted">
-                          {t('server-profiles-unused')}
-                        </span>
-                      ) : (
-                        // The instance profiles that name it, each a link
-                        // named by its id (26.16).
-                        p.usedBy.map((one, n) => (
-                          <Fragment key={one}>
-                            {n > 0 && ', '}
-                            <a href={instanceProfileHref(one)}>{one}</a>
-                          </Fragment>
-                        ))
-                      )}
-                    </td>
-                    {/* The row's actions (22 D4.23): the trash can alone, in
-                        the column every row ends with. */}
-                    <td>
-                      <RowDelete
-                        domId={`${uid}-delete-${p.id}`}
-                        name={t('server-profiles-delete-row', p.id)}
-                        reason={
-                          p.usedBy.length === 0
-                            ? null
-                            : t('server-profiles-delete-in-use')
-                        }
-                        disabled={p.usedBy.length > 0}
-                        busy={del.deleting}
-                        open={del.confirming === p.id}
-                        onPress={() => del.open(p.id)}
+              {rows.map((p) => {
+                const name = p.name ?? names.nameOf('server', p.id)
+                return (
+                  <Fragment key={p.id}>
+                    <tr>
+                      <td>
+                        <a href={serverProfileHref(p.id)}>
+                          {name ?? t('name-unread')}
+                        </a>
+                      </td>
+                      <td>{p.tags.join(', ')}</td>
+                      <td>
+                        {p.usedBy.length === 0 ? (
+                          <span className="muted">
+                            {t('server-profiles-unused')}
+                          </span>
+                        ) : (
+                          // The instance profiles that name it, each a link
+                          // named by the profile's name (26.16, 28 V2a.2).
+                          p.usedBy.map((one, n) => (
+                            <Fragment key={one}>
+                              {n > 0 && ', '}
+                              <a href={instanceProfileHref(one)}>
+                                {names.nameOf('instance', one) ??
+                                  t('name-unread')}
+                              </a>
+                            </Fragment>
+                          ))
+                        )}
+                      </td>
+                      {/* The row's actions (22 D4.23): the trash can alone, in
+                          the column every row ends with. */}
+                      <td>
+                        <RowDelete
+                          domId={`${uid}-delete-${p.id}`}
+                          name={t(
+                            'server-profiles-delete-row',
+                            name ?? t('name-unread'),
+                          )}
+                          reason={
+                            name === null
+                              ? t('names-failed')
+                              : p.usedBy.length === 0
+                                ? null
+                                : t('server-profiles-delete-in-use')
+                          }
+                          disabled={name === null || p.usedBy.length > 0}
+                          busy={del.deleting}
+                          open={del.confirming === p.id}
+                          onPress={() => del.open(p.id)}
+                        />
+                      </td>
+                    </tr>
+                    {del.confirming === p.id && (
+                      <ConfirmRow
+                        columns={4}
+                        question={t(
+                          'server-profiles-delete-question',
+                          name ?? t('name-unread'),
+                        )}
+                        status={del.status}
+                        alert={del.alert}
+                        running={del.deleting}
+                        onConfirm={del.confirm}
+                        onCancel={del.close}
+                        onSignIn={() => setAsking(true)}
                       />
-                    </td>
-                  </tr>
-                  {del.confirming === p.id && (
-                    <ConfirmRow
-                      columns={4}
-                      question={t('server-profiles-delete-question', p.id)}
-                      status={del.status}
-                      alert={del.alert}
-                      running={del.deleting}
-                      onConfirm={del.confirm}
-                      onCancel={del.close}
-                      onSignIn={() => setAsking(true)}
-                    />
-                  )}
-                </Fragment>
-              ))}
+                    )}
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -374,10 +414,18 @@ function Body({
           the table and the + keeps its place after the box. */}
       <DeleteReasons
         items={rows
-          .filter((p) => p.usedBy.length > 0)
+          .filter(
+            (p) =>
+              (p.name ?? names.nameOf('server', p.id)) === null ||
+              p.usedBy.length > 0,
+          )
           .map((p) => ({
             id: `${uid}-delete-${p.id}`,
-            reason: t('server-profiles-delete-in-use'),
+            // A name the read did not give wins over the use (28 V2a.4).
+            reason:
+              (p.name ?? names.nameOf('server', p.id)) === null
+                ? t('names-failed')
+                : t('server-profiles-delete-in-use'),
           }))}
       />
       {asking && (

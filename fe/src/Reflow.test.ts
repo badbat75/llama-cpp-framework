@@ -165,7 +165,7 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
   // these that sets it is a break no brief asked for.
   expect(
     sets('overflow-wrap'),
-    'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 20 N.11 adds .nav-instance, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f.8 adds .instance-id, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, the rest are unchanged',
+    'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 20 N.11 adds .nav-instance, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, the rest are unchanged',
   ).toEqual(
     [
       'body = break-word',
@@ -222,10 +222,6 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 20 20 N.11: the text run of an instance link breaks a 40-character
       // id and server profile with no break point, inside the pill, at 320 px.
       '.nav-instance = anywhere',
-      // Brief 16 slice 17f (17f.8): the id line under a name that is not the id
-      // is a grid item of the tile and a block of the page header, so a
-      // 32-character id with no break point needs the break.
-      '.instance-id = anywhere',
       // Brief 16, its 17f2 review (D2, 2026-11-25): the display name form's
       // hint holds the 40-character id with no break point, and its width sets
       // the form's grid column, so the page scrolls sideways at 320 px and at
@@ -481,11 +477,11 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
 // twenty-fifth: devices-control, the GPUs fieldset's radio column, and
 // devices-rows, the checkbox list of the GPUs fieldset.
 const CLASSES =
-  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card cards-controls check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-id instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted nav nav-instance nav-label note notice number open port primary run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
+  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card cards-controls check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note notice number open port primary run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
     /\s+/,
   )
 
-test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17a, brief 19 LS1 and its LS1 review, brief 20 N.11, brief 16 17a review D1, brief 16 17f.8, brief 21 TP1 review D1, brief 22 22D4 and brief 16 17d review D1 and brief 22 CD and brief 26 IP6b review R7 amend its section 3 list): the classes the sheet gains are table-scroll, the six of brief 12, the three of brief 14, the six of brief 15 with its R5 pill and its C2 list, the two of brief 17 U17a, the block slider of brief 19 LS1 and its gpu-blocks-line, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-id of brief 16 17f.8, the Tensor placement classes of brief 21 in their own namespace, and the ids a selector names are the mount point #root, the GPU fieldset the LS1 review places in the grid and the Tensor placement card its D1 places there, and the confirm-row, hint-tip and status-cell of brief 22 22D4 (22 D4.4, 22 D4.3, 22 D4.1) with the hint-box and inactive its 22D4 review adds (D1, D2), page-status gone with the status row (22 D4.9), the create form’s field wrapper of brief 22 22C1 review D1, the quants field of brief 22 22C2 review A1, and the danger of brief 22 CD, and brief 22 IP5.1 takes the off note’s class and the off row’s out of the sheet, and the status cell and the row switch out of the Models list, their two classes staying for the instance page’s Served here cell until brief 26 removes it, and brief 26 IP6a (26.2) adds its list’s instance-profiles and its IP6b review R7 (26.7) adds the model table’s instance-profile-models', () => {
+test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17a, brief 19 LS1 and its LS1 review, brief 20 N.11, brief 16 17a review D1, brief 16 17f.8, brief 21 TP1 review D1, brief 22 22D4 and brief 16 17d review D1 and brief 22 CD and brief 26 IP6b review R7 amend its section 3 list): the classes the sheet gains are table-scroll, the six of brief 12, the three of brief 14, the six of brief 15 with its R5 pill and its C2 list, the two of brief 17 U17a, the block slider of brief 19 LS1 and its gpu-blocks-line, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the Tensor placement classes of brief 21 in their own namespace, and the ids a selector names are the mount point #root, the GPU fieldset the LS1 review places in the grid and the Tensor placement card its D1 places there, and the confirm-row, hint-tip and status-cell of brief 22 22D4 (22 D4.4, 22 D4.3, 22 D4.1) with the hint-box and inactive its 22D4 review adds (D1, D2), page-status gone with the status row (22 D4.9), the create form’s field wrapper of brief 22 22C1 review D1, the quants field of brief 22 22C2 review A1, and the danger of brief 22 CD, and brief 22 IP5.1 takes the off note’s class and the off row’s out of the sheet, and the status cell and the row switch out of the Models list, their two classes staying for the instance page’s Served here cell until brief 26 removes it, and brief 26 IP6a (26.2) adds its list’s instance-profiles and its IP6b review R7 (26.7) adds the model table’s instance-profile-models', () => {
   const used = new Set<string>()
   const ids = new Set<string>()
   for (const r of RULES)
@@ -554,7 +550,7 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
           !ofL2(c),
       )
       .sort(),
-    'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-id of brief 16 17f.8, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',
+    'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',
   ).toEqual([...CLASSES, 'table-scroll'].sort())
   expect(
     [...used].filter(ofRename).sort(),
@@ -583,41 +579,12 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
   ).toMatch(/^#model-profile-(card-tensor|ot(-rules)?)$/)
 })
 
-// ── 16 17f.8: the id line breaks (brief 16 slice 17f) ──────────────────────
+// ── 28 V2a: the id line is gone (V2c took it off every page) ───────────────
 
-test('16 17f.8: the .instance-id rule is a quiet small line that breaks anywhere, declaring font-size var(--fs-sm), color var(--muted), overflow-wrap: anywhere and margin 0, and nothing else', () => {
-  // The id beside a name that is not the id (17f.3, 17f.4): a 32-character id
-  // with no break point, at 320 px and 200 % text, must not scroll the page
-  // sideways. The tile's link already breaks (`.tile-id`, pinned by R1.1
-  // above), and so does the nav's name (`.nav-instance`, 20 N.11).
-  declares(
-    topBy('.instance-id', 'the id line rule'),
-    'the id line',
-    [
-      ['font-size', 'var(--fs-sm)'],
-      ['color', 'var(--muted)'],
-      ['overflow-wrap', 'anywhere'],
-      ['margin', '0'],
-    ],
-    'the four of 17f.8: small and muted as a quiet line, the break for a long id, and no margin so the line sits where the page puts it (--muted on --bg and --surface is an existing token pair, WCAG 1.4.3)',
-  )
-})
-
-// ── 16 17f review (designer, 2026-11-23): D1 the id span, D3 the form ──────
-
-test('16 17f review D1 (as brief 22 22 D4.34 amends it): no rule scoped to .instance-id makes the id a block: the id of a Used by link is plain text on the name’s line, outside the link', () => {
-  // 17f review D1 stacked the id under the name, because it sat INSIDE the
-  // link and ran into it ("Coding assistantID default"). 22 D4.34 moves the id
-  // out of the link, so the inline span needs no line of its own: the name and
-  // the id are one line, the id muted. The markup is pinned in
-  // InstanceName17f.test.tsx and ListColumns.test.tsx; the shared `.instance-id`
-  // rule keeps the four of 17f.8 (pinned above), which is what makes it quiet.
-  const scoped = TOP.filter((r) => r.compact.includes('.instance-id'))
+test('28 V2a: the sheet has no .instance-id rule: the id line of 17f.8 is gone with its markup, so the rule is dead', () => {
   expect(
-    scoped
-      .filter((r) => norm(prop(r.body, 'display')) === 'block')
-      .map((r) => r.flat),
-    'no rule scoped to .instance-id declares display: block: the id of a Used by link is inline text after the link (22 D4.34)',
+    TOP.filter((r) => r.compact.includes('.instance-id')).map((r) => r.flat),
+    'no rule scoped to .instance-id: the coder removes the dead rule',
   ).toEqual([])
 })
 
