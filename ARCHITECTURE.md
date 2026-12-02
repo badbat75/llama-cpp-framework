@@ -3507,7 +3507,7 @@ start calls the migration only from UL0's last slice; between F3c's commit and U
 deployed. After the deploy: `manager.ini` holds the folder the profiles named, the instances'
 environment has that `LLAMA_CACHE`, and the picker lists that folder.
 
-**Order against UL0**: F1b, F2a, F2b, F3a, F4a, F4b, then UR2 with F2c, then F3b, F3c, F5, then UL0
+**Order against UL0** (from F2c on replaced by "Amendment: UR2, F2c, F3b, F3c, F5 and UL0 resliced"): F1b, F2a, F2b, F3a, F4a, F4b, then UR2 with F2c, then F3b, F3c, F5, then UL0
 and the one deploy. Changed from "UR2, F2, F3, F4, UL0": the reads move before UR2, and the key goes
 out after it.
 
@@ -4429,6 +4429,168 @@ A crash anywhere before step 5 resumes by applying the map again. The restore sc
 
 UR1 to UR5 and UR7 land in **2.99.2** (the user's scope freeze, 2026-11-27), with UL0 in the same deploy (the user's go-ahead and the one
 restart of the running instances). UR6 follows.
+
+#### Amendment: UR2, F2c, F3b, F3c, F5 and UL0 resliced (2026-12-02)
+
+Read at `66b94233`; line numbers are `crates/manager/src/manager/service.rs` unless named. It replaces
+the slices UR2 to UR5 and UL0 above and F2c to F5 of "One models folder" (7); their rules stand.
+
+**The idea.** An old name is a valid id. So everything that shows names can be built and installed
+before anything is re-keyed: the name of a profile is its name key, else its id. The migration is
+built whole beside it, called by tests only. Two last slices call it.
+
+**What the code says that the design did not:**
+- **The apply overwrites a name.** `apply_map_models`, `apply_map_instance_profiles` and
+  `apply_map_server_file` (`crates/core/src/profile_ids.rs`) set the name key to the old id, so a
+  name set before the re-key would be lost. N1 makes them keep an existing name.
+- **A whole-file save loses a name.** The bff rebuilds `server@<id>.ini` from its fields
+  (`server.rs` `body_to_file`) and `pai` renders a model section, both without the name key. The
+  manager must carry the names over (N2), and the copies must not copy one (`cloned_section` 4642,
+  `copy_server_profile` 1942, `renamed_section` 5121).
+- **The manager's start cannot wait for a stop.** The unit is `Type=dbus` with systemd's 90 s start
+  timeout, `start_up()` runs before the bus name is owned (`dbus.rs` 1713), and a stop may take the
+  two windows of 250 s. So the instance re-key runs on a thread **after** the name is owned (pipe
+  served, on Windows). Stop and start only queue a job (`unit_job`, `dbus.rs` 1490), so the wait for
+  the stop is a poll of `status`. A start queued before the manager is up would wait for it (the
+  instance unit is `After=private-ai-manager.service`).
+- **The engine's package recreates `server@default.ini`.** `copy_missing_defaults`
+  (`xtask/src/linux/system_files.rs`) and `DefaultServerIni` (`installer/llama.cpp.wxs` 225) copy it
+  whenever it is missing, which it is after the re-key: a stray profile at every engine upgrade (D1).
+- **An engine package upgrade starts instances by the recorded unit name** (`RECORD`,
+  `start_recorded_instances`). Installed in one transaction with the re-keying manager, it could
+  start an old id. It is installed first, on its own.
+- **Windows `sync` runs before `start_up`** (`windows/entry.rs` 130): after a crash past the commit
+  it deletes the old service and creates the new one with the default start type. `RekeyBoot` in the
+  record is what restores it; no new SCM call is needed beyond `set_boot_enabled` and `remove`.
+- **The tag record does not exist yet**, so "the tag record by id" leaves UR2. MT1 is built after it
+  and creates `model-tags.ini` keyed by the id; UR2 leaves nothing for it but ids that never change.
+
+**Slices.** N, V and M are deployable one by one ("yes"). Order within a letter matters.
+
+1. **N1** (`pai-core`, `profile_ids.rs`). `display_name(keys, kind, id)`: the trimmed name key, else
+   the id. The three apply functions write a name only where there is none, also on a section
+   already at its id. `is_generated_id` in `ids.rs` (8 of `0-9a-f`). Done when: a fixture with a
+   name set before the map keeps it; a second apply changes no byte. **Yes.**
+2. **N2** (`pai-manager`). In `check_and_write` (1445), for `ServerProfile` and `Models`, before the
+   checks: a section of the file on disk keeps its name key (present, absent and value) whatever the
+   contents say; an unreadable file refuses (as 1331 does for the key). The three copies drop it.
+   Done when: a save without the key keeps it; a save with another value keeps the disk's; a copy
+   has none. **Yes.**
+3. **N3** (`pai-manager`, `service.rs` only, beside 1773). `set_server_profile_name`,
+   `set_model_profile_name`, `set_instance_profile_name`, answering `Affected` for a model: gate,
+   `writing` lock, `check_name`, `check_names_unique` against the display names of the kind except
+   its own, one `ini::text::set_key`, the write and the render pass, one action record. Done when:
+   one line of one file moves; only a model rename moves a render, and only its header; a clash in
+   another letter case writes nothing; a non-member is refused. One method per coder run. **Yes.**
+4. **N4** (`pai-core` client, `pai-manager`). The three verbs with `As`, and `ProfileNames` with
+   `As`: rows `(kind, id, name)`, gated as a read of `models.ini` (`control`, quietly). Two runs:
+   D-Bus (`manager/dbus.rs`, `client/dbus.rs`), then the pipe (`manager/pipe.rs`, `client/pipe.rs`);
+   `client.rs` default bodies, so no fake changes. No existing row type changes. Done when: each
+   transport round-trips each verb, and a refused caller reads nothing. **Yes.**
+5. **N5** (`pai-manager`). Creates that draw the id: `create_server_profile_named(engine, name,
+   from)`, `create_instance_profile_named(name, server_profile, from)`,
+   `create_model_profile_named(name, from, values)`, each answering the id (an empty `from` is a new
+   one; else a copy). Each reuses the body of today's create or copy under the same lock, with the
+   id drawn as `generated_id` (2977) does over the ids of its kind. The old verbs stay. One method
+   per run; then **N5t**, the transports, as N4. Done when: 8 hex digits, the name written, a clash
+   refused with nothing written, a taken draw drawn again. **Yes.**
+6. **N6** (`pai-manager`). Refusal arguments that name a profile carry its display name
+   (`NoServerProfile`, `NoInstanceProfile`, the in-use and assigned refusals: 1652, 1901, 2089,
+   `entry_profile_owners` 4691). An id with no section is echoed as given. Done when: each refusal
+   names a named fixture by its name; with no name key, today's texts. **Yes.**
+7. **V1** (`pai-bff`; UR3 with UL2's rest): `name` on rows and pages from `ProfileNames`, `PUT
+   .../name` for each kind, creates through N5, `serverProfile` and the like as ids. The boot flag
+   per item. **V2** (`fe`; UR4, UL3, brief first): names shown, ids never, rename in place.
+   **V3** (`pai-app`, `pai-cli`; UL4): `INSTANCE` (`server_control.rs` 18) becomes a resolution: the
+   `--instance` given, else the only instance, else `default` **while one exists**, else ask; also
+   `bench/sweep.rs` 1277, `slot_state.rs` 329 and 365, `cli.rs` 1125 and 1134, the unit and log
+   names (609, 916). **V4** (`pai-cli`; UR5): profiles by name. All **yes**, each in runs of one
+   file group. V1 to V4 must be in before M8.
+8. **M1** (`pai-manager`, new `manager/rekey.rs`). `draw_map(dir, random)`: reads the three pools,
+   maps every id that is not generated, checks each draw against the kind's ids and the map's own,
+   and writes `rekey-map.ini` whole (temporary file, synced, rename). An existing map is read back
+   and extended, never redrawn. Plus `parse` by `profile_ids`. Done when: a crash before the rename
+   leaves no map; a second call answers the same ids. **Yes** (nothing calls it).
+9. **M2** (`rekey.rs`). The backups: `.pre-uuid` once, through the temporary-and-rename of
+   `ensure_backup` (5193), of the files the design names that exist. Done when: an existing backup
+   is kept; a failed copy stops before the map. **Yes.**
+10. **M3 (F2c)** (`rekey.rs`, `node_config.rs` read only). The fill, as (7) item 7. Done when: its
+    cases, and a failed write stops before the map. **Yes.**
+11. **M4** (`rekey.rs`). `apply_map(dir, map, group)` in this order: every `server@<new>.ini`
+    written, `instance-profiles.ini`, `models.ini`, `instances.ini`, the old server files removed,
+    the map removed. **A reader between two writes must not matter**: it runs before any service
+    answers, under `writing`. Done when: the fixture's renders are byte-identical before and after;
+    a crash injected after **each** of those writes (a writer seam that fails at the n-th call) ends,
+    on the next run, in the same bytes; `migrate_model` on the result changes nothing. An unclean
+    leftover `server@<old>.ini` whose new file exists is removed. A name that clashes ignoring case
+    leaves that profile unmapped and logged. **Yes.**
+12. **M5** (`rekey.rs`). The instance record steps, pure file and text: `RekeyTo`, `RekeyBoot`,
+    `RekeyRun` written, the commit, the drop. They are in neither `list` nor a render, and
+    `ensure`-style reads ignore them. Done when: each text step is idempotent. **Yes.**
+13. **M6** (`rekey.rs`). `rekey_instance` over `ServiceControl`, one instance: 3 read boot and run;
+    4 stop and poll `status` until `Inactive` or `Failed`, at most 620 s (two windows of 300, what
+    is installed now, plus 20), else leave the instance as it is with `RekeyTo` and log it; 5 move
+    the state folder; 6 render; 7 commit; 8 stop the old id again (a user may have started it), set
+    the new boot flag, `remove` the old id; 9 start the new id if `RekeyRun`, drop the keys, remove
+    the old pair. The clock and the sleep are injected. Holds `writing` per instance, not across the
+    start. Done when: the UL0 fixture; a crash after **2, 3, 4, 5, 7, 8 and 9's start** ends the same,
+    with one start; a stop that never ends moves nothing; the applied digest still equals the pair's
+    (no `pendingRestart`). **Yes.**
+14. **D1** (`xtask`, `installer`; llama.cpp's package). `server@default.ini` joins the pair: copied
+    only when `instances.ini` is missing (deb, rpm, MSI condition). Done when: the package text tests
+    say so. **Yes.** It must be installed before or with M7.
+15. **F3b** (`pai-cli`): as (7) item 8; its refusal names `manager.ini`, which is already read.
+    **Yes.**
+16. **M7, the wire of the profiles** (`pai-manager`). `start_up` (3300) runs, after `migrate_model`
+    and before the renders, M2, M3, M1, M4 under `writing`; a failure is reported as a migration
+    failure, leaves the rest alone and **skips M8**. The Windows CI steps that look for
+    `server@default.ini` after a manager start change with it. Done when: through `start_up`, a tree
+    of names ends in ids with the same renders, and a second start writes nothing. **Not alone**: it
+    migrates real data, with the user's go-ahead. No instance stops.
+17. **F3c** (`pai-bff`, `fe`): as (7) item 9. **Not before M7 is installed**: it deletes the line
+    the fill reads.
+18. **F5** (`pai-core`, `pai-app`, `pai-manager`): as (7) item 10. **Not before M7**; installed
+    alone it marks every instance `pendingRestart`, which M8's restart clears.
+19. **M8, the wire of the instances (UL0)** (`pai-manager`, then `pai-bff` one line). `dbus::serve`
+    and `windows::entry` spawn, after serving, the loop over the record's non-generated ids; nothing
+    when M7 failed. `PROTECTED_INSTANCE` goes (422, 3075; `bff/src/instances.rs` 63). Done when: the
+    two entries call it after the name is owned, and the loop's fixtures pass through it. **Not
+    alone**: it stops and starts the running instances.
+
+**Deployable**: 1 to 15 each on their own, in order. 16 to 19 are the migration. Main is
+undeployable only from 16's commit to 19's, and 16 to 19 are small. The two wires can also be two
+deploys (a question below).
+
+**Crash and resume, in one place.** Profiles: before the map, nothing has moved but backups; with
+the map, the apply repeats to the same bytes; the map gone, done. Instances: `RekeyTo` in a section
+resumes from 3; `RekeyBoot` or `RekeyRun` in a new section resumes from 8. A map or a `Rekey*` key
+is the only state, and both are on disk before the step they guard. The manager never draws twice.
+
+**What the deploy must check on this machine first (read-only, seen 2026-12-02).**
+
+| Fact | Seen | What must hold |
+| --- | --- | --- |
+| Instances | `default` (label embedding, port 8581) active and enabled; `inkling` (label llm, port 8580) inactive and not enabled | Re-read `systemctl list-units 'llama.cpp@*' --all` and the `wants/` links; the result must have the same one running and enabled |
+| Ports | 8580 and 8581 listen; `default` holds 8581, and 8580's process is not readable without root (`inkling` is inactive and `maya-hip` active) | Nothing re-keyed may be started on 8580 |
+| Strata | `/etc/systemd/system/strata.service` has `After=llama.cpp.target`; disabled. `maya-hip` (active) and `maya-cuda` (inactive) order on `network-online.target` only; no unit file names `llama.cpp@default` | Unchanged |
+| The stop | The installed unit has `TimeoutStopSec=300` and no `SuccessExitStatus=`: S2 and F4b are in no installed package (`llama.cpp` 1.1.0+pai2) | llama.cpp's package installed first; then `systemctl show` gives 250 s and SIGKILL, and the journal of that stop is read for PLAN item 3 |
+| Files | `server@embedding.ini`, `server@llm.ini` (0640, not readable without root); no `server@default.ini`; three model profiles; two instance profiles | Their `ModelsDir` read with `sudo` before: equal, or the conflict known. Free space for the backups |
+| State | `state/default` and `state/inkling` under the data root, same filesystem | `ls` after: the new names, the old gone |
+| `applied` | not read | `pendingRestart` false for `default` before the deploy, so a drift afterwards is the deploy's |
+| Clients | opencode goes through a proxy by name, not by id | Unchanged (ports kept) |
+
+**Install order**: llama.cpp's package alone (one restart of `default`, on S2's unit), the checks,
+then the framework's packages (the migration, one more restart). Installed the other way, or
+together, the engine's postinst may start the old unit name.
+
+**Decisions that are the user's.**
+1. One deploy for 16 to 19 (their words of 2026-11-27: one migration), or two: M7 alone first (files
+   only, no restart, renders compared byte for byte), then F3c, F5 and M8. Recommended: two, the same
+   day; the data model still changes once.
+2. The go-ahead for the deploy, with **two** restarts of `default` (the embedding server), not one.
+3. macOS keeps `models_dir` ((7)): blocks F5 and F3b.
+4. The old ids in `pai`: after M8 a node with two instances asks for `--instance` (decided
+   2026-11-27); scripts that call `pai server` with no target stop working here. Confirm.
 
 ### ROCm host memory as GTT (user, 2026-11-24): accepted (user, 2026-11-24), every instance, confirmed under load
 
