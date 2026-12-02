@@ -433,9 +433,9 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the Node inf
   llama-server on it to read its cards. Its failures are the model profile reads'
   (`model_profiles::read_answer`): 403 `session-not-administrator` and the session ended when the
   manager refused that user, 503 `client-unavailable` for no manager or an answer that does not land
-  within the bound, 502 `client-other` for anything else, never the manager's detail. **The web UI's
-  pages that show GPUs read it** (`fe/src/ServerForm.tsx`, `ModelProfileCards.tsx`, `TensorPlacement.tsx`, `NodePage.tsx`). The GPU
-  distribution card's new home is the instance profile's per-model entry (IP6, `fe/briefs/26-instance-profiles.md`).
+  within the bound, 502 `client-other` for anything else, never the manager's detail. Three pages of the web
+  UI read it through `fe/src/GpuSplit.tsx`: `NodePage.tsx`, `ServerProfilePage.tsx` and
+  `InstanceProfileModelEntry.tsx`.
 - **The node's model files are `GET /api/node/model-files`** (`node.rs` `model_files`, da525bd, slice
   M3 of "Choosing the model file on the web" in [ARCHITECTURE.md](../../ARCHITECTURE.md)): the same
   shape as the device list, the manager's `ModelFilesAs` as the signed-in user (its gate is the
