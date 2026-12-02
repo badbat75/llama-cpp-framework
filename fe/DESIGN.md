@@ -430,7 +430,10 @@ Each is one React component, reused by every page.
   has a "none" word (`[Server] Devices`) is a `fieldset` of three radios (every, only these, none),
   the check list of the listed items shown under the middle radio only while it is checked; a saved
   item the list does not show stays as a checked row that says so; a saved order is kept while the
-  set is unchanged.
+  set is unchanged. The radios stack one per line, the check list indented inside the middle one's
+  item; one `role="status"` line above the radios, always rendered and named in the fieldset's
+  `aria-describedby`, carries the list read's state (loading, failed, empty, "As of"). With nothing
+  checked, the error marks every checkbox (`aria-invalid`, `aria-describedby`), never the fieldset.
 - **Card**: a `section` with an `h3` heading (the GUI's `SectionCard`); optional intro paragraph in
   `--muted`. **One card set, two pages** (IP5, IP6): the model profile page and the instance
   profile's model entry page draw the same cards in the same order, each card keeping only the

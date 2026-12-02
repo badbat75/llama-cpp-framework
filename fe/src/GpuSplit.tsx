@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { t } from './strings.ts'
 import {
   isRecord,
+  sessionRevoked,
   type ApiError,
   type ModelFacts,
   type ModelInfoRead,
@@ -76,25 +77,54 @@ export function parseDeviceProbe(body: unknown): GpuProbe | null {
  * so 40 s with no answer is a read that answered nothing. */
 const DEVICE_LIMIT_MS = 40_000
 
-/** The host's GPUs, read once (GD1.3): `GET /api/node/devices`, its own body
- * parsed. `null` is a read that answered nothing: no session, no manager, a
- * body that is no device list, no answer in time, no network. It is no
- * session-ended answer: a page that cannot read its GPUs keeps its session
- * (GD1.7). */
-export async function readGpuProbe(): Promise<GpuProbe | null> {
+/** What the device read answered (27 R5.5): the probe, a failure, or the end of
+ * the session (401, or 403 `session-not-administrator`), which a page follows
+ * with its own session rule. */
+export type GpuRead =
+  | { kind: 'read'; probe: GpuProbe }
+  | { kind: 'failed' }
+  | { kind: 'signed-out' }
+  | { kind: 'revoked' }
+
+/** The host's GPUs, read once, with what the read answered (see `GpuRead`). */
+export async function readGpuRead(): Promise<GpuRead> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), DEVICE_LIMIT_MS)
   try {
     const reply = await fetch('/api/node/devices', {
       signal: controller.signal,
     })
-    if (reply.status !== 200) return null
-    return parseDeviceProbe(await reply.json())
+    if (reply.status === 200) {
+      const probe = parseDeviceProbe(await reply.json())
+      return probe === null ? { kind: 'failed' } : { kind: 'read', probe }
+    }
+    if (reply.status === 401) return { kind: 'signed-out' }
+    if (
+      reply.status === 403 &&
+      sessionRevoked({
+        status: 403,
+        ok: false,
+        body: await reply.json().catch(() => undefined),
+      })
+    ) {
+      return { kind: 'revoked' }
+    }
+    return { kind: 'failed' }
   } catch {
-    return null
+    return { kind: 'failed' }
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** The host's GPUs, read once (GD1.3): `GET /api/node/devices`, its own body
+ * parsed. `null` is a read that answered nothing: no session, no manager, a
+ * body that is no device list, no answer in time, no network. It is no
+ * session-ended answer: a page that cannot read its GPUs keeps its session
+ * (GD1.7). */
+export async function readGpuProbe(): Promise<GpuProbe | null> {
+  const read = await readGpuRead()
+  return read.kind === 'read' ? read.probe : null
 }
 
 /** The ids a `device` names: on `,`, the parts trimmed, the empty ones

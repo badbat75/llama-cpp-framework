@@ -109,6 +109,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `build/ux-review/lists-shots.js` is the model (user, 2026-11-25: nothing had pinned these).
 
 ## Pitfalls
+- `.field-control` is a wrapping flex row and a `.field` fieldset's later children land in the label column: a field with stacked content needs one column wrapper after its legend, and a `.check-list` label's text its own span. Measure an advised CSS fix by injection before proposing it.
 
 - A media block that sits above the base rule of the same selector loses to it (same specificity, later wins):
   `.model-profiles td:first-child .muted` never showed at 320 px for that reason. jsdom cannot see it: read

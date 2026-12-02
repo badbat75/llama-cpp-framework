@@ -2299,6 +2299,30 @@ ul.check-list {
   margin: 0;
 }
 
+/* The GPUs field's rows (27 R5.11): indented under "Only these GPUs", and the
+   as-of line sits on the list with no gap. */
+.check-list.devices-rows {
+  flex-basis: 100%;
+  margin-inline-start: var(--space-4);
+  gap: var(--space-2);
+}
+
+.check-list.devices-rows > li > .check {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  min-height: 24px;
+}
+
+.field-control.devices-control {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
+.devices-control > button {
+  align-self: flex-start;
+}
+
 /* The weight of a row with its label and its share (DESIGN.md 5.2 "GPU list"):
    one item of the wrapping row, so the row breaks AROUND the weight and never
    between its label and its field. The three sit on the baseline, and wrap

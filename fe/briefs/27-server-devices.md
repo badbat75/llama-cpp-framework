@@ -74,12 +74,14 @@ GPU"; anything else checks "Only these GPUs" with each listed id checked.
 
 **27 R5.3 The list.** Under "Only these GPUs", and only while it is checked, a list of checkboxes:
 one per row of `devices` in the probe's order, labelled `server-devices-row`; then one per saved id
-the probe does not list, checked, labelled `server-devices-row-missing`. Above the list,
-`node-gpus-probed` with the probe's local time.
+the probe does not list, checked, labelled `server-devices-row-missing`. The list sits inside the
+"Only these GPUs" item, indented. `node-gpus-probed` with the probe's local time is the text of the
+one status line above the radios, shown in every mode (accepted 2026-12-02).
 
 **27 R5.4 Loading.** The devices read starts with the page, beside the profile read, and never
-holds the form back. While it runs, the list's place shows `server-devices-loading` in a polite status
-line; the radios work, and "Only these GPUs" shows the saved ids alone meanwhile.
+holds the form back. While it runs, the status line shows `server-devices-loading`; the radios work,
+and "Only these GPUs" shows each saved id alone, with no "not found" text, until the first read
+answers (R5.4b, 2026-12-02).
 
 **27 R5.5 No GPUs, no probe, failure.** `devices: []` shows `node-gpu-memory-none`; `probedAt: null`
 shows `model-profile-gpu-no-probe`; 503 or 502 shows `server-devices-failed` with a `read-again`
@@ -96,8 +98,11 @@ one: switching radios and back, or unchecking and rechecking a GPU, leaves the p
 restores the saved choice and checks.
 
 **27 R5.8 Page check.** Save with "Only these GPUs" and nothing checked: `field-error-devices-pick`
-under the fieldset, `save-invalid` in the bar, the Resources card opened (K.15) and the focus on the
-first checkbox (or the "Only these GPUs" radio when the list has none).
+under the fieldset's controls, `save-invalid` in the bar, the Resources card opened (K.15) and the focus
+on the first checkbox (or the "Only these GPUs" radio when the list has none). Every checkbox of the
+list has `aria-invalid="true"` and `aria-describedby` the error; the fieldset has no `aria-invalid`, which
+ARIA 1.2 deprecates on roles that do not list it, `group` among them ([WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/#aria-invalid))
+(accepted 2026-12-02).
 
 **27 R5.9 Refusals.** 422 `device-bad-name` or `comment-markers` with `field` `Devices` marks the
 fieldset with its text, opens the card and focuses the checked radio, by the page's refusal rule.

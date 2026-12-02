@@ -383,6 +383,21 @@ export const EN: Record<string, string> = {
   'option-none': 'none',
   'server-network': 'Network',
   'server-resources': 'Resources',
+  // Brief 27, slice R5 (section 2): the GPUs of a server profile.
+  'server-devices': 'GPUs',
+  'server-devices-hint':
+    "The GPUs that instances running this server profile may use. Each model's entry splits its layers over them, in this order.",
+  'server-devices-all': 'Every GPU of this node',
+  'server-devices-some': 'Only these GPUs',
+  'server-devices-none': 'No GPU (CPU only)',
+  'server-devices-row': '{0}: {1}, {2} MiB',
+  'server-devices-row-missing': "{0}: not found by this node's GPU probe",
+  'server-devices-loading':
+    "Reading this node's GPUs\u2026 The first read can take half a minute.",
+  'server-devices-failed':
+    "The node's GPU list could not be read, so no GPU can be checked now. Every GPU and No GPU still work.",
+  'field-error-devices-pick':
+    'Check at least one GPU, or choose another option.',
   'server-advanced': 'Advanced',
   'server-snapshots': 'Conversation snapshots',
   'server-sdk': 'SDK tuning',

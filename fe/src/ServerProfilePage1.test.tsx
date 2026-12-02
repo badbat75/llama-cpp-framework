@@ -113,7 +113,9 @@ function status(main: HTMLElement): HTMLElement {
       (s) =>
         before(h2, s) &&
         s.closest('[role="group"]')?.getAttribute('aria-label') !==
-          en('cards-controls-label'),
+          en('cards-controls-label') &&
+        s.closest('fieldset')?.querySelector('legend')?.textContent?.trim() !==
+          en('server-devices'),
     )
   expect(all, 'one status line after the h2').toHaveLength(1)
   return all[0]!

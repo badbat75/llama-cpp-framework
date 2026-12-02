@@ -829,6 +829,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // Brief 14, DESIGN.md 5.2 "GPU list" (GD1.12): the row's label is a flex
     // child, min-width 0 lets it shrink and break its 64-character id.
     '.check-list > li > .check: min-width: 0',
+    '.check-list.devices-rows > li > .check: min-height: 24px',
     // Brief 19, 19 G.13 (fe/briefs/19-layer-sliders.md): the layer slider of a
     // number field is an item of the wrapping control row, so it names its own
     // 24 px floor (2.5.8) and shrinks to the row beside the box and the input.

@@ -361,6 +361,38 @@ const STATES = [
     ],
   },
   {
+    // Brief 27 R5.12: the Resources card's GPUs fieldset with "Only these GPUs"
+    // checked and one saved id (ROCm0 is listed by the node's probe; the saved
+    // Gone0 is not, so it is a missing row). `probe=node` answers the probe;
+    // `devices=pick` saves ROCm0 and Gone0 (stub.py, the `devices` key).
+    name: 'server-profile-devices',
+    set: 'session=admin&probe=node&devices=pick',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: 'fieldset legend', text: S['server-devices'] },
+      { selector: 'input[id$="-Devices-some"]:checked' },
+      {
+        selector: 'label',
+        text: S['server-devices-row-missing'].split('{0}')[1],
+        message: 'the saved id the probe lacks, as a missing row (27 R5.3)',
+      },
+    ],
+  },
+  {
+    // Brief 27 R5.12: the devices read answers 503, so the list's place shows
+    // server-devices-failed with its Read again (27 R5.5). `devicesfail=503`
+    // (stub.py, the `devicesfail` key).
+    name: 'server-profile-devices-failed',
+    set: 'session=admin&devicesfail=503',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      { selector: '[role="status"]', text: S['server-devices-failed'] },
+      { selector: 'button', text: S['read-again'] },
+    ],
+  },
+  {
     // Brief 16, 17a.10: the instance page as it is now, with no Server form:
     // its header, its tags field and the section naming its server profile.
     // 16 17f.1: the heading is the instance's name, which the stub's port spells
@@ -1933,7 +1965,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

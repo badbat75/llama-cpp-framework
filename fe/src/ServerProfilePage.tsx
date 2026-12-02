@@ -16,6 +16,7 @@ import {
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import Dialog from './Dialog.tsx'
+import { readGpuRead, type GpuRead } from './GpuSplit.tsx'
 import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
 import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
@@ -161,6 +162,44 @@ export default function ServerProfilePage({
   // saying the profile is not there (17b review D2).
   const [focusMissing, setFocusMissing] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
+  // The host's GPUs, read beside the profile and never held back (27 R5.4). The
+  // session rule of the profile read applies to a 401 or a 403 (27 R5.5).
+  const [devices, setDevices] = useState<GpuRead | undefined>(undefined)
+  const [devicesReading, setDevicesReading] = useState(false)
+  const applyDevices = useCallback(
+    (read: GpuRead) => {
+      if (read.kind === 'signed-out' || read.kind === 'revoked') {
+        onSignedOut(read.kind === 'revoked' ? 'revoked' : 'ended')
+        return
+      }
+      setDevices(read)
+    },
+    [onSignedOut],
+  )
+  useEffect(() => {
+    let live = true
+    readGpuRead().then((read) => {
+      if (live) applyDevices(read)
+    })
+    return () => {
+      live = false
+    }
+  }, [applyDevices])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const readDevicesAgain = useCallback(() => {
+    setDevicesReading(true)
+    readGpuRead().then((read) => {
+      if (!mounted.current) return
+      setDevicesReading(false)
+      applyDevices(read)
+    })
+  }, [applyDevices])
 
   // The arrival focus (fe/DESIGN.md 2.3, 16 17a.5): the shell raises its focus
   // request on a navigation, and the session read that brings this page is an
@@ -478,6 +517,9 @@ export default function ServerProfilePage({
               onRenewed={renewed}
               nameOf={nameOf}
               onInstances={onInstances}
+              devices={devices}
+              devicesReading={devicesReading}
+              onReadDevices={readDevicesAgain}
             />
           </section>
         </>
@@ -600,6 +642,9 @@ function Body({
   onRenewed,
   nameOf,
   onInstances,
+  devices,
+  devicesReading,
+  onReadDevices,
 }: {
   id: string
   answer: Answer | undefined
@@ -614,6 +659,12 @@ function Body({
   nameOf: (id: string) => string
   /** The app's instance list read again (16 17d.2a). */
   onInstances: () => void
+  /** The host's GPU read, from the page; undefined while its first read runs. */
+  devices: GpuRead | undefined
+  /** Whether a Read again of the GPUs runs. */
+  devicesReading: boolean
+  /** Reads the GPUs again. */
+  onReadDevices: () => void
 }) {
   if (answer === undefined) {
     // The shape of the page to come (16 17a.6): the Used by row, and the card
@@ -651,6 +702,9 @@ function Body({
         onRenewed={onRenewed}
         nameOf={nameOf}
         onInstances={onInstances}
+        devices={devices}
+        devicesReading={devicesReading}
+        onReadDevices={onReadDevices}
       />
     )
   }

@@ -81,6 +81,10 @@ STATE = {
     # info page can match them; the default probe's names are the profile
     # page's.
     "probe": "default",
+    # Brief 27 R5.12: `devices=pick` saves ROCm0 and Gone0, Gone0 the probe lacks (a
+    # missing row); `devicesfail=503` answers the devices read 503.
+    "devices": "saved",
+    "devicesfail": "ok",
 }
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -635,6 +639,8 @@ class Handler(SimpleHTTPRequestHandler):
         # The host's GPUs, for the model profile page's GPU distribution card
         # (brief 14): the probe the manager caches, with the moment it ran.
         if p == "/api/node/devices":
+            if STATE["devicesfail"] == "503":
+                return self.json(503, {"key": "client-unavailable", "args": []})
             if STATE["probe"] == "node":
                 return self.json(200, DEVICES_NODE)
             return self.json(200, DEVICES)
@@ -768,6 +774,8 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             if pid == "default":
                 doc = dict(SERVER_DOC)
+                if STATE["devices"] == "pick":
+                    doc["values"] = dict(SERVER_DOC["values"], Devices="ROCm0,Gone0")
                 doc["instance"] = "default"
                 doc["usedBy"] = server_used_by("default")
                 if STATE["key"] == "withheld":

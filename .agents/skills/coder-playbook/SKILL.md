@@ -191,6 +191,8 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
   enabled.
 
 ## Pitfalls
+- An effect that moves focus after an async read moves it only when `document.activeElement` is the control it belongs to or `body`, never from where the user went.
+- A live region (`role="status"`) is always rendered and changes its text; a Read again that runs is `aria-disabled`, not `disabled` (which drops the focus).
 
 - `cmd | tail` reports tail's exit code; `| tail` also shows only the LAST target's summary.
 - `pkill -f`/`pgrep -af PATTERN` match the shell running them.

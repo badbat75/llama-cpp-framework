@@ -12,11 +12,13 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
+  DEVICES,
   accName,
   before,
   type BffOptions,
@@ -1184,7 +1186,13 @@ const TAB_PATH_FORM = [
       en('server-api-key'),
       en('field-show'),
     ],
-    [en('server-resources'), about('CPU threads'), en('field-auto')],
+    // 27 R5.10: the checked GPUs radio is the card's first stop (unset Devices: Every GPU).
+    [
+      en('server-resources'),
+      en('server-devices-all'),
+      about('CPU threads'),
+      en('field-auto'),
+    ],
     [about('Batch threads'), en('field-auto'), 'Batch threads'],
     [about('Max models'), en('option-default')],
     [about('Memory margin'), en('option-default'), 'Memory margin'],
@@ -1250,7 +1258,10 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
 })
 
 test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of the editable form in table order, then the save bar at the end of the form', async () => {
-  await loaded()
+  const main = await loaded({ devices: DEVICES })
+  await waitFor(() =>
+    expect(within(main).queryByText(en('server-devices-loading'))).toBeNull(),
+  )
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_FORM)
   // The h1 takes focus only from the page (tabindex -1).
   expect(

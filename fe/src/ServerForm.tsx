@@ -6,7 +6,14 @@
 // sends them typed (5.4) and shows the answer by its key. The answer is read in
 // save.ts, shared with the model profile page; this file keeps the keys of its own
 // (section 3) and the tables of its check keys.
-import { useId, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { call, isRecord } from './api.ts'
 import { boxText, tickBox, type Boxed } from './boxed.ts'
@@ -16,10 +23,12 @@ import { DiscardDialog } from './Dialog.tsx'
 import {
   CheckboxField,
   DefaultBoxField,
+  FieldError,
   SecretField,
   SelectField,
   TextField,
 } from './Field.tsx'
+import { type GpuDevice, type GpuProbe, type GpuRead } from './GpuSplit.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { RestartOffer } from './RestartOffer.tsx'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
@@ -66,6 +75,7 @@ const LOG_LEVELS = [
 
 /** What the controls hold, by INI key. */
 type Draft = {
+  Devices: DevicesDraft
   OpencodeBaseUrl: Boxed
   OpencodeApiKey: Boxed
   Threads: Boxed
@@ -94,6 +104,7 @@ const CARD_IDS = ['network', 'resources', 'advanced', 'snapshots', 'sdk']
 
 /** The card each key sits in, for the focus moves that open it first (K.15). */
 const CARD_OF: Record<Key, string> = {
+  Devices: 'resources',
   OpencodeBaseUrl: 'network',
   OpencodeApiKey: 'network',
   Threads: 'resources',
@@ -158,6 +169,7 @@ function oneOf(value: unknown, known: string[]): string {
  * the form holds no Port and no Bind to. */
 function fromValues(v: Keys, d: Keys): Draft {
   return {
+    Devices: devicesDraft(v.Devices),
     OpencodeBaseUrl: withDefault(v.OpencodeBaseUrl, d.OpencodeBaseUrl),
     OpencodeApiKey: auto(v.OpencodeApiKey),
     Threads: auto(v.Threads),
@@ -214,6 +226,69 @@ function folderPlaceholder(fallback: unknown): string {
   return typeof fallback === 'string' && fallback !== ''
     ? t('server-folder-instance-default', fallback)
     : t('server-folder-unused-default')
+}
+
+/** The GPUs field as the form holds it: every GPU, no GPU, or the listed ids
+ * in the order the value lists them (27 R5.2). */
+type DevicesDraft = { mode: 'all' | 'some' | 'none'; ids: string[] }
+
+/** The GPUs of a value: no list (null) is every GPU, `none` in any letter case
+ * no GPU, anything else the ids it lists. */
+function devicesDraft(value: unknown): DevicesDraft {
+  if (typeof value !== 'string') return { mode: 'all', ids: [] }
+  if (value.toLowerCase() === 'none') return { mode: 'none', ids: [] }
+  const ids = value
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '')
+  return ids.length === 0 ? { mode: 'all', ids: [] } : { mode: 'some', ids }
+}
+
+/** Whether two GPU fields pick the same GPUs, the order aside. */
+function sameChoice(a: DevicesDraft, b: DevicesDraft): boolean {
+  if (a.mode !== b.mode) return false
+  return (
+    a.mode !== 'some' ||
+    (a.ids.length === b.ids.length && a.ids.every((id) => b.ids.includes(id)))
+  )
+}
+
+/** What a save sends for the GPUs (27 R5.6): the value as read while the set is
+ * unchanged, else the checked ids in the probe's order with the missing ones last. */
+function devicesValue(
+  d: DevicesDraft,
+  saved: DevicesDraft,
+  savedValue: unknown,
+  probeIds: string[],
+): unknown {
+  if (sameChoice(d, saved)) return savedValue
+  if (d.mode === 'all') return null
+  if (d.mode === 'none') return 'none'
+  const listed = probeIds.filter((id) => d.ids.includes(id))
+  const missing = d.ids.filter((id) => !probeIds.includes(id))
+  return [...listed, ...missing].join(',')
+}
+
+/** A GPU's row: its id, name and memory; the name is the id when the probe
+ * gave none, and no memory is shown when it gave none. */
+function deviceLabel(d: GpuDevice): string {
+  const name = d.name ?? d.id
+  return d.totalMib === null
+    ? t('model-profile-device-option', d.id, name)
+    : t('server-devices-row', d.id, name, `${d.totalMib}`)
+}
+
+/** A row's text with its id in the GPU list's id style (`gpu-id`, 27 R5.11): the
+ * first occurrence of the id in the text. */
+function withId(text: string, id: string): ReactNode {
+  const [before, ...after] = text.split(id)
+  return (
+    <>
+      {before}
+      <span className="gpu-id">{id}</span>
+      {after.join(id)}
+    </>
+  )
 }
 
 /** What a save sends (5.4); dirty compares these too. */
@@ -284,6 +359,12 @@ function checks(d: Draft, limits: unknown): [Key, string][] {
       'OpencodeApiKey',
       markersError(d.OpencodeApiKey.text, !d.OpencodeApiKey.ticked),
     ],
+    [
+      'Devices',
+      d.Devices.mode === 'some' && d.Devices.ids.length === 0
+        ? t('field-error-devices-pick')
+        : undefined,
+    ],
     ['Threads', numberError(d.Threads, limits, 'Threads')],
     ['ThreadsBatch', numberError(d.ThreadsBatch, limits, 'ThreadsBatch')],
     ['ModelsMax', numberError(d.ModelsMax, limits, 'ModelsMax')],
@@ -306,6 +387,8 @@ const REFUSALS: RefusalTable = {
         return t('api-not-whole-number-in-range', ...args)
       case 'comment-markers':
         return t('api-comment-markers', ...args)
+      case 'device-bad-name':
+        return t('api-device-bad-name', ...args)
       // Brief 25 GT2.4: the manager's refusal of a value that is no bool
       // (checks.rs `bool_value`); the reply names the field.
       case 'not-one-of':
@@ -332,6 +415,8 @@ const REFUSALS: RefusalTable = {
       case 'load-on-startup-over-max':
       case 'load-on-startup-unlimited':
         return 'ModelsMax'
+      case 'device-bad-name':
+        return 'Devices'
       case 'client-address-in-use':
         return 'Port'
       case 'client-unresolvable-host':
@@ -429,6 +514,9 @@ export default function ServerForm({
   onRenewed,
   nameOf,
   onInstances,
+  devices,
+  devicesReading,
+  onReadDevices,
 }: {
   id: string
   doc: ServerDoc
@@ -448,6 +536,12 @@ export default function ServerForm({
   nameOf: (id: string) => string
   /** The app's instance list read again (16 17d.2a). */
   onInstances: () => void
+  /** The host's GPU read, from the page; undefined while its first read runs. */
+  devices: GpuRead | undefined
+  /** Whether a Read again of the GPUs runs. */
+  devicesReading: boolean
+  /** Reads the GPUs again. */
+  onReadDevices: () => void
 }) {
   const fid = useId()
   const [loaded, setLoaded] = useState({
@@ -473,11 +567,26 @@ export default function ServerForm({
   // The restart offer's button that asked for the sign-in (17d review D1): the
   // dialog gives the focus back to it, not to Save changes.
   const offerControl = useRef<string | null>(null)
-
-  // A save sends the whole document: every key the read returned with the
-  // form's edits over it, because a key absent from the body is written
-  // cleared (a `Tags` or `Devices` left out would erase the profile's line).
-  const merged = (d: Draft) => ({ ...loaded.values, ...toValues(d) })
+  // The host's GPUs, read by the page (27 R5.4): undefined while the first read
+  // runs, null when it answered nothing (a session end is the page's to show).
+  const probe: GpuProbe | null | undefined =
+    devices === undefined
+      ? undefined
+      : devices.kind === 'read'
+        ? devices.probe
+        : null
+  const probeIds = probe ? probe.devices.map((one) => one.id) : []
+  const savedDevices = devicesDraft(loaded.values.Devices)
+  const merged = (d: Draft) => ({
+    ...loaded.values,
+    ...toValues(d),
+    Devices: devicesValue(
+      d.Devices,
+      savedDevices,
+      loaded.values.Devices,
+      probeIds,
+    ),
+  })
   const values = merged(draft)
   const dirty =
     JSON.stringify(values) !==
@@ -515,6 +624,11 @@ export default function ServerForm({
   function focusField(key: string) {
     const card = CARD_OF[key as Key]
     if (card !== undefined) memory.open(card)
+    if (key === 'Devices') {
+      // A refusal focuses the checked radio (27 R5.9).
+      element(`Devices-${draft.Devices.mode}`)?.focus()
+      return
+    }
     const control = element(`${key}-control`)
     if (control !== null && !control.disabled) {
       control.focus()
@@ -571,7 +685,13 @@ export default function ServerForm({
         setErrors(Object.fromEntries(failures))
         alerts.setAlert({ text: t('save-invalid') })
       })
-      focusField(failures[0]![0])
+      if (failures[0]![0] === 'Devices') {
+        // The pick error focuses the first GPU row, else the Only these GPUs radio (27 R5.8).
+        memory.open(CARD_OF.Devices)
+        ;(element('Devices-row-0') ?? element('Devices-some'))?.focus()
+      } else {
+        focusField(failures[0]![0])
+      }
       return
     }
     saving.current = true
@@ -650,6 +770,100 @@ export default function ServerForm({
     phase === 'saving' ? phase : dirty ? 'unsaved' : ended ? 'idle' : phase
   const shownBox = (b: Boxed, fallback: unknown) =>
     b.ticked ? shown(fallback) : b.text
+  // The GPUs fieldset's values (27 R5.2 to R5.5): the probe's rows, then the
+  // saved ids the probe does not list, and the as-of moment when it answered.
+  const devicesOn = v.Devices.mode === 'some'
+  const probeRows = probe ? probe.devices : []
+  const missingIds = [
+    ...new Set([...savedDevices.ids, ...v.Devices.ids]),
+  ].filter((id) => !probeIds.includes(id))
+  const asOf =
+    probe && probe.probedAt !== null && probe.asOfShown
+      ? new Date(probe.probedAt).toLocaleString(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })
+      : null
+  // The pick error marks every GPU row (27 R5.8b), as GpuSplit's rows do.
+  const devicesPick = errors.Devices === t('field-error-devices-pick')
+  const describedDevices = `${fid}-Devices-hint ${fid}-Devices-status${errors.Devices !== undefined ? ` ${fid}-Devices-error` : ''}`
+  // The rows: the probe's GPUs, then the saved ids it does not list. While the
+  // first read runs a saved id is its id alone (27 R5.4).
+  const rows = [
+    ...probeRows.map((one) => ({ id: one.id, text: deviceLabel(one) })),
+    ...missingIds.map((id) => ({
+      id,
+      text: probe === undefined ? id : t('server-devices-row-missing', id),
+    })),
+  ]
+  // The one status line of the GPUs (27 R5.10): loading, then the failure, the
+  // no-probe or no-GPU line, or the as-of line; it stays rendered so the
+  // announcement is the same node's text.
+  const devicesLine =
+    probe === undefined || devicesReading
+      ? t('server-devices-loading')
+      : probe === null
+        ? t('server-devices-failed')
+        : !probe.probeAnswered
+          ? t('model-profile-gpu-no-probe')
+          : probe.devices.length === 0
+            ? t('node-gpu-memory-none')
+            : asOf === null
+              ? ''
+              : t('node-gpus-probed', asOf)
+  // Read again, and where the focus goes when it answers (27 R5.5f): the checked
+  // radio on a read that works, Read again itself on one that fails again.
+  const againFocus = useRef(false)
+  const againButton = useRef<HTMLButtonElement>(null)
+  function readAgainClick() {
+    if (devicesReading) return
+    againFocus.current = true
+    onReadDevices()
+  }
+  useEffect(() => {
+    if (devicesReading || !againFocus.current) return
+    againFocus.current = false
+    // The focus moves only from where the read left it: the button, or nowhere.
+    const active = document.activeElement
+    if (
+      active !== null &&
+      active !== againButton.current &&
+      active !== document.body
+    )
+      return
+    if (probe === null) againButton.current?.focus()
+    else if (probe !== undefined)
+      document.getElementById(`${fid}-Devices-${draft.Devices.mode}`)?.focus()
+  }, [devicesReading, probe, fid, draft.Devices.mode])
+
+  /** The GPU radios' one change: a click and an arrow key both go through it. */
+  function pickMode(mode: DevicesDraft['mode']) {
+    edit('Devices', { ...v.Devices, mode })
+  }
+  /** The arrow keys of the radio group (27 R5.10): Down and Right check the next
+   * radio, Up and Left the previous one, wrapping, and the focus moves with the check. */
+  function radioKey(
+    e: KeyboardEvent<HTMLInputElement>,
+    mode: DevicesDraft['mode'],
+  ) {
+    const order: DevicesDraft['mode'][] = ['all', 'some', 'none']
+    const step =
+      e.key === 'ArrowDown' || e.key === 'ArrowRight'
+        ? 1
+        : e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+          ? -1
+          : 0
+    if (step === 0) return
+    e.preventDefault()
+    const next =
+      order[(order.indexOf(mode) + step + order.length) % order.length]!
+    pickMode(next)
+    element(`Devices-${next}`)?.focus()
+  }
+  function toggleDevice(id: string, on: boolean) {
+    const ids = v.Devices.ids.filter((x) => x !== id)
+    edit('Devices', { ...v.Devices, ids: on ? [...ids, id] : ids })
+  }
 
   return (
     <>
@@ -679,6 +893,76 @@ export default function ServerForm({
         />
       </Card>
       <Card title={t('server-resources')} {...folding('resources')}>
+        <fieldset className="field" aria-describedby={describedDevices}>
+          <legend className="field-label">{t('server-devices')}</legend>
+          <div className="field-control devices-control">
+            <p id={`${fid}-Devices-hint`} className="field-hint">
+              {t('server-devices-hint')}
+            </p>
+            <p id={`${fid}-Devices-status`} role="status" className="muted">
+              {devicesLine}
+            </p>
+            {probe === null ? (
+              <button
+                type="button"
+                className="secondary"
+                ref={againButton}
+                aria-disabled={devicesReading || undefined}
+                onClick={readAgainClick}
+              >
+                {t('read-again')}
+              </button>
+            ) : null}
+            <ul role="list" className="check-list">
+              {[
+                { mode: 'all' as const, text: t('server-devices-all') },
+                { mode: 'some' as const, text: t('server-devices-some') },
+                { mode: 'none' as const, text: t('server-devices-none') },
+              ].map((one) => (
+                <li key={one.mode}>
+                  <label className="check">
+                    <input
+                      type="radio"
+                      name={`${fid}-Devices`}
+                      id={`${fid}-Devices-${one.mode}`}
+                      checked={v.Devices.mode === one.mode}
+                      tabIndex={v.Devices.mode === one.mode ? 0 : -1}
+                      onChange={() => pickMode(one.mode)}
+                      onKeyDown={(e) => radioKey(e, one.mode)}
+                    />
+                    {one.text}
+                  </label>
+                  {one.mode === 'some' && devicesOn ? (
+                    <ul role="list" className="check-list devices-rows">
+                      {rows.map((row) => (
+                        <li key={row.id}>
+                          <label className="check">
+                            <input
+                              type="checkbox"
+                              id={`${fid}-Devices-row-${rows.indexOf(row)}`}
+                              aria-invalid={devicesPick ? 'true' : undefined}
+                              aria-describedby={
+                                devicesPick ? `${fid}-Devices-error` : undefined
+                              }
+                              checked={v.Devices.ids.includes(row.id)}
+                              onChange={(e) =>
+                                toggleDevice(row.id, e.target.checked)
+                              }
+                            />
+                            <span>{withId(row.text, row.id)}</span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {errors.Devices !== undefined ? (
+              <FieldError id={`${fid}-Devices-error`} text={errors.Devices} />
+            ) : null}
+          </div>
+        </fieldset>
         <DefaultBoxField
           id={`${fid}-Threads`}
           label={t('server-cpu-threads')}

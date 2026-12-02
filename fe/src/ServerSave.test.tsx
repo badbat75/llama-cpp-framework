@@ -19,6 +19,7 @@ import {
 import { afterEach, beforeEach, expect, it, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
+  DEVICES,
   INSTANCES,
   before,
   deferred,
@@ -158,6 +159,23 @@ function status(main: HTMLElement): HTMLElement {
   return all[0]!
 }
 
+/** The devices read has answered (27 R5.4): its request went out and its loading line is gone. */
+async function devicesSettled(
+  bff: ReturnType<typeof fakeBff>,
+  main: HTMLElement,
+): Promise<void> {
+  await waitFor(() =>
+    expect(
+      bff.calls.some(
+        (c) => c.method === 'GET' && c.path === '/api/node/devices',
+      ),
+    ).toBe(true),
+  )
+  await waitFor(() =>
+    expect(within(main).queryByText(en('server-devices-loading'))).toBeNull(),
+  )
+}
+
 /** The role="status" elements after the Server section's h2. */
 function sectionStatuses(main: HTMLElement): HTMLElement[] {
   const h2 = within(main).getByRole('heading', {
@@ -173,7 +191,11 @@ function sectionStatuses(main: HTMLElement): HTMLElement[] {
         (s) =>
           before(h2, s) &&
           s.closest('[role="group"]')?.getAttribute('aria-label') !==
-            en('cards-controls-label'),
+            en('cards-controls-label') &&
+          s
+            .closest('fieldset')
+            ?.querySelector('legend')
+            ?.textContent?.trim() !== en('server-devices'),
       )
   )
 }
@@ -2324,7 +2346,8 @@ test('1b 6: the save bar status is one live region, present before its text chan
 })
 
 test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the back link and the Used by link, then the enabled controls field by field, and the bar’s Discard, Save changes and Delete last', async () => {
-  const { main } = await loaded()
+  const { bff, main } = await loaded({ devices: DEVICES })
+  await devicesSettled(bff, main)
   const nav = screen.getByRole('navigation', { name: en('nav-label') })
   await within(nav).findByRole('link', { name: 'coder' })
   const about = (label: string) =>
@@ -2351,6 +2374,12 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
     ['API key', apiKey(main)],
     ['Show', show(main)],
     ['Resources toggle', toggle('server-resources')],
+    // 27 R5.10: the checked GPUs radio is the card's first stop; an unset
+    // Devices reads as Every GPU, so the other two radios are not stops.
+    [
+      'GPUs: Every GPU',
+      within(main).getByRole('radio', { name: en('server-devices-all') }),
+    ],
     ['About CPU threads', about('CPU threads')],
     ['CPU threads auto', check(main, 'CPU threads', en('field-auto'))],
     ['About Batch threads', about('Batch threads')],
