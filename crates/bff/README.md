@@ -433,9 +433,9 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the Node inf
   llama-server on it to read its cards. Its failures are the model profile reads'
   (`model_profiles::read_answer`): 403 `session-not-administrator` and the session ended when the
   manager refused that user, 503 `client-unavailable` for no manager or an answer that does not land
-  within the bound, 502 `client-other` for anything else, never the manager's detail. **No page calls
-  it**: the model profile page stopped at IP5 (0d855368), when the GPU distribution card left it, and
-  that card's new home is the instance profile's per-model entry (IP6, `fe/briefs/26-instance-profiles.md`).
+  within the bound, 502 `client-other` for anything else, never the manager's detail. **The web UI's
+  pages that show GPUs read it** (`fe/src/ServerForm.tsx`, `ModelProfileCards.tsx`, `TensorPlacement.tsx`, `NodePage.tsx`). The GPU
+  distribution card's new home is the instance profile's per-model entry (IP6, `fe/briefs/26-instance-profiles.md`).
 - **The node's model files are `GET /api/node/model-files`** (`node.rs` `model_files`, da525bd, slice
   M3 of "Choosing the model file on the web" in [ARCHITECTURE.md](../../ARCHITECTURE.md)): the same
   shape as the device list, the manager's `ModelFilesAs` as the signed-in user (its gate is the
@@ -453,8 +453,8 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the Node inf
   folder whose name starts with `.`, a symlink or other non-file, and a shard that is not the first
   of its set, are passed by, so a split model is one row, its first shard's). A folder missing, not
   a folder or unreadable is a 200 with `files: []` and `error` the keyed `models-dir-unreadable`
-  naming it: the picker shows an empty list with a text, the call does not fail. **No page calls it
-  yet**: the picker that picks from it (M4) is open `PLAN.md` work.
+  naming it: the picker shows an empty list with a text, the call does not fail. **The New model profile form reads it**
+  (`fe/src/ModelSource.tsx`).
 
 ## The session
 
@@ -1213,7 +1213,7 @@ the device list it is gated by a session and `Sessions::current` moves that sess
 | 503 | `hf-tool-missing` | this machine has no `curl` |
 | 504 | `hf-unreachable` | Hugging Face was never reached: no host, no connect, no answer in time |
 
-**No page calls it yet**: the picker that reads it (M4) is open `PLAN.md` work.
+**The New model profile form's Hugging Face source reads it** (`fe/src/ModelSource.tsx`).
 
 ## The instance profile pool
 
