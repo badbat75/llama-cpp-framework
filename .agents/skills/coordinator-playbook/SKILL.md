@@ -155,6 +155,12 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
+
+- A slice that changes a wire shape across three or more crates (UL1b: manager, both transports, both clients, bff, cli, app)
+  took six rounds: split it per crate group (manager and its transports; the core clients; bff, cli and app), each with its own
+  Done when, and list in the brief every call site of a changed verb or refusal (grep them first), or the coder fixes only the ones it finds.
+- The local tester loses itself in the manager's huge test files on a broad brief (two 2-hour runs, 2026-12-01): give it an exact
+  checklist of file, line and expected value, and stop a run at 2 hours.
 - Before dictating an order of manager calls in a brief, read the manager's refusals for each call: IP7f's "entries before models.ini" was refused by add_instance_profile_model (no-model-profile-named), and a fake that accepts what the manager refuses hides it (2026-11-29).
 - `git add <paths> && git commit` commits the WHOLE index, including a file another agent staged (a `git rm`): IP6d's commit carried IP4f's deletion of crates/bff/src/instance_profiles.rs and broke main. Commit with `git commit -- <paths>` (only those paths) and check `git show --stat HEAD` before pushing (2026-11-29).
 - A wait loop `while pgrep -f "title X"` matches its own `bash -c` command line and never ends: wait on the PID (`while kill -0 <pid>`) instead (2026-11-29).
