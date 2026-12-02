@@ -1144,17 +1144,29 @@ function CreateForm({
       return
     }
     if (reply.ok) {
-      // The port the answer gives is the record's address (26.15): the list
-      // read again, then the new instance's page, whatever that read answers
-      // (17c.4), shows it.
+      // The id the 201 answers is the record's (the manager may draw another
+      // than the one typed), and the port it gives is that record's address
+      // (26.15): the list read again, then the new instance's page under that
+      // id, whatever that read answers (17c.4), shows it. A 201 with no string
+      // id opens no page: the list is read again and the form closes, as after
+      // any success, so that a second create is not invited.
       const body = reply.body
+      const drawn =
+        typeof body === 'object' && body !== null
+          ? (body as { id?: unknown }).id
+          : undefined
+      if (typeof drawn !== 'string' || drawn === '') {
+        await store.fresh()
+        onClose()
+        return
+      }
       const port =
         typeof body === 'object' && body !== null
           ? (body as { port?: unknown }).port
           : undefined
-      if (typeof port === 'number') store.remember(trimmed, port)
+      if (typeof port === 'number') store.remember(drawn, port)
       await store.fresh()
-      window.location.hash = instanceHref(trimmed)
+      window.location.hash = instanceHref(drawn)
       return
     }
     if (sessionEnded(reply)) {

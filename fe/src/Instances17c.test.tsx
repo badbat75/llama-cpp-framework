@@ -851,6 +851,70 @@ test('16 17c.4a: the Overview tile shows the new instance by the name InstanceLi
   ).not.toContain('lab · lab')
 })
 
+test('16 17c.4a (UL1b): a 201 that draws another id opens the page under the answer’s id, not the id typed, and the port it gives names the page', async () => {
+  const { bff, main } = await overview({
+    instanceCreate: () => {
+      // The manager drew the id `drawn` (UL1b); the list read after the create
+      // holds the record with no port of its own, so the name can only come
+      // from the port the 201 answered.
+      bff.setInstances([
+        RUNNING,
+        {
+          id: 'drawn',
+          engine: 'llama.cpp',
+          state: 'inactive',
+          instanceProfile: 'lab',
+          removable: true,
+        },
+      ])
+      return reply(201, { id: 'drawn', port: 9090 })
+    },
+  })
+  const form = await openForm(main)
+  fill(form, 'lab', 'lab')
+  await waitFor(() => {
+    if (window.location.hash === instanceHref('drawn')) return
+    throw new Error(`the page is at ${window.location.hash}`)
+  })
+  const h1 = await within(main).findByRole('heading', {
+    level: 1,
+    name: en('instance-name-auto', 'llama.cpp', '9090'),
+  })
+  expect(h1, 'the page of the drawn id is named by the 201’s port').toBeTruthy()
+})
+
+test('16 17c.4a (UL1b): a 201 with no id answers no page: the list is read again and the hash stays on the list (missing id)', async () => {
+  const { bff, main } = await overview({
+    instanceCreate: () => reply(201, { port: 9090 }),
+  })
+  const form = await openForm(main)
+  fill(form, 'lab', 'lab')
+  await waitFor(() =>
+    expect(
+      sent(bff, 'GET').filter((c) => c.path === '/api/instances').length,
+      'the list read again',
+    ).toBeGreaterThan(1),
+  )
+  expect(window.location.hash, 'no navigation').toBe('#/')
+  expect(sent(bff, 'POST'), 'one create').toHaveLength(1)
+})
+
+test('16 17c.4a (UL1b): a 201 whose id is not a string answers no page: the list is read again and the hash stays on the list (non-string id)', async () => {
+  const { bff, main } = await overview({
+    instanceCreate: () => reply(201, { id: 7, port: 9090 }),
+  })
+  const form = await openForm(main)
+  fill(form, 'lab', 'lab')
+  await waitFor(() =>
+    expect(
+      sent(bff, 'GET').filter((c) => c.path === '/api/instances').length,
+      'the list read again',
+    ).toBeGreaterThan(1),
+  )
+  expect(window.location.hash, 'no navigation').toBe('#/')
+  expect(sent(bff, 'POST'), 'one create').toHaveLength(1)
+})
+
 // ── 17c.5: the create refusals ────────────────────────────────────────────
 
 test('16 17c.5: a refusal naming field id shows under the ID, and one with no field in the alert (26.15: the create names no field of the select); the form stays open with the values typed', async () => {
