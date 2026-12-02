@@ -3223,7 +3223,7 @@ A GUI download runs as the desktop user into the folder, which on Linux that use
 
 | OS | Path | Created by | Owner and rights |
 | --- | --- | --- | --- |
-| Linux | `/var/lib/private-ai/models` (user, 2026-11-21) | `private-ai-framework-core`, a tmpfiles.d entry `private-ai.conf` applied by its postinst as the engine's is today | `d /var/lib/private-ai 0751 private-ai private-ai -`, `d /var/lib/private-ai/models 2775 private-ai pai -` and `a+ /var/lib/private-ai/models - - - - d:group:pai:rwx` (tmpfiles.d(5): `d` adjusts an existing directory's mode, `a+` adds ACL entries): the instances' account `private-ai` writes (an `hf-repo` download), members of `pai` write (a GUI or `pai` download as themselves), setgid and the default ACL keep what either creates group `pai` and group writable, everyone reads as today's folder does |
+| Linux | `/var/lib/private-ai/models` (user, 2026-11-21) | `private-ai-framework-core`, a tmpfiles.d entry `private-ai.conf` applied by its postinst as the engine's is today | `d /var/lib/private-ai :0751 private-ai private-ai -` (an existing home keeps its mode: "The home's mode" below), `d /var/lib/private-ai/models 2775 private-ai pai -` and `a+ /var/lib/private-ai/models - - - - d:group:pai:rwx` (tmpfiles.d(5): `d` adjusts an existing directory's mode, `a+` adds ACL entries): the instances' account `private-ai` writes (an `hf-repo` download), members of `pai` write (a GUI or `pai` download as themselves), setgid and the default ACL keep what either creates group `pai` and group writable, everyone reads as today's folder does |
 | Windows | `%ProgramData%\private-ai\models` | the framework's MSI | SYSTEM and Administrators full, ALL SERVICES (`S-1-5-80-0`, every instance's virtual account) modify, the local group `pai` modify, Users read; removed only when empty |
 | macOS | per user, `~/.llama.cpp` (today's default, unchanged) | nothing (`pai-config` creates it) | the user |
 
@@ -3232,9 +3232,31 @@ today a `StateDirectory=` of the instance template with `StateDirectoryMode=0750
 re-applies to every listed directory at each instance start (systemd.exec(5), "The innermost specified
 directories will have their access mode adjusted"): a 0751 set by tmpfiles would be undone at the next
 start. So the template lists only the data root, `StateDirectory=private-ai/.local/share/private-ai`
-(still 0750, still re-applied), and the home's mode comes from the tmpfiles line above, 0751. The
+(still 0750, still re-applied), and a new home's mode comes from the tmpfiles line above, 0751. The
 models folder must never be a `StateDirectory=` either: systemd would chown it back to
 `private-ai:private-ai` (same page, the recursive ownership change), dropping the group `pai`.
+
+**The home's mode** (user, 2026-12-03: an existing mode is left alone; never remove a bit). The
+tmpfiles line's mode is `:0751`: `:` applies it only when the folder is created (tmpfiles.d(5);
+systemd 252, its NEWS). The packages are built and documented on Ubuntu 26.04 (systemd 259); an older
+systemd than 252 is not supported by this line (what it does there is not checked). After it, the
+core's `.deb` postinst and rpm `%post` run `chmod o+x /var/lib/private-ai`, which only adds: the 0750
+an earlier instance start left becomes 0751, 0755 stays 0755, and an admin's 0700 becomes 0701 at the next
+core install. Rejected: `0751` (narrows 0755 at each boot), an omitted mode (tmpfiles.d(5): 0755
+for a new folder, listable), an `o::x` ACL line (replaces the `other` entry, so narrows).
+
+| Event | 0755 home (this node) | 0750 home |
+| --- | --- | --- |
+| core install or upgrade | 0755 | 0751 |
+| boot, any `systemd-tmpfiles --create` | 0755 | unchanged |
+| instance start, llama.cpp's unit with F4b | 0755 | unchanged |
+| instance start on an older unit (`StateDirectory=private-ai ...`, 1.1.0+pai2) | **0750** | 0750 |
+
+The last row is today's behaviour and no framework package can stop it: llama.cpp's package first (the
+install order of the reslice), then the core. The data root `.local/share/private-ai` is still a
+`StateDirectory=` at 0750, so systemd re-applies that at each instance start even where an admin opened
+the tree: the snapshots under it are reachable by others until the next start only. What an admin
+opens is the admin's choice, and nothing but that start closes it.
 
 What 0751 exposes and what stays private:
 
@@ -3292,18 +3314,18 @@ lists a node's folder through the manager, so one path serves both).
 - **F2. The clients.** The bff, `pai`, the GUI and the manager callers. Done when: the bff's server read
   has no `ModelsDir` and a body with it saves a file without it; `pai server set ModelsDir x` is refused
   as unknown; the GUI's Server tab has no models field and the Models tab scans `paths::models_dir()`.
-- **F3. Packaging.** `-core`'s tmpfiles entry (the home 0751, the models folder 2775 and its default
+- **F3. Packaging.** `-core`'s tmpfiles entry (a new home 0751, the models folder 2775 and its default
   ACL) and postinst, the instance template's `StateDirectory=` reduced to the data root, the engine's
   models line removed, the shipped defaults without `ModelsDir`; the framework MSI's folder and SDDL,
   `llama.cpp.wxs` without `models\`. Done when: the package content tests show the three tmpfiles
   lines, a `StateDirectory=` that no longer lists `private-ai` alone, and no `/var/lib/llama.cpp/models`;
-  on the user's install, `stat` shows the home 0751 after an instance start and the models folder
+  on the user's install, `stat` shows the home's mode unchanged by an instance start, at least 0751, and the models folder
   `drwxrwsr-x private-ai pai`; the MSI text checks show the
   new folder's SDDL with `pai` and `S-1-5-80-0` modify.
 - **M3** as amended in (3) is built before F1 (order of 2026-11-23); F1 only repoints its folder.
 
 **(5) Decisions (user, 2026-11-21).** 1. Linux path `/var/lib/private-ai/models`, the service user's
-home opened to 0751 as above (the architect had recommended `/var/lib/private-ai-models`). 2. The
+home opened to 0751 as above (amended 2026-12-03: at least that, an existing mode is kept) (the architect had recommended `/var/lib/private-ai-models`). 2. The
 instances and the members of `pai` write. 3. macOS keeps the per-user `~/.llama.cpp`.
 
 **(6) Amendment (user, 2026-12-01): a node setting, filled by UL0's migration, in UL0's deploy.**
@@ -3426,7 +3448,7 @@ In order, each leaving every crate green:
      engine's entry; the core's rpm `%post` runs `systemd-tmpfiles --create private-ai.conf || :` after
      its sysusers line), `linux/package.rs` or `components.rs` only if the rpm's `%files` does not take
      the file by name. Tests look for the header and exactly these lines:
-     `d /var/lib/private-ai 0751 private-ai private-ai -`,
+     `d /var/lib/private-ai :0751 private-ai private-ai -`,
      `d /var/lib/private-ai/models 2775 private-ai pai -`,
      `a+ /var/lib/private-ai/models - - - - d:group:pai:rwx`; for the owner Core and the path in
      `the_system_files_go_to_their_directories_in_their_packages`; for sysusers before tmpfiles in
@@ -3469,11 +3491,15 @@ In order, each leaving every crate green:
      [FormattedSDDLText](https://learn.microsoft.com/en-us/windows/win32/msi/formattedsddltext),
      [sequence](https://learn.microsoft.com/en-us/windows/win32/msi/suggested-installexecutesequence),
      tmpfiles.d(5).
-   - **On this node** (2026-12-02): the home is 0755 because the user ran `chmod -R +xr` on it that day.
-     F4a makes it 0751: a path already known still opens, a listing by others stops. The tmpfiles lines
-     touch neither `.cache` nor the data root, whose modes the `chmod -R` also opened. An instance start
-     before F4b puts the home back to 0750, as it does today, and others lose traversal until the next
-     boot or tmpfiles run.
+   - **On this node**: the home is 0755 (the user's `chmod -R +xr`, 2026-12-02) and stays so ("The
+     home's mode"), except that an instance start before F4b's unit is installed puts it to 0750.
+   - **F4a2** (user, 2026-12-03; `xtask/src/linux/system_files.rs`, `system_files_tests.rs`): the home
+     line's mode `:0751`; `core_tmpfiles`' comment; after the core's own `systemd-tmpfiles --create`
+     (not the engine's), the `.deb` postinst runs
+     `if [ -d "$DPKG_ROOT/var/lib/private-ai" ]; then chmod o+x "$DPKG_ROOT/var/lib/private-ai" || true; fi`
+     and the rpm `%post` `[ ! -d /var/lib/private-ai ] || chmod o+x /var/lib/private-ai || :`. Done
+     when: the line test has `:0751`; both scripts hold that chmod after the tmpfiles call, the core's
+     scripts alone, with no other mode (no `chmod 0751`) for the home; the unit test is unchanged.
    Done when: the Linux and MSI text tests above pass.
 6. **F4b** (`xtask`, `crates/core/defaults/server@default.ini`; llama.cpp's package). The instance
    template's `StateDirectory=` (`system_files.rs` 183) reduced to the data root, the shipped
