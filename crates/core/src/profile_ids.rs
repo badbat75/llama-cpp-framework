@@ -136,6 +136,31 @@ pub fn strip_name_keys(text: &str) -> String {
         .collect()
 }
 
+/// `text` with the lines of `kind`'s name key dropped, every other byte kept:
+/// a copy carries no name, so the profile it makes is named by its id.
+pub fn drop_name_key(text: &str, kind: Kind) -> String {
+    let key = name_key(kind);
+    text.split_inclusive('\n')
+        .filter(|line| !ini::key_of_line(line).is_some_and(|(k, _)| k.eq_ignore_ascii_case(key)))
+        .collect()
+}
+
+/// `text` with the name key of `kind` in each section of `held` set as `held`
+/// has it: `held`'s value, or no line when `held` names none (absent or
+/// blank). A section `held` lacks is left as `text` has it, so a section the
+/// save adds keeps its own name and one the save removed stays removed.
+pub fn keep_names(text: &str, held: &str, kind: Kind) -> String {
+    let key = name_key(kind);
+    ini::parse_sections(held)
+        .into_iter()
+        .fold(text.to_string(), |text, section| {
+            match named_value(&ini::section_keys(held, &section.id), key) {
+                Some(value) => ini::text::set_key(&text, &section.id, key, &value),
+                None => ini::text::remove_key(&text, &section.id, key),
+            }
+        })
+}
+
 /// The rekey map `rekey-map.ini` (the amendment's migration step 2): one
 /// section per kind, `old = <new id>` lines, every new id chosen once.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

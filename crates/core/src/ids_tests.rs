@@ -114,8 +114,7 @@ fn n1_generated_id_accepts_every_drawn_id() {
     }
 }
 
-/// N1 guard: `is_generated_id` refuses an id that is not 8 characters. Green
-/// today only because the stub refuses everything.
+/// N1 guard: `is_generated_id` refuses an id that is not 8 characters.
 #[test]
 fn n1_generated_id_refuses_a_wrong_length() {
     for bad in ["3f9a2c1", "3f9a2c1e0", ""] {
@@ -124,7 +123,7 @@ fn n1_generated_id_refuses_a_wrong_length() {
 }
 
 /// N1 guard: `is_generated_id` refuses an uppercase letter or a character
-/// outside `0-9a-f`. Green today only because the stub refuses everything.
+/// outside `0-9a-f`.
 #[test]
 fn n1_generated_id_refuses_a_character_outside_lowercase_hex() {
     for bad in ["3F9A2C1E", "3f9a2c1g"] {

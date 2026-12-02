@@ -20183,3 +20183,320 @@ pub(crate) fn manager_models_dir_e2e() {
         );
     }
 }
+
+/// N2 criterion: a whole-file save of a server profile or of `models.ini`
+/// keeps the name key the disk holds, whatever the saved text says: an absent
+/// key stays absent on disk, a valued one keeps the disk's value, and a name
+/// the disk has none of is dropped. Every other line of the save lands.
+/// Red today: the save writes the text as sent.
+#[cfg(test)]
+pub(crate) fn n2_save_keeps_the_name_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    let keys_of = |name: &str, section: &str| -> Vec<(String, String)> {
+        let text = std::fs::read_to_string(sys.join(name)).expect("the file");
+        pai_core::ini::section_keys(&text, section)
+    };
+    let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+
+    // ── A server profile: the disk's `Name` is the one kept ────────────────
+    std::fs::write(
+        sys.join("server@default.ini"),
+        "[Server]\nName = Home\nPort = 8080\n",
+    )
+    .expect("the disk");
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "server@default.ini",
+            "[Server]\n; a note\nPort = 9090\n",
+            false
+        ),
+        Ok(()),
+        "a save without the name key"
+    );
+    let got = keys_of("server@default.ini", "Server");
+    assert!(
+        got.contains(&pair("Name", "Home")) && got.contains(&pair("Port", "9090")),
+        "the save without the key drops the disk's name, or the port did not land: {got:?}"
+    );
+    assert!(
+        std::fs::read_to_string(sys.join("server@default.ini"))
+            .unwrap()
+            .contains("; a note"),
+        "a comment of the save did not land"
+    );
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "server@default.ini",
+            "[Server]\nName = Other\nPort = 9090\n",
+            false
+        ),
+        Ok(()),
+    );
+    assert!(
+        keys_of("server@default.ini", "Server").contains(&pair("Name", "Home")),
+        "a save with another value overwrote the disk's name"
+    );
+    std::fs::write(sys.join("server@default.ini"), "[Server]\nPort = 8080\n").expect("the disk");
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "server@default.ini",
+            "[Server]\nName = New\nPort = 9090\n",
+            false
+        ),
+        Ok(()),
+    );
+    assert_eq!(
+        keys_of("server@default.ini", "Server"),
+        vec![pair("Port", "9090")],
+        "a name the disk has none of was written: presence is kept too"
+    );
+
+    // ── models.ini: the section's `display-name` is the one kept ───────────
+    let disk_models = real_model_files(
+        dir.path(),
+        "[Qwen]\nmodel = /models/qwen.gguf\ndisplay-name = Strata\n",
+    );
+    std::fs::write(sys.join("models.ini"), &disk_models).expect("the pool");
+    let save = |text: &str| real_model_files(dir.path(), text);
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "models.ini",
+            &save("[Qwen]\nmodel = /models/qwen.gguf\ntemp = 0.5\n"),
+            false
+        ),
+        Ok(()),
+        "a model save without its display-name"
+    );
+    let got = keys_of("models.ini", "Qwen");
+    assert!(
+        got.contains(&pair("display-name", "Strata")) && got.contains(&pair("temp", "0.5")),
+        "the save without display-name drops the disk's name, or temp did not land: {got:?}"
+    );
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "models.ini",
+            &save("[Qwen]\nmodel = /models/qwen.gguf\ndisplay-name = Other\n"),
+            false
+        ),
+        Ok(()),
+    );
+    assert!(
+        keys_of("models.ini", "Qwen").contains(&pair("display-name", "Strata")),
+        "a model save with another value overwrote the disk's display-name"
+    );
+    std::fs::write(
+        sys.join("models.ini"),
+        save("[Qwen]\nmodel = /models/qwen.gguf\n"),
+    )
+    .expect("the pool");
+    assert_eq!(
+        m.write_file(
+            &alice,
+            "models.ini",
+            &save("[Qwen]\nmodel = /models/qwen.gguf\ndisplay-name = New\n"),
+            false
+        ),
+        Ok(()),
+    );
+    assert!(
+        !keys_of("models.ini", "Qwen")
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("display-name")),
+        "a display-name the disk has none of was written: presence is kept too"
+    );
+}
+
+/// N2 guard: a section new in a save of `models.ini` has no held name, so the
+/// save's own name stands (`Fresh`) and a section without one gets none; a
+/// section the save removes is gone with its name. Green today: the save writes
+/// the text as sent, and this pins that N2 does not change it.
+#[cfg(test)]
+pub(crate) fn n2_models_new_and_removed_sections_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    let disk = real_model_files(
+        dir.path(),
+        "[Old]\nmodel = /models/old.gguf\ndisplay-name = Gone\n",
+    );
+    std::fs::write(sys.join("models.ini"), &disk).expect("the pool");
+    let save = real_model_files(
+        dir.path(),
+        "[Fresh]\nmodel = /models/fresh.gguf\ndisplay-name = Fresh\n\n[Bare]\nmodel = /models/bare.gguf\n",
+    );
+    assert_eq!(
+        m.write_file(&alice, "models.ini", &save, false),
+        Ok(()),
+        "a save with a new section named and one unnamed"
+    );
+    let text = std::fs::read_to_string(sys.join("models.ini")).expect("the pool");
+    let keys = |section: &str| pai_core::ini::section_keys(&text, section);
+    assert!(
+        keys("Fresh").contains(&("display-name".to_string(), "Fresh".to_string())),
+        "a new section's own name was refused or dropped: {text}"
+    );
+    assert!(
+        !keys("Bare")
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("display-name")),
+        "a new section with no name was given one: {text}"
+    );
+    assert!(
+        pai_core::ini::text::section_text(&text, "Old").is_none() && !text.contains("Gone"),
+        "a section the save removed kept its name: {text}"
+    );
+}
+
+/// N2 criterion: a save of a server profile or of `models.ini` whose file on
+/// disk cannot be read as text is refused with the read's kind, and nothing is
+/// written (not the file, not the group's change). Red today: the save writes.
+#[cfg(test)]
+pub(crate) fn n2_unreadable_save_refused_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let alice = Caller(":1.42".into());
+    // Bytes that are no UTF-8: `read_to_string` fails with `InvalidData`.
+    let unreadable: &[u8] = b"[Server]\nName = \xff\xfe\nPort = 8080\n";
+    for name in ["server@default.ini", "models.ini"] {
+        std::fs::write(sys.join(name), unreadable).expect("the disk");
+        let group = FakeGroup::new();
+        let group_calls = group.calls.clone();
+        let m = Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(group);
+        let contents = if name == "models.ini" {
+            real_model_files(dir.path(), "[Qwen]\nmodel = /models/qwen.gguf\n")
+        } else {
+            "[Server]\nPort = 9090\n".to_string()
+        };
+        assert_eq!(
+            m.write_file(&alice, name, &contents, false),
+            Err(ManagerError::Io(std::io::ErrorKind::InvalidData)),
+            "a save over an unreadable {name} is not refused with the read's kind"
+        );
+        assert_eq!(
+            std::fs::read(sys.join(name)).expect("the disk"),
+            unreadable,
+            "a refused save changed {name}"
+        );
+        assert!(
+            group_calls.lock().unwrap().is_empty(),
+            "a refused save of {name} reached the group seam"
+        );
+    }
+}
+
+/// N2 criterion: each of the three copies (a server profile, an instance
+/// profile, a model profile cloned from another) has no name key: the copy
+/// keeps the rest of its source. Red today: each copy carries the source's
+/// name over.
+#[cfg(test)]
+pub(crate) fn n2_copies_drop_the_name_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    let section_has_name = |text: &str, section: &str, key: &str| {
+        pai_core::ini::section_keys(text, section)
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case(key))
+    };
+
+    // ── A server profile copy: `[Server]` has no `Name` ─────────────────────
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nName = Lab\nPort = 9000\n",
+    )
+    .expect("the source");
+    assert_eq!(
+        m.copy_server_profile(&alice, ENGINE, "lab", "copy"),
+        Ok(()),
+        "a server profile copy"
+    );
+    let copy = std::fs::read_to_string(sys.join("server@copy.ini")).expect("the copy");
+    assert!(
+        !section_has_name(&copy, "Server", "Name") && section_has_name(&copy, "Server", "Port"),
+        "the server profile copy carries the source's name, or lost its port: {copy}"
+    );
+
+    // ── An instance profile copy: its own section has no `Name` ─────────────
+    std::fs::write(
+        sys.join("instance-profiles.ini"),
+        "[lab]\nServerProfile = default\nName = Lab\n",
+    )
+    .expect("the pool");
+    assert_eq!(
+        m.copy_instance_profile(&alice, "lab", "copy"),
+        Ok(()),
+        "an instance profile copy"
+    );
+    let pool = std::fs::read_to_string(sys.join("instance-profiles.ini")).expect("the pool");
+    assert!(
+        pai_core::ini::section_keys(&pool, "copy")
+            .contains(&("ServerProfile".to_string(), "default".to_string()))
+            && !section_has_name(&pool, "copy", "Name"),
+        "the instance profile copy carries the source's name: {pool}"
+    );
+
+    // ── A model profile clone: its section has no `display-name` ────────────
+    let models = real_model_files(
+        dir.path(),
+        "[lab]\nmodel = /models/lab.gguf\ndisplay-name = Lab\ntemp = 0.4\n",
+    );
+    std::fs::write(sys.join("models.ini"), &models).expect("the pool");
+    assert_eq!(
+        m.create_model_profile(&alice, "copy", "lab", &[]),
+        Ok(()),
+        "a model profile clone"
+    );
+    let pool = std::fs::read_to_string(sys.join("models.ini")).expect("the pool");
+    assert!(
+        pai_core::ini::section_keys(&pool, "copy")
+            .contains(&("temp".to_string(), "0.4".to_string()))
+            && !section_has_name(&pool, "copy", "display-name"),
+        "the model profile clone carries the source's display-name: {pool}"
+    );
+}

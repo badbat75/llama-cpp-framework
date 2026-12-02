@@ -1114,3 +1114,35 @@ fn manager_ul1b_dbus_create_shape_e2e() {
         crate::manager::dbus::manager_ul1b_dbus_create_shape_e2e,
     );
 }
+
+#[test]
+fn n2_save_keeps_the_name_e2e() {
+    isolated(
+        "tests::n2_save_keeps_the_name_e2e",
+        crate::manager::service::n2_save_keeps_the_name_e2e,
+    );
+}
+
+#[test]
+fn n2_models_new_and_removed_sections_e2e() {
+    isolated(
+        "tests::n2_models_new_and_removed_sections_e2e",
+        crate::manager::service::n2_models_new_and_removed_sections_e2e,
+    );
+}
+
+#[test]
+fn n2_unreadable_save_refused_e2e() {
+    isolated(
+        "tests::n2_unreadable_save_refused_e2e",
+        crate::manager::service::n2_unreadable_save_refused_e2e,
+    );
+}
+
+#[test]
+fn n2_copies_drop_the_name_e2e() {
+    isolated(
+        "tests::n2_copies_drop_the_name_e2e",
+        crate::manager::service::n2_copies_drop_the_name_e2e,
+    );
+}

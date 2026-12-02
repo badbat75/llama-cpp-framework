@@ -1450,6 +1450,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         judge_model_files: bool,
         judge_placement: bool,
     ) -> RenderPass {
+        let kept;
+        let contents = match file {
+            ConfigFile::ServerProfile(_) | ConfigFile::Models => {
+                kept = keep_held_names(file, name, contents)?;
+                kept.as_str()
+            }
+            ConfigFile::ModelsDisabled => contents,
+        };
         check_contents(file, contents, judge_model_files, judge_placement)
             .map_err(ManagerError::Invalid)?;
         if let ConfigFile::ServerProfile(id) = file {
@@ -1584,7 +1592,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if !from.is_empty() {
                 let source = pai_core::ini::text::section_text(&pool, from)
                     .ok_or_else(|| one_value_refusal("no-model-profile-named", from))?;
-                section.push_str(&cloned_section(&source, profile));
+                let clone = cloned_section(&source, profile);
+                section.push_str(&pai_core::profile_ids::drop_name_key(
+                    &clone,
+                    pai_core::profile_ids::Kind::Model,
+                ));
             }
             if !values.is_empty() {
                 if from.is_empty() {
@@ -1932,12 +1944,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// Copies the server profile `from` of the engine `engine` to a new
-    /// profile `profile`, byte for byte. Guarded as a write of a served
+    /// profile `profile`, byte for byte but for its name key. Guarded as a write of a served
     /// file is. The id and target checks are the create's, in its order; the
     /// source's file is read whole and written through the same temp file and
     /// rename, so the copy lands complete. The API key line rides with the
     /// bytes: the manager never hands a key to a client, and a client that
-    /// cannot read a file cannot read the copy. No render, no record, no unit
+    /// cannot read a file cannot read the copy. The name key does not ride: the
+    /// copy has none, and its id names it. No render, no record, no unit
     /// and no state: an instance running on the source keeps running on it.
     pub fn copy_server_profile<W: AsRequester>(
         &self,
@@ -1972,6 +1985,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // source that stopped being text is not a served file.
             let text = String::from_utf8(bytes)
                 .map_err(|_| ManagerError::Io(std::io::ErrorKind::InvalidData))?;
+            let text =
+                pai_core::profile_ids::drop_name_key(&text, pai_core::profile_ids::Kind::Server);
             write_served_file(
                 &path,
                 &ConfigFile::ServerProfile(profile.to_string()),
@@ -2145,7 +2160,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// Copies the instance profile `from` to a new profile `profile`, with
     /// its entry sections. Guarded as a write of a served file is. The id
     /// and target checks are the create's, in its order; the source's own
-    /// section is copied whole with its keys, its header renamed, and each
+    /// section is copied with its keys but its name, its header renamed, and each
     /// entry section is copied whole, raw, in the source's order: the entry's
     /// keys are its state, and a copy carries it. No render, no record, no
     /// unit and no state: the copy names no instance, and an instance running
@@ -2179,7 +2194,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let mut next = text.clone();
             let own = pai_core::ini::text::section_text(&text, from)
                 .ok_or(ManagerError::NoInstanceProfile(from.to_string()))?;
-            next = append_pool_section(&next, &renamed_section(&own, profile));
+            let own = pai_core::profile_ids::drop_name_key(
+                &renamed_section(&own, profile),
+                pai_core::profile_ids::Kind::InstanceProfile,
+            );
+            next = append_pool_section(&next, &own);
             for entry in &row.entries {
                 let body = pai_core::ini::text::section_text(&text, &format!("{from}/{entry}"))
                     .ok_or(ManagerError::Io(std::io::ErrorKind::UnexpectedEof))?;
@@ -6057,6 +6076,23 @@ fn principal_name_is_well_formed(name: &str) -> bool {
 /// name.
 fn read_only_file(name: &str) -> bool {
     name == ASSIGNMENTS_FILE || name == INSTANCES_FILE
+}
+
+/// `contents` with the name key of `file`'s kind set as the file `name` on disk
+/// holds it ([`pai_core::profile_ids::keep_names`]): a save does not rename a
+/// profile, nor name one a file does not name. A file that is not there holds
+/// no name; a read that fails for another reason refuses the save, since the
+/// names cannot be told.
+fn keep_held_names(file: &ConfigFile, name: &str, contents: &str) -> Result<String, ManagerError> {
+    let kind = match file {
+        ConfigFile::ServerProfile(_) => pai_core::profile_ids::Kind::Server,
+        _ => pai_core::profile_ids::Kind::Model,
+    };
+    match std::fs::read_to_string(file_path(name)?) {
+        Ok(held) => Ok(pai_core::profile_ids::keep_names(contents, &held, kind)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(contents.to_string()),
+        Err(e) => Err(ManagerError::Io(e.kind())),
+    }
 }
 
 /// The path of served file `name` in the engine's config directory: a

@@ -608,8 +608,8 @@ fn n1_display_name_reads_the_key_of_its_kind_only() {
     );
 }
 
-/// N1 criterion: a model's name set before the map is kept. Red today: the
-/// apply writes the old name `Alpha` over `display-name`.
+/// N1 criterion: a model's name set before the map is kept. The apply must
+/// not write the old name `Alpha` over `display-name`.
 #[test]
 fn n1_apply_models_keeps_a_name_set_before_the_map() {
     let map = parse_rekey_map(&rekey_map_text());
@@ -621,8 +621,8 @@ fn n1_apply_models_keeps_a_name_set_before_the_map() {
     );
 }
 
-/// N1 criterion: a profile's name set before the map is kept. Red today: the
-/// apply writes the old name `default` over `Name`.
+/// N1 criterion: a profile's name set before the map is kept. The apply must
+/// not write the old name `default` over `Name`.
 #[test]
 fn n1_apply_instance_profiles_keeps_a_name_set_before_the_map() {
     let map = parse_rekey_map(&rekey_map_text());
@@ -634,8 +634,8 @@ fn n1_apply_instance_profiles_keeps_a_name_set_before_the_map() {
     );
 }
 
-/// N1 guard: a profile already at its id keeps its name. Green today: the map
-/// names no id that is already new, so the section is left alone.
+/// N1 guard: a profile already at its id keeps its name: the map names no id
+/// that is already new, so the section is left alone.
 #[test]
 fn n1_apply_instance_profiles_keeps_a_name_on_a_section_at_its_id() {
     let map = parse_rekey_map(&rekey_map_text());
@@ -647,8 +647,8 @@ fn n1_apply_instance_profiles_keeps_a_name_on_a_section_at_its_id() {
     );
 }
 
-/// N1 criterion: a server file's name set before the map is kept. Red today:
-/// the apply writes the old name `default` over `Name`.
+/// N1 criterion: a server file's name set before the map is kept. The apply
+/// must not write the old name `default` over `Name`.
 #[test]
 fn n1_apply_server_file_keeps_a_name_already_set() {
     let before = "[Server]\nName = Home\nport = 9090\n";
@@ -694,5 +694,31 @@ fn n1_second_apply_server_file_keeps_a_name_set_before_the_map() {
     assert_eq!(
         second, once,
         "a second apply changes the server file: {second}"
+    );
+}
+
+/// N1 guard: a blank name is no name, so the apply writes the old name in its
+/// place (`Name =` on a profile section).
+#[test]
+fn n1_apply_instance_profiles_replaces_a_blank_name() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[default]\nServerProfile = default\nName =\n";
+    let after = apply_map_instance_profiles(before, &map);
+    assert!(
+        ini::section_keys(&after, "a5b4c3d2").contains(&pair("Name", "default")),
+        "a blank name is not replaced by the old name: {after}"
+    );
+}
+
+/// N1 guard: a model section already at its id with no `display-name` takes
+/// the old name, as a section not yet at its id does.
+#[test]
+fn n1_apply_models_names_a_section_at_its_id_with_no_name() {
+    let map = parse_rekey_map(&rekey_map_text());
+    let before = "[b07d41aa]\nmodel = /models/alpha.gguf\n";
+    let after = apply_map_models(before, &map);
+    assert!(
+        ini::section_keys(&after, "b07d41aa").contains(&pair("display-name", "Alpha")),
+        "a section at its id with no name did not take the old name: {after}"
     );
 }
