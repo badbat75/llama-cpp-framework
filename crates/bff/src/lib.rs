@@ -189,7 +189,8 @@ pub(crate) fn router_with(
 /// `POST /api/instances` and the removal `DELETE /api/instances/{id}`, its
 /// profile `PUT /api/instances/{id}/profile` and its address
 /// `PUT /api/instances/{id}/address`
-/// (`instances::routes`), the model-profile list
+/// (`instances::routes`), the names of the three pools
+/// `GET /api/profiles/names` (V1e, `names::all`), the model-profile list
 /// `GET /api/profiles/model`, the model profile create `POST /api/profiles/model`,
 /// the model profile save `PUT /api/profiles/model/{id}`, the model profile
 /// removal `DELETE /api/profiles/model/{id}`, its display name
@@ -377,6 +378,12 @@ fn router_with_policy(
             )
         }
     };
+    let profile_names = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: axum::http::HeaderMap| {
+            names::all(connect.clone(), timeout, sessions.clone(), headers)
+        }
+    };
     let model_profiles = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
         move |headers: axum::http::HeaderMap| {
@@ -485,6 +492,7 @@ fn router_with_policy(
             "/api/profiles/model/{id}/name",
             axum::routing::put(rename_model_profile),
         )
+        .route("/api/profiles/names", axum::routing::get(profile_names))
         .merge(control::routes(
             connect.clone(),
             timeout,

@@ -190,3 +190,39 @@ pub(crate) fn created_drawn(drawn: &Mutex<String>) -> Response {
 pub(crate) fn answered(cell: &Mutex<String>) -> String {
     cell.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
+
+/// `GET /api/profiles/names` (V1e): the display names of the three pools,
+/// `{"server", "instance", "model"}`, each `{id: name}`, read from the
+/// manager's `ProfileNames` as the signed-in user in one call. A failure is
+/// answered as the pools' other reads are (`model_profiles::read_answer`).
+pub(crate) async fn all(
+    connect: Connect,
+    timeout: Duration,
+    sessions: Arc<Sessions>,
+    headers: HeaderMap,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let user = identity.user;
+    let task = tokio::task::spawn_blocking(move || -> Result<Vec<ProfileName>, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        client.profile_names()
+    });
+    let outcome = tokio::time::timeout(timeout, task).await;
+    crate::model_profiles::read_answer(&sessions, &session, outcome, |rows| {
+        axum::Json(by_kind(&rows)).into_response()
+    })
+}
+
+/// The names of `rows` by kind: each pool's object holds its profiles' names
+/// keyed by id, and all three keys are there even when a pool is empty.
+fn by_kind(rows: &[ProfileName]) -> Value {
+    let mut out = json!({"server": {}, "instance": {}, "model": {}});
+    for row in rows {
+        if let Some(pool) = out.get_mut(&row.kind) {
+            pool[row.id.as_str()] = json!(row.name);
+        }
+    }
+    out
+}

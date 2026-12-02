@@ -1005,6 +1005,7 @@ async fn every_server_profile_route_needs_a_session() {
         app_for(Fixture::pool(&[("big", 8123), ("default", 8080)]).used(&[("default", "big")]));
     let cookieless: Vec<(Method, String, Option<String>)> = vec![
         (Method::GET, "/api/profiles/server".into(), None),
+        (Method::GET, "/api/profiles/names".into(), None),
         (
             Method::POST,
             "/api/profiles/server".into(),
@@ -1050,6 +1051,7 @@ async fn a_terminated_session_is_refused_on_every_route() {
         (Method::GET, "/api/profiles/server".to_string()),
         (Method::DELETE, "/api/profiles/server/big".to_string()),
         (Method::GET, "/api/profiles/server/big".to_string()),
+        (Method::GET, "/api/profiles/names".to_string()),
         (Method::PUT, "/api/profiles/server/big/name".to_string()),
     ] {
         let before = app.calls().len();
@@ -2804,4 +2806,127 @@ async fn v1bc_a_name_body_that_is_not_json_or_has_a_null_name_is_400() {
         before,
         "a malformed body asked the manager"
     );
+}
+
+// ── V1e: one names read for the app ──────────────────────────────────────
+//
+// `GET /api/profiles/names` answers the manager's `ProfileNames` as the
+// signed-in user: `{"server", "instance", "model"}`, each the display names of
+// that kind's profiles, keyed by id.
+
+/// V1e: the names answer exactly three objects, `server`, `instance` and
+/// `model`, each keyed by id, and the one read is made as the signed-in user.
+#[tokio::test]
+async fn v1e_the_names_answer_three_objects_read_as_the_signed_in_user() {
+    let fixture = Fixture::default().names(&[
+        ("server", "big", "Office"),
+        ("instance", "alpha", "Alpha tuned"),
+        ("model", "alpha1", "Model one"),
+    ]);
+    let seen_as = fixture.names_as.clone();
+    let app = app_for(fixture);
+    let cookie = app.sign_in().await;
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({
+            "server": {"big": "Office"},
+            "instance": {"alpha": "Alpha tuned"},
+            "model": {"alpha1": "Model one"},
+        }),
+        "{}",
+        reply.body
+    );
+    let seen = seen_as.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        seen,
+        vec![Some("alice".to_string())],
+        "the names read is one call as the signed-in user"
+    );
+}
+
+/// V1e: a node with no profiles answers the three keys, each an empty object.
+#[tokio::test]
+async fn v1e_a_node_with_no_profiles_answers_three_empty_objects() {
+    let app = app_for(Fixture::default());
+    let cookie = app.sign_in().await;
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({"server": {}, "instance": {}, "model": {}}),
+        "{}",
+        reply.body
+    );
+}
+
+/// V1e: with no session the names answer 401 `session-required`, and the
+/// manager is never asked.
+#[tokio::test]
+async fn v1e_no_session_is_401_and_asks_nothing() {
+    let app = app_for(Fixture::default().names(&[("server", "big", "Office")]));
+    app.get("/api/profiles/names", None)
+        .await
+        .assert_session_required();
+    app.assert_asked_nothing("GET /api/profiles/names with no session");
+}
+
+/// V1e: a refusal of the signed-in user is 403 `session-not-administrator`, and
+/// the session ends.
+#[tokio::test]
+async fn v1e_a_refusal_of_the_user_is_403_and_ends_the_session() {
+    let app = app_for(Fixture::default().names_fails(ClientError::NotAuthorized));
+    let cookie = app.sign_in().await;
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
+    app.session_of(&cookie).await.assert_session_required();
+}
+
+/// V1e: no manager at all is 503 `client-unavailable`.
+#[tokio::test]
+async fn v1e_no_manager_is_503_client_unavailable() {
+    let app = app_connecting(|_, _, _| Err(ClientError::Unavailable));
+    let cookie = app.sign_in().await;
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    reply.assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]);
+}
+
+/// V1e: a names read that does not answer inside the bff's bound is 503
+/// `client-unavailable`, answered at the bound and not after the manager.
+#[tokio::test]
+async fn v1e_a_names_read_past_the_bound_is_503_client_unavailable() {
+    let app = app_for(Fixture::default().names_hang(Duration::from_millis(600)));
+    let cookie = app.sign_in().await;
+    let started = Instant::now();
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    let took = started.elapsed();
+    reply.assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]);
+    assert!(
+        took < Duration::from_millis(400),
+        "answered after {took:?}, not at the {TIMEOUT:?} bound"
+    );
+}
+
+/// V1e: any other failure of the read is 502 `client-other`, the manager's
+/// detail left out of the body, and the session lives on.
+#[tokio::test]
+async fn v1e_any_other_failure_is_502_client_other_without_the_detail() {
+    let app =
+        app_for(Fixture::default().names_fails(ClientError::Other("the pipe went away".into())));
+    let cookie = app.sign_in().await;
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    reply.assert_error(StatusCode::BAD_GATEWAY, "client-other", &[]);
+    app.session_of(&cookie).await.assert_signed_in_as("alice");
+}
+
+/// V1e: the names read moves the idle deadline as the other reads do: a read
+/// 30 minutes after the sign-in is answered, not refused.
+#[tokio::test]
+async fn v1e_the_names_read_moves_the_idle_deadline() {
+    let app = app_for(Fixture::default().names(&[("server", "big", "Office")]));
+    let cookie = app.sign_in().await;
+    app.clock.advance(SHORT);
+    let reply = app.get("/api/profiles/names", Some(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 }
