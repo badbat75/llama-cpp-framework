@@ -26,7 +26,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Run an OpenCode agent, or a chain of them, as the Bash tool's `run_in_background` command itself:
   never in the foreground (a 40-minute run leaves the session deaf to the user and to peers) and never
   as a `( ... ) &` or `nohup ... &` inside a foreground call (no exit notification). Its exit is the
-  notification (IT-Admin, for the owner, 2026-11-26).
+  notification (IT-Admin, for the owner, 2026-11-26), and it is what shows the run in the user's running
+  table: a `nohup` chain is invisible there (user, 2026-12-02).
 - After each run check `git status` for paths outside the allowed list before reading the report.
 - Give the coder one test file or one criterion group per run, tell it to run the tests and read only
   failing assertions, and stop a run at 2 hours, relaunching from what it saved.
