@@ -1542,103 +1542,139 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
-            // The values, the source and the id are judged before the lock and
-            // before a file is read: they need nothing of the node.
-            for (key, value) in values {
-                create_key_text(key).map_err(ManagerError::Invalid)?;
-                create_value_text(key, value).map_err(ManagerError::Invalid)?;
-            }
-            if !create_source_shape(from, values) {
-                return Err(one_value_refusal("model-profile-bad-source", profile));
-            }
-            pai_core::checks::model_profile_id(profile).map_err(ManagerError::Invalid)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            let dir = crate::paths::engine_config_dir();
-            // A file that is really absent is an empty one; any other read
-            // failure answers its own kind, so a pool that cannot be read is
-            // never replaced with an empty one.
-            let on_disk = |name: &str| -> Result<String, ManagerError> {
-                match std::fs::read_to_string(dir.join(name)) {
-                    Ok(text) => Ok(text),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-                    Err(e) => Err(ManagerError::Io(e.kind())),
-                }
-            };
-            let pool = on_disk("models.ini")?;
-            let holds = |text: &str| pai_core::ini::text::section_text(text, profile).is_some();
-            if holds(&pool) {
-                return Err(one_value_refusal("model-profile-name-taken", profile));
-            }
-            // A key of the entry among the values is refused here, before the
-            // source is read: the new profile is listed in no entry, so such a
-            // key would put a second source of where the weights go in the
-            // pool, where the migration took it out of. A pick takes the three
-            // keys of the model file only, so this reaches a clone's overrides.
-            if let Some((key, _)) = values
-                .iter()
-                .find(|(key, _)| pai_core::checks::placement_key(key))
-            {
-                return Err(one_value_refusal("model-profile-placement-key", key));
-            }
-            // The section to write, at the end of the pool: the source's stay
-            // lines under the new header, the call's keys after them. A clone
-            // takes the line ending of the source's own text, the keys that of
-            // the file being written, the CRLF of a file the install never
-            // wrote.
-            let eol = pai_core::ini::detect_eol(&pool);
-            let mut section = String::new();
-            if !from.is_empty() {
-                let source = pai_core::ini::text::section_text(&pool, from)
-                    .ok_or_else(|| one_value_refusal("no-model-profile-named", from))?;
-                let clone = cloned_section(&source, profile);
-                section.push_str(&pai_core::profile_ids::drop_name_key(
-                    &clone,
-                    pai_core::profile_ids::Kind::Model,
-                ));
-            }
-            if !values.is_empty() {
-                if from.is_empty() {
-                    section.push_str(&format!("[{profile}]{eol}"));
-                }
-                let mut keys: Vec<&(String, String)> = values.iter().collect();
-                keys.sort_by(|a, b| a.0.cmp(&b.0));
-                for (key, value) in keys {
-                    section.push_str(&format!("{key} = {value}{eol}"));
-                }
-            }
-            let mut after = pool;
-            if !after.is_empty() && !after.ends_with('\n') {
-                after.push_str(eol);
-            }
-            after.push_str(&section);
-            // The content checks of a pool write, then the write itself, and no
-            // render: the new profile is listed in no entry, so it is in no
-            // instance's render, and the write changes no render (its model
-            // file, its devices and its memory are judged when an entry lists
-            // it). A render pass here would rewrite renders this call has no
-            // part in.
-            check_contents(
-                &ConfigFile::Models,
-                &after,
-                MODEL_FILES_SKIP,
-                PLACEMENT_SKIP,
-            )
-            .map_err(ManagerError::Invalid)?;
-            std::fs::create_dir_all(&dir).map_err(&io)?;
-            write_served_file(
-                &dir.join("models.ini"),
-                &ConfigFile::Models,
-                &after,
-                &*self.group,
-            )
-            .map_err(&io)?;
-            Ok(())
+            self.write_model_profile(profile, None, from, values)
         };
         let answer = run();
         self.record_action("create_model_profile", profile, Some(&who), &answer);
         answer
+    }
+
+    /// The write the model creates share (N5), under the `writing` lock the
+    /// caller holds: the values, the source and the id are judged before a file
+    /// is read; a name, when given, is the `display-name` line of the new
+    /// section and is judged by the name rule and unique among the display names
+    /// of the pool's profiles, before anything is written. The rest is the
+    /// create's: the section is written at the end of the pool, and nothing
+    /// renders.
+    fn write_model_profile(
+        &self,
+        profile: &str,
+        name: Option<&str>,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<(), ManagerError> {
+        let mut all = values.to_vec();
+        if let Some(name) = name {
+            all.push((
+                pai_core::profile_ids::name_key(pai_core::profile_ids::Kind::Model).to_string(),
+                name.to_string(),
+            ));
+        }
+        let values = all.as_slice();
+        for (key, value) in values {
+            create_key_text(key).map_err(ManagerError::Invalid)?;
+            create_value_text(key, value).map_err(ManagerError::Invalid)?;
+        }
+        if !create_source_shape(from, values) {
+            return Err(one_value_refusal("model-profile-bad-source", profile));
+        }
+        pai_core::checks::model_profile_id(profile).map_err(ManagerError::Invalid)?;
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let dir = crate::paths::engine_config_dir();
+        let pool = read_models_pool()?;
+        let holds = |text: &str| pai_core::ini::text::section_text(text, profile).is_some();
+        if holds(&pool) {
+            return Err(one_value_refusal("model-profile-name-taken", profile));
+        }
+        if let Some(name) = name {
+            use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
+            check_name(Kind::Model, name).map_err(ManagerError::Invalid)?;
+            let others: Vec<String> = pai_core::ini::parse_sections(&pool)
+                .into_iter()
+                .map(|section| {
+                    display_name(
+                        &pai_core::ini::section_keys(&pool, &section.id),
+                        Kind::Model,
+                        &section.id,
+                    )
+                })
+                .collect();
+            check_names_unique(name, others).map_err(ManagerError::Invalid)?;
+        }
+        // A key of the entry among the values is refused here, before the
+        // source is read: the new profile is listed in no entry, so such a
+        // key would put a second source of where the weights go in the
+        // pool, where the migration took it out of. A pick takes the three
+        // keys of the model file only, so this reaches a clone's overrides.
+        if let Some((key, _)) = values
+            .iter()
+            .find(|(key, _)| pai_core::checks::placement_key(key))
+        {
+            return Err(one_value_refusal("model-profile-placement-key", key));
+        }
+        // The section to write, at the end of the pool: the source's stay
+        // lines under the new header, the call's keys after them. A clone
+        // takes the line ending of the source's own text, the keys that of
+        // the file being written, the CRLF of a file the install never
+        // wrote.
+        let eol = pai_core::ini::detect_eol(&pool);
+        let mut section = String::new();
+        if !from.is_empty() {
+            let source = pai_core::ini::text::section_text(&pool, from)
+                .ok_or_else(|| one_value_refusal("no-model-profile-named", from))?;
+            let clone = cloned_section(&source, profile);
+            section.push_str(&pai_core::profile_ids::drop_name_key(
+                &clone,
+                pai_core::profile_ids::Kind::Model,
+            ));
+        }
+        if !values.is_empty() {
+            if from.is_empty() {
+                section.push_str(&format!("[{profile}]{eol}"));
+            }
+            let mut keys: Vec<&(String, String)> = values.iter().collect();
+            keys.sort_by(|a, b| a.0.cmp(&b.0));
+            for (key, value) in keys {
+                section.push_str(&format!("{key} = {value}{eol}"));
+            }
+        }
+        let mut after = pool;
+        if !after.is_empty() && !after.ends_with('\n') {
+            after.push_str(eol);
+        }
+        after.push_str(&section);
+        // The content checks of a pool write, then the write itself, and no
+        // render: the new profile is listed in no entry, so it is in no
+        // instance's render, and the write changes no render (its model
+        // file, its devices and its memory are judged when an entry lists
+        // it). A render pass here would rewrite renders this call has no
+        // part in.
+        check_contents(
+            &ConfigFile::Models,
+            &after,
+            MODEL_FILES_SKIP,
+            PLACEMENT_SKIP,
+        )
+        .map_err(ManagerError::Invalid)?;
+        std::fs::create_dir_all(&dir).map_err(&io)?;
+        write_served_file(
+            &dir.join("models.ini"),
+            &ConfigFile::Models,
+            &after,
+            &*self.group,
+        )
+        .map_err(&io)?;
+        Ok(())
+    }
+
+    /// The id of a new model profile (N5): drawn as [`Self::generated_id`] draws
+    /// one, over the sections of `models.ini`, so a section the file holds is
+    /// taken and drawn again. The caller holds the `writing` lock.
+    fn draw_model_profile_id(&self) -> Result<String, ManagerError> {
+        let pool = read_models_pool()?;
+        self.draw_id(|id| pai_core::ini::text::section_text(&pool, id).is_some())
     }
 
     /// Removes the model profile `profile` from `models.ini`, the one pool: only
@@ -2109,29 +2145,307 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
-            // The name rule `config_file` applies to `server@<x>.ini`: no name
-            // builds a path outside the engine's directory.
-            let path = crate::paths::instance_ini(profile)
-                .ok_or_else(|| one_value_refusal("server-profile-bad-id", profile))?;
-            if std::fs::symlink_metadata(&path).is_ok() {
-                return Err(ManagerError::ServerProfileExists(profile.to_string()));
-            }
-            let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            std::fs::create_dir_all(crate::paths::engine_config_dir()).map_err(io)?;
-            let cfg = crate::server_cfg::ServerConfig {
-                port: port.map(i32::from),
-                ..Default::default()
-            };
-            write_served_file(
-                &path,
-                &ConfigFile::ServerProfile(profile.to_string()),
-                &crate::server_cfg::render_for(&cfg, true),
-                &*self.group,
-            )
-            .map_err(io)
+            self.write_new_server_profile(profile, None, NewServer::Fresh(port))
         };
         let answer = run();
         self.record_action("create_server_profile", profile, Some(&who), &answer);
+        answer
+    }
+
+    /// The create of a server profile whose id the manager draws (N5): the id
+    /// is drawn by [`Self::draw_server_profile_id`] under the `writing` lock, and
+    /// the profile is written with the name `name`, judged as
+    /// [`write_new_server_profile`] judges it. A copy of the profile `from` is
+    /// written when `from` is not empty, without its name, and with `name`; an
+    /// empty `from` is a new profile. The answer is the id. One action record
+    /// for the call, targeted at the drawn id once one is drawn. Guarded as the
+    /// create and the copy it reuses are.
+    pub fn create_server_profile_named<W: AsRequester>(
+        &self,
+        who: &W,
+        engine: &str,
+        name: &str,
+        from: &str,
+    ) -> Result<String, ManagerError> {
+        let who = who.as_requester();
+        let mut drawn = String::new();
+        let mut run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            // A poisoned lock is taken over: it guards no data of its own.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            known_engine(engine)?;
+            drawn = self.draw_server_profile_id()?;
+            let source = if from.is_empty() {
+                NewServer::Fresh(None)
+            } else {
+                NewServer::Copy(from)
+            };
+            self.write_new_server_profile(&drawn, Some(name), source)
+        };
+        let answer = run().map(|()| drawn.clone());
+        let action = if from.is_empty() {
+            "create_server_profile"
+        } else {
+            "copy_server_profile"
+        };
+        self.record_action(action, &drawn, Some(&who), &answer);
+        answer
+    }
+
+    /// The write the server creates share (N5): the target checks of the create
+    /// in their order (the id rule, then no entry at the name, a dangling link
+    /// included), then the name when one is given, judged before anything is
+    /// written by the name rule and unique among the display names of the
+    /// server profiles, then the file. A fresh file is the render the create
+    /// writes; a copy is the bytes of `from` with its name key dropped, the
+    /// source read as the copy reads it. The name, when given, is set as the
+    /// name key. The caller holds the `writing` lock. The bytes are written as
+    /// a save writes them ([`write_served_file`]).
+    fn write_new_server_profile(
+        &self,
+        profile: &str,
+        name: Option<&str>,
+        source: NewServer<'_>,
+    ) -> Result<(), ManagerError> {
+        use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        // The name rule `config_file` applies to `server@<x>.ini`: no name
+        // builds a path outside the engine's directory.
+        let path = crate::paths::instance_ini(profile)
+            .ok_or_else(|| one_value_refusal("server-profile-bad-id", profile))?;
+        if std::fs::symlink_metadata(&path).is_ok() {
+            return Err(ManagerError::ServerProfileExists(profile.to_string()));
+        }
+        if let Some(name) = name {
+            check_name(Kind::Server, name).map_err(ManagerError::Invalid)?;
+            let dir = crate::paths::engine_config_dir();
+            let others = if dir.is_dir() {
+                server_profile_keys(&dir)?
+            } else {
+                Vec::new()
+            };
+            let taken = others
+                .iter()
+                .map(|(id, keys)| display_name(keys, Kind::Server, id));
+            check_names_unique(name, taken).map_err(ManagerError::Invalid)?;
+        }
+        let text = match source {
+            NewServer::Fresh(port) => {
+                std::fs::create_dir_all(crate::paths::engine_config_dir()).map_err(io)?;
+                let cfg = crate::server_cfg::ServerConfig {
+                    port: port.map(i32::from),
+                    ..Default::default()
+                };
+                crate::server_cfg::render_for(&cfg, true)
+            }
+            NewServer::Copy(from) => {
+                // A source name the rule refuses is a source with no file: the
+                // delete answers it the same way.
+                let source = crate::paths::instance_ini(from)
+                    .ok_or_else(|| ManagerError::NoServerProfile(from.to_string()))?;
+                let bytes = std::fs::read(&source).map_err(|e| match e.kind() {
+                    std::io::ErrorKind::NotFound => ManagerError::NoServerProfile(from.to_string()),
+                    other => ManagerError::Io(other),
+                })?;
+                // The bytes are text: the served-file write takes a text, and a
+                // source that stopped being text is not a served file.
+                let text = String::from_utf8(bytes)
+                    .map_err(|_| ManagerError::Io(std::io::ErrorKind::InvalidData))?;
+                pai_core::profile_ids::drop_name_key(&text, Kind::Server)
+            }
+        };
+        let text = match name {
+            Some(name) => pai_core::ini::text::set_key(
+                &text,
+                "Server",
+                pai_core::profile_ids::name_key(Kind::Server),
+                name,
+            ),
+            None => text,
+        };
+        write_served_file(
+            &path,
+            &ConfigFile::ServerProfile(profile.to_string()),
+            &text,
+            &*self.group,
+        )
+        .map_err(io)
+    }
+
+    /// The id of a new server profile (N5): drawn as [`Self::generated_id`]
+    /// draws one, over the ids of the kind, so a `server@<id>.ini` entry on
+    /// disk, a dangling link included, is taken and drawn again. The caller
+    /// holds the `writing` lock.
+    fn draw_server_profile_id(&self) -> Result<String, ManagerError> {
+        self.draw_id(|id| {
+            crate::paths::instance_ini(id)
+                .is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+        })
+    }
+
+    /// The create of an instance profile whose id the manager draws (N5): the
+    /// id is drawn by [`Self::draw_instance_profile_id`] under the `writing`
+    /// lock and the profile is written with the name `name`, judged as
+    /// [`Self::write_new_instance_profile`] judges it. A copy of the profile
+    /// `from` is written when `from` is not empty, with its entries and without
+    /// its name; an empty `from` is a new profile running `server_profile`. The
+    /// answer is the id. One action record for the call, targeted at the drawn
+    /// id once one is drawn.
+    pub fn create_instance_profile_named<W: AsRequester>(
+        &self,
+        who: &W,
+        name: &str,
+        server_profile: &str,
+        from: &str,
+    ) -> Result<String, ManagerError> {
+        let who = who.as_requester();
+        let mut drawn = String::new();
+        let mut run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            drawn = self.draw_instance_profile_id()?;
+            let source = if from.is_empty() {
+                NewInstance::Fresh { server_profile }
+            } else {
+                NewInstance::Copy(from)
+            };
+            self.write_new_instance_profile(&drawn, Some(name), source)
+        };
+        let answer = run().map(|()| drawn.clone());
+        let action = if from.is_empty() {
+            "create_instance_profile"
+        } else {
+            "copy_instance_profile"
+        };
+        self.record_action(action, &drawn, Some(&who), &answer);
+        answer
+    }
+
+    /// The write the instance creates share (N5): the id rule and the check
+    /// that no profile of the pool has the id, then the name when one is given,
+    /// judged before anything is written by the name rule and unique among the
+    /// display names of the pool's profiles. A fresh profile is appended to the
+    /// pool as the create appends it and renders the instances that run it (no
+    /// instance runs a new profile, so the render is the create's); a copy is
+    /// the source's own section and its entries, appended without a render.
+    /// The name, when given, is set as the name key of the profile's section.
+    /// The caller holds the `writing` lock.
+    fn write_new_instance_profile(
+        &self,
+        profile: &str,
+        name: Option<&str>,
+        source: NewInstance<'_>,
+    ) -> Result<(), ManagerError> {
+        use pai_core::profile_ids::{check_name, check_names_unique, display_name, Kind};
+        if !crate::paths::valid_instance_id(profile) {
+            return Err(one_value_refusal("instance-profile-bad-id", profile));
+        }
+        let text = self.pool_text()?;
+        let rows = profile_rows(&text);
+        if rows.iter().any(|row| row.id == profile) {
+            return Err(ManagerError::InstanceProfileExists(profile.to_string()));
+        }
+        if let Some(name) = name {
+            check_name(Kind::InstanceProfile, name).map_err(ManagerError::Invalid)?;
+            let others = rows.iter().map(|row| {
+                display_name(
+                    &pai_core::ini::section_keys(&text, &row.id),
+                    Kind::InstanceProfile,
+                    &row.id,
+                )
+            });
+            check_names_unique(name, others).map_err(ManagerError::Invalid)?;
+        }
+        let named = |next: String| match name {
+            Some(name) => pai_core::ini::text::set_key(
+                &next,
+                profile,
+                pai_core::profile_ids::name_key(Kind::InstanceProfile),
+                name,
+            ),
+            None => next,
+        };
+        match source {
+            NewInstance::Fresh { server_profile } => {
+                let no_profile = || ManagerError::NoServerProfile(server_profile.to_string());
+                let path = crate::paths::instance_ini(server_profile).ok_or_else(no_profile)?;
+                if std::fs::symlink_metadata(&path).is_err() {
+                    return Err(no_profile());
+                }
+                let next = pai_core::instance_profiles::add_profile(&text, profile, server_profile);
+                self.write_pool(&text, &named(next)).map(|_| ())
+            }
+            NewInstance::Copy(from) => {
+                let row = rows
+                    .iter()
+                    .find(|row| row.id == from)
+                    .ok_or_else(|| ManagerError::NoInstanceProfile(from.to_string()))?;
+                // The source's sections, cut from no text: the copy appends to the
+                // pool text it read under this lock, and every read of the pool
+                // takes the same lock, so no write moves that text. The profile's
+                // own section first, then its entries in the source's order.
+                let mut next = text.clone();
+                let own = pai_core::ini::text::section_text(&text, from)
+                    .ok_or(ManagerError::NoInstanceProfile(from.to_string()))?;
+                let own = pai_core::profile_ids::drop_name_key(
+                    &renamed_section(&own, profile),
+                    Kind::InstanceProfile,
+                );
+                next = append_pool_section(&next, &own);
+                for entry in &row.entries {
+                    let body = pai_core::ini::text::section_text(&text, &format!("{from}/{entry}"))
+                        .ok_or(ManagerError::Io(std::io::ErrorKind::UnexpectedEof))?;
+                    let name = format!("{profile}/{entry}");
+                    next = append_pool_section(&next, &renamed_section(&body, &name));
+                }
+                // No render: the new profile runs no instance, and the instance
+                // that runs the source keeps running it.
+                self.write_pool_quiet(&named(next))
+            }
+        }
+    }
+
+    /// The id of a new instance profile (N5): drawn as [`Self::generated_id`]
+    /// draws one, over the profiles of the pool, so a profile the pool holds is
+    /// taken and drawn again. The caller holds the `writing` lock.
+    fn draw_instance_profile_id(&self) -> Result<String, ManagerError> {
+        let rows = profile_rows(&self.pool_text()?);
+        self.draw_id(|id| rows.iter().any(|row| row.id.eq_ignore_ascii_case(id)))
+    }
+
+    /// The create of a model profile whose id the manager draws (N5): the id is
+    /// drawn by [`Self::draw_model_profile_id`] under the `writing` lock, and the
+    /// profile is written with the display name `name`, judged as
+    /// [`Self::write_model_profile`] judges it. A clone of the profile `from` is
+    /// written when `from` is not empty (its values as the create takes them);
+    /// the answer is the id. One action record for the call, targeted at the
+    /// drawn id once one is drawn.
+    pub fn create_model_profile_named<W: AsRequester>(
+        &self,
+        who: &W,
+        name: &str,
+        from: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ManagerError> {
+        let who = who.as_requester();
+        let mut drawn = String::new();
+        let mut run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            // The name arrives as `name`, once: a `display-name` among the values
+            // would name the profile twice. Refused before an id is drawn.
+            let name_key = pai_core::profile_ids::name_key(pai_core::profile_ids::Kind::Model);
+            if let Some((key, _)) = values
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name_key))
+            {
+                return Err(one_value_refusal("model-profile-name-key", key));
+            }
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            drawn = self.draw_model_profile_id()?;
+            self.write_model_profile(&drawn, Some(name), from, values)
+        };
+        let answer = run().map(|()| drawn.clone());
+        self.record_action("create_model_profile", &drawn, Some(&who), &answer);
         answer
     }
 
@@ -2202,36 +2516,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             known_engine(engine)?;
-            let io = |e: std::io::Error| ManagerError::Io(e.kind());
-            // The name rule `config_file` applies to `server@<x>.ini`: no name
-            // builds a path outside the engine's directory, and the target
-            // check that follows is the create's.
-            let path = crate::paths::instance_ini(profile)
-                .ok_or_else(|| one_value_refusal("server-profile-bad-id", profile))?;
-            if std::fs::symlink_metadata(&path).is_ok() {
-                return Err(ManagerError::ServerProfileExists(profile.to_string()));
-            }
-            // A source name the rule refuses is a source with no file: the
-            // delete answers it the same way.
-            let source = crate::paths::instance_ini(from)
-                .ok_or_else(|| ManagerError::NoServerProfile(from.to_string()))?;
-            let bytes = std::fs::read(&source).map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound => ManagerError::NoServerProfile(from.to_string()),
-                other => ManagerError::Io(other),
-            })?;
-            // The bytes are text: the served-file write takes a text, and a
-            // source that stopped being text is not a served file.
-            let text = String::from_utf8(bytes)
-                .map_err(|_| ManagerError::Io(std::io::ErrorKind::InvalidData))?;
-            let text =
-                pai_core::profile_ids::drop_name_key(&text, pai_core::profile_ids::Kind::Server);
-            write_served_file(
-                &path,
-                &ConfigFile::ServerProfile(profile.to_string()),
-                &text,
-                &*self.group,
-            )
-            .map_err(io)
+            self.write_new_server_profile(profile, None, NewServer::Copy(from))
         };
         let answer = run();
         self.record_action("copy_server_profile", profile, Some(&who), &answer);
@@ -2306,23 +2591,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            if !crate::paths::valid_instance_id(profile) {
-                return Err(one_value_refusal("instance-profile-bad-id", profile));
-            }
-            let text = self.pool_text()?;
-            if profile_rows(&text).iter().any(|row| row.id == profile) {
-                return Err(ManagerError::InstanceProfileExists(profile.to_string()));
-            }
-            let no_profile = || ManagerError::NoServerProfile(server_profile.to_string());
-            let path = crate::paths::instance_ini(server_profile).ok_or_else(no_profile)?;
-            if std::fs::symlink_metadata(&path).is_err() {
-                return Err(no_profile());
-            }
-            self.write_pool(
-                &text,
-                &pai_core::instance_profiles::add_profile(&text, profile, server_profile),
-            )
-            .map(|_| ())
+            self.write_new_instance_profile(profile, None, NewInstance::Fresh { server_profile })
         };
         let answer = run();
         self.record_action("create_instance_profile", profile, Some(&who), &answer);
@@ -2413,39 +2682,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            if !crate::paths::valid_instance_id(profile) {
-                return Err(one_value_refusal("instance-profile-bad-id", profile));
-            }
-            let text = self.pool_text()?;
-            let rows = profile_rows(&text);
-            if rows.iter().any(|row| row.id == profile) {
-                return Err(ManagerError::InstanceProfileExists(profile.to_string()));
-            }
-            let row = rows
-                .iter()
-                .find(|row| row.id == from)
-                .ok_or_else(|| ManagerError::NoInstanceProfile(from.to_string()))?;
-            // The source's sections, cut from no text: the copy appends to the
-            // pool text it read under this lock, and every read of the pool
-            // takes the same lock, so no write moves that text. The profile's
-            // own section first, then its entries in the source's order.
-            let mut next = text.clone();
-            let own = pai_core::ini::text::section_text(&text, from)
-                .ok_or(ManagerError::NoInstanceProfile(from.to_string()))?;
-            let own = pai_core::profile_ids::drop_name_key(
-                &renamed_section(&own, profile),
-                pai_core::profile_ids::Kind::InstanceProfile,
-            );
-            next = append_pool_section(&next, &own);
-            for entry in &row.entries {
-                let body = pai_core::ini::text::section_text(&text, &format!("{from}/{entry}"))
-                    .ok_or(ManagerError::Io(std::io::ErrorKind::UnexpectedEof))?;
-                let name = format!("{profile}/{entry}");
-                next = append_pool_section(&next, &renamed_section(&body, &name));
-            }
-            // No render: the new profile runs no instance, and the instance
-            // that runs the source keeps running it.
-            self.write_pool_quiet(&next)
+            self.write_new_instance_profile(profile, None, NewInstance::Copy(from))
         };
         let answer = run();
         self.record_action("copy_instance_profile", profile, Some(&who), &answer);
@@ -3263,11 +3500,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// that race cannot take one id. A source that runs out is refused with no
     /// byte written: a node cannot name an instance it cannot draw a name for.
     fn generated_id(&self, record: &str) -> Result<String, ManagerError> {
-        let taken = |id: &str| {
+        self.draw_id(|id| {
             pai_core::ini::parse_sections(record)
                 .iter()
                 .any(|section| section.id == id)
-        };
+        })
+    }
+
+    /// The first id the source draws that `taken` does not name, at most
+    /// [`ID_DRAW_MAX`] draws ([`pai_core::ids::generate_id`]); the caller holds
+    /// the `writing` lock. A source that runs out is refused with no byte
+    /// written.
+    fn draw_id(&self, taken: impl Fn(&str) -> bool) -> Result<String, ManagerError> {
         let mut draws = std::iter::from_fn(|| (self.id_random)()).take(ID_DRAW_MAX);
         pai_core::ids::generate_id(taken, &mut draws).ok_or_else(|| {
             ManagerError::Invalid(pai_core::checks::Refusal {
@@ -5322,6 +5566,17 @@ fn instance_profile_of(record: &str, id: &str) -> Option<String> {
     record_key(record, id, INSTANCE_PROFILE_KEY)
 }
 
+/// The text of `models.ini`: a file really absent is an empty one, and any
+/// other read failure answers its own kind, so a file that cannot be read is
+/// never replaced with an empty one (N5).
+fn read_models_pool() -> Result<String, ManagerError> {
+    match std::fs::read_to_string(crate::paths::engine_config_dir().join("models.ini")) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(ManagerError::Io(e.kind())),
+    }
+}
+
 /// The instance profile pool `instance-profiles.ini`, read as [`read_record`]
 /// reads the record: a file the install has none of reads as an empty one, and
 /// every other failure is the verb's own answer before anything is written.
@@ -5344,11 +5599,32 @@ fn server_profile_keys(dir: &std::path::Path) -> Result<ServerProfileKeys, Manag
     for entry in std::fs::read_dir(dir).map_err(io)?.flatten() {
         let file = entry.file_name().to_string_lossy().into_owned();
         if let Some(ConfigFile::ServerProfile(id)) = config_file(&file) {
-            let text = std::fs::read_to_string(entry.path()).map_err(io)?;
+            // A dangling link has no target to read, so it holds no name; any
+            // other read failure is the caller's.
+            let text = match std::fs::read_to_string(entry.path()) {
+                Ok(text) => text,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(io(e)),
+            };
             out.push((id, pai_core::ini::section_keys(&text, "Server")));
         }
     }
     Ok(out)
+}
+
+/// What a new instance profile is written from (N5): a new section running
+/// `server_profile`, or a copy of the profile `from` with its entries.
+enum NewInstance<'a> {
+    Fresh { server_profile: &'a str },
+    Copy(&'a str),
+}
+
+/// What a new server profile file is written from (N5): a fresh render with the
+/// port the create gives, or the bytes of the source profile with its name key
+/// dropped (the copy).
+enum NewServer<'a> {
+    Fresh(Option<u16>),
+    Copy(&'a str),
 }
 
 /// `text` with `name` set as the name key of `kind` in `section` (N3): the

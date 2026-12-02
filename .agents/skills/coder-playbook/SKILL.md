@@ -191,6 +191,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
   enabled.
 
 ## Pitfalls
+- A new manager refusal needs its `cli.toml` text, its `checks::KEYS` entry and its `Refusal::text` arm in the same slice, never a neighbour's key. A shared write body assumes the `writing` lock: its caller takes it.
 - A new file under `usr/lib` in xtask falls to the engine in `components::of`: give it its owner there.
 - `service.rs` in pai-manager may hold no `strings::fill(` (`manager_action_log_e2e` pins it): a notice's text needs a helper in `manager.rs`.
 - An effect that moves focus after an async read moves it only when `document.activeElement` is the control it belongs to or `body`, never from where the user went.

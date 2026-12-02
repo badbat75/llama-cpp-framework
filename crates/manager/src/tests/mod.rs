@@ -264,6 +264,30 @@ fn n3_instance_profile_name_e2e() {
 }
 
 #[test]
+fn n5_server_profile_create_e2e() {
+    isolated(
+        "tests::n5_server_profile_create_e2e",
+        crate::manager::service::manager_n5_server_profile_create_e2e,
+    );
+}
+
+#[test]
+fn n5_instance_profile_create_e2e() {
+    isolated(
+        "tests::n5_instance_profile_create_e2e",
+        crate::manager::service::manager_n5_instance_profile_create_e2e,
+    );
+}
+
+#[test]
+fn n5_model_profile_create_e2e() {
+    isolated(
+        "tests::n5_model_profile_create_e2e",
+        crate::manager::service::manager_n5_model_profile_create_e2e,
+    );
+}
+
+#[test]
 fn manager_server_profile_crud_e2e() {
     // ── Manager core: creating and deleting the node's server profiles ────
     isolated(

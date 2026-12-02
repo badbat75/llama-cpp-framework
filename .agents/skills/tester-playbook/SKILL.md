@@ -203,6 +203,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   `local_addr()`, and skip with `eprintln!` when it fails.
 
 ## Pitfalls
+- A variable used only inside `#[cfg(unix)]` is bound inside it, or the Windows clippy fails.
 - Core pipe tests wrap every reply in `{"ok": ...}` or `{"error": ...}`, or it is `Other` for the wrong reason; the acting form of a bus or pipe phase needs `.with_passwords(FakePasswords::new())`.
 - `ini::text::set_key` appends a missing key at the section's end, and a render names a model by its display name: write expected texts accordingly. A refused caller's action record reads `outcome=refused`.
 - A shipped file that changes: grep its `include_str!` in every crate's tests (`crates/bff/tests/server.rs` pins a hash of the Linux `server@default.ini`) and run those crates too.

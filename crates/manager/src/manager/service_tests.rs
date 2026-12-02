@@ -21441,3 +21441,652 @@ pub(crate) fn n4_profile_names_e2e() {
         "a missing engine folder lists no profile"
     );
 }
+
+/// Sorted names of the entries of `dir`, empty when it is absent (N5).
+fn n5_listing(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// N5: `create_server_profile_named(engine, name, from)` draws the id of a new
+/// server profile: 8 hex digits, no `server@<id>.ini` on disk holding it
+/// (`ARCHITECTURE.md`, "Amendment: UR2, F2c, F3b, F3c, F5 and UL0 resliced",
+/// item 5). A new profile is written as `create_server_profile` writes it, with
+/// its name key; a copy takes the new name and not the source's. A clash, an
+/// empty name, an unknown source and a non-member write nothing.
+pub(crate) fn manager_n5_server_profile_create_e2e() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let desktop = Caller(":1.42".into());
+    let manager = |allow: bool, log: FakeActionLog, group: FakeGroup, draws: &'static [[u8; 4]]| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(group)
+        .with_log(log)
+        .with_id_random(Draws(draws).call())
+    };
+    let read = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
+
+    // 1. A new profile: a drawn id of 8 hex digits, its name key, the rest as
+    // the create writes it, the file's mode and group as the create pins them.
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let (lines, calls) = (log.lines.clone(), group.calls.clone());
+    let m = manager(true, log, group, &[[0x0a, 0x1b, 0x2c, 0x3d]]);
+    let id = m
+        .create_server_profile_named(&desktop, "llama.cpp", "Office", "")
+        .expect("a new server profile with a name");
+    assert!(
+        pai_core::ids::is_generated_id(&id),
+        "N5: the id is 8 hex digits: {id:?}"
+    );
+    assert_eq!(id, "0a1b2c3d", "N5: the id is the first draw");
+    let written = read(&format!("server@{id}.ini"));
+    assert!(
+        pai_core::ini::section_keys(&written, "Server")
+            .contains(&("Name".to_string(), "Office".to_string())),
+        "N5: the name key is written: {written}"
+    );
+    let g = calls.lock().unwrap().clone();
+    assert_eq!(g.len(), 1, "N5: the group is set once, on the way in");
+    assert_eq!(g[0].group, INSTANCE_GROUP, "N5: the group of a served file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = sys.join(format!("server@{id}.ini"));
+        assert_eq!(
+            std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o7777,
+            0o640,
+            "N5: the file's mode is the create's"
+        );
+    }
+    assert_eq!(
+        lines.lock().unwrap().clone(),
+        vec![format!(
+            r#"action="create_server_profile" target="{id}" caller=":1.42" principal=- outcome=ok"#
+        )],
+        "N5: one action record, targeted at the drawn id"
+    );
+    let plain = manager(true, FakeActionLog::new(), FakeGroup::new(), &[]);
+    plain
+        .create_server_profile(&desktop, "llama.cpp", "plain", None)
+        .expect("the sibling create");
+    let keys_without_name = |text: &str| -> Vec<(String, String)> {
+        pai_core::ini::section_keys(text, "Server")
+            .into_iter()
+            .filter(|(k, _)| k != "Name")
+            .collect()
+    };
+    assert_eq!(
+        keys_without_name(&written),
+        keys_without_name(&read("server@plain.ini")),
+        "N5: the rest of the file is what the create writes"
+    );
+
+    // 2. A copy takes the new name, not the source's; the source is untouched;
+    // an unknown source is refused with nothing written.
+    let source = read(&format!("server@{id}.ini"));
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(true, log, group, &[[0x1f, 0x2e, 0x3d, 0x4c]]);
+    let copy = m
+        .create_server_profile_named(&desktop, "llama.cpp", "Copy", &id)
+        .expect("a copy of a named profile");
+    assert_eq!(copy, "1f2e3d4c", "N5: the copy draws its own id");
+    let copied = read(&format!("server@{copy}.ini"));
+    assert!(
+        pai_core::ini::section_keys(&copied, "Server")
+            .contains(&("Name".to_string(), "Copy".to_string()))
+            && !copied.contains("Office"),
+        "N5: the copy carries the new name and not the source's: {copied}"
+    );
+    assert_eq!(
+        read(&format!("server@{id}.ini")),
+        source,
+        "N5: the source is untouched"
+    );
+    let before = n5_listing(&sys);
+    assert!(
+        m.create_server_profile_named(&desktop, "llama.cpp", "Ghost", "nope")
+            .is_err(),
+        "N5: a source with no file is refused"
+    );
+    assert_eq!(
+        n5_listing(&sys),
+        before,
+        "N5: the refused copy wrote nothing"
+    );
+
+    // 3. A clash in another letter case, an empty name and a non-member write
+    // nothing; each call records one action.
+    std::fs::write(
+        sys.join("server@gpu-1.ini"),
+        "[Server]\nName = GPU box\nPort = 8081\n",
+    )
+    .expect("gpu-1");
+    let before = n5_listing(&sys);
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
+    assert!(
+        m.create_server_profile_named(&desktop, "llama.cpp", "GPU BOX", "")
+            .is_err(),
+        "N5: a name another profile holds, in another letter case, is refused"
+    );
+    assert!(
+        m.create_server_profile_named(&desktop, "llama.cpp", "", "")
+            .is_err(),
+        "N5: an empty name is refused"
+    );
+    assert_eq!(n5_listing(&sys), before, "N5: a refused name wrote nothing");
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        2,
+        "N5: one action record per refused call"
+    );
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(false, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
+    assert!(
+        m.create_server_profile_named(&desktop, "llama.cpp", "Other", "")
+            .is_err(),
+        "N5: a non-member is refused"
+    );
+    assert_eq!(
+        n5_listing(&sys),
+        before,
+        "N5: a refused member wrote nothing"
+    );
+    let got = lines.lock().unwrap().clone();
+    assert!(
+        got.len() == 1 && got[0].starts_with(r#"action="create_server_profile""#),
+        "N5: the refused call records one create_server_profile action: {got:?}"
+    );
+
+    // 4. A taken draw is drawn again: the first draw names a file on disk.
+    std::fs::write(sys.join("server@c0ffee00.ini"), "[Server]\nPort = 8090\n").expect("taken");
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(
+        true,
+        log,
+        group,
+        &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
+    );
+    let id = m
+        .create_server_profile_named(&desktop, "llama.cpp", "Taken", "")
+        .expect("a create whose first draw is taken");
+    assert_eq!(id, "11aa22bb", "N5: the taken draw is drawn again");
+    assert_eq!(
+        read("server@c0ffee00.ini"),
+        "[Server]\nPort = 8090\n",
+        "N5: the file the taken draw names is untouched"
+    );
+
+    // 5. A dangling link named by a draw is taken: the create draws again, and
+    // the link stays a link with its target never created (unix).
+    #[cfg(unix)]
+    {
+        let target = sys.join("dangling-target.ini");
+        std::os::unix::fs::symlink(&target, sys.join("server@d00d0d00.ini")).expect("link");
+        let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+        let m = manager(
+            true,
+            log,
+            group,
+            &[[0xd0, 0x0d, 0x0d, 0x00], [0x5c, 0x5c, 0x5c, 0x5c]],
+        );
+        let id = m
+            .create_server_profile_named(&desktop, "llama.cpp", "Link", "")
+            .expect("a create whose first draw is a dangling link");
+        assert_eq!(id, "5c5c5c5c", "N5: a dangling link counts as taken");
+        assert!(
+            std::fs::symlink_metadata(sys.join("server@d00d0d00.ini"))
+                .expect("the link")
+                .file_type()
+                .is_symlink(),
+            "N5: the dangling link is still a link"
+        );
+        assert!(!target.exists(), "N5: the link's target is never created");
+    }
+}
+
+/// N5: `create_instance_profile_named(name, server_profile, from)` draws the id
+/// of a new instance profile, 8 hex digits no section of the pool holds. A new
+/// profile is written as `create_instance_profile` writes it, with its name key;
+/// a copy takes the new name and keeps the source's server profile. A clash, an
+/// empty name, an unknown source and a non-member write nothing.
+pub(crate) fn manager_n5_instance_profile_create_e2e() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("server@lab.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8699\n",
+    )
+    .expect("server@lab.ini");
+    let desktop = Caller(":1.42".into());
+    let manager = |allow: bool, log: FakeActionLog, group: FakeGroup, draws: &'static [[u8; 4]]| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(group)
+        .with_log(log)
+        .with_id_random(Draws(draws).call())
+    };
+    let pool = || std::fs::read_to_string(sys.join("instance-profiles.ini")).unwrap_or_default();
+    let seed = |text: &str| std::fs::write(sys.join("instance-profiles.ini"), text).expect("pool");
+    let name_of = |text: &str, section: &str| -> Option<String> {
+        pai_core::ini::section_keys(text, section)
+            .into_iter()
+            .find(|(k, _)| k == "Name")
+            .map(|(_, v)| v)
+    };
+
+    // 1. A new profile: a drawn id of 8 hex digits, its name key, the rest as
+    // the create writes it.
+    seed("[lab]\nServerProfile = lab\n");
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x0a, 0x1b, 0x2c, 0x3d]]);
+    let id = m
+        .create_instance_profile_named(&desktop, "Edge", "lab", "")
+        .expect("a new instance profile with a name");
+    assert!(
+        pai_core::ids::is_generated_id(&id),
+        "N5: the id is 8 hex digits: {id:?}"
+    );
+    assert_eq!(id, "0a1b2c3d", "N5: the id is the first draw");
+    assert_eq!(
+        name_of(&pool(), &id).as_deref(),
+        Some("Edge"),
+        "N5: the name key is written"
+    );
+    assert_eq!(
+        lines.lock().unwrap().clone(),
+        vec![format!(
+            r#"action="create_instance_profile" target="{id}" caller=":1.42" principal=- outcome=ok"#
+        )],
+        "N5: one action record, targeted at the drawn id"
+    );
+    let plain = manager(true, FakeActionLog::new(), FakeGroup::new(), &[]);
+    plain
+        .create_instance_profile(&desktop, "sib", "lab")
+        .expect("the sibling create");
+    let keys_without_name = |text: &str, section: &str| -> Vec<(String, String)> {
+        pai_core::ini::section_keys(text, section)
+            .into_iter()
+            .filter(|(k, _)| k != "Name")
+            .collect()
+    };
+    assert_eq!(
+        keys_without_name(&pool(), &id),
+        keys_without_name(&pool(), "sib"),
+        "N5: the rest of the section is what the create writes"
+    );
+
+    // 2. A copy takes the new name and the source's server profile; the source
+    // is untouched; an unknown source is refused with nothing written.
+    let source = pool();
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(true, log, group, &[[0x1f, 0x2e, 0x3d, 0x4c]]);
+    let copy = m
+        .create_instance_profile_named(&desktop, "Copy", "", &id)
+        .expect("a copy of a named profile");
+    assert_eq!(copy, "1f2e3d4c", "N5: the copy draws its own id");
+    assert_eq!(
+        name_of(&pool(), &copy).as_deref(),
+        Some("Copy"),
+        "N5: the copy carries the new name"
+    );
+    assert!(
+        pai_core::ini::section_keys(&pool(), &copy)
+            .contains(&("ServerProfile".to_string(), "lab".to_string())),
+        "N5: the copy keeps the source's server profile"
+    );
+    assert_eq!(
+        name_of(&pool(), &id).as_deref(),
+        Some("Edge"),
+        "N5: the source keeps its name"
+    );
+    assert!(
+        m.create_instance_profile_named(&desktop, "Ghost", "", "nope")
+            .is_err(),
+        "N5: a source with no section is refused"
+    );
+    assert_eq!(pool().matches("[nope]").count(), 0);
+    assert!(
+        pool().starts_with(&source),
+        "N5: the refused copy wrote nothing"
+    );
+
+    // 3. A clash in another letter case, an empty name and a non-member write
+    // nothing; each call records one action.
+    seed("[lab]\nServerProfile = lab\n[other]\nServerProfile = lab\nName = Edge\n");
+    let before = pool();
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
+    assert!(
+        m.create_instance_profile_named(&desktop, "EDGE", "lab", "")
+            .is_err(),
+        "N5: a name another profile holds, in another letter case, is refused"
+    );
+    assert!(
+        m.create_instance_profile_named(&desktop, "", "lab", "")
+            .is_err(),
+        "N5: an empty name is refused"
+    );
+    assert_eq!(pool(), before, "N5: a refused name wrote nothing");
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        2,
+        "N5: one action record per refused call"
+    );
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(false, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
+    assert!(
+        m.create_instance_profile_named(&desktop, "Other", "lab", "")
+            .is_err(),
+        "N5: a non-member is refused"
+    );
+    assert_eq!(pool(), before, "N5: a refused member wrote nothing");
+    let got = lines.lock().unwrap().clone();
+    assert!(
+        got.len() == 1 && got[0].starts_with(r#"action="create_instance_profile""#),
+        "N5: the refused call records one create_instance_profile action: {got:?}"
+    );
+
+    // 4. A taken draw is drawn again: the first draw is a section of the pool.
+    seed("[lab]\nServerProfile = lab\n[c0ffee00]\nServerProfile = lab\n");
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(
+        true,
+        log,
+        group,
+        &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
+    );
+    let id = m
+        .create_instance_profile_named(&desktop, "Taken", "lab", "")
+        .expect("a create whose first draw is taken");
+    assert_eq!(id, "11aa22bb", "N5: the taken draw is drawn again");
+
+    // 5. A named create whose server profile has no file writes nothing and
+    // records one action.
+    let before = pool();
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x77, 0x88, 0x99, 0xaa]]);
+    assert!(
+        m.create_instance_profile_named(&desktop, "Orphan", "nope", "")
+            .is_err(),
+        "N5: a server profile with no file is refused"
+    );
+    assert_eq!(pool(), before, "N5: the refused create wrote nothing");
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        1,
+        "N5: one action record for the refused create"
+    );
+
+    // 6. A taken id that differs only in letter case is taken: the create draws
+    // again.
+    seed("[lab]\nServerProfile = lab\n[C0FFEE00]\nServerProfile = lab\n");
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(
+        true,
+        log,
+        group,
+        &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
+    );
+    let id = m
+        .create_instance_profile_named(&desktop, "Upper", "lab", "")
+        .expect("a create whose first draw differs only in case");
+    assert_eq!(
+        id, "11aa22bb",
+        "N5: a section in another letter case is taken"
+    );
+}
+
+/// N5: `create_model_profile_named(name, from, values)` draws the id of a new
+/// model profile, 8 hex digits no section of `models.ini` holds. A new profile
+/// is written as `create_model_profile` writes it, with its `display-name`; a
+/// copy takes the new name and not the source's. A clash, an empty name, an
+/// unknown source and a non-member write nothing.
+pub(crate) fn manager_n5_model_profile_create_e2e() {
+    use fakes::{Draws, FakeActionLog, FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let desktop = Caller(":1.42".into());
+    let manager = |allow: bool, log: FakeActionLog, group: FakeGroup, draws: &'static [[u8; 4]]| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(allow),
+            FakeResolver::lan(),
+        )
+        .with_group(group)
+        .with_log(log)
+        .with_id_random(Draws(draws).call())
+    };
+    let vals = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let pool = || std::fs::read_to_string(sys.join("models.ini")).unwrap_or_default();
+    let seed = |text: &str| std::fs::write(sys.join("models.ini"), text).expect("pool");
+    let name_of = |text: &str, section: &str| -> Option<String> {
+        pai_core::ini::section_keys(text, section)
+            .into_iter()
+            .find(|(k, _)| k == "display-name")
+            .map(|(_, v)| v)
+    };
+
+    // 1. A new profile: a drawn id of 8 hex digits, its display name, its model
+    // key, the rest as the create writes it.
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x0a, 0x1b, 0x2c, 0x3d]]);
+    let id = m
+        .create_model_profile_named(&desktop, "Chat", "", &vals(&[("model", "/m/x.gguf")]))
+        .expect("a new model profile with a name");
+    assert!(
+        pai_core::ids::is_generated_id(&id),
+        "N5: the id is 8 hex digits: {id:?}"
+    );
+    assert_eq!(id, "0a1b2c3d", "N5: the id is the first draw");
+    assert_eq!(
+        name_of(&pool(), &id).as_deref(),
+        Some("Chat"),
+        "N5: the display name is written"
+    );
+    assert!(
+        pai_core::ini::section_keys(&pool(), &id)
+            .contains(&("model".to_string(), "/m/x.gguf".to_string())),
+        "N5: the model key is written"
+    );
+    assert_eq!(
+        lines.lock().unwrap().clone(),
+        vec![format!(
+            r#"action="create_model_profile" target="{id}" caller=":1.42" principal=- outcome=ok"#
+        )],
+        "N5: one action record, targeted at the drawn id"
+    );
+    let plain = manager(true, FakeActionLog::new(), FakeGroup::new(), &[]);
+    plain
+        .create_model_profile(&desktop, "plain", "", &vals(&[("model", "/m/z.gguf")]))
+        .expect("the sibling create");
+    let keys_without = |text: &str, section: &str| -> Vec<(String, String)> {
+        pai_core::ini::section_keys(text, section)
+            .into_iter()
+            .filter(|(k, _)| k != "display-name" && k != "model")
+            .collect()
+    };
+    assert_eq!(
+        keys_without(&pool(), &id),
+        keys_without(&pool(), "plain"),
+        "N5: the rest of the section is what the create writes"
+    );
+
+    // 2. A copy takes the new name, not the source's; the source is untouched;
+    // an unknown source is refused with nothing written.
+    let source = pool();
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(true, log, group, &[[0x1f, 0x2e, 0x3d, 0x4c]]);
+    let copy = m
+        .create_model_profile_named(&desktop, "Clone", &id, &[])
+        .expect("a copy of a named profile");
+    assert_eq!(copy, "1f2e3d4c", "N5: the copy draws its own id");
+    assert_eq!(
+        name_of(&pool(), &copy).as_deref(),
+        Some("Clone"),
+        "N5: the copy takes the new name"
+    );
+    assert_eq!(
+        keys_without(&pool(), &id),
+        keys_without(&source, &id),
+        "N5: the source is untouched"
+    );
+    assert_eq!(
+        name_of(&pool(), &id).as_deref(),
+        Some("Chat"),
+        "N5: the source keeps its own name"
+    );
+    let before = pool();
+    assert!(
+        m.create_model_profile_named(&desktop, "Ghost", "ghost", &[])
+            .is_err(),
+        "N5: a source with no section is refused"
+    );
+    assert_eq!(pool(), before, "N5: the refused copy wrote nothing");
+
+    // 3. A clash in another letter case, an empty name and a non-member write
+    // nothing; each call records one action.
+    seed("[m1]\nmodel = /m/a.gguf\ndisplay-name = Chat Model\n");
+    let before = pool();
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
+    assert!(
+        m.create_model_profile_named(&desktop, "chat MODEL", "", &vals(&[("model", "/m/b.gguf")]))
+            .is_err(),
+        "N5: a display name another profile holds, in another letter case, is refused"
+    );
+    assert!(
+        m.create_model_profile_named(&desktop, "", "", &vals(&[("model", "/m/b.gguf")]))
+            .is_err(),
+        "N5: an empty name is refused"
+    );
+    assert_eq!(pool(), before, "N5: a refused name wrote nothing");
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        2,
+        "N5: one action record per refused call"
+    );
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(false, log, group, &[[0x5a, 0x6b, 0x7c, 0x8d]]);
+    assert!(
+        m.create_model_profile_named(&desktop, "Other", "", &vals(&[("model", "/m/b.gguf")]))
+            .is_err(),
+        "N5: a non-member is refused"
+    );
+    assert_eq!(pool(), before, "N5: a refused member wrote nothing");
+    let got = lines.lock().unwrap().clone();
+    assert!(
+        got.len() == 1 && got[0].starts_with(r#"action="create_model_profile""#),
+        "N5: the refused call records one create_model_profile action: {got:?}"
+    );
+
+    // 4. A taken draw is drawn again: the first draw is a section of the pool.
+    seed("[c0ffee00]\nmodel = /m/c.gguf\n");
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(
+        true,
+        log,
+        group,
+        &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
+    );
+    let id = m
+        .create_model_profile_named(&desktop, "Taken", "", &vals(&[("model", "/m/d.gguf")]))
+        .expect("a create whose first draw is taken");
+    assert_eq!(id, "11aa22bb", "N5: the taken draw is drawn again");
+
+    // 5. A display name among the values is refused, for a new profile and for
+    // a copy, with nothing written and one action record per call.
+    seed("[m1]\nmodel = /m/a.gguf\n");
+    let before = pool();
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let lines = log.lines.clone();
+    let m = manager(true, log, group, &[[0x21, 0x32, 0x43, 0x54]]);
+    let refused_key = || {
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "model-profile-name-key",
+            values: vec!["display-name".to_string()],
+        }))
+    };
+    assert_eq!(
+        m.create_model_profile_named(
+            &desktop,
+            "Named",
+            "",
+            &vals(&[("model", "/m/e.gguf"), ("display-name", "Other")]),
+        ),
+        refused_key(),
+        "N5: a display-name among the values of a new profile is refused by key"
+    );
+    assert_eq!(
+        m.create_model_profile_named(&desktop, "Named", "m1", &vals(&[("display-name", "Other")])),
+        refused_key(),
+        "N5: a display-name among the values of a copy is refused by key"
+    );
+    assert_eq!(pool(), before, "N5: the refused values wrote nothing");
+    assert_eq!(
+        lines.lock().unwrap().len(),
+        2,
+        "N5: one action record per refused call"
+    );
+
+    // 6. A taken id that differs only in letter case is taken: the create draws
+    // again.
+    seed("[m1]\nmodel = /m/a.gguf\n[C0FFEE00]\nmodel = /m/c.gguf\n");
+    let (log, group) = (FakeActionLog::new(), FakeGroup::new());
+    let m = manager(
+        true,
+        log,
+        group,
+        &[[0xc0, 0xff, 0xee, 0x00], [0x11, 0xaa, 0x22, 0xbb]],
+    );
+    let id = m
+        .create_model_profile_named(&desktop, "Upper", "", &vals(&[("model", "/m/d.gguf")]))
+        .expect("a create whose first draw differs only in case");
+    assert_eq!(
+        id, "11aa22bb",
+        "N5: a section in another letter case is taken"
+    );
+}
