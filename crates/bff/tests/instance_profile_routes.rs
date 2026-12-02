@@ -46,6 +46,10 @@ use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::checks::Refusal;
+use pai_core::client::ProfileName;
+
+/// The principal each `profile_names` call was made for (V1a).
+type NamesAs = Arc<Mutex<Vec<Option<String>>>>;
 use pai_core::client::{
     Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
     ManagerFile, NotConvergedRow,
@@ -248,6 +252,12 @@ struct Fixture {
     /// manager's `NoInstanceProfile`: the 404 the contract asks is then the
     /// bff's own, read off the text, which is where the contract puts it.
     missing_reads_as_text: bool,
+    /// What `profile_names` answers: the display names of every kind (V1a).
+    names: Vec<ProfileName>,
+    /// The principal each `profile_names` call was made for (V1a).
+    names_as: NamesAs,
+    /// What `profile_names` answers instead of `names` (V1a: the read that fails or is refused).
+    names_fail: Option<ClientError>,
 }
 
 impl Default for Fixture {
@@ -273,6 +283,9 @@ impl Default for Fixture {
             write_delay: Duration::ZERO,
             last_save: LastSave::default(),
             missing_reads_as_text: false,
+            names: Vec::new(),
+            names_as: NamesAs::default(),
+            names_fail: None,
         }
     }
 }
@@ -281,6 +294,25 @@ impl Fixture {
     /// The pool of `pool()`.
     fn with_pool(self) -> Fixture {
         *self.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool();
+        self
+    }
+
+    /// `profile_names` answers `rows`, each as `(kind, id, name)` (V1a).
+    fn names(mut self, rows: &[(&str, &str, &str)]) -> Fixture {
+        self.names = rows
+            .iter()
+            .map(|(kind, id, name)| ProfileName {
+                kind: kind.to_string(),
+                id: id.to_string(),
+                name: name.to_string(),
+            })
+            .collect();
+        self
+    }
+
+    /// `profile_names` fails with `fail` (V1a).
+    fn names_fails(mut self, fail: ClientError) -> Fixture {
+        self.names_fail = Some(fail);
         self
     }
 
@@ -390,6 +422,8 @@ impl Fixture {
 struct FakeManager {
     fixture: Fixture,
     log: Log,
+    /// The principal this connect was handed (V1a).
+    principal: Option<String>,
 }
 
 impl FakeManager {
@@ -411,8 +445,12 @@ impl FakeManager {
                 write_delay: fixture.write_delay,
                 last_save: fixture.last_save.clone(),
                 missing_reads_as_text: fixture.missing_reads_as_text,
+                names: fixture.names.clone(),
+                names_as: fixture.names_as.clone(),
+                names_fail: fixture.names_fail.clone(),
             },
             log: log.clone(),
+            principal: None,
         }
     }
 
@@ -487,6 +525,17 @@ impl ManagerClient for FakeManager {
     }
     fn authenticate(&self, _user: &str, _password: &str) -> Result<(bool, bool), ClientError> {
         Ok((true, true))
+    }
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        self.fixture
+            .names_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(self.principal.clone());
+        if let Some(fail) = self.fixture.names_fail.clone() {
+            return Err(fail);
+        }
+        Ok(self.fixture.names.clone())
     }
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
         self.record("instances".into());
@@ -781,7 +830,9 @@ fn app_for_write_timeout(fixture: Fixture, write_timeout: Duration) -> App {
             log.lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .push(format!("as {}", principal.unwrap_or("-")));
-            Ok(Box::new(FakeManager::new(log, &shared)) as Client)
+            let mut manager = FakeManager::new(log, &shared);
+            manager.principal = principal.map(str::to_string);
+            Ok(Box::new(manager) as Client)
         },
         write_timeout,
     );
@@ -1273,6 +1324,86 @@ async fn a_write_sent_past_its_limit_is_504_and_keeps_the_session() {
 
 // ── The pool list ────────────────────────────────────────────────────────
 
+/// V1a: a `ProfileNames` that fails leaves the page's `name` null and the rest
+/// of the page as it is.
+#[tokio::test]
+async fn v1a_the_page_whose_names_read_fails_answers_a_null_name() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .used(&[("default", Some("alpha"))])
+            .names_fails(ClientError::Io("the names went away".into())),
+    );
+    let (reply, _) = app.page("alpha").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        without_revision(&reply.json()),
+        json!({
+            "id": "alpha",
+            "name": null,
+            "server": "default",
+            "models": [{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }],
+            "usedBy": ["default"]
+        }),
+        "{}",
+        reply.body
+    );
+}
+
+/// V1a: a `ProfileNames` that refuses the signed-in user is 403
+/// `session-not-administrator` on the page, and the session ends.
+#[tokio::test]
+async fn v1a_the_page_whose_names_read_is_refused_is_403_and_ends_the_session() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .names_fails(ClientError::NotAuthorized),
+    );
+    let (reply, cookie) = app.page("alpha").await;
+    reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
+    app.session_of(&cookie).await.assert_session_required();
+}
+
+/// V1a: each row of the list carries `name`, the display name `ProfileNames`
+/// answers for the instance profile (its name key, else its id). A row of
+/// another kind with the same id is no answer.
+#[tokio::test]
+async fn v1a_the_list_rows_are_named_by_their_display_name_or_their_id() {
+    let fixture = Fixture::default().with_pool().names(&[
+        ("instance", "alpha", "Alpha tuned"),
+        ("server", "beta", "Wrong"),
+    ]);
+    let seen_as = fixture.names_as.clone();
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    let seen = seen_as.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        seen,
+        vec![Some("alice".to_string())],
+        "the names read is one call as the signed-in user"
+    );
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let rows = reply.json()["rows"].clone();
+    assert_eq!(rows[0]["name"], json!("Alpha tuned"), "{}", reply.body);
+    assert_eq!(rows[1]["name"], json!("beta"), "{}", reply.body);
+}
+
+/// V1a: the page carries the same `name`: its display name, or its id.
+#[tokio::test]
+async fn v1a_the_page_is_named_by_its_display_name_or_its_id() {
+    let app = app_for(Fixture::default().with_pool().names(&[(
+        "instance",
+        "alpha",
+        "Alpha tuned",
+    )]));
+    let (named, _) = app.page("alpha").await;
+    assert_eq!(named.status, StatusCode::OK, "{}", named.body);
+    assert_eq!(named.json()["name"], json!("Alpha tuned"), "{}", named.body);
+    let (unnamed, _) = app.page("beta").await;
+    assert_eq!(unnamed.status, StatusCode::OK, "{}", unnamed.body);
+    assert_eq!(unnamed.json()["name"], json!("beta"), "{}", unnamed.body);
+}
+
 /// `GET /api/profiles/instance` answers `{"rows": [...]}` in the pool's order,
 /// each row `{id, server, models, usedBy}`: `models` the entry model ids in the
 /// file's order, `usedBy` computed by the bff from the instance rows'
@@ -1294,12 +1425,14 @@ async fn the_list_answers_rows_in_pool_order_with_used_by() {
             "rows": [
                 {
                     "id": "alpha",
+                    "name": "alpha",
                     "server": "default",
                     "models": ["alpha1", "alpha2"],
                     "usedBy": ["default", "two"]
                 },
                 {
                     "id": "beta",
+                    "name": "beta",
                     "server": "big",
                     "models": ["beta1"],
                     "usedBy": ["four"]
@@ -1373,6 +1506,7 @@ async fn the_page_answers_its_rows_its_users_and_its_revision() {
         without_revision(&doc),
         json!({
             "id": "alpha",
+            "name": "alpha",
             "server": "default",
             "models": [{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }],
             "usedBy": ["default"]
@@ -1446,6 +1580,7 @@ async fn a_profile_id_in_another_letter_case_is_the_profile_as_the_file_spells_i
         without_revision(&doc),
         json!({
             "id": "alpha",
+            "name": "alpha",
             "server": "default",
             "models": [{ "id": "alpha1", "keys": 2 }, { "id": "alpha2", "keys": 0 }],
             "usedBy": ["default"]

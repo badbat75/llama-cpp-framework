@@ -37,6 +37,7 @@
 //! name ([`copy_failure`]).
 
 use crate::instance_pool::save_answer;
+use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{self, timeout_answer, BodyAnswer, Owner, WriteState};
 use crate::session::{error, json_body, Sessions};
@@ -142,16 +143,22 @@ async fn list(
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
     let user = identity.user;
-    let ask = tokio::task::spawn_blocking(move || -> Result<Value, ClientError> {
-        let client = connect(Some(user.as_str()))?;
-        let rows = client.server_profiles()?;
-        rows_json(&*client, &rows)
-    });
-    match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok(rows))) => axum::Json(rows).into_response(),
-        Ok(Ok(Err(failure))) => read_failure(&sessions, &session, failure),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
-        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    let read = names::with_names(
+        connect,
+        timeout,
+        user,
+        |client| {
+            let rows = client.server_profiles()?;
+            rows_json(client, &rows)
+        },
+        |_| true,
+    );
+    match read.await {
+        Ok((mut rows, names)) => {
+            names::put_rows(&mut rows, "server", &names);
+            axum::Json(rows).into_response()
+        }
+        Err(failure) => read_failure(&sessions, &session, failure),
     }
 }
 
@@ -397,22 +404,27 @@ async fn document(
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
     let user = identity.user;
-    let ask = tokio::task::spawn_blocking(move || -> Result<_, ClientError> {
-        let client = connect(Some(user.as_str()))?;
-        let file = profile_file(&*client, &id)?;
-        let instance = user_of(&*client, &id)?;
-        let owners = used_by(&instance_pool(&*client)?, &id);
-        Ok((file, instance, owners))
-    });
-    match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok((file, instance, owners)))) => {
+    let shown = id.clone();
+    let read = names::with_names(
+        connect,
+        timeout,
+        user,
+        move |client| {
+            let file = profile_file(client, &id)?;
+            let instance = user_of(client, &id)?;
+            let owners = used_by(&instance_pool(client)?, &id);
+            Ok((file, instance, owners))
+        },
+        |_| true,
+    );
+    match read.await {
+        Ok(((file, instance, owners), names)) => {
             let mut doc = server::document(&file, key, Owner::Profile(instance.as_deref()));
             doc["usedBy"] = json!(owners);
+            names::put_name(&mut doc, "server", &shown, &names);
             axum::Json(doc).into_response()
         }
-        Ok(Ok(Err(failure))) => read_failure(&sessions, &session, failure),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
-        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        Err(failure) => read_failure(&sessions, &session, failure),
     }
 }
 

@@ -52,6 +52,7 @@
 //! it carries no revision.
 
 use crate::model_profiles::not_administrator;
+use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{timeout_answer, TimedOut, WriteState};
 use crate::session::{error, json_body, Sessions};
@@ -221,7 +222,7 @@ async fn list(
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    read(
+    read_named(
         connect,
         timeout,
         &sessions,
@@ -233,6 +234,7 @@ async fn list(
                 &client.instances()?,
             ))
         },
+        |doc, names| names::put_rows(&mut doc["rows"], "instance", names),
     )
     .await
 }
@@ -284,7 +286,7 @@ async fn page(
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    read(
+    read_named(
         connect,
         timeout,
         &sessions,
@@ -306,6 +308,7 @@ async fn page(
                 "revision": revision(&info.revision, &id),
             }))
         },
+        |doc, names| names::put_own_name(doc, "instance", names),
     )
     .await
 }
@@ -375,6 +378,26 @@ async fn read(
         Ok(Ok(Err(failure))) => read_failure(sessions, session, failure),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
         Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// [`read`], for the list and the page: the names are read on the same connect
+/// ([`names::with_names`]), and `shape` sets them on the answer.
+async fn read_named(
+    connect: Connect,
+    timeout: Duration,
+    sessions: &Arc<Sessions>,
+    session: &str,
+    user: String,
+    ask: impl FnOnce(&dyn ManagerClient) -> Result<Value, ClientError> + Send + 'static,
+    shape: impl FnOnce(&mut Value, &names::Names),
+) -> Response {
+    match names::with_names(connect, timeout, user, ask, |_| true).await {
+        Ok((mut doc, names)) => {
+            shape(&mut doc, &names);
+            json_response(&doc)
+        }
+        Err(failure) => read_failure(sessions, session, failure),
     }
 }
 

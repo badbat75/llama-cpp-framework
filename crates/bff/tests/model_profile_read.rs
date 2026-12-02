@@ -64,6 +64,7 @@ use axum::Router;
 use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
+use pai_core::client::ProfileName;
 use pai_core::client::{
     ClientError, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
 };
@@ -346,6 +347,7 @@ fn fnv1a(text: &str) -> String {
 fn alpha_document(file: &str, enabled: bool) -> Value {
     json!({
         "id": "alpha",
+        "name": "alpha",
         "engine": "llama.cpp",
         "engineAvailable": true,
         "enabled": enabled,
@@ -390,6 +392,12 @@ struct Shared {
     read_failure: Arc<Mutex<Option<Failure>>>,
     read_pause_ms: Arc<AtomicU64>,
     pool: Arc<Mutex<String>>,
+    /// What `ProfileNames` answers (V1a): the display names of every kind.
+    names: Arc<Mutex<Vec<ProfileName>>>,
+    /// The principal each `profile_names` call was made for (V1a).
+    names_as: Arc<Mutex<Vec<Option<String>>>>,
+    /// What `ProfileNames` fails with, instead of `names` (V1a).
+    names_error: Arc<Mutex<Option<ClientError>>>,
 }
 
 /// A manager that answers `read_file` from the files it holds, logs every
@@ -540,6 +548,28 @@ impl ManagerClient for FakeManager {
     fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ClientError> {
         self.record(format!("set_boot_enabled {id} {enabled}"));
         Ok(())
+    }
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        self.shared
+            .names_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(self.as_user.clone());
+        if let Some(fail) = self
+            .shared
+            .names_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Err(fail);
+        }
+        Ok(self
+            .shared
+            .names
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
     }
     fn authenticate(&self, _user: &str, _password: &str) -> Result<(bool, bool), ClientError> {
         Err(ClientError::Unavailable)
@@ -904,6 +934,61 @@ async fn without_a_session_the_manager_is_not_asked() {
 
 // ── The document ────────────────────────────────────────────────────────
 
+/// Sets what `ProfileNames` answers, as `(kind, id, name)` (V1a).
+fn set_names(app: &App, rows: &[(&str, &str, &str)]) {
+    *app.shared.names.lock().unwrap_or_else(|e| e.into_inner()) = rows
+        .iter()
+        .map(|(kind, id, name)| ProfileName {
+            kind: kind.to_string(),
+            id: id.to_string(),
+            name: name.to_string(),
+        })
+        .collect();
+}
+
+/// V1a: the document carries `name`, the display name `ProfileNames` answers for
+/// the model profile, or its id when the answer does not hold it.
+#[tokio::test]
+async fn v1a_the_document_is_named_by_its_display_name_or_its_id() {
+    let file = format!("{FILE_ALPHA}[delta]\r\nmodel = /models/d.gguf\r\n");
+    let app = app_holding(&file, "");
+    set_names(
+        &app,
+        &[
+            ("model", "alpha", "Alpha tuned"),
+            ("instance", "delta", "Wrong"),
+        ],
+    );
+    assert_eq!(
+        app.read("alpha").await.document()["name"],
+        json!("Alpha tuned")
+    );
+    assert_eq!(app.read("delta").await.document()["name"], json!("delta"));
+}
+
+/// V1a: a model page the pool has no section for is 404 and asks no names: the
+/// names read is made only for a section that was found, so it is never reached
+/// here even when it would be refused.
+#[tokio::test]
+async fn v1a_a_model_page_with_no_section_is_404_and_asks_no_names() {
+    let app = app_holding(FILE_ALPHA, "");
+    *app.shared
+        .names_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(ClientError::NotAuthorized);
+    app.read("zeta")
+        .await
+        .assert_key(StatusCode::NOT_FOUND, "no-model-profile-named");
+    assert!(
+        app.shared
+            .names_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty(),
+        "the names read was asked for a section that is not there"
+    );
+}
+
 /// A section of `models.ini`: the whole document, field for field, read over
 /// one connect as the signed-in user, from both model profile files and nothing
 /// else.
@@ -935,6 +1020,7 @@ async fn the_document_has_the_pinned_fields() {
             "engine",
             "engineAvailable",
             "id",
+            "name",
             "projectUrl",
             "revision",
             "usedBy",

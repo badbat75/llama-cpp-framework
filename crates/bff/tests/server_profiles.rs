@@ -61,6 +61,7 @@ use axum::Router;
 use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
+use pai_core::client::ProfileName;
 use pai_core::client::{
     Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
     ManagerFile, NotConvergedRow, ServerProfileInfo,
@@ -208,6 +209,14 @@ struct Fixture {
     delay: Duration,
     /// Where the writes that landed are left for the test to read.
     written: Option<Written>,
+    /// What `profile_names` answers, of every kind (V1a).
+    names: Vec<ProfileName>,
+    /// What `profile_names` answers, ahead of `names`: the read that fails.
+    names_fail: Option<ClientError>,
+    /// How long `profile_names` takes (V1a: a read slower than the bound).
+    names_delay: Duration,
+    /// The principal each `profile_names` call was made for (V1a).
+    names_as: Principals,
 }
 
 impl Default for Fixture {
@@ -227,6 +236,10 @@ impl Default for Fixture {
             affected: Affected::default(),
             delay: Duration::ZERO,
             written: None,
+            names: Vec::new(),
+            names_fail: None,
+            names_delay: Duration::ZERO,
+            names_as: Principals::default(),
         }
     }
 }
@@ -317,6 +330,31 @@ impl Fixture {
         self
     }
 
+    /// `profile_names` answers `rows`, each as `(kind, id, name)` (V1a).
+    fn names(mut self, rows: &[(&str, &str, &str)]) -> Fixture {
+        self.names = rows
+            .iter()
+            .map(|(kind, id, name)| ProfileName {
+                kind: kind.to_string(),
+                id: id.to_string(),
+                name: name.to_string(),
+            })
+            .collect();
+        self
+    }
+
+    /// `profile_names` fails with `fail` (V1a).
+    fn names_fails(mut self, fail: ClientError) -> Fixture {
+        self.names_fail = Some(fail);
+        self
+    }
+
+    /// `profile_names` answers only after `how_long` (V1a: slower than the bound).
+    fn names_hang(mut self, how_long: Duration) -> Fixture {
+        self.names_delay = how_long;
+        self
+    }
+
     /// The shared sink of the writes that landed.
     fn writing(mut self, sink: Written) -> Fixture {
         self.written = Some(sink);
@@ -356,6 +394,10 @@ impl FakeManager {
                 affected: fixture.affected.clone(),
                 delay: fixture.delay,
                 written: fixture.written.clone(),
+                names: fixture.names.clone(),
+                names_fail: fixture.names_fail.clone(),
+                names_delay: fixture.names_delay,
+                names_as: fixture.names_as.clone(),
             },
             log: log.clone(),
             principal: principal.map(str::to_string),
@@ -502,6 +544,18 @@ impl ManagerClient for FakeManager {
     fn instance_profiles(&self) -> Result<Vec<InstanceProfileInfo>, ClientError> {
         self.record("instance-profiles".into());
         self.fixture.ipool.clone()
+    }
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        self.fixture
+            .names_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(self.principal.clone());
+        std::thread::sleep(self.fixture.names_delay);
+        if let Some(fail) = self.fixture.names_fail.clone() {
+            return Err(fail);
+        }
+        Ok(self.fixture.names.clone())
     }
 }
 
@@ -1071,8 +1125,8 @@ async fn the_list_is_the_manager_s_rows_in_its_order() {
     assert_eq!(
         reply.json(),
         json!([
-            {"id": "big", "engine": ENGINE, "port": 8123, "tags": ["gpu", "edge"], "instance": "default", "usedBy": []},
-            {"id": "small", "engine": ENGINE, "port": 0, "tags": [], "instance": null, "usedBy": []},
+            {"id": "big", "name": "big", "engine": ENGINE, "port": 8123, "tags": ["gpu", "edge"], "instance": "default", "usedBy": []},
+            {"id": "small", "name": "small", "engine": ENGINE, "port": 0, "tags": [], "instance": null, "usedBy": []},
         ]),
         "{}",
         reply.body
@@ -1354,6 +1408,129 @@ async fn a_pool_refusing_the_user_is_403_and_ends_the_session_on_the_document() 
     let (reply, cookie) = app.document("big").await;
     reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
     app.get("/api/profiles/server/big", Some(&cookie))
+        .await
+        .assert_session_required();
+}
+
+// ── V1a: the display names on the reads ──────────────────────────────────
+
+/// V1a: a row carries `name`, the display name `ProfileNames` answers for the
+/// profile (its name key, else its id). An id the answer does not hold is its
+/// own name, and a row of another kind with the same id is no answer.
+#[tokio::test]
+async fn v1a_the_list_names_each_row_and_an_id_it_does_not_hold_is_its_id() {
+    let fixture = Fixture {
+        profiles: Ok(vec![
+            profile("big", ENGINE, 8123, &[], None),
+            profile("small", ENGINE, 0, &[], None),
+        ]),
+        ..Fixture::default()
+    }
+    .names(&[("server", "big", "Office"), ("instance", "small", "Wrong")]);
+    let seen_as = fixture.names_as.clone();
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    let seen = seen_as.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        seen,
+        vec![Some("alice".to_string())],
+        "the names read is one call as the signed-in user"
+    );
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!([
+            {"id": "big", "name": "Office", "engine": ENGINE, "port": 8123, "tags": [], "instance": null, "usedBy": []},
+            {"id": "small", "name": "small", "engine": ENGINE, "port": 0, "tags": [], "instance": null, "usedBy": []},
+        ]),
+        "{}",
+        reply.body
+    );
+}
+
+/// V1a: the document carries the same `name`, its display name or its id.
+#[tokio::test]
+async fn v1a_the_document_names_the_profile_by_its_display_name_or_its_id() {
+    let app = app_for(
+        Fixture::pool(&[("big", 8123), ("spare", 8124)]).names(&[("server", "big", "Office")]),
+    );
+    let (named, _) = app.document("big").await;
+    assert_eq!(named.status, StatusCode::OK, "{}", named.body);
+    assert_eq!(named.json()["name"], json!("Office"), "{}", named.body);
+    let (unnamed, _) = app.document("spare").await;
+    assert_eq!(unnamed.status, StatusCode::OK, "{}", unnamed.body);
+    assert_eq!(unnamed.json()["name"], json!("spare"), "{}", unnamed.body);
+}
+
+/// V1a: a `ProfileNames` that fails leaves every name null and the rest of the
+/// list as it is: the list answers 200.
+#[tokio::test]
+async fn v1a_a_names_read_that_fails_leaves_the_names_null_and_the_rest_as_it_is() {
+    let fixture = Fixture {
+        profiles: Ok(vec![profile(
+            "big",
+            ENGINE,
+            8123,
+            &["gpu"],
+            Some("default"),
+        )]),
+        ..Fixture::default()
+    }
+    .names_fails(ClientError::Io("the names went away".into()));
+    let app = app_for(fixture);
+    let (reply, _) = app.list().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!([
+            {"id": "big", "name": null, "engine": ENGINE, "port": 8123, "tags": ["gpu"], "instance": "default", "usedBy": []},
+        ]),
+        "{}",
+        reply.body
+    );
+}
+
+/// V1a: a `ProfileNames` slower than the bff's bound is answered at the bound,
+/// with null names: the list does not wait for it.
+#[tokio::test]
+async fn v1a_a_names_read_slower_than_the_bound_is_answered_at_the_bound() {
+    let fixture = Fixture {
+        profiles: Ok(vec![profile("big", ENGINE, 8123, &[], None)]),
+        ..Fixture::default()
+    }
+    .names_hang(Duration::from_millis(600));
+    let app = app_for(fixture);
+    let started = Instant::now();
+    let (reply, _) = app.list().await;
+    let took = started.elapsed();
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!([
+            {"id": "big", "name": null, "engine": ENGINE, "port": 8123, "tags": [], "instance": null, "usedBy": []},
+        ]),
+        "{}",
+        reply.body
+    );
+    assert!(
+        took < Duration::from_millis(400),
+        "answered after {took:?}, not at the {TIMEOUT:?} bound"
+    );
+}
+
+/// V1a: a `ProfileNames` that refuses the signed-in user is 403
+/// `session-not-administrator`, and the session ends, as every other As refusal.
+#[tokio::test]
+async fn v1a_a_names_read_refusing_the_user_is_403_and_ends_the_session() {
+    let fixture = Fixture {
+        profiles: Ok(vec![profile("big", ENGINE, 8123, &[], None)]),
+        ..Fixture::default()
+    }
+    .names_fails(ClientError::NotAuthorized);
+    let app = app_for(fixture);
+    let (reply, cookie) = app.list().await;
+    reply.assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
+    app.get("/api/profiles/server", Some(&cookie))
         .await
         .assert_session_required();
 }
@@ -1755,6 +1932,7 @@ async fn the_document_of_a_used_profile_names_its_instance() {
             "instance",
             "interfaces",
             "limits",
+            "name",
             "revision",
             "usedBy",
             "values"

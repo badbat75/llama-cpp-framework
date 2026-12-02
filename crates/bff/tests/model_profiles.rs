@@ -51,6 +51,7 @@ use axum::Router;
 use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
+use pai_core::client::ProfileName;
 use pai_core::client::{ClientError, InstanceInfo, InstanceState, ManagerClient, ManagerFile};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -108,7 +109,7 @@ model = /models/DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf\r\n\
 n-gpu-layers = 4\r\n\
 ";
 
-/// The six fields of a row, `engine` and `engineAvailable` fixed to the only
+/// The seven fields of a row, `engine` and `engineAvailable` fixed to the only
 /// engine there is today, and `usedBy` empty: these tests' manager lists no
 /// instance profile, so no profile names the model.
 fn row(id: &str, enabled: bool, model: &str) -> Value {
@@ -118,6 +119,7 @@ fn row(id: &str, enabled: bool, model: &str) -> Value {
         "engineAvailable": true,
         "enabled": enabled,
         "model": model,
+        "name": id,
         "usedBy": [],
     })
 }
@@ -178,6 +180,12 @@ struct Shared {
     /// source of a row's `usedBy`. Empty by default: no instance profile, so
     /// every `usedBy` is empty.
     pool: Arc<Mutex<String>>,
+    /// What `ProfileNames` answers (V1a): the display names of every kind.
+    names: Arc<Mutex<Vec<ProfileName>>>,
+    /// The principal each `profile_names` call was made for (V1a).
+    names_as: Arc<Mutex<Vec<Option<String>>>>,
+    /// What `ProfileNames` fails with, instead of `names` (V1a).
+    names_error: Arc<Mutex<Option<ClientError>>>,
 }
 
 /// A manager that answers `read_file` from the files it holds, logs every
@@ -283,6 +291,28 @@ impl ManagerClient for FakeManager {
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
         self.record("list".into());
         Ok(vec!["default".into()])
+    }
+    fn profile_names(&self) -> Result<Vec<ProfileName>, ClientError> {
+        self.shared
+            .names_as
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(self.as_user.clone());
+        if let Some(fail) = self
+            .shared
+            .names_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Err(fail);
+        }
+        Ok(self
+            .shared
+            .names
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone())
     }
     /// The instances behind a row's `usedBy`: each with the engine and the
     /// server profile its record names by default.
@@ -1159,7 +1189,7 @@ async fn every_rows_cell_is_the_pool_ids_that_list_its_model() {
 /// for a section that has none, and `usedBy` an array of ids (IP4e: the
 /// instance profiles that list the model).
 #[tokio::test]
-async fn every_row_carries_exactly_the_six_fields() {
+async fn every_row_carries_exactly_the_seven_fields() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let rows = app.list().await.rows();
     assert!(!rows.is_empty(), "{rows:?}");
@@ -1175,6 +1205,7 @@ async fn every_row_carries_exactly_the_six_fields() {
                 "engineAvailable",
                 "id",
                 "model",
+                "name",
                 "usedBy"
             ],
             "{row}"
@@ -1192,6 +1223,95 @@ async fn every_row_carries_exactly_the_six_fields() {
             "a list of ids the web UI can read: {row}"
         );
     }
+}
+
+/// Sets what `ProfileNames` answers, as `(kind, id, name)` (V1a).
+fn set_names(app: &App, rows: &[(&str, &str, &str)]) {
+    *app.shared.names.lock().unwrap_or_else(|e| e.into_inner()) = rows
+        .iter()
+        .map(|(kind, id, name)| ProfileName {
+            kind: kind.to_string(),
+            id: id.to_string(),
+            name: name.to_string(),
+        })
+        .collect();
+}
+
+/// V1a: a `ProfileNames` that fails leaves every row's `name` null, with the
+/// rest of the list as it is: the list answers 200 with the key present.
+#[tokio::test]
+async fn v1a_the_list_whose_names_read_fails_answers_null_names() {
+    let app = app_holding(
+        "[alpha]\nmodel = /models/a.gguf\n[beta]\nmodel = /models/b.gguf\n",
+        "",
+    );
+    *app.shared
+        .names_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(ClientError::Io("the names went away".into()));
+    let rows = app.list().await.rows();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    for row in &rows {
+        assert!(
+            row.as_object().expect("an object").contains_key("name"),
+            "{row}"
+        );
+        assert!(row["name"].is_null(), "{row}");
+    }
+    assert_eq!(rows[0]["model"], json!("/models/a.gguf"), "{rows:?}");
+    assert_eq!(rows[1]["id"], json!("beta"), "{rows:?}");
+}
+
+/// V1a: a `ProfileNames` that refuses the signed-in user is 403
+/// `session-not-administrator` on the list, and the session ends.
+#[tokio::test]
+async fn v1a_the_list_whose_names_read_is_refused_is_403_and_ends_the_session() {
+    let app = app_holding("[alpha]\nmodel = /models/a.gguf\n", "");
+    *app.shared
+        .names_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(ClientError::NotAuthorized);
+    let cookie = app.sign_in().await;
+    app.get("/api/profiles/model", Some(&cookie))
+        .await
+        .assert_error(StatusCode::FORBIDDEN, "session-not-administrator");
+    assert_eq!(
+        app.get("/api/session", Some(&cookie)).await.status,
+        StatusCode::UNAUTHORIZED,
+        "the refused session is ended"
+    );
+}
+
+/// V1a: each row carries `name`, the display name `ProfileNames` answers for the
+/// model profile, its id when the answer does not hold it. A row of another kind
+/// with the same id is no answer.
+#[tokio::test]
+async fn v1a_each_row_is_named_by_its_display_name_or_its_id() {
+    let app = app_holding(
+        "[alpha]\nmodel = /models/a.gguf\n[beta]\nmodel = /models/b.gguf\n",
+        "",
+    );
+    set_names(
+        &app,
+        &[
+            ("model", "alpha", "Alpha tuned"),
+            ("instance", "beta", "Wrong"),
+        ],
+    );
+    let rows = app.list().await.rows();
+    let seen = app
+        .shared
+        .names_as
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    assert_eq!(
+        seen,
+        vec![Some("alice".to_string())],
+        "the names read is one call as the signed-in user"
+    );
+    assert_eq!(rows[0]["name"], json!("Alpha tuned"), "{rows:?}");
+    assert_eq!(rows[1]["name"], json!("beta"), "{rows:?}");
 }
 
 /// `model` is the section's key as the file holds it: the machine's separators

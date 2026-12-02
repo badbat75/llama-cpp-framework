@@ -53,6 +53,7 @@
 //! the pool holds and no instance profile lists; see [`remove`].
 
 use crate::hf::{self, Hf};
+use crate::names;
 use crate::origin::body_refusal;
 use crate::server::{revision, timeout_answer, WriteState};
 use crate::session::{error, json_body, Sessions};
@@ -61,7 +62,9 @@ use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pai_core::client::{Affected, ClientError, ManagerFile, ModelInfoReply, ModelProfileSource};
+use pai_core::client::{
+    Affected, ClientError, ManagerClient, ManagerFile, ModelInfoReply, ModelProfileSource,
+};
 use pai_core::{checks, ini};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -87,22 +90,28 @@ pub(crate) async fn list(
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
     let user = identity.user;
-    let ask = tokio::task::spawn_blocking(move || -> Result<_, ClientError> {
-        let client = connect(Some(user.as_str()))?;
-        let on = client.read_file(MODELS)?;
-        let off = client.read_file(MODELS_DISABLED)?;
-        // The instances back the rows' `usedBy`, which reads each instance
-        // profile's entries: a read of them that fails fails the list, so no row
-        // answers an empty `usedBy` on a machine whose records are unreachable.
-        client.instances()?;
-        rows(&client, &on, &off)
-    });
-    read_answer(
-        &sessions,
-        &session,
-        tokio::time::timeout(timeout, ask).await,
-        |rows| axum::Json(rows).into_response(),
-    )
+    let read = names::with_names(
+        connect,
+        timeout,
+        user,
+        |client| {
+            let on = client.read_file(MODELS)?;
+            let off = client.read_file(MODELS_DISABLED)?;
+            // The instances back the rows' `usedBy`, which reads each instance
+            // profile's entries: a read of them that fails fails the list, so no row
+            // answers an empty `usedBy` on a machine whose records are unreachable.
+            client.instances()?;
+            Ok(Value::Array(rows(client, &on, &off)?))
+        },
+        |_| true,
+    );
+    match read.await {
+        Ok((mut rows, names)) => {
+            names::put_rows(&mut rows, "model", &names);
+            axum::Json(rows).into_response()
+        }
+        Err(failure) => read_failed(&sessions, &session, failure),
+    }
 }
 
 /// The manager refused the signed-in user: 403 `session-not-administrator`, and
@@ -111,6 +120,24 @@ pub(crate) async fn list(
 pub(crate) fn not_administrator(sessions: &Sessions, session: &str) -> Response {
     sessions.end(session);
     error(StatusCode::FORBIDDEN, "session-not-administrator", &[])
+}
+
+/// The answer of a read through the manager that failed: 403
+/// `session-not-administrator` for a refusal of the signed-in user (the session
+/// ends), 503 `client-unavailable` for an unreachable or late manager, 502
+/// `client-other` for anything else, which keeps the session.
+pub(crate) fn read_failed(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+) -> Response {
+    match failure {
+        ClientError::NotAuthorized => not_administrator(sessions, session),
+        ClientError::Unavailable => {
+            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
+        }
+        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
 }
 
 /// The answer of a read through the manager: `outcome` is the blocking task
@@ -133,11 +160,13 @@ pub(crate) fn read_answer<T>(
 ) -> Response {
     match outcome {
         Ok(Ok(Ok(value))) => answer(value),
-        Ok(Ok(Err(ClientError::NotAuthorized))) => not_administrator(sessions, session),
-        Ok(Ok(Err(ClientError::Unavailable))) | Err(_) => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        Ok(Ok(Err(_))) | Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        Ok(Ok(Err(failure))) => read_failed(sessions, session, failure),
+        Err(_) => read_failed(sessions, session, ClientError::Unavailable),
+        Ok(Err(_)) => read_failed(
+            sessions,
+            session,
+            ClientError::Other("the read stopped".into()),
+        ),
     }
 }
 
@@ -187,7 +216,7 @@ fn model_of(section: &ini::Section) -> String {
 /// profiles whose entries list it ([`Client::used_by`], read per row in the
 /// list's order).
 fn rows(
-    client: &Client,
+    client: &dyn ManagerClient,
     on: &Option<ManagerFile>,
     off: &Option<ManagerFile>,
 ) -> Result<Vec<Value>, ClientError> {
@@ -656,28 +685,32 @@ pub(crate) async fn read(
     };
     let user = identity.user;
     let name = id.clone();
-    let ask = tokio::task::spawn_blocking(move || -> Result<_, ClientError> {
-        let client = connect(Some(user.as_str()))?;
-        let on = client.read_file(MODELS)?;
-        let off = client.read_file(MODELS_DISABLED)?;
-        let Some(mut document) = document(&on, &off, &name, &key) else {
-            // No section: the answer comes from the 404, and the pool is never
-            // read for it.
-            return Ok(None);
-        };
-        document["usedBy"] = json!(client.used_by(&name)?);
-        Ok(Some(document))
-    });
-    read_answer(
-        &sessions,
-        &session,
-        tokio::time::timeout(timeout, ask).await,
-        |document| match document {
-            // Neither file has a section of that name: no model profile, nothing to read.
-            None => not_found(&id),
-            Some(document) => axum::Json(document).into_response(),
+    let read = names::with_names(
+        connect,
+        timeout,
+        user,
+        move |client| {
+            let on = client.read_file(MODELS)?;
+            let off = client.read_file(MODELS_DISABLED)?;
+            let Some(mut document) = document(&on, &off, &name, &key) else {
+                // No section: the answer comes from the 404, and the pool is never
+                // read for it.
+                return Ok(None);
+            };
+            document["usedBy"] = json!(client.used_by(&name)?);
+            Ok(Some(document))
         },
-    )
+        Option::is_some,
+    );
+    match read.await {
+        // Neither file has a section of that name: no model profile, nothing to read.
+        Ok((None, _)) => not_found(&id),
+        Ok((Some(mut document), names)) => {
+            names::put_own_name(&mut document, "model", &names);
+            axum::Json(document).into_response()
+        }
+        Err(failure) => read_failed(&sessions, &session, failure),
+    }
 }
 
 /// The document of `id` in the two files, the enabled one first: a section in

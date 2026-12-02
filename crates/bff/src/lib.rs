@@ -8,6 +8,7 @@ mod instance_pool;
 mod instances;
 pub mod listen;
 mod model_profiles;
+mod names;
 pub mod node;
 mod origin;
 pub mod serve;
