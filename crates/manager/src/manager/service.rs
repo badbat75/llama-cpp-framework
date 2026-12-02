@@ -3952,7 +3952,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         );
         changes.extend(retired.iter().map(|name| (name.to_string(), None)));
         for (name, text) in &changes {
-            if let Err(e) = ensure_backup(&dir, name, *text) {
+            if let Err(e) = ensure_backup(&dir, name, *text, BACKUP_SUFFIX) {
                 failures.push(MigrationFailure {
                     name: name.clone(),
                     error: e.kind(),
@@ -5860,9 +5860,16 @@ fn record_is_migrated(record: &str) -> bool {
 /// shape as the install's own text (IP2 review D1). The copy goes to a temp
 /// name and is renamed into place, so a start that dies mid-copy leaves no
 /// truncated backup for the next start to keep as the install's text, and a
-/// copy that fails leaves no entry at all (IP2 review D3).
-fn ensure_backup(dir: &std::path::Path, name: &str, new: Option<&str>) -> std::io::Result<()> {
-    let backup = dir.join(format!("{name}{BACKUP_SUFFIX}"));
+/// copy that fails leaves no entry at all (IP2 review D3). `suffix` names the
+/// backup (`.2.99.0` for the start's own, `.pre-uuid` for the re-key's); the
+/// copy is flushed to the disk before the rename, as the re-key's files need.
+pub(super) fn ensure_backup(
+    dir: &std::path::Path,
+    name: &str,
+    new: Option<&str>,
+    suffix: &str,
+) -> std::io::Result<()> {
+    let backup = dir.join(format!("{name}{suffix}"));
     if backup.exists() {
         return Ok(());
     }
@@ -5875,12 +5882,66 @@ fn ensure_backup(dir: &std::path::Path, name: &str, new: Option<&str>) -> std::i
     if Some(text.as_str()) == new {
         return Ok(());
     }
-    let tmp = dir.join(format!("{name}{BACKUP_SUFFIX}.tmp"));
-    std::fs::copy(&live, &tmp)
+    let tmp = dir.join(format!("{name}{suffix}.tmp"));
+    copy_synced(&live, &tmp)
         .and_then(|_| std::fs::rename(&tmp, &backup))
+        .and_then(|_| sync_dir(dir))
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
+}
+
+/// `from` copied to `to` with its permission bits, flushed to the disk before it
+/// returns: the rename that follows must not outlive the bytes.
+fn copy_synced(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let meta = std::fs::metadata(from)?;
+    let mut out = create_as(to, Some(&meta), 0o644)?;
+    std::io::copy(&mut std::fs::File::open(from)?, &mut out)?;
+    out.sync_all()
+}
+
+/// Creates `to` for writing, truncating a temp file a crash left behind, with the
+/// mode of `like`, or `default_mode` when there is none. The mode is set whole
+/// after the open, so the umask cannot narrow it and the file is never wider
+/// than `like`. Windows keeps no mode bits: the file is created as it is.
+pub(super) fn create_as(
+    to: &std::path::Path,
+    like: Option<&std::fs::Metadata>,
+    default_mode: u32,
+) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mode = like.map_or(default_mode, |meta| meta.permissions().mode() & 0o777);
+        let out = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(mode)
+            .open(to)?;
+        out.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        Ok(out)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (like, default_mode);
+        std::fs::File::create(to)
+    }
+}
+
+/// Flushes the directory entry of a rename in `dir` to the disk, so the rename
+/// outlives a crash (unix). The directory cannot be fsynced on Windows, so this
+/// does nothing there; nothing is claimed about the durability of a rename there.
+pub(super) fn sync_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
 }
 
 /// The text of the file `name` of the engine's config folder, an empty text when

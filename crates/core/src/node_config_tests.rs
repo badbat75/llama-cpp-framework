@@ -190,20 +190,22 @@ fn default_models_dir_is_the_framework_s_folder_on_windows() {
 
 #[test]
 fn fill_agrees_on_the_folder_every_profile_names() {
+    let old = PathBuf::from("/old");
     let profiles = [profile("edge", Some("/x")), profile("lan", Some("/x"))];
-    let fill = fill_folder(&profiles, "edge").expect("something to fill");
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
     assert_eq!(fill.dir, PathBuf::from("/x"));
     assert!(fill.conflicts.is_empty(), "{:?}", fill.conflicts);
 }
 
 #[test]
 fn fill_takes_the_default_profile_s_folder_on_a_conflict() {
+    let old = PathBuf::from("/old");
     let profiles = [
         profile("edge", Some("/x")),
         profile("lan", Some("/x")),
         profile("box", Some("/y")),
     ];
-    let fill = fill_folder(&profiles, "edge").expect("something to fill");
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
     assert_eq!(fill.dir, PathBuf::from("/x"), "the default profile's");
     assert_eq!(
         fill.conflicts.len(),
@@ -216,8 +218,9 @@ fn fill_takes_the_default_profile_s_folder_on_a_conflict() {
 
 #[test]
 fn fill_on_a_conflict_names_both_sides() {
+    let old = PathBuf::from("/old");
     let profiles = [profile("box", Some("/y")), profile("edge", Some("/x"))];
-    let fill = fill_folder(&profiles, "edge").expect("something to fill");
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
     assert_eq!(fill.dir, PathBuf::from("/x"), "the default profile's");
     assert_eq!(
         fill.conflicts,
@@ -227,8 +230,8 @@ fn fill_on_a_conflict_names_both_sides() {
 }
 
 #[test]
-fn fill_counts_a_profile_with_no_line_as_the_engine_s_old_folder() {
-    let old = paths::instance_models_dir();
+fn fill_counts_a_profile_with_no_line_as_the_old_folder() {
+    let old = PathBuf::from("/old");
     let profiles = [
         profile("edge", None),
         ServerProfileFolder {
@@ -236,25 +239,26 @@ fn fill_counts_a_profile_with_no_line_as_the_engine_s_old_folder() {
             models_dir: Some(old.clone()),
         },
     ];
-    let fill = fill_folder(&profiles, "edge").expect("something to fill");
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
     assert_eq!(fill.dir, old, "an unset profile agrees with the old folder");
     assert!(fill.conflicts.is_empty(), "{:?}", fill.conflicts);
 }
 
 #[test]
 fn fill_conflicts_an_unset_default_profile_against_a_named_folder() {
+    let old = PathBuf::from("/old");
     let profiles = [profile("edge", None), profile("lan", Some("/x"))];
-    let fill = fill_folder(&profiles, "edge").expect("something to fill");
-    assert_eq!(fill.dir, paths::instance_models_dir());
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
+    assert_eq!(fill.dir, old);
     assert_eq!(fill.conflicts.len(), 1, "{:?}", fill.conflicts);
     assert_eq!(fill.conflicts[0], ("lan".to_string(), PathBuf::from("/x")));
 }
 
 #[test]
-fn fill_treats_an_absent_default_profile_as_the_engine_s_old_folder() {
-    let old = paths::instance_models_dir();
+fn fill_treats_an_absent_default_profile_as_the_old_folder() {
+    let old = PathBuf::from("/old");
     let profiles = [profile("lan", Some("/x")), profile("box", Some("/y"))];
-    let fill = fill_folder(&profiles, "edge").expect("something to fill");
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
     assert_eq!(fill.dir, old, "the absent default counts as the old folder");
     assert_eq!(
         fill.conflicts,
@@ -269,6 +273,18 @@ fn fill_treats_an_absent_default_profile_as_the_engine_s_old_folder() {
 
 #[test]
 fn fill_is_none_when_no_profile_has_a_line() {
+    let old = PathBuf::from("/old");
     let profiles = [profile("edge", None), profile("lan", None)];
-    assert_eq!(fill_folder(&profiles, "edge"), None);
+    assert_eq!(fill_folder(&profiles, "edge", &old), None);
+}
+
+/// Review ruling 3: the old folder is the one the caller gives, never the engine's
+/// own default, even when a profile has no line and the caller's folder differs.
+#[test]
+fn fill_uses_the_given_old_folder_not_the_engine_default() {
+    let old = PathBuf::from("/given-old");
+    let profiles = [profile("edge", None), profile("lan", Some("/x"))];
+    let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
+    assert_eq!(fill.dir, old);
+    assert_ne!(fill.dir, paths::instance_models_dir());
 }

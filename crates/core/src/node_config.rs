@@ -102,21 +102,26 @@ pub fn models_dir_setting(text: &str) -> Option<NodeModelsDir> {
 /// the server profile the instance `default` runs: the folder they agree on, or
 /// the default profile's folder and every profile that conflicts with it, or
 /// `None` when no profile has a `ModelsDir` line (nothing to fill). A profile
-/// with no line counts as the engine's old folder, `paths::instance_models_dir()`.
-pub fn fill_folder(profiles: &[ServerProfileFolder], default_profile: &str) -> Option<Fill> {
+/// with no line, and an absent default profile, count as `old_folder`, the
+/// folder the caller names (the engine's old folder in production).
+pub fn fill_folder(
+    profiles: &[ServerProfileFolder],
+    default_profile: &str,
+    old_folder: &std::path::Path,
+) -> Option<Fill> {
     if profiles.iter().all(|p| p.models_dir.is_none()) {
         return None;
     }
     let folder = |p: &ServerProfileFolder| {
         p.models_dir
             .clone()
-            .unwrap_or_else(crate::paths::instance_models_dir)
+            .unwrap_or_else(|| old_folder.to_path_buf())
     };
     let dir = profiles
         .iter()
         .find(|p| p.id == default_profile)
         .and_then(|p| p.models_dir.clone())
-        .unwrap_or_else(crate::paths::instance_models_dir);
+        .unwrap_or_else(|| old_folder.to_path_buf());
     let conflicts = profiles
         .iter()
         .map(|p| (p.id.clone(), folder(p)))

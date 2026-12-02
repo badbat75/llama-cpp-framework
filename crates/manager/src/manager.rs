@@ -15,6 +15,7 @@ pub mod action_log;
 #[cfg(target_os = "linux")]
 pub mod dbus;
 pub mod pipe;
+pub mod rekey;
 pub mod service;
 // The `vulkan-probe` child: the node's Vulkan drivers, printed by the child the
 // manager spawns to read them.
