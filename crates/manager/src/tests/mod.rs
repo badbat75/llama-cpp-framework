@@ -779,6 +779,25 @@ fn manager_dbus_client_model_files_e2e() {
     );
 }
 
+#[test]
+fn manager_models_dir_e2e() {
+    // ── the node's models folder setting read by ModelsDir (F2b) ──────────
+    isolated(
+        "tests::manager_models_dir_e2e",
+        crate::manager::service::manager_models_dir_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn manager_dbus_client_models_dir_e2e() {
+    // ── pai-core's client: the setting's models folder over the bus (F2b) ──
+    isolated(
+        "tests::manager_dbus_client_models_dir_e2e",
+        dbus_client::manager_dbus_client_models_dir_e2e,
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn manager_dbus_client_convergence_e2e() {
@@ -818,6 +837,16 @@ fn manager_pipe_client_instance_profiles_e2e() {
     isolated(
         "tests::manager_pipe_client_instance_profiles_e2e",
         pipe_client::manager_pipe_client_instance_profiles_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn manager_pipe_client_models_dir_e2e() {
+    // ── pai-core's client over a stream: the setting's models folder (F2b) ─
+    isolated(
+        "tests::manager_pipe_client_models_dir_e2e",
+        pipe_client::manager_pipe_client_models_dir_e2e,
     );
 }
 

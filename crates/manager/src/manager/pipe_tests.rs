@@ -2177,3 +2177,28 @@ fn a_malformed_model_profile_request_is_a_bad_request() {
         assert_eq!(calls(&c), vec![], "{body}");
     }
 }
+
+// ── ModelsDir (F2b) ─────────────────────────────────────────────────
+
+/// The plain read has no principal form: `ModelsDirAs` is no method, so a
+/// caller of any right is answered BadRequest, and neither polkit nor the
+/// service manager is asked.
+#[test]
+fn models_dir_has_no_as_form() {
+    for request in [
+        json!({"method": "ModelsDirAs", "principal": "alice"}),
+        // The plain read refuses a `principal` field as every plain read does.
+        json!({"method": "ModelsDir", "principal": "alice"}),
+    ] {
+        let c = core(true);
+        let (_, replies) = serve(&c, alice(), requests(std::slice::from_ref(&request)));
+        assert_eq!(replies.len(), 1, "{request}: {replies:?}");
+        assert_bad_request(&replies[0], &request.to_string());
+        assert_eq!(asked(&c), vec![], "{request}: a right was asked");
+        assert_eq!(
+            calls(&c),
+            vec![],
+            "{request}: the service manager was asked"
+        );
+    }
+}

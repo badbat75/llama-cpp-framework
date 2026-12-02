@@ -4998,3 +4998,51 @@ pub(crate) fn manager_dbus_client_cp1_copy_profile_e2e() {
         assert_eq!(calls(&c), vec![], "and nothing reaches the service manager");
     }
 }
+
+/// F2b of "Choosing the model file on the web": `ModelsDir` over the bus,
+/// with pai-core's client. The answer is the text of `[Node] ModelsDir` in
+/// `manager.ini`: the setting's folder when the key is there, the empty text
+/// when the file is absent or the section has no key. A plain read, asked by
+/// a sender that is no bff: nothing asks polkit and nothing reaches the
+/// service manager. The file is read under this phase's redirect.
+pub(crate) fn manager_dbus_client_models_dir_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let ini = crate::paths::manager_ini();
+    std::fs::create_dir_all(ini.parent().expect("parent")).expect("config dir");
+
+    let c = core(true, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+
+    std::fs::write(&ini, "[Node]\nModelsDir = /x\n").expect("manager.ini");
+    assert_eq!(
+        client.models_dir(),
+        Ok("/x".to_string()),
+        "the setting's folder, as written"
+    );
+
+    std::fs::remove_file(&ini).expect("remove manager.ini");
+    assert_eq!(
+        client.models_dir(),
+        Ok(String::new()),
+        "no manager.ini: the empty text"
+    );
+
+    std::fs::write(&ini, "[Other]\nModelsDir = /x\n").expect("manager.ini");
+    assert_eq!(
+        client.models_dir(),
+        Ok(String::new()),
+        "no [Node] ModelsDir key: the empty text"
+    );
+
+    assert_eq!(
+        *c.authority().asked_quietly.lock().unwrap(),
+        Vec::<(Caller, Action)>::new(),
+        "the plain read asks polkit nothing"
+    );
+    assert_eq!(
+        *c.service().calls.lock().unwrap(),
+        Vec::<Call>::new(),
+        "the plain read reaches no service manager"
+    );
+}

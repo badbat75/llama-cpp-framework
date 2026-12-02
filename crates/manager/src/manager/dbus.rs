@@ -553,6 +553,13 @@ where
         Ok(node_info_row(self.core(move |m| m.node_info(&who)).await?))
     }
 
+    /// `ModelsDir`: the node's models folder as the setting of `manager.ini`
+    /// gives it, the empty text when the setting is absent (F2b). A plain read:
+    /// no header, no principal and no polkit question, as `Version` is.
+    async fn models_dir(&self) -> String {
+        self.core(|m| m.models_dir()).await
+    }
+
     /// `ModelFiles`: the node's one models folder as the model-file picker's
     /// list, `(s dir, a(sttbs) files, b truncated, (s key, as args))`, the
     /// parts of `model_files_row`. The gate of [`Self::devices`]: `control`

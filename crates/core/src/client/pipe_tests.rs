@@ -2066,3 +2066,41 @@ fn create_instance_sends_no_id_and_answers_the_drawn_id_and_port() {
          the hostname and the port"
     );
 }
+
+// ── ModelsDir (F2b) ─────────────────────────────────────────────────
+
+/// `models_dir` sends `{"method":"ModelsDir"}` with no argument and no
+/// principal, and reads the text of `{"ok": "<folder>"}`.
+#[test]
+fn models_dir_sends_its_request_and_reads_its_text() {
+    let (client, sent) = client_on(input(&[json!({"ok": "/x"})]));
+    assert_eq!(client.models_dir(), Ok("/x".to_string()));
+    assert_eq!(sent_frames(&sent), vec![json!({"method": "ModelsDir"})]);
+}
+
+/// An empty text is the manager's answer for "no setting": it stays the
+/// empty text, it is not an error and not a guessed folder.
+#[test]
+fn models_dir_empty_text_stays_empty() {
+    let (client, sent) = client_on(input(&[json!({"ok": ""})]));
+    assert_eq!(client.models_dir(), Ok(String::new()));
+    assert_eq!(sent_frames(&sent), vec![json!({"method": "ModelsDir"})]);
+}
+
+/// An answer that is not one text is an error, never a folder picked from
+/// the shape it has.
+#[test]
+fn a_models_dir_answer_of_another_shape_is_other() {
+    for reply in [json!({"ok": {"path": "/x"}}), json!({"ok": 5})] {
+        let (client, sent) = client_on(input(std::slice::from_ref(&reply)));
+        assert!(
+            matches!(client.models_dir(), Err(ClientError::Other(_))),
+            "{reply}"
+        );
+        assert_eq!(
+            sent_frames(&sent),
+            vec![json!({"method": "ModelsDir"})],
+            "{reply}: one request"
+        );
+    }
+}

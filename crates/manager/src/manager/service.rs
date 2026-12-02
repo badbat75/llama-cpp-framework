@@ -3873,19 +3873,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// default folder when that value is refused, noted on each read; with no
     /// setting (no file, no key), the instance folder.
     fn models_folder(&self) -> std::path::PathBuf {
-        let setting = std::fs::read_to_string(crate::paths::manager_ini())
-            .ok()
-            .and_then(|text| pai_core::node_config::models_dir_setting(&text));
-        match setting {
+        match node_models_dir() {
             None => crate::paths::instance_models_dir(),
             Some(node) => {
-                if let Some(reason) = node.reason {
+                if let Some(reason) = &node.reason {
                     self.notes
                         .record(&crate::manager::models_dir_refused_message(&reason.value));
                 }
                 node.dir
             }
         }
+    }
+
+    /// The node's models folder as the setting of `manager.ini` gives it (F2b):
+    /// the setting's folder, the default when it is refused, or the empty text
+    /// when the setting is absent. A plain read, guarded by nothing, so it
+    /// writes no notice: the listing's refusal notice is its caller's.
+    pub fn models_dir(&self) -> String {
+        node_models_dir().map_or_else(String::new, |node| node.dir.display().to_string())
     }
 
     /// L1 of "Layers, MoE and tensor placement on the web model profile page"
@@ -4404,6 +4409,15 @@ fn walk_models_dir(dir: &std::path::Path, max_entries: usize) -> pai_core::clien
 /// The name the manager gives the web service when its address is in use: the
 /// service's own name, the one the installer registers it under.
 const BFF_NAME: &str = "private-ai-bff";
+
+/// The `[Node] ModelsDir` setting of `manager.ini`, read and parsed (F1/F2):
+/// `None` when the file or the key is absent. Shared by the listing's folder
+/// and the plain `ModelsDir` read, which differ only in the notice.
+fn node_models_dir() -> Option<pai_core::node_config::NodeModelsDir> {
+    std::fs::read_to_string(crate::paths::manager_ini())
+        .ok()
+        .and_then(|text| pai_core::node_config::models_dir_setting(&text))
+}
 
 /// The file of the server profile the instance `id` names:
 /// `server@<profile>.ini`, `None` when the section names no profile.

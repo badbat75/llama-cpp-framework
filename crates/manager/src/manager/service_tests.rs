@@ -20100,3 +20100,86 @@ pub(crate) fn manager_model_files_default_folder_e2e() {
         );
     }
 }
+
+/// F2b (ARCHITECTURE.md (7) item 3): `ModelsDir()` answers the setting's
+/// folder, a refused value the default folder, and the empty text with no
+/// setting; it writes no line to the notes sink or the action log, which the
+/// listing's refusal notice does. The file is read under this phase's redirect.
+pub(crate) fn manager_models_dir_e2e() {
+    use fakes::{
+        FakeActionLog, FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+
+    let (_dir, node) = node_setting_fixture();
+    let default = crate::paths::default_models_dir();
+    let build = |notes: FakeActionLog, log: FakeActionLog| {
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).quietly(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new())
+        .with_notes(notes)
+        .with_log(log)
+    };
+
+    // A refused value answers the default folder (a guard: it already does).
+    {
+        let notes = FakeActionLog::new();
+        let log = FakeActionLog::new();
+        let (notes_seen, log_seen) = (notes.lines.clone(), log.lines.clone());
+        std::fs::write(
+            crate::paths::manager_ini(),
+            "[Node]\nModelsDir = relative/x\n",
+        )
+        .expect("manager.ini");
+        let m = build(notes, log);
+        assert_eq!(
+            m.models_dir(),
+            default.display().to_string(),
+            "a refused value answers the default folder"
+        );
+        assert_eq!(
+            *notes_seen.lock().unwrap(),
+            Vec::<String>::new(),
+            "ModelsDir() writes no line to the notes sink"
+        );
+        assert_eq!(
+            *log_seen.lock().unwrap(),
+            Vec::<String>::new(),
+            "ModelsDir() writes no line to the action log"
+        );
+    }
+
+    // The setting's folder, as written, with no line either.
+    {
+        let notes = FakeActionLog::new();
+        let log = FakeActionLog::new();
+        let (notes_seen, log_seen) = (notes.lines.clone(), log.lines.clone());
+        std::fs::write(
+            crate::paths::manager_ini(),
+            format!("[Node]\nModelsDir = {}\n", node.display()),
+        )
+        .expect("manager.ini");
+        let m = build(notes, log);
+        assert_eq!(
+            m.models_dir(),
+            node.display().to_string(),
+            "the setting's folder"
+        );
+        assert_eq!(*notes_seen.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(*log_seen.lock().unwrap(), Vec::<String>::new());
+    }
+
+    // No manager.ini: the empty text.
+    {
+        std::fs::remove_file(crate::paths::manager_ini()).expect("remove manager.ini");
+        let m = build(FakeActionLog::new(), FakeActionLog::new());
+        assert_eq!(
+            m.models_dir(),
+            String::new(),
+            "no manager.ini: the empty text"
+        );
+    }
+}

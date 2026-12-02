@@ -4329,3 +4329,58 @@ pub(crate) fn manager_pipe_client_cp1_copy_profile_e2e() {
         hang_up(server, client);
     }
 }
+
+/// F2b of "Choosing the model file on the web": `ModelsDir` over the stream,
+/// with pai-core's client. The answer is the text of `[Node] ModelsDir` in
+/// `manager.ini`: the setting's folder when the key is there, the empty text
+/// when the file is absent or the section has no key. Nothing asks polkit and
+/// nothing reaches the service manager. The read goes through the file under
+/// this phase's redirect, so it lives in the e2e.
+pub(crate) fn manager_pipe_client_models_dir_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let ini = crate::paths::manager_ini();
+    std::fs::create_dir_all(ini.parent().expect("parent")).expect("config dir");
+
+    let alice = Caller("S-1-5-21-3623811015-3361044348-30300820-1013".into());
+    let c = core(true, &[]);
+    let (server, client) = connect(&c, &alice);
+
+    std::fs::write(&ini, "[Node]\nModelsDir = /x\n").expect("manager.ini");
+    assert_eq!(
+        client.models_dir(),
+        Ok("/x".to_string()),
+        "the setting's folder, as written"
+    );
+
+    std::fs::remove_file(&ini).expect("remove manager.ini");
+    assert_eq!(
+        client.models_dir(),
+        Ok(String::new()),
+        "no manager.ini: the empty text"
+    );
+
+    std::fs::write(&ini, "[Other]\nModelsDir = /x\n").expect("manager.ini");
+    assert_eq!(
+        client.models_dir(),
+        Ok(String::new()),
+        "no [Node] ModelsDir key: the empty text"
+    );
+
+    assert_eq!(
+        *c.authority().asked_quietly.lock().unwrap(),
+        Vec::<(Caller, Action)>::new(),
+        "the plain read asks polkit nothing"
+    );
+    assert_eq!(
+        *c.authority().asked.lock().unwrap(),
+        Vec::<(Caller, Action)>::new(),
+        "the plain read asks polkit nothing, not even with a prompt"
+    );
+    assert_eq!(
+        *c.service().calls.lock().unwrap(),
+        Vec::<Call>::new(),
+        "the plain read reaches no service manager"
+    );
+    hang_up(server, client);
+}

@@ -140,6 +140,8 @@ enum Request {
     /// The node's one models folder: its path, its `.gguf` rows, the walk's
     /// bound and the folder's keyed why.
     ModelFiles(Option<Principal>),
+    /// The node's models folder as the `manager.ini` setting gives it (F2b).
+    ModelsDir,
     Authenticate(String, String),
 }
 
@@ -451,6 +453,9 @@ impl Request {
             // manager, not the caller, reads the folder. It takes no argument.
             "ModelFiles" => Request::ModelFiles(None),
             "ModelFilesAs" => Request::ModelFiles(principal().map(Some)?),
+            // The setting's folder: a plain read, as `Version` is, so no
+            // `As` form and no principal.
+            "ModelsDir" => Request::ModelsDir,
             "Authenticate" => Request::Authenticate(arg("user")?, arg("password")?),
             _ => return None,
         })
@@ -577,6 +582,9 @@ where
             .map(instance_row)
             .collect::<Vec<_>>())),
         Request::Status(id) => manager.status(&id).map(|s| json!(state_name(s))),
+        // The setting's folder asks nothing of anybody, as the version does: a
+        // text, the empty one when the setting is absent.
+        Request::ModelsDir => Ok(json!(manager.models_dir())),
         // The version asks nothing of anybody: every caller gets it, the
         // empty one included.
         Request::Version => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "protocol": PROTOCOL})),

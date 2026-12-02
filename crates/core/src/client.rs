@@ -997,6 +997,19 @@ pub trait ManagerClient {
             "this transport of the manager has no ModelFiles".into(),
         ))
     }
+    /// The node's models folder as the setting of `[Node] ModelsDir` in
+    /// `manager.ini` gives it (F2b of the F1 amendment (7)): the plain read,
+    /// no principal and no polkit question, answering the folder's text, or
+    /// the empty text when the setting is absent.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn models_dir(&self) -> Result<String, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no ModelsDir".into(),
+        ))
+    }
     /// Whether `password` is `user`'s OS password, and whether that user may
     /// configure: (ok, can_configure). The manager answers only the bff's
     /// account; anyone else is [`ClientError::NotAuthorized`].

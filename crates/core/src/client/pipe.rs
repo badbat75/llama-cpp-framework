@@ -28,6 +28,7 @@
 //! {"method":"ModelInfo","profile":"qwen3"}
 //! {"method":"NodeInfo"}
 //! {"method":"ModelFiles"}
+//! {"method":"ModelsDir"}
 //! {"method":"Version"}
 //! ```
 //!
@@ -1088,6 +1089,14 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             });
         }
         Ok(NodeInfoReply { os, vulkan, gpus })
+    }
+    fn models_dir(&self) -> Result<String, ClientError> {
+        // A plain read: the request carries no principal, whoever the caller
+        // acts for, and the answer is one text.
+        let v = self.call(json!({"method": "ModelsDir"}))?;
+        v.as_str()
+            .map(str::to_string)
+            .ok_or_else(|| ClientError::Other(v.to_string()))
     }
     fn model_files(&self) -> Result<ModelFilesReply, ClientError> {
         let v = self.call(self.guarded("ModelFiles", &[]))?;

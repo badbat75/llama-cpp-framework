@@ -51,6 +51,7 @@
 //!                                   s host, q port)     (same answer)
 //! ServerProfiles() -> a(ssqass)       (id, engine, port, tags, instance)
 //! Version() -> (s version, u protocol)
+//! ModelsDir() -> s                    (the setting's folder, "" when absent)
 //! ```
 
 use super::{
@@ -898,6 +899,10 @@ impl ManagerClient for DbusClient {
                 )
                 .collect(),
         })
+    }
+    fn models_dir(&self) -> Result<String, ClientError> {
+        // A plain read: no principal is sent, whoever the caller acts for.
+        body(self.call("ModelsDir", &())?)
     }
     fn model_files(&self) -> Result<ModelFilesReply, ClientError> {
         // `(s dir, a(sttbs) files, b truncated, (s key, as args))`: the folder

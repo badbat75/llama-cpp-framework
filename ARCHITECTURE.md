@@ -3332,7 +3332,8 @@ keeps the rights it already has, as `ModelsDir` did.
   - A new plain read `ModelsDir()` (D-Bus, the pipe and `ManagerClient`, no guard, the path only)
     answers it to `pai`. Bump the protocol together with UR's bump.
   - IP7a's read of the instance's server profile `ModelsDir` becomes this read, with IP7a's rule
-    unchanged: a refused read is an error, and nothing is written. `pai`'s download, scan and
+    unchanged: a **failed call** (no manager, a transport error, a manager without the method) is an
+    error, and nothing is written. A refused **value** is not a failed call: see (7). `pai`'s download, scan and
     `delete --delete-files` use it.
   - `hf.rs` and `model_profiles.rs` stop pinning `ModelsDir` into the server profile
     (`set_server_key("ModelsDir", ...)`).
@@ -3406,14 +3407,18 @@ In order, each leaving every crate green:
 3. **F2b** (`pai-core` client, `pai-manager`). Plain `ModelsDir()` on D-Bus (beside `dbus.rs` 563),
    the pipe (`pipe.rs` 142, 452, 874), `client.rs` (beside 995, with its default body, so no fake
    of another crate changes) and both transports (`client/dbus.rs` 902, `client/pipe.rs` 1092). It
-   answers the setting's folder, or the empty text when the key is absent. Additive: no protocol
-   bump of its own. Done when: both transports answer `/x`, and empty with no file; the service
+   answers the setting's folder, the default folder for a refused value (the one the instances
+   launch with and the picker lists, so `pai` downloads where they read), or the empty text when
+   the key is absent. It logs nothing: it is ungated, so a notice would let any local caller fill
+   the journal; the gated `ModelFiles` carries the notice. Additive: no protocol
+   bump of its own. Done when: both transports answer `/x`, empty with no file, and the default with a
+   refused value, with no log line from the call; the service
    manager and polkit are not asked.
 4. **F3a** (`pai-app`, `pai-cli`). `server_cfg.rs` `effective_models_dir` (64) and `models_dir` (115)
    take the manager's answer first, then today's rule; callers `cli.rs` 1304 (delete) and 1389
    (download). Done when: with a fake manager answering `/x` the download lands under `/x` and the
-   prune uses `/x`; empty falls to the profile's folder; a refused `ModelsDir()` exits non-zero and
-   writes nothing; `Direct` never asks.
+   prune uses `/x`; empty falls to the profile's folder; a failed `ModelsDir()` call exits non-zero and
+   writes nothing; a refused value downloads into the default folder the call answers; `Direct` never asks.
 5. **F4a** (`xtask`, `installer`). `-core`'s tmpfiles file and postinst (the home 0751, the models
    folder 2775 and its ACL), the framework MSI's `models` folder and SDDL. Done when: the package
    and MSI text tests show them.
