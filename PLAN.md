@@ -846,7 +846,7 @@ to F3, M4, M5, 13c, 13d, the router, LAN access, the portal) comes after 2.99.1.
 4. UL0, the one migration and deploy, with F1 to F4 reshaped (F1a built 2026-12-01: pai-core `node_config`, the `[Node] ModelsDir` parse, `paths::default_models_dir` and the pure fill; the rest resliced 2026-12-02, ARCHITECTURE.md F1 amendment (7): F1b to F3a built 2026-12-02 (F3b also drops `server_cfg::models_dir()`, no production caller since F3a); F4a and F4a2 built (user, 2026-12-03, a requirement change: the home's existing mode is never narrowed; ARCHITECTURE.md "The home's mode"), deployable, though any instance start with llama.cpp's package installed now still sets the home to 0750 (F4b ends it; on Windows its icacls checks wait for CI)); F4b built, inert until llama.cpp's package goes in; each safe to deploy alone; then the UR2 reslice of item 2; macOS keeps `models_dir`, the user's confirmation blocks only F3b and F5): one models folder per node through the node setting `[Node] ModelsDir` in /etc/private-ai/manager.ini, read by the manager only and by `pai` through a plain `ModelsDir()` read (default /var/lib/private-ai/models), which UL0's migration fills from the server profiles' agreeing `ModelsDir` (user, 2026-12-01; a requirement change: the fixed path with no migration is dropped, since 2.99.1 is out and this node keeps its models on /mnt/data); downloads and the picker read it (ARCHITECTURE.md "One models folder for every engine", amended).
 5. UL2 (with the boot flag read inside the list's one timeout, as per-item nulls), UR3, UL4, UR5.
 6. UL3 with UR4 (no id on screen), then R5's leftovers (R5's Devices editor built 2026-12-02, brief 27; left: briefs 11 and 14's stale memory text and the 20x20 Hostname checkboxes; the thread caps went out of scope in brief 27 section 4), then the model profile tags MT1 to MT3 (after UR2: `model-tags.ini` keyed by profile id, the served models read from the instance profile entries; a Models list filter and a collapsible Tags card), then U17e (changed-field marks, the count on a closed card's toggle), U17d (scroll kept on Back and Forward), U17f (one Copy for About and Node info), U17g (short fades).
-7. 11d reshaped (pai-core's and the bff's boolean read with the `is_falsey` values), independent.
+7. (11d closed 2026-12-03.)
 8. M5, the Hugging Face token (ARCHITECTURE.md (9)), after UL0 and outside its deploy; its four questions (flow, scopes, OAuth app, whose account) are the user's; `pai`'s own downloads use the user's `HF_TOKEN`.
 9. UL5 and UR7, the docs; then one full UX check closes milestone 13a (met in substance: every check this cycle at 0 failing).
 Already done or dropped: R4 (IP5 moved `device` to the entry page), U17h (A1), M4 (22P, 22C, 22E with M3b), 11f (convergence's pendingRestart says restart to apply), the address-in-use doc (its route retired by IP4f).
@@ -1073,26 +1073,6 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
 11f. **The configurator's "Saved preset" says when a restart is needed** (from the architect,
    2026-11-16): when the preset is in `presets.ini` and the instance is active, the GUI's `model-profile-saved`
    message adds "restart to apply" (one status read, one string).
-11d. **A preset flag reads as llama-server reads it** (found by the web UI session's designer,
-   2026-11-16; checked in the v1.0.0 clone: `common/preset.cpp` turns a flag whose value is one of
-   `off`, `disabled`, `false`, `0` into its `--no-` form, any other value into the plain flag,
-   `common_arg_utils::is_falsey` in `common/arg.cpp`). The configurator reads a preset's booleans with
-   `ini::parse_bool` (`model_profiles.rs`), which knows only `true`/`false`, so a hand-written `jinja = 0` runs
-   without jinja while the GUI shows the field's default (on). Rule, per key, in `presets.ini`
-   (values trimmed of spaces and tabs, as llama.cpp's INI grammar does, `common/preset.cpp`): a plain flag
-   (`jinja`, `prefill-assistant`, `mmproj-offload`, `kv-unified`, `reasoning-preserve`, `op-offload`,
-   `repack`, `backend-sampling`, `embeddings`, `no-host`) is off for exactly those four values and on for
-   any other; `load-on-startup`, the router's own key, is on only for `on`, `enabled`, `true`, `1`
-   (`is_truthy`, `tools/server/server-models.cpp`) and off for any other; valued options (`flash-attn`
-   and `reasoning` on/off/auto) are not flags and keep their own reading. `fit` is valued too
-   (`common/arg.cpp`): on for `on`, `enabled`, `true`, `1`, off for the four falsey values, any other value
-   refused by llama-server, and an absent key means llama.cpp's default, on (`common.h` `fit_params`;
-   the launch passes no `-fit` then); the configurator today reads `on`/`true` in any case as on and an
-   absent key as off. The user decided (2026-11-16, through the web UI session): a preset
-   with no `fit` shows Fit to VRAM on, as the engine does; the launch keeps passing no `-fit`. The rule
-   that Fit is allowed only with `ctx-size` and `n-gpu-layers` at their defaults is unchanged. `server.ini` and
-   `settings.ini` keep `parse_bool`. The web UI applies the same rule (its brief 02e criteria 101, 102, 104). Small, in
-   `pai-core` with `pai-app`'s reader; before the MVP's run.
 11. (Done, 2026-11-17: `GET /api/presets`, `crates/bff/src/presets.rs`. A `[*]` section lists as a
     preset named `*`, as in the GUI.)
 

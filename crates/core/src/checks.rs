@@ -4,6 +4,7 @@
 //! same ones for feedback while the user types. A refusal is a strings key
 //! and its values, which the client shows in its own language.
 
+use crate::flags;
 use crate::gguf_shape;
 use crate::ini::{self, INT_ANY, INT_NON_NEGATIVE, INT_POSITIVE};
 use crate::strings;
@@ -1187,7 +1188,7 @@ impl RawSection {
 
     fn loads_on_startup(&self) -> bool {
         self.get("load-on-startup")
-            .is_some_and(|v| ini::parse_bool(&v) == Some(true))
+            .is_some_and(|v| flags::load_on_startup_on(&v))
     }
 }
 

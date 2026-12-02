@@ -1090,8 +1090,8 @@ fn render_emits_the_override_tensor_key_when_set_and_omits_it_when_empty() {
 
 // `fit` is always written because llama.cpp's own default is ON: a model profile
 // without the key would launch with the fit cutting a "default" (all
-// layers) n-gpu-layers. So a missing key reads as off, and off is written
-// out. `prefill-assistant` is the opposite: omitted at llama.cpp's default,
+// layers) n-gpu-layers. A missing key reads as on, llama.cpp's default (user,
+// 2026-11-16), and off is written out. `prefill-assistant` is the opposite: omitted at llama.cpp's default,
 // written only as `false`, which the model profile reader turns into
 // --no-prefill-assistant.
 #[test]
@@ -1121,9 +1121,13 @@ fn fit_is_always_written_and_prefill_assistant_only_when_off() {
         }
         ModelProfile::from_keys("f", &k).fit
     };
-    assert!(!read(None), "a missing key is the framework default, off");
-    assert!(read(Some("on")) && read(Some("true")) && read(Some("ON")));
+    assert!(read(None), "a missing key is llama.cpp's default, on");
+    assert!(read(Some("on")) && read(Some("true")));
     assert!(!read(Some("off")) && !read(Some("false")));
+    assert!(
+        !read(Some("ON")),
+        "llama-server refuses ON (case-sensitive), so it does not read on"
+    );
 }
 
 // Same reason as the test above, for the output-budget trio: these are
@@ -1764,4 +1768,145 @@ fn v4b_the_render_writes_no_name_key() {
     assert!(text.contains("[0a1b2c3d]\r\n"), "{text}");
     assert!(!text.contains("display-name"), "{text}");
     assert!(!text.contains("Fast"), "{text}");
+}
+
+// Slice 11d: the readers of a model profile's flags answer as llama-server reads
+// them (`common/arg.cpp` is_truthy / is_falsey, `common/preset.cpp`).
+fn read_keys(pairs: &[(&str, &str)]) -> ModelProfile {
+    let k: BTreeMap<String, String> = pairs
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    ModelProfile::from_keys("f", &k)
+}
+
+#[test]
+fn a_plain_flag_reads_off_for_each_falsey_value() {
+    for v in ["off", "disabled", "0", " off "] {
+        assert_eq!(
+            read_keys(&[("jinja", v)]).jinja,
+            Some(false),
+            "jinja = {v:?}"
+        );
+    }
+}
+
+#[test]
+fn a_plain_flag_reads_on_for_any_other_value() {
+    for v in ["on", "enabled", "1", "yes", "TRUE"] {
+        assert_eq!(
+            read_keys(&[("jinja", v)]).jinja,
+            Some(true),
+            "jinja = {v:?}"
+        );
+    }
+}
+
+#[test]
+fn every_plain_flag_key_reads_by_the_same_rule() {
+    let p = read_keys(&[
+        ("jinja", "0"),
+        ("prefill-assistant", "0"),
+        ("mmproj-offload", "0"),
+        ("kv-unified", "0"),
+        ("reasoning-preserve", "0"),
+        ("op-offload", "0"),
+        ("repack", "0"),
+        ("backend-sampling", "0"),
+    ]);
+    assert_eq!(p.jinja, Some(false));
+    assert_eq!(p.prefill_assistant, Some(false));
+    assert_eq!(p.mmproj_offload, Some(false));
+    assert_eq!(p.kv_unified, Some(false));
+    assert_eq!(p.reasoning_preserve, Some(false));
+    assert_eq!(p.op_offload, Some(false));
+    assert_eq!(p.repack, Some(false));
+    assert_eq!(p.backend_sampling, Some(false));
+}
+
+#[test]
+fn load_on_startup_reads_on_for_each_truthy_value() {
+    for v in ["on", "enabled", "true", "1"] {
+        assert!(read_keys(&[("load-on-startup", v)]).load_on_startup, "{v}");
+    }
+}
+
+#[test]
+fn load_on_startup_reads_off_for_any_other_value() {
+    for v in ["off", "0", "yes", "TRUE"] {
+        assert!(
+            !read_keys(&[("load-on-startup", v)]).load_on_startup,
+            "{v:?}"
+        );
+    }
+}
+
+// The one existing pin of an absent `fit` reads it as off (see the test above);
+// the user's decision of 2026-11-16 (PLAN.md 11d) is on, as llama.cpp's default.
+#[test]
+fn fit_reads_on_when_the_key_is_absent() {
+    assert!(read_keys(&[]).fit, "llama.cpp's default is on");
+}
+
+#[test]
+fn fit_reads_by_the_llama_server_values() {
+    for v in ["on", "enabled", "true", "1"] {
+        assert!(read_keys(&[("fit", v)]).fit, "fit = {v}");
+    }
+    for v in ["off", "disabled", "false", "0"] {
+        assert!(!read_keys(&[("fit", v)]).fit, "fit = {v}");
+    }
+}
+
+#[test]
+fn the_writers_keep_a_plain_flag_as_true_or_false() {
+    let mut p = ModelProfile {
+        id: "f".into(),
+        model: "m.gguf".into(),
+        ..Default::default()
+    };
+    p.jinja = Some(false);
+    assert!(render_section(&p).contains("\r\njinja = false\r\n"));
+    p.jinja = Some(true);
+    assert!(render_section(&p).contains("\r\njinja = true\r\n"));
+}
+
+// Slice 11d: `flash-attn = on` is a valued option that reads as on; a save that
+// reads the file and writes it back keeps the setting (`save` renders the whole
+// section from the struct, so an unread value is dropped).
+#[test]
+fn a_saved_model_profile_keeps_flash_attn_on() {
+    let text = "[f]\r\nmodel = m.gguf\r\nflash-attn = on\r\n";
+    let read = model_profiles_from_text(text);
+    let p = read.first().expect("one model profile");
+    assert_eq!(p.flash_attn, Some(true), "flash-attn = on reads as on");
+    let saved = render_section(p);
+    let again = model_profiles_from_text(&saved);
+    assert_eq!(
+        again.first().and_then(|q| q.flash_attn),
+        Some(true),
+        "the saved section still says flash-attn on:\n{saved}"
+    );
+}
+
+// Slice 11d: the rest of the flag readers, through `from_keys` and the writer.
+#[test]
+fn flash_attn_reads_off_and_refuses_auto_as_a_tri_state_value() {
+    assert_eq!(read_keys(&[("flash-attn", "off")]).flash_attn, Some(false));
+    assert_eq!(read_keys(&[("flash-attn", "auto")]).flash_attn, None);
+}
+
+#[test]
+fn fit_maybe_reads_off_and_a_save_writes_fit_off() {
+    let p = read_keys(&[("model", "m.gguf"), ("fit", "maybe")]);
+    assert!(!p.fit, "a value llama-server refuses does not read on");
+    assert!(render_section(&p).contains("\r\nfit = off\r\n"));
+}
+
+#[test]
+fn no_host_and_embeddings_read_by_the_plain_flag_rule() {
+    let p = read_keys(&[("no-host", "1"), ("embeddings", "on")]);
+    assert!(p.no_host && p.embeddings);
+    let q = read_keys(&[("no-host", "off"), ("embeddings", "0")]);
+    assert!(!q.no_host && !q.embeddings);
 }

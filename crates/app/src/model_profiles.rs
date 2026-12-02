@@ -67,6 +67,7 @@ use crate::server_control::{self, ConfigFile, Os};
 // The project URL is the web service's to answer too, so its reader is the
 // core's: both read one rule (`crates/bff/tests/model_profile_read.rs`).
 use pai_core::checks;
+use pai_core::flags;
 use pai_core::ini::project_url_of;
 // The startup-count tests read llama.cpp's default `ModelsMax` from here.
 #[cfg(test)]
@@ -588,11 +589,12 @@ pub struct ModelProfile {
     /// so overriding every model profile.
     pub load_mode: String,
     /// Let llama.cpp auto-shrink the arguments left unset to fit device memory
-    /// (`fit = on|off`, the `-fit` flag). ALWAYS written, as `off` unless turned
-    /// on, because llama.cpp's own default is ON and a "default" n-gpu-layers
-    /// here means "offload every layer", which the fit would silently cut. A key
-    /// missing on read is therefore `false`. The child applies it when it loads
-    /// the model (`params_base.fit_params`, `server-context.cpp`).
+    /// (`fit = on|off`, the `-fit` flag). ALWAYS written: a new profile and a
+    /// save write `off` unless turned on, because a "default" n-gpu-layers here
+    /// means "offload every layer", which the fit would silently cut. A key
+    /// missing on read is llama.cpp's default, on (`flags::fit_on`), as the
+    /// engine reads it. The child applies it when it loads the model
+    /// (`params_base.fit_params`, `server-context.cpp`).
     ///
     /// The form allows it only with `ctx_size` and `n_gpu_layers` unset
     /// (`model_profiles::fit_allowed`): those are what it sizes.
@@ -677,9 +679,9 @@ pub struct ModelProfile {
 /// (`use_jinja = true` for the server, mmproj offloaded, both reasoning knobs on
 /// `auto`), which keeps writing them a no-op.
 ///
-/// `fit` is the exception that is NOT llama.cpp's own value: it is always
-/// written as `off` (see the field), because llama.cpp's default `on` would cut
-/// the "every layer" that an omitted n-gpu-layers stands for.
+/// `fit` is the exception that is NOT llama.cpp's own value: it is set `off`
+/// here and always written (see the field), because llama.cpp's default `on`
+/// would cut the "every layer" that an omitted n-gpu-layers stands for.
 impl Default for ModelProfile {
     fn default() -> Self {
         Self {
@@ -782,7 +784,9 @@ impl ModelProfile {
 
     fn from_keys(id: &str, k: &std::collections::BTreeMap<String, String>) -> Self {
         let get = |key: &str| k.get(key).cloned().unwrap_or_default();
-        let getb = |key: &str| k.get(key).and_then(|v| ini::parse_bool(v));
+        // The plain flags and `load-on-startup` read as llama-server reads them (`flags`).
+        let flag = |key: &str| k.get(key).map(|v| flags::flag_on(v));
+        let flag_is_on = |key: &str| k.get(key).is_some_and(|v| flags::flag_on(v));
         Self {
             id: id.to_string(),
             name: id.to_string(),
@@ -792,9 +796,11 @@ impl ModelProfile {
             // Comments, not keys: `from_section` fills them.
             project_url: String::new(),
             placement_note: String::new(),
-            load_on_startup: getb("load-on-startup") == Some(true),
+            load_on_startup: k
+                .get("load-on-startup")
+                .is_some_and(|v| flags::load_on_startup_on(v)),
             mmproj: get("mmproj"),
-            mmproj_offload: getb("mmproj-offload"),
+            mmproj_offload: flag("mmproj-offload"),
             mmproj_device: get("mmproj-device"),
             image_min_tokens: k.get("image-min-tokens").and_then(|v| ini::parse_int(v)),
             image_max_tokens: k.get("image-max-tokens").and_then(|v| ini::parse_int(v)),
@@ -845,46 +851,41 @@ impl ModelProfile {
             ctx_size: k.get("ctx-size").and_then(|v| ini::parse_int(v)),
             n_gpu_layers: k.get("n-gpu-layers").and_then(|v| ini::parse_int(v)),
             parallel: k.get("parallel").and_then(|v| ini::parse_int(v)),
-            kv_unified: getb("kv-unified"),
+            kv_unified: flag("kv-unified"),
             kv_unified_per_slot: k.get("kv-unified-per-slot").and_then(|v| ini::parse_int(v)),
             batch_size: k.get("batch-size").and_then(|v| ini::parse_int(v)),
             ubatch_size: k.get("ubatch-size").and_then(|v| ini::parse_int(v)),
-            embeddings: getb("embeddings") == Some(true),
+            embeddings: flag_is_on("embeddings"),
             pooling: get("pooling"),
             cache_type_k: get("cache-type-k"),
             cache_type_v: get("cache-type-v"),
-            flash_attn: getb("flash-attn"),
+            flash_attn: k.get("flash-attn").and_then(|v| flags::valued_on(v)),
             cache_ram: k.get("cache-ram").and_then(|v| ini::parse_int(v)),
             cache_reuse: k.get("cache-reuse").and_then(|v| ini::parse_int(v)),
             ctx_checkpoints: k.get("ctx-checkpoints").and_then(|v| ini::parse_int(v)),
             checkpoint_min_step: k.get("checkpoint-min-step").and_then(|v| ini::parse_int(v)),
-            jinja: getb("jinja"),
+            jinja: flag("jinja"),
             reasoning: get("reasoning"),
             reasoning_format: get("reasoning-format"),
             reasoning_effort: get("reasoning-effort"),
-            reasoning_preserve: getb("reasoning-preserve"),
+            reasoning_preserve: flag("reasoning-preserve"),
             reasoning_budget: k.get("reasoning-budget").and_then(|v| ini::parse_int(v)),
             reasoning_budget_message: get("reasoning-budget-message"),
             n_predict: k.get("n-predict").and_then(|v| ini::parse_int(v)),
             n_cpu_moe: k.get("n-cpu-moe").and_then(|v| ini::parse_int(v)),
             n_cpu_ffn: k.get("n-cpu-ffn").and_then(|v| ini::parse_int(v)),
             moe_cache_mib: k.get("moe-cache-mib").and_then(|v| ini::parse_int(v)),
-            op_offload: getb("op-offload"),
-            repack: getb("repack"),
-            no_host: getb("no-host") == Some(true),
+            op_offload: flag("op-offload"),
+            repack: flag("repack"),
+            no_host: flag_is_on("no-host"),
             lazy_mode: get("lazy-mode"),
             // Canonicalized like the server field it replaced: a hand-written
             // `MMAP+MLOCK` shows as the dropdown's entry instead of "default".
             load_mode: server_cfg::normalize_load_mode(&get("load-mode"))
                 .map(str::to_string)
                 .unwrap_or_default(),
-            // `on`/`off` is llama.cpp's spelling; `true`/`false` are read too.
-            fit: matches!(
-                k.get("fit")
-                    .map(|v| v.trim().to_ascii_lowercase())
-                    .as_deref(),
-                Some("on" | "true")
-            ),
+            // An absent key is llama.cpp's default, on; a refused value reads off.
+            fit: flags::fit_on(k.get("fit").map(String::as_str)).unwrap_or(false),
             fit_ctx: k.get("fit-ctx").and_then(|v| ini::parse_int(v)),
             fit_target: get("fit-target"),
             temp: k.get("temp").and_then(|v| ini::parse_float(v)),
@@ -893,9 +894,9 @@ impl ModelProfile {
             min_p: k.get("min-p").and_then(|v| ini::parse_float(v)),
             repeat_penalty: k.get("repeat-penalty").and_then(|v| ini::parse_float(v)),
             presence_penalty: k.get("presence-penalty").and_then(|v| ini::parse_float(v)),
-            backend_sampling: getb("backend-sampling"),
+            backend_sampling: flag("backend-sampling"),
             chat_template_kwargs: get("chat-template-kwargs"),
-            prefill_assistant: getb("prefill-assistant"),
+            prefill_assistant: flag("prefill-assistant"),
         }
     }
 

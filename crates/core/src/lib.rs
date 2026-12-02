@@ -9,6 +9,8 @@ pub mod checks;
 pub mod client;
 // A compute device as `llama-server --list-devices` reports it, and its parser.
 pub mod devices;
+// How a model profile's flag reads, as llama-server reads it (slice 11d).
+pub mod flags;
 // The GGUF header reader, a model's shape and the KV formula (the estimate's inputs).
 pub mod gguf_shape;
 // The Hugging Face repository spec, listing and curl transport (the bff lists

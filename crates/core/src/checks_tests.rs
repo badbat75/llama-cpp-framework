@@ -2709,3 +2709,37 @@ fn ul1a_labels_outside_the_fallback_form_are_accepted() {
         assert_eq!(instance_label(text), Ok(()), "{text:?}");
     }
 }
+
+// Slice 11d: a `load-on-startup` value llama-server reads as on counts toward the
+// router's startup check, the one it reads as off does not (`is_truthy`).
+#[test]
+fn load_on_startup_counts_each_value_llama_server_reads_as_on() {
+    for v in ["on", "enabled", "true", "1"] {
+        let text = section("a", &format!("load-on-startup = {v}\n"));
+        assert_eq!(startup_loads(&text), 1, "load-on-startup = {v} loads");
+    }
+}
+
+#[test]
+fn load_on_startup_does_not_count_a_value_llama_server_reads_as_off() {
+    for v in ["off", "disabled", "false", "0", "yes", "TRUE"] {
+        let text = section("a", &format!("load-on-startup = {v}\n"));
+        assert_eq!(
+            startup_loads(&text),
+            0,
+            "load-on-startup = {v} does not load"
+        );
+    }
+}
+
+// Slice 11d: the checks accept each value llama-server takes for the flag keys,
+// so a hand-written `jinja = 0` or `fit = enabled` is not refused on save.
+#[test]
+fn model_profile_checks_accept_every_value_llama_server_takes_for_a_flag() {
+    let text = section(
+        "a",
+        "jinja = 0\nprefill-assistant = disabled\nfit = enabled\n\
+         kv-unified = off\nembeddings = false\nno-host = 1\n",
+    );
+    assert_eq!(models_file(&text, "", "", Some(1)), Ok(()));
+}
