@@ -3832,8 +3832,8 @@ fn the_pipe_client_reads_the_managers_protocol() {
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
-            // `CreateInstance` answers the port, so the protocol is 4.
-            protocol: 4,
+            // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
+            protocol: 5,
         })),
         "the protocol the pipe client reads"
     );
@@ -4828,4 +4828,48 @@ pub(crate) fn mt1_tags_pipe_client_e2e() {
         "MT1b pipe client: the acting form writes the same record"
     );
     drop(bound);
+}
+
+/// GW2b: the pipe client's key verbs as the bff (acting for alice): create
+/// answers the key text, the list names the row, delete removes it. Isolated:
+/// the verbs write the record under the data root.
+pub(crate) fn gw2b_the_pipe_client_round_trips_the_keys() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(crate::manager::service::fakes::FakePasswords::new());
+    let (server, client) = connect(&c, &Caller(BFF_SID.into()));
+    let acting = client.acting_for("alice");
+    let key = acting.create_api_key("laptop").expect("a key");
+    let text = key.as_str().to_string();
+    assert!(text.starts_with("pai_") && text.len() == 77, "{text}");
+    let rows = acting.list_api_keys().expect("rows");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].name, "laptop");
+    assert_eq!(rows[0].created_by, "alice");
+    let id = rows[0].id.clone();
+    assert!(text.starts_with(&format!("pai_{id}_")), "{text}");
+    assert_eq!(acting.delete_api_key(&id), Ok(()));
+    assert_eq!(acting.list_api_keys(), Ok(vec![]));
+    drop(acting);
+    hang_up(server, client);
+}
+
+/// GW2b: the pipe client's delete of an id no key holds is the refusal
+/// `api-key-unknown`, decoded. Isolated, as the round trip.
+pub(crate) fn gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (c, _) = auth_core(crate::manager::service::fakes::FakePasswords::new());
+    let (server, client) = connect(&c, &Caller(BFF_SID.into()));
+    let acting = client.acting_for("alice");
+    assert_eq!(
+        acting.delete_api_key("0a1b2c3d"),
+        Err(ClientError::Invalid(Refusal {
+            key: "api-key-unknown",
+            values: Vec::new(),
+        }))
+    );
+    drop(acting);
+    hang_up(server, client);
 }

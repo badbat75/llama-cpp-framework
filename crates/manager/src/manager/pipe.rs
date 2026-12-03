@@ -41,8 +41,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// `ListInstances`, and makes `CreateInstance` take the INSTANCE profile and
 /// answer the port it proposed for the new instance (IP4b); UL1b amends
 /// `CreateInstance` to name the instance profile, the label, the host and the
-/// port and NO id, answering the drawn id beside the port.
-pub const PROTOCOL: u32 = 4;
+/// port and NO id, answering the drawn id beside the port; 5 adds the gateway
+/// key verbs, `CreateApiKey`, `ListApiKeys` and `DeleteApiKey`, each with its
+/// `As` form (GW2b).
+pub const PROTOCOL: u32 = 5;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -172,6 +174,12 @@ enum Request {
     HfCredentials,
     /// `expected`, `record`: the compare and swap of a refresh (M5b).
     RefreshHfToken(String, String),
+    /// `name`: creates a gateway key, answered once with its text (GW2b).
+    CreateApiKey(String, Option<Principal>),
+    /// Every gateway key's id, name, creator and creation time, never its hash.
+    ListApiKeys(Option<Principal>),
+    /// `id`: removes a gateway key (GW2b).
+    DeleteApiKey(String, Option<Principal>),
 }
 
 impl Request {
@@ -555,6 +563,13 @@ impl Request {
             "ClearHfTokenAs" => Request::ClearHfToken(principal()?),
             "HfCredentials" => Request::HfCredentials,
             "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
+            // The gateway keys (GW2b): guarded by `configure` on both forms.
+            "CreateApiKey" => Request::CreateApiKey(arg("name")?, None),
+            "CreateApiKeyAs" => Request::CreateApiKey(arg("name")?, principal().map(Some)?),
+            "ListApiKeys" => Request::ListApiKeys(None),
+            "ListApiKeysAs" => Request::ListApiKeys(principal().map(Some)?),
+            "DeleteApiKey" => Request::DeleteApiKey(arg("id")?, None),
+            "DeleteApiKeyAs" => Request::DeleteApiKey(arg("id")?, principal().map(Some)?),
             _ => return None,
         })
     }
@@ -1056,6 +1071,30 @@ where
             }),
         Request::RefreshHfToken(expected, text) => manager
             .refresh_hf_token(caller, &expected, &text)
+            .map(|()| Value::Null),
+        // The gateway keys (GW2b): the create answers the key text once, the list
+        // its rows without the hash, the delete nothing.
+        Request::CreateApiKey(name, principal) => requester(caller, principal)
+            .and_then(|who| manager.create_api_key(&who, &name))
+            .map(|key| Value::String(key.as_str().to_string())),
+        Request::ListApiKeys(principal) => requester(caller, principal)
+            .and_then(|who| manager.list_api_keys(&who))
+            .map(|rows| {
+                Value::Array(
+                    rows.iter()
+                        .map(|row| {
+                            json!({
+                                "id": row.id,
+                                "name": row.name,
+                                "created": row.created,
+                                "createdBy": row.created_by,
+                            })
+                        })
+                        .collect(),
+                )
+            }),
+        Request::DeleteApiKey(id, principal) => requester(caller, principal)
+            .and_then(|who| manager.delete_api_key(&who, &id))
             .map(|()| Value::Null),
         // The empty caller too goes to the core, which answers only the bff.
         Request::Authenticate(user, password) => manager

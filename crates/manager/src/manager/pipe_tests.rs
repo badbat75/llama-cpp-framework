@@ -1802,7 +1802,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 4}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 5}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1865,7 +1865,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 4}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 5}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1942,7 +1942,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 4,
+            protocol: 5,
         })),
         "the version this manager answers"
     );
@@ -2621,4 +2621,268 @@ fn a_malformed_hf_request_is_a_bad_request_over_the_pipe() {
         assert_bad_request(&replies[0], &request.to_string());
         assert_eq!(calls(&c), vec![], "{request}");
     }
+}
+
+// ── GW2b: the gateway key verbs over the pipe ───────────────────────
+
+/// A pasted key text, the nonsense an id argument can carry.
+const PASTED_KEY: &str =
+    "pai_0a1b2c3d_0707070707070707070707070707070707070707070707070707070707070707";
+
+/// The key verbs of the bff's acting form, from a caller that is not the bff:
+/// NotAuthorized each, nothing done.
+#[test]
+fn gw2b_the_key_as_verbs_over_the_pipe_refuse_any_other_caller() {
+    let verbs = [
+        json!({"method": "CreateApiKeyAs", "principal": "alice", "name": "laptop"}),
+        json!({"method": "ListApiKeysAs", "principal": "alice"}),
+        json!({"method": "DeleteApiKeyAs", "principal": "alice", "id": "0a1b2c3d"}),
+    ];
+    for caller in [alice(), Caller(String::new())] {
+        let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (result, replies) = serve(&c, caller.clone(), requests(&verbs));
+        assert!(result.is_ok(), "{caller:?}: {result:?}");
+        assert_eq!(
+            replies,
+            vec![
+                error("NotAuthorized", "NotAuthorized"),
+                error("NotAuthorized", "NotAuthorized"),
+                error("NotAuthorized", "NotAuthorized"),
+            ],
+            "{caller:?}"
+        );
+        assert_eq!(calls(&c), vec![], "{caller:?}: a unit ran");
+    }
+}
+
+/// The plain key verbs ask `configure` of the caller, and a caller the
+/// authority refuses is answered NotAuthorized with nothing done.
+#[test]
+fn gw2b_the_plain_key_verbs_ask_configure_and_a_refused_caller_changes_nothing() {
+    let c = core(false);
+    let verbs = [
+        json!({"method": "CreateApiKey", "name": "laptop"}),
+        json!({"method": "ListApiKeys"}),
+        json!({"method": "DeleteApiKey", "id": "0a1b2c3d"}),
+    ];
+    let (result, replies) = serve(&c, alice(), requests(&verbs));
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![
+            error("NotAuthorized", "NotAuthorized"),
+            error("NotAuthorized", "NotAuthorized"),
+            error("NotAuthorized", "NotAuthorized"),
+        ]
+    );
+    assert_eq!(
+        asked(&c),
+        vec![(alice(), super::super::service::Action::Configure); 3]
+    );
+    assert_eq!(calls(&c), vec![], "a unit ran");
+}
+
+/// A key name the rule refuses is answered `api-key-name-invalid` before any
+/// write, from the bff's acting form.
+#[test]
+fn gw2b_a_key_name_the_rule_refuses_is_answered_before_any_write() {
+    let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "CreateApiKeyAs", "principal": "alice", "name": "a;b"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("Invalid", &refusal("api-key-name-invalid", &[]))]
+    );
+    assert_eq!(calls(&c), vec![], "a unit ran");
+}
+
+/// A key verb missing its argument is a BadRequest, the plain and the acting
+/// form alike.
+#[test]
+fn gw2b_a_key_verb_missing_its_argument_is_a_bad_request() {
+    // A BadRequest ends the stream, so each bad frame is served on its own.
+    for request in [
+        json!({"method": "CreateApiKey"}),
+        json!({"method": "DeleteApiKey"}),
+        json!({"method": "DeleteApiKeyAs", "principal": "alice"}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&request)));
+        assert!(result.is_err(), "{request}");
+        assert_eq!(replies.len(), 1, "{request}");
+        assert_bad_request(&replies[0], &request.to_string());
+    }
+}
+
+/// Deleting an id no key holds, here a pasted key text, is refused
+/// `api-key-unknown` and nothing is written. Isolated: the verb reads the
+/// record's path.
+#[test]
+fn gw2b_a_pasted_key_as_the_delete_id_is_unknown_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::gw2b_a_pasted_key_as_the_delete_id_is_unknown_over_the_pipe",
+        gw2b_a_pasted_key_as_the_delete_id_is_unknown_over_the_pipe_phase,
+    );
+}
+
+fn gw2b_a_pasted_key_as_the_delete_id_is_unknown_over_the_pipe_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "DeleteApiKeyAs", "principal": "alice", "id": PASTED_KEY})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("Invalid", &refusal("api-key-unknown", &[]))]
+    );
+}
+
+/// The bff creates a key, lists it and deletes it over the pipe. The create's
+/// answer is the key text; the list's rows carry no text and no hash.
+/// Isolated: the verbs write the record under the data root.
+#[test]
+fn gw2b_the_key_verbs_round_trip_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::gw2b_the_key_verbs_round_trip_over_the_pipe",
+        gw2b_the_key_verbs_round_trip_over_the_pipe_phase,
+    );
+}
+
+fn gw2b_the_key_verbs_round_trip_over_the_pipe_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "CreateApiKeyAs", "principal": "alice", "name": "laptop"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    let text = replies[0]["ok"].as_str().expect("the key text").to_string();
+    assert!(
+        text.starts_with("pai_") && text.len() == 4 + 8 + 1 + 64,
+        "{text}"
+    );
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "ListApiKeysAs", "principal": "alice"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    let rows = replies[0]["ok"].as_array().expect("rows");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let row = &rows[0];
+    let mut fields: Vec<&str> = row
+        .as_object()
+        .expect("a row")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        vec!["created", "createdBy", "id", "name"],
+        "a row holds no text and no hash"
+    );
+    assert_eq!(row["name"], "laptop");
+    assert_eq!(row["createdBy"], "alice");
+    let id = row["id"].as_str().expect("an id").to_string();
+    assert!(text.starts_with(&format!("pai_{id}_")), "{text}");
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "DeleteApiKeyAs", "principal": "alice", "id": id})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(replies, vec![json!({"ok": null})]);
+    let (_, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "ListApiKeysAs", "principal": "alice"})]),
+    );
+    assert_eq!(replies, vec![json!({"ok": []})]);
+}
+
+/// A plain create succeeds for a caller the authority allows: the key text
+/// comes back and the authority was asked `configure` of that caller.
+/// Isolated: the create writes the record.
+#[test]
+fn gw2b_a_plain_create_succeeds_over_the_pipe_and_asks_configure() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::gw2b_a_plain_create_succeeds_over_the_pipe_and_asks_configure",
+        gw2b_a_plain_create_succeeds_over_the_pipe_and_asks_configure_phase,
+    );
+}
+
+fn gw2b_a_plain_create_succeeds_over_the_pipe_and_asks_configure_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "CreateApiKey", "name": "laptop"})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    let text = replies[0]["ok"].as_str().expect("the key text");
+    assert!(text.starts_with("pai_"), "{text}");
+    assert_eq!(
+        asked(&c),
+        vec![(alice(), super::super::service::Action::Configure)]
+    );
+}
+
+/// The acting form names its principal: without one the frame is a
+/// BadRequest, and nothing is drawn.
+#[test]
+fn gw2b_a_create_as_without_a_principal_is_a_bad_request() {
+    let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "CreateApiKeyAs", "name": "laptop"})]),
+    );
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_bad_request(&replies[0], "CreateApiKeyAs without a principal");
+    assert_eq!(calls(&c), vec![], "a unit ran");
+}
+
+/// The plain form takes no principal: a frame that names one is a
+/// BadRequest, and no key is made. Isolated, as the create it refuses writes
+/// the record.
+#[test]
+fn gw2b_a_plain_create_with_a_principal_is_a_bad_request() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::gw2b_a_plain_create_with_a_principal_is_a_bad_request",
+        gw2b_a_plain_create_with_a_principal_is_a_bad_request_phase,
+    );
+}
+
+fn gw2b_a_plain_create_with_a_principal_is_a_bad_request_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "CreateApiKey", "principal": "alice", "name": "laptop"})]),
+    );
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_bad_request(&replies[0], "CreateApiKey with a principal");
+    assert!(!crate::paths::system_config_dir()
+        .join("gateway-keys.ini")
+        .exists());
 }

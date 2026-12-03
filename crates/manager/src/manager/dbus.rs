@@ -165,6 +165,14 @@ fn requester_as(
     })
 }
 
+/// The rows of `ListApiKeys` as the bus carries them: id, name, creation time
+/// and creator (GW2b).
+fn api_key_rows(rows: Vec<super::api_keys::ApiKeyRow>) -> Vec<(String, String, i64, String)> {
+    rows.into_iter()
+        .map(|row| (row.id, row.name, row.created, row.created_by))
+        .collect()
+}
+
 /// The port of `CreateServerProfile`: `0` on the wire is no port, the file
 /// written with no `Port` key at all.
 fn port_of(port: u16) -> Option<u16> {
@@ -717,6 +725,73 @@ where
         Ok(self
             .core(move |m| m.refresh_hf_token(&caller, &expected, &record))
             .await?)
+    }
+
+    /// `CreateApiKey`: a gateway key named `name`, `(s)`, answered once: its
+    /// text (GW2b). Guarded by `configure`.
+    async fn create_api_key(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        name: String,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        let key = self.core(move |m| m.create_api_key(&who, &name)).await?;
+        Ok(key.as_str().to_string())
+    }
+
+    /// `CreateApiKeyAs`: the same, `(ss)`: the principal, then the name (GW2b).
+    async fn create_api_key_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        name: String,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        let key = self.core(move |m| m.create_api_key(&who, &name)).await?;
+        Ok(key.as_str().to_string())
+    }
+
+    /// `ListApiKeys`: the gateway keys, `a(ssxs)`: each id, name, creation time
+    /// and creator, never its hash (GW2b).
+    async fn list_api_keys(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<Vec<(String, String, i64, String)>, Error> {
+        let who = requester_of(&header)?;
+        let rows = self.core(move |m| m.list_api_keys(&who)).await?;
+        Ok(api_key_rows(rows))
+    }
+
+    /// `ListApiKeysAs`: the same, `(s)`: the principal (GW2b).
+    async fn list_api_keys_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+    ) -> Result<Vec<(String, String, i64, String)>, Error> {
+        let who = requester_as(&header, principal)?;
+        let rows = self.core(move |m| m.list_api_keys(&who)).await?;
+        Ok(api_key_rows(rows))
+    }
+
+    /// `DeleteApiKey`: removes the gateway key of `id`, `(s)` (GW2b).
+    async fn delete_api_key(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        id: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self.core(move |m| m.delete_api_key(&who, &id)).await?)
+    }
+
+    /// `DeleteApiKeyAs`: the same, `(ss)`: the principal, then the id (GW2b).
+    async fn delete_api_key_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        id: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.delete_api_key(&who, &id)).await?)
     }
 
     async fn write_file(

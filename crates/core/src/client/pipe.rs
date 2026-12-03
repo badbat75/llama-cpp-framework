@@ -30,6 +30,9 @@
 //! {"method":"NodeInfo"}
 //! {"method":"ModelFiles"}
 //! {"method":"ModelsDir"}
+//! {"method":"CreateApiKey","name":"laptop"}
+//! {"method":"ListApiKeys"}
+//! {"method":"DeleteApiKey","id":"0a1b2c3d"}
 //! {"method":"Version"}
 //! ```
 //!
@@ -92,6 +95,9 @@
 //!                                           Devices (probed_at: the Unix
 //!                                           seconds of the probe, 0 when no
 //!                                           probe answered)
+//! {"ok":"pai_0a1b2c3d_<64 hex>"}            CreateApiKey (the key text, once)
+//! {"ok":[{"id":"0a1b2c3d","name":"laptop","created":1700000000,
+//!         "createdBy":"alice"}]}            ListApiKeys (never the hash)
 //! {"ok":null}                               Start, Stop, Restart, WriteFile,
 //!                                           SetBootEnabled, SetInstanceTags,
 //!                                           CreateServerProfile,
@@ -122,11 +128,12 @@
 //! ```
 
 use super::{
-    Affected, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo, InstanceState,
-    ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply,
-    ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow,
-    ProfileName, Reason, ServerProfileInfo, TensorRow,
+    Affected, ApiKeyInfo, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo,
+    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
+    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged,
+    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
+use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
 use crate::vulkan::{status_of, Driver, NodeGpu};
 use serde_json::{json, Value};
@@ -299,6 +306,53 @@ impl<S: Read + Write> PipeClient<S> {
 /// the reply's body is the token itself.
 fn hf_reply_refused() -> ClientError {
     ClientError::Other("the manager's HfCredentials reply is not a record".into())
+}
+
+/// The error of a key reply that is no key or no list of keys: fixed texts,
+/// since the reply may carry a key's text.
+fn key_reply_refused() -> ClientError {
+    ClientError::Other("the manager's CreateApiKey reply is not a key".into())
+}
+
+fn key_list_refused() -> ClientError {
+    ClientError::Other("the manager's ListApiKeys reply is not a list of keys".into())
+}
+
+fn key_delete_refused() -> ClientError {
+    ClientError::Other("the manager's DeleteApiKey reply is not empty".into())
+}
+
+/// The error of a key call whose reply is no value the client reads: a raw
+/// `Other` (the reply's own text) becomes `refusal`, every other error stays.
+fn key_call_error(error: ClientError, refusal: fn() -> ClientError) -> ClientError {
+    match error {
+        ClientError::Other(_) => refusal(),
+        e => e,
+    }
+}
+
+/// The key a create's reply carries: the text, parsed; anything else refused.
+fn key_of_reply(reply: &Value) -> Result<Key, ClientError> {
+    reply
+        .as_str()
+        .and_then(api_keys::parse)
+        .ok_or_else(key_reply_refused)
+}
+
+/// One row of the list, each of its four fields read by name; a row missing one
+/// is refused.
+fn api_key_info_of(row: &Value) -> Result<ApiKeyInfo, ClientError> {
+    let text = |key: &str| row.get(key).and_then(Value::as_str).map(str::to_string);
+    let created = row.get("created").and_then(Value::as_i64);
+    match (text("id"), text("name"), created, text("createdBy")) {
+        (Some(id), Some(name), Some(created), Some(created_by)) => Ok(ApiKeyInfo {
+            id,
+            name,
+            created,
+            created_by,
+        }),
+        _ => Err(key_list_refused()),
+    }
 }
 
 fn affected_of(v: &Value) -> Result<Affected, ClientError> {
@@ -1093,6 +1147,33 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
     ) -> Result<(), ClientError> {
         let record = super::hf_record_text(record)?;
         self.call_unit(json!({"method": "RefreshHfToken", "expected": expected, "record": record}))
+    }
+    fn create_api_key(&self, name: &str) -> Result<Key, ClientError> {
+        let request = self.guarded("CreateApiKey", &[("name", json!(name))]);
+        let reply = self
+            .call(request)
+            .map_err(|e| key_call_error(e, key_reply_refused))?;
+        key_of_reply(&reply)
+    }
+    fn list_api_keys(&self) -> Result<Vec<ApiKeyInfo>, ClientError> {
+        let request = self.guarded("ListApiKeys", &[]);
+        match self
+            .call(request)
+            .map_err(|e| key_call_error(e, key_list_refused))?
+        {
+            Value::Array(rows) => rows.iter().map(api_key_info_of).collect(),
+            _ => Err(key_list_refused()),
+        }
+    }
+    fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
+        let request = self.guarded("DeleteApiKey", &[("id", json!(id))]);
+        match self
+            .call(request)
+            .map_err(|e| key_call_error(e, key_delete_refused))?
+        {
+            Value::Null => Ok(()),
+            _ => Err(key_delete_refused()),
+        }
     }
     fn model_info(&self, profile: &str) -> Result<ModelInfoReply, ClientError> {
         let v = self.call(self.guarded("ModelInfo", &[("profile", json!(profile))]))?;

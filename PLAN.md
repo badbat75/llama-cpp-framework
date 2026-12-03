@@ -825,7 +825,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     metrics, such as the t/s of prefill and generation, and others to be found later (user, 2026-12-03). Only an
     instance marked `GatewayStart` (off until set) is started by a request; the drain limit (300 s) and the least stay (120 s)
     are fixed for now (user, 2026-12-03). The manager always decides, and restarts the engine or blocks the
-    request; the gateway only asks (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2a (the manager's key record and verbs) closed 2026-12-03; GW2b1, the keys' wire, started.
+    request; the gateway only asks (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2a (the manager's key record and verbs) closed 2026-12-03; GW2b1 (the keys' wire, protocol 5) closed 2026-12-03; GW2c (`pai key`) started, GW2b2 (`GatewayConfig`) next.
 
 Later slices (not yet written): the benchmark portal.
 

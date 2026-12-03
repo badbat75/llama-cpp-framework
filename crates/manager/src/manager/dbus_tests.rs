@@ -4584,7 +4584,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 4),
+            (env!("CARGO_PKG_VERSION").to_string(), 5),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(
@@ -4876,6 +4876,104 @@ fn m5b_a_non_bff_sender_with_a_malformed_record_is_refused_over_dbus() {
     }
 }
 
+/// GW2b: the key verbs' acting forms over D-Bus refuse any sender but the
+/// bff's, before a key is drawn or a record read.
+#[test]
+fn gw2b_the_key_as_verbs_over_dbus_refuse_any_other_sender() {
+    let hex = "0".repeat(8);
+    for sender in [Some(":1.42"), None] {
+        let (core, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (_server, client) = auth_connect(&core, sender);
+        let names = [
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "CreateApiKeyAs",
+                &("alice", "laptop"),
+            )),
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "ListApiKeysAs",
+                &("alice",),
+            )),
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "DeleteApiKeyAs",
+                &("alice", hex.as_str()),
+            )),
+        ];
+        for name in names {
+            assert_eq!(name, format!("{PREFIX}NotAuthorized"), "{sender:?}");
+        }
+    }
+}
+
+/// GW2b: the plain key verbs over D-Bus ask `configure`; a caller the
+/// authority refuses is NotAuthorized, with nothing drawn or read.
+#[test]
+fn gw2b_the_plain_key_verbs_over_dbus_refuse_an_unauthorized_caller() {
+    use super::super::service::fakes::{
+        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(false).bff(&Caller(BFF.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new()),
+    );
+    let (_server, client) = auth_connect(&core, Some(":1.42"));
+    let names = [
+        error_name(client.call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "CreateApiKey",
+            &("laptop",),
+        )),
+        error_name(client.call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "ListApiKeys",
+            &(),
+        )),
+        error_name(client.call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "DeleteApiKey",
+            &("0a1b2c3d",),
+        )),
+    ];
+    for name in names {
+        assert_eq!(name, format!("{PREFIX}NotAuthorized"));
+    }
+}
+
+/// GW2b: a key name the rule refuses is answered `Invalid` over D-Bus, from
+/// the bff's account for a member of `pai`.
+#[test]
+fn gw2b_a_bad_key_name_is_invalid_over_dbus() {
+    let (core, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let (_server, client) = auth_connect(&core, Some(BFF));
+    let name = error_name(client.call_method(
+        None::<&str>,
+        OBJECT_PATH,
+        Some(INTERFACE),
+        "CreateApiKeyAs",
+        &("alice", "a;b"),
+    ));
+    assert_eq!(name, format!("{PREFIX}Invalid"));
+}
+
 /// The record's verbs over D-Bus, server side, in one isolated phase: `(ss)`
 /// Set and Refresh, `(s)` Clear, `()` HfCredentials answering the text, `""`
 /// with none. The refresh with its arguments swapped is refused, nothing changes.
@@ -5022,4 +5120,39 @@ mod version_unknown_method {
             .expect("an older manager is no error")
             .is_none());
     }
+}
+
+/// GW2b: a plain create over D-Bus succeeds for a caller the authority allows,
+/// the key text comes back, and the authority was asked `configure` of the
+/// sender. Isolated: the create writes the record.
+#[test]
+fn gw2b_a_plain_create_succeeds_over_dbus_and_asks_configure() {
+    pai_core::isolated::isolated(
+        "manager::dbus::tests::gw2b_a_plain_create_succeeds_over_dbus_and_asks_configure",
+        gw2b_a_plain_create_succeeds_over_dbus_and_asks_configure_phase,
+    );
+}
+
+fn gw2b_a_plain_create_succeeds_over_dbus_and_asks_configure_phase() {
+    use super::super::service::fakes::FakePasswords;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (core, _) = auth_core(FakePasswords::new());
+    let (_server, client) = auth_connect(&core, Some(":1.42"));
+    let reply = client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "CreateApiKey",
+            &("laptop",),
+        )
+        .expect("a key");
+    let text: String = body(&reply);
+    assert!(text.starts_with("pai_"), "{text}");
+    assert_eq!(
+        *core.authority().asked.lock().unwrap(),
+        vec![(Caller(":1.42".into()), Action::Configure)]
+    );
 }

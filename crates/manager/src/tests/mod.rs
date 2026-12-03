@@ -2009,3 +2009,40 @@ fn gw2_a_creator_the_rules_refuse_is_refused_as_api_key_no_account() {
         crate::tests::gw2_api_keys::gw2_a_creator_the_rules_refuse_is_refused_as_api_key_no_account,
     );
 }
+
+// GW2b (ARCHITECTURE.md "The gateway (R11"): the key verbs over both clients, one isolated phase per test.
+#[cfg(target_os = "linux")]
+#[test]
+fn gw2b_the_dbus_client_round_trips_the_keys() {
+    isolated(
+        "tests::gw2b_the_dbus_client_round_trips_the_keys",
+        crate::tests::dbus_client::gw2b_the_dbus_client_round_trips_the_keys,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gw2b_the_dbus_client_refuses_an_unknown_key_id_as_its_refusal() {
+    isolated(
+        "tests::gw2b_the_dbus_client_refuses_an_unknown_key_id_as_its_refusal",
+        crate::tests::dbus_client::gw2b_the_dbus_client_refuses_an_unknown_key_id_as_its_refusal,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw2b_the_pipe_client_round_trips_the_keys() {
+    isolated(
+        "tests::gw2b_the_pipe_client_round_trips_the_keys",
+        crate::tests::pipe_client::gw2b_the_pipe_client_round_trips_the_keys,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal() {
+    isolated(
+        "tests::gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal",
+        crate::tests::pipe_client::gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal,
+    );
+}

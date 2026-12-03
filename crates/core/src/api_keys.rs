@@ -61,6 +61,16 @@ pub fn generate(id: &str, secret: &[u8; 32]) -> Key {
     }
 }
 
+/// The key a text is, when the text is a well-formed key: how a client reads the
+/// key text a create answers. `None` for any other text, which is never echoed.
+pub fn parse(text: &str) -> Option<Key> {
+    let id = key_id(text)?;
+    Some(Key {
+        id: id.to_string(),
+        text: text.to_string(),
+    })
+}
+
 /// The id of a well-formed key text (`pai_<8 lowercase hex>_<64 lowercase hex>`),
 /// `None` for any other text.
 pub fn key_id(key: &str) -> Option<&str> {

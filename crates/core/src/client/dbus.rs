@@ -55,14 +55,22 @@
 //! ServerProfiles() -> a(ssqass)       (id, engine, port, tags, instance)
 //! Version() -> (s version, u protocol)
 //! ModelsDir() -> s                    (the setting's folder, "" when absent)
+//! CreateApiKey(s name) -> s           (GW2b: the key's text, answered once)
+//! CreateApiKeyAs(s principal, s name) -> s   (the same)
+//! ListApiKeys() -> a(ssxs)            (id, name, created, created by: the
+//!                                      keys' rows, never their hash)
+//! ListApiKeysAs(s principal)          (the same reply)
+//! DeleteApiKey(s id)
+//! DeleteApiKeyAs(s principal, s id)
 //! ```
 
 use super::{
-    Affected, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo, InstanceState,
-    ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply,
-    ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow,
-    ProfileName, Reason, ServerProfileInfo, TensorRow,
+    Affected, ApiKeyInfo, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo,
+    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
+    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged,
+    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
 };
+use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
 use crate::vulkan::{status_of, Driver, NodeGpu, Status};
 use zbus::blocking::Connection;
@@ -118,6 +126,10 @@ type ServerProfileRow = (String, String, u16, Vec<String>, String);
 /// One row of `InstanceProfiles`, as the bus answers it: `(s id,
 /// s server_profile, as entries)`, the whole list one `a(ssas)`.
 type InstanceProfileRow = (String, String, Vec<String>);
+
+/// One row of `ListApiKeys` as the bus answers it: `(s id, s name, x created,
+/// s created by)`.
+type ApiKeyRow = (String, String, i64, String);
 
 /// One row of `Devices`, as the bus answers it: `(s id, s name, s backend,
 /// t total_mib, t free_mib)`, the list beside the moment of the probe and the
@@ -309,6 +321,12 @@ fn drawn_id(reply: Message) -> Result<String, ClientError> {
         return Err(ClientError::Other("an empty id".into()));
     }
     Ok(id)
+}
+
+/// The error of a create's reply that is no key: a fixed text, since the reply
+/// may carry a key's text.
+fn key_reply_refused() -> ClientError {
+    ClientError::Other("the manager's CreateApiKey reply is not a key".into())
 }
 
 /// The body of `reply`; one that is not `T` is [`ClientError::Other`].
@@ -991,6 +1009,41 @@ impl ManagerClient for DbusClient {
         let text = super::hf_record_text(record)?;
         self.call("RefreshHfToken", &(expected, text.as_str()))
             .map(|_| ())
+    }
+    fn create_api_key(&self, name: &str) -> Result<Key, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call("CreateApiKeyAs", &(principal, name))?,
+            None => self.call("CreateApiKey", &(name,))?,
+        };
+        // The reply is the key's text: a reply that is no key is refused with a
+        // fixed text, never with the body.
+        let text: String = body(reply).map_err(|_| key_reply_refused())?;
+        api_keys::parse(&text).ok_or_else(key_reply_refused)
+    }
+    fn list_api_keys(&self) -> Result<Vec<ApiKeyInfo>, ClientError> {
+        let reply = match self.acting() {
+            Some(principal) => self.call("ListApiKeysAs", &(principal,))?,
+            None => self.call("ListApiKeys", &())?,
+        };
+        let rows: Vec<ApiKeyRow> = body(reply).map_err(|_| {
+            ClientError::Other("the manager's ListApiKeys reply is not a list of keys".into())
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, created, created_by)| ApiKeyInfo {
+                id,
+                name,
+                created,
+                created_by,
+            })
+            .collect())
+    }
+    fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("DeleteApiKeyAs", &(principal, id)),
+            None => self.call("DeleteApiKey", &(id,)),
+        }
+        .map(|_| ())
     }
     fn node_info(&self) -> Result<NodeInfoReply, ClientError> {
         // `(s name, s version, s kernel, s vulkan, a(sssssbss) gpus)`: the

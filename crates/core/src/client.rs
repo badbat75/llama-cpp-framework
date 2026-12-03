@@ -528,6 +528,16 @@ pub struct ModelFilesReply {
     pub error: Option<Reason>,
 }
 
+/// One gateway API key as the list answers it (GW2b): never its text nor its hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiKeyInfo {
+    pub id: String,
+    pub name: String,
+    /// Unix seconds of the create.
+    pub created: i64,
+    pub created_by: String,
+}
+
 /// What the configurator asks the manager.
 pub trait ManagerClient {
     fn list_instances(&self) -> Result<Vec<String>, ClientError>;
@@ -1156,6 +1166,27 @@ pub trait ManagerClient {
         let _ = (expected, record);
         Err(ClientError::Other(
             "this transport of the manager has no RefreshHfToken".into(),
+        ))
+    }
+    /// GW2b: creates a gateway key named `name` (the acting form when the
+    /// transport acts for a principal). The key text is answered once.
+    fn create_api_key(&self, name: &str) -> Result<crate::api_keys::Key, ClientError> {
+        let _ = name;
+        Err(ClientError::Other(
+            "this transport of the manager has no CreateApiKey".into(),
+        ))
+    }
+    /// GW2b: the gateway keys, without their text or hash.
+    fn list_api_keys(&self) -> Result<Vec<ApiKeyInfo>, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no ListApiKeys".into(),
+        ))
+    }
+    /// GW2b: removes the gateway key of `id`.
+    fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
+        let _ = id;
+        Err(ClientError::Other(
+            "this transport of the manager has no DeleteApiKey".into(),
         ))
     }
 }

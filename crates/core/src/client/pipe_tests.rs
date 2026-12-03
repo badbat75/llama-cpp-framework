@@ -2462,3 +2462,166 @@ fn m5b_hf_credentials_error_never_holds_the_reply_body() {
         );
     }
 }
+
+// ── GW2b: the gateway key verbs ─────────────────────────────────────
+
+/// A key text of the shape the manager draws: `pai_<id>_<64 hex>`, the secret
+/// the 32 bytes of 0x07.
+const KEY_TEXT: &str =
+    "pai_0a1b2c3d_0707070707070707070707070707070707070707070707070707070707070707";
+
+/// The secret part of [`KEY_TEXT`], which no Debug may show.
+const KEY_SECRET: &str = "0707070707070707070707070707070707070707070707070707070707070707";
+
+/// A list row as the manager answers it.
+fn key_row() -> Value {
+    json!({"id": "0a1b2c3d", "name": "laptop", "created": 1_700_000_000, "createdBy": "alice"})
+}
+
+/// The plain key verbs send their own frames: `CreateApiKey` with the name,
+/// `ListApiKeys` alone, `DeleteApiKey` with the id.
+#[test]
+fn gw2b_the_key_verbs_send_their_plain_frames() {
+    let (client, sent) = client_on(input(&[
+        json!({"ok": KEY_TEXT}),
+        json!({"ok": []}),
+        json!({"ok": null}),
+    ]));
+    assert!(client.create_api_key("laptop").is_ok());
+    assert_eq!(client.list_api_keys(), Ok(vec![]));
+    assert_eq!(client.delete_api_key("0a1b2c3d"), Ok(()));
+    assert_eq!(
+        sent_frames(&sent),
+        vec![
+            json!({"method": "CreateApiKey", "name": "laptop"}),
+            json!({"method": "ListApiKeys"}),
+            json!({"method": "DeleteApiKey", "id": "0a1b2c3d"}),
+        ]
+    );
+}
+
+/// A client acting for a principal sends the `As` forms, the principal first.
+#[test]
+fn gw2b_the_key_verbs_of_an_acting_client_send_the_as_frames() {
+    let (client, sent) = client_on(input(&[
+        json!({"ok": KEY_TEXT}),
+        json!({"ok": []}),
+        json!({"ok": null}),
+    ]));
+    let acting = client.acting_for("alice");
+    assert!(acting.create_api_key("laptop").is_ok());
+    assert_eq!(acting.list_api_keys(), Ok(vec![]));
+    assert_eq!(acting.delete_api_key("0a1b2c3d"), Ok(()));
+    assert_eq!(
+        sent_frames(&sent),
+        vec![
+            json!({"method": "CreateApiKeyAs", "principal": "alice", "name": "laptop"}),
+            json!({"method": "ListApiKeysAs", "principal": "alice"}),
+            json!({"method": "DeleteApiKeyAs", "principal": "alice", "id": "0a1b2c3d"}),
+        ]
+    );
+}
+
+/// The create's reply is the key text, handed back as the key's `as_str`.
+#[test]
+fn gw2b_the_create_reply_is_the_key_text() {
+    let (client, _) = client_on(input(&[json!({"ok": KEY_TEXT})]));
+    let key = client.create_api_key("laptop").expect("a key");
+    assert_eq!(key.as_str(), KEY_TEXT);
+}
+
+/// The key the create answers shows no secret through `Debug`, nor the
+/// answer that carries it.
+#[test]
+fn gw2b_the_created_key_shows_no_secret_in_debug() {
+    let (client, _) = client_on(input(&[json!({"ok": KEY_TEXT})]));
+    let key = client.create_api_key("laptop").expect("a key");
+    assert!(!format!("{key:?}").contains(KEY_SECRET), "{key:?}");
+}
+
+/// A create whose reply is no key text is refused, and the refusal's Debug
+/// never holds the reply's body.
+#[test]
+fn gw2b_a_create_reply_that_is_no_key_text_is_refused_without_its_body() {
+    for reply in [
+        json!({"ok": {"secret": "pai_LEAK"}}),
+        json!({"ok": ["pai_LEAK"]}),
+        json!({"ok": "pai_LEAK not a key"}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        let err = client.create_api_key("laptop").expect_err("not a key");
+        assert!(!format!("{err:?}").contains("LEAK"), "{reply}: {err:?}");
+    }
+}
+
+/// The list's reply decodes each row into its id, name, creation and creator.
+#[test]
+fn gw2b_the_list_reply_decodes_its_rows() {
+    let (client, _) = client_on(input(&[json!({"ok": [key_row()]})]));
+    assert_eq!(
+        client.list_api_keys(),
+        Ok(vec![crate::client::ApiKeyInfo {
+            id: "0a1b2c3d".into(),
+            name: "laptop".into(),
+            created: 1_700_000_000,
+            created_by: "alice".into(),
+        }])
+    );
+}
+
+/// A list reply that is no list of complete rows is refused, its body not in
+/// the error's Debug.
+#[test]
+fn gw2b_a_list_reply_that_is_no_row_list_is_refused_without_its_body() {
+    for reply in [
+        json!({"ok": "LEAK not rows"}),
+        json!({"ok": [{"id": "0a1b2c3d", "secret": "LEAK"}]}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        let err = client.list_api_keys().expect_err("not rows");
+        assert!(!format!("{err:?}").contains("LEAK"), "{reply}: {err:?}");
+    }
+}
+
+/// A key verb the manager refuses is decoded as its `api-key-*` refusal.
+#[test]
+fn gw2b_a_refused_key_verb_is_decoded_as_its_refusal_key() {
+    for key in ["api-key-unknown", "api-key-name-invalid"] {
+        let refusal = Refusal {
+            key,
+            values: Vec::new(),
+        };
+        let reply = json!({"error": {
+            "name": "org.privateai.Manager1.Error.Invalid",
+            "message": refusal.encode(),
+        }});
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        assert_eq!(
+            client.delete_api_key("0a1b2c3d"),
+            Err(crate::client::ClientError::Invalid(refusal)),
+            "{key}"
+        );
+    }
+}
+
+/// A create or list frame that is no answer of its verb (no `ok`, or an error
+/// with no name) is refused, and the refusal's Debug never holds its text.
+#[test]
+fn gw2b_a_key_frame_that_is_no_answer_is_refused_without_its_text() {
+    for reply in [
+        json!({"key": "pai_LEAK"}),
+        json!({"error": {"message": "pai_LEAK"}}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        let err = client.create_api_key("laptop").expect_err("no answer");
+        assert!(!format!("{err:?}").contains("LEAK"), "{reply}: {err:?}");
+    }
+    for reply in [
+        json!({"key": "LEAK"}),
+        json!({"error": {"message": "LEAK"}}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        let err = client.list_api_keys().expect_err("no answer");
+        assert!(!format!("{err:?}").contains("LEAK"), "{reply}: {err:?}");
+    }
+}

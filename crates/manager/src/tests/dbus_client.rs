@@ -1280,8 +1280,8 @@ fn the_dbus_client_reads_the_managers_version() {
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
-            // `CreateInstance` answers the port, so the protocol is 4.
-            protocol: 4,
+            // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
+            protocol: 5,
         })),
         "the version this manager answers"
     );
@@ -5606,5 +5606,59 @@ pub(crate) fn m5b_the_dbus_client_round_trips_the_hf_record() {
     assert_eq!(
         bounded("hf_credentials", move || k.hf_credentials()),
         Ok(None)
+    );
+}
+
+/// GW2b: the bus client's key verbs as the bff (acting for alice): create
+/// answers the key text, the list names the row, delete removes it. Isolated:
+/// the verbs write the record under the data root.
+pub(crate) fn gw2b_the_dbus_client_round_trips_the_keys() {
+    use crate::manager::service::fakes::FakePasswords;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(":1.9", FakePasswords::new());
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client.acting_for("alice"));
+    let k = client.clone();
+    let key = bounded("create_api_key", move || k.create_api_key("laptop")).expect("a key");
+    let text = key.as_str().to_string();
+    assert!(text.starts_with("pai_") && text.len() == 77, "{text}");
+    let k = client.clone();
+    let rows = bounded("list_api_keys", move || k.list_api_keys()).expect("rows");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].name, "laptop");
+    assert_eq!(rows[0].created_by, "alice");
+    let id = rows[0].id.clone();
+    assert!(text.starts_with(&format!("pai_{id}_")), "{text}");
+    let k = client.clone();
+    let gone = id.clone();
+    assert_eq!(
+        bounded("delete_api_key", move || k.delete_api_key(&gone)),
+        Ok(())
+    );
+    let k = client.clone();
+    assert_eq!(
+        bounded("list_api_keys", move || k.list_api_keys()),
+        Ok(vec![])
+    );
+}
+
+/// GW2b: the bus client's delete of an id no key holds is the refusal
+/// `api-key-unknown`, decoded. Isolated, as the round trip.
+pub(crate) fn gw2b_the_dbus_client_refuses_an_unknown_key_id_as_its_refusal() {
+    use crate::manager::service::fakes::FakePasswords;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let (c, _) = auth_core(":1.9", FakePasswords::new());
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client.acting_for("alice"));
+    let k = client.clone();
+    assert_eq!(
+        bounded("delete_api_key", move || k.delete_api_key("0a1b2c3d")),
+        Err(ClientError::Invalid(Refusal {
+            key: "api-key-unknown",
+            values: Vec::new(),
+        }))
     );
 }
