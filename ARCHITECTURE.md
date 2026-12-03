@@ -6453,11 +6453,11 @@ The director chose a role because it shares the manager's protocol and checks; t
 - **Scriptlets**: nothing enables or starts it; an upgrade is `try-restart` (a stopped one stays stopped); a removal stops **and disables** it, so a package removed and installed again is off.
 - **Identity**: the system user `private-ai-gateway`, in no other group, the bff unit's hardening, no capability (so a port of 1024 or
   more). It writes no file and reads one. Shipped disabled: nothing opens on install or upgrade. `Listen` defaults to
-  `127.0.0.1:8591`; an invalid one stops the service with an error.
+  `127.0.0.1:23600`; an invalid one stops the service with an error.
 - **Bootstrap** `/etc/private-ai/gateway.ini` (root, 0644, kept on upgrade): `[Gateway]` `Listen` and `Source` (`manager`, the default when
   absent; `director` is refused until step 14, which adds its address). Nothing else. Any other value stops the service with an error.
 - Where the gateway's package is on a manager's machine, the manager's address check (`check_binding`, `proposed_port`) also
-  judges `gateway.ini`'s `Listen`, beside the web service's, in both places: so a create, `SetInstanceAddress` and the save of a server file all meet it (`check_binding`'s three callers), refused as `AddressInUse` naming `private-ai-gateway`. No file (the package is not installed) holds nothing, 8591 included; a file with no `Listen` holds 8591;
+  judges `gateway.ini`'s `Listen`, beside the web service's, in both places: so a create, `SetInstanceAddress` and the save of a server file all meet it (`check_binding`'s three callers), refused as `AddressInUse` naming `private-ai-gateway`. No file (the package is not installed) holds nothing, 23600 included; a file with no `Listen` holds 23600;
   one that cannot be read or parsed holds nothing, as `bff_cfg::listen_at`. The unit enabled or not is not asked.
 - At a stop it stops accepting, gives open requests 5 s and drops them: "The listener".
 - **The unit**: `Restart=on-failure`, `RestartSec=5`, `StartLimitIntervalSec=120`, `StartLimitBurst=12`, `Wants=` and `After=network-online.target`. Exit 1 is therefore retried for about a minute, which a LAN address or a port that frees late needs, then the unit is `failed` with one
@@ -6500,7 +6500,7 @@ the manager is on the same machine. An answer that does not parse, or holds an u
 
 **Several nodes: the director (step 14, not designed further here).**
 - The gateway is an enrolled client of a third kind: it joins with a one-time code like a node, gets a P-256 leaf of the director's CA under a name of its own (`<name>.gateway.pai.invalid`),
-  and pulls the same answer over TLS 1.3 mutual from the director's store and renewal listener (8593). Its certificate opens that read alone, is accepted by no node,
+  and pulls the same answer over TLS 1.3 mutual from the director's store and renewal listener (23602). Its certificate opens that read alone, is accepted by no node,
   and is revoked as a node's is. The private key is the gateway account's, so this adds a state directory.
 - There the last good answer goes to disk (0600, hashes only) so a restart survives a director that is down; a network split can delay a key's revocation, so the cache has a limit, proposed 24 h.
 - **One source at a time**: with `Source = director` the local manager's keys and instances are not asked for; its instances come as that node's rows.
@@ -6743,7 +6743,7 @@ Every one is doable before the director.
   prints a secret, a bad `Listen` or `Source` is refused.
 - **GW2a, the key record and its three verbs** with their `As` (in progress). Done when: a non-member is refused; the file is 0600 and holds no key, nor do the logs.
 - **GW2b, `GatewayConfig`, `is_gateway`, both transports**, the protocol 5 that GW2b1 raised (no release has it, so not raised again), the address check on `gateway.ini`. The rows carry every instance with `state`, `group` (null) and `startable` (false) from the start, so GW6 adds no
-  field. Done when: refused to root, the bff and a `pai` member alike; a stopped instance is a row with its names; two instances of one profile answer one token; a record that does not parse answers its rows with no keys, an unreadable one (a folder in its place) is an error; a missing render is a row with no models and an unresolvable host no row, the others answered; an answer past the bound keeps every key; no `gateway.ini` leaves 8591 free, a present one with no `Listen` does not; an address on the gateway's port is refused.
+  field. Done when: refused to root, the bff and a `pai` member alike; a stopped instance is a row with its names; two instances of one profile answer one token; a record that does not parse answers its rows with no keys, an unreadable one (a folder in its place) is an error; a missing render is a row with no models and an unresolvable host no row, the others answered; an answer past the bound keeps every key; no `gateway.ini` leaves 23600 free, a present one with no `Listen` does not; an address on the gateway's port is refused.
 - **GW2c, `pai key`.** Done when: the key is printed once by `create` and never by `list`.
 - **GW3, the binary, `GET /v1/models`, the log line.** The pull, the last good answer, keys, probes. Done when, with stub source and backends: no answer yet is 503; the source gone changes nothing; a deleted key is 401 at the next pull; a bad answer keeps the
   last; a model the backend does not list is absent, as is a stopped instance's, which is never probed; down after two probes and back; no path in the answer.
@@ -6774,6 +6774,65 @@ record says the manager does. `gateway_cfg.rs` keeps `parse`, `DEFAULT_LISTEN` a
 leftover must not look applied).
 
 **Decisions.** None open. The user (2026-12-03): only instances marked `GatewayStart`, off until set; 300 s and 120 s fixed; the manager decides. The step 14 lines are proposals for that step.
+
+## Default TCP ports (`PLAN.md` step 10 item 13e, user 2026-12-03): designed 2026-12-03, not built
+
+| Port | Who | Where it is set |
+|---|---|---|
+| 23600 | the gateway | `gateway.ini` `[Gateway] Listen` |
+| 23601 | the web UI | `bff.ini` `[Bff] Listen` |
+| 23602 | the director (its store and renewal listener, step 14) | its own file |
+| 23603 | the node channel (step 14) | `manager.ini` |
+| 23604 | monitoring, if it needs one (13d) | its own file |
+| 23605 to 23619 | kept for components to come; never proposed by default, but not refused | |
+| 23620 to 23699 | the engines' instances, one range whatever the engine | `manager.ini` `[Node] EnginePorts` |
+
+23547 to 23999 is unassigned at IANA (https://www.iana.org/assignments/service-names-port-numbers/, read 2026-12-03), below Linux's ephemeral range (32768 to 60999 here, `ip_local_port_range`) and Windows' (49152 to 65535:
+https://learn.microsoft.com/troubleshoot/windows-server/networking/default-dynamic-port-range-tcpip-chang). Windows can also exclude ranges (Hyper-V, WinNAT): a bind there fails whatever we choose, `netsh int ipv4 show excludedportrange tcp` shows them, the files move the port. Nothing is reserved by us.
+
+**Only new installs and new instances take them. An upgrade moves nothing**, by construction and not by a migration.
+
+### The engines' range
+
+- **`[Node] EnginePorts = 23620-23699`** in `manager.ini`, by hand, as `ModelsDir`: two decimal ports joined by `-`, spaces around them allowed, 1024 <= first <= last <= 65535 (an instance has no capability for less). No key or no file: 23620-23699. Parsed in `node_config`, read at each create, so no restart.
+- **A value that does not parse, or a `manager.ini` that cannot be read, refuses the proposal** (`engine-ports-invalid`, the value; `Io`), and only that: nothing else reads the key, an explicit port still works, and a fallback would open a port the administrator did not choose.
+- **The proposal** (`proposed_port`, `CreateInstance` with no port): the range's lowest port that no instance of the record holds (as today) and no component's file holds (`bff_cfg::listen`, `gateway_cfg::listen`; the director's and the node channel's join with step 14). Range full: `no-free-port`, its two values kept, its text
+  naming the range and the key. `FIRST_PROPOSED_PORT`, `LAST_PROPOSED_PORT` and `with_port_search` go. Nothing is probed on the machine: a stopped program's port cannot be seen, and a busy one is the launch's own error, as today.
+- **An explicit port** outside the range is allowed (`PORT`'s rule, 1 to 65535). **A component's port is refused whatever the address** (`AddressInUse` naming the service) on an explicit create and on `SetInstanceAddress`: by address alone, 192.168.1.5:23601 beside a bff on 127.0.0.1:23601 passes today and breaks when the bff moves
+  to `0.0.0.0`. A server file's save keeps the address rule, and an instance already there is not judged until its address is set again.
+
+### Engine's own default, the shipped instance, macOS
+
+`server_cfg::DEFAULT_PORT` stays **9931**: it is llama-server's own, what a launch with no `--port` binds, and it must track the engine. It still applies to an instance whose record and profile name no port (a migrated one), and to macOS, where `pai` runs llama-server with the user's `server.ini` and there is no manager: unchanged.
+The shipped `instances.ini` (both OSes' defaults) gets `Port = 23620`; it is copied only when missing, and the re-key keeps `Port`, so only a new engine install takes it.
+
+### The web UI's default, and the upgrade
+
+No package ships `bff.ini`, so changing `DEFAULT_LISTEN` would move every install with no `Listen`.
+
+| Option | Cost |
+|---|---|
+| A. Change the code default, say so in the notes | Breaks bookmarks, proxies and firewalls: against the user's word |
+| B. Change the code default, and on upgrade write `Listen = 127.0.0.1:8590` where it is missing | Scripts that judge an INI and the old version, three times (deb, rpm, MSI custom action); one that fails moves the service |
+| **C. Keep the code default 8590 for a file with no `Listen`; a first install writes `bff.ini` (recommended)** | The default lives in what is installed; a file deleted by hand is 8590 again. One that fails keeps the old port |
+
+C. `DEFAULT_LISTEN` keeps 8590, its comment saying why; a second constant, `INSTALL_LISTEN` 127.0.0.1:23601, is what the packages write, `[Bff]` and `Listen` alone, only when there is no `bff.ini`:
+- **deb**: postinst, `configure` with an empty `$2`, before the start. **rpm**: `%post` with `$1 -eq 1`. A `bff.ini` already there (a removal keeps it) is not touched.
+- **MSI**: a file component, `NeverOverwrite`, `Permanent`, `Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED"` (an upgrade and a repair write nothing), with a DACL of its own: SYSTEM and Administrators full, `ALL SERVICES` **and Users read**. Users have no ACE on `config\`, so without it the file's mere existence breaks `pai web` and the
+  Start Menu for everyone (`web-unreadable-bff`); the file holds an address and a public client id, no secret. A path known is opened without list rights (bypass traverse). To be confirmed in CI, as a user.
+- **The gateway** was never released: `gateway_cfg::DEFAULT_LISTEN` and the shipped `gateway.ini` become 23600 together. An unedited conffile is replaced by dpkg's and rpm's own rule: the one thing that moves, on a machine that installed an unreleased build.
+
+Nothing else learns a port: the shortcuts and the desktop file run `pai web`, which reads `bff.ini`; `opencode.json` is built from the instance's address; no package opens a firewall.
+
+### Slices (test first)
+
+1. **P1, `node_config::engine_ports`** (pai-core). Done when: no key, the default; `23620-23699` with and without spaces; `0-5`, `1023-2000`, `9-8`, `a-b`, `23620`, blank, `70000` refused with the value; a key in another section ignored.
+2. **P2, the manager's proposal and refusals.** Done when: the first instance gets 23620 and the second 23621; a `gateway.ini` or `bff.ini` inside the range is skipped; a one-port range full is `no-free-port` with both ends; a bad key refuses a create with no port and not one with a port; 9000 explicit is created; a component's port on another address is
+   `AddressInUse`, on create and on `SetInstanceAddress`; an instance already there is left. Texts in `cli.toml`.
+3. **P3, the shipped defaults.** Done when: `instances.ini` of both OSes says 23620 and the re-key keeps it; `gateway_cfg` and `gateway.ini` say 23600; `DEFAULT_LISTEN` still says 8590 and `DEFAULT_PORT` 9931 (a test each, they are promises).
+4. **P4, first install writes `bff.ini`** (xtask, the wxs). Done when: the deb script run on an empty root writes it, with `$2` set does not, with a file there does not; the rpm's `$1` likewise; the MSI text has the conditions and the DACL. CI's Windows run asks 23601 on a fresh install, as a plain user for `pai web`'s read, and after a repair.
+5. **P5, the web UI's text** `instance-new-note` (designer): no number ("the node's engine range").
+6. **P6, docs**: README, `crates/README.md`, `crates/bff/README.md`, `docs/build-packaging.md`, `installer/`, `AGENTS.md`, the generated `docs/architecture` pages, the playbook's :8590 checks; one page with the table above. Tests that use 8581 or 8590 only as a number stay.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
@@ -6869,7 +6928,7 @@ neither process can be made to take the other's role by a unit drop-in alone. Un
 | Account | `User=private-ai-director` (a static sysusers entry, preference: a stable owner of the CA key across restarts and backups, as for the bff), hardened like the bff (`ProtectSystem=strict`, `NoNewPrivileges=`, no capabilities) | the virtual account `NT SERVICE\private-ai-director` |
 | State | `StateDirectory=private-ai-director`, `StateDirectoryMode=0700` | `%ProgramData%\private-ai-director\`, SYSTEM and the virtual account only |
 | Local interface | `RuntimeDirectory=private-ai-director`, the socket `director.sock` mode 0660 group `private-ai-bff` | a named pipe `\\.\pipe\private-ai-director`, ACL the bff's account and SYSTEM |
-| Listeners | the store and renewal listener, 8593 | the same |
+| Listeners | the store and renewal listener, 23602 | the same |
 
 **Packaging.**
 
@@ -6885,9 +6944,9 @@ each step idempotent so a failed promote is resumed by running it again:
 1. enables `private-ai-director.service` (through the helper's `SetDirector` once the manager is
    unprivileged) and starts it; at its first start the director creates the CA,
    its own leaf and the signer (the profile above) and opens its socket;
-2. enables the node's own listener on `127.0.0.1:8592` when it is not already enabled (`pai node enable`'s
+2. enables the node's own listener on `127.0.0.1:23603` when it is not already enabled (`pai node enable`'s
    key and join code, kept in the manager's memory, never printed);
-3. enrols itself: `AddNode{name, 127.0.0.1:8592, code}` on the director's socket, with the promoting
+3. enrols itself: `AddNode{name, 127.0.0.1:23603, code}` on the director's socket, with the promoting
    user as principal; the director dials the node and runs the join exactly as for a remote node. The
    name defaults to the host name held to the registry rule;
 4. writes `Director = true` into `bff.ini` (`/etc/private-ai/`, the manager's configuration directory)
@@ -6912,7 +6971,7 @@ frame is parsed.
 
 | Shared | Node only (`serve`) | Director only (`director`) |
 | --- | --- | --- |
-| The protocol: frames, methods, errors (`manager::pipe` and its dispatch), `pai_core::client::pipe::PipeClient`; the TLS configuration (TLS 1.3, ALPN, the name rules under `pai.invalid`, the certificate profile checks); the signed-record format (built by the director, verified by the node) | The listener on 8592 and its caller kind, the join responder, the key and CSR, renewal as a client, the Authority, systemd and the SCM, the store's pull client | The CA, issuing and the deny list (CRL), the registry, the fan-out with per-node timeouts, the local socket, the renewal and store listener on 8593, the signer |
+| The protocol: frames, methods, errors (`manager::pipe` and its dispatch), `pai_core::client::pipe::PipeClient`; the TLS configuration (TLS 1.3, ALPN, the name rules under `pai.invalid`, the certificate profile checks); the signed-record format (built by the director, verified by the node) | The listener on 23603 and its caller kind, the join responder, the key and CSR, renewal as a client, the Authority, systemd and the SCM, the store's pull client | The CA, issuing and the deny list (CRL), the registry, the fan-out with per-node timeouts, the local socket, the renewal and store listener on 23602, the signer |
 
 A module boundary (`manager::director`) keeps the director's code apart; the node's code never calls it.
 Cost of one binary, accepted: the node's binary carries the director's code and its crates (rcgen's
@@ -7096,7 +7155,7 @@ grants SYSTEM and the manager's SID only; `logs\` and `models\` stay as they are
 #### What the director role gains
 
 On a promoted machine no process facing the network runs as root or LocalSystem: the node listener
-(8592) is `private-ai-manager`, the director's (8593) `private-ai-director`, the web service
+(23603) is `private-ai-manager`, the director's (23602) `private-ai-director`, the web service
 `private-ai-bff`. The director's socket admits the manager's uid instead of uid 0 for promote, so the
 socket's rule becomes "the bff and the manager" ("One binary, two roles", updated). A compromised node
 manager acts on its instances and files (as any `configure` caller could) and can ask the helper its
@@ -7156,7 +7215,7 @@ or a new node agent (another account, unit, package and trusted caller). The ris
   carries the protocol's major version.
 - **Bounded**: a few connections at once, the existing 1 MiB frame, an idle timeout; the listener's
   threads never hold the manager's write lock while waiting on the network.
-- Port: a proposal, 8592 (the bff is 8590), set in the node's config, opened in the firewall by the
+- Port: a proposal, 23603 ("Default TCP ports"), set in the node's config, opened in the firewall by the
   administrator (the packages open nothing).
 
 ### Identity and joining: a private CA held by the director: accepted (user, 2026-11-21)
@@ -7246,7 +7305,7 @@ pipe, the local bff) are unaffected: they keep today's OS identity, polkit and `
 **Renewal, automatic and early** (user, 2026-11-21: 90-day certificates, renewal from 30 days before
 expiry, every 5 minutes while connected, at once on reconnection). From 30 days before `notAfter` (day
 60 of 90) the node's manager generates a new key and CSR and calls `Renew` on the director's listener
-(port 8593, the store's; ALPN `pai-director/1`), authenticated by its current certificate. While the
+(port 23602, the store's; ALPN `pai-director/1`), authenticated by its current certificate. While the
 director is **connected** (its listener answers the TLS handshake), a refused or failed renewal is
 retried every 5 minutes, fixed, no backoff. While it is **disconnected** (the connection itself fails)
 the node keeps a connection attempt every 5 minutes as its probe, and renews **at once** on
@@ -7384,7 +7443,7 @@ and offer an endpoint to the hosts to download them locally."
 
   | Option | Cost | Risk | Verdict |
   | --- | --- | --- | --- |
-  | **A. The node pulls: HTTPS `GET /store/<name>` on a director listener, TLS 1.3 mutual, certificates from the director's CA (the listener that also takes renewals)** | A listener in the director (unprivileged, its own port, a proposal: 8593); HTTP range requests give resume for free (RFC 9110, "Range Requests") | The director must be reachable from the nodes, the reverse of the answer to question 1 | **Recommended**: it is what the user asked ("an endpoint to download"), and a big transfer is a plain stream, not 1 MiB JSON frames |
+  | **A. The node pulls: HTTPS `GET /store/<name>` on a director listener, TLS 1.3 mutual, certificates from the director's CA (the listener that also takes renewals)** | A listener in the director (unprivileged, its own port, a proposal: 23602); HTTP range requests give resume for free (RFC 9110, "Range Requests") | The director must be reachable from the nodes, the reverse of the answer to question 1 | **Recommended**: it is what the user asked ("an endpoint to download"), and a big transfer is a plain stream, not 1 MiB JSON frames |
   | B. The director pushes over the node's listener (`StoreWrite{name, offset, bytes}` frames) | No new listener | Base64 in 1 MiB JSON frames (a third larger), a long-held connection on the node's manager, resume by offset hand-made | Fallback if nodes cannot reach the director |
 
   The node's manager (its own account, `private-ai-manager` or `NT SERVICE\private-ai-manager`) does the
@@ -7482,7 +7541,7 @@ LocalSystem") come before slice 1.
    test still passes unchanged.
 7b. **Promote and demote.** `Promote` and `Demote` on the manager (`configure`), `pai node promote|demote`,
    over seams for systemd, the director's socket and `bff.ini`. Done when: a non-`configure` caller is
-   refused; promote enables and starts the director unit, enrols the local node at `127.0.0.1:8592` (the
+   refused; promote enables and starts the director unit, enrols the local node at `127.0.0.1:23603` (the
    fake director receives `AddNode` with the code the node's listener holds), writes `Director = true`
    and restarts the bff in that order; a promote failed at any step leaves the bff in local mode and a
    second run completes it; a node joined to another director is refused `node-has-director`; demote
