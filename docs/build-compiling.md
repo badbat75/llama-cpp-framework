@@ -91,9 +91,9 @@ Upstream tags every master merge with a lightweight `bNNNN` and each release als
 - No reachable release tag is a hard failure.
 - A missing clone is cloned first.
 
-**Patches are provisional.** `patches/llama.cpp/*.patch` apply onto the fresh tag, v1.0.0 today. Three
-are carried: `0001` (FastMTP sidecars on `qwen35`), `0005` and `0006` (draft reallocations after an
-image on `qwen35` and `qwen4exp`).
+**Patches are provisional.** `patches/llama.cpp/*.patch` apply onto the fresh release tag (v1.1.0 at the last
+refresh, 2026-11-26). Four are carried: `0001` (FastMTP sidecars on `qwen35`), `0005` and `0006` (draft
+reallocations after an image on `qwen35` and `qwen4exp`), `0007` (an OAuth token for Hugging Face's listing).
 
 - They are reverted before a checkout that moves HEAD, or when one applies in neither direction,
   because a tag bump touching a patched file would abort the checkout.

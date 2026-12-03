@@ -17,7 +17,7 @@ Beside llama.cpp it ships **`pai`**, the command line that writes `llama-server`
 - Backends: CUDA, Vulkan and ROCm/HIP on Windows and Linux (RCCL/NCCL for `--split-mode tensor` on Linux); Metal and Vulkan through MoltenVK on Apple Silicon.
 - GPU SDKs (ROCm TheRock, CUDA, Vulkan SDK) installed side by side as `<root>/<Name>/<Version>/<os>`, newest stable, the layout winning over the environment; no machine-wide SDK variables.
 - Self-contained packages: two MSIs, llama.cpp's and the framework's (WiX, upgrades, downgrade refused, ICE-validated), split `.deb` and `.rpm` packages under `/usr`, split `.pkg` on macOS; the ROCm, CUDA and Vulkan runtimes the backends load are packaged too, so a target machine needs only the GPU driver.
-- Out-of-tree llama.cpp patches in `patches/llama.cpp/`, applied on every build and reverted before the next checkout, each with its source, digest and the condition to drop it: a trimmed MTP draft vocabulary for Qwen3.5/3.8, and the fix of the MTP draft graph's reallocations after an image.
+- Out-of-tree llama.cpp patches in `patches/llama.cpp/`, applied on every build and reverted before the next checkout, each with its source, digest and the condition to drop it: a trimmed MTP draft vocabulary for Qwen3.5/3.8, the fix of the MTP draft graph's reallocations after an image, and an OAuth token for Hugging Face's listing (`0007`).
 
 **Command line and web UI** ([crates/README.md](crates/README.md))
 

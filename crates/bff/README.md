@@ -1249,8 +1249,7 @@ the device list it is gated by a session and `Sessions::current` moves that sess
 
 ## The Hugging Face account
 
-The node has one Hugging Face account (ARCHITECTURE.md "(9) M5", accepted 2026-12-03; slices M5c and M5d
-built). The bff runs the device flow and the refresh; the manager stores the tokens
+The node has one Hugging Face account (ARCHITECTURE.md "(9) M5", accepted 2026-12-03; built and installed on this Linux node 2026-12-03). The bff runs the device flow and the refresh; the manager stores the tokens
 ([crates/README.md](../README.md#through-the-manager-linux-windows)). Behind a session, like the other
 routes; the writes under the `Origin` and `Host` guard. Two paths, four methods:
 
@@ -1289,11 +1288,13 @@ that refresh token; any other failure waits for the next tick.
 
 **Not verified.** No test runs against the real Hugging Face: each uses a fake poster or fetch. The access
 token's lifetime from the device flow is not documented; the answer's `expires_in` decides, to be measured
-at the first real connect. The engine does not yet take the token: llama.cpp's own check refuses an OAuth
-token, so a node token alone does not fetch a gated `hf-repo` (the engine patch, M5f, is planned on branch
-`m5f`, not on main).
+at the first real connect. The engine takes the token since patch 0007
+(M5f, 80775c91 on main): llama.cpp's own check refused an OAuth token before it, so a node token alone did
+not fetch a gated `hf-repo`. Checked on 2026-12-03 with the installed llama-server against a local stub
+endpoint, never against the real Hugging Face (`patches\llama.cpp\README.md`, 0007).
 
-The Node info page reads the account and disconnects it (E1); the connect page is being built (E2).
+The Node info page reads the account and disconnects it (E1); the connect page starts the device flow (E2), and a refused repo shows its two links (E3); both installed
+2026-12-03.
 Source: `crates/bff/src/hf_account.rs` (the flow, the refresh, the routes), `crates/core/src/hf_account.rs`,
 `crates/bff/tests/hf_account.rs`.
 

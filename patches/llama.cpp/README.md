@@ -102,6 +102,10 @@ space, `/`, `;`, `"` and a NUL byte. The classic rule is unchanged.
 disabled` and sends the listing (`/refs`, the tree) anonymously, so a gated repository is refused.
 The token reaches the engine through `HF_TOKEN` (`run-instance`, M5g).
 
+**Status.** On main since 80775c91 (M5f), in llama.cpp 1.1.0+pai4, installed on this Linux node on 2026-12-03.
+The check below was run then with the installed llama-server against a local stub endpoint; the real
+Hugging Face was never used.
+
 **Confirming it is live.** Point `MODEL_ENDPOINT` at a local stub that answers
 `GET /api/models/<repo>/refs` and records the `Authorization` header, then run a `-hf <repo>` start
 with `HF_TOKEN=hf_oauth_...`. The stub must see `Authorization: Bearer hf_oauth_...` and the engine's
