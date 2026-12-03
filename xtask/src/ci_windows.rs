@@ -272,7 +272,7 @@ fn installers_windows_checks_the_installed_products() {
         "private-ai-bff",
         "Running",
         "ProgramData",
-        "server@default.ini",
+        "Get-DefaultServerFile",
         "models.ini",
         "instance-profiles.ini",
         "instances.ini",
@@ -328,8 +328,60 @@ fn installers_windows_repair_restores_a_deleted_default_and_keeps_a_changed_one(
         ["Add-Content", "Set-Content", "Out-File"]
             .iter()
             .any(|w| before_repair.contains(w))
-            && before_repair.contains("server@default.ini"),
-        "server@default.ini is not changed before the repair"
+            && before_repair.contains("Get-DefaultServerFile"),
+        "the server profile file of default (resolved through the record and the pool) \
+         is not changed before the repair"
+    );
+    // The file changed is the file checked after the repair: the same variable.
+    let changed = before_repair
+        .lines()
+        .find(|l| {
+            ["Add-Content", "Set-Content", "Out-File"]
+                .iter()
+                .any(|w| l.contains(w))
+        })
+        .expect("the change line");
+    let kept = text[repair..]
+        .lines()
+        .find(|l| l.contains("SimpleMatch $marker"))
+        .expect("the repair's check of the change");
+    let var = changed
+        .split_whitespace()
+        .find(|w| w.starts_with("$serverFile"))
+        .expect("the change writes the resolved file");
+    assert!(
+        kept.contains(var),
+        "the repair checks `{kept}`, not the file changed before it (`{var}`)"
+    );
+}
+
+/// Test plan step 7: the first check after the install awaits the server profile
+/// of the instance `default`: the manager says `Running` before its start has
+/// re-keyed the files, so the check polls `Get-DefaultServerFile` for 30 s (15
+/// tries, 2 s apart) and throws with the last value it read when none appears.
+#[test]
+fn installers_windows_checks_the_default_server_file_polls_thirty_seconds() {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let rest = &text[install..];
+    let call = rest
+        .find("= Get-DefaultServerFile")
+        .expect("no poll of Get-DefaultServerFile after the install");
+    let loop_at = rest[..call]
+        .rfind("foreach ($try in 1..15)")
+        .expect("the file is read outside a bounded poll (15 tries)");
+    let poll = &rest[loop_at..loop_at + rest[loop_at..].find("\n          }\n").unwrap_or(600)];
+    assert!(
+        poll.contains("Get-DefaultServerFile") && poll.contains("Start-Sleep -Seconds 2"),
+        "the poll does not call Get-DefaultServerFile every 2 s: {poll}"
+    );
+    let throw = rest[loop_at..]
+        .lines()
+        .find(|l| l.contains("did not appear in 30 s"))
+        .expect("no throw when the file does not appear in 30 s");
+    assert!(
+        throw.contains("throw") && throw.contains("$last"),
+        "the throw does not name the last value read: {throw}"
     );
 }
 

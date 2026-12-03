@@ -75,14 +75,14 @@ fn manager(running: &[&str], card: u64) -> Manager<FakeService, FakeAuthority, F
 }
 
 /// The install of the IP3b phases, seeded with the record already migrated: a
-/// start merges the off pool's `beta` into `models.ini`, the one pool, and
+/// start merges the off pool's `c3d4e5f6` into `models.ini`, the one pool, and
 /// retires `models.ini.disabled` and `assignments.ini` behind their `.2.99.0`
 /// backups, so every phase reads the pool as the one file. The instances `lab` and `desk` (in the record's order, the
-/// one the running list follows) both run the instance profile `gpu`, whose
+/// one the running list follows) both run the instance profile `a1b2c3d4`, whose
 /// server profile `desk` names `CUDA0` alone and whose other server profile
-/// `wide` names `CUDA0, CUDA1`. The pool `models.ini` holds `alpha` (its model
+/// `6e3f4a51` names `CUDA0, CUDA1`. The pool `models.ini` holds `b2c3d4e5` (its model
 /// file, one sampling key, and `ctx-size`, a key that moved to the entry) and
-/// `beta` in the off pool; the entry `[gpu/alpha]` carries `entry_keys`.
+/// `c3d4e5f6` in the off pool; the entry `[a1b2c3d4/b2c3d4e5]` carries `entry_keys`.
 /// Answers the model file's path, under `root/models`.
 fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
     std::fs::create_dir_all(sys).expect("engine config dir");
@@ -105,24 +105,27 @@ fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
     };
     write(
         POOL,
-        &format!("[*]\ntop-p = 0.9\n\n[alpha]\nmodel = {path}\ntemp = 0.7\n"),
+        &format!("[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = {path}\ntemp = 0.7\n"),
     );
-    write(OFF_POOL, &format!("[beta]\nmodel = {path}\ntemp = 0.3\n"));
+    write(
+        OFF_POOL,
+        &format!("[c3d4e5f6]\nmodel = {path}\ntemp = 0.3\n"),
+    );
     write(
         INSTANCES_FILE,
-        "[lab]\nInstanceProfile = gpu\nPort = 8681\n\n[desk]\nInstanceProfile = gpu\nPort = 8581\n",
+        "[lab]\nInstanceProfile = a1b2c3d4\nPort = 8681\n\n[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n",
     );
     write(
-        "server@desk.ini",
+        "server@5d2e3f40.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\n",
     );
     write(
-        "server@wide.ini",
+        "server@6e3f4a51.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8681\nDevices = CUDA0, CUDA1\n",
     );
     write(
         PROFILES,
-        &format!("[gpu]\nServerProfile = desk\n\n[gpu/alpha]\n{entry_keys}"),
+        &format!("[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/b2c3d4e5]\n{entry_keys}"),
     );
     path
 }
@@ -173,10 +176,10 @@ fn server_profile_of(text: &str, profile: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The section `[alpha]` of the render of `id`, text included.
+/// The section `[b2c3d4e5]` of the render of `id`, text included.
 fn render_section(sys: &Path, id: &str) -> String {
     let text = std::fs::read_to_string(sys.join(format!("models@{id}.ini"))).unwrap_or_default();
-    pai_core::ini::text::section_text(&text, "alpha").unwrap_or_default()
+    pai_core::ini::text::section_text(&text, "b2c3d4e5").unwrap_or_default()
 }
 
 /// The usable memory, in MiB, of one `CUDA0` card of `total_mib`.
@@ -214,7 +217,7 @@ pub(crate) fn ip3b_create_model_profile_e2e() {
 
     // ── 1a. The copy: the source's stay keys, its placement keys left out ──
     assert_eq!(
-        m.create_model_profile(&alice, "copy", "alpha", &[]),
+        m.create_model_profile(&alice, "copy", "b2c3d4e5", &[]),
         Ok(()),
         "IP3b 1a: a copy of a pool profile lands"
     );
@@ -262,7 +265,7 @@ pub(crate) fn ip3b_create_model_profile_e2e() {
     // they must not move.
     let pool_after_1a = bytes(POOL);
     assert_eq!(
-        m.create_model_profile(&alice, "copy", "alpha", &[]),
+        m.create_model_profile(&alice, "copy", "b2c3d4e5", &[]),
         Err(ManagerError::Invalid(pai_core::checks::Refusal {
             key: "model-profile-name-taken",
             values: vec!["copy".to_string()],
@@ -326,7 +329,7 @@ pub(crate) fn ip3b_entry_save_e2e() {
     let read = |name: &str| std::fs::read_to_string(sys.join(name)).expect(name);
     let pool = || read(PROFILES);
     let revision = || {
-        m.instance_profile(&alice, "gpu")
+        m.instance_profile(&alice, "a1b2c3d4")
             .expect("IP3b 2: the read")
             .revision
     };
@@ -339,7 +342,7 @@ pub(crate) fn ip3b_entry_save_e2e() {
     // ── 2a. The save, and the running instances it answers ───────────────
     let sent = vals(&[("ctx-size", "2048"), ("n-cpu-moe", "4")]);
     let answer = m
-        .set_instance_profile_model(&alice, "gpu", "alpha", &sent, &revision())
+        .set_instance_profile_model(&alice, "a1b2c3d4", "b2c3d4e5", &sent, &revision())
         .map(|a| a.running);
     assert_eq!(
         answer,
@@ -348,14 +351,14 @@ pub(crate) fn ip3b_entry_save_e2e() {
          and `lab` is not running"
     );
     assert_eq!(
-        keys_of(&pool(), "gpu/alpha"),
+        keys_of(&pool(), "a1b2c3d4/b2c3d4e5"),
         sent,
         "IP3b 2a: the entry holds exactly the keys the page sent, in the order it \
          sent them"
     );
     assert_eq!(
-        pai_core::ini::text::section_text(&pool(), "gpu"),
-        Some("[gpu]\nServerProfile = desk\n".to_string()),
+        pai_core::ini::text::section_text(&pool(), "a1b2c3d4"),
+        Some("[a1b2c3d4]\nServerProfile = 5d2e3f40\n".to_string()),
         "IP3b 2a: the save writes the entry, not the profile's own section"
     );
     for id in ["desk", "lab"] {
@@ -375,19 +378,23 @@ pub(crate) fn ip3b_entry_save_e2e() {
     let answer = m
         .set_instance_profile_model(
             &alice,
-            "gpu",
-            "beta",
+            "a1b2c3d4",
+            "c3d4e5f6",
             &vals(&[("ctx-size", "1")]),
             &revision(),
         )
         .map(|a| a.running);
     assert!(
-        refused_key(&answer, "no-instance-profile-model", &["gpu", "beta"]),
+        refused_key(
+            &answer,
+            "no-instance-profile-model",
+            &["a1b2c3d4", "c3d4e5f6"]
+        ),
         "IP3b 2b: an entry the profile does not list is refused, naming the \
          profile and the model: {answer:?}"
     );
     assert!(
-        pai_core::ini::text::section_text(&pool(), "gpu/beta").is_none(),
+        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6").is_none(),
         "IP3b 2b: the refused save wrote no entry"
     );
 
@@ -396,7 +403,7 @@ pub(crate) fn ip3b_entry_save_e2e() {
         m.set_instance_profile_model(
             &alice,
             "nope",
-            "alpha",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "1")]),
             &revision()
         )
@@ -405,7 +412,7 @@ pub(crate) fn ip3b_entry_save_e2e() {
         "IP3b 2c: a profile the pool has no section for is refused, naming it"
     );
     assert_eq!(
-        keys_of(&pool(), "gpu/alpha"),
+        keys_of(&pool(), "a1b2c3d4/b2c3d4e5"),
         sent,
         "IP3b 2: a refusal wrote no entry"
     );
@@ -436,12 +443,12 @@ pub(crate) fn ip3b_entry_save_refusals_e2e() {
     let bytes = |name: &str| std::fs::read(sys.join(name)).ok();
     let records_before = (bytes(INSTANCES_FILE), bytes(POOL));
     let revision = || {
-        m.instance_profile(&alice, "gpu")
+        m.instance_profile(&alice, "a1b2c3d4")
             .expect("IP3b 3: the read")
             .revision
     };
     let save = |pairs: &[(&str, &str)], revision: &str| {
-        m.set_instance_profile_model(&alice, "gpu", "alpha", &vals(pairs), revision)
+        m.set_instance_profile_model(&alice, "a1b2c3d4", "b2c3d4e5", &vals(pairs), revision)
             .map(|a| a.running)
     };
 
@@ -485,7 +492,7 @@ pub(crate) fn ip3b_entry_save_refusals_e2e() {
     );
 
     // ── 3e. A device outside the profile's own server profile ────────────
-    // `gpu` runs `desk`, whose `Devices` is `CUDA0` alone: the entry's card is
+    // `a1b2c3d4` runs `desk`, whose `Devices` is `CUDA0` alone: the entry's card is
     // judged against the profile's own server profile, the same file. The fit
     // is the instance's own, so the save LANDS: the entry is written, the
     // instance whose render stops on the card keeps its last good pair byte for
@@ -504,7 +511,7 @@ pub(crate) fn ip3b_entry_save_refusals_e2e() {
     );
     let text = std::fs::read_to_string(sys.join(PROFILES)).expect(PROFILES);
     assert!(
-        pai_core::ini::text::section_text(&text, "gpu/alpha")
+        pai_core::ini::text::section_text(&text, "a1b2c3d4/b2c3d4e5")
             .unwrap_or_default()
             .contains("device-draft = CUDA1"),
         "IP3c 3e: the save wrote the entry: {text}"
@@ -549,7 +556,7 @@ pub(crate) fn ip3b_entry_save_refusals_e2e() {
     // ── 3f. What the refusals left ───────────────────────────────────────
     let text = std::fs::read_to_string(sys.join(PROFILES)).expect(PROFILES);
     assert_eq!(
-        keys_of(&text, "gpu/alpha"),
+        keys_of(&text, "a1b2c3d4/b2c3d4e5"),
         vec![
             ("ctx-size".to_string(), "1024".to_string()),
             ("device-draft".to_string(), "CUDA0".to_string())
@@ -557,8 +564,8 @@ pub(crate) fn ip3b_entry_save_refusals_e2e() {
         "IP3b 3f: only the accepted save's keys stand in the entry"
     );
     assert_eq!(
-        pai_core::ini::text::section_text(&text, "gpu"),
-        Some("[gpu]\nServerProfile = desk\n".to_string()),
+        pai_core::ini::text::section_text(&text, "a1b2c3d4"),
+        Some("[a1b2c3d4]\nServerProfile = 5d2e3f40\n".to_string()),
         "IP3b 3f: no refusal moved the profile's server profile"
     );
     for id in ["desk", "lab"] {
@@ -618,27 +625,31 @@ pub(crate) fn ip3b_add_remove_e2e() {
     let both = vec!["lab".to_string(), "desk".to_string()];
 
     // ── 4a. The add of a model the profile already lists ─────────────────
-    let answer = m.add_instance_profile_model(&alice, "gpu", "alpha");
+    let answer = m.add_instance_profile_model(&alice, "a1b2c3d4", "b2c3d4e5");
     assert!(
-        refused_key(&answer, "instance-profile-model-listed", &["gpu", "alpha"]),
+        refused_key(
+            &answer,
+            "instance-profile-model-listed",
+            &["a1b2c3d4", "b2c3d4e5"]
+        ),
         "IP3b 4a: the add of a model the profile lists is refused on its own \
          conflict, naming the profile and the model: {answer:?}"
     );
     assert!(
-        pai_core::ini::text::section_text(&pool(), "gpu/alpha").is_some(),
+        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/b2c3d4e5").is_some(),
         "IP3b 4a: the refused add cut no entry"
     );
 
     // ── 4b. The add that lands, and the running list ─────────────────────
     assert_eq!(
-        m.add_instance_profile_model(&alice, "gpu", "beta"),
+        m.add_instance_profile_model(&alice, "a1b2c3d4", "c3d4e5f6"),
         Ok(both.clone()),
         "IP3b 4b: the add answers the running instances that use the profile, in \
          the record's own order"
     );
     assert_eq!(
-        pai_core::ini::text::section_text(&pool(), "gpu/beta"),
-        Some("[gpu/beta]\n".to_string()),
+        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6"),
+        Some("[a1b2c3d4/c3d4e5f6]\n".to_string()),
         "IP3b 4b: the entry is the empty section the pool's shape gives it"
     );
     for id in ["desk", "lab"] {
@@ -646,7 +657,7 @@ pub(crate) fn ip3b_add_remove_e2e() {
         assert!(
             pai_core::ini::parse_sections(&text)
                 .iter()
-                .any(|s| s.id == "beta"),
+                .any(|s| s.id == "c3d4e5f6"),
             "IP3b 4b: the add lands in the render of every instance running the \
              profile: {id}"
         );
@@ -659,25 +670,25 @@ pub(crate) fn ip3b_add_remove_e2e() {
     }
 
     // ── 4c. The remove of a model the profile does not list ──────────────
-    let answer = m.remove_instance_profile_model(&alice, "gpu", "gamma");
+    let answer = m.remove_instance_profile_model(&alice, "a1b2c3d4", "gamma");
     assert!(
-        refused_key(&answer, "no-instance-profile-model", &["gpu", "gamma"]),
+        refused_key(&answer, "no-instance-profile-model", &["a1b2c3d4", "gamma"]),
         "IP3b 4c: the remove of a model the profile does not list is refused on \
          its own conflict, naming the profile and the model: {answer:?}"
     );
     assert!(
-        pai_core::ini::text::section_text(&pool(), "gpu/beta").is_some(),
+        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6").is_some(),
         "IP3b 4c: the refused remove cut no entry"
     );
 
     // ── 4d. The remove that lands, and the running list ──────────────────
     assert_eq!(
-        m.remove_instance_profile_model(&alice, "gpu", "beta"),
+        m.remove_instance_profile_model(&alice, "a1b2c3d4", "c3d4e5f6"),
         Ok(both),
         "IP3b 4d: the remove answers the running instances that use the profile"
     );
     assert_eq!(
-        pai_core::ini::text::section_text(&pool(), "gpu/beta"),
+        pai_core::ini::text::section_text(&pool(), "a1b2c3d4/c3d4e5f6"),
         None,
         "IP3b 4d: the entry section is cut out"
     );
@@ -686,7 +697,7 @@ pub(crate) fn ip3b_add_remove_e2e() {
         assert!(
             !pai_core::ini::parse_sections(&text)
                 .iter()
-                .any(|s| s.id == "beta"),
+                .any(|s| s.id == "c3d4e5f6"),
             "IP3b 4d: the model leaves the render of every instance running the \
              profile: {id}"
         );
@@ -737,7 +748,7 @@ pub(crate) fn ip3b_server_switch_e2e() {
     let bytes = |name: &str| std::fs::read(sys.join(name)).ok();
     let pool = || read(PROFILES);
     let revision = || {
-        m.instance_profile(&alice, "gpu")
+        m.instance_profile(&alice, "a1b2c3d4")
             .expect("IP3b 5: the read")
             .revision
     };
@@ -746,18 +757,18 @@ pub(crate) fn ip3b_server_switch_e2e() {
 
     // ── 5a. The refusals of the switch itself ────────────────────────────
     assert_eq!(
-        m.set_instance_profile_server(&alice, "nope", "wide"),
+        m.set_instance_profile_server(&alice, "nope", "6e3f4a51"),
         Err(ManagerError::NoInstanceProfile("nope".to_string())),
         "IP3b 5a: a profile the pool has no section for is refused, naming it"
     );
     assert_eq!(
-        m.set_instance_profile_server(&alice, "gpu", "nope"),
+        m.set_instance_profile_server(&alice, "a1b2c3d4", "nope"),
         Err(ManagerError::NoServerProfile("nope".to_string())),
         "IP3b 5a: a server profile the node has no file for is refused, naming it"
     );
 
     // ── 5b. The switch, and the entry that fits the new cards ────────────
-    // `gpu` runs `desk` and `lab`, both on `desk` (`CUDA0`): an entry naming
+    // `a1b2c3d4` runs `desk` and `lab`, both on `desk` (`CUDA0`): an entry naming
     // `CUDA1` fails the fit of both. The fit is each instance's own, so the
     // save LANDS (IP3c review 2): the entry is written, every instance keeps
     // its last good pair byte for byte, and the save moves no running
@@ -774,8 +785,8 @@ pub(crate) fn ip3b_server_switch_e2e() {
     let outside = m
         .set_instance_profile_model(
             &alice,
-            "gpu",
-            "alpha",
+            "a1b2c3d4",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "1024"), ("device-draft", "CUDA1")]),
             &revision(),
         )
@@ -811,34 +822,34 @@ pub(crate) fn ip3b_server_switch_e2e() {
         );
     }
     assert_eq!(
-        m.set_instance_profile_server(&alice, "gpu", "wide")
+        m.set_instance_profile_server(&alice, "a1b2c3d4", "6e3f4a51")
             .map(|a| a.running),
         Ok(both.clone()),
         "IP3b 5b: the switch answers the running instances that use the profile"
     );
     assert_eq!(
-        server_profile_of(&pool(), "gpu"),
-        "wide",
+        server_profile_of(&pool(), "a1b2c3d4"),
+        "6e3f4a51",
         "IP3b 5b: the profile's section names the new server profile"
     );
     assert_eq!(
         m.set_instance_profile_model(
             &alice,
-            "gpu",
-            "alpha",
+            "a1b2c3d4",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "1024"), ("device-draft", "CUDA1")]),
             &revision()
         )
         .map(|a| a.running),
         Ok(both.clone()),
-        "IP3b 5b: on `wide` the same entry lands"
+        "IP3b 5b: on `6e3f4a51` the same entry lands"
     );
 
     // ── 5c. The switch back: the entry's card is outside the new cards ───
     // The switch is a save like any other: re-checking the entry against
     // `desk` fails the fit of every instance running the profile, so the
     // switch LANDS with the profile moved, every instance keeping the pair
-    // the `wide` render left, and both reported not converged (IP3c
+    // the `6e3f4a51` render left, and both reported not converged (IP3c
     // review 2: the fit checks decide per instance, a fit refusal never
     // refuses the save).
     let wide_pairs: Vec<(Vec<u8>, Vec<u8>)> = ["desk", "lab"]
@@ -850,14 +861,14 @@ pub(crate) fn ip3b_server_switch_e2e() {
             )
         })
         .collect();
-    // Both restart onto the pair the `wide` render left (IP3c): their `applied`
+    // Both restart onto the pair the `6e3f4a51` render left (IP3c): their `applied`
     // record is the pair on disk now, so the switch back, which leaves that pair
     // alone, asks neither of them for a restart.
     for id in ["desk", "lab"] {
         mark_applied(id);
     }
     let answer = m
-        .set_instance_profile_server(&alice, "gpu", "desk")
+        .set_instance_profile_server(&alice, "a1b2c3d4", "5d2e3f40")
         .map(|a| a.running);
     assert_eq!(
         answer,
@@ -866,8 +877,8 @@ pub(crate) fn ip3b_server_switch_e2e() {
          no running instance to a restart: {answer:?}"
     );
     assert_eq!(
-        server_profile_of(&pool(), "gpu"),
-        "desk",
+        server_profile_of(&pool(), "a1b2c3d4"),
+        "5d2e3f40",
         "IP3c 5c: the switch landed, the profile's section names the server \
          profile it switched to"
     );
@@ -878,7 +889,7 @@ pub(crate) fn ip3b_server_switch_e2e() {
                 bytes(&format!("launch@{id}.ini"))
             ),
             (Some(pair.0.clone()), Some(pair.1.clone())),
-            "IP3c 5c: {id} kept the pair the `wide` render left, byte for byte"
+            "IP3c 5c: {id} kept the pair the `6e3f4a51` render left, byte for byte"
         );
     }
     let failures: Vec<(String, String)> = m
@@ -908,8 +919,8 @@ pub(crate) fn ip3b_server_switch_e2e() {
     assert_eq!(
         m.set_instance_profile_model(
             &alice,
-            "gpu",
-            "alpha",
+            "a1b2c3d4",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "1024")]),
             &revision()
         )
@@ -924,15 +935,15 @@ pub(crate) fn ip3b_server_switch_e2e() {
         mark_applied(id);
     }
     assert_eq!(
-        m.set_instance_profile_server(&alice, "gpu", "desk")
+        m.set_instance_profile_server(&alice, "a1b2c3d4", "5d2e3f40")
             .map(|a| a.running),
         Ok(Vec::<String>::new()),
         "IP3c 5d: the profile already runs `desk`: a switch that moves no pair \
          answers nobody"
     );
     assert_eq!(
-        server_profile_of(&pool(), "gpu"),
-        "desk",
+        server_profile_of(&pool(), "a1b2c3d4"),
+        "5d2e3f40",
         "IP3b 5d: the profile's section names the server profile it switched to"
     );
     for id in ["desk", "lab"] {
@@ -1001,7 +1012,7 @@ pub(crate) fn ip3b_entry_memory_e2e() {
     let bytes = |name: &str| std::fs::read(sys.join(name)).ok();
     let render_before = bytes("models@desk.ini");
     let revision = || {
-        m.instance_profile(&alice, "gpu")
+        m.instance_profile(&alice, "a1b2c3d4")
             .expect("IP3b 6: the read")
             .revision
     };
@@ -1013,8 +1024,8 @@ pub(crate) fn ip3b_entry_memory_e2e() {
     let answer = m
         .set_instance_profile_model(
             &alice,
-            "gpu",
-            "alpha",
+            "a1b2c3d4",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "131072")]),
             &revision(),
         )
@@ -1027,7 +1038,7 @@ pub(crate) fn ip3b_entry_memory_e2e() {
     );
     let text = std::fs::read_to_string(sys.join(PROFILES)).expect(PROFILES);
     assert!(
-        pai_core::ini::text::section_text(&text, "gpu/alpha")
+        pai_core::ini::text::section_text(&text, "a1b2c3d4/b2c3d4e5")
             .unwrap_or_default()
             .contains("ctx-size = 131072"),
         "IP3c 6a: the save wrote the entry: {text}"
@@ -1054,8 +1065,8 @@ pub(crate) fn ip3b_entry_memory_e2e() {
     assert_eq!(
         m.set_instance_profile_model(
             &alice,
-            "gpu",
-            "alpha",
+            "a1b2c3d4",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "2048")]),
             &revision()
         )
@@ -1102,11 +1113,11 @@ pub(crate) fn ip3b_entry_memory_shrink_e2e() {
         roomy
             .set_instance_profile_model(
                 &alice,
-                "gpu",
-                "alpha",
+                "a1b2c3d4",
+                "b2c3d4e5",
                 &vals(&[("ctx-size", "262144")]),
                 &roomy
-                    .instance_profile(&alice, "gpu")
+                    .instance_profile(&alice, "a1b2c3d4")
                     .expect("IP3b 6b: the read")
                     .revision
             )
@@ -1134,11 +1145,11 @@ pub(crate) fn ip3b_entry_memory_shrink_e2e() {
     let answer = tight
         .set_instance_profile_model(
             &alice,
-            "gpu",
-            "alpha",
+            "a1b2c3d4",
+            "b2c3d4e5",
             &vals(&[("ctx-size", "1024")]),
             &tight
-                .instance_profile(&alice, "gpu")
+                .instance_profile(&alice, "a1b2c3d4")
                 .expect("IP3b 6b: the read")
                 .revision,
         )
@@ -1166,18 +1177,18 @@ pub(crate) fn ip3b_pool_is_one_file_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     let path = seed(dir.path(), &sys, "ctx-size = 1024\n");
-    // The one pool: `beta`, which the seed keeps switched off, joins
+    // The one pool: `c3d4e5f6`, which the seed keeps switched off, joins
     // `models.ini`, and the off file is gone as the migration leaves it.
     std::fs::write(
         sys.join(POOL),
         format!(
-            "[*]\ntop-p = 0.9\n\n[alpha]\nmodel = {path}\ntemp = 0.7\n\n[beta]\nmodel = {path}\ntemp = 0.3\n"
+            "[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = {path}\ntemp = 0.7\n\n[c3d4e5f6]\nmodel = {path}\ntemp = 0.3\n"
         ),
     )
     .expect(POOL);
     std::fs::remove_file(sys.join(OFF_POOL)).expect("the off pool is gone");
     // The record of an install that reads it and will never write it again.
-    let legacy = "[desk]\nbeta = off\n[lab]\nbeta = off\n";
+    let legacy = "[desk]\nc3d4e5f6 = off\n[lab]\nc3d4e5f6 = off\n";
     std::fs::write(sys.join(ASSIGNMENTS), legacy).expect(ASSIGNMENTS);
     let m = manager(&["desk"], BIG_CARD);
     m.start_up();
@@ -1193,11 +1204,11 @@ pub(crate) fn ip3b_pool_is_one_file_e2e() {
     let renders_before = (bytes("models@desk.ini"), bytes("models@lab.ini"));
 
     // ── 7a. A profile an instance profile lists is not deletable ─────────
-    let answer = m.delete_model_profile(&alice, "alpha");
+    let answer = m.delete_model_profile(&alice, "b2c3d4e5");
     assert!(
-        refused_naming(&answer, "alpha"),
-        "IP3b 7a: a profile the instance profile `gpu` lists in its entry \
-         `[gpu/alpha]` is refused, naming it: {answer:?}"
+        refused_naming(&answer, "b2c3d4e5"),
+        "IP3b 7a: a profile the instance profile `a1b2c3d4` lists in its entry \
+         `[a1b2c3d4/b2c3d4e5]` is refused, naming it: {answer:?}"
     );
     assert_eq!(
         bytes(POOL),
@@ -1207,17 +1218,17 @@ pub(crate) fn ip3b_pool_is_one_file_e2e() {
 
     // ── 7b. A profile no instance profile lists dies from the one pool ───
     assert_eq!(
-        m.delete_model_profile(&alice, "beta").map(|_| ()),
+        m.delete_model_profile(&alice, "c3d4e5f6").map(|_| ()),
         Ok(()),
         "IP3b 7b: a profile no entry lists is deleted from `models.ini`"
     );
     let pool = read(POOL);
     assert!(
-        pai_core::ini::text::section_text(&pool, "beta").is_none(),
+        pai_core::ini::text::section_text(&pool, "c3d4e5f6").is_none(),
         "IP3b 7b: its section is out of the pool"
     );
     assert!(
-        pai_core::ini::text::section_text(&pool, "alpha").is_some(),
+        pai_core::ini::text::section_text(&pool, "b2c3d4e5").is_some(),
         "IP3b 7b: the pool keeps every other section"
     );
     assert_eq!(

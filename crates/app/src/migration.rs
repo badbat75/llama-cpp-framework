@@ -191,7 +191,7 @@ pub fn import_user_config(b: &Backend, user_dir: &Path) -> Import {
             // listed entry is the user's and a deleted one is not offered.
             if !marked(user_dir, &texts) {
                 if let Err(e) = move_placement_keys(b, &user_pool, &moved, &held) {
-                    done.refused = Some((file, e.text()));
+                    done.refused = Some((file, e));
                     break;
                 }
                 let settings = user_dir.join("settings.ini");
@@ -250,38 +250,75 @@ fn move_placement_keys(
     user_pool: &str,
     moved: &pai_core::migrate_model::MovedKeys,
     manager_pool: &str,
-) -> Result<(), pai_core::client::ClientError> {
+) -> Result<(), String> {
     let unassigned = pai_core::migrate_model::UNASSIGNED;
     let wanted = entry_sections(manager_pool, user_pool, moved);
     if wanted.is_empty() {
         return Ok(());
     }
-    let profiles = b.instance_profile_list()?;
-    let listed = match profiles.iter().find(|p| p.id == unassigned) {
-        Some(p) => p.entries.clone(),
+    let refused = |e: pai_core::client::ClientError| e.text();
+    let profiles = b.instance_profile_list().map_err(refused)?;
+    let names = b.profile_names().map_err(refused)?;
+    // The manager draws the id of a profile it creates (M7), so the profile is
+    // found by its display name, or by the id `unassigned` an older tree wrote.
+    let found = names
+        .iter()
+        .find(|n| n.kind == "instance" && n.name == unassigned)
+        .map(|n| n.id.clone())
+        .or_else(|| {
+            profiles
+                .iter()
+                .find(|p| p.id == unassigned)
+                .map(|p| p.id.clone())
+        });
+    let (id, listed) = match found {
+        Some(id) => {
+            let entries = profiles
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.entries.clone())
+                .unwrap_or_default();
+            (id, entries)
+        }
         None => {
-            b.create_instance_profile(unassigned, "default")?;
-            Vec::new()
+            let server = default_server(&names)
+                .ok_or_else(|| crate::strings::t("import-no-server-profile"))?;
+            let id = b
+                .create_instance_profile_named(unassigned, &server, "")
+                .map_err(refused)?;
+            (id, Vec::new())
         }
     };
-    for (id, keys) in wanted {
+    for (model, keys) in wanted {
         // The manager refuses a model the profile lists as
         // `instance-profile-model-listed`: a rerun skips the add, and skips the
         // keys too when the listed entry already holds some (the user's own
         // edits); an empty one gets them.
-        let is_listed = listed.contains(&id);
+        let is_listed = listed.contains(&model);
         if !is_listed {
-            b.add_instance_profile_model(unassigned, &id)?;
+            b.add_instance_profile_model(&id, &model).map_err(refused)?;
         }
-        let pool = b.instance_profile_pool(unassigned)?;
-        if is_listed
-            && !pai_core::ini::section_keys(&pool, &format!("{unassigned}/{id}")).is_empty()
-        {
+        let pool = b.instance_profile_pool(&id).map_err(refused)?;
+        if is_listed && !pai_core::ini::section_keys(&pool, &format!("{id}/{model}")).is_empty() {
             continue;
         }
-        b.set_instance_profile_model(unassigned, &id, &keys, &pool)?;
+        b.set_instance_profile_model(&id, &model, &keys, &pool)
+            .map_err(refused)?;
     }
     Ok(())
+}
+
+/// The server profile a new `unassigned` runs on: the one named `default`, else
+/// the one whose id is `default`, else the first listed (M7).
+fn default_server(names: &[pai_core::client::ProfileName]) -> Option<String> {
+    let servers: Vec<&pai_core::client::ProfileName> =
+        names.iter().filter(|n| n.kind == "server").collect();
+    servers
+        .iter()
+        .find(|n| n.name == "default")
+        .or_else(|| servers.iter().find(|n| n.id == "default"))
+        .or(servers.first())
+        .map(|n| n.id.clone())
 }
 
 impl Import {

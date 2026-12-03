@@ -65,8 +65,8 @@ fn write_model(path: &Path, ctx_len: u32, tensors: &[(&str, u64)]) {
 
 /// The install of the IP3c phases: two instances, each running an instance
 /// profile of its own, and each profile naming a server profile of its own, so
-/// the two renders are judged on different cards. `desk` runs `desk-gpu`, whose
-/// `ServerProfile` is `desk`, whose `Devices` is `CUDA0`; `lab` runs `lab-gpu`,
+/// the two renders are judged on different cards. `desk` runs `a1b2c3d4`, whose
+/// `ServerProfile` is `desk`, whose `Devices` is `CUDA0`; `lab` runs `b2c3d4e5`,
 /// whose `ServerProfile` is `lab`, whose `Devices` is `CUDA1`. The record names
 /// the instance profile and nothing else of the placement: the model data model
 /// of `ARCHITECTURE.md` "Instance profiles" puts the server profile one step
@@ -74,8 +74,8 @@ fn write_model(path: &Path, ctx_len: u32, tensors: &[(&str, u64)]) {
 /// key the resolution never reads, and the fixture leaves it out. Beside them
 /// `free` is a server profile no instance names, on `CUDA0` and a port of its
 /// own, so a switch has a profile to take (the standing rule is one instance per
-/// server profile) and the render it leaves fits. The pool has `alpha` and `beta`
-/// on the same model file, and the entry `[<profile>/alpha]` of BOTH profiles
+/// server profile) and the render it leaves fits. The pool has `d4e5f6a7` and `e5f6a7b8`
+/// on the same model file, and the entry `[<profile>/d4e5f6a7]` of BOTH profiles
 /// carries `entry_keys`, so an entry key is judged on the two card sets at once.
 /// Answers the model file's path, under `root/models`.
 fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
@@ -100,31 +100,31 @@ fn seed(root: &Path, sys: &Path, entry_keys: &str) -> String {
     write(
         POOL,
         &format!(
-            "[*]\ntop-p = 0.9\n\n[alpha]\nmodel = {path}\ntemp = 0.7\n\n[beta]\nmodel = {path}\ntemp = 0.3\n"
+            "[*]\ntop-p = 0.9\n\n[d4e5f6a7]\nmodel = {path}\ntemp = 0.7\n\n[e5f6a7b8]\nmodel = {path}\ntemp = 0.3\n"
         ),
     );
     write(
         INSTANCES_FILE,
-        "[desk]\nInstanceProfile = desk-gpu\nPort = 8581\n\n\
-         [lab]\nInstanceProfile = lab-gpu\nPort = 8681\n",
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n\n\
+         [lab]\nInstanceProfile = b2c3d4e5\nPort = 8681\n",
     );
     write(
-        "server@desk.ini",
+        "server@5d2e3f40.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\n",
     );
     write(
-        "server@lab.ini",
+        "server@6e3f4a51.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8681\nDevices = CUDA1\n",
     );
     write(
-        "server@free.ini",
+        "server@7f4a5b62.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8781\nDevices = CUDA0\n",
     );
     write(
         PROFILES,
         &format!(
-            "[desk-gpu]\nServerProfile = desk\n\n[desk-gpu/alpha]\n{entry_keys}\n\n\
-             [lab-gpu]\nServerProfile = lab\n\n[lab-gpu/alpha]\n{entry_keys}"
+            "[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/d4e5f6a7]\n{entry_keys}\n\n\
+             [b2c3d4e5]\nServerProfile = 6e3f4a51\n\n[b2c3d4e5/d4e5f6a7]\n{entry_keys}"
         ),
     );
     path
@@ -156,8 +156,8 @@ fn vals(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
 /// The entry save of BOTH fixture profiles: the record names an instance profile
 /// and the pool names the server profile behind it, so the entry of one profile
 /// moves the render of the instances running that profile alone, and an entry key
-/// meant for both renders is asked of `desk-gpu` (which `desk` runs) and of
-/// `lab-gpu` (which `lab` runs). Each save carries the revision of the pool as
+/// meant for both renders is asked of `a1b2c3d4` (which `desk` runs) and of
+/// `b2c3d4e5` (which `lab` runs). Each save carries the revision of the pool as
 /// the read before it, so the page's own rule holds for each. The answer is the
 /// last save's: the pass that follows the second judged every render, the pair
 /// each instance stands on. A refusal stops at the profile it stopped, leaving
@@ -169,7 +169,7 @@ fn save_profiles(
     pairs: &[(String, String)],
 ) -> Result<Affected, ManagerError> {
     let mut last: Option<Result<Affected, ManagerError>> = None;
-    for profile in ["desk-gpu", "lab-gpu"] {
+    for profile in ["a1b2c3d4", "b2c3d4e5"] {
         let revision = m
             .instance_profile(who, profile)
             .expect("IP3c: the fixture's record names an instance profile")
@@ -207,11 +207,11 @@ fn bytes(sys: &Path, name: &str) -> Option<Vec<u8>> {
     std::fs::read(sys.join(name)).ok()
 }
 
-/// The text of the section `[alpha]` of instance `id`'s render, empty when the
+/// The text of the section `[d4e5f6a7]` of instance `id`'s render, empty when the
 /// render or the section is not there.
 fn render_alpha(sys: &Path, id: &str) -> String {
     let text = std::fs::read_to_string(sys.join(format!("models@{id}.ini"))).unwrap_or_default();
-    pai_core::ini::text::section_text(&text, "alpha").unwrap_or_default()
+    pai_core::ini::text::section_text(&text, "d4e5f6a7").unwrap_or_default()
 }
 
 /// The usable memory, in MiB, of one card of `total_mib`: `Gpu::usable` reads the
@@ -378,7 +378,7 @@ pub(crate) fn ip3c_fit_split_e2e() {
         "IP3c 1: the seeded install renders"
     );
     let alice = Caller(":1.42".into());
-    let save = |pairs: &[(&str, &str)]| save_profiles(&m, &alice, "alpha", &vals(pairs));
+    let save = |pairs: &[(&str, &str)]| save_profiles(&m, &alice, "d4e5f6a7", &vals(pairs));
 
     // ── 1a. The pair is rendered, for both instances ─────────────────────
     for id in ["desk", "lab"] {
@@ -445,7 +445,7 @@ pub(crate) fn ip3c_fit_split_e2e() {
     let need_mib = mib_up(need(131_072));
     let avail_mib = mib_down(usable(small));
     let mut got: Vec<&str> = refusal.values.iter().map(String::as_str).collect();
-    let mut want: Vec<&str> = vec!["alpha", "lab", &need_mib, &avail_mib];
+    let mut want: Vec<&str> = vec!["d4e5f6a7", "lab", &need_mib, &avail_mib];
     got.sort();
     want.sort();
     assert_eq!(
@@ -681,13 +681,13 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
     let profiles = || file(PROFILES);
     let record = || file(INSTANCES_FILE);
     let revision = || {
-        m.instance_profile(&alice, "desk-gpu")
+        m.instance_profile(&alice, "a1b2c3d4")
             .expect("IP3c 7: the pool read")
             .revision
     };
     // The grown entry, on the profile of each instance: `desk`'s card finds it,
     // `lab`'s does not.
-    save_profiles(&m, &alice, "alpha", &vals(&[("ctx-size", "131072")]))
+    save_profiles(&m, &alice, "d4e5f6a7", &vals(&[("ctx-size", "131072")]))
         .expect("IP3c 7: the entry grown on the instance that finds it");
     assert_eq!(
         not_converged(&m),
@@ -711,7 +711,7 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
 
     // ── 7b. The server profile save: the cards of `desk` gain a ROCm card, so
     // every render that names the profile re-renders ────────────────────────
-    let server_profile = file("server@desk.ini");
+    let server_profile = file("server@5d2e3f40.ini");
     let wider = server_profile.replace("Devices = CUDA0", "Devices = CUDA0,ROCm0");
     assert_ne!(
         wider, server_profile,
@@ -722,7 +722,7 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
         &sys,
         "the server profile save",
         &["desk"],
-        json!({"method": "WriteFileIf", "name": "server@desk.ini", "contents": wider,
+        json!({"method": "WriteFileIf", "name": "server@5d2e3f40.ini", "contents": wider,
                "expected": server_profile, "keep_api_key": false}),
     );
 
@@ -739,7 +739,7 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
     // ── 7d. The switch the web UI's page uses for the server profile save. It
     // lands and answers the object, and it re-renders: the record names an
     // instance profile and the pool names the server profile one step behind it,
-    // so the switch of `desk-gpu` moves the `ServerProfile` key of the profile
+    // so the switch of `a1b2c3d4` moves the `ServerProfile` key of the profile
     // `desk` runs, and `desk`'s pair follows it onto `free`'s card and port.
     // `free` is the server profile no instance names (`lab` names `lab`, and one
     // instance per server profile refuses that), and it sits on `CUDA0`, so the
@@ -753,13 +753,13 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
         &sys,
         "the server profile switch",
         &["desk"],
-        json!({"method": "SetInstanceProfileServer", "profile": "desk-gpu",
-               "server_profile": "free"}),
+        json!({"method": "SetInstanceProfileServer", "profile": "a1b2c3d4",
+               "server_profile": "7f4a5b62"}),
     );
     assert!(
-        pai_core::ini::text::section_text(&profiles(), "desk-gpu")
+        pai_core::ini::text::section_text(&profiles(), "a1b2c3d4")
             .unwrap_or_default()
-            .contains("ServerProfile = free"),
+            .contains("ServerProfile = 7f4a5b62"),
         "IP3c 7d: the switch moved the ServerProfile key of the instance profile `desk` \
          runs: {}",
         profiles()
@@ -774,14 +774,14 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
         &sys,
         "the entry save",
         &["desk"],
-        json!({"method": "SetInstanceProfileModel", "profile": "desk-gpu", "model": "alpha",
+        json!({"method": "SetInstanceProfileModel", "profile": "a1b2c3d4", "model": "d4e5f6a7",
                "values": [{"key": "ctx-size", "value": "32768"}], "revision": profiles()}),
     );
     assert!(
-        pai_core::ini::text::section_text(&profiles(), "desk-gpu/alpha")
+        pai_core::ini::text::section_text(&profiles(), "a1b2c3d4/d4e5f6a7")
             .unwrap_or_default()
             .contains("ctx-size = 32768"),
-        "IP3c 7e: the frame's entry save wrote the entry of [desk-gpu/alpha]: {}",
+        "IP3c 7e: the frame's entry save wrote the entry of [a1b2c3d4/d4e5f6a7]: {}",
         profiles()
     );
     assert!(
@@ -905,8 +905,8 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
             &bus,
             "SetInstanceProfileModel",
             &(
-                "desk-gpu".to_string(),
-                "alpha".to_string(),
+                "a1b2c3d4".to_string(),
+                "d4e5f6a7".to_string(),
                 vec![("ctx-size".to_string(), "65536".to_string())],
                 revision(),
             ),
@@ -915,7 +915,7 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
     // The entry grown again, so `lab`'s render does not fit when the pool write
     // below runs: the pair it is judged against is the one on disk, the last good
     // one, which the entry save above just wrote.
-    save_profiles(&m, &alice, "alpha", &vals(&[("ctx-size", "131072")]))
+    save_profiles(&m, &alice, "d4e5f6a7", &vals(&[("ctx-size", "131072")]))
         .expect("IP3c 8b: the entry grown again on the card that refuses it");
     mark_applied("desk", &pair_digest(&sys, "desk"));
     let lab_pair = pair_bytes(&sys, "lab");
@@ -951,29 +951,29 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
 
     // ── 7f. The instance profile switch: a second profile, whose entry is a
     // different size, so the render of the instance the switch moves changes.
-    // It comes last: it leaves `desk` running `fast`, and every pin above
-    // measures `desk` on the render of `desk-gpu`. The revision is the text of
+    // It comes last: it leaves `desk` running `c3d4e5f6`, and every pin above
+    // measures `desk` on the render of `a1b2c3d4`. The revision is the text of
     // `instance-profiles.ini` the caller read, not the model pool's. The profile
     // is seeded through the verbs that own it: the manager writes
     // `instance-profiles.ini` itself, so the served-file write has no arm for it
     // and a hand-written second profile never arrives. ───────────────────────
-    m.create_instance_profile(&alice, "fast", "desk")
+    m.create_instance_profile(&alice, "c3d4e5f6", "5d2e3f40")
         .expect("IP3c 7f: the second instance profile, running `desk`");
-    m.add_instance_profile_model(&alice, "fast", "alpha")
-        .expect("IP3c 7f: `alpha` added to the second instance profile");
+    m.add_instance_profile_model(&alice, "c3d4e5f6", "d4e5f6a7")
+        .expect("IP3c 7f: `d4e5f6a7` added to the second instance profile");
     m.set_instance_profile_model(
         &alice,
-        "fast",
-        "alpha",
+        "c3d4e5f6",
+        "d4e5f6a7",
         &vals(&[("ctx-size", "65536")]),
         &profiles(),
     )
     .expect("IP3c 7f: the second profile's entry at 65 536 tokens");
     assert!(
-        pai_core::ini::text::section_text(&profiles(), "fast/alpha")
+        pai_core::ini::text::section_text(&profiles(), "c3d4e5f6/d4e5f6a7")
             .unwrap_or_default()
             .contains("ctx-size = 65536"),
-        "IP3c 7f: the verbs seeded [fast/alpha] with its own size: {}",
+        "IP3c 7f: the verbs seeded [c3d4e5f6/d4e5f6a7] with its own size: {}",
         profiles()
     );
     converging(
@@ -981,7 +981,7 @@ pub(crate) fn ip3c_saves_answer_convergence_e2e() {
         &sys,
         "the instance profile switch",
         &["desk"],
-        json!({"method": "SetInstanceProfile", "instance": "desk", "profile": "fast",
+        json!({"method": "SetInstanceProfile", "instance": "desk", "profile": "c3d4e5f6",
                "revision": profiles()}),
     );
 }
@@ -1006,13 +1006,13 @@ pub(crate) fn ip3c_drift_e2e() {
         "IP3c 3: the seeded install renders"
     );
     let alice = Caller(":1.42".into());
-    // The entry verbs of `desk-gpu`, the profile `desk` runs: the render that
+    // The entry verbs of `a1b2c3d4`, the profile `desk` runs: the render that
     // moves is the one the phase's pins read, `desk` being the running instance.
     let verb = |method: &str, model: &str| {
         call(
             &m,
             &alice,
-            json!({"method": method, "profile": "desk-gpu", "model": model}),
+            json!({"method": method, "profile": "a1b2c3d4", "model": model}),
         )
     };
 
@@ -1047,7 +1047,7 @@ pub(crate) fn ip3c_drift_e2e() {
     );
 
     // ── 3b. A save that re-renders it: the answer and the drift ─────────
-    let answer = verb("AddInstanceProfileModel", "beta");
+    let answer = verb("AddInstanceProfileModel", "e5f6a7b8");
     assert_eq!(
         answer.get("ok"),
         Some(&json!({"running": ["desk"], "notConverged": []})),
@@ -1067,7 +1067,7 @@ pub(crate) fn ip3c_drift_e2e() {
     );
 
     // ── 3c. The change reverted before a restart shows no drift ─────────
-    let answer = verb("RemoveInstanceProfileModel", "beta");
+    let answer = verb("RemoveInstanceProfileModel", "e5f6a7b8");
     assert_eq!(
         answer.get("ok"),
         Some(&json!({"running": [], "notConverged": []})),
@@ -1114,7 +1114,7 @@ pub(crate) fn ip3c_not_converged_survives_restart_e2e() {
     m.start_up();
     let alice = Caller(":1.42".into());
     assert!(
-        save_profiles(&m, &alice, "alpha", &vals(&[("ctx-size", "131072")])).is_ok(),
+        save_profiles(&m, &alice, "d4e5f6a7", &vals(&[("ctx-size", "131072")])).is_ok(),
         "IP3c 4: the save that fits `desk` lands"
     );
     // `lab` kept its last good pair, and its launch recorded that pair (IP3c
@@ -1138,7 +1138,7 @@ pub(crate) fn ip3c_not_converged_survives_restart_e2e() {
         .unwrap_or_default();
     let named: Vec<&str> = args.iter().filter_map(Value::as_str).collect();
     assert!(
-        named.contains(&"lab") && named.contains(&"alpha"),
+        named.contains(&"lab") && named.contains(&"d4e5f6a7"),
         "IP3c 4: the reason names the instance and the model profile: {named:?}"
     );
     assert_eq!(
@@ -1261,16 +1261,16 @@ pub(crate) fn ip3c_removal_takes_the_pair_e2e() {
     std::fs::write(
         sys.join(PROFILES),
         format!(
-            "{}\n[free]\nServerProfile = free\n",
+            "{}\n[8a5b6c73]\nServerProfile = 7f4a5b62\n",
             std::fs::read_to_string(sys.join(PROFILES)).expect(PROFILES)
         ),
     )
     .expect(PROFILES);
-    m.create_instance(&alice, "llama.cpp", "lab", "free")
+    m.create_instance(&alice, "llama.cpp", "lab", "8a5b6c73")
         .expect("IP3c review 1: the recreation of the id on `free` lands");
     let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).unwrap();
     assert!(
-        record.contains("[lab]\nInstanceProfile = free\nPort = 8582"),
+        record.contains("[lab]\nInstanceProfile = 8a5b6c73\nPort = 8582"),
         "IP3c review 1: the record names the recreated `lab` on the instance profile it \
          was created with, on the first port of the range no instance holds: {record}"
     );
@@ -1294,8 +1294,8 @@ pub(crate) fn ip3c_removal_takes_the_pair_e2e() {
 }
 
 /// E2E phase: IP3c review 3. The same entry stands in the two instance profiles
-/// the two instances run, `desk-gpu` (whose `ServerProfile` is `desk`, on
-/// `CUDA0`) and `lab-gpu` (whose is `lab`, on `CUDA1`), so ONE entry key is
+/// the two instances run, `a1b2c3d4` (whose `ServerProfile` is `desk`, on
+/// `CUDA0`) and `b2c3d4e5` (whose is `lab`, on `CUDA1`), so ONE entry key is
 /// judged on two card sets at once, one save per profile. An entry key of a card
 /// one instance names: both saves land, the save of the profile the fitting
 /// instance runs rewrites it and answers it in `running`, and the save of the
@@ -1330,8 +1330,8 @@ pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
         std::fs::read_to_string(sys.join(format!("launch@{id}.ini")))
             .unwrap_or_else(|e| panic!("IP3c review 3: the launch of {id}: {e}"))
     };
-    // The entry save of ONE profile: the entry of `desk-gpu` moves only `desk`'s
-    // render and the entry of `lab-gpu` only `lab`'s, so each save answers the
+    // The entry save of ONE profile: the entry of `a1b2c3d4` moves only `desk`'s
+    // render and the entry of `b2c3d4e5` only `lab`'s, so each save answers the
     // instance that runs the profile it wrote.
     let save_one = |profile: &str, device: &str| {
         let revision = m
@@ -1341,7 +1341,7 @@ pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
         m.set_instance_profile_model(
             &alice,
             profile,
-            "alpha",
+            "d4e5f6a7",
             &vals(&[("ctx-size", "1024"), ("device-draft", device)]),
             &revision,
         )
@@ -1357,7 +1357,7 @@ pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
     // ── 3a. The entry names `desk`'s card, on both profiles: `desk` lands,
     // ── `lab` keeps ────────────────────────────────────────────────────────
     let lab = pair_bytes(&sys, "lab");
-    let desk_answer = save_one("desk-gpu", "CUDA0");
+    let desk_answer = save_one("a1b2c3d4", "CUDA0");
     assert_eq!(
         desk_answer.running,
         vec!["desk".to_string()],
@@ -1369,7 +1369,7 @@ pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
         "IP3c review 3: the save of the fitting profile's entry leaves nobody not \
          converged: {desk_answer:?}"
     );
-    let lab_answer = save_one("lab-gpu", "CUDA0");
+    let lab_answer = save_one("b2c3d4e5", "CUDA0");
     assert_eq!(
         rows(&lab_answer),
         vec![(
@@ -1404,7 +1404,7 @@ pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
     // ── 3b. The same save names `lab`'s card, on both profiles: the roles
     // ── swap ──────────────────────────────────────────────────────────────
     let desk = pair_bytes(&sys, "desk");
-    let desk_answer = save_one("desk-gpu", "CUDA1");
+    let desk_answer = save_one("a1b2c3d4", "CUDA1");
     assert_eq!(
         desk_answer.running,
         vec!["desk".to_string()],
@@ -1429,7 +1429,7 @@ pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
          on `desk`'s profile stops `desk`, and `lab`'s entry from 3a still stands on \
          `desk`'s card, so the pass reports both: {desk_answer:?}"
     );
-    let lab_answer = save_one("lab-gpu", "CUDA1");
+    let lab_answer = save_one("b2c3d4e5", "CUDA1");
     assert!(
         lab_answer.running.is_empty(),
         "IP3c review 3: the save walks the profile `lab` runs, `lab` recorded no \
@@ -1558,13 +1558,13 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
     );
 
     // ── 4d. A drifted instance: the state of THAT one is asked, of no other ──
-    // The save of `desk-gpu` moves `desk`'s pair, and `desk` runs: the save's
-    // `running` is where the state of `desk` is asked. `lab` runs `lab-gpu`, the
+    // The save of `a1b2c3d4` moves `desk`'s pair, and `desk` runs: the save's
+    // `running` is where the state of `desk` is asked. `lab` runs `b2c3d4e5`, the
     // profile the save does not touch, so its pair stands and its state is asked
     // of no unit. The list that follows asks the state of no unit at all, so the
     // asks counted below are the save's, and the row for `desk` comes from the
     // files.
-    m.add_instance_profile_model(&alice, "desk-gpu", "beta")
+    m.add_instance_profile_model(&alice, "a1b2c3d4", "e5f6a7b8")
         .expect("IP3c review 4: the entry add lands");
     // The save's own pass measures every render against the cards, so the probe's
     // count is taken HERE: the pin below is about the list, not about the save.
@@ -1641,7 +1641,7 @@ pub(crate) fn ip3c_not_converged_reads_ask_nothing_e2e() {
     let alice = Caller(":1.42".into());
 
     // ── 8a. The save grows the context: `desk` lands, `lab` keeps its pair ───
-    let answer = save_profiles(&m, &alice, "alpha", &vals(&[("ctx-size", "131072")]))
+    let answer = save_profiles(&m, &alice, "d4e5f6a7", &vals(&[("ctx-size", "131072")]))
         .expect("IP3c review 8: the save that fits one instance lands");
     let kept = match answer.not_converged.as_slice() {
         [one] => one.clone(),
@@ -1792,7 +1792,7 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
         &sys,
         "the pool add",
         &["desk"],
-        json!({"method": "AddInstanceProfileModel", "profile": "desk-gpu", "model": "beta"}),
+        json!({"method": "AddInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8"}),
     );
 
     // ── 5b. The pool remove puts the pair back on the `applied` record: the ─
@@ -1800,7 +1800,7 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
     let answer = call(
         &m,
         &alice,
-        json!({"method": "RemoveInstanceProfileModel", "profile": "desk-gpu", "model": "beta"}),
+        json!({"method": "RemoveInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8"}),
     );
     let ok = answer
         .get("ok")
@@ -1825,8 +1825,8 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
         &sys,
         "the switch to the server profile the instance profile already runs",
         &[],
-        json!({"method": "SetInstanceProfileServer", "profile": "desk-gpu",
-               "server_profile": "desk"}),
+        json!({"method": "SetInstanceProfileServer", "profile": "a1b2c3d4",
+               "server_profile": "5d2e3f40"}),
     );
 }
 
@@ -1840,11 +1840,11 @@ pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
-    // `alpha` loads at startup. `load-on-startup` is a placement key, so the
+    // `d4e5f6a7` loads at startup. `load-on-startup` is a placement key, so the
     // entry carries it and the merged pool carries none: which of an instance's
     // models sit in memory from the start is the instance's own. `desk`'s
     // render starts at the one profile its instance profile lists, under the
-    // cap of one set on its server profile; the entry that makes `beta` load,
+    // cap of one set on its server profile; the entry that makes `e5f6a7b8` load,
     // once the add has given it to the profile, grows that render over the cap.
     // A preset counts toward the startup load only when its entry names
     // `load-on-startup` truthily (llama.cpp `tools/server/server-models.cpp`,
@@ -1855,10 +1855,10 @@ pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
         "ctx-size = 1024\nload-on-startup = true\n",
     );
     std::fs::write(
-        sys.join("server@desk.ini"),
+        sys.join("server@5d2e3f40.ini"),
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\nModelsMax = 1\n",
     )
-    .expect("server@desk.ini");
+    .expect("server@5d2e3f40.ini");
     let roomy = 400_000;
     let m = manager(&["desk"], roomy, roomy);
     m.start_up();
@@ -1870,21 +1870,21 @@ pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
     mark_applied("desk", &pair_digest(&sys, "desk"));
 
     // ── 7a. The entry that makes the added model load grows over the cap ───
-    // The add of `beta` starts nothing, so it grows no count and lands; the
+    // The add of `e5f6a7b8` starts nothing, so it grows no count and lands; the
     // save of its entry puts a second profile that loads at startup on `desk`'s
-    // cards, over its `ModelsMax = 1`. `lab` runs `lab-gpu`, which lists `beta`
+    // cards, over its `ModelsMax = 1`. `lab` runs `b2c3d4e5`, which lists `e5f6a7b8`
     // as well, on a server profile with no cap of its own and with an entry that
     // loads one profile, so the same count is judged on its own and it fits.
     let added = call(
         &m,
         &alice,
-        json!({"method": "AddInstanceProfileModel", "profile": "desk-gpu", "model": "beta"}),
+        json!({"method": "AddInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8"}),
     );
     assert!(
         added.get("ok").is_some(),
         "IP3c review 7: the add of a model that loads nothing lands: {added}"
     );
-    m.add_instance_profile_model(&alice, "lab-gpu", "beta")
+    m.add_instance_profile_model(&alice, "b2c3d4e5", "e5f6a7b8")
         .expect("IP3c review 7: the same model added to the profile `lab` runs");
     // The pair the add left is `desk`'s last good pair: the save that follows is
     // judged against it (IP3c), so it is the bytes the pin below reads back.
@@ -1892,10 +1892,10 @@ pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
     let answer = call(
         &m,
         &alice,
-        json!({"method": "SetInstanceProfileModel", "profile": "desk-gpu", "model": "beta",
+        json!({"method": "SetInstanceProfileModel", "profile": "a1b2c3d4", "model": "e5f6a7b8",
                "values": [{"key": "load-on-startup", "value": "true"}],
                "revision": m
-                   .instance_profile(&alice, "desk-gpu")
+                   .instance_profile(&alice, "a1b2c3d4")
                    .expect("IP3c review 7: the read")
                    .revision}),
     );

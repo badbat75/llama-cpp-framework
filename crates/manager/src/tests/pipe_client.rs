@@ -3322,8 +3322,8 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
-    // The install of the D-Bus phase: `desk` runs `desk-gpu` on `CUDA0`, `lab`
-    // runs `lab-gpu` on `CUDA1`, both entries grown to 131 072 tokens, `free` on
+    // The install of the D-Bus phase: `desk` runs `1a5c0001` on `CUDA0`, `lab`
+    // runs `1a5c0002` on `CUDA1`, both entries grown to 131 072 tokens, `free` on
     // the roomy card and `tight` on the card a switch takes away.
     let path = crate::tests::dbus_client::seed_ip4a(dir.path(), &sys);
     let (big, small) = crate::tests::dbus_client::cards_ip4a(&path);
@@ -3454,27 +3454,27 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
     let lab = row_of(&moved, "lab");
     assert_eq!(
         (lab.args.first(), lab.args.get(1)),
-        (Some(&"alpha".to_string()), Some(&"lab".to_string())),
+        (Some(&"a1fa0001".to_string()), Some(&"lab".to_string())),
         "IP4a: the row carries the check's own args, naming the model and the instance profile \
          that do not fit: {moved:?}"
     );
 
     // ── The entry add and remove: the same rows, the render set of one profile ─
     let added = client
-        .add_instance_profile_model("desk-gpu", "beta")
+        .add_instance_profile_model("1a5c0001", "a1fa0002")
         .expect("IP4a: the entry add lands and answers its rows");
     pin("the entry add", &added, &c, &["desk"]);
     assert!(
-        profiles().contains("[desk-gpu/beta]"),
+        profiles().contains("[1a5c0001/a1fa0002]"),
         "IP4a: the add wrote the entry of the profile `desk` runs: {}",
         profiles()
     );
     let removed = client
-        .remove_instance_profile_model("desk-gpu", "beta")
+        .remove_instance_profile_model("1a5c0001", "a1fa0002")
         .expect("IP4a: the entry removal lands and answers its rows");
     pin("the entry remove", &removed, &c, &["desk"]);
     assert!(
-        !profiles().contains("[desk-gpu/beta]"),
+        !profiles().contains("[1a5c0001/a1fa0002]"),
         "IP4a: the removal cut the entry: {}",
         profiles()
     );
@@ -3483,16 +3483,16 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
     // The switch's revision is the pool's text (the profile's own), the address's
     // is the record's: each is the file the write compares against.
     let switched = client
-        .set_instance_profile("desk", "lab-gpu", &profiles())
+        .set_instance_profile("desk", "1a5c0002", &profiles())
         .expect("IP4a: the switch lands and answers its rows");
     pin("the record's switch", &switched, &c, &["desk"]);
     assert_eq!(
         key_of(&record(), "desk", "InstanceProfile").as_deref(),
-        Some("lab-gpu"),
+        Some("1a5c0002"),
         "IP4a: the record points `desk` at the profile the client asked for"
     );
     let back_on = client
-        .set_instance_profile("desk", "desk-gpu", &profiles())
+        .set_instance_profile("desk", "1a5c0001", &profiles())
         .expect("IP4a: the switch back lands and answers its rows");
     pin("the record's switch back", &back_on, &c, &["desk"]);
     let rec = record();
@@ -3503,17 +3503,17 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
 
     // ── The server profile switch: a method IP4a adds ─────────────────────
     assert_eq!(
-        client.set_instance_profile_server("ghost", "free"),
+        client.set_instance_profile_server("ghost", "5e4f0003"),
         Err(ClientError::NoInstanceProfile("ghost".into())),
         "IP4a: a profile the pool has no section for, decoded by the client"
     );
     assert_eq!(
-        client.set_instance_profile_server("lab-gpu", "ghost"),
+        client.set_instance_profile_server("1a5c0002", "ghost"),
         Err(ClientError::NoServerProfile("ghost".into())),
         "IP4a: a server profile the node has no file for, decoded by the client"
     );
     let onto = client
-        .set_instance_profile_server("lab-gpu", "free")
+        .set_instance_profile_server("1a5c0002", "5e4f0003")
         .expect("IP4a: the switch lands and answers its rows");
     pin("the switch onto the roomy card", &onto, &c, &["lab"]);
     assert!(
@@ -3522,12 +3522,12 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
          card finds the grown entry, so `lab` converges: {onto:?}"
     );
     assert_eq!(
-        key_of(&profiles(), "lab-gpu", "ServerProfile").as_deref(),
-        Some("free"),
+        key_of(&profiles(), "1a5c0002", "ServerProfile").as_deref(),
+        Some("5e4f0003"),
         "IP4a: the switch wrote the `ServerProfile` of the instance profile"
     );
     let tight = client
-        .set_instance_profile_server("desk-gpu", "tight")
+        .set_instance_profile_server("1a5c0001", "5e4f0004")
         .expect("IP4a: a switch that takes a card away is no refusal");
     pin("the switch onto the tight card", &tight, &c, &["desk"]);
     assert_eq!(
@@ -3537,7 +3537,7 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
          stopped its render: {tight:?}"
     );
     let back = client
-        .set_instance_profile_server("desk-gpu", "desk")
+        .set_instance_profile_server("1a5c0001", "5e4f0001")
         .expect("IP4a: the switch back lands");
     pin("the switch back", &back, &c, &["desk"]);
     assert!(
@@ -3547,7 +3547,7 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
 
     // ── The entry save: a method IP4a adds, with the entry's own refusals ──
     let rev = client
-        .instance_profile("desk-gpu")
+        .instance_profile("1a5c0001")
         .expect("IP4a: the profile read")
         .revision;
     assert_eq!(
@@ -3557,24 +3557,24 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
     );
     let kept = profiles();
     assert_eq!(
-        client.set_instance_profile_model("ghost", "alpha", &[], &rev),
+        client.set_instance_profile_model("ghost", "a1fa0001", &[], &rev),
         Err(ClientError::NoInstanceProfile("ghost".into())),
         "IP4a: an entry of a profile the pool has no section for, decoded by the client"
     );
     assert_eq!(
-        client.set_instance_profile_model("desk-gpu", "zeta", &[], &rev),
-        refused("no-instance-profile-model", &["desk-gpu", "zeta"]),
+        client.set_instance_profile_model("1a5c0001", "zeta", &[], &rev),
+        refused("no-instance-profile-model", &["1a5c0001", "zeta"]),
         "IP4a: the profile lists no such model, and the refusal names the profile and \
          the model"
     );
     assert_eq!(
-        client.set_instance_profile_model("desk-gpu", "alpha", &[], "STALE TEXT"),
+        client.set_instance_profile_model("1a5c0001", "a1fa0001", &[], "STALE TEXT"),
         Err(ClientError::Changed),
         "IP4a: a revision the pool no longer holds writes nothing"
     );
     match client.set_instance_profile_model(
-        "desk-gpu",
-        "alpha",
+        "1a5c0001",
+        "a1fa0001",
         &vals(&[("ctx-size", "abc")]),
         &rev,
     ) {
@@ -3596,7 +3596,7 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
     }
     assert_eq!(profiles(), kept, "IP4a: every refused save wrote no byte");
     let landed = client
-        .set_instance_profile_model("desk-gpu", "alpha", &vals(&[("ctx-size", "1024")]), &rev)
+        .set_instance_profile_model("1a5c0001", "a1fa0001", &vals(&[("ctx-size", "1024")]), &rev)
         .expect("IP4a: the entry save lands over the frame");
     pin("the entry save", &landed, &c, &["desk"]);
     assert_eq!(
@@ -3605,14 +3605,14 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
         "IP4a: the entry the save shrank moved the pair of the running `desk`: {landed:?}"
     );
     assert!(
-        entry("desk-gpu/alpha")
+        entry("1a5c0001/a1fa0001")
             .iter()
             .any(|(k, v)| k == "ctx-size" && v == "1024"),
-        "IP4a: the save wrote the entry of [desk-gpu/alpha]: {}",
+        "IP4a: the save wrote the entry of [1a5c0001/a1fa0001]: {}",
         profiles()
     );
     assert!(
-        entry("lab-gpu/alpha")
+        entry("1a5c0002/a1fa0001")
             .iter()
             .any(|(k, v)| k == "ctx-size" && v == "131072"),
         "IP4a: the save of one profile left the other profile's entry alone: {}",
@@ -3651,19 +3651,19 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
         // The switch: the member's lands, the outsider's writes nothing.
         client
             .acting_for("alice")
-            .set_instance_profile_server("desk-gpu", "free")
+            .set_instance_profile_server("1a5c0001", "5e4f0003")
             .map(|_| ())
             .expect("IP4a review: the member's switch lands over the frame, the bff vouching");
         assert_eq!(
-            key_of(&profiles(), "desk-gpu", "ServerProfile").as_deref(),
-            Some("free"),
+            key_of(&profiles(), "1a5c0001", "ServerProfile").as_deref(),
+            Some("5e4f0003"),
             "IP4a review: the member's `As` switch wrote the profile's `ServerProfile`"
         );
         let kept = profiles();
         assert_eq!(
             client
                 .acting_for("bob")
-                .set_instance_profile_server("desk-gpu", "desk")
+                .set_instance_profile_server("1a5c0001", "5e4f0001")
                 .map(|_| ()),
             Err(ClientError::NotAuthorized),
             "IP4a review: the `As` switch of a name outside `pai` is refused"
@@ -3677,7 +3677,7 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
         // The entry save: the member's lands, the outsider's writes nothing.
         let rev = client
             .acting_for("alice")
-            .instance_profile("desk-gpu")
+            .instance_profile("1a5c0001")
             .expect("IP4a review: the member reads the profile, the bff vouching")
             .revision;
         assert_eq!(
@@ -3687,11 +3687,16 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
         );
         client
             .acting_for("alice")
-            .set_instance_profile_model("desk-gpu", "alpha", &vals(&[("ctx-size", "4096")]), &rev)
+            .set_instance_profile_model(
+                "1a5c0001",
+                "a1fa0001",
+                &vals(&[("ctx-size", "4096")]),
+                &rev,
+            )
             .map(|_| ())
             .expect("IP4a review: the member's entry save lands over the frame, the bff vouching");
         assert!(
-            entry("desk-gpu/alpha")
+            entry("1a5c0001/a1fa0001")
                 .iter()
                 .any(|(k, v)| k == "ctx-size" && v == "4096"),
             "IP4a review: the member's `As` save wrote the entry: {}",
@@ -3702,8 +3707,8 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
             client
                 .acting_for("bob")
                 .set_instance_profile_model(
-                    "desk-gpu",
-                    "alpha",
+                    "1a5c0001",
+                    "a1fa0001",
                     &vals(&[("ctx-size", "512")]),
                     &rev
                 )
@@ -3753,7 +3758,7 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
         let kept = profiles();
         assert_eq!(
             client
-                .set_instance_profile_server("desk-gpu", "tight")
+                .set_instance_profile_server("1a5c0001", "5e4f0004")
                 .map(|_| ()),
             Err(ClientError::NotAuthorized),
             "IP4a review: the plain switch of a caller outside `pai` is refused"
@@ -3761,8 +3766,8 @@ pub(crate) fn manager_pipe_client_ip4a_e2e() {
         assert_eq!(
             client
                 .set_instance_profile_model(
-                    "desk-gpu",
-                    "alpha",
+                    "1a5c0001",
+                    "a1fa0001",
                     &vals(&[("ctx-size", "512")]),
                     &profiles()
                 )
@@ -3913,13 +3918,13 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
                 field(&desk, &profile_keys).as_deref(),
                 field(&desk, &["hostname"]).as_deref()
             ),
-            (Some("desk"), Some("127.0.0.1")),
+            (Some("1a5c0004"), Some("127.0.0.1")),
             "IP4b: {method} carries the instance profile `desk` runs and the host its \
              section sets: {rows:?}"
         );
         assert_eq!(
             field(&lab, &profile_keys).as_deref(),
-            Some("one"),
+            Some("1a5c0003"),
             "IP4b: {method} carries the profile of the section that names no host: {rows:?}"
         );
         assert!(
@@ -3980,7 +3985,7 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             desk.server_profile.as_deref(),
             desk.port
         ),
-        (Some("desk"), Some("127.0.0.1"), Some("desk"), 8581),
+        (Some("1a5c0004"), Some("127.0.0.1"), Some("5e4f0001"), 8581),
         "IP4b: the client's row carries the instance profile it runs and the host its \
          record names, beside the fields it carried"
     );
@@ -3992,7 +3997,7 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
     let lab = row("lab");
     assert_eq!(
         (lab.instance_profile.as_deref(), lab.hostname.as_deref()),
-        (Some("one"), None),
+        (Some("1a5c0003"), None),
         "IP4b: a record that sets no host is answered as no host"
     );
     assert_eq!(
@@ -4016,7 +4021,7 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             .map(|(_, v)| v)
     };
     let (first, port) = client
-        .create_instance("llama.cpp", "free", "", "", 0)
+        .create_instance("llama.cpp", "1a5c0005", "", "", 0)
         .expect("IP4b 2: a create on an empty record");
     assert_eq!(
         port, 8581,
@@ -4029,12 +4034,12 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             key_of(&record(), &first, "ServerProfile"),
             key_of(&record(), &first, "Hostname"),
         ),
-        (Some("free"), Some("8581"), None, None),
+        (Some("1a5c0005"), Some("8581"), None, None),
         "IP4b 2: the section names the instance profile the create was given and carries \
          the port it answered: no server profile, no host"
     );
     let (second, port) = client
-        .create_instance("llama.cpp", "free", "", "", 0)
+        .create_instance("llama.cpp", "1a5c0005", "", "", 0)
         .expect("IP4b 2: the second create");
     assert_eq!(
         port, 8582,

@@ -47,7 +47,7 @@ pub(crate) fn rekey_instance_applied_e2e() {
     fs::create_dir_all(&config).expect("engine config dir");
     fs::write(
         config.join(INSTANCES_FILE),
-        format!("[{OLD}]\nInstanceProfile = desk-gpu\nPort = 8581\nRekeyTo = {NEW}\n\n[inkling]\nPort = 8580\n"),
+        format!("[{OLD}]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyTo = {NEW}\n\n[inkling]\nPort = 8580\n"),
     )
     .expect("record");
     fs::write(config.join(format!("models@{OLD}.ini")), "old pair\n").expect("old models");
@@ -138,7 +138,7 @@ fn write_model(path: &Path) {
 }
 
 /// The install of the list and render reads: one instance `desk` on the
-/// `desk-gpu` profile; `record` is the text of `instances.ini`.
+/// `a1b2c3d4` profile; `record` is the text of `instances.ini`.
 fn seed(root: &Path, record: &str) -> std::path::PathBuf {
     let config = crate::paths::engine_config_dir();
     fs::create_dir_all(&config).expect("engine config dir");
@@ -148,15 +148,15 @@ fn seed(root: &Path, record: &str) -> std::path::PathBuf {
     let write = |name: &str, text: &str| fs::write(config.join(name), text).expect(name);
     write(
         "models.ini",
-        &format!("[*]\ntop-p = 0.9\n\n[alpha]\nmodel = {path}\ntemp = 0.7\n"),
+        &format!("[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = {path}\ntemp = 0.7\n"),
     );
     write(
-        "server@desk.ini",
+        "server@5d2e3f40.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\n",
     );
     write(
         "instance-profiles.ini",
-        "[desk-gpu]\nServerProfile = desk\n\n[desk-gpu/alpha]\nctx-size = 1024\n",
+        "[a1b2c3d4]\nServerProfile = 5d2e3f40\n\n[a1b2c3d4/b2c3d4e5]\nctx-size = 1024\n",
     );
     write(INSTANCES_FILE, record);
     config
@@ -178,9 +178,9 @@ fn listed_and_rendered(config: &Path) -> (Vec<pai_core::client::InstanceInfo>, V
 pub(crate) fn rekey_instance_records_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
-    let plain = "[desk]\nInstanceProfile = desk-gpu\nPort = 8581\n";
-    let committed = "[desk]\nInstanceProfile = desk-gpu\nPort = 8581\nRekeyFrom = old\nRekeyBoot = true\nRekeyRun = false\n";
-    let keyed = "[desk]\nInstanceProfile = desk-gpu\nPort = 8581\nRekeyTo = 1a2b3c4d\nRekeyBoot = true\nRekeyRun = false\n";
+    let plain = "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n";
+    let committed = "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyFrom = old\nRekeyBoot = true\nRekeyRun = false\n";
+    let keyed = "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyTo = 1a2b3c4d\nRekeyBoot = true\nRekeyRun = false\n";
 
     let config = seed(dir.path(), plain);
     let (rows_plain, render_plain) = listed_and_rendered(&config);

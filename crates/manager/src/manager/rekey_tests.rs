@@ -1557,3 +1557,54 @@ fn m4_20_missing_pools_and_record_are_not_created() {
         assert!(!dir.path().join(name).exists(), "{name} was created");
     }
 }
+
+// ---- M7: pending ----
+
+/// The ids-only tree of the M7 unit tests: generated ids in every pool, one
+/// server profile, the node file with no folder.
+fn ids_tree(dir: &Path, server: &str) {
+    put(dir, "models.ini", "[5e6f7a8b]\nmodel = a.gguf\n");
+    put(
+        dir,
+        "instance-profiles.ini",
+        "[9c0d1e2f]\nServerProfile = 1a2b3c4d\n",
+    );
+    put(
+        dir,
+        "instances.ini",
+        "[default]\nInstanceProfile = 9c0d1e2f\nPort = 8581\n",
+    );
+    put(dir, "server@1a2b3c4d.ini", server);
+    put(dir, "manager.ini", "[Node]\n");
+}
+
+/// M7.1: a leftover map makes the re-key pending.
+#[test]
+fn m7_1_leftover_map_is_pending() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_fixture(dir.path(), MODELS);
+    assert!(pending(dir.path()).expect("pending"));
+}
+
+/// M7.2: ids only and no map: nothing is pending, and `pending` writes nothing.
+#[test]
+fn m7_2_ids_with_no_map_is_not_pending_and_writes_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    ids_tree(dir.path(), "[Server]\nThreads = 4\n");
+    let before = tree(dir.path());
+    assert!(!pending(dir.path()).expect("pending"));
+    assert_eq!(tree(dir.path()), before, "pending writes nothing");
+}
+
+/// M7.3: an unreadable pool (a byte order mark) is an error, not a quiet answer.
+#[test]
+fn m7_3_unreadable_pool_is_an_error() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    ids_tree(dir.path(), "[Server]\nThreads = 4\n");
+    put(
+        dir.path(),
+        "models.ini",
+        "\u{feff}[5e6f7a8b]\nmodel = a.gguf\n",
+    );
+    assert!(pending(dir.path()).is_err());
+}

@@ -117,7 +117,7 @@ fn ip7f_import_writes_server_then_appends_the_disabled_profiles_to_models_ini() 
     let dir = all_three();
     let before = snapshot(dir.path());
     let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Inactive);
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     let files = c.files.clone();
     let b = fake::backend(c);
     let got = import_user_config(&b, dir.path());
@@ -173,11 +173,11 @@ fn ip7f_import_writes_server_then_appends_the_disabled_profiles_to_models_ini() 
         [
             "write_file server@default.ini",
             "write_file models.ini",
-            "create_instance_profile unassigned",
-            "add_instance_profile_model unassigned Qwen3.8-27B",
-            "set_instance_profile_model unassigned Qwen3.8-27B",
-            "add_instance_profile_model unassigned Qwen3.8-Flash-Next",
-            "set_instance_profile_model unassigned Qwen3.8-Flash-Next",
+            "create_instance_profile_named name=unassigned server=default from=",
+            "add_instance_profile_model drawn-profile Qwen3.8-27B",
+            "set_instance_profile_model drawn-profile Qwen3.8-27B",
+            "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next",
+            "set_instance_profile_model drawn-profile Qwen3.8-Flash-Next",
         ],
         "no start, stop or restart: the server write, the pool, the profile, the entry move, nothing else"
     );
@@ -192,7 +192,7 @@ fn ip7f_import_writes_server_then_appends_the_disabled_profiles_to_models_ini() 
 fn ip7f_import_moves_the_disabled_placement_keys_into_the_unassigned_entry() {
     let dir = all_three();
     let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Inactive);
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     let files = c.files.clone();
     let entries = c.entries_set.clone();
     import_user_config(&fake::backend(c), dir.path());
@@ -216,7 +216,7 @@ fn ip7f_import_moves_the_disabled_placement_keys_into_the_unassigned_entry() {
         .lock()
         .unwrap()
         .iter()
-        .find(|(profile, model, _)| profile == "unassigned" && model == "Qwen3.8-Flash-Next")
+        .find(|(profile, model, _)| profile == "drawn-profile" && model == "Qwen3.8-Flash-Next")
         .map(|(_, _, keys)| keys.clone())
         .expect("IP7f: the moved keys land in the unassigned entry");
     assert_eq!(
@@ -249,6 +249,7 @@ fn import_never_overwrites_the_managers_server_file() {
     let dir = all_three();
     let log = fake::log();
     let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(default_server())
         .with_file(SERVER_SYS, "[Server]\nPort = 8099\n")
         .with_file(MODELS_SYS, MANAGER_POOL);
     let files = c.files.clone();
@@ -276,7 +277,9 @@ fn import_never_overwrites_the_managers_server_file() {
 fn ip7f_the_users_profiles_join_the_pool_the_manager_already_has() {
     let dir = all_three();
     let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Inactive).with_file(MODELS_SYS, SHIPPED_POOL);
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(default_server())
+        .with_file(MODELS_SYS, SHIPPED_POOL);
     let files = c.files.clone();
     let got = import_user_config(&fake::backend(c), dir.path());
     assert_eq!(
@@ -301,7 +304,9 @@ fn ip7f_the_users_profiles_join_the_pool_the_manager_already_has() {
 fn ip7f_the_merge_keeps_the_managers_profiles_and_adds_the_users() {
     let dir = all_three();
     let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Inactive).with_file(MODELS_SYS, MANAGER_POOL);
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(default_server())
+        .with_file(MODELS_SYS, MANAGER_POOL);
     let files = c.files.clone();
     let got = import_user_config(&fake::backend(c), dir.path());
     assert_eq!(got.written, [ConfigFile::Server, ConfigFile::Models]);
@@ -373,7 +378,9 @@ fn ip7f_a_colliding_name_gets_no_unassigned_entry() {
         (DISABLED_USER, DISABLED_COLLISION),
     ]);
     let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Inactive).with_file(MODELS_SYS, MANAGER_POOL);
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(default_server())
+        .with_file(MODELS_SYS, MANAGER_POOL);
     let entries = c.entries_set.clone();
     import_user_config(&fake::backend(c), dir.path());
     let acts = fake::actions(&log);
@@ -381,7 +388,7 @@ fn ip7f_a_colliding_name_gets_no_unassigned_entry() {
         assert!(
             !acts
                 .iter()
-                .any(|e| e == &format!("{verb} unassigned DeepSeek-V3")),
+                .any(|e| e == &format!("{verb} drawn-profile DeepSeek-V3")),
             "IP7f review 2 D2: the pool's section won the name, so the user's \
              copy gets no entry: {acts:?}"
         );
@@ -390,7 +397,7 @@ fn ip7f_a_colliding_name_gets_no_unassigned_entry() {
         .lock()
         .unwrap()
         .iter()
-        .filter(|(profile, _, _)| profile == "unassigned")
+        .filter(|(profile, _, _)| profile == "drawn-profile")
         .map(|(_, model, _)| model.clone())
         .collect();
     assert!(
@@ -401,7 +408,7 @@ fn ip7f_a_colliding_name_gets_no_unassigned_entry() {
         .lock()
         .unwrap()
         .iter()
-        .find(|(profile, model, _)| profile == "unassigned" && model == "Qwen3.8-Flash-Next")
+        .find(|(profile, model, _)| profile == "drawn-profile" && model == "Qwen3.8-Flash-Next")
         .map(|(_, _, keys)| keys.clone())
         .expect("the name the pool has not keeps its entry and its moved keys");
     assert_eq!(moved, vec![("n-gpu-layers".to_string(), "20".to_string())]);
@@ -422,7 +429,7 @@ fn ip7f_a_section_with_no_moved_keys_gets_no_unassigned_entry() {
         (DISABLED_USER, DISABLED),
     ]);
     let log = fake::log();
-    let c = FakeClient::new(&log, InstanceState::Inactive);
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     let entries = c.entries_set.clone();
     let profiles = c.profiles.clone();
     import_user_config(&fake::backend(c), dir.path());
@@ -433,7 +440,7 @@ fn ip7f_a_section_with_no_moved_keys_gets_no_unassigned_entry() {
     );
     assert!(
         acts.iter()
-            .any(|e| e == "add_instance_profile_model unassigned Qwen3.8-Flash-Next"),
+            .any(|e| e == "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next"),
         "the section with moved keys keeps its entry: {acts:?}"
     );
     assert!(entries.lock().unwrap().iter().all(|(_, m, _)| m != "Plain"));
@@ -441,7 +448,7 @@ fn ip7f_a_section_with_no_moved_keys_gets_no_unassigned_entry() {
         .lock()
         .unwrap()
         .iter()
-        .find(|p| p.id == "unassigned")
+        .find(|p| p.id == "drawn-profile")
         .map(|p| p.entries.clone())
         .unwrap_or_default();
     assert_eq!(
@@ -460,19 +467,19 @@ fn ip7f_the_unassigned_profile_is_created_before_the_entries() {
     let dir = all_three();
     let log = fake::log();
     import_user_config(
-        &fake::backend(FakeClient::new(&log, InstanceState::Inactive)),
+        &fake::backend(FakeClient::new(&log, InstanceState::Inactive).with_names(default_server())),
         dir.path(),
     );
     let acts = fake::actions(&log);
     let created = acts
         .iter()
-        .position(|e| e == "create_instance_profile unassigned");
+        .position(|e| e == "create_instance_profile_named name=unassigned server=default from=");
     let added = acts
         .iter()
-        .position(|e| e == "add_instance_profile_model unassigned Qwen3.8-Flash-Next");
+        .position(|e| e == "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next");
     let saved = acts
         .iter()
-        .position(|e| e == "set_instance_profile_model unassigned Qwen3.8-Flash-Next");
+        .position(|e| e == "set_instance_profile_model drawn-profile Qwen3.8-Flash-Next");
     assert!(
         created.is_some(),
         "the pool has no unassigned profile: the import must create it: {acts:?}"
@@ -494,7 +501,7 @@ fn ip7f_the_unassigned_profile_is_created_before_the_entries() {
 fn ip7f_a_refused_entry_is_reported() {
     let dir = all_three();
     let log = fake::log();
-    let mut c = FakeClient::new(&log, InstanceState::Inactive);
+    let mut c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     c.fail_set_entry = Some(ClientError::NotAuthorized);
     let got = import_user_config(&fake::backend(c), dir.path());
     assert_eq!(
@@ -519,11 +526,12 @@ fn ip7f_a_refused_entry_is_reported() {
 fn ip7f_after_a_failed_entry_the_second_import_lands_the_entries() {
     let dir = all_three();
     let log = fake::log();
-    let mut c = FakeClient::new(&log, InstanceState::Inactive);
+    let mut c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     c.fail_set_entry = Some(ClientError::NotAuthorized);
     let files = c.files.clone();
     let profiles = c.profiles.clone();
     let entries = c.entries_set.clone();
+    let names = c.names.clone();
     let b = fake::backend(c);
     let got = import_user_config(&b, dir.path());
     assert_eq!(
@@ -546,6 +554,7 @@ fn ip7f_after_a_failed_entry_the_second_import_lands_the_entries() {
     c.files = files.clone();
     c.profiles = profiles.clone();
     c.entries_set = entries.clone();
+    c.names = names.clone();
     let again = import_user_config(&fake::backend(c), dir.path());
     assert_eq!(again.refused, None, "the second run: {again:?}");
     assert_eq!(
@@ -573,7 +582,7 @@ fn ip7f_after_a_failed_entry_the_second_import_lands_the_entries() {
         .lock()
         .unwrap()
         .iter()
-        .find(|(profile, model, _)| profile == "unassigned" && model == "Qwen3.8-Flash-Next")
+        .find(|(profile, model, _)| profile == "drawn-profile" && model == "Qwen3.8-Flash-Next")
         .map(|(_, _, keys)| keys.clone())
         .expect(
             "IP7f review 3: the second run lands the refused entry with its \
@@ -598,11 +607,12 @@ fn ip7f_after_a_failed_entry_the_second_import_lands_the_entries() {
 fn ip7f_the_rerun_sets_an_empty_listed_entry_and_adds_the_missing_one() {
     let dir = all_three();
     let log = fake::log();
-    let mut c = FakeClient::new(&log, InstanceState::Inactive);
+    let mut c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
     c.fail_set_entry = Some(ClientError::NotAuthorized);
     let files = c.files.clone();
     let profiles = c.profiles.clone();
     let entries = c.entries_set.clone();
+    let names = c.names.clone();
     import_user_config(&fake::backend(c), dir.path());
 
     let log = fake::log();
@@ -610,24 +620,25 @@ fn ip7f_the_rerun_sets_an_empty_listed_entry_and_adds_the_missing_one() {
     c.files = files;
     c.profiles = profiles;
     c.entries_set = entries.clone();
+    c.names = names.clone();
     import_user_config(&fake::backend(c), dir.path());
     let acts = fake::actions(&log);
     assert!(
         !acts
             .iter()
-            .any(|e| e == "add_instance_profile_model unassigned Qwen3.8-27B"),
+            .any(|e| e == "add_instance_profile_model drawn-profile Qwen3.8-27B"),
         "Qwen3.8-27B is listed: no second add: {acts:?}"
     );
     for id in ["Qwen3.8-27B", "Qwen3.8-Flash-Next"] {
         assert!(
             acts.iter()
-                .any(|e| e == &format!("set_instance_profile_model unassigned {id}")),
+                .any(|e| e == &format!("set_instance_profile_model drawn-profile {id}")),
             "{id}: empty or new, its keys are set: {acts:?}"
         );
     }
     assert!(
         acts.iter()
-            .any(|e| e == "add_instance_profile_model unassigned Qwen3.8-Flash-Next"),
+            .any(|e| e == "add_instance_profile_model drawn-profile Qwen3.8-Flash-Next"),
         "the entry the first run never reached is added: {acts:?}"
     );
 }
@@ -683,9 +694,10 @@ fn a_refusal_stops_at_that_file_and_a_second_run_writes_what_is_left() {
             let dir = all_three();
             let before = snapshot(dir.path());
             let log = fake::log();
-            let mut c = FakeClient::new(&log, InstanceState::Inactive);
+            let mut c = FakeClient::new(&log, InstanceState::Inactive).with_names(default_server());
             c.fail_write_of.insert(name.to_string(), e.clone());
             let files = c.files.clone();
+            let names = c.names.clone();
             let got = import_user_config(&fake::backend(c), dir.path());
             let earlier: Vec<ConfigFile> = order[..at].iter().map(|(f, _)| *f).collect();
             assert_eq!(got.written, earlier, "{label}");
@@ -708,6 +720,7 @@ fn a_refusal_stops_at_that_file_and_a_second_run_writes_what_is_left() {
             let log = fake::log();
             let mut c = FakeClient::new(&log, InstanceState::Inactive);
             c.files = files.clone();
+            c.names = names.clone();
             let again = import_user_config(&fake::backend(c), dir.path());
             let rest: Vec<ConfigFile> = order[at..].iter().map(|(f, _)| *f).collect();
             assert_eq!(again.written, rest, "{label}: the second run");
@@ -858,4 +871,169 @@ fn v4d_3_no_unassigned_entry_for_a_profile_the_pool_holds_by_name() {
         .map(|(_, m, _)| m.clone())
         .collect();
     assert!(named.is_empty(), "an entry names the held name: {named:?}");
+}
+
+// ── M7: the profiles are found by name, the ids a manager drew ──────────
+
+/// A row of `profile_names` (the manager's display names, M7).
+fn named(kind: &str, id: &str, name: &str) -> pai_core::client::ProfileName {
+    pai_core::client::ProfileName {
+        kind: kind.into(),
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+/// M7 (red): a manager that has run gives the `unassigned` profile a drawn id
+/// and the display name `unassigned`. The import finds it by that name and
+/// writes its entries under the id: no second profile is created.
+#[test]
+fn m7_the_unassigned_profile_is_found_by_its_display_name() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_names(vec![
+            named("instance", "0a1b2c3d", "unassigned"),
+            named("server", "9f8e7d6c", "default"),
+        ])
+        .with_profile_entries("0a1b2c3d", "9f8e7d6c", &[]);
+    import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        !acts
+            .iter()
+            .any(|a| a.starts_with("create_instance_profile")),
+        "M7: the profile exists under its drawn id, nothing is created: {acts:?}"
+    );
+    for verb in ["add_instance_profile_model", "set_instance_profile_model"] {
+        let want = format!("{verb} 0a1b2c3d Qwen3.8-Flash-Next");
+        assert!(
+            acts.contains(&want),
+            "M7: the entry goes under the id: {acts:?}"
+        );
+    }
+}
+
+/// M7 (guard, green today): a tree of 2.4 or an older manager keeps the profile
+/// under the id `unassigned`, with no display-name row: found by id, not created.
+#[test]
+fn m7_an_old_tree_profile_with_id_unassigned_is_still_used() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_profile_entries(
+        "unassigned",
+        "default",
+        &[],
+    );
+    import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        !acts
+            .iter()
+            .any(|a| a.starts_with("create_instance_profile")),
+        "M7: an id `unassigned` is found, nothing is created: {acts:?}"
+    );
+    assert!(
+        acts.contains(&"add_instance_profile_model unassigned Qwen3.8-Flash-Next".to_string()),
+        "M7: the entry goes under the id: {acts:?}"
+    );
+}
+
+/// M7 (red): with no `unassigned` profile, the import creates one BY NAME on the
+/// server profile named `default`, and the entries use the id the create
+/// answers (the fake answers `drawn-profile`), never the id `unassigned`.
+#[test]
+fn m7_a_missing_unassigned_profile_is_created_by_name_on_the_server_named_default() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(vec![
+        named("server", "aaaa1111", "fast"),
+        named("server", "9f8e7d6c", "default"),
+    ]);
+    import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(
+            &"create_instance_profile_named name=unassigned server=9f8e7d6c from=".to_string()
+        ),
+        "M7: created by name on the server profile named default: {acts:?}"
+    );
+    assert!(
+        !acts
+            .iter()
+            .any(|a| a.starts_with("create_instance_profile unassigned")),
+        "M7: no create by the id `unassigned`: {acts:?}"
+    );
+    assert!(
+        acts.contains(&"add_instance_profile_model drawn-profile Qwen3.8-Flash-Next".to_string()),
+        "M7: the entries use the id the create answered: {acts:?}"
+    );
+}
+
+/// M7 (red): the server profile is the one whose ID is `default` when no
+/// server profile is named `default` (a name or an id, per the brief).
+#[test]
+fn m7_the_create_takes_the_server_profile_whose_id_is_default() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(vec![
+        named("server", "aaaa1111", "fast"),
+        named("server", "default", "tuned"),
+    ]);
+    import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(
+            &"create_instance_profile_named name=unassigned server=default from=".to_string()
+        ),
+        "M7: the server profile with id default is the one: {acts:?}"
+    );
+}
+
+/// M7 (red): with no server profile named or id `default`, the create takes the
+/// FIRST server profile listed.
+#[test]
+fn m7_without_a_default_server_profile_the_create_takes_the_first_listed() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_names(vec![
+        named("server", "aaaa1111", "fast"),
+        named("server", "bbbb2222", "big"),
+    ]);
+    import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        acts.contains(
+            &"create_instance_profile_named name=unassigned server=aaaa1111 from=".to_string()
+        ),
+        "M7: the first listed server profile: {acts:?}"
+    );
+}
+
+/// M7 (failure path, red): a manager with no server profile at all has nothing
+/// to create the profile on. Nothing is created under a guessed name, and the
+/// keys the entries would carry are reported as refused, not lost in silence.
+/// ASSUMED: the refusal is reported as the other placement refusals are.
+#[test]
+fn m7_no_server_profile_at_all_creates_nothing_and_reports_the_refusal() {
+    let dir = all_three();
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive);
+    let got = import_user_config(&fake::backend(c), dir.path());
+    let acts = fake::actions(&log);
+    assert!(
+        !acts
+            .iter()
+            .any(|a| a.starts_with("create_instance_profile")),
+        "M7: no server profile, no create: {acts:?}"
+    );
+    assert!(
+        got.refused.is_some(),
+        "M7: the entries that did not land are reported: {got:?}"
+    );
+}
+
+/// The manager's rows of a fresh node that has its `default` server profile.
+fn default_server() -> Vec<pai_core::client::ProfileName> {
+    vec![named("server", "default", "default")]
 }

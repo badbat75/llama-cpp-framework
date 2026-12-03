@@ -158,7 +158,36 @@ jobs:
             if ($path -ne $want) { throw "$svc PathName '$($s.PathName)', expected $want" }
             if ($s.StartName -ne $e.Account) { throw "$svc StartName '$($s.StartName)', expected $($e.Account)" }
           }
-          foreach ($file in 'server@default.ini', 'models.ini', 'instance-profiles.ini', 'instances.ini') {
+          # The server profile of the instance default: the record names its
+          # instance profile, the profile names its server profile, and the
+          # manager's start re-keyed that to an id (server@<8 hex>.ini).
+          function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
+            $in = $false
+            foreach ($line in Get-Content -LiteralPath $Path) {
+              if ($line -match '^\s*\[(.*)\]\s*$') { $in = ($Matches[1] -eq $Section); continue }
+              if ($in -and $line -match "^\s*$($Key)\s*=\s*(.*?)\s*$") { return $Matches[1] }
+            }
+            throw "no $Key in [$Section] of $Path"
+          }
+          function Get-DefaultServerFile {
+            $config = "$env:ProgramData\llama.cpp\config"
+            $instanceProfile = Get-IniValue "$config\instances.ini" 'default' 'InstanceProfile'
+            $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
+            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of default is '$server', not an 8-hex id" }
+            "$config\server@$server.ini"
+          }
+          # The manager says Running before its start has re-keyed the files, so
+          # the file is awaited: 15 tries, 2 s apart.
+          $server = $null
+          $last = 'no answer'
+          foreach ($try in 1..15) {
+            try { $server = Get-DefaultServerFile; $last = $server } catch { $last = $_.Exception.Message }
+            if ($server -and (Test-Path -LiteralPath $server)) { break }
+            $server = $null
+            Start-Sleep -Seconds 2
+          }
+          if (-not $server) { throw "the server profile file of default did not appear in 30 s: $last" }
+          foreach ($file in 'models.ini', 'instance-profiles.ini', 'instances.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "no $file in ProgramData\llama.cpp\config" }
           }
           # The web UI's root answers without a session (the sign-in page); every
@@ -198,10 +227,29 @@ jobs:
           # back, a changed one keeps the change.
           $config = "$env:ProgramData\llama.cpp\config"
           $marker = '; ci-repair-marker'
+          # The server profile of the instance default: the record names its
+          # instance profile, the profile names its server profile, and the
+          # manager's start re-keyed that to an id (server@<8 hex>.ini).
+          function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
+            $in = $false
+            foreach ($line in Get-Content -LiteralPath $Path) {
+              if ($line -match '^\s*\[(.*)\]\s*$') { $in = ($Matches[1] -eq $Section); continue }
+              if ($in -and $line -match "^\s*$($Key)\s*=\s*(.*?)\s*$") { return $Matches[1] }
+            }
+            throw "no $Key in [$Section] of $Path"
+          }
+          function Get-DefaultServerFile {
+            $config = "$env:ProgramData\llama.cpp\config"
+            $instanceProfile = Get-IniValue "$config\instances.ini" 'default' 'InstanceProfile'
+            $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
+            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of default is '$server', not an 8-hex id" }
+            "$config\server@$server.ini"
+          }
+          $serverFile = Get-DefaultServerFile
           Remove-Item -LiteralPath "$config\models.ini"
           Remove-Item -LiteralPath "$config\instance-profiles.ini"
           Remove-Item -LiteralPath "$config\instances.ini"
-          Add-Content -LiteralPath "$config\server@default.ini" -Value $marker
+          Add-Content -LiteralPath $serverFile -Value $marker
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp.log`""
           if ($p.ExitCode -ne 0) { throw "the repair of llama.cpp exited $($p.ExitCode)" }
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$fw`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-framework.log`""
@@ -212,7 +260,7 @@ jobs:
           if (-not (Test-Path "$config\models.ini")) { throw 'the repair did not restore the deleted models.ini' }
           if (-not (Test-Path "$config\instance-profiles.ini")) { throw 'the repair did not restore the deleted instance-profiles.ini' }
           if (-not (Test-Path "$config\instances.ini")) { throw 'the repair did not restore the deleted instances.ini' }
-          if (-not (Select-String -LiteralPath "$config\server@default.ini" -SimpleMatch $marker -Quiet)) { throw 'the repair overwrote the changed server@default.ini' }
+          if (-not (Select-String -LiteralPath $serverFile -SimpleMatch $marker -Quiet)) { throw 'the repair overwrote the changed server profile file' }
           if (Test-Path "$env:ProgramData\llama.cpp\instances.running") { throw 'the repair left ProgramData\llama.cpp\instances.running' }
           # The repairs leave the local group pai and the runner's membership in it.
           Get-LocalGroupMember -Group pai -Member $env:USERNAME
@@ -245,6 +293,25 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
           $fw = (Get-ChildItem dist\private-ai-framework-v*-x64.msi | Select-Object -First 1).FullName
+          # The server profile of the instance default: the record names its
+          # instance profile, the profile names its server profile, and the
+          # manager's start re-keyed that to an id (server@<8 hex>.ini).
+          function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
+            $in = $false
+            foreach ($line in Get-Content -LiteralPath $Path) {
+              if ($line -match '^\s*\[(.*)\]\s*$') { $in = ($Matches[1] -eq $Section); continue }
+              if ($in -and $line -match "^\s*$($Key)\s*=\s*(.*?)\s*$") { return $Matches[1] }
+            }
+            throw "no $Key in [$Section] of $Path"
+          }
+          function Get-DefaultServerFile {
+            $config = "$env:ProgramData\llama.cpp\config"
+            $instanceProfile = Get-IniValue "$config\instances.ini" 'default' 'InstanceProfile'
+            $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
+            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of default is '$server', not an 8-hex id" }
+            "$config\server@$server.ini"
+          }
+          $serverFile = Get-DefaultServerFile
           # Nothing writes into ProgramData\private-ai\config on the runner, and
           # Windows Installer removes an empty folder: a file of the user's
           # there must survive both uninstalls.
@@ -259,7 +326,7 @@ jobs:
           if (Test-Path "$env:ProgramFiles\private-ai") { throw 'the framework uninstall left ProgramFiles\private-ai' }
           # The engine does not depend on the framework: still installed, its config kept.
           if (-not (Test-Path 'HKLM:\Software\llama.cpp')) { throw 'the framework uninstall removed HKLM\Software\llama.cpp' }
-          foreach ($file in 'server@default.ini', 'models.ini') {
+          foreach ($file in (Split-Path -Leaf $serverFile), 'models.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "the framework uninstall removed ProgramData\llama.cpp\config\$file" }
           }
           # The framework's uninstall leaves the local group pai and its
@@ -278,7 +345,7 @@ jobs:
           }
           # A silent uninstall keeps the machine data trees.
           if (-not (Test-Path -LiteralPath "$env:ProgramData\private-ai\config\bff.ini")) { throw 'ProgramData\private-ai\config\bff.ini is gone' }
-          foreach ($file in 'server@default.ini', 'models.ini') {
+          foreach ($file in (Split-Path -Leaf $serverFile), 'models.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "ProgramData\llama.cpp\config\$file is gone" }
           }
           foreach ($dir in "$env:ProgramFiles\private-ai", "$env:ProgramFiles\llama.cpp") {

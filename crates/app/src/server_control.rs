@@ -1556,6 +1556,19 @@ pub mod fake {
             self.log.lock().unwrap().push(format!(
                 "create_instance_profile_named name={name} server={server_profile} from={from}"
             ));
+            // The manager writes the pool section under the drawn id, so a
+            // later verb on that id finds the profile, as it does there.
+            self.profiles.lock().unwrap().push(InstanceProfileInfo {
+                id: "drawn-profile".to_string(),
+                server_profile: server_profile.to_string(),
+                entries: vec![],
+                revision: String::new(),
+            });
+            self.names.lock().unwrap().push(ProfileName {
+                kind: "instance".to_string(),
+                id: "drawn-profile".to_string(),
+                name: name.to_string(),
+            });
             Ok("drawn-profile".to_string())
         }
         fn create_model_profile(

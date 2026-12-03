@@ -58,6 +58,8 @@ mod instance_profile_entries;
 #[cfg(unix)]
 mod convergence;
 mod rekey_instance_e2e;
+// M7 (ARCHITECTURE.md "M7, the wire of the profiles"): the re-key wired into start_up.
+mod rekey_wire_e2e;
 
 #[test]
 fn manager_e2e() {
@@ -862,6 +864,126 @@ fn rekey_instance_records_e2e() {
     isolated(
         "tests::rekey_instance_records_e2e",
         rekey_instance_e2e::rekey_instance_records_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_renders_e2e() {
+    isolated(
+        "tests::rekey_wire_renders_e2e",
+        rekey_wire_e2e::rekey_wire_renders_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_second_start_e2e() {
+    isolated(
+        "tests::rekey_wire_second_start_e2e",
+        rekey_wire_e2e::rekey_wire_second_start_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_order_e2e() {
+    isolated(
+        "tests::rekey_wire_order_e2e",
+        rekey_wire_e2e::rekey_wire_order_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_backups_e2e() {
+    isolated(
+        "tests::rekey_wire_backups_e2e",
+        rekey_wire_e2e::rekey_wire_backups_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_fill_ids_e2e() {
+    isolated(
+        "tests::rekey_wire_fill_ids_e2e",
+        rekey_wire_e2e::rekey_wire_fill_ids_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_ids_second_start_e2e() {
+    isolated(
+        "tests::rekey_wire_ids_second_start_e2e",
+        rekey_wire_e2e::rekey_wire_ids_second_start_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_failed_apply_renders_e2e() {
+    isolated(
+        "tests::rekey_wire_failed_apply_renders_e2e",
+        rekey_wire_e2e::rekey_wire_failed_apply_renders_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_migrate_failed_e2e() {
+    isolated(
+        "tests::rekey_wire_migrate_failed_e2e",
+        rekey_wire_e2e::rekey_wire_migrate_failed_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_record_node_backup_e2e() {
+    isolated(
+        "tests::rekey_wire_record_node_backup_e2e",
+        rekey_wire_e2e::rekey_wire_record_node_backup_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_record_server_e2e() {
+    isolated(
+        "tests::rekey_wire_record_server_e2e",
+        rekey_wire_e2e::rekey_wire_record_server_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_record_pool_e2e() {
+    isolated(
+        "tests::rekey_wire_record_pool_e2e",
+        rekey_wire_e2e::rekey_wire_record_pool_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_failed_fill_e2e() {
+    isolated(
+        "tests::rekey_wire_failed_fill_e2e",
+        rekey_wire_e2e::rekey_wire_failed_fill_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_failed_map_e2e() {
+    isolated(
+        "tests::rekey_wire_failed_map_e2e",
+        rekey_wire_e2e::rekey_wire_failed_map_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_failed_apply_e2e() {
+    isolated(
+        "tests::rekey_wire_failed_apply_e2e",
+        rekey_wire_e2e::rekey_wire_failed_apply_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_resume_e2e() {
+    isolated(
+        "tests::rekey_wire_resume_e2e",
+        rekey_wire_e2e::rekey_wire_resume_e2e,
     );
 }
 

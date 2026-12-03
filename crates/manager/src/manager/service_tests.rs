@@ -16749,6 +16749,37 @@ pub(crate) fn manager_gt5a_rocm_load_mode_e2e() {
     );
 }
 
+/// The ids the scripted draws ([`ip2_draws`]) give the IP2 seed's profiles, the
+/// names M7 draws for (`rekey::draw_map`) in its order: the server profiles
+/// (`default`, `lab`), then the model profiles (`alpha`, `beta`, `gamma`), then
+/// the instance profiles (`default`, `lab`, and `unassigned`, which the migration
+/// makes), each kind by name.
+pub(crate) const IP2_SERVER_DEFAULT: &str = "10000001";
+pub(crate) const IP2_SERVER_LAB: &str = "10000002";
+pub(crate) const IP2_MODEL_ALPHA: &str = "20000001";
+pub(crate) const IP2_MODEL_BETA: &str = "20000002";
+pub(crate) const IP2_MODEL_GAMMA: &str = "20000003";
+pub(crate) const IP2_PROFILE_DEFAULT: &str = "30000001";
+pub(crate) const IP2_PROFILE_LAB: &str = "30000002";
+pub(crate) const IP2_PROFILE_UNASSIGNED: &str = "30000003";
+const IP2_DRAWS: &[[u8; 4]] = &[
+    [0x10, 0x00, 0x00, 0x01],
+    [0x10, 0x00, 0x00, 0x02],
+    [0x20, 0x00, 0x00, 0x01],
+    [0x20, 0x00, 0x00, 0x02],
+    [0x20, 0x00, 0x00, 0x03],
+    [0x30, 0x00, 0x00, 0x01],
+    [0x30, 0x00, 0x00, 0x02],
+    [0x30, 0x00, 0x00, 0x03],
+];
+
+/// The scripted id draws of the IP2 phases: the same ones for every manager a
+/// phase starts, so two starts over the same seed end with the same ids.
+#[cfg(test)]
+pub(crate) fn ip2_draws() -> impl Fn() -> Option<[u8; 4]> + Send + Sync + 'static {
+    fakes::Draws(IP2_DRAWS).call()
+}
+
 /// The 2.99.0 files of a two-instance install, seeded by the IP2 phases:
 /// instance `default` runs the server profile `default` (127.0.0.1:8581) and
 /// is given `alpha` and `beta`; instance `lab` runs `lab` (0.0.0.0:8681, one
@@ -16813,7 +16844,8 @@ pub(crate) fn manager_ip2_migration_e2e() {
         FakeAuthority::new(true),
         FakeResolver::lan(),
     )
-    .with_group(fakes::FakeGroup::new());
+    .with_group(fakes::FakeGroup::new())
+    .with_id_random(ip2_draws());
     let read = |name: &str| std::fs::read_to_string(sys.join(name)).ok();
     let bytes = |name: &str| std::fs::read(sys.join(name)).ok();
 
@@ -16886,64 +16918,64 @@ pub(crate) fn manager_ip2_migration_e2e() {
             .unwrap_or_default()
     };
     assert_eq!(
-        profile("default").and_then(|p| p.server_profile),
-        Some("default".into()),
+        profile(IP2_PROFILE_DEFAULT).and_then(|p| p.server_profile),
+        Some(IP2_SERVER_DEFAULT.into()),
         "default's profile names its server profile"
     );
     assert_eq!(
-        entry_models("default"),
-        ["alpha", "beta"],
+        entry_models(IP2_PROFILE_DEFAULT),
+        [IP2_MODEL_ALPHA, IP2_MODEL_BETA],
         "the entries are the models its render held, in render order"
     );
     assert_eq!(
-        entry_models("lab"),
-        ["alpha"],
+        entry_models(IP2_PROFILE_LAB),
+        [IP2_MODEL_ALPHA],
         "alpha is in two renders: the keys are copied, not moved"
     );
     assert!(
-        entry_keys("default", "alpha")
+        entry_keys(IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA)
             .iter()
             .any(|(k, v)| k == "device" && v == "cuda0"),
         "alpha's device moved into its entry: {:?}",
-        entry_keys("default", "alpha")
+        entry_keys(IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA)
     );
     assert!(
-        entry_keys("default", "alpha")
+        entry_keys(IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA)
             .iter()
             .any(|(k, v)| k == "ctx-size" && v == "4096"),
         "the memory-sized keys move too: {:?}",
-        entry_keys("default", "alpha")
+        entry_keys(IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA)
     );
     assert!(
-        entry_keys("lab", "alpha")
+        entry_keys(IP2_PROFILE_LAB, IP2_MODEL_ALPHA)
             .iter()
             .any(|(k, v)| k == "device" && v == "cuda0"),
         "the copy under lab carries the same keys: {:?}",
-        entry_keys("lab", "alpha")
+        entry_keys(IP2_PROFILE_LAB, IP2_MODEL_ALPHA)
     );
     assert!(
-        entry_keys("default", "beta")
+        entry_keys(IP2_PROFILE_DEFAULT, IP2_MODEL_BETA)
             .iter()
             .any(|(k, v)| k == "n-cpu-moe" && v == "8"),
         "beta's n-cpu-moe moved into its entry: {:?}",
-        entry_keys("default", "beta")
+        entry_keys(IP2_PROFILE_DEFAULT, IP2_MODEL_BETA)
     );
     assert_eq!(
-        profile("unassigned").and_then(|p| p.server_profile),
-        Some("default".into()),
+        profile(IP2_PROFILE_UNASSIGNED).and_then(|p| p.server_profile),
+        Some(IP2_SERVER_DEFAULT.into()),
         "the migration-made profile is of the only server profile"
     );
     assert_eq!(
-        entry_models("unassigned"),
-        ["gamma"],
+        entry_models(IP2_PROFILE_UNASSIGNED),
+        [IP2_MODEL_GAMMA],
         "the model no render holds goes to unassigned"
     );
     assert!(
-        entry_keys("unassigned", "gamma")
+        entry_keys(IP2_PROFILE_UNASSIGNED, IP2_MODEL_GAMMA)
             .iter()
             .any(|(k, v)| k == "device" && v == "cuda1"),
         "gamma's placement is kept in its unassigned entry: {:?}",
-        entry_keys("unassigned", "gamma")
+        entry_keys(IP2_PROFILE_UNASSIGNED, IP2_MODEL_GAMMA)
     );
 
     // ── The record: the profile, the address, the gone keys ──────────────
@@ -16956,7 +16988,7 @@ pub(crate) fn manager_ip2_migration_e2e() {
     };
     assert_eq!(
         rec("default").get("InstanceProfile").map(String::as_str),
-        Some("default"),
+        Some(IP2_PROFILE_DEFAULT),
         "the record names the instance profile"
     );
     assert_eq!(
@@ -16981,7 +17013,7 @@ pub(crate) fn manager_ip2_migration_e2e() {
     );
     assert_eq!(
         rec("lab").get("InstanceProfile").map(String::as_str),
-        Some("lab"),
+        Some(IP2_PROFILE_LAB),
         "lab names its profile"
     );
     assert_eq!(
@@ -16998,28 +17030,34 @@ pub(crate) fn manager_ip2_migration_e2e() {
             .map(|s| s.keys.clone())
             .unwrap_or_default()
     };
-    assert!(pk("alpha").contains_key("model"), "the file keys stay");
+    assert!(
+        pk(IP2_MODEL_ALPHA).contains_key("model"),
+        "the file keys stay"
+    );
     for key in ["device", "ctx-size"] {
         assert!(
-            !pk("alpha").contains_key(key),
+            !pk(IP2_MODEL_ALPHA).contains_key(key),
             "{key} left the model profile: {:?}",
-            pk("alpha")
+            pk(IP2_MODEL_ALPHA)
         );
     }
     assert!(
-        !pk("beta").contains_key("n-cpu-moe"),
+        !pk(IP2_MODEL_BETA).contains_key("n-cpu-moe"),
         "n-cpu-moe left the model profile: {:?}",
-        pk("beta")
+        pk(IP2_MODEL_BETA)
     );
     assert!(
-        pk("gamma").contains_key("model") && !pk("gamma").contains_key("device"),
+        pk(IP2_MODEL_GAMMA).contains_key("model") && !pk(IP2_MODEL_GAMMA).contains_key("device"),
         "the switched-off profile merged into the pool, placement out: {:?}",
-        pk("gamma")
+        pk(IP2_MODEL_GAMMA)
     );
 
     // ── The server profiles give up the address ──────────────────────────
-    for name in ["server@default.ini", "server@lab.ini"] {
-        let sk = pai_core::ini::parse_sections(&read(name).expect(name))
+    for name in [
+        format!("server@{IP2_SERVER_DEFAULT}.ini"),
+        format!("server@{IP2_SERVER_LAB}.ini"),
+    ] {
+        let sk = pai_core::ini::parse_sections(&read(&name).expect(&name))
             .into_iter()
             .find(|s| s.id == "Server")
             .map(|s| s.keys.clone())
@@ -17030,10 +17068,12 @@ pub(crate) fn manager_ip2_migration_e2e() {
         );
     }
     assert!(
-        pai_core::ini::parse_sections(&read("server@default.ini").expect("profile"))
-            .into_iter()
-            .find(|s| s.id == "Server")
-            .map(|s| s.keys.contains_key("ModelsMax"))
+        pai_core::ini::parse_sections(
+            &read(&format!("server@{IP2_SERVER_DEFAULT}.ini")).expect("profile")
+        )
+        .into_iter()
+        .find(|s| s.id == "Server")
+        .map(|s| s.keys.contains_key("ModelsMax"))
             == Some(true),
         "the other keys stay"
     );
@@ -17085,7 +17125,8 @@ pub(crate) fn manager_ip2_resolution_e2e() {
         FakeAuthority::new(true),
         FakeResolver::lan(),
     )
-    .with_group(fakes::FakeGroup::new());
+    .with_group(fakes::FakeGroup::new())
+    .with_id_random(ip2_draws());
     let read = |name: &str| std::fs::read_to_string(sys.join(name)).ok();
 
     // The section shape a render must keep: one entry per section, id with
@@ -17126,7 +17167,7 @@ pub(crate) fn manager_ip2_resolution_e2e() {
             .into_iter()
             .find(|s| s.id == "default")
             .and_then(|s| s.keys.get("InstanceProfile").cloned()),
-        Some("default".into()),
+        Some(IP2_PROFILE_DEFAULT.into()),
         "the start migrated the install: the record names the instance profile"
     );
     assert!(
@@ -17490,7 +17531,22 @@ pub(crate) fn manager_ip2_server_profile_port_from_record_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     let _seed = ip2_seed(dir.path(), &sys);
-    let m = ip2_manager();
+    // The scripted ids: the server profiles `default`, `gamma` and `lab` (sorted,
+    // M7's order), then the models and the instance profiles of the seed.
+    let m = ip2_manager().with_id_random(
+        fakes::Draws(&[
+            [0x10, 0x00, 0x00, 0x01],
+            [0x10, 0x00, 0x00, 0x02],
+            [0x10, 0x00, 0x00, 0x03],
+            [0x20, 0x00, 0x00, 0x01],
+            [0x20, 0x00, 0x00, 0x02],
+            [0x20, 0x00, 0x00, 0x03],
+            [0x30, 0x00, 0x00, 0x01],
+            [0x30, 0x00, 0x00, 0x02],
+            [0x30, 0x00, 0x00, 0x03],
+        ])
+        .call(),
+    );
     // A profile no instance uses, with no `Port` of its own: the row keeps the
     // file's answer before and after the migration.
     std::fs::write(sys.join("server@gamma.ini"), "[Server]\nDevices = cuda0\n").expect("gamma");
@@ -17500,15 +17556,16 @@ pub(crate) fn manager_ip2_server_profile_port_from_record_e2e() {
             .map(|r| (r.id, r.port, r.instance))
             .collect()
     };
-    let want = || -> Vec<(String, u16, Option<String>)> {
+    // The rows by the profile ids the start gives: before it, the names.
+    let want = |default: &str, gamma: &str, lab: &str| -> Vec<(String, u16, Option<String>)> {
         vec![
-            ("default".to_string(), 8581, Some("default".to_string())),
+            (default.to_string(), 8581, Some("default".to_string())),
             (
-                "gamma".to_string(),
+                gamma.to_string(),
                 u16::try_from(crate::server_cfg::DEFAULT_PORT).expect("DEFAULT_PORT"),
                 None,
             ),
-            ("lab".to_string(), 8681, Some("lab".to_string())),
+            (lab.to_string(), 8681, Some("lab".to_string())),
         ]
     };
 
@@ -17516,7 +17573,7 @@ pub(crate) fn manager_ip2_server_profile_port_from_record_e2e() {
     // no `Port` and no section naming it is `DEFAULT_PORT`.
     assert_eq!(
         rows(),
-        want(),
+        want("default", "gamma", "lab"),
         "the unmigrated install: each profile file answers its own `Port`"
     );
 
@@ -17524,7 +17581,7 @@ pub(crate) fn manager_ip2_server_profile_port_from_record_e2e() {
     // Precondition: the migration ran, and the profile file gave the address up.
     assert!(
         !pai_core::ini::section_keys(
-            &std::fs::read_to_string(sys.join("server@default.ini")).expect("profile"),
+            &std::fs::read_to_string(sys.join("server@10000001.ini")).expect("profile"),
             "Server"
         )
         .into_iter()
@@ -17547,7 +17604,7 @@ pub(crate) fn manager_ip2_server_profile_port_from_record_e2e() {
     // the server-profile list phase pins).
     assert_eq!(
         rows(),
-        want(),
+        want("10000001", "10000002", "10000003"),
         "IP2 review D2: after the migration the row carries the port as the record of \
          the instance using the profile holds it, and an unused profile keeps the file's \
          own answer"
@@ -17624,20 +17681,31 @@ pub(crate) fn manager_ip2_crash_mid_migration_e2e() {
         crate::paths::redirect_for_tests(dir.path());
         let sys = crate::paths::engine_config_dir();
         let _seed = ip2_seed(dir.path(), &sys);
-        ip2_manager().start_up();
+        ip2_manager().with_id_random(ip2_draws()).start_up();
         ip2_tree(dir.path(), &sys)
     };
     assert!(
         clean.iter().any(|(name, _)| name == INSTANCES_FILE),
         "the clean migration wrote the record"
     );
+    // What a crash inside the migration leaves: the migration's own texts, taken
+    // before the re-key (M7) renames the profiles to ids. A crash in the migration
+    // cannot leave the re-keyed pool, which the re-key writes after the migration.
+    let pre = {
+        let dir = tempfile::tempdir().expect("tempdir");
+        crate::paths::redirect_for_tests(dir.path());
+        let sys = crate::paths::engine_config_dir();
+        let _seed = ip2_seed(dir.path(), &sys);
+        ip2_manager().migrate_model_files();
+        ip2_tree(dir.path(), &sys)
+    };
 
     for crash_after in [INSTANCE_PROFILES_FILE, INSTANCES_FILE] {
         let dir = tempfile::tempdir().expect("tempdir");
         crate::paths::redirect_for_tests(dir.path());
         let sys = crate::paths::engine_config_dir();
         let _seed = ip2_seed(dir.path(), &sys);
-        for (name, text) in &clean {
+        for (name, text) in &pre {
             // What the crash left: every backup the clean start wrote (they go
             // first), the pool of instance profiles (its write is the first), and
             // the record when the crash is the later one.
@@ -17655,7 +17723,7 @@ pub(crate) fn manager_ip2_crash_mid_migration_e2e() {
             clean,
             "IP2 review D4a: the fixture planted a real mid-migration state"
         );
-        ip2_manager().start_up();
+        ip2_manager().with_id_random(ip2_draws()).start_up();
         assert_eq!(
             ip2_tree_diff(&ip2_tree(dir.path(), &sys), &clean),
             Vec::<String>::new(),
@@ -17859,7 +17927,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     let _seed = ip2_seed(dir.path(), &sys);
-    let m = ip2_manager();
+    let m = ip2_manager().with_id_random(ip2_draws());
     let alice = Caller(":1.42".into());
 
     let read = |name: &str| std::fs::read_to_string(sys.join(name)).expect("read");
@@ -17907,19 +17975,19 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         got,
         vec![
             (
-                "default".to_string(),
-                "default".to_string(),
-                vec!["alpha".to_string(), "beta".to_string()]
+                IP2_PROFILE_DEFAULT.to_string(),
+                IP2_SERVER_DEFAULT.to_string(),
+                vec![IP2_MODEL_ALPHA.to_string(), IP2_MODEL_BETA.to_string()]
             ),
             (
-                "lab".to_string(),
-                "lab".to_string(),
-                vec!["alpha".to_string()]
+                IP2_PROFILE_LAB.to_string(),
+                IP2_SERVER_LAB.to_string(),
+                vec![IP2_MODEL_ALPHA.to_string()]
             ),
             (
-                "unassigned".to_string(),
-                "default".to_string(),
-                vec!["gamma".to_string()]
+                IP2_PROFILE_UNASSIGNED.to_string(),
+                IP2_SERVER_DEFAULT.to_string(),
+                vec![IP2_MODEL_GAMMA.to_string()]
             ),
         ],
         "IP3a: the list answers each profile with the server profile its section \
@@ -17928,12 +17996,15 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
 
     // ── One profile, with the pool's text as its revision ────────────────
     let one = m
-        .instance_profile(&alice, "default")
+        .instance_profile(&alice, IP2_PROFILE_DEFAULT)
         .expect("IP3a: the read");
-    assert_eq!(one.id, "default", "IP3a: the row carries its id");
+    assert_eq!(one.id, IP2_PROFILE_DEFAULT, "IP3a: the row carries its id");
     assert_eq!(
         (one.server_profile.as_str(), one.entries.as_slice()),
-        ("default", &["alpha".to_string(), "beta".to_string()][..]),
+        (
+            IP2_SERVER_DEFAULT,
+            &[IP2_MODEL_ALPHA.to_string(), IP2_MODEL_BETA.to_string()][..]
+        ),
         "IP3a: the read answers the profile's server profile and its entries"
     );
     assert_eq!(
@@ -17952,13 +18023,13 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     let record_before = record();
     for bad in ["", "Bad Id", "a_b", "../x", &"a".repeat(33)] {
         assert_eq!(
-            m.create_instance_profile(&alice, bad, "lab"),
+            m.create_instance_profile(&alice, bad, IP2_SERVER_LAB),
             Err(refused("instance-profile-bad-id", &[bad])),
             "IP3a: the id `{bad}` is no instance profile id"
         );
     }
     assert_eq!(
-        m.create_instance_profile(&alice, "default", "lab"),
+        m.create_instance_profile(&alice, IP2_PROFILE_DEFAULT, IP2_SERVER_LAB),
         Err(ManagerError::InstanceProfileExists("default".into())),
         "IP3a: a create writes over nothing: the name is taken"
     );
@@ -17976,13 +18047,13 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
 
     // The accepted create: the section, appended, every byte before it the file's.
     assert_eq!(
-        m.create_instance_profile(&alice, "edge", "lab"),
+        m.create_instance_profile(&alice, "edge", IP2_SERVER_LAB),
         Ok(()),
         "IP3a: the create of `edge` lands"
     );
     assert_eq!(
         pool(),
-        pai_core::instance_profiles::add_profile(&pool_before, "edge", "lab"),
+        pai_core::instance_profiles::add_profile(&pool_before, "edge", IP2_SERVER_LAB),
         "IP3a: the new section is appended in the pool's shape, every byte before it \
          the file's own"
     );
@@ -17994,31 +18065,31 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     assert!(
         rows()
             .iter()
-            .any(|r| r.0 == "edge" && r.1 == "lab" && r.2.is_empty()),
+            .any(|r| r.0 == "edge" && r.1 == IP2_SERVER_LAB && r.2.is_empty()),
         "IP3a: the list answers the new profile with no entry: {:?}",
         rows()
     );
 
     // ── The entry add ────────────────────────────────────────────────────
     assert_eq!(
-        m.add_instance_profile_model(&alice, "nope", "alpha"),
+        m.add_instance_profile_model(&alice, "nope", IP2_MODEL_ALPHA),
         Err(no_profile("nope")),
         "IP3a: an entry of no profile is refused, naming the profile"
     );
     assert_eq!(
-        m.add_instance_profile_model(&alice, "default", "nope"),
+        m.add_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, "nope"),
         Err(refused("no-model-profile-named", &["nope"])),
         "IP3a: an entry of no model profile is refused, naming the model"
     );
     let pool_before = pool();
     assert_eq!(
-        m.add_instance_profile_model(&alice, "default", "gamma"),
+        m.add_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, IP2_MODEL_GAMMA),
         Ok(Vec::new()),
         "IP3a: the entry add lands (IP3b 4 pins the running list it answers)"
     );
     assert_eq!(
         pool(),
-        pai_core::instance_profiles::add_entry(&pool_before, "default", "gamma"),
+        pai_core::instance_profiles::add_entry(&pool_before, IP2_PROFILE_DEFAULT, IP2_MODEL_GAMMA),
         "IP3a: the empty entry section is appended, every byte before it the file's own"
     );
     assert!(
@@ -18032,10 +18103,10 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     );
     let pool_before = pool();
     assert_eq!(
-        m.add_instance_profile_model(&alice, "default", "alpha"),
+        m.add_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA),
         Err(refused(
             "instance-profile-model-listed",
-            &["default", "alpha"]
+            &[IP2_PROFILE_DEFAULT, IP2_MODEL_ALPHA]
         )),
         "IP3b 4: the add of a model the profile already lists is refused on its own \
          conflict"
@@ -18048,28 +18119,31 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
 
     // ── The entry remove ─────────────────────────────────────────────────
     assert_eq!(
-        m.remove_instance_profile_model(&alice, "nope", "alpha"),
+        m.remove_instance_profile_model(&alice, "nope", IP2_MODEL_ALPHA),
         Err(no_profile("nope")),
         "IP3a: an entry removal of no profile is refused, naming the profile"
     );
     let pool_before = pool();
     assert!(
-        sections(&pool_before).contains(&"default/beta".to_string()),
+        sections(&pool_before).contains(&format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_BETA}")),
         "the entry `[default/beta]` is there to remove"
     );
     assert_eq!(
-        m.remove_instance_profile_model(&alice, "default", "beta"),
+        m.remove_instance_profile_model(&alice, IP2_PROFILE_DEFAULT, IP2_MODEL_BETA),
         Ok(Vec::new()),
         "IP3a: the entry removal lands (IP3b 4 pins the running list it answers)"
     );
     assert_eq!(
         pool(),
-        pai_core::ini::text::delete_section(&pool_before, "default/beta")
-            .expect("the section the pool held"),
+        pai_core::ini::text::delete_section(
+            &pool_before,
+            &format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_BETA}")
+        )
+        .expect("the section the pool held"),
         "IP3a: the entry section is cut out, every other byte the file's own"
     );
     assert!(
-        sections(&pool()).contains(&"default/alpha".to_string()),
+        sections(&pool()).contains(&format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_ALPHA}")),
         "IP3a: the removal leaves the profile's other entries: {:?}",
         sections(&pool())
     );
@@ -18080,10 +18154,10 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     );
     let pool_before = pool();
     assert_eq!(
-        m.remove_instance_profile_model(&alice, "unassigned", "beta"),
+        m.remove_instance_profile_model(&alice, IP2_PROFILE_UNASSIGNED, IP2_MODEL_BETA),
         Err(refused(
             "no-instance-profile-model",
-            &["unassigned", "beta"]
+            &[IP2_PROFILE_UNASSIGNED, IP2_MODEL_BETA]
         )),
         "IP3b 4: the remove of an entry the profile does not list is refused on its \
          own conflict"
@@ -18098,7 +18172,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     let rec = record();
     let rev = pool();
     assert_eq!(
-        m.set_instance_profile(&alice, "ghost", "default", &rev),
+        m.set_instance_profile(&alice, "ghost", IP2_PROFILE_DEFAULT, &rev),
         Err(ManagerError::NoInstance),
         "IP3a: an instance the record has no section for is refused"
     );
@@ -18108,14 +18182,14 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         "IP3a: a profile the pool has no section for is refused, naming it"
     );
     assert_eq!(
-        m.set_instance_profile(&alice, "lab", "default", "STALE TEXT"),
+        m.set_instance_profile(&alice, "lab", IP2_PROFILE_DEFAULT, "STALE TEXT"),
         Err(ManagerError::Changed),
         "IP3a: a revision the pool no longer holds is the compare-and-swap refusal"
     );
     assert_eq!(record(), rec, "IP3a: every refusal wrote no record");
     assert_eq!(pool(), rev, "IP3a: the switch never writes the pool");
     assert_eq!(
-        m.set_instance_profile(&alice, "lab", "default", &rev)
+        m.set_instance_profile(&alice, "lab", IP2_PROFILE_DEFAULT, &rev)
             .map(|_| ()),
         Ok(()),
         "IP3a: the switch of `lab` to `default` lands"
@@ -18123,7 +18197,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     let rec = record();
     assert_eq!(
         key_of(&rec, "lab", "InstanceProfile").as_deref(),
-        Some("default"),
+        Some(IP2_PROFILE_DEFAULT),
         "IP3a: the record's section names the new instance profile"
     );
     assert_eq!(
@@ -18133,7 +18207,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     );
     assert_eq!(
         key_of(&rec, "default", "InstanceProfile").as_deref(),
-        Some("default"),
+        Some(IP2_PROFILE_DEFAULT),
         "IP3a: the switch leaves every other section alone"
     );
     assert_eq!(
@@ -18249,7 +18323,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
         "IP3a: a profile the pool has no section for is refused, naming it"
     );
     assert_eq!(
-        m.delete_instance_profile(&alice, "default"),
+        m.delete_instance_profile(&alice, IP2_PROFILE_DEFAULT),
         Err(ManagerError::InstanceProfileInUse(
             "default".into(),
             "First".into()
@@ -18259,26 +18333,29 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     let pool_before = pool();
     let rec_before = record();
     assert_eq!(
-        m.delete_instance_profile(&alice, "unassigned"),
+        m.delete_instance_profile(&alice, IP2_PROFILE_UNASSIGNED),
         Ok(()),
         "IP3a: a profile no instance runs is removed"
     );
-    let after = pai_core::ini::text::delete_section(&pool_before, "unassigned/gamma")
-        .expect("the entry the pool held");
+    let after = pai_core::ini::text::delete_section(
+        &pool_before,
+        &format!("{IP2_PROFILE_UNASSIGNED}/{IP2_MODEL_GAMMA}"),
+    )
+    .expect("the entry the pool held");
     assert_eq!(
         pool(),
-        pai_core::ini::text::delete_section(&after, "unassigned").expect("the profile"),
+        pai_core::ini::text::delete_section(&after, IP2_PROFILE_UNASSIGNED).expect("the profile"),
         "IP3a: the profile and its entry sections are cut out, every other byte the \
          file's own"
     );
     assert!(
-        sections(&pool()).contains(&"default/alpha".to_string()),
+        sections(&pool()).contains(&format!("{IP2_PROFILE_DEFAULT}/{IP2_MODEL_ALPHA}")),
         "IP3a: the delete leaves every other profile and entry: {:?}",
         sections(&pool())
     );
     assert_eq!(record(), rec_before, "IP3a: the delete writes no record");
     assert!(
-        rows().iter().all(|r| r.0 != "unassigned"),
+        rows().iter().all(|r| r.0 != IP2_PROFILE_UNASSIGNED),
         "IP3a: the list no longer answers the removed profile: {:?}",
         rows()
     );
@@ -18289,7 +18366,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     // first free port at or above 8581 is 8581, and the next create takes the
     // next free one.
     assert_eq!(
-        m.create_instance(&alice, ENGINE, "newone", "lab"),
+        m.create_instance(&alice, ENGINE, "newone", IP2_PROFILE_LAB),
         Ok(8581),
         "IP3a: the create lands, answering the port it proposed"
     );
@@ -18306,7 +18383,7 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
          stand"
     );
     assert_eq!(
-        m.create_instance(&alice, ENGINE, "newtwo", "lab"),
+        m.create_instance(&alice, ENGINE, "newtwo", IP2_PROFILE_LAB),
         Ok(8582),
         "IP3a: the second create lands, answering the next port"
     );

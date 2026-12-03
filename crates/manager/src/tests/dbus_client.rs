@@ -3661,23 +3661,23 @@ pub(crate) fn manager_dbus_client_convergence_e2e() {
     // it `lab` on the profile the fixture gave it.
     write(
         "models.ini",
-        &format!("[alpha]\nmodel = {}\n", model.to_string_lossy()),
+        &format!("[a1fa0001]\nmodel = {}\n", model.to_string_lossy()),
     );
     write(
         "instances.ini",
-        "[desk]\nInstanceProfile = desk\nPort = 8581\n\n[lab]\nInstanceProfile = one\nPort = 8681\n",
+        "[desk]\nInstanceProfile = 1a5c0004\nPort = 8581\n\n[lab]\nInstanceProfile = 1a5c0003\nPort = 8681\n",
     );
     write(
         "instance-profiles.ini",
-        "[desk]\nServerProfile = desk\n\n[desk/alpha]\n\n[one]\nServerProfile = lab\n\n\
-         [one/alpha]\ndevice-draft = CUDA1\n",
+        "[1a5c0004]\nServerProfile = 5e4f0001\n\n[1a5c0004/a1fa0001]\n\n[1a5c0003]\nServerProfile = 5e4f0002\n\n\
+         [1a5c0003/a1fa0001]\ndevice-draft = CUDA1\n",
     );
     write(
-        "server@desk.ini",
+        "server@5e4f0001.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\n",
     );
     write(
-        "server@lab.ini",
+        "server@5e4f0002.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8681\nDevices = CUDA0\n",
     );
     // `desk` runs: its drift is read against the state of its unit. The cards
@@ -3793,7 +3793,7 @@ pub(crate) fn manager_dbus_client_convergence_e2e() {
     );
     assert_eq!(
         (row("desk").port, row("desk").server_profile.as_deref()),
-        (8581, Some("desk")),
+        (8581, Some("5e4f0001")),
         "IP3c review 6: the sibling method leaves the `Instances` rows as they are: the \
          record's own fields ride the old signature"
     );
@@ -3844,32 +3844,32 @@ pub(crate) fn seed_ip4a(root: &std::path::Path, sys: &std::path::Path) -> String
     };
     write(
         "models.ini",
-        &format!("[*]\ntop-p = 0.9\n\n[alpha]\nmodel = {path}\ntemp = 0.7\n\n[beta]\nmodel = {path}\ntemp = 0.3\n"),
+        &format!("[*]\ntop-p = 0.9\n\n[a1fa0001]\nmodel = {path}\ntemp = 0.7\n\n[a1fa0002]\nmodel = {path}\ntemp = 0.3\n"),
     );
     write(
         "instances.ini",
-        "[desk]\nInstanceProfile = desk-gpu\nPort = 8581\n\n[lab]\nInstanceProfile = lab-gpu\nPort = 8681\n",
+        "[desk]\nInstanceProfile = 1a5c0001\nPort = 8581\n\n[lab]\nInstanceProfile = 1a5c0002\nPort = 8681\n",
     );
     write(
-        "server@desk.ini",
+        "server@5e4f0001.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\n",
     );
     write(
-        "server@lab.ini",
+        "server@5e4f0002.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8681\nDevices = CUDA1\n",
     );
     write(
-        "server@free.ini",
+        "server@5e4f0003.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8781\nDevices = CUDA0\n",
     );
     write(
-        "server@tight.ini",
+        "server@5e4f0004.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8782\nDevices = CUDA1\n",
     );
     write(
         "instance-profiles.ini",
-        "[desk-gpu]\nServerProfile = desk\n\n[desk-gpu/alpha]\nctx-size = 131072\n\n\
-         [lab-gpu]\nServerProfile = lab\n\n[lab-gpu/alpha]\nctx-size = 131072\n",
+        "[1a5c0001]\nServerProfile = 5e4f0001\n\n[1a5c0001/a1fa0001]\nctx-size = 131072\n\n\
+         [1a5c0002]\nServerProfile = 5e4f0002\n\n[1a5c0002/a1fa0001]\nctx-size = 131072\n",
     );
     path
 }
@@ -4047,29 +4047,29 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     let lab = row_of(&moved, "lab");
     assert_eq!(
         (lab.args.first(), lab.args.get(1)),
-        (Some(&"alpha".to_string()), Some(&"lab".to_string())),
+        (Some(&"a1fa0001".to_string()), Some(&"lab".to_string())),
         "IP4a: the row carries the check's own args, naming the model and the instance profile \
          that do not fit: {moved:?}"
     );
 
     // ── The entry add and remove: the same rows, the render set of one profile ─
     let added = on("the entry add", &client, move |c| {
-        c.add_instance_profile_model("desk-gpu", "beta")
+        c.add_instance_profile_model("1a5c0001", "a1fa0002")
     })
     .expect("IP4a: the entry add lands and answers its rows");
     pin("the entry add", &added, &c, &["desk"]);
     assert!(
-        profiles().contains("[desk-gpu/beta]"),
+        profiles().contains("[1a5c0001/a1fa0002]"),
         "IP4a: the add wrote the entry of the profile `desk` runs: {}",
         profiles()
     );
     let removed = on("the entry remove", &client, move |c| {
-        c.remove_instance_profile_model("desk-gpu", "beta")
+        c.remove_instance_profile_model("1a5c0001", "a1fa0002")
     })
     .expect("IP4a: the entry removal lands and answers its rows");
     pin("the entry remove", &removed, &c, &["desk"]);
     assert!(
-        !profiles().contains("[desk-gpu/beta]"),
+        !profiles().contains("[1a5c0001/a1fa0002]"),
         "IP4a: the removal cut the entry: {}",
         profiles()
     );
@@ -4079,18 +4079,18 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     // is the record's: each is the file the write compares against.
     let pool_text = profiles();
     let switched = on("the record's switch", &client, move |c| {
-        c.set_instance_profile("desk", "lab-gpu", &pool_text)
+        c.set_instance_profile("desk", "1a5c0002", &pool_text)
     })
     .expect("IP4a: the switch lands and answers its rows");
     pin("the record's switch", &switched, &c, &["desk"]);
     assert_eq!(
         key_of(&record(), "desk", "InstanceProfile").as_deref(),
-        Some("lab-gpu"),
+        Some("1a5c0002"),
         "IP4a: the record points `desk` at the profile the client asked for"
     );
     let pool_text = profiles();
     let back_on = on("the record's switch back", &client, move |c| {
-        c.set_instance_profile("desk", "desk-gpu", &pool_text)
+        c.set_instance_profile("desk", "1a5c0001", &pool_text)
     })
     .expect("IP4a: the switch back lands and answers its rows");
     pin("the record's switch back", &back_on, &c, &["desk"]);
@@ -4106,20 +4106,20 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     // server profile. Both ask the manager nothing of the files.
     assert_eq!(
         on("the switch of no profile", &client, move |c| c
-            .set_instance_profile_server("ghost", "free")),
+            .set_instance_profile_server("ghost", "5e4f0003")),
         Err(ClientError::NoInstanceProfile("ghost".into())),
         "IP4a: a profile the pool has no section for, decoded by the client"
     );
     assert_eq!(
         on("the switch onto nothing", &client, move |c| c
-            .set_instance_profile_server("lab-gpu", "ghost")),
+            .set_instance_profile_server("1a5c0002", "ghost")),
         Err(ClientError::NoServerProfile("ghost".into())),
         "IP4a: a server profile the node has no file for, decoded by the client"
     );
-    // `lab-gpu` onto `free`, whose card is roomy: the switch converges `lab`, and
+    // `1a5c0002` onto `free`, whose card is roomy: the switch converges `lab`, and
     // the answer's rows are empty.
     let onto = on("the switch onto the roomy card", &client, move |c| {
-        c.set_instance_profile_server("lab-gpu", "free")
+        c.set_instance_profile_server("1a5c0002", "5e4f0003")
     })
     .expect("IP4a: the switch lands and answers its rows");
     pin("the switch onto the roomy card", &onto, &c, &["lab"]);
@@ -4129,15 +4129,15 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
          card finds the grown entry, so `lab` converges: {onto:?}"
     );
     assert_eq!(
-        key_of(&profiles(), "lab-gpu", "ServerProfile").as_deref(),
-        Some("free"),
+        key_of(&profiles(), "1a5c0002", "ServerProfile").as_deref(),
+        Some("5e4f0003"),
         "IP4a: the switch wrote the `ServerProfile` of the instance profile"
     );
-    // The card taken away: `desk-gpu` onto `tight`, whose card cannot hold the
+    // The card taken away: `1a5c0001` onto `tight`, whose card cannot hold the
     // render. No refusal: `desk` keeps its last good pair, drifts by nothing, and
     // arrives in `notConverged` with the memory key.
     let tight = on("the switch onto the tight card", &client, move |c| {
-        c.set_instance_profile_server("desk-gpu", "tight")
+        c.set_instance_profile_server("1a5c0001", "5e4f0004")
     })
     .expect("IP4a: a switch that takes a card away is no refusal");
     pin("the switch onto the tight card", &tight, &c, &["desk"]);
@@ -4148,7 +4148,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
          stopped its render: {tight:?}"
     );
     let back = on("the switch back", &client, move |c| {
-        c.set_instance_profile_server("desk-gpu", "desk")
+        c.set_instance_profile_server("1a5c0001", "5e4f0001")
     })
     .expect("IP4a: the switch back lands");
     pin("the switch back", &back, &c, &["desk"]);
@@ -4159,7 +4159,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
 
     // ── The entry save: a method IP4a adds, with the entry's own refusals ──
     let rev = on("the profile read", &client, move |c| {
-        c.instance_profile("desk-gpu")
+        c.instance_profile("1a5c0001")
     })
     .expect("IP4a: the profile read")
     .revision;
@@ -4172,7 +4172,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     assert_eq!(
         on("the entry save of no profile", &client, {
             let rev = rev.clone();
-            move |c| c.set_instance_profile_model("ghost", "alpha", &[], &rev)
+            move |c| c.set_instance_profile_model("ghost", "a1fa0001", &[], &rev)
         }),
         Err(ClientError::NoInstanceProfile("ghost".into())),
         "IP4a: an entry of a profile the pool has no section for, decoded by the client"
@@ -4180,17 +4180,17 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     assert_eq!(
         on("the entry save of no entry", &client, {
             let rev = rev.clone();
-            move |c| c.set_instance_profile_model("desk-gpu", "zeta", &[], &rev)
+            move |c| c.set_instance_profile_model("1a5c0001", "zeta", &[], &rev)
         }),
-        refused("no-instance-profile-model", &["desk-gpu", "zeta"]),
+        refused("no-instance-profile-model", &["1a5c0001", "zeta"]),
         "IP4a: the profile lists no such model, and the refusal names the profile and \
          the model"
     );
     assert_eq!(
         on("the entry save on a stale revision", &client, move |c| c
             .set_instance_profile_model(
-                "desk-gpu",
-                "alpha",
+                "1a5c0001",
+                "a1fa0001",
                 &[],
                 "STALE TEXT"
             )),
@@ -4200,7 +4200,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     let junk = vals(&[("ctx-size", "abc")]);
     let junk_rev = rev.clone();
     match on("the entry save of a nonsense value", &client, move |c| {
-        c.set_instance_profile_model("desk-gpu", "alpha", &junk, &junk_rev)
+        c.set_instance_profile_model("1a5c0001", "a1fa0001", &junk, &junk_rev)
     }) {
         Err(ClientError::Invalid(r)) => {
             assert_eq!(
@@ -4221,7 +4221,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
     assert_eq!(profiles(), kept, "IP4a: every refused save wrote no byte");
     let grown = vals(&[("ctx-size", "1024")]);
     let landed = on("the entry save", &client, move |c| {
-        c.set_instance_profile_model("desk-gpu", "alpha", &grown, &rev)
+        c.set_instance_profile_model("1a5c0001", "a1fa0001", &grown, &rev)
     })
     .expect("IP4a: the entry save lands over the bus");
     pin("the entry save", &landed, &c, &["desk"]);
@@ -4231,14 +4231,14 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
         "IP4a: the entry the save shrank moved the pair of the running `desk`: {landed:?}"
     );
     assert!(
-        entry("desk-gpu/alpha")
+        entry("1a5c0001/a1fa0001")
             .iter()
             .any(|(k, v)| k == "ctx-size" && v == "1024"),
-        "IP4a: the save wrote the entry of [desk-gpu/alpha]: {}",
+        "IP4a: the save wrote the entry of [1a5c0001/a1fa0001]: {}",
         profiles()
     );
     assert!(
-        entry("lab-gpu/alpha")
+        entry("1a5c0002/a1fa0001")
             .iter()
             .any(|(k, v)| k == "ctx-size" && v == "131072"),
         "IP4a: the save of one profile left the other profile's entry alone: {}",
@@ -4288,19 +4288,19 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
         // of a caller outside `pai` write nothing.
         on("the member's switch", &bff, move |c| {
             c.acting_for("alice")
-                .set_instance_profile_server("desk-gpu", "free")
+                .set_instance_profile_server("1a5c0001", "5e4f0003")
         })
         .expect("IP4a review: the member's switch lands, the bff vouching");
         assert_eq!(
-            key_of(&profiles(), "desk-gpu", "ServerProfile").as_deref(),
-            Some("free"),
+            key_of(&profiles(), "1a5c0001", "ServerProfile").as_deref(),
+            Some("5e4f0003"),
             "IP4a review: the member's `As` switch wrote the profile's `ServerProfile`"
         );
         let kept = profiles();
         assert_eq!(
             on("the switch for a name outside pai", &bff, move |c| c
                 .acting_for("bob")
-                .set_instance_profile_server("desk-gpu", "desk")),
+                .set_instance_profile_server("1a5c0001", "5e4f0001")),
             Err(ClientError::NotAuthorized),
             "IP4a review: the `As` switch of a name outside `pai` is refused"
         );
@@ -4308,7 +4308,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
         let plain = Arc::new(plain);
         assert_eq!(
             on("the switch by a caller outside pai", &plain, move |c| c
-                .set_instance_profile_server("desk-gpu", "tight")),
+                .set_instance_profile_server("1a5c0001", "5e4f0004")),
             Err(ClientError::NotAuthorized),
             "IP4a review: the plain switch of a caller outside `pai` is refused"
         );
@@ -4321,7 +4321,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
         // The entry save: the same three, and the revision the member reads is
         // the pool's text at that moment.
         let rev = on("the member's profile read", &bff, move |c| {
-            c.acting_for("alice").instance_profile("desk-gpu")
+            c.acting_for("alice").instance_profile("1a5c0001")
         })
         .expect("IP4a review: the member reads the profile, the bff vouching")
         .revision;
@@ -4334,11 +4334,11 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
         let grown_rev = rev.clone();
         on("the member's entry save", &bff, move |c| {
             c.acting_for("alice")
-                .set_instance_profile_model("desk-gpu", "alpha", &grown, &grown_rev)
+                .set_instance_profile_model("1a5c0001", "a1fa0001", &grown, &grown_rev)
         })
         .expect("IP4a review: the member's entry save lands, the bff vouching");
         assert!(
-            entry("desk-gpu/alpha")
+            entry("1a5c0001/a1fa0001")
                 .iter()
                 .any(|(k, v)| k == "ctx-size" && v == "4096"),
             "IP4a review: the member's `As` save wrote the entry: {}",
@@ -4350,7 +4350,7 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
                 let shrunk = vals(&[("ctx-size", "512")]);
                 move |c| {
                     c.acting_for("bob")
-                        .set_instance_profile_model("desk-gpu", "alpha", &shrunk, &rev)
+                        .set_instance_profile_model("1a5c0001", "a1fa0001", &shrunk, &rev)
                 }
             }),
             Err(ClientError::NotAuthorized),
@@ -4361,8 +4361,8 @@ pub(crate) fn manager_dbus_client_ip4a_e2e() {
         assert_eq!(
             on("the entry save by a caller outside pai", &plain, move |c| c
                 .set_instance_profile_model(
-                    "desk-gpu",
-                    "alpha",
+                    "1a5c0001",
+                    "a1fa0001",
                     &vals(&[("ctx-size", "512")]),
                     &junk_rev
                 )),
@@ -4422,27 +4422,27 @@ pub(crate) fn seed_ip4b(root: &std::path::Path, sys: &std::path::Path) {
     let write = |name: &str, text: &str| {
         std::fs::write(sys.join(name), text).expect(name);
     };
-    write("models.ini", &format!("[alpha]\nmodel = {path}\n"));
+    write("models.ini", &format!("[a1fa0001]\nmodel = {path}\n"));
     write(
         "instances.ini",
-        "[desk]\nInstanceProfile = desk\nHostname = 127.0.0.1\nPort = 8581\n\n\
-         [lab]\nInstanceProfile = one\nPort = 8681\n",
+        "[desk]\nInstanceProfile = 1a5c0004\nHostname = 127.0.0.1\nPort = 8581\n\n\
+         [lab]\nInstanceProfile = 1a5c0003\nPort = 8681\n",
     );
     write(
         "instance-profiles.ini",
-        "[desk]\nServerProfile = desk\n\n[desk/alpha]\n\n[one]\nServerProfile = lab\n\n\
-         [one/alpha]\ndevice-draft = CUDA1\n\n[free]\nServerProfile = free\n",
+        "[1a5c0004]\nServerProfile = 5e4f0001\n\n[1a5c0004/a1fa0001]\n\n[1a5c0003]\nServerProfile = 5e4f0002\n\n\
+         [1a5c0003/a1fa0001]\ndevice-draft = CUDA1\n\n[1a5c0005]\nServerProfile = 5e4f0003\n",
     );
     write(
-        "server@desk.ini",
+        "server@5e4f0001.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8581\nDevices = CUDA0\n",
     );
     write(
-        "server@lab.ini",
+        "server@5e4f0002.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8681\nDevices = CUDA0\n",
     );
     write(
-        "server@free.ini",
+        "server@5e4f0003.ini",
         "[Server]\nHostname = 127.0.0.1\nPort = 8781\nDevices = CUDA0\n",
     );
 }
@@ -4525,13 +4525,13 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
     };
     assert_eq!(
         (at("desk").7.as_str(), at("desk").8.as_str()),
-        ("desk", "127.0.0.1"),
+        ("1a5c0004", "127.0.0.1"),
         "IP4b: `desk`'s row names the instance profile its section runs and the host its \
          section sets: {wire:?}"
     );
     assert_eq!(
         (at("lab").7.as_str(), at("lab").8.as_str()),
-        ("one", ""),
+        ("1a5c0003", ""),
         "IP4b: `lab`'s row names its own profile, and no host is the bus's empty string: \
          {wire:?}"
     );
@@ -4597,9 +4597,9 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
             desk.display.as_str()
         ),
         (
-            Some("desk"),
+            Some("1a5c0004"),
             Some("127.0.0.1"),
-            Some("desk"),
+            Some("5e4f0001"),
             8581,
             "llama.cpp :8581"
         ),
@@ -4615,7 +4615,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
     let lab = row("lab");
     assert_eq!(
         (lab.instance_profile.as_deref(), lab.hostname.as_deref()),
-        (Some("one"), None),
+        (Some("1a5c0003"), None),
         "IP4b: a record that sets no host is answered as no host, and the profile is the \
          section's own"
     );
@@ -4648,7 +4648,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
             .collect()
     };
     let (first, port) = on("create_instance", &client, |c| {
-        c.create_instance("llama.cpp", "free", "", "", 0)
+        c.create_instance("llama.cpp", "1a5c0005", "", "", 0)
     })
     .expect("IP4b 2: a create on an empty record");
     assert_eq!(
@@ -4673,12 +4673,12 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
             key_of(&record(), &drawn[0], "ServerProfile"),
             key_of(&record(), &drawn[0], "Hostname"),
         ),
-        (Some("free"), Some("8581"), None, None),
+        (Some("1a5c0005"), Some("8581"), None, None),
         "IP4b 2: the section names the instance profile the create was given and carries \
          the port it answered: no server profile, no host"
     );
     let (_, port) = on("create_instance", &client, |c| {
-        c.create_instance("llama.cpp", "free", "", "", 0)
+        c.create_instance("llama.cpp", "1a5c0005", "", "", 0)
     })
     .expect("IP4b 2: the second create");
     assert_eq!(
@@ -4695,7 +4695,7 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
     assert!(
         drawn
             .iter()
-            .all(|id| key_of(&record(), id, "InstanceProfile").as_deref() == Some("free")),
+            .all(|id| key_of(&record(), id, "InstanceProfile").as_deref() == Some("1a5c0005")),
         "IP4b 2: both sections name the instance profile the creates were given: {drawn:?}"
     );
     assert!(

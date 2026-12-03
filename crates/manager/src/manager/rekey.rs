@@ -1,7 +1,8 @@
 //! The re-key of the node's profile ids (`ARCHITECTURE.md`, "Amendment: generated
 //! ids for every profile", the migration's steps 1 to 3 and the map): the backups,
 //! the map of old names to new ids, the fill of `manager.ini`'s models folder and
-//! the apply of the map to the files. Nothing calls it yet.
+//! the apply of the map to the files. The manager's start runs the steps in order
+//! (`manager/service.rs`, `rekey_files`).
 //!
 //! Every file this module writes is written whole: a temporary file beside it,
 //! flushed to the disk, renamed over the old one, and the directory flushed (unix).
@@ -125,13 +126,87 @@ pub fn draw_map(
     Ok(map)
 }
 
+/// Whether the re-key has anything to do in `dir`: a map on disk to finish, or a
+/// profile whose name is not a generated id. A tree of ids with no map answers
+/// `false`, so a start over it writes nothing.
+pub fn pending(dir: &Path) -> io::Result<bool> {
+    if dir.join(MAP_FILE).exists() {
+        return Ok(true);
+    }
+    if server_names(dir)?.iter().any(|name| !is_generated_id(name)) {
+        return Ok(true);
+    }
+    let models = read_text(&dir.join(MODELS_FILE))?;
+    let profiles = read_text(&dir.join(INSTANCE_PROFILES_FILE))?;
+    let kinds = [
+        section_names(&models, |id| id != "*"),
+        section_names(&profiles, |id| !id.contains('/')),
+    ];
+    Ok(kinds.iter().flatten().any(|name| !is_generated_id(name)))
+}
+
+/// Whether the fill of `manager.ini`'s `ModelsDir` is due in `dir`: the node file
+/// has no such key and a server profile of `dir` names a folder. A tree that
+/// has no profile with a folder gets no fill.
+pub fn fill_due(dir: &Path, node_file: &Path) -> io::Result<bool> {
+    if models_dir_setting(&read_text(node_file)?).is_some() {
+        return Ok(false);
+    }
+    for name in server_names(dir)? {
+        let file = dir.join(format!("server@{name}.ini"));
+        if server_models_dir(&read_text(&file)?).is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether the map `rekey-map.ini` is on disk in `dir`: the re-key is unfinished.
+pub fn map_exists(dir: &Path) -> bool {
+    dir.join(MAP_FILE).exists()
+}
+
+/// The error of a failed step on `path`: the file the step reads or writes.
+pub(super) fn io_at(path: &Path) -> impl Fn(io::Error) -> RekeyError + '_ {
+    move |e| RekeyError {
+        path: path.to_path_buf(),
+        cause: Cause::Io(e),
+    }
+}
+
+impl RekeyError {
+    /// The error as the `io::Error` the apply's callers answer.
+    fn into_io(self) -> io::Error {
+        match self.cause {
+            Cause::Io(e) => e,
+            Cause::Malformed(reason) => io::Error::new(io::ErrorKind::InvalidData, reason),
+            Cause::NoIds => io::Error::other("the random source ran out of ids"),
+        }
+    }
+}
+
+/// A backup of `file` that is not a file (a directory in its place) fails the
+/// backup: `ensure_backup` keeps whatever sits at the backup's name.
+fn check_backup(file: &Path) -> Result<(), RekeyError> {
+    let mut name = file.as_os_str().to_owned();
+    name.push(PRE_UUID);
+    let backup = PathBuf::from(name);
+    if backup.exists() && !backup.is_file() {
+        return Err(RekeyError {
+            path: backup,
+            cause: Cause::Io(io::Error::other("the backup is not a file")),
+        });
+    }
+    Ok(())
+}
+
 /// M2: the `<name>.pre-uuid` backups of the files the migration rewrites: the
 /// pools, the instance record and every `server@<id>.ini` of `dir` (a valid id),
 /// and the node file `node_file` in its own directory. A backup that is already
 /// there is kept; a file that does not exist gets none. A failed copy stops with
 /// its error. One log line names the backed-up set. Nothing is done when the map
 /// `rekey-map.ini` is already in `dir`: the backups were taken before it was drawn.
-pub fn back_up(dir: &Path, node_file: &Path) -> io::Result<()> {
+pub fn back_up(dir: &Path, node_file: &Path) -> Result<(), RekeyError> {
     if dir.join(MAP_FILE).exists() {
         return Ok(());
     }
@@ -141,15 +216,19 @@ pub fn back_up(dir: &Path, node_file: &Path) -> io::Result<()> {
         INSTANCES_FILE.to_string(),
     ];
     names.extend(
-        server_names(dir)?
+        server_names(dir)
+            .map_err(io_at(dir))?
             .into_iter()
             .map(|name| format!("server@{name}.ini")),
     );
     for name in &names {
-        ensure_backup(dir, name, None, PRE_UUID)?;
+        let file = dir.join(name);
+        check_backup(&file)?;
+        ensure_backup(dir, name, None, PRE_UUID).map_err(io_at(&file))?;
     }
     if let (Some(parent), Some(name)) = (node_file.parent(), node_file.file_name()) {
-        ensure_backup(parent, &name.to_string_lossy(), None, PRE_UUID)?;
+        check_backup(node_file)?;
+        ensure_backup(parent, &name.to_string_lossy(), None, PRE_UUID).map_err(io_at(node_file))?;
     }
     let present: Vec<&str> = names
         .iter()
@@ -176,27 +255,28 @@ pub fn fill_models_dir(
     dir: &Path,
     node_file: &Path,
     old_folder: &Path,
-) -> io::Result<Option<Fill>> {
-    let node_text = read_text(node_file)?;
+) -> Result<Option<Fill>, RekeyError> {
+    let node_text = read_text(node_file).map_err(io_at(node_file))?;
     if models_dir_setting(&node_text).is_some() {
         return Ok(None);
     }
-    let names = server_names(dir)?;
+    let names = server_names(dir).map_err(io_at(dir))?;
     let mut profiles = Vec::new();
     for name in &names {
-        let text = read_text(&dir.join(format!("server@{name}.ini")))?;
+        let file = dir.join(format!("server@{name}.ini"));
+        let text = read_text(&file).map_err(io_at(&file))?;
         profiles.push(ServerProfileFolder {
             id: name.clone(),
             models_dir: server_models_dir(&text),
         });
     }
-    let chosen = match default_server(dir, &names)? {
+    let chosen = match default_server(dir, &names).map_err(io_at(dir))? {
         Some(id) => id,
         None => names.iter().next().cloned().unwrap_or_default(),
     };
     let fill = match fill_folder(&profiles, &chosen, old_folder) {
         Some(fill) => fill,
-        None if folder_has_entries(old_folder)? => Fill {
+        None if folder_has_entries(old_folder).map_err(io_at(old_folder))? => Fill {
             dir: old_folder.to_path_buf(),
             conflicts: Vec::new(),
         },
@@ -207,7 +287,8 @@ pub fn fill_models_dir(
         &with_models_dir(&node_text, &fill.dir),
         None,
         POOL_MODE,
-    )?;
+    )
+    .map_err(io_at(node_file))?;
     let conflicts: Vec<String> = fill
         .conflicts
         .iter()
@@ -236,32 +317,46 @@ pub fn apply_map(
     map: &RekeyMap,
     write: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    check_map(map).map_err(|reason| io::Error::new(io::ErrorKind::InvalidData, reason))?;
+    apply_map_at(dir, map, write).map_err(RekeyError::into_io)
+}
+
+/// [`apply_map`], answering the file the apply failed on.
+pub fn apply_map_at(
+    dir: &Path,
+    map: &RekeyMap,
+    write: &mut dyn FnMut(&Path, &str) -> io::Result<()>,
+) -> Result<(), RekeyError> {
+    check_map(map).map_err(|reason| RekeyError {
+        path: dir.join(MAP_FILE),
+        cause: Cause::Malformed(reason),
+    })?;
     for (old, new) in &map.server {
         let old_file = dir.join(format!("server@{old}.ini"));
         let new_file = dir.join(format!("server@{new}.ini"));
         if new_file.exists() || !old_file.exists() {
             continue;
         }
-        let text = read_text(&old_file)?;
-        write(&new_file, &apply_map_server_file(&text, old))?;
+        let text = read_text(&old_file).map_err(io_at(&old_file))?;
+        write(&new_file, &apply_map_server_file(&text, old)).map_err(io_at(&new_file))?;
     }
-    rewrite_if_changed(&dir.join(INSTANCE_PROFILES_FILE), write, |text| {
+    let profiles = dir.join(INSTANCE_PROFILES_FILE);
+    rewrite_if_changed(&profiles, write, |text| {
         apply_map_instance_profiles(text, map)
-    })?;
-    rewrite_if_changed(&dir.join(MODELS_FILE), write, |text| {
-        apply_map_models(text, map)
-    })?;
-    rewrite_if_changed(&dir.join(INSTANCES_FILE), write, |text| {
-        apply_map_instances(text, map)
-    })?;
+    })
+    .map_err(io_at(&profiles))?;
+    let models = dir.join(MODELS_FILE);
+    rewrite_if_changed(&models, write, |text| apply_map_models(text, map))
+        .map_err(io_at(&models))?;
+    let record = dir.join(INSTANCES_FILE);
+    rewrite_if_changed(&record, write, |text| apply_map_instances(text, map))
+        .map_err(io_at(&record))?;
     for (old, new) in &map.server {
         let old_file = dir.join(format!("server@{old}.ini"));
         let new_file = dir.join(format!("server@{new}.ini"));
         if !old_file.exists() || !new_file.exists() {
             continue;
         }
-        if !has_name(&read_text(&new_file)?) {
+        if !has_name(&read_text(&new_file).map_err(io_at(&new_file))?) {
             eprintln!(
                 "rekey: {} kept: {} has no Name key",
                 old_file.display(),
@@ -269,21 +364,21 @@ pub fn apply_map(
             );
             continue;
         }
-        fs::remove_file(&old_file)?;
+        fs::remove_file(&old_file).map_err(io_at(&old_file))?;
         eprintln!(
             "rekey: removed old server profile file {}",
             old_file.display()
         );
     }
-    sync_dir(dir)?;
+    sync_dir(dir).map_err(io_at(dir))?;
     let map_file = dir.join(MAP_FILE);
     match fs::remove_file(&map_file) {
         Ok(()) => {
             eprintln!("rekey: map {} removed", map_file.display());
-            sync_dir(dir)
+            sync_dir(dir).map_err(io_at(dir))
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+        Err(e) => Err(io_at(&map_file)(e)),
     }
 }
 

@@ -1081,6 +1081,9 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// name per file is never shared). Taken only after the authorization:
     /// a caller polkit is still asking about holds up nobody.
     writing: std::sync::Mutex<()>,
+    /// Set when the re-key of the profile ids (M7) failed at the start, so M8
+    /// skips itself on it ([`Self::rekey_failed`]).
+    rekey_failed: std::sync::atomic::AtomicBool,
     /// The instances the last render pass found not converged, in the pass's
     /// order, each with the keyed fit check that stopped its pair. Memory only
     /// (`ARCHITECTURE.md` "Convergence": not converged is derived, recomputed at
@@ -1110,6 +1113,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // [`Self::with_id_random`].
             id_random: Box::new(os_random()),
             writing: std::sync::Mutex::new(()),
+            rekey_failed: std::sync::atomic::AtomicBool::new(false),
             not_converged: std::sync::Mutex::new(Vec::new()),
         }
     }
@@ -3848,8 +3852,88 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// land, for the caller to report as it logs (Linux `dbus::serve`, Windows
     /// `windows::entry`).
     pub fn start_up(&self) -> Vec<(String, ManagerError)> {
-        self.report_migrations(&self.migrate_model());
-        self.render_failures()
+        let migrated = self.migrate_model();
+        self.report_migrations(&migrated);
+        let renders = if migrated.is_empty() {
+            self.rekey_profiles()
+        } else {
+            // The re-key does not run over a migration that failed: M8 skips too.
+            self.rekey_failed
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            true
+        };
+        if renders {
+            self.render_failures()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether the re-key of the profile ids (M7) failed at the start, so M8 skips
+    /// itself.
+    pub fn rekey_failed(&self) -> bool {
+        self.rekey_failed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// M7 (`ARCHITECTURE.md`, "Amendment: UR2, F2c, F3b, F3c, F5 and UL0
+    /// resliced", item 16): the re-key of the profile ids, under the `writing`
+    /// lock, after the migration. A failure is reported as a migration failure
+    /// on the file that failed, the log and the action record, and sets
+    /// [`Self::rekey_failed`]; the rest of the start goes on. Answers whether the
+    /// render pass may run: not after a failure that left the map on disk, so the
+    /// instances keep the pair they converged on until the retry finishes.
+    fn rekey_profiles(&self) -> bool {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = crate::paths::engine_config_dir();
+        let node = crate::paths::manager_ini();
+        match self.rekey_files(&dir, &node) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("{}", e.log_line());
+                let error = match &e.cause {
+                    super::rekey::Cause::Io(io) => io.kind(),
+                    super::rekey::Cause::Malformed(_) => std::io::ErrorKind::InvalidData,
+                    super::rekey::Cause::NoIds => std::io::ErrorKind::Other,
+                };
+                let name = e
+                    .path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                self.report_migrations(&[MigrationFailure { name, error }]);
+                self.rekey_failed
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                !super::rekey::map_exists(&dir)
+            }
+        }
+    }
+
+    /// The steps of M7 over the pools in `dir` and the node file `node`: the
+    /// backups (M2), the fill of `ModelsDir` (M3), the map (M1) and its apply
+    /// (M4). A tree with no old name and no fill due is left alone; the fill
+    /// also runs over a tree of ids that has a folder to fill from.
+    fn rekey_files(
+        &self,
+        dir: &std::path::Path,
+        node: &std::path::Path,
+    ) -> Result<(), super::rekey::RekeyError> {
+        use super::rekey::io_at;
+        let renamed = super::rekey::pending(dir).map_err(io_at(dir))?;
+        if !renamed && !super::rekey::fill_due(dir, node).map_err(io_at(node))? {
+            return Ok(());
+        }
+        if renamed {
+            super::rekey::back_up(dir, node)?;
+        }
+        super::rekey::fill_models_dir(dir, node, &crate::paths::instance_models_dir())?;
+        if renamed {
+            let mut draws = std::iter::from_fn(|| (self.id_random)()).take(ID_DRAW_MAX);
+            let map = super::rekey::draw_map(dir, &mut draws)?;
+            let mut write = |path: &std::path::Path, text: &str| {
+                super::rekey::write_rekeyed(path, text, &*self.group)
+            };
+            super::rekey::apply_map_at(dir, &map, &mut write)?;
+        }
+        Ok(())
     }
 
     /// The model data model migration of [`pai_core::migrate_model`], taken
