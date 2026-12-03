@@ -193,7 +193,7 @@ as a set: the server file and the pool only when `instances.ini` is missing, so 
 without the pool the data model reads (IP8, c828957d: `installer/llama.cpp.wxs`'s
 `LLAMA_INSTANCE_RECORD_FOUND` AppSearch). As on Linux the manager reads the server file with pai's
 defaults for every other key and rewrites it in pai's template at its first write. The instance
-`default` therefore exists from the engine's install.
+`default` therefore exists from the engine's install, until the manager's first start re-keys it (the migration's re-key, M8: built, not installed).
 
 **The framework's MSI installs the `private-ai-manager` service.** It is `pai-manager.exe serve` as
 LocalSystem, started at boot and restarted after a failure; it runs each instance as its own
@@ -204,12 +204,12 @@ serves `pai` and the web service over `\\.\pipe\private-ai-manager`. The instanc
 through `HKLM\Software\llama.cpp` `InstallDir` (a tree build's own wins). `%ProgramData%\llama.cpp\`
 holds `config\` (the instances' server and model profile files, which users reach only through the
 manager), `logs\` (each instance's `llama-server@<id>.log`), `models\` and `state\`, each folder with a
-protected DACL. An instance whose server profile (`server@<profile>.ini`, the one its record names) leaves `ModelsDir` or `StateDir` unset uses
-`models\` or `state\<id>` there (the state root with the instance's id, `launch::instance_command`),
-not the profile of the account it runs under, and runs in `state\`; no save leaves both set: a server
-save, a model profile save and a Hugging Face download write neither
-
-`ModelsDir` (`server_cfg::seeds_models_dir`; the same on Linux). A removal, a repair or the old half of an upgrade of the framework runs `pai-manager
+protected DACL. An instance whose server profile (`server@<profile>.ini`, the one its record names) leaves `StateDir` unset uses
+`state\<id>` there (the state root with the instance's id, `launch::instance_command`), not the profile of the account it
+runs under, and runs in `state\`. The node's models folder is `manager.ini`'s `[Node] ModelsDir` when set, else
+`%ProgramData%\private-ai\models` (a profile's `ModelsDir` is not read under the manager, F5). No save writes either one
+when the user has not set it, and a Hugging Face download or a model profile save writes no `ModelsDir`
+(`server_cfg::seeds_models_dir`; the same on Linux). A removal, a repair or the old half of an upgrade of the framework runs `pai-manager
 uninstall-services` to delete the instances' services, which the manager creates at run time and
 Windows Installer does not know; the new manager recreates them.
 
@@ -435,7 +435,7 @@ still wins over RUNPATH. That no file is opened under the dists or the build tre
 RUNPATH; it has not been repeated with the absolute one.
 
 **The one config file shipped is `core`'s PAM service (below); `llama.cpp` ships its defaults.** The server profile files
-(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool), the model profile pool
+(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool; the profile's id is generated, `server@<8 hex digits>.ini`, once the manager's re-key of the profile ids has run, M7, built and not installed), the model profile pool
 (`models.ini`), the instance profile pool (`instance-profiles.ini`) and the instance record (`instances.ini`,
 which instance profile each instance runs and the address it listens on) are the
 engine's, in `/etc/llama.cpp/`
@@ -446,9 +446,7 @@ empty `models.ini`, the instance profile pool `instance-profiles.ini` with one `
 naming `ServerProfile = default`, and `instances.ini` with one `[default]` section naming
 `InstanceProfile = default` and the address `Hostname = localhost` and `Port = 9931`. The server file
 holds starting values only, and on Linux no key at all: a `[Server]` section with no `ModelsDir`
-(F4b). An instance whose `ModelsDir` is unset uses the shared `/var/lib/llama.cpp/models` (0755, which
-the engine's tmpfiles.d entry `usr/lib/tmpfiles.d/llama.cpp.conf` creates), or the folder of
-`manager.ini`'s `[Node] ModelsDir` when that names one (`crates\README.md`, "Through the manager").
+(F4b). An instance whose `ModelsDir` is unset uses the folder of `manager.ini`'s `[Node] ModelsDir` when that names one, else `/var/lib/private-ai/models` (`crates\README.md`, "Through the manager").
 The file sets no `StateDir`, so each instance keeps its
 snapshots in a folder of its own, `paths::instance_state_dir()` with the instance's id, the folder
 the launch fills in and creates when the snapshot toggle is on (`slot_state::ensure_dir`, before
@@ -464,7 +462,7 @@ pool alone hands the manager's migration a written `[default]` with no entries, 
 keeps a profile already written while it strips the moved keys out of `models.ini`, so `default`'s
 placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are
 copied under `$DPKG_ROOT`, the server file 0644 there, the host's groups not asked for. The
-instance `default` therefore exists from the first install, named by the record. No file is moved
+instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: built, not installed). No file is moved
 from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
 `~/.config/llama.cpp/` and `~/.local/share/llama.cpp/` there at its first start

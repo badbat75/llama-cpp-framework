@@ -130,8 +130,8 @@ runtime (axum).
 | --- | --- |
 | `GET /api/version` | `{"version": "<framework version>", "name": "<host name>", "os": {"name": <text|null>, "version": <text|null>, "kernel": <text|null>}}` (e52480d: `name` as `GET /api/node` answers it, `os` read by the bff itself with `pai_core::host::os`, the machine the bff runs on), for a signed-in user; 401 `session-required` with no session, the manager not asked. The read asks the manager nothing and leaves the session's idle deadline where it was |
 | `GET /api/instances` | `[{"id": "<id>", "label": "<text>|null", "engine": "llama.cpp", "serverProfile": "<profile>|null", "state": "<state>", "port": <n>, "tags": [<text>, ...], "instanceTags": [<text>, ...], "boot": <bool>, "removable": <bool>, "instanceProfile": "<profile>|null", "hostname": "<host>|null", "converged": <bool>, "reason": {"key", "args"}|null, "pendingRestart": <bool>}]` from `private-ai-manager`, for a signed-in user; 401 `session-required` with no session, the manager not connected to. The session gates the read and is not its principal: the list, the states, the server profiles, the ports, the tags, the labels and the start-at-boot flag are what the manager answers of the bff's own account, and the idle deadline stays where it was, the page polling this read ([below](#the-instances-from-the-manager)) |
-| `POST /api/instances` | `{"engine", "instanceProfile"}` in, both strings, and an optional `label` (text): 201 `{"id", "port"}` with the id the manager drew and the port it picked from the range, once the manager wrote the instance, for a signed-in user, as that user, under the write's 15 s. An optional `id` is read for its shape and not sent: no id of the body reaches the manager. A body that is not those strings, and a body that still names `serverProfile`, are 400 `instance-malformed`, the manager not connected to; every rule of the instance itself is the manager's and keeps its key ([below](#creating-and-removing-an-instance)) |
-| `DELETE /api/instances/{id}` | 204 with no body once the manager took the instance away, for a signed-in user, as that user, under the write's 15 s: 409 `instance-protected` `[id]` for `default` and `instance-running` `[id]` for one that is up, 404 `client-no-instance` for an id the record does not name ([below](#creating-and-removing-an-instance)) |
+| `POST /api/instances` | `{"engine", "instanceProfile"}` in, both strings, and an optional `label` (text): 201 `{"id", "port"}` with the id the manager drew and the port it picked from the range, once the manager wrote the instance, for a signed-in user, as that user, under the write's 15 s. An optional `id` must be a string when present and is never checked or sent: no id of the body reaches the manager. A body that is not those strings, and a body that still names `serverProfile`, are 400 `instance-malformed`, the manager not connected to; every rule of the instance itself is the manager's and keeps its key ([below](#creating-and-removing-an-instance)) |
+| `DELETE /api/instances/{id}` | 204 with no body once the manager took the instance away, for a signed-in user, as that user, under the write's 15 s: 409 `instance-running` `[display name]` for one that is up and `instance-rekeying` `[display name]` for one the manager is moving (M8), 404 `client-no-instance` for an id the record does not name ([below](#creating-and-removing-an-instance)) |
 | `PUT /api/instances/{id}/profile` | `{"instanceProfile": "<name>"}` in: 200 with the affected answer `{"running", "notConverged"}`, for a signed-in user, as that user, under the write's 15 s: 400 `profile-malformed` for a body that is not that one string, 404 `client-no-instance` for an id the record does not name, 422 `no-instance-profile-named` for a pool with no such section, 409 `stale-revision` and 409 `address-in-use` ([below](#the-instances-profile-and-address)) |
 | `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in, the port a string and a `null` host the empty host: 200 with the affected answer, for a signed-in user, as that user, under the write's 15 s: 400 `address-malformed`, 404 `client-no-instance`, 422 `invalid-port` and 422 `invalid-hostname`, 409 `stale-revision` and 409 `address-in-use` ([below](#the-instances-profile-and-address)) |
 | `GET /api/node` | `{"name": "<host name>", "api": "/api", "version": "<framework version>", "engines": [{"engine": "<engine>", "version": <text|null>, "backends": [{"name": "<suffix>", "version": <text|null>}]}], "os": {...}|null, "vulkan": "ok"|"none"|"failed"|null, "gpus": [...]|null}`, for a signed-in user, the last three from the manager's `NodeInfoAs` as that user (e52480d); 401 `session-required` with no session, the manager not asked. It leaves the session's idle deadline where it was ([below](#the-node)) |
@@ -202,6 +202,11 @@ session got then; the read answers 401 `session-required` now and the Overview i
 
 ## The instances from the manager
 
+An instance's id is 8 lowercase hex digits the manager draws (`pai_core::ids::generate_id`). The display name is
+the record's `Label`, else `<engine> :<port>` (`ids::instance_display`), and a refusal's `args` carry that name. The
+rows below carry no `display` field (the UL2 contract named one; the list does not answer it): the id is in
+every row for the links, and the `label` is the only name a row carries.
+
 `GET /api/instances` asks `private-ai-manager` for `ListInstances` and `Instances`, then `Status` of
 each instance, and `GET /api/profiles/server` asks `ServerProfiles` ([below](#the-server-profile-pool)):
 the four calls the manager answers without authorization. What the bff calls beyond them is
@@ -253,11 +258,8 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
   and fails nothing: the list is answered in full, and the page shows no start-at-boot row for that
   tile. `GET /api/instances/{id}/boot` stays: the instance page reads it, and reads it again after a
   write.
-- **`removable` is the page's offer to remove the instance**: false only for `default`, the id the
-  engine's install writes and the removal refuses (`instances::removable` in
-  `crates/bff/src/instances.rs`, whose `PROTECTED_INSTANCE` is the id the manager protects in
-  `service.rs`), whatever its state: whether it runs is `state`, and the removal refuses a running one
-  anyway ([below](#creating-and-removing-an-instance)).
+- **`removable` is `true` on every row**: the list answers the literal (`crates/bff/src/lib.rs`), since the manager
+  protects no id any more (M8). The removal refuses a running instance anyway ([below](#creating-and-removing-an-instance)).
 - **`instanceProfile` and `hostname` are the record's two names** (IP4d, 870fa961, the manager's rows
   carrying them since IP4b, 4db952c7, protocol `4`): the instance profile the instance's section of
   `instances.ini` binds, and the `Hostname` of that section, each `null` when the record carries
@@ -445,8 +447,8 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the Node inf
   device list's, `control` asked quietly), in a blocking task over one connect, on the read's 5 s
   `MANAGER_TIMEOUT`, its failures the model profile reads' (`model_profiles::read_answer`). The
   document is the manager's reply sent as it arrived: `source` is `"local"`, `dir` the models folder
-  as an absolute path (`paths::instance_models_dir`: `/var/lib/llama.cpp/models` on Linux,
-  `%ProgramData%\llama.cpp\models` on Windows), `files` one `{"path", "size", "shards", "category"}`
+  as an absolute path (`manager.ini`'s `[Node] ModelsDir`, else `paths::default_models_dir`:
+  `/var/lib/private-ai/models` on Linux, `%ProgramData%\private-ai\models` on Windows), `files` one `{"path", "size", "shards", "category"}`
   per `.gguf` under it (`path` the full path as the walk spells it, the text a model profile's
   `model` key carries, `size` the bytes of that row's file, `shards` its shard count (1 for a single
   file), `category` the first subfolder under `dir` or `null`), and `truncated`. The walk is the
@@ -512,7 +514,8 @@ connect to the manager. `PUT` of the same path saves it ([below](#saving-the-ser
 is the server profile the record names for the instance, `server@<server_profile>.ini`
 (`profile_file`): the route asks `Instances()` before any file and never opens one named after the id,
 so an id the record does not list, and a section naming no profile, are 404 with nothing read. The
-shipped record has `[default]` with `ServerProfile = default`, so the shipped instance's file is
+shipped record has `[default]` with `ServerProfile = default` (the re-key of the id migration, built and not yet
+installed, renames it), so the shipped instance's file is
 `server@default.ini`, and a save there is judged as a profile in use (a `server@<x>.ini` no
 section names as its profile is a spare profile, judged against nothing,
 [crates/README.md](../README.md#through-the-manager-linux-windows)).
@@ -568,7 +571,7 @@ guide).
 - **`defaults`**: `Port` `server_cfg::DEFAULT_PORT`, `ModelsMax` and `ModelsMemoryMargin`
   `server_cfg::DEFAULT_MODELS_MAX` and `DEFAULT_MODELS_MEMORY_MARGIN` (the server page uses
   the same), `OpencodeBaseUrl` the URL derived from the saved `Hostname` and `Port` even when the file
-  overrides it, `ModelsDir` the instance's (`paths::instance_models_dir`), `StateDir` the instance's own folder
+  overrides it, no `ModelsDir` (the folder is the node's), `StateDir` the instance's own folder
   (`paths::instance_state_dir()` joined with the id), never the bff account's.
 - **`limits`**: `[min, max]` of `Port`, `ModelsMax` and `ModelsMemoryMargin` as the manager checks
   them (`checks::server_int_range`), and of `Threads` and `ThreadsBatch` 1 to the logical CPU count
@@ -590,8 +593,9 @@ guide).
 ### Saving the server file
 
 `PUT /api/instances/{id}/server` (`server.rs` `save`) is the Server form's save, as the signed-in
-user. The body is `{"revision", "values"}`: the revision the GET answered and the 22 typed values, `Tags` a list of
-strings.
+user. The body is `{"revision", "values"}`: the revision the GET answered and the 21 typed values, `Tags` a list of
+strings. A `ModelsDir` in the values is ignored and the save drops that line: the node's folder is `manager.ini`'s
+([crates/README.md](../README.md#through-the-manager-linux-windows)), not a profile's.
 The body becomes the file's text through the one fields table the GET reads with, and passes
 `pai_core::server_cfg::check` with this machine's CPU count, all before any manager is connected
 to: a body that is not that JSON, or a value of the wrong type, is 400 `server-malformed`; a check
@@ -1336,14 +1340,14 @@ and their order: [crates/README.md](../README.md#through-the-manager-linux-windo
 
 | Route | Answers |
 | --- | --- |
-| `POST /api/instances` | `{"engine", "instanceProfile"}` in, two strings, and `label` (text) optional. The body's `id` is read for its shape and not sent. 201 `{"id", "port"}` with the id the manager drew and the port the manager picked from the range, the instance's address with no second read, and the instance inactive: it has no model profile and its start at boot is off. 400 `instance-malformed` with no args, when the body is not JSON, not an object, missing one of the three keys, one of them not text, **or the body names `serverProfile` at all**: that is the key of the create this one replaced, and a body carrying it is refused, never read as the instance profile that supersedes it. The manager is not connected to. A body over 64 KiB is the extractor's 413 `payload-too-large`, after the session check ([above](#saving-the-server-file)). 422 `unknown-engine` `[engine]` with `field` `engine`, 422 `instance-bad-id` `[id]` with `field` `id` (the instance-id rule: 1 to 32 of `a-z`, `0-9` and `-`, starting with a letter or a digit), 422 `no-instance-profile-named` `[name]` naming the bind the body asks for, the manager refusing a name `instance-profiles.ini` has no section for, 404 `client-no-server-profile` `[name]` and 409 `client-server-profile-in-use` `[profile, instance]` naming the server profile the instance profile names, one step behind, 409 `address-in-use` `[the other instance]` when that address is the address of another instance, 422 `invalid-hostname` `[host]` when its host is a name this machine cannot look up, 503 `no-free-port` `[first, last]` naming the two ends of the range when the node holds a port at every one of them, 409 `instance-exists` `[id]` for an id the record already has a section for. Any other check the manager ran keeps its own key and values, as a 422 with no `field`. 503 `client-unavailable` with no manager, or a 15 s that ran out before the call was handed over; 504 `client-timeout` after it (below). 502 `client-service-failed` with no args when the service manager refused, 502 `client-other` with no args for anything else the manager failed as. |
-| `DELETE /api/instances/{id}` | 204 with no body. 409 `instance-protected` `[id]` for `default`, 409 `instance-running` `[id]` for an instance that is up, 404 `client-no-instance` with no args for an id the record does not name and for an id that is not a name at all (the manager's `InvalidId`), 503 `client-unavailable` and 504 `client-timeout` as for the create, and the two 502s as above. A removal is refused while the instance runs, so the caller stops it first; the fe does not ask, its Remove is offered for a stopped one. |
+| `POST /api/instances` | `{"engine", "instanceProfile"}` in, two strings, and `label` (text) optional. An `id` in the body must be a string if present and is never checked or sent. 201 `{"id", "port"}` with the id the manager drew and the port the manager picked from the range, the instance's address with no second read, and the instance inactive: it has no model profile and its start at boot is off. 400 `instance-malformed` with no args, when the body is not JSON, not an object, missing one of the three keys, one of them not text, **or the body names `serverProfile` at all**: that is the key of the create this one replaced, and a body carrying it is refused, never read as the instance profile that supersedes it. The manager is not connected to. A body over 64 KiB is the extractor's 413 `payload-too-large`, after the session check ([above](#saving-the-server-file)). 422 `unknown-engine` `[engine]` with `field` `engine`, 422 `no-instance-profile-named` `[name]` naming the bind the body asks for, the manager refusing a name `instance-profiles.ini` has no section for, 404 `client-no-server-profile` `[name]` and 409 `client-server-profile-in-use` `[profile, instance]` naming the server profile the instance profile names, one step behind, 409 `address-in-use` `[the other instance]` when that address is the address of another instance, 422 `invalid-hostname` `[host]` when its host is a name this machine cannot look up, 503 `no-free-port` `[first, last]` naming the two ends of the range when the node holds a port at every one of them, 409 `instance-exists` `[id]` for an id the record already has a section for. Any other check the manager ran keeps its own key and values, as a 422 with no `field`. 503 `client-unavailable` with no manager, or a 15 s that ran out before the call was handed over; 504 `client-timeout` after it (below). 502 `client-service-failed` with no args when the service manager refused, 502 `client-other` with no args for anything else the manager failed as. |
+| `DELETE /api/instances/{id}` | 204 with no body. 409 `instance-running` `[display name]` for an instance that is up, 409 `instance-rekeying` `[display name]` while the manager moves it (M8), 404 `client-no-instance` with no args for an id the record does not name and for an id that is not a name at all (the manager's `InvalidId`), 503 `client-unavailable` and 504 `client-timeout` as for the create, and the two 502s as above. A removal is refused while the instance runs, so the caller stops it first; the fe does not ask, its Remove is offered for a stopped one. |
 
 - **The checks are the manager's and the bff keeps the key.** `instance-bad-id`, `instance-exists`,
-  `instance-protected`, `instance-running` and `unknown-engine` are keys of
-  `crates/core/strings/cli.toml`, and the manager's refusal names in `args` the value it refused. Two
-  refusals carry a `field`, the two of a value of the create form: `unknown-engine` marks `engine` and
-  `instance-bad-id` marks `id`. The rest answer with none: a server profile that is not there, a
+  `instance-rekeying`, `instance-running` and `unknown-engine` are keys of
+  `crates/core/strings/cli.toml`, and the manager's refusal names in `args` the value it refused. The one
+  refusal of the create form's values that carries a `field` is `unknown-engine`, which marks `engine`; the bff sends
+  no `id`, so `instance-bad-id` reaches no route. The rest answer with none: a server profile that is not there, a
   profile a running instance holds, an address in use, a host that does not resolve and an id already
   in the record are not about a value of the form.
 - **Both write as the signed-in user, and a refusal of the user ends the session**, exactly as the
@@ -1362,7 +1366,7 @@ and their order: [crates/README.md](../README.md#through-the-manager-linux-windo
 - **The create is on the write's 15 s, not the reads' 5 s**: the create checks the address of the
   instance profile it binds, whose refusals name a host that does not resolve, an address another
   instance holds, and a port range with nothing free in it ([below](#the-instances-profile-and-address)).
-- **`crates/bff/tests/instances.rs` is 49 tests** over these two routes and the `removable` of the
+- **`crates/bff/tests/instances.rs` is 54 tests** over these two routes and the `removable` of the
   list: the shape of the replies, the exact `args` of each key, the 422 with a `field` and the 409
   without one, the 504 of a manager lost after the write was handed over, and the 403 that ends the session.
   A refusal test asserts the `args` and, where the key has one, the `field`: that is all the fe has to
