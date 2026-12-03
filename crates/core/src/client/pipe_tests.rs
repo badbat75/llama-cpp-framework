@@ -2625,3 +2625,170 @@ fn gw2b_a_key_frame_that_is_no_answer_is_refused_without_its_text() {
         assert!(!format!("{err:?}").contains("LEAK"), "{reply}: {err:?}");
     }
 }
+
+// ── GW2b2: the gateway's configuration over the pipe client ─────────
+
+/// The reply of `GatewayConfig`: one running instance with one model, one
+/// stopped with none. Keys carry an id and a hash, nothing else.
+fn config_reply() -> Value {
+    json!({
+        "revision": "r1",
+        "keys": [{"id": "0a1b2c3d", "sha256": "ab".repeat(32)}],
+        "options": {},
+        "backends": [
+            {
+                "name": "llama.cpp-0a1b2c3d",
+                "address": "127.0.0.1:8580",
+                "state": "running",
+                "group": null,
+                "startable": false,
+                "models": [{"name": "qwen", "profile": "20000001"}]
+            },
+            {
+                "name": "llama.cpp-5e6f7a8b",
+                "address": "127.0.0.1:8581",
+                "state": "stopped",
+                "group": null,
+                "startable": false,
+                "models": []
+            }
+        ]
+    })
+}
+
+/// The request is the plain frame `{"method": "GatewayConfig"}`, and the
+/// answer decodes to every field of the reply.
+#[test]
+fn gw2d_the_gateway_config_request_is_a_plain_frame_and_decodes_every_field() {
+    let (client, sent) = client_on(input(&[json!({"ok": config_reply()})]));
+    assert_eq!(
+        client.gateway_config(),
+        Ok(crate::client::GatewayConfig {
+            revision: "r1".into(),
+            keys: vec![crate::client::GatewayKey {
+                id: "0a1b2c3d".into(),
+                sha256: "ab".repeat(32),
+            }],
+            options: json!({}),
+            backends: vec![
+                crate::client::GatewayBackend {
+                    name: "llama.cpp-0a1b2c3d".into(),
+                    address: "127.0.0.1:8580".into(),
+                    state: "running".into(),
+                    group: None,
+                    startable: false,
+                    models: vec![crate::client::GatewayModel {
+                        name: "qwen".into(),
+                        profile: "20000001".into(),
+                    }],
+                },
+                crate::client::GatewayBackend {
+                    name: "llama.cpp-5e6f7a8b".into(),
+                    address: "127.0.0.1:8581".into(),
+                    state: "stopped".into(),
+                    group: None,
+                    startable: false,
+                    models: vec![],
+                },
+            ],
+        })
+    );
+    assert_eq!(sent_frames(&sent), vec![json!({"method": "GatewayConfig"})]);
+}
+
+/// The gateway's account refused by the manager is its refusal, decoded.
+#[test]
+fn gw2d_a_refused_gateway_config_is_decoded_as_its_refusal_key() {
+    let reply = json!({"error": {
+        "name": "org.privateai.Manager1.Error.NotAuthorized",
+        "message": "NotAuthorized",
+    }});
+    let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+    assert_eq!(
+        client.gateway_config(),
+        Err(crate::client::ClientError::NotAuthorized)
+    );
+}
+
+/// A reply that is no complete configuration is refused, its body never in
+/// the error's Debug, and no empty configuration is answered for it.
+#[test]
+fn gw2d_a_gateway_config_reply_that_is_no_configuration_is_refused_without_its_body() {
+    // The control: the whole reply decodes, so a refusal below is the reply's shape.
+    let (control, _) = client_on(input(&[json!({"ok": config_reply()})]));
+    assert!(
+        control.gateway_config().is_ok(),
+        "the control reply decodes"
+    );
+    let mut bad_keys = config_reply();
+    bad_keys["keys"] = json!("LEAK");
+    let mut key_without_hash = config_reply();
+    key_without_hash["keys"] = json!([{"id": "0a1b2c3d", "LEAK": 1}]);
+    let mut bad_startable = config_reply();
+    bad_startable["backends"][0]["startable"] = json!("LEAK");
+    let mut bad_model = config_reply();
+    bad_model["backends"][0]["models"] = json!(["LEAK"]);
+    for reply in [
+        json!({"ok": null}),
+        json!({"ok": {"revision": "LEAK"}}),
+        json!({"key": "LEAK"}),
+        bad_keys,
+        key_without_hash,
+        bad_startable,
+        bad_model,
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        let err = client.gateway_config().expect_err("no configuration");
+        assert!(!format!("{err:?}").contains("LEAK"), "{reply}: {err:?}");
+    }
+}
+
+/// An answer past the bound keeps its first rows in id order, never a row after
+/// a left-out one, and every key; an answer within the bound is unchanged.
+#[test]
+fn gw2d_an_answer_past_the_bound_keeps_its_first_rows_and_every_key() {
+    use crate::client::{bound_gateway_answer, GATEWAY_ANSWER_MAX_BYTES};
+    let keys: Vec<Value> = (0..64)
+        .map(|i| json!({"id": format!("{i:08x}"), "sha256": "ab".repeat(32)}))
+        .collect();
+    let backends: Vec<Value> = (0..4000)
+        .map(|i| {
+            json!({
+                "name": format!("llama.cpp-{i:08x}"),
+                "address": "127.0.0.1:8580",
+                "state": "running",
+                "group": null,
+                "startable": false,
+                "models": [{"name": "a-model-with-a-long-display-name", "profile": "20000001"}]
+            })
+        })
+        .collect();
+    let answer = json!({"revision": "r1", "keys": keys, "options": {}, "backends": backends});
+    let bounded = bound_gateway_answer(answer.clone(), GATEWAY_ANSWER_MAX_BYTES);
+    assert!(
+        bounded.to_string().len() <= GATEWAY_ANSWER_MAX_BYTES,
+        "GW2b2: the answer is within 512 KiB: {} bytes",
+        bounded.to_string().len()
+    );
+    assert_eq!(
+        bounded["keys"], answer["keys"],
+        "GW2b2: every key is kept, past the bound too"
+    );
+    let kept = bounded["backends"].as_array().expect("the rows");
+    assert!(
+        !kept.is_empty() && kept.len() < 4000,
+        "GW2b2: some rows are left out, and some are kept: {}",
+        kept.len()
+    );
+    assert_eq!(
+        kept.as_slice(),
+        &answer["backends"].as_array().expect("the rows")[..kept.len()],
+        "GW2b2: the kept rows are the first ones, in id order"
+    );
+    let small = json!({"revision": "r1", "keys": [], "options": {}, "backends": []});
+    assert_eq!(
+        bound_gateway_answer(small.clone(), GATEWAY_ANSWER_MAX_BYTES),
+        small,
+        "GW2b2: an answer within the bound is unchanged"
+    );
+}

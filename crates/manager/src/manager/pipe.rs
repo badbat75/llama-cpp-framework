@@ -174,6 +174,8 @@ enum Request {
     HfCredentials,
     /// `expected`, `record`: the compare and swap of a refresh (M5b).
     RefreshHfToken(String, String),
+    /// The gateway's configuration, answered to the gateway's account alone (GW2b2).
+    GatewayConfig,
     /// `name`: creates a gateway key, answered once with its text (GW2b).
     CreateApiKey(String, Option<Principal>),
     /// Every gateway key's id, name, creator and creation time, never its hash.
@@ -563,6 +565,7 @@ impl Request {
             "ClearHfTokenAs" => Request::ClearHfToken(principal()?),
             "HfCredentials" => Request::HfCredentials,
             "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
+            "GatewayConfig" => Request::GatewayConfig,
             // The gateway keys (GW2b): guarded by `configure` on both forms.
             "CreateApiKey" => Request::CreateApiKey(arg("name")?, None),
             "CreateApiKeyAs" => Request::CreateApiKey(arg("name")?, principal().map(Some)?),
@@ -1072,6 +1075,10 @@ where
         Request::RefreshHfToken(expected, text) => manager
             .refresh_hf_token(caller, &expected, &text)
             .map(|()| Value::Null),
+        // The gateway's configuration: the JSON of the answer, to the gateway alone.
+        Request::GatewayConfig => requester(caller, None)
+            .and_then(|who| manager.gateway_config(&who))
+            .map(|cfg| pai_core::client::gateway_config_json(&cfg)),
         // The gateway keys (GW2b): the create answers the key text once, the list
         // its rows without the hash, the delete nothing.
         Request::CreateApiKey(name, principal) => requester(caller, principal)

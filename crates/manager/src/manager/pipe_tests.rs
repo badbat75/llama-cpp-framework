@@ -2886,3 +2886,79 @@ fn gw2b_a_plain_create_with_a_principal_is_a_bad_request_phase() {
         .join("gateway-keys.ini")
         .exists());
 }
+
+// ── GW2b2: GatewayConfig over the pipe ──────────────────────────────
+
+/// The gateway's account on the pipe: a caller the authority takes for it.
+fn gateway() -> Caller {
+    Caller("S-1-5-21-3623811015-3361044348-30300820-1014".into())
+}
+
+/// A core whose authority takes [`gateway`] for the gateway's account.
+fn gateway_core() -> Core {
+    Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true).gateway(&gateway()),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new())
+}
+
+/// `GatewayConfig` over the pipe: the gateway's account is answered the object
+/// with exactly the four keys and a key row of exactly its id and hash; the bff
+/// is refused NotAuthorized, and nothing it sent reaches the record.
+#[test]
+fn gw2d_the_gateway_config_is_answered_to_the_gateway_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::gw2d_the_gateway_config_is_answered_to_the_gateway_over_the_pipe",
+        gw2d_the_gateway_config_is_answered_to_the_gateway_over_the_pipe_phase,
+    );
+}
+
+fn gw2d_the_gateway_config_is_answered_to_the_gateway_over_the_pipe_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let record = pai_core::api_keys::KeyRecord {
+        id: "0a1b2c3d".into(),
+        name: "laptop".into(),
+        sha256: "ab".repeat(32),
+        created: 1_700_000_000,
+        created_by: "alice".into(),
+    };
+    std::fs::write(
+        crate::paths::system_config_dir().join("gateway-keys.ini"),
+        pai_core::api_keys::render_records(std::slice::from_ref(&record)).expect("the record"),
+    )
+    .expect("seed the record");
+    let request = requests(&[json!({"method": "GatewayConfig"})]);
+
+    let (result, replies) = serve(&gateway_core(), gateway(), request.clone());
+    assert!(result.is_ok(), "{result:?}");
+    let answer = replies[0]["ok"].clone();
+    let mut top: Vec<&str> = answer
+        .as_object()
+        .expect("GW2b2: the answer is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    top.sort_unstable();
+    assert_eq!(
+        top,
+        vec!["backends", "keys", "options", "revision"],
+        "GW2b2: the answer's keys are the design's, and no more: {answer}"
+    );
+    assert_eq!(
+        answer["keys"],
+        json!([{"id": "0a1b2c3d", "sha256": "ab".repeat(32)}]),
+        "GW2b2: a key row is its id and hash, never its name or text"
+    );
+
+    let (result, replies) = serve(&gateway_core(), bff(), request);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized")],
+        "GW2b2: the bff is not the gateway"
+    );
+}

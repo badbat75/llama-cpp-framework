@@ -61,6 +61,7 @@ mod hf_token;
 // refusals are plain tests in the module; each phase that touches the record is
 // registered below.
 mod gw2_api_keys;
+mod gw2d_gateway_config;
 // IP3c (ARCHITECTURE.md "Convergence: idempotent apply, drift and the last good
 // render"): the fit split judged per instance, the rendered pair as the last good
 // state, the drift of a running instance, and the rows that report both. The rows
@@ -2044,5 +2045,270 @@ fn gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal() {
     isolated(
         "tests::gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal",
         crate::tests::pipe_client::gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal,
+    );
+}
+
+// GW2b2 (ARCHITECTURE.md "The gateway (R11"): one isolated phase per test in `gw2d_gateway_config.rs`.
+#[test]
+fn gw2d_the_config_answers_each_instance_with_its_row() {
+    isolated(
+        "tests::gw2d_the_config_answers_each_instance_with_its_row",
+        crate::tests::gw2d_gateway_config::gw2d_the_config_answers_each_instance_with_its_row_phase,
+    );
+}
+
+#[test]
+fn gw2d_two_instances_of_one_profile_answer_one_model_token() {
+    isolated(
+        "tests::gw2d_two_instances_of_one_profile_answer_one_model_token",
+        crate::tests::gw2d_gateway_config::gw2d_two_instances_of_one_profile_answer_one_model_token_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_keys_are_their_id_and_hash_only() {
+    isolated(
+        "tests::gw2d_the_keys_are_their_id_and_hash_only",
+        crate::tests::gw2d_gateway_config::gw2d_the_keys_are_their_id_and_hash_only_phase,
+    );
+}
+
+#[test]
+fn gw2d_no_record_and_no_instances_answer_an_empty_config() {
+    isolated(
+        "tests::gw2d_no_record_and_no_instances_answer_an_empty_config",
+        crate::tests::gw2d_gateway_config::gw2d_no_record_and_no_instances_answer_an_empty_config_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_corrupt_key_record_is_no_keys_and_the_rows_are_answered() {
+    isolated(
+        "tests::gw2d_a_corrupt_key_record_is_no_keys_and_the_rows_are_answered",
+        crate::tests::gw2d_gateway_config::gw2d_a_corrupt_key_record_is_no_keys_and_the_rows_are_answered_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_unreadable_key_record_is_an_error() {
+    isolated(
+        "tests::gw2d_an_unreadable_key_record_is_an_error",
+        crate::tests::gw2d_gateway_config::gw2d_an_unreadable_key_record_is_an_error_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_missing_render_is_a_row_with_no_models() {
+    isolated(
+        "tests::gw2d_a_missing_render_is_a_row_with_no_models",
+        crate::tests::gw2d_gateway_config::gw2d_a_missing_render_is_a_row_with_no_models_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_unresolvable_address_is_no_row() {
+    isolated(
+        "tests::gw2d_an_unresolvable_address_is_no_row",
+        crate::tests::gw2d_gateway_config::gw2d_an_unresolvable_address_is_no_row_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_unknown_state_is_no_row() {
+    isolated(
+        "tests::gw2d_an_unknown_state_is_no_row",
+        crate::tests::gw2d_gateway_config::gw2d_an_unknown_state_is_no_row_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_caller_other_than_the_gateway_is_refused_before_any_file_is_read() {
+    isolated(
+        "tests::gw2d_a_caller_other_than_the_gateway_is_refused_before_any_file_is_read",
+        crate::tests::gw2d_gateway_config::gw2d_a_caller_other_than_the_gateway_is_refused_before_any_file_is_read_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_gateway_account_is_refused_the_key_verbs() {
+    isolated(
+        "tests::gw2d_the_gateway_account_is_refused_the_key_verbs",
+        crate::tests::gw2d_gateway_config::gw2d_the_gateway_account_is_refused_the_key_verbs_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_gateway_account_is_refused_the_configure_verbs() {
+    isolated(
+        "tests::gw2d_the_gateway_account_is_refused_the_configure_verbs",
+        crate::tests::gw2d_gateway_config::gw2d_the_gateway_account_is_refused_the_configure_verbs_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_gateway_account_is_refused_before_the_authority_is_asked() {
+    isolated(
+        "tests::gw2d_the_gateway_account_is_refused_before_the_authority_is_asked",
+        crate::tests::gw2d_gateway_config::gw2d_the_gateway_account_is_refused_before_the_authority_is_asked_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_gateway_listen_port_is_not_proposed_to_an_instance() {
+    isolated(
+        "tests::gw2d_the_gateway_listen_port_is_not_proposed_to_an_instance",
+        crate::tests::gw2d_gateway_config::gw2d_the_gateway_listen_port_is_not_proposed_to_an_instance_phase,
+    );
+}
+
+#[test]
+fn gw2d_no_gateway_ini_leaves_8591_free() {
+    isolated(
+        "tests::gw2d_no_gateway_ini_leaves_8591_free",
+        crate::tests::gw2d_gateway_config::gw2d_no_gateway_ini_leaves_8591_free_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_gateway_ini_without_listen_holds_8591() {
+    isolated(
+        "tests::gw2d_a_gateway_ini_without_listen_holds_8591",
+        crate::tests::gw2d_gateway_config::gw2d_a_gateway_ini_without_listen_holds_8591_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_unparsable_gateway_ini_holds_nothing() {
+    isolated(
+        "tests::gw2d_an_unparsable_gateway_ini_holds_nothing",
+        crate::tests::gw2d_gateway_config::gw2d_an_unparsable_gateway_ini_holds_nothing_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_address_on_the_gateways_port_is_refused_by_set_instance_address() {
+    isolated(
+        "tests::gw2d_an_address_on_the_gateways_port_is_refused_by_set_instance_address",
+        crate::tests::gw2d_gateway_config::gw2d_an_address_on_the_gateways_port_is_refused_by_set_instance_address_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_server_file_save_onto_the_gateways_port_is_refused() {
+    isolated(
+        "tests::gw2d_a_server_file_save_onto_the_gateways_port_is_refused",
+        crate::tests::gw2d_gateway_config::gw2d_a_server_file_save_onto_the_gateways_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_named_profile_is_answered_by_its_served_name_and_pool_id() {
+    isolated(
+        "tests::gw2d_a_named_profile_is_answered_by_its_served_name_and_pool_id",
+        crate::tests::gw2d_gateway_config::gw2d_a_named_profile_is_answered_by_its_served_name_and_pool_id_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_section_the_pool_no_longer_holds_is_no_model() {
+    isolated(
+        "tests::gw2d_a_section_the_pool_no_longer_holds_is_no_model",
+        crate::tests::gw2d_gateway_config::gw2d_a_section_the_pool_no_longer_holds_is_no_model_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_star_section_is_never_a_model() {
+    isolated(
+        "tests::gw2d_the_star_section_is_never_a_model",
+        crate::tests::gw2d_gateway_config::gw2d_the_star_section_is_never_a_model_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_unnamed_profile_is_answered_by_its_id() {
+    isolated(
+        "tests::gw2d_an_unnamed_profile_is_answered_by_its_id",
+        crate::tests::gw2d_gateway_config::gw2d_an_unnamed_profile_is_answered_by_its_id_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_non_utf8_key_record_is_no_keys_and_the_rows_are_answered() {
+    isolated(
+        "tests::gw2d_a_non_utf8_key_record_is_no_keys_and_the_rows_are_answered",
+        crate::tests::gw2d_gateway_config::gw2d_a_non_utf8_key_record_is_no_keys_and_the_rows_are_answered_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_io_error_on_instances_ini_fails_the_call() {
+    isolated(
+        "tests::gw2d_an_io_error_on_instances_ini_fails_the_call",
+        crate::tests::gw2d_gateway_config::gw2d_an_io_error_on_instances_ini_fails_the_call_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_io_error_on_models_ini_fails_the_call() {
+    isolated(
+        "tests::gw2d_an_io_error_on_models_ini_fails_the_call",
+        crate::tests::gw2d_gateway_config::gw2d_an_io_error_on_models_ini_fails_the_call_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_io_error_on_instance_profiles_ini_fails_the_call() {
+    isolated(
+        "tests::gw2d_an_io_error_on_instance_profiles_ini_fails_the_call",
+        crate::tests::gw2d_gateway_config::gw2d_an_io_error_on_instance_profiles_ini_fails_the_call_phase,
+    );
+}
+
+#[test]
+fn gw2d_an_unresolvable_later_host_keeps_the_row() {
+    isolated(
+        "tests::gw2d_an_unresolvable_later_host_keeps_the_row",
+        crate::tests::gw2d_gateway_config::gw2d_an_unresolvable_later_host_keeps_the_row_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_wildcard_address_is_answered_as_its_loopback() {
+    isolated(
+        "tests::gw2d_a_wildcard_address_is_answered_as_its_loopback",
+        crate::tests::gw2d_gateway_config::gw2d_a_wildcard_address_is_answered_as_its_loopback_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_rows_are_in_raw_id_order() {
+    isolated(
+        "tests::gw2d_the_rows_are_in_raw_id_order",
+        crate::tests::gw2d_gateway_config::gw2d_the_rows_are_in_raw_id_order_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_revision_names_the_answer() {
+    isolated(
+        "tests::gw2d_the_revision_names_the_answer",
+        crate::tests::gw2d_gateway_config::gw2d_the_revision_names_the_answer_phase,
+    );
+}
+
+#[test]
+fn gw2d_a_root_caller_and_a_pai_member_are_refused_the_configuration() {
+    isolated(
+        "tests::gw2d_a_root_caller_and_a_pai_member_are_refused_the_configuration",
+        crate::tests::gw2d_gateway_config::gw2d_a_root_caller_and_a_pai_member_are_refused_the_configuration_phase,
+    );
+}
+
+#[test]
+fn gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_question() {
+    isolated(
+        "tests::gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_question",
+        crate::tests::gw2d_gateway_config::gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_question_phase,
     );
 }

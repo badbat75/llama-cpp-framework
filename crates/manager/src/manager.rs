@@ -16,6 +16,7 @@ pub mod action_log;
 pub mod api_keys;
 #[cfg(target_os = "linux")]
 pub mod dbus;
+mod gateway;
 pub mod pipe;
 pub mod rekey;
 pub mod rekey_instance;

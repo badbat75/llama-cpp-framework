@@ -386,6 +386,9 @@ impl crate::manager::service::Authority for Named {
     fn is_bff(&self, caller: &Caller) -> bool {
         self.inner.is_bff(caller)
     }
+    fn is_gateway(&self, caller: &Caller) -> bool {
+        self.inner.is_gateway(caller)
+    }
     fn account_name(&self, caller: &Caller) -> Option<String> {
         self.names
             .iter()

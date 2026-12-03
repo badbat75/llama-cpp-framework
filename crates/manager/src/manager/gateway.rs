@@ -1,0 +1,222 @@
+//! The manager's `GatewayConfig()` (ARCHITECTURE.md, "The gateway (R11", "Where
+//! its configuration comes from"): the answer the gateway pulls each 5 s, built
+//! per call from the key record and the instances. Answered to the gateway's own
+//! account alone, judged before any file is read; no lock is held while a
+//! hostname is resolved.
+
+use super::api_keys::{read_records, record_path};
+use super::service::{
+    instance_cfg, read_record, AsRequester, Authority, Manager, ManagerError, Resolver,
+    ServiceControl, UnitState,
+};
+use pai_core::api_keys::hash;
+use pai_core::assign::served_name;
+use pai_core::client::{
+    bound_gateway_answer, gateway_config_json, gateway_config_of, GatewayBackend, GatewayConfig,
+    GatewayKey, GatewayModel, GATEWAY_ANSWER_MAX_BYTES,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+/// The name a row answers under: `llama.cpp-<id>`. The label is not in it: the
+/// id never changes and a label does (ARCHITECTURE.md).
+const ROW_PREFIX: &str = "llama.cpp-";
+
+/// The placeholder revision the bound is measured with: a hash's length, so the
+/// hash put in its place keeps the answer's size.
+const REVISION_PLACEHOLDER: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// What the configuration reads has logged, so a condition logs once when it begins.
+#[derive(Debug, Default)]
+pub(super) struct Notes {
+    corrupt_record: bool,
+    answer_bounded: bool,
+}
+
+/// The state a unit's service-manager state answers as in the design.
+fn state_name(state: UnitState) -> &'static str {
+    match state {
+        UnitState::Active => "running",
+        UnitState::Activating => "starting",
+        UnitState::Deactivating => "stopping",
+        UnitState::Inactive => "stopped",
+        UnitState::Failed => "failed",
+    }
+}
+
+/// The loopback of `ip`'s family: what a wildcard listens on, as the row names it.
+fn loopback(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
+    }
+}
+
+impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
+    /// `GatewayConfig()`: the key hashes and every instance's row, running or not.
+    /// Refused with nothing read unless the caller is the gateway's account.
+    pub fn gateway_config<W: AsRequester>(&self, who: &W) -> Result<GatewayConfig, ManagerError> {
+        let who = who.as_requester();
+        if who.principal.is_some() || !self.authority.is_gateway(&who.caller) {
+            return Err(ManagerError::NotAuthorized);
+        }
+        let keys = self.gateway_keys()?;
+        let backends = self.gateway_backends()?;
+        let cfg = GatewayConfig {
+            revision: REVISION_PLACEHOLDER.to_string(),
+            keys,
+            options: serde_json::json!({}),
+            backends,
+        };
+        let rows = cfg.backends.len();
+        let mut answer = bound_gateway_answer(gateway_config_json(&cfg), GATEWAY_ANSWER_MAX_BYTES);
+        self.note_bounded(answer["backends"].as_array().map_or(0, Vec::len) < rows);
+        // The revision names the answer it is sent with (keys, options and rows).
+        answer["revision"] = hash(&answer.to_string()).into();
+        gateway_config_of(&answer).ok_or(ManagerError::Io(std::io::ErrorKind::InvalidData))
+    }
+
+    /// The key hashes. No record is no keys; a record that does not parse is no
+    /// keys too, logged once when it begins; one that cannot be read is an error.
+    fn gateway_keys(&self) -> Result<Vec<GatewayKey>, ManagerError> {
+        match read_records(&record_path()) {
+            Ok(records) => {
+                self.note_corrupt(false);
+                Ok(records
+                    .into_iter()
+                    .map(|record| GatewayKey {
+                        id: record.id,
+                        sha256: record.sha256,
+                    })
+                    .collect())
+            }
+            // A record that is not UTF-8 is unparsable too (its read says so).
+            Err(ManagerError::Invalid(_) | ManagerError::Io(std::io::ErrorKind::InvalidData)) => {
+                self.note_corrupt(true);
+                Ok(Vec::new())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// One row per instance whose address resolves and whose state the service
+    /// manager gives. The record and the pool are read whole, once: an I/O error on
+    /// one fails the call, while one instance's render or address never does. The
+    /// address is the first `Hostname` entry's, as the launch binds it.
+    fn gateway_backends(&self) -> Result<Vec<GatewayBackend>, ManagerError> {
+        let io = |e: std::io::Error| ManagerError::Io(e.kind());
+        let record = read_record(&crate::paths::instances_ini()).map_err(io)?;
+        let pool =
+            read_record(&crate::paths::engine_config_dir().join("models.ini")).map_err(io)?;
+        read_record(&crate::paths::instance_profiles_ini()).map_err(io)?;
+        let served = served_profiles(&pool);
+        let ids: BTreeSet<String> = pai_core::ini::parse_sections(&record)
+            .into_iter()
+            .map(|section| section.id)
+            .filter(|id| crate::paths::valid_instance_id(id))
+            .collect();
+        let mut rows = Vec::new();
+        for id in ids {
+            let Some(cfg) = instance_cfg(&id) else {
+                continue;
+            };
+            let Some(ip) = self.first_host_address(&cfg) else {
+                continue;
+            };
+            let Ok(port) = u16::try_from(cfg.port_or_default()) else {
+                continue;
+            };
+            let ip = if ip.is_unspecified() {
+                loopback(ip)
+            } else {
+                ip
+            };
+            let Ok(state) = self.service.status(&id) else {
+                continue;
+            };
+            rows.push(GatewayBackend {
+                name: format!("{ROW_PREFIX}{id}"),
+                address: SocketAddr::new(ip, port).to_string(),
+                state: state_name(state).to_string(),
+                group: None,
+                startable: false,
+                models: gateway_models(&id, &served),
+            });
+        }
+        Ok(rows)
+    }
+
+    /// The address of the first `Hostname` entry of `cfg`: a literal IP as it is,
+    /// a name through the resolver's first address. `None` when it resolves to
+    /// nothing. The other entries are not resolved here.
+    fn first_host_address(&self, cfg: &pai_core::server_cfg::ServerConfig) -> Option<IpAddr> {
+        let first = pai_core::net_ifaces::parse_hosts(&cfg.hostname_or_default())
+            .into_iter()
+            .next()?;
+        match first.parse::<IpAddr>() {
+            Ok(ip) => Some(ip),
+            Err(_) => self.resolver.resolve(&first).ok()?.first().copied(),
+        }
+    }
+
+    /// Logs once when the record stops parsing, and again only after it parses.
+    fn note_corrupt(&self, corrupt: bool) {
+        let mut notes = self.gateway_notes.lock().unwrap_or_else(|e| e.into_inner());
+        if corrupt && !notes.corrupt_record {
+            self.notes
+                .record(&crate::strings::t("gateway-keys-unparsable"));
+        }
+        notes.corrupt_record = corrupt;
+    }
+
+    /// Logs once when the answer starts leaving rows out, and again only after
+    /// it stops doing so.
+    fn note_bounded(&self, bounded: bool) {
+        let mut notes = self.gateway_notes.lock().unwrap_or_else(|e| e.into_inner());
+        if bounded && !notes.answer_bounded {
+            self.notes.record(&crate::strings::fill(
+                "gateway-answer-bounded",
+                &[&GATEWAY_ANSWER_MAX_BYTES],
+            ));
+        }
+        notes.answer_bounded = bounded;
+    }
+}
+
+/// The served name of each model profile of the pool, mapped to its id: the first
+/// profile of a served name wins, `[*]` is no profile. Built once per read, so
+/// each instance's render is matched against it without a re-scan of the pool.
+fn served_profiles(pool: &str) -> BTreeMap<String, String> {
+    let mut served = BTreeMap::new();
+    for section in pai_core::ini::parse_sections(pool) {
+        if section.id == "*" {
+            continue;
+        }
+        let name = served_name(pool, &section.id).unwrap_or_else(|| section.id.clone());
+        served.entry(name).or_insert(section.id);
+    }
+    served
+}
+
+/// The models an instance serves, from its render `models@<id>.ini`: each section
+/// is the SERVED name of a model profile (`assign::render_profile`), kept when the
+/// pool holds a profile served under that name. The row names the served name and
+/// carries the pool's profile id. `[*]` is no model. A render that cannot be read
+/// is no models.
+fn gateway_models(id: &str, served: &BTreeMap<String, String>) -> Vec<GatewayModel> {
+    let render = crate::paths::instance_models(id)
+        .and_then(|path| read_record(&path).ok())
+        .unwrap_or_default();
+    pai_core::ini::parse_sections(&render)
+        .into_iter()
+        .filter(|section| section.id != "*")
+        .filter_map(|section| {
+            let profile = served.get(&section.id)?;
+            Some(GatewayModel {
+                name: section.id.clone(),
+                profile: profile.clone(),
+            })
+        })
+        .collect()
+}

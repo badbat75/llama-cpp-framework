@@ -77,3 +77,17 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     }
     Ok(Config { listen, source })
 }
+
+/// The address `gateway.ini` names, read from `path`: the file's `Listen`, or
+/// the default when it has none. `None` when there is no file, it cannot be read
+/// or it does not parse: nothing can be judged from a file the gateway itself
+/// refuses to start on (the manager's address check, GW2b2).
+pub fn listen_at(path: &std::path::Path) -> Option<SocketAddr> {
+    let text = std::fs::read_to_string(path).ok()?;
+    parse(&text).ok().map(|config| config.listen)
+}
+
+/// The address the gateway listens at, at its own file.
+pub fn listen() -> Option<SocketAddr> {
+    listen_at(&crate::paths::system_config_dir().join("gateway.ini"))
+}

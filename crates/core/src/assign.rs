@@ -312,7 +312,7 @@ fn line_ending(line: &str) -> &str {
 /// [`profile_ids::MODEL_NAME_KEY`] value, trimmed, when the pool has one;
 /// `None` when the section has no name line, as a pool written before the
 /// re-key, whose sections are already named.
-fn served_name(pool: &str, id: &str) -> Option<String> {
+pub fn served_name(pool: &str, id: &str) -> Option<String> {
     ini::section_keys(pool, id)
         .into_iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(profile_ids::MODEL_NAME_KEY))

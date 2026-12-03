@@ -644,3 +644,9 @@ key-created-note = "API key {0} made: its text is shown once, now, and not shown
 key-list-empty = "no API keys yet: `pai key create <name>` makes one"
 key-deleted = "API key {0} deleted"
 key-print-failed = "the key {1} was made but its text could not be written ({0}): it is lost, not shown again. Delete it with `pai key delete {1}`"
+
+# The gateway's configuration (GW2b2, ARCHITECTURE.md "The gateway (R11", "Where its
+# configuration comes from"): the notices a read writes, each once when its
+# condition begins. {0} is the answer's byte bound.
+gateway-keys-unparsable = "gateway-keys.ini does not parse: the gateway is answered no keys until the record is written again"
+gateway-answer-bounded = "the gateway's answer is bounded to {0} bytes: the rows past the bound are left out, the keys are not"

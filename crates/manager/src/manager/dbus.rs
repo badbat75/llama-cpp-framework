@@ -773,6 +773,17 @@ where
         Ok(api_key_rows(rows))
     }
 
+    /// `GatewayConfig`: the gateway's configuration, `s`: its JSON text, answered
+    /// to the gateway's account alone (GW2b2).
+    async fn gateway_config(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        let cfg = self.core(move |m| m.gateway_config(&who)).await?;
+        Ok(pai_core::client::gateway_config_json(&cfg).to_string())
+    }
+
     /// `DeleteApiKey`: removes the gateway key of `id`, `(s)` (GW2b).
     async fn delete_api_key(
         &self,
@@ -2027,6 +2038,14 @@ impl Authority for PolkitAuthority {
         is_bff_uid(self.caller_uid(caller), super::accounts::uid_of(BFF_USER))
     }
 
+    /// The caller's uid against the uid of the gateway's account, as `is_bff`.
+    fn is_gateway(&self, caller: &Caller) -> bool {
+        is_gateway_uid(
+            self.caller_uid(caller),
+            super::accounts::uid_of(GATEWAY_USER),
+        )
+    }
+
     /// The account name of the caller's uid (`getpwuid_r` through nix); None
     /// when the bus does not name a uid or the uid has no account.
     fn account_name(&self, caller: &Caller) -> Option<String> {
@@ -2051,11 +2070,21 @@ impl PolkitAuthority {
 /// The bff's system user (its sysusers.d entry).
 const BFF_USER: &str = "private-ai-bff";
 
+/// The gateway's system user (its sysusers.d entry, GW2b2).
+const GATEWAY_USER: &str = "private-ai-gateway";
+
 /// Whether a caller whose uid is `caller_uid` (the bus's
 /// `GetConnectionUnixUser`) is the bff, whose account `private-ai-bff` has
 /// `bff_uid`; either unknown (a failed lookup, no such user) is false.
 pub fn is_bff_uid(caller_uid: Option<u32>, bff_uid: Option<u32>) -> bool {
     caller_uid.is_some() && caller_uid == bff_uid
+}
+
+/// Whether a caller whose uid is `caller_uid` is the gateway, whose account
+/// `private-ai-gateway` has `gateway_uid`; either unknown is nobody, and root is
+/// refused whatever the account says (GW2b2).
+pub fn is_gateway_uid(caller_uid: Option<u32>, gateway_uid: Option<u32>) -> bool {
+    matches!((caller_uid, gateway_uid), (Some(caller), Some(gateway)) if caller == gateway && caller != 0)
 }
 
 /// The system-bus service: [`ManagerInterface`] over systemd and polkit

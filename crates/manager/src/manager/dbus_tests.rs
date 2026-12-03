@@ -5156,3 +5156,99 @@ fn gw2b_a_plain_create_succeeds_over_dbus_and_asks_configure_phase() {
         vec![(Caller(":1.42".into()), Action::Configure)]
     );
 }
+
+/// GW2b2: the gateway's uid is the only one `is_gateway_uid` takes. An unknown
+/// account (no `private-ai-gateway` user) takes nobody, and root is refused.
+#[test]
+fn gw2d_the_gateway_is_recognised_by_its_uid_alone() {
+    use super::is_gateway_uid;
+    assert!(is_gateway_uid(Some(991), Some(991)));
+    assert!(!is_gateway_uid(Some(1000), Some(991)));
+    assert!(
+        !is_gateway_uid(Some(990), Some(991)),
+        "the bff is not the gateway"
+    );
+    assert!(
+        !is_gateway_uid(None, Some(991)),
+        "a failed lookup is nobody"
+    );
+    assert!(
+        !is_gateway_uid(Some(991), None),
+        "no such account takes nobody"
+    );
+    assert!(!is_gateway_uid(Some(0), Some(0)), "root is not the gateway");
+}
+
+/// GW2b2 over D-Bus: `GatewayConfig` answers the gateway's sender a JSON text
+/// (the transport's answer, as `EngineSync`'s is), and refuses any other sender.
+#[test]
+fn gw2d_the_gateway_config_is_answered_over_dbus_to_the_gateway_only() {
+    pai_core::isolated::isolated(
+        "manager::dbus::tests::gw2d_the_gateway_config_is_answered_over_dbus_to_the_gateway_only",
+        gw2d_the_gateway_config_is_answered_over_dbus_to_the_gateway_only_phase,
+    );
+}
+
+fn gw2d_the_gateway_config_is_answered_over_dbus_to_the_gateway_only_phase() {
+    use super::super::service::fakes::{
+        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).gateway(&Caller(":1.77".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new()),
+    );
+    let (_server, client) = auth_connect(&core, Some(":1.77"));
+    // GW2b2 green guard: the gateway's account stays open to the reads with no gate.
+    let listed: Vec<String> = client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "ListInstances",
+            &(),
+        )
+        .expect("GW2b2: the gateway reads the instances")
+        .body()
+        .deserialize()
+        .expect("the list of ids");
+    assert!(
+        listed.is_empty(),
+        "GW2b2: no instances on this fixture: {listed:?}"
+    );
+    let reply = client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "GatewayConfig",
+            &(),
+        )
+        .expect("the gateway is answered");
+    let text: String = reply.body().deserialize().expect("a JSON text");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("the text is JSON");
+    assert_eq!(
+        parsed["backends"],
+        serde_json::json!([]),
+        "GW2b2: a node with no instances answers no backends"
+    );
+    drop(client);
+    let (_server, other) = auth_connect(&core, Some(":1.42"));
+    assert_eq!(
+        error_name(other.call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "GatewayConfig",
+            &(),
+        )),
+        format!("{PREFIX}NotAuthorized"),
+        "GW2b2: a sender that is not the gateway is refused"
+    );
+}

@@ -528,6 +528,166 @@ pub struct ModelFilesReply {
     pub error: Option<Reason>,
 }
 
+/// GW2b2: the most bytes of a `GatewayConfig` answer's JSON, half the pipe's frame.
+pub const GATEWAY_ANSWER_MAX_BYTES: usize = 512 * 1024;
+
+/// Bounds a `GatewayConfig` answer's JSON to `max_bytes`: the rows in their order
+/// keep their first that fit, the rest go, and every key stays (GW2b2). Exact: the
+/// answer it returns is at most `max_bytes` long as serde_json spells it.
+pub fn bound_gateway_answer(mut answer: serde_json::Value, max_bytes: usize) -> serde_json::Value {
+    use serde_json::Value;
+    let mut rows = match answer.get_mut("backends").map(Value::take) {
+        Some(Value::Array(rows)) => rows,
+        Some(other) => {
+            answer["backends"] = other;
+            return answer;
+        }
+        None => return answer,
+    };
+    answer["backends"] = Value::Array(Vec::new());
+    // The answer with its rows array empty ("[]" among its bytes), then each row
+    // in turn: its own bytes, and a comma from the second one on.
+    let mut used = answer.to_string().len();
+    let mut kept = 0;
+    for row in &rows {
+        let len = row.to_string().len() + usize::from(kept > 0);
+        if used + len > max_bytes {
+            break;
+        }
+        used += len;
+        kept += 1;
+    }
+    rows.truncate(kept);
+    answer["backends"] = Value::Array(rows);
+    answer
+}
+
+/// The manager's `GatewayConfig` answer (ARCHITECTURE.md, "The
+/// gateway (R11", "Where its configuration comes from").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayConfig {
+    pub revision: String,
+    pub keys: Vec<GatewayKey>,
+    /// Empty at first (GW9's trusted proxies land here).
+    pub options: serde_json::Value,
+    pub backends: Vec<GatewayBackend>,
+}
+
+/// One key of a `GatewayConfig`: its id and the SHA-256 of its text, never the text.
+/// Its `Debug` leaves the hash out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct GatewayKey {
+    pub id: String,
+    pub sha256: String,
+}
+
+impl std::fmt::Debug for GatewayKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GatewayKey")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The JSON of a `GatewayConfig` answer, as the transports carry it (GW2b2).
+pub fn gateway_config_json(cfg: &GatewayConfig) -> serde_json::Value {
+    use serde_json::json;
+    json!({
+        "revision": cfg.revision,
+        "keys": cfg.keys.iter().map(|k| json!({"id": k.id, "sha256": k.sha256})).collect::<Vec<_>>(),
+        "options": cfg.options,
+        "backends": cfg.backends.iter().map(|b| json!({
+            "name": b.name,
+            "address": b.address,
+            "state": b.state,
+            "group": b.group,
+            "startable": b.startable,
+            "models": b.models.iter()
+                .map(|m| json!({"name": m.name, "profile": m.profile}))
+                .collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The `GatewayConfig` a reply's JSON holds, `None` when a field is missing or of
+/// another shape: a reply that is no complete configuration is no answer (GW2b2).
+pub fn gateway_config_of(v: &serde_json::Value) -> Option<GatewayConfig> {
+    use serde_json::Value;
+    let text = |v: &Value, key: &str| v.get(key)?.as_str().map(str::to_string);
+    let keys = v
+        .get("keys")?
+        .as_array()?
+        .iter()
+        .map(|k| {
+            Some(GatewayKey {
+                id: text(k, "id")?,
+                sha256: text(k, "sha256")?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let backends = v
+        .get("backends")?
+        .as_array()?
+        .iter()
+        .map(|b| {
+            let group = match b.get("group")? {
+                Value::Null => None,
+                Value::String(group) => Some(group.clone()),
+                _ => return None,
+            };
+            let models = b
+                .get("models")?
+                .as_array()?
+                .iter()
+                .map(|m| {
+                    Some(GatewayModel {
+                        name: text(m, "name")?,
+                        profile: text(m, "profile")?,
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(GatewayBackend {
+                name: text(b, "name")?,
+                address: text(b, "address")?,
+                state: text(b, "state")?,
+                group,
+                startable: b.get("startable")?.as_bool()?,
+                models,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(GatewayConfig {
+        revision: text(v, "revision")?,
+        keys,
+        options: v.get("options")?.clone(),
+        backends,
+    })
+}
+
+/// One instance of a `GatewayConfig`, running or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayBackend {
+    /// `<engine>-<id>`.
+    pub name: String,
+    /// The IP socket address the instance listens on.
+    pub address: String,
+    /// `running`, `starting`, `stopping`, `stopped` or `failed`.
+    pub state: String,
+    /// Null until GW6.
+    pub group: Option<String>,
+    /// False until GW6.
+    pub startable: bool,
+    pub models: Vec<GatewayModel>,
+}
+
+/// One model an instance serves, from its render: the display name and the model
+/// profile's generated id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayModel {
+    pub name: String,
+    pub profile: String,
+}
+
 /// One gateway API key as the list answers it (GW2b): never its text nor its hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiKeyInfo {
@@ -1189,6 +1349,18 @@ pub trait ManagerClient {
             "this transport of the manager has no DeleteApiKey".into(),
         ))
     }
+    /// GW2b2: the gateway's configuration, answered to the gateway's account only.
+    fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no GatewayConfig".into(),
+        ))
+    }
+}
+
+/// The error of a `GatewayConfig` reply that is no configuration: a fixed text,
+/// since the reply carries the hashes of the keys.
+fn gateway_reply_refused() -> ClientError {
+    ClientError::Other("the manager's GatewayConfig reply is not a configuration".into())
 }
 
 /// The `hf.ini` text of a record the client sends. A record no rule holds is

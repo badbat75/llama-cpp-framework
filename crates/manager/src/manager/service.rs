@@ -100,6 +100,9 @@ pub trait Authority {
     /// Whether `caller` is the bff's own account (`private-ai-bff`), the
     /// only one [`Manager::authenticate`] answers. A failed lookup is false.
     fn is_bff(&self, caller: &Caller) -> bool;
+    /// GW2b2: whether `caller` is the gateway's own account (`private-ai-gateway`),
+    /// the only one `GatewayConfig` answers. A failed lookup is false.
+    fn is_gateway(&self, caller: &Caller) -> bool;
     /// The account name a key made by `caller` records as its creator: the
     /// user name of its uid on Linux, the account of its SID on Windows
     /// (`DOMAIN\name`, or the name alone). `None` when it does not resolve, and
@@ -1214,9 +1217,9 @@ pub fn addresses_collide(a: &Binding, b: &Binding) -> bool {
 /// The manager: the operations the D-Bus service / named pipe expose. It is
 /// shared by every caller at once: only writes run one at a time.
 pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
-    service: S,
+    pub(super) service: S,
     pub(super) authority: A,
-    resolver: R,
+    pub(super) resolver: R,
     /// Sets the group of a written instance file.
     pub(super) group: Box<dyn FileGroup + Send + Sync>,
     /// Checks the passwords [`Manager::authenticate`] is given.
@@ -1229,7 +1232,9 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     action_log: Box<dyn ActionLog + Send + Sync>,
     /// The sink of the notices a read writes (a refused `[Node] ModelsDir`),
     /// the stderr sink [`StderrNotes`] unless [`Self::with_notes`] names another.
-    notes: Box<dyn ActionLog + Send + Sync>,
+    pub(super) notes: Box<dyn ActionLog + Send + Sync>,
+    /// What the gateway's configuration reads have logged (GW2b2).
+    pub(super) gateway_notes: std::sync::Mutex<super::gateway::Notes>,
     /// How many entries the models-folder listing visits before it stops and
     /// answers `truncated` ([`MODELS_WALK_MAX_ENTRIES`], lowered by
     /// [`Self::with_walk_max_entries`]).
@@ -1290,6 +1295,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             writing: std::sync::Mutex::new(()),
             rekey_failed: std::sync::atomic::AtomicBool::new(false),
             not_converged: std::sync::Mutex::new(Vec::new()),
+            gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
         }
     }
 
@@ -5071,6 +5077,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if who.principal.is_some() {
             return Ok(());
         }
+        // The gateway's account is refused before polkit is asked (GW2b2).
+        if self.authority.is_gateway(&who.caller) {
+            return Err(ManagerError::NotAuthorized);
+        }
         if self.authority.is_authorized_quietly(&who.caller, action) {
             Ok(())
         } else {
@@ -5255,6 +5265,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     fn authorize(&self, caller: &Caller, action: Action) -> Result<(), ManagerError> {
+        // The gateway's account is refused before polkit or the token is asked (GW2b2).
+        if self.authority.is_gateway(caller) {
+            return Err(ManagerError::NotAuthorized);
+        }
         if self.authority.is_authorized(caller, action) {
             Ok(())
         } else {
@@ -5386,6 +5400,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             };
             if addresses_collide(mine, &theirs) {
                 return Err(ManagerError::AddressInUse(BFF_NAME.to_string()));
+            }
+        }
+        // The gateway's address, from its own file, when its package holds one (GW2b2).
+        if let Some(addr) = pai_core::gateway_cfg::listen() {
+            let theirs = Binding {
+                port: addr.port() as i32,
+                ips: vec![addr.ip()],
+            };
+            if addresses_collide(mine, &theirs) {
+                return Err(ManagerError::AddressInUse(GATEWAY_NAME.to_string()));
             }
         }
         Ok(())
@@ -5533,6 +5557,9 @@ fn walk_models_dir(dir: &std::path::Path, max_entries: usize) -> pai_core::clien
 /// service's own name, the one the installer registers it under.
 const BFF_NAME: &str = "private-ai-bff";
 
+/// The gateway's service name: the one an address it holds is refused under (GW2b2).
+const GATEWAY_NAME: &str = "private-ai-gateway";
+
 /// The `[Node] ModelsDir` setting of `manager.ini`, read and parsed (F1/F2):
 /// `None` when the file or the key is absent. Shared by the listing's folder
 /// and the plain `ModelsDir` read, which differ only in the notice.
@@ -5555,7 +5582,7 @@ fn profile_file(id: &str) -> Option<std::path::PathBuf> {
 /// `launch::with_record_address` the launch reads). `None` when the
 /// instance names no profile, names one that builds no path, or that file
 /// cannot be read.
-fn instance_cfg(id: &str) -> Option<ServerConfig> {
+pub(super) fn instance_cfg(id: &str) -> Option<ServerConfig> {
     let cfg = crate::server_cfg::from_text(&std::fs::read_to_string(profile_file(id)?).ok()?);
     Some(crate::launch::with_record_address(cfg, id))
 }
@@ -5597,7 +5624,7 @@ fn read_model_tags() -> Result<String, ManagerError> {
 /// of it keeps every other byte. A file that is not there reads as empty:
 /// llama.cpp's MSI copies it at install, and an install that has not is a tree
 /// with no instance.
-fn read_record(path: &std::path::Path) -> std::io::Result<String> {
+pub(super) fn read_record(path: &std::path::Path) -> std::io::Result<String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -5683,6 +5710,10 @@ fn proposed_port(record: &str, first: u16, last: u16) -> Result<u16, ManagerErro
         }
     }
     if let Some(addr) = pai_core::bff_cfg::listen() {
+        held.push(addr.port());
+    }
+    // The gateway's port is held too (GW2b2): a `gateway.ini` names it, none holds nothing.
+    if let Some(addr) = pai_core::gateway_cfg::listen() {
         held.push(addr.port());
     }
     (first..=last)

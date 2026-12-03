@@ -2481,3 +2481,27 @@ fn m8_run_manager_spawns_the_rekey_after_start_up() {
             .expect("the loop is not spawned");
     assert!(call > spawn, "{body}");
 }
+
+/// GW2b2: the gateway's service SID is the rule's SID of
+/// `NT SERVICE\private-ai-gateway` (the design's constant), and only the connection
+/// of that SID is the gateway, the bff's not. Plain, so it runs on every OS.
+#[test]
+fn gw2d_the_gateway_s_connection_is_the_gateway_by_its_service_sid() {
+    let sid = service_sid("private-ai-gateway");
+    assert_eq!(
+        sid, "S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194",
+        "GW2b2: the SID the design names for NT SERVICE\\private-ai-gateway"
+    );
+    let mut groups = common();
+    groups.push(group("S-1-5-6", 0x7));
+    groups.push(group("S-1-5-80-0", 0x7));
+    let gateway = TokenFacts::from_groups(&sid, &groups, Some(PAI));
+    assert!(
+        TokenAuthority::with_caller(gateway, |c| TokenAuthority.is_gateway(c)),
+        "GW2b2: the gateway's connection is the gateway"
+    );
+    assert!(
+        !TokenAuthority::with_caller(bff_facts(), |c| TokenAuthority.is_gateway(c)),
+        "GW2b2: the bff's connection is not the gateway"
+    );
+}

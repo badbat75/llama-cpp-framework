@@ -128,10 +128,11 @@
 //! ```
 
 use super::{
-    Affected, ApiKeyInfo, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo,
-    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
-    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged,
-    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
+    gateway_config_of, gateway_reply_refused, Affected, ApiKeyInfo, ClientError, DeviceInfo,
+    GatewayConfig, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
+    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource,
+    NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow, ProfileName, Reason,
+    ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -1164,6 +1165,12 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             Value::Array(rows) => rows.iter().map(api_key_info_of).collect(),
             _ => Err(key_list_refused()),
         }
+    }
+    fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
+        let reply = self
+            .call(json!({"method": "GatewayConfig"}))
+            .map_err(|e| key_call_error(e, gateway_reply_refused))?;
+        gateway_config_of(&reply).ok_or_else(gateway_reply_refused)
     }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
         let request = self.guarded("DeleteApiKey", &[("id", json!(id))]);

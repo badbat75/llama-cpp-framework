@@ -43,6 +43,10 @@ pub const SECRET_FILE_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
 /// last ACE names: the only caller `Authenticate` answers.
 const BFF_SID: &str = "S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098";
 
+/// The service SID of `NT SERVICE\private-ai-gateway` (GW2b2): the only caller
+/// `GatewayConfig` answers. `sc showsid private-ai-gateway` gives it.
+const GATEWAY_SID: &str = "S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194";
+
 /// `CreateNamedPipeW`'s pipe mode: a byte stream, blocking, remote clients
 /// rejected.
 pub const PIPE_MODE: u32 = PIPE_REJECT_REMOTE_CLIENTS;
@@ -289,6 +293,15 @@ impl Authority for TokenAuthority {
             c.borrow()
                 .as_ref()
                 .is_some_and(|facts| facts.sid == caller.0 && allowed(facts, action))
+        })
+    }
+
+    /// The connection's own caller, whose SID is the gateway's service SID (GW2b2).
+    fn is_gateway(&self, caller: &Caller) -> bool {
+        CONNECTION.with(|c| {
+            c.borrow()
+                .as_ref()
+                .is_some_and(|facts| facts.sid == caller.0 && facts.sid == GATEWAY_SID)
         })
     }
 

@@ -187,6 +187,8 @@ pub(crate) mod fakes {
         pub allow: bool,
         pub quiet: bool,
         pub bff: Option<Caller>,
+        /// GW2b2: the caller taken for the gateway's account (nobody, unless set).
+        pub gateway: Option<Caller>,
         pub asked: Mutex<Vec<(Caller, Action)>>,
         pub asked_quietly: Mutex<Vec<(Caller, Action)>>,
         pub asked_bff: Mutex<Vec<Caller>>,
@@ -198,6 +200,7 @@ pub(crate) mod fakes {
                 allow,
                 quiet: allow,
                 bff: None,
+                gateway: None,
                 asked: Mutex::new(Vec::new()),
                 asked_quietly: Mutex::new(Vec::new()),
                 asked_bff: Mutex::new(Vec::new()),
@@ -207,6 +210,12 @@ pub(crate) mod fakes {
         /// This authority taking `caller` for the bff's account.
         pub fn bff(mut self, caller: &Caller) -> Self {
             self.bff = Some(caller.clone());
+            self
+        }
+
+        /// GW2b2: this authority taking `caller` for the gateway's account.
+        pub fn gateway(mut self, caller: &Caller) -> Self {
+            self.gateway = Some(caller.clone());
             self
         }
 
@@ -233,6 +242,9 @@ pub(crate) mod fakes {
         fn is_bff(&self, caller: &Caller) -> bool {
             self.asked_bff.lock().unwrap().push(caller.clone());
             self.bff.as_ref() == Some(caller)
+        }
+        fn is_gateway(&self, caller: &Caller) -> bool {
+            self.gateway.as_ref() == Some(caller)
         }
         /// Every caller is the account `operator` here.
         fn account_name(&self, _caller: &Caller) -> Option<String> {
@@ -690,6 +702,10 @@ pub(crate) mod fakes {
         }
         /// Nobody is the bff here.
         fn is_bff(&self, _caller: &Caller) -> bool {
+            false
+        }
+        /// Nobody is the gateway here.
+        fn is_gateway(&self, _caller: &Caller) -> bool {
             false
         }
         /// No caller has an account name here.

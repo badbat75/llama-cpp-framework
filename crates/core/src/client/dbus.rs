@@ -65,10 +65,11 @@
 //! ```
 
 use super::{
-    Affected, ApiKeyInfo, ClientError, DeviceInfo, InstanceInfo, InstanceProfileInfo,
-    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
-    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply, NotConverged,
-    NotConvergedRow, ProfileName, Reason, ServerProfileInfo, TensorRow,
+    gateway_config_of, gateway_reply_refused, Affected, ApiKeyInfo, ClientError, DeviceInfo,
+    GatewayConfig, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
+    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource,
+    NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow, ProfileName, Reason,
+    ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -1037,6 +1038,15 @@ impl ManagerClient for DbusClient {
                 created_by,
             })
             .collect())
+    }
+    fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
+        // The reply is the JSON text of the answer (GW2b2): a text that is no
+        // configuration is refused with a fixed text, never with the body.
+        let text: String =
+            body(self.call("GatewayConfig", &())?).map_err(|_| gateway_reply_refused())?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|_| gateway_reply_refused())?;
+        gateway_config_of(&v).ok_or_else(gateway_reply_refused)
     }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
         match self.acting() {

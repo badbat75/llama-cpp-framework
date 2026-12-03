@@ -33,7 +33,7 @@ const RECORD_FILE: &str = "gateway-keys.ini";
 const RECORD_MAX_BYTES: u64 = 256 * 1024;
 
 /// The record's path: the one place its name is joined to the config folder.
-fn record_path() -> PathBuf {
+pub(super) fn record_path() -> PathBuf {
     crate::paths::system_config_dir().join(RECORD_FILE)
 }
 
@@ -50,7 +50,7 @@ fn record_invalid(error: RecordError) -> ManagerError {
 /// The record at `path` as it stands: no file is no keys. A file that cannot
 /// be read whole, is larger than [`RECORD_MAX_BYTES`] or does not parse is an
 /// error, never no keys.
-fn read_records(path: &Path) -> Result<Vec<KeyRecord>, ManagerError> {
+pub(super) fn read_records(path: &Path) -> Result<Vec<KeyRecord>, ManagerError> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
