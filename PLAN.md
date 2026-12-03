@@ -813,7 +813,9 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     Designed 2026-12-03 (ARCHITECTURE.md "The gateway (R11 ...)"), slices GW1 to GW8, to be revised. **Requirement change (user, 2026-12-03): the
     gateway is a separate service that can balance several services on several servers**, not a part of the bff. Also the
     user's: the instances' own ports stay without a key, said on the page; a request may autoload a model, as today; plain HTTP
-    on the LAN as the admin UI. GW1's red tests wait, uncommitted, for the revision.
+    on the LAN as the admin UI. It receives its configuration
+    from the manager or the director, whatever machine it is on; one model name on two servers is balanced only when both use the
+    same model profile; local instances come from the manager (user, 2026-12-03). GW1's red tests wait, uncommitted, for the revision.
 
 Later slices (not yet written): the benchmark portal.
 
