@@ -659,6 +659,7 @@ test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono
     for (const c of Array.from(el.classList)) classes.add(c)
   // 33 E1.2: the Hugging Face section adds its status line, the boot-status class
   // every status line of the app carries; the section adds no other class.
+  // 33 E5: the section's own class, hf-account, the rule that spaces its status line.
   expect(
     [...classes].sort(),
     'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again; 17 U17f adds the icon of its Copy this page button, 17 U17f.8 the page-actions div; 33 E1.2 the status line of the account section)',
@@ -666,6 +667,7 @@ test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono
     [
       'assets',
       'boot-status',
+      'hf-account',
       'icon',
       'mono',
       'muted',

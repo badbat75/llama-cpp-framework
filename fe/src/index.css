@@ -2762,6 +2762,12 @@ p + .ot-add {
   margin: var(--space-2) 0 0;
 }
 
+/* The paragraph after a non-empty status line of the account section sits
+   --space-2 below it (33 E5). */
+.hf-account > .boot-status:not(:empty) + p {
+  margin-top: var(--space-2);
+}
+
 /* Auto and Even follow the list, apart from its last row (32 L3.5). */
 .field > .check-list-actions {
   margin-top: var(--space-2);

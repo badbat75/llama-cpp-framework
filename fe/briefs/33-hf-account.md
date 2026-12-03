@@ -270,6 +270,11 @@ at the last minute, and gets a new code with one press, no data lost.
    instances"). So not "keeps the account until it restarts", which reads as harmless.
 3. **33 E4.3** Nothing restarts by itself and nothing is marked as waiting for a restart (M5g: environment only).
 
+## 7c. Slice E5: room after the status
+
+1. **33 E5.1** In the section (class `hf-account`) the sentence after a status that says something stands
+   `--space-2` below it; an empty status adds no room.
+
 ## 8. Tests
 
 | File | Change |

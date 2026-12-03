@@ -46,6 +46,12 @@ test('33 E2.18: the steps list of the panel keeps 1.5rem of inline-start padding
   expect(rule('.hf-wait ol')).toMatch(/padding-inline-start:\s*1\.5rem/)
 })
 
+test('33 E5: a non-empty status line of the account section sets the paragraph after it apart by --space-2 above', () => {
+  expect(rule('.hf-account > .boot-status:not(:empty) + p')).toMatch(
+    /margin-top:\s*var\(--space-2\)/,
+  )
+})
+
 test('33 E3.5: .hf-gated stacks its two links in a column, from the start, --space-2 apart, with a --space-2 margin above and none beside', () => {
   const line = rule('.hf-gated')
   expect(line, 'the rule exists').not.toBe('')

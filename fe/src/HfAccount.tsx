@@ -841,7 +841,12 @@ export default function HfAccount({
   const canConnect = shownView !== null && connectable(shownView.account)
 
   return (
-    <section ref={sectionRef} aria-labelledby={titleId} data-copy="skip">
+    <section
+      ref={sectionRef}
+      aria-labelledby={titleId}
+      className="hf-account"
+      data-copy="skip"
+    >
       <h2 id={titleId} tabIndex={-1} ref={heading}>
         {t('hf-title')}
       </h2>
