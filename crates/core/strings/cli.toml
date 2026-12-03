@@ -444,6 +444,10 @@ show-label-address = "Address:"
 show-label-server-profile = "Server profile:"
 server-set-address-retired = "The address is the instance's, not the server profile's: run pai instance address <id> [--host <h> | --clear-host] [--port <n>], and pai instance list shows every instance's address."
 
+# The node's folder under the manager (slice F3b): `server set --models-dir` is
+# refused there, the folder being `[Node] ModelsDir` of the manager's file, {0}.
+server-set-models-dir-retired = "ModelsDir is the node's folder under the manager, not a server profile key: set [Node] ModelsDir in {0}, which the manager reads."
+
 # What retires the model profile switch (slice IP7f, ARCHITECTURE.md
 # "Commands and their manager methods"): under the manager the pool is one
 # file, so `pai model-profile enable|disable` has nothing to move a section

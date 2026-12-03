@@ -344,6 +344,9 @@ pub struct ServerSet {
     /// default, also off).
     #[arg(long, allow_hyphen_values = true)]
     pub models_memory_margin: Option<i32>,
+    /// The models folder (ModelsDir) of the server profile. Under the manager
+    /// the node's folder is `[Node] ModelsDir` in manager.ini, so this flag is
+    /// refused there.
     #[arg(long)]
     pub models_dir: Option<String>,
     /// rocBLAS GEMM backend (env ROCBLAS_USE_HIPBLASLT): off = Tensile (the
@@ -1211,10 +1214,22 @@ fn run_server(c: ServerCmd) -> Result<()> {
             // this command drives: the engine's state root joined with its id,
             // as the launch passes it.
             let instance_state = crate::paths::instance_state_dir().join(b.instance_id());
+            // Under the manager the ModelsDir row is the node's folder, the
+            // `ModelsDir()` answer (F3b): a failed call prints its refusal in
+            // the row, a blank answer leaves the profile's key to the rule in
+            // `show_lines_for`. Direct never asks.
+            let mut shown = cfg.clone();
+            if let server_control::Backend::Manager(m) = b {
+                match m.models_dir() {
+                    Ok(d) if !d.trim().is_empty() => shown.models_dir = Some(d),
+                    Ok(_) => {}
+                    Err(e) => shown.models_dir = Some(e.text()),
+                }
+            }
             print!(
                 "{}",
                 show_lines_for(
-                    &cfg,
+                    &shown,
                     b.kind(),
                     server_control::Os::current(),
                     &crate::paths::instance_models_dir(),
@@ -1233,6 +1248,20 @@ fn run_server(c: ServerCmd) -> Result<()> {
                 && (s.port.is_some() || s.hostname.is_some())
             {
                 bail!("{}", strings::t("server-set-address-retired"));
+            }
+            // Under the manager the node's folder is `[Node] ModelsDir` of
+            // manager.ini (F3b), not a key of the server profile: refused before
+            // the profile is read or written, a blank value too.
+            if server_control::backend().kind() == server_control::Kind::Manager
+                && s.models_dir.is_some()
+            {
+                bail!(
+                    "{}",
+                    strings::fill(
+                        "server-set-models-dir-retired",
+                        &[&crate::paths::manager_ini().display()]
+                    )
+                );
             }
             let mut cfg = server_cfg::load().map_err(anyhow::Error::msg)?;
             s.apply(&mut cfg);

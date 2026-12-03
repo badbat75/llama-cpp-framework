@@ -4296,3 +4296,203 @@ fn v4b_download_id_help_says_it_is_the_name() {
     let first = help.split('.').next().unwrap_or("").to_lowercase();
     assert!(first.contains("name"), "{help:?}");
 }
+
+// ── F3b: `server set --models-dir` refused, `server show` names the node's folder ──
+
+/// A manager fake whose server profile `server@default.ini` holds `profile`
+/// and whose `ModelsDir()` answers `models`.
+fn f3b_manager(
+    profile: &str,
+    models: Result<String, pai_core::client::ClientError>,
+) -> crate::server_control::fake::FakeClient {
+    let log = crate::server_control::fake::log();
+    let mut c = crate::server_control::fake::FakeClient::new(
+        &log,
+        pai_core::client::InstanceState::Inactive,
+    )
+    .with_file("server@default.ini", profile);
+    c.models_dir = models;
+    c
+}
+
+/// `args` run on `client`'s manager backend, on this thread.
+fn f3b_run(client: crate::server_control::fake::FakeClient, args: &[&str]) -> anyhow::Result<()> {
+    crate::server_control::fake::scoped(crate::server_control::fake::backend(client), || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        crate::cli::run(Cli::try_parse_from(argv).expect("F3b: the command parses"))
+    })
+}
+
+/// The words `args` print on `client`'s manager, run in a child process of
+/// this test binary (the CLI prints to the process's stdout; see `ip7d_out`).
+/// `None` in the child, which runs the body and asserts nothing.
+fn f3b_out(
+    test_path: &str,
+    client: impl Send + FnOnce() -> crate::server_control::fake::FakeClient,
+    args: &[&str],
+) -> Option<String> {
+    const MARKER: &str = "PAI_F3B_CHILD";
+    if std::env::var(MARKER).is_ok_and(|m| m == test_path) {
+        f3b_run(client(), args).expect("the child runs the verb");
+        return None;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", test_path, "--nocapture"])
+        .env(MARKER, test_path)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child for {test_path} did not run exactly one passing test (exit {:?}):\n{stdout}{stderr}",
+        run.status.code()
+    );
+    Some(stdout)
+}
+
+/// F3b (red, failure path): under the manager `server set --models-dir` is
+/// refused before any write, naming `manager.ini` and its path. A blank value
+/// is refused too: the flag itself is the retired key.
+#[test]
+fn f3b_server_set_models_dir_is_refused_under_the_manager() {
+    for args in [
+        vec!["server", "set", "--models-dir", "/srv/node"],
+        vec!["server", "set", "--models-dir", ""],
+    ] {
+        let c = f3b_manager("[Server]\nPort = 8080\n", Ok("/srv/node".into()));
+        let files = c.files.clone();
+        let before = files.lock().unwrap().clone();
+        let log = c.log.clone();
+        let e = f3b_run(c, &args).expect_err("the node's folder is not a server profile key");
+        let msg = format!("{e:#}");
+        assert!(msg.contains("manager.ini"), "{args:?}: {msg}");
+        assert!(
+            msg.contains(&crate::paths::manager_ini().display().to_string()),
+            "{args:?}: {msg} names the path of manager.ini"
+        );
+        assert!(
+            crate::server_control::fake::writes(&log).is_empty(),
+            "{args:?}: nothing written"
+        );
+        assert_eq!(*files.lock().unwrap(), before, "{args:?}: no file changed");
+    }
+}
+
+/// F3b (red): under the manager `server show` prints the node's folder, the
+/// `ModelsDir()` answer, not the server profile's `ModelsDir` key.
+#[test]
+fn f3b_show_prints_the_node_folder_under_the_manager() {
+    let Some(out) = f3b_out(
+        "cli::tests::f3b_show_prints_the_node_folder_under_the_manager",
+        || {
+            f3b_manager(
+                "[Server]\nModelsDir = /srv/profile\n",
+                Ok("/srv/node".into()),
+            )
+        },
+        &["server", "show"],
+    ) else {
+        return;
+    };
+    assert_eq!(row(&out, "ModelsDir:"), "/srv/node", "{out}");
+}
+
+/// F3b (red, failure path): a failed `ModelsDir()` call does not fail `server
+/// show`: the rest of the rows print, and the ModelsDir row says why it has no
+/// value (the call's refusal), rather than showing the profile's key as the
+/// node's folder.
+#[test]
+fn f3b_show_with_a_failed_node_call_says_so_and_prints_the_rest() {
+    let Some(out) = f3b_out(
+        "cli::tests::f3b_show_with_a_failed_node_call_says_so_and_prints_the_rest",
+        || {
+            f3b_manager(
+                "[Server]\nModelsDir = /srv/profile\n",
+                Err(pai_core::client::ClientError::NotAuthorized),
+            )
+        },
+        &["server", "show"],
+    ) else {
+        return;
+    };
+    assert!(out.contains("Threads:"), "the other rows print:\n{out}");
+    let value = row(&out, "ModelsDir:");
+    assert!(
+        value.contains(&pai_core::client::ClientError::NotAuthorized.text()),
+        "the row says the call failed: {value}"
+    );
+    assert!(!value.contains("/srv/profile"), "{value}");
+}
+
+/// F3b (day-one guard): an empty `ModelsDir()` answer is no answer; `server
+/// show` then prints the folder the F3a rule gives: the profile's own key.
+#[test]
+fn f3b_show_with_an_empty_node_answer_prints_the_profiles_folder() {
+    let Some(out) = f3b_out(
+        "cli::tests::f3b_show_with_an_empty_node_answer_prints_the_profiles_folder",
+        || f3b_manager("[Server]\nModelsDir = /srv/profile\n", Ok(String::new())),
+        &["server", "show"],
+    ) else {
+        return;
+    };
+    assert_eq!(row(&out, "ModelsDir:"), "/srv/profile", "{out}");
+}
+
+/// F3b (day-one guard): an empty answer with no key in the profile prints the
+/// instance's default folder, marked "(default)", as before.
+#[test]
+fn f3b_show_with_an_empty_node_answer_and_no_key_prints_the_default() {
+    let Some(out) = f3b_out(
+        "cli::tests::f3b_show_with_an_empty_node_answer_and_no_key_prints_the_default",
+        || f3b_manager("[Server]\nPort = 8080\n", Ok(String::new())),
+        &["server", "show"],
+    ) else {
+        return;
+    };
+    assert!(
+        row(&out, "ModelsDir:").ends_with("(default)"),
+        "the instance's default folder, marked: {out}"
+    );
+}
+
+/// F3b (day-one guard, Direct unchanged): on macOS, `server set --models-dir`
+/// writes the profile's own key, as before. Isolated: the write is the user's
+/// `server.ini`.
+#[test]
+fn f3b_direct_server_set_still_writes_the_profile_key() {
+    pai_core::isolated::isolated(
+        "cli::tests::f3b_direct_server_set_still_writes_the_profile_key",
+        f3b_direct_set_phase,
+    );
+}
+
+fn f3b_direct_set_phase() {
+    let cli = Cli::try_parse_from(["pai", "server", "set", "--models-dir", "/srv/llm"])
+        .expect("F3b: the command parses");
+    crate::server_control::fake::scoped(crate::server_control::Backend::Direct, || {
+        crate::cli::run(cli)
+    })
+    .expect("the direct set runs");
+    let cfg = crate::server_cfg::load().expect("the user's server.ini reads back");
+    assert_eq!(cfg.models_dir.as_deref(), Some("/srv/llm"));
+}
+
+/// F3b (red, help): the flag's help names `manager.ini`, so a user who runs
+/// `pai server set --help` learns where the node's folder lives.
+#[test]
+fn f3b_models_dir_help_names_the_manager_file() {
+    use clap::CommandFactory;
+    let cmd = Cli::command();
+    let set = cmd
+        .find_subcommand("server")
+        .and_then(|s| s.find_subcommand("set"))
+        .expect("server set");
+    let arg = set
+        .get_arguments()
+        .find(|a| a.get_id().as_str() == "models_dir")
+        .expect("the --models-dir flag");
+    let help = arg.get_help().map(|h| h.to_string()).unwrap_or_default();
+    assert!(help.contains("manager.ini"), "help: {help:?}");
+}
