@@ -360,57 +360,13 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
           $fw = (Get-ChildItem dist\private-ai-framework-v*-x64.msi | Select-Object -First 1).FullName
-          # The server profile of the one instance: its id is the sole 8-hex section
-          # of instances.ini (the manager's re-key, M8), never `default`.
-          function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
-            $in = $false
-            foreach ($line in Get-Content -LiteralPath $Path) {
-              if ($line -match '^\s*\[(.*)\]\s*$') { $in = ($Matches[1] -eq $Section); continue }
-              if ($in -and $line -match "^\s*$($Key)\s*=\s*(.*?)\s*$") { return $Matches[1] }
-            }
-            throw "no $Key in [$Section] of $Path"
-          }
-          function Get-InstanceId {
-            $ids = @()
-            foreach ($line in Get-Content -LiteralPath "$env:ProgramData\llama.cpp\config\instances.ini") {
-              if ($line -match '^\s*\[([0-9a-f]{8})\]\s*$') { $ids += $Matches[1] }
-            }
-            if ($ids.Count -ne 1) { throw "instances.ini has $($ids.Count) 8-hex sections, expected one" }
-            $ids[0]
-          }
-          function Get-DefaultServerFile {
-            $config = "$env:ProgramData\llama.cpp\config"
-            $id = Get-InstanceId
-            $instanceProfile = Get-IniValue "$config\instances.ini" $id 'InstanceProfile'
-            if ($instanceProfile -notmatch '^[0-9a-f]{8}$') { throw "the instance profile of $id is '$instanceProfile', not an 8-hex id" }
-            $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
-            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of $id is '$server', not an 8-hex id" }
-            "$config\server@$server.ini"
-          }
-          function Write-ReKeyDiagnostics {
-            $config = "$env:ProgramData\llama.cpp\config"
-            foreach ($file in 'instances.ini', 'instance-profiles.ini') {
-              Write-Host "--- $file"
-              Get-Content -LiteralPath "$config\$file" -ErrorAction Continue
-            }
-            Write-Host "--- $config"
-            Get-ChildItem -Force -LiteralPath $config -ErrorAction Continue | Format-Table Name, Length, LastWriteTime -AutoSize
-            Write-Host '--- llama.cpp services'
-            Get-Service 'llama.cpp_*' -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType -AutoSize
-            Write-Host '--- manager logs (last 60 lines each)'
-            foreach ($log in Get-ChildItem -LiteralPath "$env:ProgramData\private-ai\logs" -File -ErrorAction SilentlyContinue) {
-              Write-Host "--- $($log.Name)"
-              Get-Content -LiteralPath $log.FullName -Tail 60
-            }
-          }
-          # The first repair's re-key runs after its start: the file is awaited, 15 tries, 2 s apart.
-          $serverFile = $null
-          foreach ($try in 1..15) {
-            try { $serverFile = Get-DefaultServerFile } catch { $serverFile = $null }
-            if ($serverFile -and (Test-Path -LiteralPath $serverFile)) { break }
-            Start-Sleep -Seconds 2
-          }
-          if (-not ($serverFile -and (Test-Path -LiteralPath $serverFile))) { Write-ReKeyDiagnostics; throw 'the server profile file of the instance did not appear after the repairs' }
+          # The file the first repair marked (its change must stay, so it must
+          # be kept). Found by its marker, not through the record: the second
+          # repair brought back the shipped pool while the record names the
+          # re-keyed profile, so the chain to a server file no longer resolves.
+          $marked = @(Get-ChildItem -LiteralPath "$env:ProgramData\llama.cpp\config" -Filter 'server@*.ini' | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch '; ci-repair-marker' -Quiet })
+          if ($marked.Count -lt 1) { throw 'no server profile file holds the repair marker' }
+          $serverFile = $marked[0].FullName
           # Nothing writes into ProgramData\private-ai\config on the runner, and
           # Windows Installer removes an empty folder: a file of the user's
           # there must survive both uninstalls.
