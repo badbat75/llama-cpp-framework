@@ -798,9 +798,7 @@ export const EN: Record<string, string> = {
   'hf-account-loading': 'Reading the account…',
   'hf-account-failed': 'The Hugging Face account could not be read.',
   'hf-intro':
-    'With an account, this node can list public models that ask you to accept terms first (gated repos). It gets read access to the gated repos that account was granted, and to nothing private. Every administrator of this node uses the same account.',
-  'hf-limit':
-    'Instances cannot download gated repos yet: only their list of files uses the account.',
+    'With an account, this node can list public models that ask you to accept terms first (gated repos), and its instances can download them. It gets read access to the gated repos that account was granted, and to nothing private. Every administrator of this node uses the same account. An instance takes it up when it starts.',
   'hf-none': 'No account is connected. Public repos work without one.',
   'hf-not-configured':
     'No account can be connected yet: this node has no Hugging Face app id. Set ClientId in the [Hf] section of bff.ini on the server machine, then read again.',
@@ -812,10 +810,10 @@ export const EN: Record<string, string> = {
   'hf-refresh-failed-undated':
     'Hugging Face no longer renews this connection. Connect again.',
   'hf-expired':
-    'The connection has expired: gated repos are not listed. Connect again, or disconnect.',
+    'The connection has expired: gated repos are not listed or downloaded. Connect again, or disconnect; then restart the running instances, which may not download until then.',
   'hf-disconnect': 'Disconnect',
   'hf-disconnect-ask':
-    'Disconnect the Hugging Face account for every administrator of this node? Gated repos can no longer be listed. Hugging Face tells the account by email.',
+    'Disconnect the Hugging Face account for every administrator of this node? Gated repos can no longer be listed or downloaded. A running instance may be unable to download any model until it restarts. Hugging Face tells the account by email.',
   'hf-disconnecting': 'Disconnecting…',
   'hf-disconnected': 'The account is disconnected.',
   'hf-disconnected-not-revoked':
@@ -844,7 +842,8 @@ export const EN: Record<string, string> = {
   'hf-cancelling': 'Cancelling…',
   'hf-cancelled': 'Cancelled: no account was connected.',
   'hf-waiting': 'Waiting for your approval on Hugging Face.',
-  'hf-now-connected': 'The account is connected.',
+  'hf-now-connected':
+    'The account is connected. Restart a running instance for it to use the account.',
   'hf-auth-bad-answer':
     "Hugging Face's answer could not be read. Try again later.",
   'api-hf-client-id-invalid':

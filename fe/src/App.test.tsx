@@ -465,6 +465,14 @@ test('1a.7: the sign-in page is titled Sign in, signed out at the sign-in page a
 
 // ── Strings ─────────────────────────────────────────────────────────────
 
+// 33 E4.1 (M5g): the instances download gated repos, so the listing-only limit
+// goes from the strings file. Its own test: the 1a strings check below stops at
+// its first mismatch.
+test('33 E4.1: en_US.json has no hf-limit key', () => {
+  const table: Record<string, string> = strings
+  expect(Object.keys(table), 'the retired key').not.toContain('hf-limit')
+})
+
 test('1a strings: en_US.json holds the English the brief gives (section 5.5)', () => {
   const table: Record<string, string> = strings
   const wrong = Object.entries(EN)

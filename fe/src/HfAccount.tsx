@@ -260,7 +260,6 @@ function Sentences({ account }: { account: Account }) {
           )}
         </p>
         <p className="muted">{t('hf-intro')}</p>
-        <p className="muted">{t('hf-limit')}</p>
       </>
     )
   if (state === 'refresh-failed')
@@ -292,7 +291,6 @@ function Sentences({ account }: { account: Account }) {
       <p>{t('hf-intro')}</p>
       {configured ? (
         <>
-          <p>{t('hf-limit')}</p>
           <p>{t('hf-none')}</p>
         </>
       ) : (

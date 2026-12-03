@@ -813,8 +813,9 @@ asked. 200 of the read:
     {"configured": bool, "connected": bool, "account": "<name>" | null, "scopes": ["gated-repos"],
      "expiresAt": <Unix seconds> | null, "state": "none|ok|refresh-failed|expired", "flow": null}
 
-`configured` is true when the app's client id is set (`bff.ini` `[Hf] ClientId`, else the default) or a
-record exists; `connected` when a record exists and its access token has not run out; `refresh-failed`
+`configured` is true exactly when the app's client id is set (`bff.ini` `[Hf] ClientId`, else the
+default), read at each GET; a record does not make it true (brief 33 A2, M5j), and a malformed id is set
+(the POST refuses it). `connected` when a record exists and its access token has not run out; `refresh-failed`
 when Hugging Face refused the last refresh (the access token is still used until `expiresAt`); `flow`
 is null until the device flow (M5d). Never a token. A manager that does not answer in time: 503
 `client-unavailable`; the bff's own account refused: 502 `client-not-authorized`; anything else 502

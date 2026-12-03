@@ -193,7 +193,7 @@ test('33 E1.1: no account read while the node read runs, one read sent when the 
 test('33 E1.1: the section has no list and no h3 in a connected state', async () => {
   const { main } = await open({ hfAccount: account() })
   const sec = await section(main)
-  await findText(sec, en('hf-limit'))
+  await findText(sec, en('hf-connected', 'alice'))
   expect(
     sec.querySelectorAll('dl, h3').length,
     'no list of values and no h3 in the section',
@@ -232,12 +232,11 @@ test('33 E1.3: while the first read runs the section shows the loading words in 
   expect(within(sec).getByRole('status').textContent).toBe('')
 })
 
-test('33 E1.3: a connected account says Connected as its name, then the intro and the limit, with Disconnect', async () => {
+test('33 E1.3: a connected account says Connected as its name, then the intro, with Disconnect', async () => {
   const { main } = await open({ hfAccount: account() })
   const sec = await section(main)
   await findText(sec, en('hf-connected', 'alice'))
   expect(getText(sec, en('hf-intro'))).toBeTruthy()
-  expect(getText(sec, en('hf-limit'))).toBeTruthy()
   expect(disconnectOf(sec)).toBeTruthy()
 })
 
@@ -332,14 +331,13 @@ test('33 E1.3: no app id and no account: the intro and the not-configured words,
   expect(within(sec).queryAllByRole('button'), 'no button').toHaveLength(0)
 })
 
-test('33 E1.3: an app id and no account: the intro, the limit and the no-account words, and no Disconnect', async () => {
+test('33 E1.3: an app id and no account: the intro and the no-account words, and no Disconnect', async () => {
   const { main } = await open({
     hfAccount: reply(200, { ...HF_ACCOUNT, configured: true }),
   })
   const sec = await section(main)
   await findText(sec, en('hf-none'))
   expect(getText(sec, en('hf-intro'))).toBeTruthy()
-  expect(getText(sec, en('hf-limit'))).toBeTruthy()
   expect(
     within(sec).queryByRole('button', { name: en('hf-disconnect') }),
     'no Disconnect with no account',
@@ -1008,7 +1006,7 @@ test('33 E1.12: a read that shows an account again empties the section status', 
   expect(statusLine(sec).textContent, 'the status is emptied').toBe('')
 })
 
-test('33 E1.13: in the ok state the intro and the limit paragraphs carry muted', async () => {
+test('33 E1.13: in the ok state the intro paragraph carries muted', async () => {
   const { main } = await open({ hfAccount: bodies(CONNECTED) })
   const sec = await section(main)
   await findText(sec, en('hf-connected', 'alice'))
@@ -1016,8 +1014,56 @@ test('33 E1.13: in the ok state the intro and the limit paragraphs carry muted',
     getText(sec, en('hf-intro')).classList.contains('muted'),
     'the intro is muted',
   ).toBe(true)
+})
+
+// ── 33 E4: the instances download gated repos (M5g) ────────────────────────
+
+// The listing-only limit, retired by E4: a literal, since EN no longer holds it.
+const RETIRED_LIMIT =
+  'Instances cannot download gated repos yet: only their list of files uses the account.'
+
+test('33 E4.1: a connected account shows no listing-only limit', async () => {
+  const { main } = await open({ hfAccount: account() })
+  const sec = await section(main)
+  await findText(sec, en('hf-connected', 'alice'))
   expect(
-    getText(sec, en('hf-limit')).classList.contains('muted'),
-    'the limit is muted',
-  ).toBe(true)
+    queryText(sec, RETIRED_LIMIT),
+    'the limit is gone in the ok state',
+  ).toBeNull()
+})
+
+test('33 E4.1: an app id with no account shows no listing-only limit', async () => {
+  const { main } = await open({
+    hfAccount: reply(200, { ...HF_ACCOUNT, configured: true }),
+  })
+  const sec = await section(main)
+  await findText(sec, en('hf-none'))
+  expect(
+    queryText(sec, RETIRED_LIMIT),
+    'the limit is gone with no account',
+  ).toBeNull()
+})
+
+test('33 E4.2: the intro of a connected account takes section 4 words, with the downloads and the start', async () => {
+  const { main } = await open({ hfAccount: account() })
+  const sec = await section(main)
+  await findText(sec, en('hf-connected', 'alice'))
+  expect(
+    getText(sec, en('hf-intro')).textContent,
+    'the intro names the downloads and the start',
+  ).toContain('An instance takes it up when it starts.')
+})
+
+test('33 E4.2: the disconnect question says a running instance may be unable to download until it restarts', async () => {
+  const { main } = await open({ hfAccount: account() })
+  const sec = await section(main)
+  await findText(sec, en('hf-connected', 'alice'))
+  fireEvent.click(disconnectOf(sec))
+  const group = await confirmOf(sec)
+  expect(
+    getText(group, en('hf-disconnect-ask')).textContent,
+    'the question names the restart',
+  ).toContain(
+    'A running instance may be unable to download any model until it restarts.',
+  )
 })

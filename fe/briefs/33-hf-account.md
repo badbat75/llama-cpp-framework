@@ -22,8 +22,8 @@ brief assumes of them. `pai` has no such task: its downloads keep the user's own
 6. Disconnect asks in place: it acts for every administrator. To change account: disconnect, connect.
 7. **One text for a refused repo**, no extra request: Hugging Face's answer does not tell a wrong name
    from a gated repo, and the state of the account is one link away.
-8. The texts promise **the listing only** until M5f and M5g are installed: before them an instance cannot
-   download a gated repo (`hf-limit`, dropped at M5g's close).
+8. Until E4 the texts promised the listing only (`hf-limit`). M5f and M5g are in, so E4 promises the download too,
+   and says that an instance reads the account when it starts.
 
 ## 2. Assumptions for M5d's coder (and M5c's, where it says so)
 
@@ -50,11 +50,11 @@ Every state has the `h2`, the status line (E1.2), and after them, in order:
 | read failed | `hf-account-failed`, or `api-client-unavailable` for that key | Read again |
 | own flow `pending` | the Waiting panel (E2.2) | Copy code, Cancel |
 | flow `other` | `hf-flow-other`, and the facts below | Disconnect when connected |
-| `state` `ok` | `hf-connected` or `hf-connected-unnamed`; `hf-intro`; `hf-limit` | Disconnect |
+| `state` `ok` | `hf-connected` or `hf-connected-unnamed`; `hf-intro` | Disconnect |
 | `refresh-failed` | `hf-refresh-failed` with the date (`hf-refresh-failed-undated` for none) | Connect again, Disconnect |
 | `expired` | `hf-expired` | Connect again, Disconnect |
 | `none`, not `configured` | `hf-intro`, `hf-not-configured` | |
-| `none`, `configured` | `hf-intro`, `hf-limit`, `hf-none` | Connect |
+| `none`, `configured` | `hf-intro`, `hf-none` | Connect |
 
 With `configured` false, `refresh-failed` and `expired` show `hf-not-configured` in place of Connect again.
 A `state` the page does not know is a failed read. `account` is data: `span.mono`, breaking anywhere.
@@ -66,15 +66,14 @@ A `state` the page does not know is a failed read. `account` is data: `span.mono
 | `hf-title` | Hugging Face account |
 | `hf-account-loading` | Reading the account… |
 | `hf-account-failed` | The Hugging Face account could not be read. |
-| `hf-intro` | With an account, this node can list public models that ask you to accept terms first (gated repos). It gets read access to the gated repos that account was granted, and to nothing private. Every administrator of this node uses the same account. |
-| `hf-limit` | Instances cannot download gated repos yet: only their list of files uses the account. |
+| `hf-intro` | With an account, this node can list public models that ask you to accept terms first (gated repos), and its instances can download them. It gets read access to the gated repos that account was granted, and to nothing private. Every administrator of this node uses the same account. An instance takes it up when it starts. |
 | `hf-none` | No account is connected. Public repos work without one. |
 | `hf-not-configured` | No account can be connected yet: this node has no Hugging Face app id. Set ClientId in the [Hf] section of bff.ini on the server machine, then read again. |
 | `hf-connected` | Connected as {0}. |
 | `hf-connected-unnamed` | Connected. Hugging Face did not give the account's name. |
 | `hf-refresh-failed` | Hugging Face no longer renews this connection. It works until {0}: connect again before then. |
 | `hf-refresh-failed-undated` | Hugging Face no longer renews this connection. Connect again. |
-| `hf-expired` | The connection has expired: gated repos are not listed. Connect again, or disconnect. |
+| `hf-expired` | The connection has expired: gated repos are not listed or downloaded. Connect again, or disconnect; then restart the running instances, which may not download until then. |
 | `hf-connect` | Connect an account |
 | `hf-connect-again` | Connect again |
 | `hf-connecting` | Asking Hugging Face for a code… |
@@ -94,9 +93,9 @@ A `state` the page does not know is a failed read. `account` is data: `span.mono
 | `hf-cancelling` | Cancelling… |
 | `hf-cancelled` | Cancelled: no account was connected. |
 | `hf-waiting` | Waiting for your approval on Hugging Face. |
-| `hf-now-connected` | The account is connected. |
+| `hf-now-connected` | The account is connected. Restart a running instance for it to use the account. |
 | `hf-disconnect` | Disconnect |
-| `hf-disconnect-ask` | Disconnect the Hugging Face account for every administrator of this node? Gated repos can no longer be listed. Hugging Face tells the account by email. |
+| `hf-disconnect-ask` | Disconnect the Hugging Face account for every administrator of this node? Gated repos can no longer be listed or downloaded. A running instance may be unable to download any model until it restarts. Hugging Face tells the account by email. |
 | `hf-disconnecting` | Disconnecting… |
 | `hf-disconnected` | The account is disconnected. |
 | `hf-disconnected-not-revoked` | The account is disconnected from this node, but Hugging Face did not confirm it. If this app is still listed in that account's settings on Hugging Face, remove it there. |
@@ -160,7 +159,7 @@ Reused: `read-again`, `confirm-cancel`, `request-failed`, `write-timeout`, `api-
     re-read shows no account, the section's status says `write-timeout`.
 12. **33 E1.12** A read that shows an account (any state but `none`) after one that showed `none` empties
     the section's status, so "Not confirmed" or "disconnected" never stands over "Connected".
-13. **33 E1.13** In the `ok` state only, the `hf-intro` and `hf-limit` paragraphs carry the existing class
+13. **33 E1.13** In the `ok` state only, the `hf-intro` paragraph (and `hf-limit` until E4) carries the existing class
     `muted`: the state and its control read first (principle 10). No new class, no order change.
 
 ## 6. Slice E2: connect
@@ -262,6 +261,15 @@ at the last minute, and gets a new code with one press, no data lost.
    `display: flex`, column, `align-items: flex-start`, gap `--space-2`, `margin: var(--space-2) 0 0`. Inline
    they read as one sentence ("... on Hugging Face Hugging Face account ...") 2 px under the button.
 
+## 7b. Slice E4: the instances download too
+
+1. **33 E4.1** `hf-limit` goes, from the strings and from every state.
+2. **33 E4.2** `hf-intro`, `hf-expired`, `hf-now-connected` and `hf-disconnect-ask` take section 4's words. A
+   running router keeps its token: an account connected later is not used, and once the token is revoked or has
+   expired new downloads, public ones included, are refused until a restart (`ARCHITECTURE.md` (9), "The
+   instances"). So not "keeps the account until it restarts", which reads as harmless.
+3. **33 E4.3** Nothing restarts by itself and nothing is marked as waiting for a restart (M5g: environment only).
+
 ## 8. Tests
 
 | File | Change |
@@ -282,9 +290,8 @@ No test asserts a token or a device code can appear: the API never sends one (M5
 ## 9. Out of scope
 
 A nav entry, a badge of the account on other pages, reading the account on the model pages, a list of
-granted repos, a QR code, `verification_uri_complete`, `pai`, private repos, the instances' own
-download (M5f, M5g: at M5g's close `hf-limit` goes and `hf-intro` and `hf-disconnect-ask` gain the
-downloads and "a running instance keeps the account until it restarts"). `fe/DESIGN.md` 2.1 (Node info row,
+granted repos, a QR code, `verification_uri_complete`, `pai`, private repos, a Restart button
+here. `fe/DESIGN.md` 2.1 (Node info row,
 the open Hugging Face token line) is updated by the designer at E1's review.
 
 Sources: [Hugging Face OAuth](https://huggingface.co/docs/hub/oauth) (device flow, `gated-repos`; read
