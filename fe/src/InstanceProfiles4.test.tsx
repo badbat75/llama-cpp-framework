@@ -739,3 +739,43 @@ test('GD1.9: the move status region is in the DOM and empty with no row checked'
   expect(live, 'GD1.9: the region is there with no row checked').toHaveLength(1)
   expect(live[0]!.textContent, 'GD1.9: and empty').toBe('')
 })
+
+// ── 32 L3.3 and L3.4: the GPU rows' list and its Move buttons ─────────────
+
+test('32 L3.3: the GPUs list is ul.check-list.gpu-rows', async () => {
+  const { main } = await loaded({
+    device: 'CUDA0,ROCm0',
+    'tensor-split': '3/1',
+  })
+  const list = gpuFieldset(main).querySelector('ul.check-list')
+  expect(list, 'the GPUs list').not.toBeNull()
+  expect(list!.classList.contains('gpu-rows'), 'it carries gpu-rows').toBe(true)
+})
+
+test('32 L3.4: a checked row of two checked ends with span.check-list-actions holding Move up then Move down, as its last child', async () => {
+  const { main } = await loaded({
+    device: 'CUDA0,ROCm0',
+    'tensor-split': '3/1',
+  })
+  const last = gpuRow(main, 'CUDA0').lastElementChild as HTMLElement
+  expect(last.tagName, 'the last child is a span').toBe('SPAN')
+  expect(last.classList.contains('check-list-actions'), 'its class').toBe(true)
+  expect(
+    [...last.querySelectorAll(':scope > button')].map((b) =>
+      nameOf(b as HTMLElement),
+    ),
+    'Move up, then Move down, of CUDA0',
+  ).toEqual([`${UP} CUDA0`, `${DOWN} CUDA0`])
+})
+
+test('32 L3.4: with one checked row no Move button and no actions span is rendered in its row', async () => {
+  const { main } = await loaded({ device: 'CUDA0', 'tensor-split': '1' })
+  const row = gpuRow(main, 'CUDA0')
+  expect(row.querySelector('.check-list-actions'), 'no actions span').toBeNull()
+  expect(
+    within(row)
+      .queryAllByRole('button')
+      .filter((b) => nameOf(b).startsWith(UP) || nameOf(b).startsWith(DOWN)),
+    'no Move button',
+  ).toEqual([])
+})

@@ -696,7 +696,7 @@ export function GpuFieldset({
           )}
         </p>
       ) : null}
-      <ul role="list" className="check-list">
+      <ul role="list" className="check-list gpu-rows">
         {all.map((row, i) => {
           // One list, keyed by id, holding the GPU rows and nothing else
           // (GD1.4): a row that is checked and one that is unchecked are the
@@ -1010,7 +1010,9 @@ function GpuRowItem({
         shareLine
       )}
       {checked && count >= 2 ? (
-        <>
+        // The two Move buttons, in one span of their own: a line of their own
+        // under the rows, so the row reads as its parts (32 L3.4).
+        <span className="check-list-actions">
           <MoveButton
             id={id}
             dir="up"
@@ -1026,7 +1028,7 @@ function GpuRowItem({
             last={count - 1}
             onMove={onMove}
           />
-        </>
+        </span>
       ) : null}
     </li>
   )

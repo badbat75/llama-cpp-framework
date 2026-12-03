@@ -594,6 +594,8 @@ Each is one React component, reused by every page.
     but keeps `cursor: default` and its label colour: it turns back by itself in a moment. A field's
     own label (outside a checkbox) stays `--text`: it names the setting, the control
     carries the state (user, 2026-11-17). One set of rules in `index.css`, shared by the model profile page and the Server page.
+  - **Unit** ("MiB" after a text input): always on its input's line. The input has a `4rem` basis and
+    grows, a number to `10ch` at most (brief 32 L3.2): a wrapping row breaks by the basis.
   - **Range beside a number field** (a count with a known maximum: GPU layers, MoE CPU layers,
     brief 19): a native `<input type="range">` after the text input, in the same wrapping control row
     (`flex: 1 1 12rem; min-width: 0`), at least 24 px high, `accent-color: var(--accent)`, no custom
@@ -634,8 +636,11 @@ Each is one React component, reused by every page.
   the error, and focus goes to the first checked row.
   - **GPU list** (the model profile page's GPU distribution, brief 14): a Checkbox list of the host's
     GPUs whose rows are `li` of a `ul role="list"`; the label holds the id (monospace, weight 600)
-    and the product name, a `--muted` memory line describes the checkbox. A checked row carries its
-    own controls after it, in a wrapping flex row: a weight text field (`inputmode="decimal"`,
+    and the product name, a `--muted` memory line describes the checkbox. Every row
+    (`ul.check-list.gpu-rows`, brief 32 L3) has the same lines from the same left edge: the name; the
+    memory, with the Blocks or Weight group after it; the slider; its range and share; the Move
+    buttons. Rows are `--space-4` apart, Auto and Even `--space-3` under the last. A checked row
+    carries its own controls: a weight text field (`inputmode="decimal"`,
     about 6 characters) with its share as plain text ("Share: 75%", described by, not live), and
     **reorder buttons**. Checked rows come first, in their saved order; checking appends a row to
     them, and focus stays on the control the user used through any move (rows keyed by id).
@@ -648,7 +653,7 @@ Each is one React component, reused by every page.
     mode, checkboxes, Auto, Even, GPU layers) and the facts read, never the typing in it; Auto shows
     no editor and a line pointing to Even.
   - **Reorder buttons** (wherever order is a value: the GPU list): Move up and Move down, secondary
-    buttons in each orderable row, shown only with two or more such rows; the accessible name is
+    buttons in each orderable row, the two in one `.check-list-actions` line at its end, shown only with two or more such rows; the accessible name is
     the visible text plus the row's name in a visually hidden span ("Move up ROCm0",
     [2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)); the ends are `aria-disabled`, not
     removed, so focus never drops; the result is said by one visually hidden `role="status"`
@@ -868,7 +873,8 @@ Each is one React component, reused by every page.
   the list; no message travels to another page **(preference: no modal for a two-button question; it
   reflows at 320 px)**.
 - **Radio group**: a `<fieldset>` whose `legend` names the question, and native radios each
-  wrapped in its own `label`. The radio and its text sit `--space-2` apart inside the label, and a
+  wrapped in its own `label`. The radio is `1.25rem`, as the drawn checkbox, so it follows the text
+  size, and is centred on its text's first line (brief 32 L3.1). The radio and its text sit `--space-2` apart inside the label, and a
   wrapped text keeps to the right of the radio (brief 22, "22C2 review A2"). A short group of a few
   words each runs in a row and wraps (Start from). A list the visitor picks from by scanning (the
   quants) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least

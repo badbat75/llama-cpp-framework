@@ -1204,7 +1204,15 @@ test('18 AN.14: the sheet needs no rule for a GPU: the Value list breaks anywher
       `${sel}: no display, so the driver row’s spans stay inline inside the dd, where anywhere applies`,
     ).toBe('')
   expect(
-    RULES.filter((r) => /\bgpu\b/.test(r.sel)).map((r) => r.sel),
+    RULES.filter((r) => /\bgpu\b/.test(r.sel) && !/gpu-rows/.test(r.sel)).map(
+      (r) => r.sel,
+    ),
     'the sheet gains no rule for the GPU blocks: the only selectors naming a gpu are the Models page check-list, there before this slice. The blocks ride on the lists of 13 (18 AN.8, 13 N.12).',
   ).toEqual(['.check-list .gpu-id', '.check-list .gpu-weight'])
+  // 32 L3.3: the GPU rows are styled by rules of their own, the only ones
+  // that name gpu-rows.
+  expect(
+    RULES.filter((r) => /gpu-rows/.test(r.sel)).length,
+    '32 L3.3: the GPU rows have rules of their own',
+  ).toBeGreaterThan(0)
 })

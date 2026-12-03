@@ -1866,15 +1866,17 @@ fieldset {
    browser puts on the input itself, which adds to the label's gap and puts the
    text further from the radio than the 8 px A2 gives (the drawn checkbox is
    zeroed the same way below). `.field-control`, not the quants class: both
-   radio groups carry the browser's margin. The top margin is the room above the
-   radio that centres it on the text's FIRST line, the way `.notice > .icon`
-   sits on its line: the line box is the body size at the body leading
-   (`--lh * --fs-body`) and the native radio is about `1em` high, so half the
+   radio groups carry the browser's margin. The radio is as large as the drawn
+   checkbox (32 L3.1), and the top margin is the room above it that centres it
+   on the text's FIRST line, the way `.notice > .icon` sits on its line: the line
+   box is the body size at the body leading (`--lh * --fs-body`), so half the
    difference is the room above it, the radio's centre landing on the centre of
    the line. */
 .field-control label > input[type='radio'] {
+  width: 1.25rem;
+  height: 1.25rem;
   margin: 0;
-  margin-top: calc((var(--lh) * var(--fs-body) - 1em) / 2);
+  margin-top: calc((var(--lh) * var(--fs-body) - 1.25rem) / 2);
 }
 
 /* The quants a listing gives (brief 22, 22 P.9, its 22C2 review A1): each label
@@ -2167,6 +2169,18 @@ input.number {
   width: 10ch;
 }
 
+/* A text input with a unit after it (32 L3.2): a small basis, so the wrapping
+   row keeps the unit beside the input, which grows into the room left. The
+   number keeps its ten characters. min-width alone would not hold the unit:
+   a wrapping row breaks by the basis. */
+.field-control > input:has(+ .unit) {
+  flex: 1 1 4rem;
+}
+
+.field-control > input.number:has(+ .unit) {
+  max-width: 10ch;
+}
+
 /* input.mono outweighs the inputs' font: inherit above. */
 .mono,
 input.mono {
@@ -2411,6 +2425,21 @@ ul.check-list {
   min-height: 24px;
   min-width: 0;
   accent-color: var(--accent);
+}
+
+/* The GPU rows (32 L3.3, L3.4, L3.5): the name, the slider and its range text,
+   and the Move buttons, each take a line of their own; the memory line and the
+   Blocks or Weight group share the line between them. A row reads apart from
+   the next by the list's gap. */
+.gpu-rows {
+  gap: var(--space-4);
+}
+
+.gpu-rows > li > .check,
+.gpu-rows > li > .blocks-slider,
+.gpu-rows > li > .blocks-slider + span,
+.gpu-rows > li > .check-list-actions {
+  flex-basis: 100%;
 }
 
 /* The layer slider of a number field (brief 19, 19 G.13, 19 G.14): an item of
@@ -2670,6 +2699,11 @@ p + .ot-add {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Auto and Even follow the list, apart from its last row (32 L3.5). */
+.field > .check-list-actions {
+  margin-top: var(--space-2);
 }
 
 .unit {

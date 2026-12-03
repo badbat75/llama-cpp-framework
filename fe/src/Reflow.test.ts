@@ -534,7 +534,7 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
 // twenty-fifth: devices-control, the GPUs fieldset's radio column, and
 // devices-rows, the checkbox list of the GPUs fieldset.
 const CLASSES =
-  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
+  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-id gpu-rows gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
     /\s+/,
   )
 
@@ -624,7 +624,7 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
   const cardIds = [...ids].filter(ofTensorCard).sort()
   expect(
     [...ids].filter((id) => !ofTensorCard(id)).sort(),
-    'the ids a rule selects by: #root, the mount point, the mount point, and nothing else: the GPU fieldset is no longer named by an id (32 L1.5) (R1.8)',
+    'the ids a rule selects by: #root, the mount point, and nothing else: the GPU fieldset is no longer named by an id (32 L1.5) (R1.8)',
   ).toEqual(['#root'])
   expect(
     cardIds.length,
@@ -1787,5 +1787,87 @@ test('32 L1.6: .tags-sign-in is justify-self: start with its margin-top kept, so
       ['margin-top', 'var(--space-2)'],
     ],
     'the button takes its own width, not the label column',
+  )
+})
+
+// ── 32 L3: radios, units, the GPU rows ─────────────────────────────────────
+
+test("32 L3.1: .field-control label > input[type='radio'] is 1.25rem wide and high, as the checkbox is, keeps margin: 0, and its margin-top is calc((var(--lh) * var(--fs-body) - 1.25rem) / 2)", () => {
+  const radio = single(
+    RULES.filter(
+      (r) => r.flat === ".field-control label > input[type='radio']",
+    ),
+    'the radio rule of a field control',
+  )
+  expect(norm(prop(radio.body, 'width')), 'width').toBe('1.25rem')
+  expect(norm(prop(radio.body, 'height')), 'height').toBe('1.25rem')
+  expect(norm(prop(radio.body, 'margin')), 'margin stays 0').toBe('0')
+  expect(
+    norm(prop(radio.body, 'margin-top')),
+    'the margin centres the radio on the first text line',
+  ).toBe('calc((var(--lh) * var(--fs-body) - 1.25rem) / 2)')
+})
+
+test('32 L3.2: .field-control > input:has(+ .unit) takes flex 1 1 4rem, after the text and number rules', () => {
+  const grow = single(
+    RULES.filter((r) => r.flat === '.field-control > input:has(+ .unit)'),
+    'the grow rule of an input with a unit',
+  )
+  expect(norm(prop(grow.body, 'flex')), 'flex').toBe('1 1 4rem')
+  const before = RULES.filter(
+    (r) => r.sel.includes("input[type='text']") || r.compact === 'input.number',
+  )
+  expect(before.length, 'the text and number rules exist').toBeGreaterThan(0)
+  for (const r of before)
+    expect(
+      r.at < grow.at,
+      `the grow rule follows "${r.sel.replace(/\s+/g, ' ')}" so the basis wins`,
+    ).toBe(true)
+})
+
+test('32 L3.2: .field-control > input.number:has(+ .unit) takes max-width 10ch', () => {
+  const capped = single(
+    RULES.filter(
+      (r) => r.flat === '.field-control > input.number:has(+ .unit)',
+    ),
+    'the number rule of an input with a unit',
+  )
+  expect(norm(prop(capped.body, 'max-width')), 'max-width').toBe('10ch')
+})
+
+test('32 L3.3: a rule of .gpu-rows gives flex-basis: 100% to the name label, the slider and its range text, so each takes a full line', () => {
+  const full = RULES.filter(
+    (r) =>
+      /gpu-rows/.test(r.flat) && norm(prop(r.body, 'flex-basis')) === '100%',
+  )
+  expect(
+    full.some((r) => /\.check(?![-\w])/.test(r.flat)),
+    'the name label (.check) of a row',
+  ).toBe(true)
+  expect(
+    full.some((r) => /\.blocks-slider(?![-\w])/.test(r.flat)),
+    'the slider (.blocks-slider)',
+  ).toBe(true)
+  expect(
+    full.some((r) => /\.blocks-slider \+ span/.test(r.flat)),
+    'the range text (.blocks-slider + span)',
+  ).toBe(true)
+})
+
+test('32 L3.5: .gpu-rows declares gap: var(--space-4), so one row reads apart from the next', () => {
+  const rows = single(
+    RULES.filter((r) => r.flat === '.gpu-rows'),
+    'the .gpu-rows rule',
+  )
+  expect(norm(prop(rows.body, 'gap')), 'gap').toBe('var(--space-4)')
+})
+
+test('32 L3.5: .field > .check-list-actions declares margin-top: var(--space-2), so Auto and Even sit apart from the list', () => {
+  const actions = single(
+    RULES.filter((r) => r.flat === '.field > .check-list-actions'),
+    'the Auto and Even rule',
+  )
+  expect(norm(prop(actions.body, 'margin-top')), 'margin-top').toBe(
+    'var(--space-2)',
   )
 })

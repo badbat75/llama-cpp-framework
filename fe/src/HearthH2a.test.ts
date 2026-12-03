@@ -1005,6 +1005,8 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
     '.skeleton-box',
     "input[type='checkbox']",
     "input[type='checkbox']::before",
+    // The radio of 32 L3.1 is drawn as the checkbox is: a native input, no text.
+    ".field-control label > input[type='radio']",
     "input[role='switch']",
     "input[role='switch']::before",
     // The GPU memory meter of 24 A5.1 and its fill: a drawn track and a bar,
