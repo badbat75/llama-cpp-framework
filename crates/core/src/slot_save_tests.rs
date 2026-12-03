@@ -231,14 +231,61 @@ fn a_transfer_description_is_mebibytes_and_tokens() {
         bytes: 2 * 1024 * 1024,
         tokens: 166000,
     };
-    assert_eq!(transfer.describe(), "2 MiB, 166000 tokens");
+    assert!(
+        transfer.describe().contains("2 MiB, 166000 tokens"),
+        "the unit wording stays: {}",
+        transfer.describe()
+    );
 
     let zero = Transfer {
         model: "Qwen3.8-27B".to_string(),
         bytes: 0,
         tokens: 0,
     };
-    assert_eq!(zero.describe(), "0 MiB, 0 tokens");
+    assert!(zero.describe().contains("0 MiB, 0 tokens"));
+}
+
+/// 9d-4 (C): the journal line of a save or a restore names the model, since
+/// the manager's `save-slots`, `restore-slots` and the Windows instance's log
+/// print this text with nothing else beside it.
+#[test]
+fn s9d4_a_transfer_description_names_its_model() {
+    let transfer = Transfer {
+        model: "Qwen3.8-27B".to_string(),
+        bytes: 2 * 1024 * 1024,
+        tokens: 166000,
+    };
+    let text = transfer.describe();
+    assert!(
+        text.starts_with("Qwen3.8-27B"),
+        "the journal line names the model first: {text}"
+    );
+}
+
+/// 9d-4 (D): a reply that carries neither count reads as zeroes, never an
+/// error, through the one request shape both directions share (core's
+/// `slot_post`, which pai-app's restore now calls). A guard: green today.
+#[test]
+fn s9d4_a_slot_reply_with_no_counts_reads_as_zero() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let server = FakeServer::start(
+        dir.path(),
+        &["M"],
+        vec![Step::Reply {
+            status: 200,
+            body: "{}".to_string(),
+        }],
+    );
+    let got = slot_post(
+        &Endpoint::loopback(server.port()),
+        "action=restore",
+        "M",
+        "M.llamastate",
+        std::time::Duration::from_secs(5),
+    );
+    server.stop();
+    let t = got.expect("a 200 is not a failure");
+    assert_eq!((t.tokens, t.bytes), (0, 0));
 }
 
 #[test]

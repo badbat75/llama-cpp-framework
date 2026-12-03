@@ -102,6 +102,34 @@ fn the_cli_saves_snapshots_only_on_the_local_backend() {
     );
 }
 
+/// 9d-4 (A): under the manager the start restores nothing, no request and no
+/// text: the instance restores at its own start (Linux `restore-slots`, the
+/// Windows thread). The restore sits behind the same decision as the save,
+/// `client_saves_snapshots`, and Direct (macOS) keeps restoring
+/// (`server_control_tests`). Checked on the text, as the save above: a start
+/// in a test would run llama-server.
+#[test]
+fn s9d4_the_cli_restores_snapshots_only_on_the_local_backend() {
+    let code = gate_lint::strip_comments(
+        include_str!("cli.rs")
+            .split("\n#[cfg(test)]\n")
+            .next()
+            .unwrap_or_default(),
+    );
+    const GATE: &str = "client_saves_snapshots(";
+    let restore = gate_lint::fn_body(&code, "snapshot_after_start");
+    assert!(
+        restore.contains(GATE),
+        "snapshot_after_start never asks who restores the snapshots: under the manager it restores at start"
+    );
+    for call in ["restore_newest_with(", "snapshot-restoring"] {
+        assert!(
+            gate_lint::call_behind_gate(&restore, GATE, call),
+            "the restore's {call:?} is not behind the decision: {restore}"
+        );
+    }
+}
+
 /// The CLI calls itself `pai`, the executable's name: in `--version`,
 /// `--help` and its errors.
 #[test]

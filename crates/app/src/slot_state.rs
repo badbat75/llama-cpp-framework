@@ -82,15 +82,11 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 /// magnitude above a slow measurement pass yet still bounded, and the wait
 /// ends at once if the server process exits. The model load that follows is
 /// NOT counted here: the restore request itself waits for it (see
-/// [`slot_action`]), under [`TRANSFER_TIMEOUT`].
+/// `pai_core::slot_save::slot_post`), under [`TRANSFER_TIMEOUT`].
 const LISTEN_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Pause between two probes of a router that is not answering yet.
 const LISTEN_POLL: Duration = Duration::from_millis(500);
-
-/// The slot to snapshot. The framework runs `parallel = 1`, so slot 0 is the
-/// only one a child has, and it is the one holding the conversation.
-const SLOT_ID: u32 = 0;
 
 // ── Where the dumps live: the core (`pai_core::slot_state`) ─────────────
 
@@ -196,63 +192,6 @@ fn wait_listening(
     }
 }
 
-/// POST one slot action through the ROUTER, which proxies it to the child that
-/// owns the model.
-///
-/// `model` is what picks the child: the router's `proxy_post` reads it out of the
-/// JSON body (`server-models.cpp`), while the child reads `filename` from the
-/// same body and the action from the query string, which the proxy forwards
-/// verbatim. One request therefore carries both routing and payload, and on
-/// restore it also makes the router LOAD the model if it is not up, which is
-/// exactly what a cold start needs: the router's `proxy_post` runs
-/// `ensure_model_ready` (`server-models.cpp`), which loads the model (through
-/// the scheduler's queue) and holds the request until the child reports
-/// `loaded`, so the restore never reaches a child that is still loading. That
-/// wait counts against [`TRANSFER_TIMEOUT`], which a model load leaves ample.
-/// What it cannot cover is a router that is not listening yet: the caller of a
-/// restore after a start waits for that first ([`wait_listening`]).
-fn slot_action(
-    ep: Endpoint,
-    action: &str,
-    model: &str,
-    filename: &str,
-) -> Result<Transfer, String> {
-    let body = serde_json::json!({ "filename": filename, "model": model }).to_string();
-    let path = format!("/slots/{SLOT_ID}?action={action}");
-    let res = ep.request("POST", &path, Some(&body), TRANSFER_TIMEOUT)?;
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(&res.body).unwrap_or(serde_json::Value::Null);
-    if res.status != 200 {
-        // llama-server's error body is `{"error": {"message": "..."}}`; fall back
-        // to the raw body so a proxy or gateway reply is not swallowed.
-        let msg = parsed
-            .get("error")
-            .and_then(|e| e.get("message"))
-            .and_then(|m| m.as_str())
-            .map_or_else(|| res.body.trim().to_string(), str::to_string);
-        return Err(format!("{model}: {msg}"));
-    }
-    Ok(transfer_from_json(model, &parsed))
-}
-
-/// Pull the counts out of a save/restore reply.
-///
-/// Split out to be testable without a socket, because the key mapping is the one
-/// thing here that is easy to get backwards and impossible to notice: the two
-/// directions report the SAME two numbers under four different names
-/// (`server_task_result_slot_save_load::to_json`), and `n_saved` / `n_restored`
-/// count TOKENS while `n_written` / `n_read` count bytes. Neither direction
-/// emits an `n_tokens`, so reading one yields a silent zero rather than an error.
-fn transfer_from_json(model: &str, parsed: &serde_json::Value) -> Transfer {
-    let num = |k: &str| parsed.get(k).and_then(serde_json::Value::as_u64);
-    Transfer {
-        model: model.to_string(),
-        bytes: num("n_written").or_else(|| num("n_read")).unwrap_or(0),
-        tokens: num("n_saved").or_else(|| num("n_restored")).unwrap_or(0),
-    }
-}
-
 /// Snapshot every loaded model, then prune the dumps of models that are no
 /// longer live.
 ///
@@ -350,7 +289,15 @@ pub fn restore_newest_with(
         .ok_or_else(|| strings::fill("dump-no-model", &[&filename]))?;
 
     wait_listening(ep.clone(), LISTEN_TIMEOUT, LISTEN_POLL, alive)?;
-    slot_action(ep, "restore", model, &filename).map(Some)
+    pai_core::slot_save::slot_post(&ep, "action=restore", model, &filename, TRANSFER_TIMEOUT).map(
+        |t| {
+            Some(Transfer {
+                model: t.model,
+                bytes: t.bytes,
+                tokens: t.tokens,
+            })
+        },
+    )
 }
 
 /// E2E phase, an isolated test of `src/tests/mod.rs`: it redirects the data

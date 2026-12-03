@@ -1999,3 +1999,183 @@ fn s9d3_a_failed_helper_launch_does_not_change_the_exit() {
     );
     assert_eq!(st.restores, 1, "the launch was tried once");
 }
+
+// ── Slice 9d-4: the Windows restore wait and the journal line writer ──
+
+/// What one run of the Windows restore wait did.
+struct WaitTrace {
+    outcome: RestoreWait,
+    probes: usize,
+    sleeps: Vec<std::time::Duration>,
+    restores: Vec<std::time::Duration>,
+    elapsed: std::time::Duration,
+}
+
+/// Runs `restore_when_ready` on a fake clock: `sleep` moves the clock on, so
+/// the ten minutes take no real time. The health answers 200 from probe
+/// `ready_at` on (never, when `None`); the child counts as ended once
+/// `child_ends_at` probes have run (never, when `None`).
+fn wait_for_restore(ready_at: Option<usize>, child_ends_at: Option<usize>) -> WaitTrace {
+    use std::cell::{Cell, RefCell};
+    let now = Cell::new(std::time::Duration::ZERO);
+    let probes = Cell::new(0usize);
+    let sleeps = RefCell::new(Vec::new());
+    let restores = RefCell::new(Vec::new());
+    let outcome = restore_when_ready(
+        &mut || {
+            let n = probes.get();
+            probes.set(n + 1);
+            ready_at.is_some_and(|r| n >= r)
+        },
+        &mut || child_ends_at.is_some_and(|c| probes.get() >= c),
+        &mut |d| {
+            sleeps.borrow_mut().push(d);
+            now.set(now.get() + d);
+        },
+        &mut || now.get(),
+        &mut |budget| restores.borrow_mut().push(budget),
+    );
+    WaitTrace {
+        outcome,
+        probes: probes.get(),
+        sleeps: sleeps.into_inner(),
+        restores: restores.into_inner(),
+        elapsed: now.get(),
+    }
+}
+
+/// A 200 restores the snapshots, once, with the restore budget the Linux
+/// helper also runs under (`RESTORE_BUDGET`).
+#[test]
+fn s9d4_restore_wait_restores_once_with_the_restore_budget() {
+    let trace = wait_for_restore(Some(2), None);
+    assert_eq!(trace.outcome, RestoreWait::Restored);
+    assert_eq!(trace.restores, vec![RESTORE_BUDGET]);
+}
+
+/// Once the 200 came the health is not asked again: the restore is the last
+/// thing the thread does with the router.
+#[test]
+fn s9d4_restore_wait_stops_probing_after_the_200() {
+    let trace = wait_for_restore(Some(2), None);
+    assert_eq!(trace.probes, 3, "probes 0, 1 (not ready) and 2 (the 200)");
+}
+
+/// The poll is every two seconds, the design's `WAIT_READY_INTERVAL`.
+#[test]
+fn s9d4_restore_wait_probes_every_two_seconds() {
+    let trace = wait_for_restore(None, None);
+    assert!(!trace.sleeps.is_empty(), "a router never ready is polled");
+    assert!(
+        trace.sleeps.iter().all(|d| *d == WAIT_READY_INTERVAL),
+        "every pause is the poll interval: {:?}",
+        trace.sleeps
+    );
+}
+
+/// No 200 within ten minutes: the wait ends at the deadline, restores nothing
+/// and never sleeps past it.
+#[test]
+fn s9d4_restore_wait_gives_up_at_the_deadline_without_restoring() {
+    let trace = wait_for_restore(None, None);
+    assert_eq!(trace.outcome, RestoreWait::Deadline);
+    assert!(
+        trace.restores.is_empty(),
+        "nothing restored at the deadline"
+    );
+    assert_eq!(trace.elapsed, WAIT_READY_DEADLINE);
+}
+
+/// A child that ends before the 200 ends the wait at once, silently: no
+/// restore. The child is checked at the top of each round, so after the third
+/// probe the fourth round sees it end before it probes again: three probes,
+/// one sleep after each of them.
+#[test]
+fn s9d4_restore_wait_ends_when_the_child_ends() {
+    let trace = wait_for_restore(None, Some(3));
+    assert_eq!(trace.outcome, RestoreWait::ChildEnded);
+    assert!(
+        trace.restores.is_empty(),
+        "no restore for a child that ended"
+    );
+    assert_eq!(trace.probes, 3, "no probe once the child is seen ended");
+    assert_eq!(trace.sleeps.len(), 3, "one sleep after each probe");
+}
+
+/// The child is checked BEFORE the health probe of each round: a dead child's
+/// port may be answered by another program, which must not be probed, let
+/// alone restored into. Both true: ChildEnded, no probe, no restore.
+#[test]
+fn s9d4_restore_wait_checks_the_child_before_the_health() {
+    let trace = wait_for_restore(Some(0), Some(0));
+    assert_eq!(trace.outcome, RestoreWait::ChildEnded);
+    assert_eq!(trace.probes, 0, "the health is not asked of a dead child");
+    assert!(trace.restores.is_empty(), "nothing restored");
+}
+
+/// A sink that fails every write, as the journal of a closed stream does.
+struct ClosedWriter;
+
+impl std::io::Write for ClosedWriter {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+/// A closed stderr or stdout must not panic the helper: `eprintln!` would,
+/// the line writer answers nothing and the run goes on.
+#[test]
+fn s9d4_a_failing_line_writer_is_ignored() {
+    write_line(&mut ClosedWriter, "restored x");
+}
+
+/// A line goes out whole, with its newline.
+#[test]
+fn s9d4_the_line_writer_writes_the_line_with_a_newline() {
+    let mut out: Vec<u8> = Vec::new();
+    write_line(&mut out, "restored x");
+    assert_eq!(out, b"restored x\n");
+}
+
+/// The lines `restore-slots` and `wait-ready` print go through the writer:
+/// no `println!` or `eprintln!` left in either body (text pin, the code half
+/// only).
+#[test]
+fn s9d4_restore_slots_prints_through_the_line_writer() {
+    let code = include_str!("manager.rs")
+        .split("\n#[cfg(test)]")
+        .next()
+        .unwrap_or_default();
+    let body = code
+        .split("pub fn restore_slots<")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("restore_slots in manager.rs");
+    assert!(
+        !body.contains("println!("),
+        "restore-slots prints with a macro that panics on a closed stream: {body}"
+    );
+    assert!(body.contains("write_line("), "restore-slots: {body}");
+}
+
+/// Same for `wait-ready`'s launch failure line.
+#[test]
+fn s9d4_wait_ready_prints_through_the_line_writer() {
+    let code = include_str!("manager.rs")
+        .split("\n#[cfg(test)]")
+        .next()
+        .unwrap_or_default();
+    let body = code
+        .split("pub fn wait_ready<")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("wait_ready in manager.rs");
+    assert!(
+        !body.contains("println!("),
+        "wait-ready prints with a macro that panics on a closed stream: {body}"
+    );
+    assert!(body.contains("write_line("), "wait-ready: {body}");
+}

@@ -2373,6 +2373,11 @@ fn snapshot_after_start(
     cfg: &crate::server_cfg::ServerConfig,
     server: &crate::server_control::Backend,
 ) {
+    // Under the manager the instance restores at its own start, so the
+    // command line asks for nothing and prints nothing here.
+    if !crate::server_control::client_saves_snapshots(server) {
+        return;
+    }
     if !cfg.save_state_on_shutdown_or_default() {
         return;
     }
@@ -2496,13 +2501,6 @@ pub(crate) fn cli_control_e2e() {
         "[Qwen3.8-27B]\nmodel = /models/Qwen3.8-27B-Q8_0.gguf\n",
     )
     .expect("models.ini");
-    // The last shutdown's dump, for the restore after a start.
-    std::fs::write(
-        state.join(crate::slot_state::state_file_name("Qwen3.8-27B")),
-        b"dump",
-    )
-    .expect("dump");
-
     let position = |entries: &[String], what: &str| {
         entries
             .iter()
@@ -2549,7 +2547,9 @@ pub(crate) fn cli_control_e2e() {
         .collect();
     assert_eq!(asked, ["stop default"]);
 
-    // Start: the manager's start of default, then the restore.
+    // Start: the manager's start of default, and no restore: under the
+    // manager the instance restores at its own start. The text that would
+    // say so is pinned on the source by `the_cli_restores_snapshots_only_on_the_local_backend`.
     log.lock().unwrap().clear();
     fake::scoped(
         fake::backend(
@@ -2565,9 +2565,10 @@ pub(crate) fn cli_control_e2e() {
     )
     .expect("start");
     let entries = log.lock().unwrap().clone();
+    position(&entries, "start default");
     assert!(
-        position(&entries, "start default") < position(&entries, RESTORE),
-        "restore after the start: {entries:?}"
+        !entries.iter().any(|e| e.starts_with(RESTORE)),
+        "no restore request under the manager: {entries:?}"
     );
 
     // Already running: nothing started, nothing restored over a live slot.
@@ -2592,8 +2593,8 @@ pub(crate) fn cli_control_e2e() {
         "{entries:?}"
     );
 
-    // Restart: the manager's restart, then the restore of the dump the
-    // instance wrote as it stopped. No save request of the command's own.
+    // Restart: the manager's restart, no restore request of the command's own
+    // (the instance restores at its start), and no save request either.
     log.lock().unwrap().clear();
     fake::scoped(
         fake::backend(
@@ -2609,12 +2610,15 @@ pub(crate) fn cli_control_e2e() {
     )
     .expect("restart");
     let entries = log.lock().unwrap().clone();
-    let restart = position(&entries, "restart default");
+    position(&entries, "restart default");
     assert!(
         !entries.iter().any(|e| e.starts_with(SNAPSHOT)),
         "no snapshot save under the manager: {entries:?}"
     );
-    assert!(restart < position(&entries, RESTORE), "{entries:?}");
+    assert!(
+        !entries.iter().any(|e| e.starts_with(RESTORE)),
+        "no restore request under the manager: {entries:?}"
+    );
     assert!(
         !entries
             .iter()

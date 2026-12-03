@@ -88,11 +88,16 @@ pub struct Transfer {
 }
 
 impl Transfer {
-    /// The size and token count, in the framework's wording: the unit is
-    /// spelled out, the MiB figure has no decimal. Numbers are not user text,
-    /// so they stay in the code.
+    /// The model, then the size and token count, in the framework's wording:
+    /// the unit is spelled out, the MiB figure has no decimal. Numbers are not
+    /// user text, so they stay in the code.
     pub fn describe(&self) -> String {
-        format!("{} MiB, {} tokens", self.bytes / (1024 * 1024), self.tokens)
+        format!(
+            "{}: {} MiB, {} tokens",
+            self.model,
+            self.bytes / (1024 * 1024),
+            self.tokens
+        )
     }
 }
 
@@ -427,7 +432,7 @@ fn save_one(
 /// (`server-models.cpp`), while the child reads `filename` from the same body
 /// and the action from the query string, which the proxy forwards verbatim.
 /// `timeout` is the read timeout of this one request.
-pub(crate) fn slot_post(
+pub fn slot_post(
     ep: &Endpoint,
     query: &str,
     model: &str,

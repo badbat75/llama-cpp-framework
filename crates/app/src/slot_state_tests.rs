@@ -98,34 +98,6 @@ fn formats_sizes_and_counts() {
     assert_eq!(gib(512 * 1024 * 1024), "512 MiB");
 }
 
-/// The save and restore replies name the same two quantities differently,
-/// and swapping them is invisible (a missing key reads as 0, not an error).
-/// Both shapes are copied from `server_task_result_slot_save_load::to_json`.
-#[test]
-fn counts_are_read_from_the_right_keys() {
-    let save = serde_json::json!({
-        "id_slot": 0, "filename": "m.llamastate",
-        "n_saved": 234_102, "n_written": 8_912_896_000u64,
-        "timings": { "save_ms": 41_000.0 }
-    });
-    let t = transfer_from_json("m", &save);
-    assert_eq!(t.tokens, 234_102, "n_saved is a TOKEN count");
-    assert_eq!(t.bytes, 8_912_896_000, "n_written is the byte count");
-
-    let restore = serde_json::json!({
-        "id_slot": 0, "filename": "m.llamastate",
-        "n_restored": 234_102, "n_read": 8_912_896_000u64,
-        "timings": { "restore_ms": 9_000.0 }
-    });
-    let t = transfer_from_json("m", &restore);
-    assert_eq!(t.tokens, 234_102);
-    assert_eq!(t.bytes, 8_912_896_000);
-
-    // A reply with neither pair must degrade to zeroes, never panic.
-    let t = transfer_from_json("m", &serde_json::json!({}));
-    assert_eq!((t.tokens, t.bytes), (0, 0));
-}
-
 /// `loaded` is the only status with a slot worth dumping: `sleeping` has
 /// released its KV cache and `loading` has not built one yet.
 #[test]
@@ -227,7 +199,16 @@ fn restore_waits_for_a_router_that_listens_late() {
     )
     .unwrap();
     assert!(began.elapsed() >= Duration::from_millis(800));
-    let t = slot_action(Endpoint::loopback(port), "restore", "M", "M.llamastate").unwrap();
+    // 9d-4 (D): the restore's POST is core's `slot_post` (query `action=restore`,
+    // no autoload), no longer pai-app's private `slot_action`.
+    let t = pai_core::slot_save::slot_post(
+        &Endpoint::loopback(port),
+        "action=restore",
+        "M",
+        "M.llamastate",
+        Duration::from_secs(10),
+    )
+    .unwrap();
     assert_eq!(t.tokens, 166_000);
     let seen = router.join().unwrap();
     assert_eq!(
@@ -505,10 +486,29 @@ fn the_save_leg_delegates_to_the_core() {
         !code.contains(concat!("from_secs(", "240)")),
         "the budget is the core's constant, not seconds copied here"
     );
-    let posts_a_save = regex::Regex::new(r#"slot_action\(\s*port,\s*"save""#).expect("regex");
     assert!(
-        !posts_a_save.is_match(code),
-        "the save request is the core's now: only the restore leg posts a slot action here"
+        !code.contains("action=save"),
+        "the save request is the core's now: no query of a save is built here"
+    );
+}
+
+/// 9d-4 (D): the restore leg posts through core's `slot_post`, the one request
+/// shape both directions share. pai-app keeps no private reader of the reply
+/// (`transfer_from_json`) and no private poster of its own.
+#[test]
+fn s9d4_the_restore_leg_posts_through_the_cores_slot_post() {
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/slot_state.rs"),
+    )
+    .expect("read slot_state.rs");
+    let code = src.split("\n#[cfg(test)]\n").next().expect("the code half");
+    assert!(
+        code.contains("slot_save::slot_post("),
+        "the restore's POST goes through the core's slot_post"
+    );
+    assert!(
+        !code.contains("fn transfer_from_json("),
+        "the reply is read by the core's slot_post, not a second private reader"
     );
 }
 

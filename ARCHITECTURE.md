@@ -548,12 +548,8 @@ Departures, all accepted: the timeout set again at start (harmless redundancy fo
 older build created); the action log as the sink of the deferred failure; the manager service's
 Stop-only rule, which the design left unsaid.
 
-**Open after 9b.** (i) Under the Windows manager `restart` now returns while the old llama-server is
-still saving, and `pai server restart` then restores at once (`cli.rs` `snapshot_after_start`):
-`wait_listening` finds the old server still listening and asks it to load the previous dump, which
-users can read in `state\`. Wasted I/O only (the server is killed after its save), never run; slice
-9d removes the client restore under the manager. On Linux the same race finds no dump (the folder is
-unreadable). (ii) The MSIs stop instances with `Stop-Service` (`installer/msi-stop-instances.ps1`,
+**Open after 9b.** (i) Closed by 9d-4: under the manager the client restores nothing after a restart.
+(ii) The MSIs stop instances with `Stop-Service` (`installer/msi-stop-instances.ps1`,
 `msi-remove-instances.ps1`), which waits for the stop, so a repair, upgrade or uninstall can now
 wait up to the budget while snapshots are written. (iii) The first real run times a save and sets
 `SAVE_BUDGET` and the 300 s limits from it.
@@ -628,7 +624,7 @@ unchanged: `instance_main` already saves, then kills the child.
 Out of scope here: the 9-minute start under the same pressure (backend probing or disk), its own
 finding in step 1.
 
-### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, 9d-1 to 9d-3 built
+### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, 9d-1 to 9d-4 built
 
 Requirement (user, 2026-11-16, replaced in part 2026-12-03): under the manager every start of an instance (boot,
 the web's Start, `pai`, `systemctl`) restores snapshots, only when the launch carried `--slot-save-path`

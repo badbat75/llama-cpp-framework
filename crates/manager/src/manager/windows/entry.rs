@@ -14,9 +14,11 @@ use crate::manager::action_log::{manager_log_path, FileActionLog};
 use crate::manager::service::{
     os_random, ActionLog, HostNodeFacts, Manager, ProbedGpus, SystemResolver,
 };
+use crate::manager::{health_of, restore_when_ready, write_line, Health, WAIT_READY_INTERVAL};
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use windows_service::service::{
@@ -248,11 +250,46 @@ fn instance_main(_arguments: Vec<OsString>) {
         0,
         controls_accepted,
     );
+    // The restore after the start, on a thread of its own: the router is
+    // probed until it answers 200, the snapshots are restored once, and the
+    // lines go to the log beside the child's output. The stop never joins it;
+    // the flag tells it the child is over, and the child's kill breaks its
+    // request. No `--slot-save-path` in the launch, no thread.
+    let child_over = Arc::new(AtomicBool::new(false));
+    if let (Some((ep, dir)), Ok(mut restore_log)) = (target.clone(), log.try_clone()) {
+        let child_over = Arc::clone(&child_over);
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            restore_when_ready(
+                &mut || health_of(&ep.host, ep.port, WAIT_READY_INTERVAL) == Health::Ready,
+                &mut || child_over.load(Ordering::SeqCst),
+                &mut |pause| std::thread::sleep(pause),
+                &mut || started.elapsed(),
+                &mut |budget| {
+                    let (restored, lines) =
+                        pai_core::slot_restore::restore_startup(ep.clone(), &dir, budget);
+                    for line in &lines {
+                        write_line(&mut restore_log, line);
+                    }
+                    for t in &restored {
+                        write_line(
+                            &mut restore_log,
+                            &crate::strings::fill("snapshot-restored", &[&t.describe()]),
+                        );
+                    }
+                },
+            );
+        });
+    }
     let (requested, code) = loop {
         if let Ok(Some(exit)) = child.try_wait() {
+            child_over.store(true, Ordering::SeqCst);
             break (false, exit.code());
         }
         if let Ok(End::Stop) = rx.recv_timeout(Duration::from_millis(500)) {
+            // The child is going: the restore thread stops probing it before
+            // the snapshots are written and the kill sent.
+            child_over.store(true, Ordering::SeqCst);
             set(
                 &status,
                 ServiceState::StopPending,

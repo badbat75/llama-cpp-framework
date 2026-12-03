@@ -211,6 +211,51 @@ pub const WAIT_READY_DEADLINE: std::time::Duration = std::time::Duration::from_s
 /// design's 900 s).
 pub const RESTORE_BUDGET: std::time::Duration = std::time::Duration::from_secs(900);
 
+/// How a Windows instance's restore wait ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RestoreWait {
+    /// A 200 came, and the restore ran once.
+    Restored,
+    /// The 10 minutes passed without a 200: nothing restored, nothing said.
+    Deadline,
+    /// The child ended first: nothing restored, nothing said.
+    ChildEnded,
+}
+
+/// One journal line, whole and with its newline, in one write so the child's
+/// output sharing the file cannot land in its middle. A closed stream answers
+/// nothing: a line that cannot be written is no reason to stop the run.
+pub fn write_line(out: &mut dyn std::io::Write, line: &str) {
+    let _ = out.write_all(format!("{line}\n").as_bytes());
+}
+
+/// The restore wait of a Windows instance: probe `ready` at once and then every
+/// `WAIT_READY_INTERVAL`. A 200 runs `restore` once with `RESTORE_BUDGET`; a
+/// child that ended ends the wait; past `WAIT_READY_DEADLINE` it gives up with
+/// nothing restored. The clock, the pause and the probes are arguments, so a
+/// test runs the ten minutes with no real wait.
+pub fn restore_when_ready(
+    ready: &mut dyn FnMut() -> bool,
+    child_ended: &mut dyn FnMut() -> bool,
+    sleep: &mut dyn FnMut(std::time::Duration),
+    elapsed: &mut dyn FnMut() -> std::time::Duration,
+    restore: &mut dyn FnMut(std::time::Duration),
+) -> RestoreWait {
+    loop {
+        if child_ended() {
+            return RestoreWait::ChildEnded;
+        }
+        if ready() {
+            restore(RESTORE_BUDGET);
+            return RestoreWait::Restored;
+        }
+        if elapsed() >= WAIT_READY_DEADLINE {
+            return RestoreWait::Deadline;
+        }
+        sleep(WAIT_READY_INTERVAL);
+    }
+}
+
 /// The helper `wait-ready` starts after a 200 of a launch with snapshots: this
 /// binary as `restore-slots <id>`. It inherits `$MAINPID`, the only way it finds
 /// the launch, reads no stdin, and writes to the journal like its parent.
@@ -239,13 +284,14 @@ where
         return 0;
     };
     let (restored, lines) = pai_core::slot_restore::restore_startup(ep, &dir, RESTORE_BUDGET);
+    let mut err = std::io::stderr();
     for line in &lines {
-        eprintln!("{line}");
+        write_line(&mut err, line);
     }
     for t in &restored {
-        eprintln!(
-            "{}",
-            crate::strings::fill("snapshot-restored", &[&t.describe()])
+        write_line(
+            &mut err,
+            &crate::strings::fill("snapshot-restored", &[&t.describe()]),
         );
     }
     0
@@ -400,7 +446,7 @@ where
                 if health(&host, port) == Health::Ready {
                     if crate::slot_save::slot_target(&args).is_some() {
                         if let Err(line) = launch() {
-                            eprintln!("{line}");
+                            write_line(&mut std::io::stderr(), &line);
                         }
                     }
                     return Ok(());
@@ -549,11 +595,15 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
                 return Ok(0);
             };
             let (saved, errors) = slot_save::save_all(ep, &dir, slot_save::SAVE_BUDGET);
+            let mut err = std::io::stderr();
             for t in &saved {
-                eprintln!("{}", strings::fill("snapshot-saved-row", &[&t.describe()]));
+                write_line(
+                    &mut err,
+                    &strings::fill("snapshot-saved-row", &[&t.describe()]),
+                );
             }
             for e in &errors {
-                eprintln!("{}", strings::fill("snapshot-failed-row", &[&e]));
+                write_line(&mut err, &strings::fill("snapshot-failed-row", &[&e]));
             }
             return Ok(0);
         }
