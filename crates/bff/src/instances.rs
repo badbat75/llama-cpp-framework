@@ -241,8 +241,8 @@ fn requested(body: &Value) -> Option<Requested> {
 }
 
 /// `DELETE /api/instances/{id}`: 204 with no body once the manager took the
-/// instance away. The protected id and a running one are 409 naming the id, an
-/// id the record does not name is 404 `client-no-instance`, and the service
+/// instance away. A running one is 409 `instance-running`, an id the record
+/// does not name is 404 `client-no-instance`, and the service
 /// manager's own refusal is 502 `client-service-failed`, its message staying in
 /// the bff. The time limit answers 503 while the call was never handed over the
 /// manager, and 504 `client-timeout` once it was, as on the create.

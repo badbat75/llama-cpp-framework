@@ -195,7 +195,8 @@ pub(crate) fn router_with(
 /// the model profile save `PUT /api/profiles/model/{id}`, the model profile
 /// removal `DELETE /api/profiles/model/{id}`, its display name
 /// `PUT /api/profiles/model/{id}/name` (V1bc), and its layer facts
-/// `GET /api/profiles/model/{id}/model-info`. The boot read
+/// `GET /api/profiles/model/{id}/model-info`, its tags
+/// `PUT /api/profiles/model/{id}/tags` (MT2). The boot read
 /// `GET /api/instances/{id}/boot` is gated by a session too, and reads the
 /// flag as the bff's own account (`control::routes`). One sign-in's check is given
 /// [`session::SIGN_IN_TIMEOUT`] to answer (the session routes' seam
@@ -461,6 +462,21 @@ fn router_with_policy(
             )
         }
     };
+    let set_model_profile_tags = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>,
+              headers: axum::http::HeaderMap,
+              body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>| {
+            model_profiles::set_tags(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+                body,
+            )
+        }
+    };
     router_with(connect.clone(), timeout, sessions.clone(), os_root)
         .merge(session::routes(sessions.clone()))
         .route(
@@ -491,6 +507,10 @@ fn router_with_policy(
         .route(
             "/api/profiles/model/{id}/name",
             axum::routing::put(rename_model_profile),
+        )
+        .route(
+            "/api/profiles/model/{id}/tags",
+            axum::routing::put(set_model_profile_tags),
         )
         .route("/api/profiles/names", axum::routing::get(profile_names))
         .merge(control::routes(

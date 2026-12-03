@@ -85,15 +85,16 @@ exist yet. Change this file first when a shape changes.
 | `PUT /api/instances/{id}/tags` | administrator (`configure`) | T1, being built (bff slice 12) | 204 |
 | `PUT /api/instances/{id}/label` | administrator (`configure`) | IL2, served (5ec6cf8) | 204 |
 | `GET /api/engines` | anyone | model profiles slice, proposed | `[{"id", "name"}]` |
-| `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d) | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]` |
+| `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]` |
 | `PUT /api/profiles/model/{id}/enabled` | administrator (`configure`) | 2c, served (3a63244); `restart` 15; **removed by IP4 (404)** | `{"enabled", "running", "restart"}` |
-| `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d) | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy"}` |
+| `GET /api/profiles/model/{id}` | administrator | 2d, served (36a892d); `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `{"id", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}` |
 | `PUT /api/profiles/model/{id}` | administrator (`configure`) | 2h, served (3eb24b2); `restart` 15, gone with IP4f; the affected answer IP4e, served | `{"revision", "running", "notConverged"}` |
 | `POST /api/profiles/model` | administrator (`configure`) | MP2, served (76163d1), its `from` with the route; the form's copy source 22C2 (5d7c6dd9); `name` in place of `id` (V1c, 98081817) | 201 `{"id"}` |
 | `GET /api/profiles/names` | signed in | V1e, served (5c6eb0c4) | `{"server", "instance", "model"}`, each `{id: name}` |
 | `PUT /api/profiles/{server,instance}/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 204 |
 | `PUT /api/profiles/model/{id}/name` | administrator (`configure`) | V1b, served (98081817) | 200 `{"running", "notConverged"}` |
 | `DELETE /api/profiles/model/{id}` | administrator (`configure`) | MP2, served (76163d1); IP4f (3a378163) drops the 409 `model-profile-enabled`, the guard reading the pool | 204 |
+| `PUT /api/profiles/model/{id}/tags` | administrator (`configure`) | MT2 | 204 |
 | `GET /api/profiles/model/{id}/model-info` | administrator | L2, served (e1de6be); `tensors` J1 (6570557) | `{"model", "info", "reason"}`: [crates/bff/README.md](../../crates/bff/README.md#the-model-info) |
 | `GET` / `POST /api/profiles/server` | signed in / administrator (`configure`) | 4b, served (b535304); `name` on rows and pages, V1a (05348241); a create by name, V1c (98081817); `usedBy` IP4g, served (d53a3c92); `from` copies a profile, CP2 (1724495d), the form's fieldset CP3 (67b52e46) | `[{"id", "engine", "port", "tags", "instance", "usedBy"}]` / 201 `{"id"}` |
 | `GET` / `PUT /api/profiles/server/{id}` | administrator / administrator (`configure`) | 4b, served (b535304); `usedBy` IP4g, served (d53a3c92); the affected answer IP4e | the server document + `usedBy` / `{"revision", "running", "notConverged"}` |
@@ -510,6 +511,8 @@ user: `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`. Ser
   order, computed by the bff from the instance profile pool read on the same connect: the Models list's
   Used by cell and the delete's 409 `model-profile-assigned` read the same rule. A model profile no
   instance profile lists carries `[]`, and a pool the manager answers as unreadable fails the list.
+- **`tags`** (MT2): the profile's tags, a list of strings in order, from the manager's `model-tags.ini`;
+  `[]` when it has none or the record is missing. A record that cannot be read fails the read (502).
 - Errors, each `{"key", "args": []}`: 401 `session-required`; 403 `session-not-administrator`
   (the session is ended, rules above; `client-not-authorized` is not sent); 503
   `client-unavailable` (no manager, or no answer within 5 s); 502 `client-other`.
@@ -588,7 +591,8 @@ with the 5 s limit of a read.
   },
   "projectUrl": "https://huggingface.co/org/repo",
   "revision": "<opaque>",
-  "usedBy": ["default"]
+  "usedBy": ["default"],
+  "tags": ["coding", "fast"]
 }
 ```
 
@@ -611,6 +615,7 @@ with the 5 s limit of a read.
   restart.
 - **`usedBy`** (IP4e, served since IP8, c828957d): as in the list, the instance profiles that list
   this model, pool order; the page's Used by row reads it.
+- **`tags`** (MT2): as in the list; not part of `values` nor of `revision`.
 - It grows without breaking: later slices read more keys from `values`, and add top-level fields
   (a comment such as `; placement =` as `placementNote`, server-computed data) or routes; no field
   is removed or retyped, and the fe ignores fields it does not know.
@@ -732,6 +737,16 @@ then 422 `comment-markers`), with no manager call; the read (403, 503, 502); 404
   out of its 5 s, or the 15 s ran out before the write); 504 `client-timeout` (the write was sent
   and its outcome is unknown; a write that landed is the 200, `running` true, whatever follows);
   502 `client-other`.
+
+### `PUT /api/profiles/model/{id}/tags` (MT2)
+
+Body `{"tags": [string]}`, the whole list in order (`[]` clears it); `crates/bff/src/model_profiles.rs`
+`set_tags`. 204 with no body. No revision is sent and none changes: the record is not the section, no
+model file is rewritten and nothing restarts. The manager judges the list (`checks::tags_rule`: at most 8,
+each 1 to 32 of `a-z0-9-`, none twice). Errors: 401 `session-required` (the manager not asked); 403
+`session-not-administrator` (the session ended); 404 `no-model-profile-named` (args as the read's); 422
+`{"key": "server-bad-tags", "args", "field": "tags"}`, args as the instance tags route's; 400
+`tags-malformed`; 503 `client-unavailable`; 504 `client-timeout` (the outcome unknown); 502 `client-other`.
 
 ### `POST /api/profiles/model` and `DELETE /api/profiles/model/{id}` (MP2, served 76163d1)
 

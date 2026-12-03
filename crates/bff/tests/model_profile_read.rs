@@ -99,6 +99,9 @@ const KEY_B: [u8; 16] = [
 const ON: &str = "models.ini";
 const OFF: &str = "models.ini.disabled";
 
+/// The record of the model profiles' tags, read by the list and the page.
+const TAGS: &str = "model-tags.ini";
+
 /// The section the tests read, as a file holds it: CRLF file, Windows
 /// separators, a key spelled with an underscore, and a spelling order that is
 /// not sorted, so a bff that re-renders the section hashes a text the file does
@@ -354,6 +357,7 @@ fn alpha_document(file: &str, enabled: bool) -> Value {
         "values": { "model": "C:\\Models\\alpha.gguf", "n-gpu-layers": "99" },
         "projectUrl": "",
         "revision": revision_of(&KEY_A, file, ALPHA),
+        "tags": [],
         "usedBy": [],
     })
 }
@@ -999,13 +1003,17 @@ async fn a_section_of_the_enabled_file_answers_the_document() {
     assert_eq!(doc, alpha_document(ON, true));
     assert_eq!(
         app.calls(),
-        [format!("read {ON}"), format!("read {OFF}")],
-        "the two preset files, the enabled one first, nothing else"
+        [
+            format!("read {ON}"),
+            format!("read {OFF}"),
+            format!("read {TAGS}")
+        ],
+        "the two preset files, the enabled one first, then the record of the tags, nothing else"
     );
     assert_eq!(app.connects.load(Ordering::SeqCst), 1, "one connect");
 }
 
-/// The fields, exactly the seven: the list row's `model` string is not there,
+/// The fields, exactly those listed: the list row's `model` string is not there,
 /// and the engine pair is not spelled another way.
 #[tokio::test]
 async fn the_document_has_the_pinned_fields() {
@@ -1023,6 +1031,7 @@ async fn the_document_has_the_pinned_fields() {
             "name",
             "projectUrl",
             "revision",
+            "tags",
             "usedBy",
             "values"
         ],
@@ -1086,9 +1095,10 @@ async fn the_read_answers_which_instance_profiles_name_the_model() {
             [
                 format!("read {ON}"),
                 format!("read {OFF}"),
-                format!("used-by {id}")
+                format!("used-by {id}"),
+                format!("read {TAGS}")
             ],
-            "{id}: the two preset files, then the pool, nothing else"
+            "{id}: the two preset files, then the pool and the record of the tags, nothing else"
         );
     }
 }
@@ -1436,8 +1446,12 @@ async fn the_read_connects_as_the_signed_in_user() {
         assert_eq!(app.connects.load(Ordering::SeqCst), 1, "{user}");
         assert_eq!(
             app.calls(),
-            [format!("read {ON}"), format!("read {OFF}")],
-            "{user}: the preset files and nothing else"
+            [
+                format!("read {ON}"),
+                format!("read {OFF}"),
+                format!("read {TAGS}")
+            ],
+            "{user}: the preset files, the record of the tags, and nothing else"
         );
     }
 }

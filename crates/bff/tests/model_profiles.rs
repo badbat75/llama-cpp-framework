@@ -120,6 +120,7 @@ fn row(id: &str, enabled: bool, model: &str) -> Value {
         "enabled": enabled,
         "model": model,
         "name": id,
+        "tags": [],
         "usedBy": [],
     })
 }
@@ -831,7 +832,7 @@ async fn the_read_connects_as_the_signed_in_user() {
         );
         assert_eq!(
             app.sorted_calls(),
-            "instances read models.ini read models.ini.disabled"
+            "instances read model-tags.ini read models.ini read models.ini.disabled"
         );
     }
 }
@@ -882,8 +883,8 @@ async fn the_read_asks_the_pool_files_and_the_instances() {
     assert_eq!(app.list().await.rows().len(), 5);
     assert_eq!(
         app.sorted_calls(),
-        "instances read models.ini read models.ini.disabled",
-        "the two reads and the instance list, nothing beside them"
+        "instances read model-tags.ini read models.ini read models.ini.disabled",
+        "the two reads, the record of the tags and the instance list, nothing beside them"
     );
 }
 
@@ -1183,13 +1184,13 @@ async fn every_rows_cell_is_the_pool_ids_that_list_its_model() {
     }
 }
 
-/// A row carries exactly the six fields of the contract, with the types the
+/// A row carries exactly the fields of the contract, with the types the
 /// web UI reads: `engine` and `engineAvailable` for every row of both files
 /// (llama.cpp is the only engine, and it is available), `model` a string even
 /// for a section that has none, and `usedBy` an array of ids (IP4e: the
 /// instance profiles that list the model).
 #[tokio::test]
-async fn every_row_carries_exactly_the_seven_fields() {
+async fn every_row_carries_exactly_its_fields() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let rows = app.list().await.rows();
     assert!(!rows.is_empty(), "{rows:?}");
@@ -1206,6 +1207,7 @@ async fn every_row_carries_exactly_the_seven_fields() {
                 "id",
                 "model",
                 "name",
+                "tags",
                 "usedBy"
             ],
             "{row}"
@@ -1425,7 +1427,7 @@ async fn a_missing_disabled_file_is_not_an_error() {
     );
     assert_eq!(
         app.sorted_calls(),
-        "instances read models.ini read models.ini.disabled"
+        "instances read model-tags.ini read models.ini read models.ini.disabled"
     );
 }
 
@@ -1437,7 +1439,7 @@ async fn no_model_profile_file_at_all_is_an_empty_list() {
     assert_eq!(app.list().await.rows(), Vec::<Value>::new());
     assert_eq!(
         app.sorted_calls(),
-        "instances read models.ini read models.ini.disabled"
+        "instances read model-tags.ini read models.ini read models.ini.disabled"
     );
 }
 
@@ -1497,7 +1499,7 @@ async fn a_row_answers_no_assignments_and_the_record_is_never_read() {
     }
     assert_eq!(
         app.sorted_calls(),
-        "instances read models.ini read models.ini.disabled",
+        "instances read model-tags.ini read models.ini read models.ini.disabled",
         "the retired record is not read"
     );
 }

@@ -125,7 +125,9 @@ Decided with the user on 2026-11-14.
   own, as Chips (brief 15, user 2026-11-21: group **Instance tags**, each add and removal saved at
   once, outside the Server form; a typed, unconfirmed tag makes leaving ask, as the Server form
   does; the profile's tags are fixed chips under "From the server profile", read-only until the
-  server profile page). Tags are data, never translated; the tile joins them by ", " as in the file
+  server profile page). A model profile has its own tags too (brief 31): the same field in the **Tags**
+  card, first on its page, saved at once outside the Save bar; muted text under the name on the list,
+  where the filter matches them. The suggestions are one vocabulary over the three. Tags are data, never translated; the tile joins them by ", " as in the file
   (`Tags = coding, fast`).
 - **Model profiles** are one mixed list for every engine. Each model profile has an engine, chosen
   from the **available engines** the bff lists (today only llama.cpp). A model profile's engine is the

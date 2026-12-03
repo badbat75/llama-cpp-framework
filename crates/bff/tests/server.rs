@@ -22,9 +22,10 @@
 //!     launch: the bff sends no default, the launch decides.
 //!   - `defaults`: Port 9931 (`server_cfg::DEFAULT_PORT`), ModelsMax 4 and
 //!     ModelsMemoryMargin 0 (the configurator's), the base URL derived from
-//!     the saved Hostname and Port even when the file overrides it, ModelsDir
-//!     and StateDir the instance's (`paths::instance_models_dir`,
-//!     `paths::instance_state_dir`), never the bff account's.
+//!     the saved Hostname and Port even when the file overrides it, no
+//!     ModelsDir (the node's folder is the manager's: `manager.ini`'s
+//!     `[Node] ModelsDir`, else `paths::default_models_dir`), and StateDir the
+//!     instance's (`paths::instance_state_dir`), never the bff account's.
 //!   - `limits`: Port, ModelsMax, ModelsMemoryMargin the ranges the manager
 //!     checks with (`checks::server_int_range`); Threads and ThreadsBatch 1
 //!     to this machine's logical CPU count.
@@ -91,8 +92,9 @@
 //!   longer than the one a read is given: a manager that is busy writing is
 //!   not cut off at the limit that is right for a read (the reads keep theirs,
 //!   `router_with_session_and_write_timeout` is the seam a test hands its own
-//!   pair of limits through). A blank `ModelsDir` or `StateDir` is left unset
-//!   in the file; the key the body names is written and never sent in an
+//!   pair of limits through). A blank `StateDir` is left unset in the file,
+//!   and a `ModelsDir` in the body is never written (the node's folder is the
+//!   manager's); any other key the body names is written and never sent in an
 //!   answer.
 //! - GT1: `RocmHostMemoryGtt` is a switch WITH an unset state: the read sends
 //!   `true`/`false`/`null` (unset is the ON state of the launch, so the bff

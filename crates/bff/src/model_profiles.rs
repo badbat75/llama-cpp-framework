@@ -51,7 +51,10 @@
 //! no instance profile, so it renders nowhere; see [`create`].
 //! `DELETE /api/profiles/model/{id}` removes one
 //! the pool holds and no instance profile lists; see [`remove`].
+//! `PUT /api/profiles/model/{id}/tags` sets the list of one profile's tags in
+//! the manager's `model-tags.ini`; see [`set_tags`].
 
+use crate::control;
 use crate::hf::{self, Hf};
 use crate::instance_pool::affected_of;
 use crate::names;
@@ -66,7 +69,7 @@ use axum::response::{IntoResponse, Response};
 use pai_core::client::{
     Affected, ClientError, ManagerClient, ManagerFile, ModelInfoReply, ModelProfileSource,
 };
-use pai_core::{checks, ini};
+use pai_core::{checks, ini, model_tags};
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -76,6 +79,10 @@ pub(crate) const MODELS: &str = "models.ini";
 
 /// The engine's file of switched-off model profiles, never read by llama-server.
 pub(crate) const MODELS_DISABLED: &str = "models.ini.disabled";
+
+/// The manager's record of the model profiles' tags (MT1, `ARCHITECTURE.md`
+/// "Tags on model profiles"): one section per profile id, read whole.
+pub(crate) const MODEL_TAGS: &str = "model-tags.ini";
 
 /// The answer to `GET /api/profiles/model`: the list as a JSON array, or
 /// `{"key", "args": []}`. The two pool files and the instance list are read over
@@ -98,11 +105,14 @@ pub(crate) async fn list(
         |client| {
             let on = client.read_file(MODELS)?;
             let off = client.read_file(MODELS_DISABLED)?;
+            // The record of the tags: a record that cannot be read fails the list
+            // (`tags`, MT2), as the instances do.
+            let record = client.read_file(MODEL_TAGS)?;
             // The instances back the rows' `usedBy`, which reads each instance
             // profile's entries: a read of them that fails fails the list, so no row
             // answers an empty `usedBy` on a machine whose records are unreachable.
             client.instances()?;
-            Ok(Value::Array(rows(client, &on, &off)?))
+            Ok(Value::Array(rows(client, &on, &off, &record)?))
         },
         |_| true,
     );
@@ -220,6 +230,7 @@ fn rows(
     client: &dyn ManagerClient,
     on: &Option<ManagerFile>,
     off: &Option<ManagerFile>,
+    record: &Option<ManagerFile>,
 ) -> Result<Vec<Value>, ClientError> {
     pool(on, off)
         .into_iter()
@@ -231,9 +242,17 @@ fn rows(
                 "enabled": row.enabled,
                 "model": row.model,
                 "usedBy": client.used_by(&row.id)?,
+                "tags": tags_in(record, &row.id),
             }))
         })
         .collect()
+}
+
+/// The tags of the profile `id` in the record `record` (the manager's answer
+/// to a read of [`MODEL_TAGS`]): none when the manager says the record is not
+/// there, and the section's list as `pai_core::model_tags` reads it.
+fn tags_in(record: &Option<ManagerFile>, id: &str) -> Vec<String> {
+    model_tags::tags_of(record.as_ref().map_or("", |file| file.text.as_str()), id)
 }
 
 /// Whether a section id is llama-server's global `[*]`, the defaults every
@@ -485,6 +504,74 @@ fn rename_failure(
             keyed(StatusCode::NOT_FOUND, "no-model-profile-named", &args)
         }
         other => create_failure(sessions, session, other, write_asked),
+    }
+}
+
+/// `PUT /api/profiles/model/{id}/tags` `{"tags": [<string>, ...]}` (MT2,
+/// `ARCHITECTURE.md` "Tags on model profiles", (9)): 204 with no body once the
+/// manager wrote the list of the profile's section in `model-tags.ini`. The
+/// body and the session answer as the instance tags route's do
+/// ([`control::tag_list`]: no session is 401 with the manager not asked, a body
+/// nothing can be made of is 400 `tags-malformed`). The manager judges the list
+/// and the profile: a refused list is 422 with `field` "tags", a profile it does
+/// not hold is 404 `no-model-profile-named` ([`tags_failure`]). No revision is
+/// involved: the record is not the section, so a save leaves the page's form
+/// valid. The write runs under the write's limit, as the delete does.
+pub(crate) async fn set_tags(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+    body: Result<axum::body::Bytes, BytesRejection>,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "tags-malformed"),
+    };
+    let Some(tags) = control::tag_list(&headers, &body) else {
+        return error(StatusCode::BAD_REQUEST, "tags-malformed", &[]);
+    };
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let target = id.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        if !mine.may_write() {
+            return Ok(());
+        }
+        client.set_model_profile_tags(&target, &tags)?;
+        mine.landed();
+        Ok(())
+    });
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(()))) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(Err(failure))) => tags_failure(&sessions, &session, &id, failure, state.sent()),
+        Err(_) => timeout_answer(state.timed_out(), StatusCode::NO_CONTENT.into_response()),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The answer to a tags write that failed: the manager's no-profile refusal is
+/// the 404 of the page's read ([`not_found`]), its refusal of the list is 422
+/// with its key, its values and `field` "tags", and the rest is the save's and
+/// the switch's failures ([`switch_failure`]), the session of the writer kept
+/// unless the manager refused the user.
+fn tags_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    id: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::Invalid(refusal) if refusal.key == "no-model-profile-named" => not_found(id),
+        ClientError::Invalid(refusal) => refused(refusal.key, &refusal.values, Some("tags")),
+        other => switch_failure(sessions, session, other, write_asked),
     }
 }
 
@@ -766,6 +853,7 @@ pub(crate) async fn read(
                 return Ok(None);
             };
             document["usedBy"] = json!(client.used_by(&name)?);
+            document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
             Ok(Some(document))
         },
         Option::is_some,

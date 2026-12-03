@@ -339,7 +339,7 @@ async fn tags_write(
 /// alone, every entry a string. An empty list is no tags, and a body of any
 /// other shape (no `tags`, a list with a value that is not a string, a
 /// document that is not an object, no JSON) is None.
-fn tag_list(headers: &HeaderMap, body: &[u8]) -> Option<Vec<String>> {
+pub(crate) fn tag_list(headers: &HeaderMap, body: &[u8]) -> Option<Vec<String>> {
     json_body(headers, body)?
         .get("tags")?
         .as_array()?
