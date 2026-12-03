@@ -24,7 +24,7 @@ as the column says. A requirement still open must be covered by a step.
 | R8 | llama-server runs as an OS service per instance (`llama.cpp@<id>` on Linux, config `server@<id>.ini`, a Windows service) managed by the runtime service `private-ai-manager`; the OS starts at boot the instances enabled for it (systemd, the SCM start type), set through the manager, which is what the GUI and CLI talk to (D-Bus plus polkit on Linux, a named pipe with an ACL on Windows); units started by hand stay under its management; the manager owns every check on the config it writes and the GUI is a thin client; later engines (Strata) are to fit the same manager | Open: step 1 |
 | R9 | The project is `private-ai-framework`, its executables `pai-config` and `pai-manager` (decided 2026-11-13), with upgrades from the old packages and the user's data carried over | Open: step 2 |
 | R10 | The logic is in libraries without a GUI toolkit, used by the CLI `pai` (decided with the user on 2026-11-13 as a GUI and a CLI; the GUI `pai-config` removed by GR, the web UI in its place) | Met |
-| R11 | A backend-for-frontend (`bff`) running as a local service beside `private-ai-manager`, in the same packages: the web UI of the configurator (a `fe` it serves), a gateway in front of the llama-server instances (one OpenAI-compatible endpoint, authentication, routing across instances and later engines), and the benchmark portal over `bench.db` (decided with the user on 2026-11-14) | Open: step 10 |
+| R11 | A backend-for-frontend (`bff`) running as a local service beside `private-ai-manager`: the web UI of the configurator (a `fe` it serves) and the benchmark portal over `bench.db` (decided with the user on 2026-11-14); and a gateway, a service and package of its own installable on any machine, with one OpenAI-compatible endpoint and API keys, configured by the manager (one node) or the director (several nodes), which balances requests across the instances that run the same model profile, and later engines (user, 2026-12-03) | Open: step 10 |
 | R12 | The framework is built and versioned apart from its engines: each engine (llama.cpp today, Strata later) is named explicitly and has its own package at the engine's version, the framework's packages carry only the framework's version and a minimum-version dependency on the engine (decided with the user on 2026-11-14) | Open: step 11 |
 | R13 | The director: an optional component, installed on its own server, that governs several `private-ai-manager`s on other machines (nodes) and hosts the models they download (user, 2026-11-21); a bff connected to it also offers the management of the nodes (user, 2026-11-15) | Open: step 14 |
 | R14 | A minimal install image (like the appliance images hypervisors ship) with only the node's `private-ai-manager` installed; that manager then installs the packages the node needs (the engines: llama.cpp, Strata). Asked by the user on 2026-11-22, last in the order. | Not started: step 15. |
@@ -427,9 +427,9 @@ Already done or dropped: R4 (IP5 moved `device` to the entry page), U17h (A1), M
 
 Decided with the user on 2026-11-14: one local service on the machine, installed beside the manager by
 the same packages, listening on localhost and, when configured, on the LAN with authentication. It
-serves three things: the configurator's web UI (what `pai-config` does: server, presets, start and
-stop, logs, benchmarks), talking to `private-ai-manager` like the GUI does; a gateway in front of the
-instances; the benchmark portal over `bench.db`. The `fe` is developed with React and Vite in TypeScript and
+serves two things: the configurator's web UI (what `pai-config` did: server, presets, start and
+stop, logs, benchmarks), talking to `private-ai-manager`; the benchmark portal over `bench.db` (the gateway, at first part of
+it, is a service of its own since 2026-12-03, item 14). The `fe` is developed with React and Vite in TypeScript and
 built to static files (user, 2026-11-14). The rest is the coordinator's proposal, to review with the
 user: the bff in Rust (axum, over `pai-core` and the `pai-app` crate), the `fe` built at
 package time and embedded in the bff, so one binary, the same tests and the
@@ -801,7 +801,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     later. Slices: 1 pai-hwmon with measured sample cost, 2 live stream, 3 history, 4 log consultation.
     A future central log collector (not now): OTLP, Fluent Bit on the nodes, VictoriaLogs behind the
     director (ARCHITECTURE.md 13d).
-14. **The router**: R11's gateway, one OpenAI-compatible endpoint in the bff with authentication that
+14. **The router**: R11's gateway, one OpenAI-compatible endpoint, a service of its own, with authentication that
     sends each request to the instance serving the model asked for, across instances and later engines
     (user, 2026-11-17: after nodes and instances). It logs every request (user, 2026-11-18): the
     client's address, from the connection or from `X-Forwarded-For` / `Forwarded` only when configured
@@ -810,12 +810,12 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     the prompt or the reply text, nor a key. No time field where the record goes to the journal, which stamps it
     (user, 2026-11-18); a log file (Windows has no journal) carries the time. The design decides the
     format, where the log goes and its rotation.
-    Designed 2026-12-03 (ARCHITECTURE.md "The gateway (R11 ...)"), slices GW1 to GW8, to be revised. **Requirement change (user, 2026-12-03): the
+    Designed 2026-12-03 (ARCHITECTURE.md "The gateway (R11 ...)"), slices GW1 to GW8 (revised to the answers below; GW4 the first usable: one node, several instances; several nodes with step 14). **Requirement change (user, 2026-12-03): the
     gateway is a separate service that can balance several services on several servers**, not a part of the bff. Also the
     user's: the instances' own ports stay without a key, said on the page; a request may autoload a model, as today; plain HTTP
     on the LAN as the admin UI. It receives its configuration
     from the manager or the director, whatever machine it is on; one model name on two servers is balanced only when both use the
-    same model profile; local instances come from the manager (user, 2026-12-03). GW1's red tests wait, uncommitted, for the revision.
+    same model profile; local instances come from the manager (user, 2026-12-03). GW1 started.
 
 Later slices (not yet written): the benchmark portal.
 
