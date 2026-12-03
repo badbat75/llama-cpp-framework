@@ -68,8 +68,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A new top-level `pai` command joins the exact list of `crates/cli/tests/pai_binary.rs`; a new
   `pai-manager` verb changes `manager-usage`, pinned by `strings::tests::the_manager_usage_names_pai_manager`
   (the tester's to amend).
-- A struct literal sweep anchors on the LAST field line and reuses its indentation (`-> Name {` is a
-  signature; a shorthand `port,` ends a field run).
 - A verb whose Ok type grows: map it away at the transport wrappers (`.map(|_| ())`, `|_| Value::Null`) and
   keep the `?`; the wire shape is its own slice. A protocol bump is pinned in `pipe_tests.rs`,
   `dbus_tests.rs` and `service_tests.rs` (`PROTOCOL`): grep, the compiler finds none.
@@ -119,8 +117,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
   plus the production runner at each builder. The `Hf` state is built once per router and shared.
 - A concurrency slot stays with the async handler, never moved into `spawn_blocking`. A cache keeps what no
   caller owns (the tree), never a built answer.
-- A pinned JSON key ORDER needs serde_json's `preserve_order` (already on through `pai-app` in a shared build;
-  off in a bare `cargo test -p pai-bff`).
 - An axum handler takes `Path` first and `Bytes` last; pass a boxed client as `&*boxed`.
 
 ### xtask and packaging
@@ -136,7 +132,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - xtask's `names_lint.rs` reads every line under `xtask/src`, comments and tests included: spell a retired
   name from its constant.
 - The Windows CI workflow is pinned as text by `xtask/src/ci_windows.rs`; `wix msi validate` runs only in CI.
-- A stub in the binary crate needs `#[allow(dead_code)]`; `mod windows` is not compiled on Linux.
 
 ### Refreshing the llama.cpp patches
 
@@ -197,48 +192,26 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - An effect that moves focus after an async read moves it only when `document.activeElement` is the control it belongs to or `body`, never from where the user went.
 - A live region (`role="status"`) is always rendered and changes its text; a Read again that runs is `aria-disabled`, not `disabled` (which drops the focus).
 
-- `cmd | tail` reports tail's exit code; `| tail` also shows only the LAST target's summary.
-- `pkill -f`/`pgrep -af PATTERN` match the shell running them.
-- The sandbox clock jumps: judge state by content, never mtime.
-- An `edit` whose old text stops mid-function leaves the old tail after the new `}`: re-read the function.
-- An anchor copied from Read output carries the line-number prefix's space: `print(repr(line))` first.
 - A copy sharing `CARGO_TARGET_DIR` hands its binaries to the real tree (tests that exist nowhere, string
   pins red with the bare key).
 - `cargo fmt -p <crate>` rewraps doc lists in files another slice is editing: read `--check` first.
-- `cargo test --no-run` can answer `Finished` off a cache after an `include_str!` target was deleted.
-- clippy: `s == ""`, `|| f()` fallbacks, `iter().any(|x| *x == y)`, an axum `Response` in an `Err`
-  (`result_large_err`), `assert!(CONST > CONST)` (use `const { assert!(..) }`), a module doc bullet whose
-  continuation is not indented, `explicit_auto_deref`.
-- rustfmt sorts `mod` lines and `use` groups (plain before `pub use`, lowercase before CamelCase).
 - zbus: an `a{sv}` reply is a `HashMap<String, Value>` (not `BTreeMap`); every variant value arrives wrapped
   as `Value::Value`, so unwrap before matching or rows come back blank; `OwnedValue::inner()` is private.
 - A zbus p2p server connection dropped (`let _ = served.join()`) makes every call `Broken pipe`.
 - `acting_for` shares the one stream: a bound acting handle keeps the pipe open past `hang_up`.
-- `fakes::FakeService::new()` answers Active for every unit; a running list needs `state: Inactive`.
 - A manager phase on `FakeGpus` still runs the production GPU probe when the engine exe is missing: slow, not hung.
 - `start_up()` over a migrated record deletes `assignments.ini` and `models.ini.disabled` (backed up as `.2.99.0`).
-- `section_text` runs through the blank lines before the next header; `[a] == [b]` copies differ in the header.
-- A test listener that answers without reading the request gets RST: drain the head first.
-- A `"` inside a `server_cfg::render` `format!` template breaks the parse.
-- A `#[cfg(test)]` variant named by a production `match` breaks the non-test build.
-- `nix` needs its features (`fs`, `feature`, `signal`); chaining on a temporary in a `?` statement is E0716.
-- The llama.cpp download child takes `LLAMA_SERVER_CHILD_ROLE=download`; it sends `loading` before
-  `downloading`, so unknown states parse as progress.
 - jsdom fires no `focusin` for `focus()` on the already focused element; `fireEvent.click` and `change` move
   no focus.
 - jsdom bubbles a `<dialog>`'s form submit into an enclosing `<form>`: render the dialog as a sibling.
 - dom-accessibility-api joins child text with no separator: put a `{' '}` before a hidden span.
-- A `[hidden]` ancestor removes a control from every role query; a `<fieldset>` is a `group`.
-- jsdom reads both spans of a width-swapped label: the name is `aria-label`, `textContent` doubles.
-- ESLint `no-fallthrough` reds a comment between grouped `case` labels; write it above the first label.
 - The react-hooks lints: `immutability` on a prop ref's `.current`, `refs` on `ref.current =` in render.
-- `querySelectorAll` yields `Element` (use `<HTMLElement>`); `getElementById` is not generic; there is no
-  `el.enabled`.
 - A stub reply `{ error, message }` is not the contract's `{ key, args, field }`: read `fe/briefs/api-contract.md`.
-- Vitest has no globals and no setup file: a rendering test file needs its own `cleanup`.
 - `npx vitest` from the repo root reds every test with `window is not defined`.
 - The UX stub on `python3.14` is the check's; the long-running `python3.12` on `0.0.0.0:8580` is the user's.
 - The UX stub's `BrokenPipeError` tracebacks are shutdown noise; judge by the `summary:` line, rerun once.
-- A backgrounded `cmd | tail -N` can leave a 0-byte capture: redirect to a log file.
 - axe: a classless `<button>` fails webkit `color-contrast` (give it `.secondary`/`.primary`).
 - Firefox floors an auto-layout table at every cell's min-content; `table-layout: fixed` is not the fix.
+- A component moved out for reuse keeps its markup and geometry equal to HEAD's: a child moved inside `.field-control` (a flex row) shifts the layout and no test sees it.
+- A page reads the shared instance store on demand (`store.read()`); copying its answer into App state re-renders every page on each poll.
+- State derived from a draft (dirty, error) is cleared wherever its box closes.

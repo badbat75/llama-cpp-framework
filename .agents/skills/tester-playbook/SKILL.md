@@ -40,7 +40,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   phase whose child spawns llama-server (`tests::instance_launch_e2e`), `isolated`'s grandchild test, the
   bff's 20 ms write-limit test. Rerun solo; report as pre-existing with the solo green. A D-Bus red whose
   panic is a zbus `TimedOut` is load; a red in ~1 s is an assertion.
-- Measure a temp-dir leak with a fresh `TMPDIR` and `find $T -mindepth 1 | wc -l` (target 0).
 
 ### Where Rust tests live
 
@@ -55,7 +54,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   `#[test]` carries `#[cfg(target_os = "linux")]`. Pin a manager verb over all three transports.
 - A new `src/<name>.rs` holding tests needs `pub mod <name>;` in `lib.rs`, else nothing runs and the filter
   reports green with no test named.
-- The client trait and wire structs are `crates/core/src/client.rs` (+ `client/dbus.rs`, `client/pipe.rs`).
 - bff: `crates/bff/tests/*.rs`, each file with its OWN fake `ManagerClient`.
 
 ### Proving a red
@@ -115,9 +113,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   `manager/dbus_tests.rs` (two blocks) and `src/tests/dbus_client.rs`; the pipe row is JSON (pin the VALUE).
 - A new field on a shared struct reds every literal in other crates: `grep -rn '<Struct> {'` and run
   `cargo check --workspace --all-targets`; list the sites.
-- A seeded random seam is a `with_<x>` builder over a SEQUENTIAL fake (`fakes::Draws`, `None` past the end):
-  a cycling fake spins forever under the lock and dies at `isolated`'s bound.
-- A two-thread phase clones the manager `Arc`, the caller (`AsRequester` is not on `Arc<Requester>`) and `tx`.
 
 ### bff, CLI and fakes
 
@@ -137,12 +132,8 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 
 ### xtask
 
-- A stub in a binary crate needs `#[allow(dead_code)]` (fn and field) and `let _ = arg;`.
-- Text pins over `windows/`/`macos/` files live in `common/` tests that `include_str!` them; the house kit is
-  `common/cmake_options/tests/minimal_wiring.rs` (`code_of`, `function`).
 - `linux/system_files_tests.rs` seeds its sandbox from the file's `SHIPPED_*` constants: a new shipped
   default is seeded in the same edit.
-- Temp dirs: `temp_dir().join(format!("xtask-<name>-{pid}"))`, unique per test; join printed paths by component.
 
 ### The web UI (fe/)
 
@@ -176,8 +167,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   the sibling-aware `rulesReaching` for `+`/`~`. Do not force one fix shape: pin the effect or a disjunction.
 - jsdom draws no boxes and applies no sheet: geometry, wrapping, real focus moves go to the UX check, or are
   stated unproven. Stub geometry (`getBoundingClientRect`, `innerWidth`) only for a script's own placement.
-- Prove a CSS pin's teeth with a mutant of `index.css` (anchored INSIDE the rule, with its `;`), restored by
-  `cp` and `cmp -s`. Delete every probe file and prove it with `ls | grep -c`.
 
 ### The UX check (fe/ux/)
 
@@ -199,54 +188,22 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Windows, packaging and CI behaviour: text and type checks only (`cargo check -p <crate> --all-targets
   --target x86_64-pc-windows-gnu`); report it as compile-checked, never as a red, and say what Linux proves.
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
-- A real non-loopback socket pin: find the LAN address with a UDP `connect("192.0.2.1:80")` +
-  `local_addr()`, and skip with `eprintln!` when it fails.
 
 ## Pitfalls
 - A variable used only inside `#[cfg(unix)]` is bound inside it, or the Windows clippy fails.
 - Core pipe tests wrap every reply in `{"ok": ...}` or `{"error": ...}`, or it is `Other` for the wrong reason; the acting form of a bus or pipe phase needs `.with_passwords(FakePasswords::new())`.
 - `ini::text::set_key` appends a missing key at the section's end, and a render names a model by its display name: write expected texts accordingly. A refused caller's action record reads `outcome=refused`.
 - A shipped file that changes: grep its `include_str!` in every crate's tests (`crates/bff/tests/server.rs` pins a hash of the Linux `server@default.ini`) and run those crates too.
-- A prune fixture puts its file under `<ModelsDir>/models/` (or `mmprojs`, `mtps`, `dflashs`): `linked_files` prunes only below those.
 - The manager's `ActionLog` records actions only: a read's notice goes to its own sink (`Manager::with_notes`), so assert it there.
 - The save bar shows `save-invalid` and refusals as a `role="alert"`, not in the section's status line: pin them with an alert query, the dirty state with the status.
 
-- `cmd | tail` reports tail's exit code, and piping a long cargo log into `grep` can die on SIGPIPE.
-- A background run killed by a timeout leaves a partial log of `ok` lines: judge only a run with its exit line.
-- A `CARGO_TARGET_DIR` shared with a scratch copy leaves binaries reading the copy's strings: every string pin
-  reds with the bare key. `cargo clean -p pai-core` and rerun.
-- A restore written `cp <file> <backup>` (reversed) makes the next `cmp` compare the file with itself.
-- `cargo fmt -p <crate>` rewrites every file of the crate, the other roles' uncommitted work included.
-- An attribute glued after a doc comment leaves the test unregistered; `///` + blank line + `///` is a clippy red.
-- clippy reds in test code: `&format!(..)` passed to `fs::write` (needless borrow), `map.get(k).is_none()`,
-  `spawn()` never waited (`zombie_processes`), nested-tuple args (`type_complexity`), >7 args.
 - `redirect_for_tests` is process-wide and never restored; the redirect needs a `TempDir` guard in the four
   lines above it, and a guard dropped early leaks a tree.
 - `isolated` re-runs the calling test in the child: a `catch_unwind` around it swallows the child's panic, and
   setup in the test fn runs again in the child.
 - `pai_core::strings`' reader is process-wide: the first `manager::run()` flips it to `cli.toml` for the run.
-- The `ini` parser strips from the first `;` or `#`; `section_text` starts at the header and runs through the
-  blank lines before the next one; `trim_end` eats a trailing non-breaking space.
-- `instance-profiles.ini` is no served `ConfigFile`: a client `read_file` of it is `BadFileName`.
-- `create_instance` proposes the first free port from 8581 from the record's own `Port` keys, not the profile's.
-- `checks::PLACEMENT_KEYS` includes `load-on-startup` and `ctx-size`.
-- A big phase can overflow the child's 2 MiB stack: move its body into a module file of its own.
-- A test file whose line count changes between reads is being written by another agent: stop and report it.
-- vitest 5 has no `basic` reporter and no `--list`; `npm test` exits 1 with `EISDIR` while every file passed.
-- vitest's `toBe` takes one argument (the message goes in `expect(x, 'msg')`); no jest-dom matchers exist.
-- A straight `'` inside a single-quoted test message breaks the file's load; write the typographic `’`.
-- `en(key, a, b)` fills placeholders: a strings pin against the raw template uses `en(key)`.
-- A label-text absence pin (`queryByText('Port')?.closest('label')`) is green when the label is gone too: use roles.
 - A page whose sections arrive with the read has no `h2` at open: await a heading the read renders.
-- A `[hidden]` ancestor removes a control from every role query; `.visually-hidden` does not.
-- A `<fieldset>` is a `group`: an unnamed `queryByRole('group')` is never unique on a form.
-- A page-open helper without `cleanup()` leaves two trees ("multiple elements with the role main"); one
-  without `startAt` keeps the previous test's hash.
-- Pressing Save on an unchanged box sends nothing: type a change before pinning a refusal.
-- An enabled save button has no `aria-disabled` attribute (`getAttribute` is `null`).
-- A `TypeError: unexpected <route>` from the fake is a fixture gap, not the slice's red.
-- A red mid-test hides every later assertion: put day-one guards in their own test.
-- A CSS regex without `\s*` after the colon (`/^position:(fixed)$/`) matches nothing and passes vacuously.
-- `ListColumns.test.tsx`'s `declsOf('th, td')` matches nothing; `cascade()` ties `:last-child` rules.
-- A reader on the whitespace-stripped selector never sees a tag ancestor (`.run-actions button`).
-- Never start CPU burners unless the brief asks for a load test; name every red of a full run.
+- The page's effects run after the commit a fetch resolved: a shortcut or title pinned right after an open needs one `await act(async () => {})` or `waitFor`.
+- Take a card, a toggle or a tab stop by its title, never by its index in a shared list; anchor a class regex (`\.ot-`), a substring matches new classes.
+- A busy or focus pin follows the criterion the brief cites: read it before writing a second behaviour for the same control.
+- A DefaultBox's input is disabled while its box is ticked: untick first. `fireEvent.keyDown` is `false` when prevented.
