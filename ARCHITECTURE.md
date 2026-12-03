@@ -6447,8 +6447,7 @@ be rows of the source's answer, never a file of the gateway).
 The director chose a role because it shares the manager's protocol and checks; the gateway shares neither.
 
 - **Package** `private-ai-framework-gateway`, at the framework's version, requiring no other package. It carries the binary,
-  `private-ai-gateway.service`, its sysusers entry, `gateway.ini` and its texts: a file of its own, `gateway.toml`, with its
-  own `strings::Reader` (the one-strings-file rule in `AGENTS.md` gains it). So it installs on a machine with no manager, engine or bff; there it
+  `private-ai-gateway.service`, its sysusers entry and `gateway.ini`. Its texts are in `crates/core/strings/cli.toml`, the one strings file, which `pai-core` embeds in the binary. So it installs on a machine with no manager, engine or bff; there it
   works only with the director (step 14). Until then the package is useful only beside `-core`, which is not a package relation.
 - **Identity**: the system user `private-ai-gateway`, in no other group, the bff unit's hardening, no capability (so a port of 1024 or
   more). It writes no file and reads one. Shipped disabled: nothing opens on install or upgrade. `Listen` defaults to
@@ -6508,7 +6507,9 @@ caller's account name, or the principal of an `As` call: it is verified, no long
 
 **The table and health.** Each backend's `GET /v1/models` every 10 s, 2 s bound, 1 MiB, for liveness and the load state: a row counts when the source's answer names it for that backend **and** the
 backend lists it (`source` `preset`), so a renamed or not yet reloaded model is not routed to. Up at the first answer, down at 2 failed probes or at once on a refused connection; one log line per change.
-- Only `running` instances are probed. A stopped one's names come from its render alone.
+- Only the state `running` is probed and routed to (`starting`, `stopping`, `stopped` and `failed` are not): a row that leaves it loses its health at once. A stopped one's names come from its render alone.
+- Health is keyed by the backend's name and holds the address it was measured at: an answer with another address, or a row gone or no longer `running`, resets it to unknown (not routed to), and a probe in flight for
+  the old address is discarded. A row new or reset is probed at once, not at the next 10 s.
 - Match: `model` exactly a listed name (no aliases: the source names one). None: 404 `model_not_found`; listed and every backend down and none startable: 503.
 - Listed: the names of running instances and of stopped **startable** ones.
 - `GET /v1/models`: each listed name once, sorted, `{id, object: "model", created: 0, owned_by: "private-ai"}`. Built, never relayed: argv and paths stay inside.
@@ -6579,7 +6580,7 @@ instances of its exclusive group. One engine per instance, profiles unchanged; a
 - **A manager that restarts** mid-switch forgets it: the next sync asks again, and closed is open until it answers so. While it does not answer, the gateway holds its waiters and obeys the last `closed` for 15 s, then admits again: an unreachable manager cannot switch.
 - **A person's `Stop` of the target wins**: Idle, nothing restarted. The log has `switch`, the target, the key ids that wanted it, what stopped, the outcome.
 
-**In the gateway**: `ready` is relayed once the backend's probe is good (which is also the readiness on Windows, with no `wait-ready`); `wait` holds; `refused` is 503 with `Retry-After` (`engine-busy`, `engine-failed`, `engine-cooling`). What stays its own is about its connections only: 16 held requests
+**In the gateway**: `ready` is relayed once the backend's probe is good (which is also the readiness on Windows, with no `wait-ready`); `wait` holds; `refused` is 503 with `Retry-After` (codes `engine_busy`, `engine_failed`, `engine_cooling`). What stays its own is about its connections only: 16 held requests
 (429 beyond, so a switch never takes the embedding's places), 15 min each (503), a client that leaves is no longer wanted.
 
 **Keeping the client**: a streaming request held longer than 10 s gets 200, `text/event-stream` and an SSE comment each 15 s (llama-server's own ping is one); from there a failure is a `data:` error event and the end, and an upstream answer that is not a stream becomes that event. Comments are no first byte for the failover. A non-streaming
@@ -6592,6 +6593,7 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
 ### Authentication: API keys
 
 - **Every request needs a key, from the loopback too**, in `Authorization: Bearer` or `X-Api-Key` (as llama-server: `server-http.cpp` 358-368).
+  The scheme `Bearer` is read in any letter case (RFC 9110 11.1), the key exactly. A non-empty `Authorization` decides alone, `X-Api-Key` is read only without it; a repeated header is 401.
   Only `GET /health` answers without; `GET /metrics` needs one too. Every key may use every model; no expiry in the first build.
 - **Shape**: `pai_<id>_<secret>`, id 8 hex digits (`ids::generate_id`), secret 32 bytes of the OS source in hex.
 - **Stored** by the source, above; the gateway holds hashes only. `[<id>]`: `Name`, `Sha256`, `Created`, `CreatedBy`; at most 64. Plain SHA-256: NIST SP 800-63B-4 asks for a password
@@ -6600,7 +6602,7 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
 - A deleted key dies within 5 s of the source answering; admitted requests run on.
 - **Record rules**: `Created` is unix seconds, a non-negative `i64`. `Name` and `CreatedBy` follow the text rule of the server profile names
   (`profile_ids::check_name`): trimmed, 1 to 64 characters, no control character, `;` or `#`; blank refused; names need not be unique. A blank `Listen` is refused, as `[Bff] Listen`.
-- A wrong, missing or unknown key is one 401; no lockout against a 2^256 guess. No cookie, no CORS header, `OPTIONS` 405; no `Host` guard, there being no ambient authority.
+- A wrong, missing or unknown key is one 401; no lockout against a 2^256 guess. No cookie, no CORS header, `OPTIONS` 405 (after the key); no `Host` guard, there being no ambient authority.
 
 ### The relay
 
@@ -6610,12 +6612,31 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
   written back: `serde_json` sorts keys, and the order of a tool schema's keys reaches the prompt.
 - **Headers** up: `Content-Type`, `Accept`, `Host`, `Content-Length`, the loop guard. Nothing of the client's: no key,
   cookie, `X-Conversation-Id`, `Origin`, query string. Down: status, `Content-Type`, `Retry-After`, `Cache-Control: no-store`, the body as it arrives.
-- **Client**: `hyper` `client::conn::http1`, one connection a request; `hyper`, `hyper-util` are in the lock. axum serves, as in the bff.
+- **Client**, one module for the probes (GW3) and the relay: `hyper` 1 (`client`, `http1`), `hyper-util` (`tokio`: `rt::TokioIo`) and `http-body-util`, over a `tokio` `TcpStream`: `client::conn::http1`, one connection a request, the address from the
+  source, `Host` that address. All three are in the lock through axum; the `client` feature adds one small crate, `want` (and its `try-lock`). No pool, redirect, proxy variable, resolver or TLS, which `reqwest` and hyper-util's `client-legacy` would bring. axum serves, as in the bff.
 - **Cancel**: the upstream connection belongs to the answer's body. hyper drops the handler or the body when the client's socket ends (`half_close` false by
   default, `hyper` 1.12.0 `server/conn/http1.rs` 260-268, `proto/h1/conn.rs` 493), which closes the upstream socket and stops the slot. A load already started goes on.
 - **Limits** (choices, not measured): 32 in flight, then 429 with `Retry-After: 1`, taken after the key check and before the body; connect 2 s; 3600 s with no byte
   from upstream (llama-server's own figure; a load and a non-streamed generation send nothing). Worst case 32 bodies of 32 MiB.
-- **Errors**: `{"error": {"message", "type", "param": null, "code"}}`, messages in `gateway.toml`.
+- **Errors**: `{"error": {"message", "type", "param": null, "code"}}`, messages in `cli.toml`, never an address, a path or a body. `code` is a string, `type` is llama-server's word where it
+  has one (`tools/server/server-common.cpp` 104-133, v1.1.0); the rest are ours. A backend's own error is relayed as it is.
+
+| Status | `type` | `code` | When |
+|---|---|---|---|
+| 400 | `invalid_request_error` | `invalid_body`; `model_ambiguous` (step 14) | Not a JSON object, no one string `model` |
+| 401 | `authentication_error` | `invalid_api_key` | No key, a malformed, wrong or deleted one: one body, with `WWW-Authenticate: Bearer` (a MUST: RFC 9110 15.5.2) |
+| 404 | `not_found_error` | `model_not_found`, `route_not_found` | |
+| 405 | `invalid_request_error` | `method_not_allowed` | With `Allow` |
+| 408 | `invalid_request_error` | `request_timeout` | The body took over 60 s |
+| 413 | `invalid_request_error` | `request_too_large` | |
+| 429 | `rate_limit_error` | `too_many_requests`, `too_many_waiting` (GW7) | With `Retry-After` |
+| 502 | `server_error` | `upstream_failed` | No backend left to try, nothing sent yet |
+| 503 | `unavailable_error` | `not_ready` (no answer from the source yet), `model_unavailable` (listed, no backend up); GW7: `engine_busy`, `engine_failed`, `engine_cooling`, `switch_timeout` | |
+| 504 | `server_error` | `upstream_timeout` | 3600 s with no byte, nothing sent yet |
+| 508 | `server_error` | `gateway_loop` | |
+
+- **Order of the checks**: `GET /health` first; no answer from the source yet 503 for every other request; key 401; loop guard 508; route 404, method 405; places 429; body 408, 413, 400; model 404, 503.
+  So an unknown route without a key is 401, and nothing about the routes is learned without one; `OPTIONS` without a key is 401 too.
 
 ### The request log
 
