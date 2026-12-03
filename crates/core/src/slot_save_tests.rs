@@ -1,4 +1,5 @@
 use super::*;
+use crate::http::Endpoint;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -305,7 +306,7 @@ fn a_slot_save_path_with_a_port_gives_both() {
     let argv = args(&[("--port", "8080"), ("--slot-save-path", "/state/dir")]);
     assert_eq!(
         slot_target(&argv),
-        Some((8080, PathBuf::from("/state/dir")))
+        Some((Endpoint::loopback(8080), PathBuf::from("/state/dir")))
     );
 }
 
@@ -321,7 +322,7 @@ fn the_last_slot_save_path_wins() {
     ]);
     assert_eq!(
         slot_target(&argv),
-        Some((9000, PathBuf::from("/state/second")))
+        Some((Endpoint::loopback(9000), PathBuf::from("/state/second")))
     );
 }
 
@@ -352,7 +353,7 @@ fn no_port_argument_gives_the_default_port() {
     assert_eq!(
         slot_target(&argv),
         Some((
-            crate::server_cfg::DEFAULT_PORT as u16,
+            Endpoint::loopback(crate::server_cfg::DEFAULT_PORT as u16),
             PathBuf::from("/state/dir")
         ))
     );
@@ -384,7 +385,11 @@ fn the_save_budget_is_the_designs_one_deadline() {
 fn the_save_asks_for_the_partial_name_and_lands_it_under_the_final_one() {
     let dir = tempdir();
     let server = FakeServer::start(dir.path(), &["Qwen3.8-27B"], vec![Step::Saves]);
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let saves = server.saves();
     server.stop();
 
@@ -431,7 +436,11 @@ fn the_saved_models_are_reported_with_what_the_engine_answered() {
         &[("Qwen3.8-27B", "loaded"), ("Qwen3.8-Flash-Next", "loaded")],
         vec![Step::Saves, Step::Saves],
     );
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let names = server.filenames();
     server.stop();
 
@@ -473,7 +482,11 @@ fn a_model_that_is_not_loaded_is_never_asked_to_save() {
         ],
         vec![Step::Saves],
     );
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let names = server.filenames();
     server.stop();
 
@@ -512,7 +525,11 @@ fn the_state_folder_is_never_created_by_the_save() {
     let dir = tempdir();
     let missing = dir.path().join("nope");
     let server = FakeServer::start(&missing, &["Qwen3.8-27B"], vec![Step::Saves]);
-    let (done, errors) = save_all(server.port(), &missing, Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        &missing,
+        Duration::from_secs(30),
+    );
     let saves = server.saves();
     server.stop();
 
@@ -538,7 +555,11 @@ fn a_listener_that_never_answers_ends_the_run_in_error_with_the_old_dump_intact(
     let server = FakeServer::start(dir.path(), &["Qwen3.8-27B"], vec![Step::Hang]);
 
     let started = std::time::Instant::now();
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(1));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(1),
+    );
     let took = started.elapsed();
     server.stop();
 
@@ -578,7 +599,11 @@ fn a_model_whose_save_reports_an_error_keeps_its_dump_and_the_others_still_save(
             Step::Saves,
         ],
     );
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let names = server.filenames();
     server.stop();
 
@@ -636,7 +661,11 @@ fn a_reply_that_is_an_error_never_lands_a_snapshot() {
                 body: body.to_string(),
             }],
         );
-        let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+        let (done, errors) = save_all(
+            Endpoint::loopback(server.port()),
+            dir.path(),
+            Duration::from_secs(30),
+        );
         server.stop();
 
         assert!(done.is_empty(), "HTTP {status} is not a saved model");
@@ -666,7 +695,11 @@ fn a_refused_save_never_replaces_the_dump_of_that_model() {
                 .to_string(),
         }],
     );
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     server.stop();
 
     assert!(done.is_empty(), "the refused model saved nothing");
@@ -689,7 +722,11 @@ fn nothing_is_asked_after_the_budget_is_gone() {
         &[("Qwen3.8-27B", "loaded"), ("Qwen3.8-Flash-Next", "loaded")],
         vec![Step::Hang, Step::Saves],
     );
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(2));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(2),
+    );
     let names = server.filenames();
     server.stop();
 
@@ -741,7 +778,11 @@ fn prune_touches_only_the_models_that_are_no_longer_live() {
             },
         ],
     );
-    let (done, _errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, _errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     server.stop();
 
     assert_eq!(done.len(), 1, "one model saved, got: {done:?}");
@@ -763,7 +804,11 @@ fn an_empty_model_list_reports_nothing_and_prunes_nothing() {
     let dir = tempdir();
     std::fs::write(dir.path().join("Qwen3.8-27B.llamastate"), "old").expect("write an older dump");
     let server = FakeServer::start_with_status(dir.path(), &[] as &[(&str, &str)], vec![]);
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let saves = server.saves();
     server.stop();
 
@@ -791,7 +836,7 @@ fn an_unreachable_port_is_one_error_and_no_hang() {
 
     let started = std::time::Instant::now();
     let (done, errors) = save_all(
-        port,
+        Endpoint::loopback(port),
         Path::new("/nonexistent/state"),
         Duration::from_secs(30),
     );
@@ -827,7 +872,7 @@ fn a_reply_that_is_not_json_is_reported_and_not_panicked() {
     });
 
     let (done, errors) = save_all(
-        port,
+        Endpoint::loopback(port),
         Path::new("/nonexistent/state"),
         Duration::from_secs(30),
     );
@@ -847,7 +892,11 @@ fn a_save_of_one_model_is_the_partial_name_then_the_rename() {
     // looks for `<stem>.llamastate`.
     let dir = tempdir();
     let server = FakeServer::start(dir.path(), &["Qwen3.8-27B"], vec![Step::Saves]);
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let asked = server.filenames();
     server.stop();
 
@@ -874,7 +923,11 @@ fn a_model_id_with_path_separators_is_dumped_with_every_one_substituted() {
         &["/models/Qwen3.8-27B/Qwen3.8-27B-Q4_K_M"],
         vec![Step::Saves],
     );
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     let asked = server.filenames();
     server.stop();
 
@@ -932,7 +985,7 @@ fn a_trickling_answer_is_cut_by_the_budget() {
     let started = std::time::Instant::now();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let (done, errors) = save_all(port, &path, Duration::from_secs(1));
+        let (done, errors) = save_all(Endpoint::loopback(port), &path, Duration::from_secs(1));
         let _ = tx.send((done.len(), errors));
     });
     let got = match rx.recv_timeout(Duration::from_secs(10)) {
@@ -984,7 +1037,11 @@ fn a_failed_rename_reports_the_cause_from_the_strings_file() {
     std::fs::create_dir(&blocked).expect("the blocked final name");
     std::fs::write(blocked.join("not-a-snapshot"), b"occupied").expect("the occupant");
     let server = FakeServer::start(dir.path(), &[model], vec![Step::Saves]);
-    let (done, errors) = save_all(server.port(), dir.path(), Duration::from_secs(30));
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
     server.stop();
 
     assert!(
@@ -1038,5 +1095,75 @@ fn a_failed_rename_reports_the_cause_from_the_strings_file() {
         dumps(dir.path()),
         vec![name],
         "the failed save leaves no -partial file behind"
+    );
+}
+
+#[test]
+fn a_host_flag_is_the_dial_host() {
+    let argv = args(&[
+        ("--host", "127.0.0.2"),
+        ("--port", "8123"),
+        ("--slot-save-path", "/state/dir"),
+    ]);
+    assert_eq!(
+        slot_target(&argv),
+        Some((
+            Endpoint {
+                host: "127.0.0.2".into(),
+                port: 8123,
+            },
+            PathBuf::from("/state/dir")
+        ))
+    );
+}
+
+#[test]
+fn a_bind_everywhere_host_dials_loopback() {
+    for host in ["0.0.0.0", "::", "*"] {
+        let argv = args(&[
+            ("--host", host),
+            ("--port", "8123"),
+            ("--slot-save-path", "/state/dir"),
+        ]);
+        assert_eq!(
+            slot_target(&argv).map(|(ep, _)| ep.host),
+            Some("127.0.0.1".to_string()),
+            "--host {host}"
+        );
+    }
+}
+
+/// V3c: the save dials the endpoint it is given, not loopback: the stub
+/// listens on 127.0.0.2 only.
+#[test]
+fn the_save_dials_the_endpoint_host() {
+    let listener = TcpListener::bind(("127.0.0.2", 0)).expect("bind 127.0.0.2");
+    let port = listener.local_addr().expect("addr").port();
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 2048];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]).to_string();
+            log.lock()
+                .unwrap()
+                .push(head.lines().next().unwrap_or("").to_string());
+            let _ = s.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"data\":[]}",
+            );
+        }
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ep = Endpoint {
+        host: "127.0.0.2".into(),
+        port,
+    };
+    let _ = save_all(ep, dir.path(), Duration::from_secs(5));
+    let calls = seen.lock().unwrap().clone();
+    assert!(
+        calls.iter().any(|l| l == "GET /models HTTP/1.1"),
+        "the save did not dial 127.0.0.2: {calls:?}"
     );
 }

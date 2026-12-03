@@ -124,7 +124,7 @@ fn run_steps(
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
 ) -> Result<String, String> {
-    let port = crate::server_control::reach_port()?;
+    let ep = crate::server_control::reach()?;
     let was_running = crate::server_control::backend().is_running();
     // models.ini differs from what the running router read.
     let mut dirty = false;
@@ -153,7 +153,7 @@ fn run_steps(
         let ran = if !problems.is_empty() {
             Err(strings::t("override-not-written"))
         } else if dirty {
-            super::sweep::prepare_server(Mode::Live, port).map(|()| dirty = false)
+            super::sweep::prepare_server(Mode::Live, &ep).map(|()| dirty = false)
         } else {
             Ok(())
         }
@@ -515,7 +515,7 @@ fn run_live(
     cancel: &Arc<AtomicBool>,
     emit: &impl Fn(Event),
 ) -> Result<(), String> {
-    let port = crate::server_control::reach_port()?;
+    let ep = crate::server_control::reach()?;
     let plan = run.plan.clone();
 
     for model_profile in chosen {
@@ -531,10 +531,10 @@ fn run_live(
         // the model will fail the first real repetition too, with a message
         // about the actual request rather than about a warm-up.
         let warm = warmup_body(&model_profile.name);
-        let _ = http::request(port, "POST", super::LIVE_PATH, Some(&warm), LIVE_TIMEOUT);
+        let _ = ep.request("POST", super::LIVE_PATH, Some(&warm), LIVE_TIMEOUT);
 
         if plan.concurrency != super::Concurrency::Single {
-            run_concurrent(run, port, model_profile, &plan, cancel, emit)?;
+            run_concurrent(run, &ep, model_profile, &plan, cancel, emit)?;
             continue;
         }
 
@@ -583,14 +583,9 @@ fn run_live(
                 &[&model_profile.name, &rep, &plan.reps],
             )));
             if let Some(prime) = &prefix {
-                let res = http::request(
-                    port,
-                    "POST",
-                    super::LIVE_PATH,
-                    Some(prime),
-                    live_timeout(&plan),
-                )
-                .map_err(|e| strings::fill("priming-failed", &[&model_profile.name, &e]))?;
+                let res = ep
+                    .request("POST", super::LIVE_PATH, Some(prime), live_timeout(&plan))
+                    .map_err(|e| strings::fill("priming-failed", &[&model_profile.name, &e]))?;
                 if res.status != 200 {
                     let body: String = res.body.chars().take(600).collect();
                     return Err(strings::fill(
@@ -600,14 +595,9 @@ fn run_live(
                 }
             }
             let sent = std::time::Instant::now();
-            let res = http::request(
-                port,
-                "POST",
-                super::LIVE_PATH,
-                Some(&body),
-                live_timeout(&plan),
-            )
-            .map_err(|e| format!("{}: {e}", model_profile.name))?;
+            let res = ep
+                .request("POST", super::LIVE_PATH, Some(&body), live_timeout(&plan))
+                .map_err(|e| format!("{}: {e}", model_profile.name))?;
             if res.status != 200 {
                 let body: String = res.body.chars().take(600).collect();
                 return Err(strings::fill(
@@ -618,7 +608,7 @@ fn run_live(
             let wall = sent.elapsed().as_secs_f64();
             let s = super::parse_stream(&res.body)
                 .map_err(|e| format!("{}: {e}", model_profile.name))?;
-            fail_if_cut(port, model_profile, &plan, &s)?;
+            fail_if_cut(&ep, model_profile, &plan, &s)?;
             let t = &s.timings;
             prefill.push(t.prompt_tps);
             decode.push(t.predicted_tps);
@@ -761,7 +751,7 @@ fn live_timeout(plan: &Plan) -> Duration {
 /// rates are not the ones of the configuration (`bench::cut_by_context`). The
 /// slot size is asked for only here, so a normal repetition sends nothing extra.
 fn fail_if_cut(
-    port: u16,
+    ep: &http::Endpoint,
     model_profile: &model_profiles::ModelProfile,
     plan: &Plan,
     s: &super::Streamed,
@@ -774,7 +764,8 @@ fn fail_if_cut(
         "/props?model={}",
         crate::hf::percent_encode(&model_profile.name)
     );
-    let n_ctx = http::request(port, "GET", &path, None, http::CONNECT_TIMEOUT)
+    let n_ctx = ep
+        .request("GET", &path, None, http::CONNECT_TIMEOUT)
         .ok()
         .filter(|r| r.status == 200)
         .and_then(|r| super::props_n_ctx(&r.body));
@@ -805,7 +796,7 @@ struct SlotReply {
 /// the totals of `concurrent_totals`.
 fn run_concurrent(
     run: &mut Run,
-    port: u16,
+    ep: &http::Endpoint,
     model_profile: &model_profiles::ModelProfile,
     plan: &Plan,
     cancel: &Arc<AtomicBool>,
@@ -823,7 +814,8 @@ fn run_concurrent(
     let warm = scenario.warm_slots(n as usize);
     let timeout = live_timeout(plan);
     let post = |body: &str| -> Result<super::Streamed, String> {
-        let res = http::request(port, "POST", super::LIVE_PATH, Some(body), timeout)
+        let res = ep
+            .request("POST", super::LIVE_PATH, Some(body), timeout)
             .map_err(|e| format!("{}: {e}", model_profile.name))?;
         if res.status != 200 {
             let body: String = res.body.chars().take(600).collect();
@@ -927,7 +919,7 @@ fn run_concurrent(
         });
         let replies: Vec<SlotReply> = replies.into_iter().collect::<Result<_, _>>()?;
         for r in &replies {
-            fail_if_cut(port, model_profile, plan, &r.streamed)?;
+            fail_if_cut(ep, model_profile, plan, &r.streamed)?;
         }
 
         for r in &replies {

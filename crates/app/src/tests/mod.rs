@@ -19,6 +19,7 @@ mod deps_lint;
 mod lock_walk;
 mod mod_readers;
 mod v3b;
+mod v3c;
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -162,5 +163,32 @@ fn v3b_reach_port_direct_reads_the_config() {
     isolated(
         "tests::v3b_reach_port_direct_reads_the_config",
         crate::tests::v3b::v3b_reach_port_direct_reads_the_config,
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn v3c_save_dials_the_record_hostname() {
+    isolated(
+        "tests::v3c_save_dials_the_record_hostname",
+        crate::tests::v3c::v3c_save_dials_the_record_hostname,
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn v3c_direct_save_dials_the_server_ini_hostname() {
+    isolated(
+        "tests::v3c_direct_save_dials_the_server_ini_hostname",
+        crate::tests::v3c::v3c_direct_save_dials_the_server_ini_hostname,
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn v3c_restore_dials_the_record_hostname() {
+    isolated(
+        "tests::v3c_restore_dials_the_record_hostname",
+        crate::tests::v3c::v3c_restore_dials_the_record_hostname,
     );
 }

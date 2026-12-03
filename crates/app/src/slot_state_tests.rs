@@ -1,4 +1,5 @@
 use super::*;
+use pai_core::http::Endpoint;
 
 /// The restore asks the probe it is given (the caller's backend, here a
 /// fake manager that reports the instance gone) while the port does not
@@ -219,14 +220,14 @@ fn restore_waits_for_a_router_that_listens_late() {
         ],
     );
     wait_listening(
-        port,
+        Endpoint::loopback(port),
         Duration::from_secs(10),
         Duration::from_millis(50),
         || true,
     )
     .unwrap();
     assert!(began.elapsed() >= Duration::from_millis(800));
-    let t = slot_action(port, "restore", "M", "M.llamastate").unwrap();
+    let t = slot_action(Endpoint::loopback(port), "restore", "M", "M.llamastate").unwrap();
     assert_eq!(t.tokens, 166_000);
     let seen = router.join().unwrap();
     assert_eq!(
@@ -246,7 +247,7 @@ fn wait_gives_up_after_the_timeout() {
     let port = free_port();
     let began = std::time::Instant::now();
     let err = wait_listening(
-        port,
+        Endpoint::loopback(port),
         Duration::from_millis(300),
         Duration::from_millis(50),
         || true,
@@ -263,7 +264,7 @@ fn wait_stops_when_the_server_exits() {
     let port = free_port();
     let began = std::time::Instant::now();
     let err = wait_listening(
-        port,
+        Endpoint::loopback(port),
         Duration::from_secs(60),
         Duration::from_secs(60),
         || false,
@@ -525,4 +526,33 @@ fn a_partial_is_never_a_restore_candidate() {
         vec![dir.path().join(state_file_name("Qwen3.8-27B"))],
         "the restore reads the newest complete dump, never a half-written one"
     );
+}
+
+/// V3c: the wait polls the endpoint's host, a router bound to 127.0.0.2 only
+/// (the restore leg waits through this same function).
+#[test]
+fn wait_polls_the_endpoint_host_not_loopback() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.2", 0)).expect("bind 127.0.0.2");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        }
+    });
+    let ep = Endpoint {
+        host: "127.0.0.2".into(),
+        port,
+    };
+    wait_listening(
+        ep,
+        Duration::from_secs(10),
+        Duration::from_millis(50),
+        || true,
+    )
+    .expect("the router on 127.0.0.2 answers");
 }

@@ -6,4 +6,4 @@
 //! instance's own stop reaches without this crate. This module keeps the name
 //! the sources here use.
 
-pub use pai_core::http::{request, Response, CONNECT_TIMEOUT};
+pub use pai_core::http::{request, Endpoint, Response, CONNECT_TIMEOUT};

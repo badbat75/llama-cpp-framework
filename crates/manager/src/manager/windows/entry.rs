@@ -257,11 +257,11 @@ fn instance_main(_arguments: Vec<OsString>) {
             // sees progress within every announced hint. The model
             // rows go to the instance's log, as the launch's output
             // does.
-            if let Some((port, dir)) = target {
+            if let Some((ep, dir)) = target {
                 let (done, progress) = mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = done.send(pai_core::slot_save::save_all(
-                        port,
+                        ep,
                         &dir,
                         pai_core::slot_save::SAVE_BUDGET,
                     ));

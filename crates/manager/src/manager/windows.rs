@@ -506,7 +506,9 @@ impl RestartGate {
 /// the running engine, through `pai_core::slot_save::slot_target`. The
 /// read is lossy: an `OsString` may hold bytes that are not UTF-8, and
 /// the replacement character stands for them.
-pub fn instance_save_target(args: &[std::ffi::OsString]) -> Option<(u16, PathBuf)> {
+pub fn instance_save_target(
+    args: &[std::ffi::OsString],
+) -> Option<(pai_core::http::Endpoint, PathBuf)> {
     let args: Vec<String> = args
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())

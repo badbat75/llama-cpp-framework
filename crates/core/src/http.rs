@@ -36,6 +36,52 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// produce, so what every caller with no address of its own dials.
 pub const LOOPBACK: &str = "127.0.0.1";
 
+/// The host a client dials for an instance's `hostname` (the record's). A bind-
+/// everywhere or loopback name dials `LOOPBACK`; a comma list dials `LOOPBACK`
+/// when any entry is one of those, else its first entry; any other name is
+/// dialled as it is. The result is bare: an IPv6 address carries no brackets.
+pub fn dial_host(hostname: &str) -> String {
+    let entries: Vec<&str> = hostname.split(',').map(str::trim).collect();
+    let local = |h: &str| {
+        matches!(h, "" | "*" | "0.0.0.0" | "::" | "127.0.0.1")
+            || h.eq_ignore_ascii_case("localhost")
+    };
+    if entries.iter().any(|h| local(h)) {
+        return LOOPBACK.to_string();
+    }
+    entries[0].to_string()
+}
+
+/// Where a client dials one llama-server: the host of the instance's record
+/// (`dial_host`) and its port. A bare port is the loopback endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Endpoint {
+    /// The endpoint of a llama-server on the loopback interface, the one every
+    /// caller with no address of its own dials.
+    pub fn loopback(port: u16) -> Self {
+        Endpoint {
+            host: LOOPBACK.to_string(),
+            port,
+        }
+    }
+
+    /// `request` on this endpoint's host and port, with the same deadline rule.
+    pub fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Response, String> {
+        request_host(&self.host, self.port, method, path, body, timeout)
+    }
+}
+
 pub struct Response {
     pub status: u16,
     pub body: String,
@@ -56,7 +102,8 @@ pub fn request(
 }
 
 /// The same request on the address `host` names, for a caller that asks
-/// llama-server where it is bound. The caller maps what is bound everywhere
+/// llama-server where it is bound. A host name is resolved by the system before
+/// the connect, and that resolution is not bounded by the timeout. The caller maps what is bound everywhere
 /// (`0.0.0.0`, `::`) to `LOOPBACK` first: those are bindings, no destination.
 pub fn request_host(
     host: &str,
@@ -461,6 +508,42 @@ mod tests {
             assert!(
                 matches!(read_error_step(kind), ReadStep::Fail),
                 "{kind:?} is neither the deadline nor interruptible"
+            );
+        }
+    }
+
+    /// V3c: one table of the instance's `hostname` (the record's, V3b) and the
+    /// host a client dials for it. Bind-everywhere and loopback names dial
+    /// 127.0.0.1, `::` too (what works today); any other name or address is
+    /// dialled as it is, IPv6 bare (no brackets: `ToSocketAddrs` takes `::1`,
+    /// the brackets belong to the Host header only); a comma list dials
+    /// 127.0.0.1 when any entry is loopback, wildcard or empty, else its first
+    /// entry, trimmed.
+    #[test]
+    fn v3c_dial_host_maps_the_record_hostname() {
+        let table = [
+            ("", "127.0.0.1"),
+            ("0.0.0.0", "127.0.0.1"),
+            ("*", "127.0.0.1"),
+            ("::", "127.0.0.1"),
+            ("localhost", "127.0.0.1"),
+            ("LOCALHOST", "127.0.0.1"),
+            ("127.0.0.1", "127.0.0.1"),
+            ("::1", "::1"),
+            ("192.168.1.20", "192.168.1.20"),
+            ("fe80::1", "fe80::1"),
+            ("kitchen.lan", "kitchen.lan"),
+            ("127.0.0.2", "127.0.0.2"),
+            ("192.168.1.20, 0.0.0.0", "127.0.0.1"),
+            ("192.168.1.20,127.0.0.1", "127.0.0.1"),
+            ("kitchen.lan, 192.168.1.20", "kitchen.lan"),
+            ("  192.168.1.20 ", "192.168.1.20"),
+        ];
+        for (hostname, want) in table {
+            assert_eq!(
+                super::dial_host(hostname),
+                want,
+                "the record's hostname {hostname:?} is dialled as {want:?}"
             );
         }
     }

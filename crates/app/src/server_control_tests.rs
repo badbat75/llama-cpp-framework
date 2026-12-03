@@ -1461,9 +1461,16 @@ fn v3b_reach_port_is_the_chosen_instances_row() {
     let mut kitchen = c.instances[0].clone();
     kitchen.id = "kitchen".into();
     kitchen.port = 8592;
+    kitchen.hostname = Some("192.168.1.20".into());
     c.instances.push(kitchen);
-    let got = fake::scoped(fake::backend(c).for_instance("kitchen"), super::reach_port);
-    assert_eq!(got, Ok(8592));
+    let got = fake::scoped(fake::backend(c).for_instance("kitchen"), super::reach);
+    assert_eq!(
+        got,
+        Ok(pai_core::http::Endpoint {
+            host: "192.168.1.20".into(),
+            port: 8592,
+        })
+    );
 }
 
 /// V3b review: an unreadable record is an error, never the port 8080 default.
@@ -1472,7 +1479,7 @@ fn v3b_reach_port_with_no_record_is_an_error() {
     let log = fake::log();
     let mut c = FakeClient::new(&log, InstanceState::Inactive).with_instance("default", "dp", 8592);
     c.fail_instances = Some(ClientError::Unavailable);
-    let got = fake::scoped(fake::backend(c), super::reach_port);
+    let got = fake::scoped(fake::backend(c), super::reach);
     assert!(got.is_err(), "{got:?}");
 }
 

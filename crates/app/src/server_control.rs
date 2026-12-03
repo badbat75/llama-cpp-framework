@@ -1089,15 +1089,21 @@ pub fn log_rotate_note_key(os: Os) -> &'static str {
     }
 }
 
-/// The port of the chosen instance: its record row's under the manager, the
-/// server file's under `Direct`. A row that cannot be read is an error, never
-/// the profile's port or the default.
-pub fn reach_port() -> Result<u16, String> {
+/// The endpoint of the chosen instance, host and port from one read: its record
+/// row's under the manager (the row's hostname mapped by `dial_host`), the server
+/// file's `Hostname` and `Port` under `Direct`. A row that cannot be read is an
+/// error, never the profile's port or the default.
+pub fn reach() -> Result<pai_core::http::Endpoint, String> {
     let b = backend();
     match b {
         Backend::Direct => {
             let cfg = crate::server_cfg::load().unwrap_or_default();
-            u16::try_from(cfg.port_or_default()).map_err(|_| strings::t("invalid-port"))
+            let port =
+                u16::try_from(cfg.port_or_default()).map_err(|_| strings::t("invalid-port"))?;
+            Ok(pai_core::http::Endpoint {
+                host: pai_core::http::dial_host(&cfg.hostname_or_default()),
+                port,
+            })
         }
         Backend::Manager(_) => {
             let id = b.instance_id();
@@ -1107,7 +1113,10 @@ pub fn reach_port() -> Result<u16, String> {
                 .map_err(|e| unreadable(e.text()))?
                 .into_iter()
                 .find(|i| i.id == id)
-                .map(|row| row.port)
+                .map(|row| pai_core::http::Endpoint {
+                    host: pai_core::http::dial_host(row.hostname.as_deref().unwrap_or_default()),
+                    port: row.port,
+                })
                 .ok_or_else(|| unreadable(strings::t("client-no-instance")))
         }
     }

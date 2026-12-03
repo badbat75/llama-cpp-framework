@@ -918,7 +918,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
     };
     let was_running = server_control::backend().is_running();
     super::interrupt::note_server(was_running);
-    let port = server_control::reach_port()?;
+    let ep = server_control::reach()?;
 
     // BEFORE this sweep's own marker exists, and that ordering is the whole
     // correctness of the check: `interrupted` answers with the NEWEST marker of
@@ -1034,7 +1034,7 @@ pub fn run(opts: &Opts) -> Result<String, String> {
             (Some(key), Some(set)) => write_value(&opts.model_profile, key, set, value),
             _ => Ok(()),
         };
-        let leg = match written.and_then(|()| prepare_server(opts.plan.mode, port)) {
+        let leg = match written.and_then(|()| prepare_server(opts.plan.mode, &ep)) {
             Ok(()) => measure(opts, value, &campaign),
             Err(e) => {
                 println!("{}", strings::fill("leg-failed", &[&e]));
@@ -1369,7 +1369,7 @@ fn write_unlocked(model_profile: &str, key: &str, set: Setter, value: &str) -> R
 
 /// Put llama-server into the state this engine needs: up (and freshly started,
 /// so it reads the value just written) for live, down for synthetic.
-pub(super) fn prepare_server(mode: Mode, port: u16) -> Result<(), String> {
+pub(super) fn prepare_server(mode: Mode, ep: &http::Endpoint) -> Result<(), String> {
     match mode {
         Mode::Live => {
             {
@@ -1384,7 +1384,7 @@ pub(super) fn prepare_server(mode: Mode, port: u16) -> Result<(), String> {
                     .start()
                     .map_err(|e| format!("cannot start llama-server: {e}"))?;
             }
-            wait_ready(port)
+            wait_ready(ep)
         }
         Mode::Synthetic => {
             let _gate = super::interrupt::gate();
@@ -1439,17 +1439,18 @@ fn wait_gone() -> Result<(), String> {
 
 /// Wait for the router's socket, not for a model: children are spawned on the
 /// first request, which the leg's own warm-up makes.
-fn wait_ready(port: u16) -> Result<(), String> {
+fn wait_ready(ep: &http::Endpoint) -> Result<(), String> {
     let deadline = Instant::now() + READY_TIMEOUT;
     loop {
-        if let Ok(res) = http::request(port, "GET", "/v1/models", None, PROBE_TIMEOUT) {
+        if let Ok(res) = ep.request("GET", "/v1/models", None, PROBE_TIMEOUT) {
             if res.status == 200 {
                 return Ok(());
             }
         }
         if Instant::now() >= deadline {
             return Err(format!(
-                "llama-server did not answer on port {port} within {} s",
+                "llama-server did not answer on port {} within {} s",
+                ep.port,
                 READY_TIMEOUT.as_secs()
             ));
         }

@@ -100,10 +100,17 @@ pub(crate) fn v3b_reach_port_direct_reads_the_config() {
     crate::paths::redirect_for_tests(dir.path());
     let server = crate::paths::server_ini();
     std::fs::create_dir_all(server.parent().unwrap()).expect("config dir");
-    std::fs::write(&server, "[Server]\nPort = 8600\n").expect("server.ini");
+    std::fs::write(&server, "[Server]\nPort = 8600\nHostname = 192.168.1.20\n")
+        .expect("server.ini");
     let got = crate::server_control::fake::scoped(
         crate::server_control::Backend::Direct,
-        crate::server_control::reach_port,
+        crate::server_control::reach,
     );
-    assert_eq!(got, Ok(8600));
+    assert_eq!(
+        got,
+        Ok(pai_core::http::Endpoint {
+            host: "192.168.1.20".into(),
+            port: 8600,
+        })
+    );
 }

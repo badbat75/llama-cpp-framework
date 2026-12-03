@@ -1400,7 +1400,10 @@ fn the_spawned_arguments_give_the_snapshot_target() {
     ]);
     assert_eq!(
         instance_save_target(&a),
-        Some((8081, PathBuf::from(r"C:\state\default")))
+        Some((
+            pai_core::http::Endpoint::loopback(8081),
+            PathBuf::from(r"C:\state\default")
+        ))
     );
 }
 
@@ -1421,6 +1424,30 @@ fn a_launch_without_a_snapshot_folder_gives_no_target() {
     }
 }
 
+/// V3c: a `--host` LAN address is the dial host of the snapshot save, the
+/// port and folder as before.
+#[test]
+fn a_launch_host_on_the_lan_is_the_dial_host() {
+    let a = os_args(&[
+        "--host",
+        "192.168.1.20",
+        "--slot-save-path",
+        r"C:\state\default",
+        "--port",
+        "8081",
+    ]);
+    assert_eq!(
+        instance_save_target(&a),
+        Some((
+            pai_core::http::Endpoint {
+                host: "192.168.1.20".into(),
+                port: 8081,
+            },
+            PathBuf::from(r"C:\state\default")
+        ))
+    );
+}
+
 /// No `--port`: the engine's own default, the same reading
 /// `slot_target` gives, never the file's.
 #[test]
@@ -1429,7 +1456,7 @@ fn a_launch_without_a_port_gives_the_default_port() {
     assert_eq!(
         instance_save_target(&a),
         Some((
-            pai_core::server_cfg::DEFAULT_PORT as u16,
+            pai_core::http::Endpoint::loopback(pai_core::server_cfg::DEFAULT_PORT as u16),
             PathBuf::from(r"C:\state\default")
         ))
     );
@@ -1448,7 +1475,7 @@ fn the_folder_of_a_lossy_argument_survives_the_conversion() {
     assert_eq!(
         instance_save_target(&a),
         Some((
-            pai_core::server_cfg::DEFAULT_PORT as u16,
+            pai_core::http::Endpoint::loopback(pai_core::server_cfg::DEFAULT_PORT as u16),
             PathBuf::from("C:\\state\\bin\u{FFFD}")
         ))
     );

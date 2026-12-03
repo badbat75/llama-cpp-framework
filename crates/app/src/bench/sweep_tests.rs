@@ -1105,3 +1105,26 @@ fn v4c_c_no_instance_profile_model_names_the_profile_not_its_id() {
     assert!(err.contains("Fast"), "{err}");
     assert!(!err.contains("0a1b2c3d"), "the id is printed: {err}");
 }
+
+/// V3c: the sweep's readiness wait polls the endpoint's host: a llama-server
+/// bound to 127.0.0.2 only answers the probe.
+#[test]
+fn v3c_wait_ready_polls_the_endpoint_host() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.2", 0)).expect("bind 127.0.0.2");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        }
+    });
+    let ep = pai_core::http::Endpoint {
+        host: "127.0.0.2".into(),
+        port,
+    };
+    wait_ready(&ep).expect("the server on 127.0.0.2 answers the probe");
+}

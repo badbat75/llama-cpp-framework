@@ -173,7 +173,7 @@ where
 fn save_slots_target(
     mainpid: Option<&str>,
     read_cmdline: impl Fn(u32) -> std::io::Result<Vec<u8>>,
-) -> Option<(u16, std::path::PathBuf)> {
+) -> Option<(pai_core::http::Endpoint, std::path::PathBuf)> {
     let args = mainpid_args(mainpid, read_cmdline)?;
     crate::slot_save::slot_target(&args)
 }
@@ -297,10 +297,7 @@ fn launch_target(args: &[String]) -> LaunchTarget {
         },
         None => crate::server_cfg::DEFAULT_PORT as u16,
     };
-    let host = match launch_flag(args, "--host") {
-        Some(host) if host != "0.0.0.0" && host != "::" => host.to_string(),
-        _ => crate::http::LOOPBACK.to_string(),
-    };
+    let host = crate::http::dial_host(launch_flag(args, "--host").unwrap_or_default());
     LaunchTarget::Engine(host, port)
 }
 
@@ -464,10 +461,10 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         #[cfg(target_os = "linux")]
         ManagerCommand::SaveSlots(_id) => {
             let target = save_slots_target(std::env::var("MAINPID").ok().as_deref(), proc_cmdline);
-            let Some((port, dir)) = target else {
+            let Some((ep, dir)) = target else {
                 return Ok(0);
             };
-            let (saved, errors) = slot_save::save_all(port, &dir, slot_save::SAVE_BUDGET);
+            let (saved, errors) = slot_save::save_all(ep, &dir, slot_save::SAVE_BUDGET);
             for t in &saved {
                 eprintln!("{}", strings::fill("snapshot-saved-row", &[&t.describe()]));
             }

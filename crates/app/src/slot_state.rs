@@ -58,7 +58,7 @@ use crate::strings;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::http::request;
+use crate::http::Endpoint;
 use pai_core::slot_save::STATE_EXT;
 
 /// Read timeout for the restore call. Generous on purpose: the server answers
@@ -171,25 +171,25 @@ fn gib(bytes: u64) -> String {
 /// the wait at once instead of after `timeout`; it is a parameter so a test can
 /// run without a llama-server process.
 fn wait_listening(
-    port: u16,
+    ep: Endpoint,
     timeout: Duration,
     step: Duration,
     mut alive: impl FnMut() -> bool,
 ) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        if let Ok(res) = request(port, "GET", "/health", None, CONTROL_TIMEOUT) {
+        if let Ok(res) = ep.request("GET", "/health", None, CONTROL_TIMEOUT) {
             if res.status == 200 {
                 return Ok(());
             }
         }
         if !alive() {
-            return Err(strings::fill("exited-before-answer", &[&port]));
+            return Err(strings::fill("exited-before-answer", &[&ep.port]));
         }
         if std::time::Instant::now() >= deadline {
             return Err(strings::fill(
                 "no-answer-within",
-                &[&port, &timeout.as_secs()],
+                &[&ep.port, &timeout.as_secs()],
             ));
         }
         std::thread::sleep(step);
@@ -211,10 +211,15 @@ fn wait_listening(
 /// wait counts against [`TRANSFER_TIMEOUT`], which a model load leaves ample.
 /// What it cannot cover is a router that is not listening yet: the caller of a
 /// restore after a start waits for that first ([`wait_listening`]).
-fn slot_action(port: u16, action: &str, model: &str, filename: &str) -> Result<Transfer, String> {
+fn slot_action(
+    ep: Endpoint,
+    action: &str,
+    model: &str,
+    filename: &str,
+) -> Result<Transfer, String> {
     let body = serde_json::json!({ "filename": filename, "model": model }).to_string();
     let path = format!("/slots/{SLOT_ID}?action={action}");
-    let res = request(port, "POST", &path, Some(&body), TRANSFER_TIMEOUT)?;
+    let res = ep.request("POST", &path, Some(&body), TRANSFER_TIMEOUT)?;
 
     let parsed: serde_json::Value =
         serde_json::from_str(&res.body).unwrap_or(serde_json::Value::Null);
@@ -270,16 +275,15 @@ fn transfer_from_json(model: &str, parsed: &serde_json::Value) -> Transfer {
 /// worth reporting, since one model failing to snapshot says nothing about the
 /// others.
 pub fn save_all(cfg: &crate::server_cfg::ServerConfig) -> (Vec<Transfer>, Vec<String>) {
-    let port = match crate::server_control::reach_port() {
-        Ok(port) => port,
+    let ep = match crate::server_control::reach() {
+        Ok(ep) => ep,
         Err(e) => return (Vec::new(), vec![e]),
     };
     let dir = match ensure_dir(cfg) {
         Ok(d) => d,
         Err(e) => return (Vec::new(), vec![strings::fill("state-dir-failed", &[&e])]),
     };
-    let (done, errors) =
-        pai_core::slot_save::save_all(port, &dir, pai_core::slot_save::SAVE_BUDGET);
+    let (done, errors) = pai_core::slot_save::save_all(ep, &dir, pai_core::slot_save::SAVE_BUDGET);
     (
         done.into_iter()
             .map(|t| Transfer {
@@ -321,7 +325,7 @@ pub fn restore_newest_with(
     known_models: &[String],
     alive: impl FnMut() -> bool,
 ) -> Result<Option<Transfer>, String> {
-    let port = crate::server_control::reach_port()?;
+    let ep = crate::server_control::reach()?;
     let dir = crate::server_cfg::effective_state_dir(
         cfg,
         crate::server_control::backend().kind(),
@@ -345,8 +349,8 @@ pub fn restore_newest_with(
         .find(|m| state_file_name(m) == filename)
         .ok_or_else(|| strings::fill("dump-no-model", &[&filename]))?;
 
-    wait_listening(port, LISTEN_TIMEOUT, LISTEN_POLL, alive)?;
-    slot_action(port, "restore", model, &filename).map(Some)
+    wait_listening(ep.clone(), LISTEN_TIMEOUT, LISTEN_POLL, alive)?;
+    slot_action(ep, "restore", model, &filename).map(Some)
 }
 
 /// E2E phase, an isolated test of `src/tests/mod.rs`: it redirects the data

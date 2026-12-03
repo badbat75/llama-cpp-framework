@@ -33,7 +33,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
-use crate::http::request;
+use crate::http::{dial_host, Endpoint};
 use crate::strings;
 
 /// Extension every dump carries: a file in the state folder with any other
@@ -85,7 +85,7 @@ impl Transfer {
 /// is still worth reporting, since one model failing says nothing about the
 /// others. Dumps of models that are no longer loaded are pruned at the end of a
 /// run that saved something, and the prune is reported in that same list.
-pub fn save_all(port: u16, dir: &Path, budget: Duration) -> (Vec<Transfer>, Vec<String>) {
+pub fn save_all(ep: Endpoint, dir: &Path, budget: Duration) -> (Vec<Transfer>, Vec<String>) {
     let deadline = Instant::now() + budget;
     let mut errors = Vec::new();
 
@@ -101,10 +101,10 @@ pub fn save_all(port: u16, dir: &Path, budget: Duration) -> (Vec<Transfer>, Vec<
     // The model list is the run's first request, so it gets what is left of the
     // budget, which at this point is all of it.
     let Some(left) = remaining(deadline) else {
-        errors.push(out_of_budget(port, budget));
+        errors.push(out_of_budget(ep.port, budget));
         return (Vec::new(), errors);
     };
-    let models = match loaded_models(port, left) {
+    let models = match loaded_models(&ep, left) {
         Ok(models) => models,
         Err(e) => {
             errors.push(e);
@@ -128,7 +128,7 @@ pub fn save_all(port: u16, dir: &Path, budget: Duration) -> (Vec<Transfer>, Vec<
             break;
         };
         let partial = format!("{name}{PARTIAL_SUFFIX}");
-        match save_one(port, model, &partial, left, budget, deadline) {
+        match save_one(&ep, model, &partial, left, budget, deadline) {
             Ok(transfer) => match std::fs::rename(dir.join(&partial), dir.join(name)) {
                 Ok(()) => done.push(transfer),
                 // The engine wrote, so a rename that failed is the framework's
@@ -167,7 +167,7 @@ pub fn save_all(port: u16, dir: &Path, budget: Duration) -> (Vec<Transfer>, Vec<
 /// Only the space form (`--flag value`) is read: that is the form `launch.rs`
 /// writes, and a `--flag=value` in an argument list the framework did not build
 /// is an argument the framework cannot trust to mean what the engine read.
-pub fn slot_target(args: &[String]) -> Option<(u16, PathBuf)> {
+pub fn slot_target(args: &[String]) -> Option<(Endpoint, PathBuf)> {
     let dir = flag_value(args, "--slot-save-path")?;
     // The engine takes the next argument as the value, so a list that ENDS with
     // the flag names no folder, and a key set to nothing is snapshots off
@@ -180,7 +180,8 @@ pub fn slot_target(args: &[String]) -> Option<(u16, PathBuf)> {
         Some(text) => text.parse::<u16>().ok().filter(|p| *p != 0)?,
         None => crate::server_cfg::DEFAULT_PORT as u16,
     };
-    Some((port, PathBuf::from(dir)))
+    let host = dial_host(flag_value(args, "--host").unwrap_or_default());
+    Some((Endpoint { host, port }, PathBuf::from(dir)))
 }
 
 /// The value of a launch flag in its space form, the LAST occurrence when the
@@ -216,8 +217,8 @@ fn out_of_budget(port: u16, budget: Duration) -> String {
 /// `server_model_status_to_string`. Only `loaded` qualifies: `loading` has no
 /// slot to snapshot yet and `sleeping` has released its KV cache, so asking
 /// either to save answers an error, not a dump.
-fn loaded_models(port: u16, timeout: Duration) -> Result<Vec<String>, String> {
-    let res = request(port, "GET", "/models", None, timeout)?;
+fn loaded_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<String>, String> {
+    let res = ep.request("GET", "/models", None, timeout)?;
     if res.status != 200 {
         return Err(strings::fill("models-status", &[&res.status]));
     }
@@ -247,7 +248,7 @@ fn loaded_models(port: u16, timeout: Duration) -> Result<Vec<String>, String> {
 /// `filename` from the same body and the action from the query string, which the
 /// proxy forwards verbatim.
 fn save_one(
-    port: u16,
+    ep: &Endpoint,
     model: &str,
     partial: &str,
     left: Duration,
@@ -256,11 +257,11 @@ fn save_one(
 ) -> Result<Transfer, String> {
     let body = serde_json::json!({ "filename": partial, "model": model }).to_string();
     let path = format!("/slots/{SLOT_ID}?action=save");
-    let res = request(port, "POST", &path, Some(&body), left).map_err(|e| {
+    let res = ep.request("POST", &path, Some(&body), left).map_err(|e| {
         // A read that ran past the deadline is the budget spent, not a broken
         // pipe: the engine may well still be writing.
         if Instant::now() >= deadline {
-            out_of_budget(port, budget)
+            out_of_budget(ep.port, budget)
         } else {
             e
         }

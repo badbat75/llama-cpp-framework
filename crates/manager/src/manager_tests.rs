@@ -510,7 +510,10 @@ fn the_cmdline_of_the_main_process_gives_the_launch_target() {
     );
     assert_eq!(
         save_slots_target(Some("4242"), |pid| r.answers(pid)),
-        Some((8081, std::path::PathBuf::from("/state/dir"))),
+        Some((
+            pai_core::http::Endpoint::loopback(8081),
+            std::path::PathBuf::from("/state/dir")
+        )),
         "the port and folder the instance was launched with"
     );
     assert_eq!(r.asked(), vec![4242], "the read is the MAINPID's");
@@ -526,7 +529,7 @@ fn a_cmdline_without_a_port_gives_the_default_port() {
     assert_eq!(
         save_slots_target(Some("4242"), |pid| r.answers(pid)),
         Some((
-            crate::server_cfg::DEFAULT_PORT as u16,
+            pai_core::http::Endpoint::loopback(crate::server_cfg::DEFAULT_PORT as u16),
             std::path::PathBuf::from("/state/dir")
         ))
     );
@@ -1371,7 +1374,7 @@ fn rs1_a_launch_with_no_port_polls_the_default_port() {
         .map(String::from)
         .collect();
     assert_eq!(
-        pai_core::slot_save::slot_target(&argv).map(|(port, _)| port),
+        pai_core::slot_save::slot_target(&argv).map(|(ep, _)| ep.port),
         Some(st.asked[0]),
         "the readiness and the save ask the same port of the same launch"
     );
@@ -1544,5 +1547,88 @@ fn rs1_run_with_no_mainpid_exits_non_zero_naming_the_instance() {
         !failure.1.starts_with("manager-"),
         "a strings key, not its text: {}",
         failure.1
+    );
+}
+
+/// V3c: the readiness poll dials the launch's `--host` through `dial_host`: a
+/// bind-everywhere or comma list dials loopback, a named address is kept.
+#[cfg(target_os = "linux")]
+#[test]
+fn v3c_launch_target_maps_the_host_through_dial_host() {
+    let engine = crate::paths::binary_name("llama-server");
+    let engine_at = |host: &str| {
+        let argv = vec![
+            engine.clone(),
+            "--host".to_string(),
+            host.to_string(),
+            "--port".to_string(),
+            "8123".to_string(),
+        ];
+        match launch_target(&argv) {
+            LaunchTarget::Engine(h, p) => (h, p),
+            _ => panic!("the engine's launch names its endpoint"),
+        }
+    };
+    assert_eq!(
+        engine_at("192.168.1.20"),
+        ("192.168.1.20".to_string(), 8123)
+    );
+    assert_eq!(
+        engine_at("0.0.0.0,127.0.0.1"),
+        ("127.0.0.1".to_string(), 8123)
+    );
+    assert_eq!(engine_at("*"), ("127.0.0.1".to_string(), 8123));
+    assert_eq!(engine_at("::"), ("127.0.0.1".to_string(), 8123));
+    assert_eq!(engine_at("localhost"), ("127.0.0.1".to_string(), 8123));
+}
+
+/// V3c: the stop's save dials the launch's `--host`, not loopback: an engine
+/// bound to 127.0.0.2 gets its snapshots from that address, where the stub
+/// listens only.
+#[cfg(target_os = "linux")]
+#[test]
+fn v3c_the_stop_save_dials_the_launch_host() {
+    let listener = std::net::TcpListener::bind(("127.0.0.2", 0)).expect("bind 127.0.0.2");
+    let port = listener.local_addr().expect("addr").port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = [0u8; 2048];
+            let n = std::io::Read::read(&mut s, &mut buf).unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]).to_string();
+            log.lock()
+                .unwrap()
+                .push(head.lines().next().unwrap_or("").to_string());
+            let _ = std::io::Write::write_all(
+                &mut s,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"data\":[]}",
+            );
+        }
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let port_text = port.to_string();
+    let dir_text = dir.path().display().to_string();
+    let r = reader(
+        cmdline(&[
+            "--host",
+            "127.0.0.2",
+            "--port",
+            &port_text,
+            "--slot-save-path",
+            &dir_text,
+        ]),
+        false,
+    );
+    let (ep, folder) = save_slots_target(Some("4242"), |pid| r.answers(pid))
+        .expect("a launch with a save path has a target");
+    let (_done, errors) =
+        pai_core::slot_save::save_all(ep, &folder, pai_core::slot_save::SAVE_BUDGET);
+    assert!(errors.is_empty(), "{errors:?}");
+    let calls = seen.lock().unwrap().clone();
+    assert!(
+        calls.iter().any(|l| l == "GET /models HTTP/1.1"),
+        "the stop's save did not dial the launch host 127.0.0.2: {calls:?}"
     );
 }
