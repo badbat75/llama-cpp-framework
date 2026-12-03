@@ -32,8 +32,15 @@ pub struct Step {
 /// The suite's steps in order: the cargo workspace test run in the repo,
 /// then the web UI's npm steps in `fe/`. Pure: every path arrives through
 /// the arguments, nothing is read from the environment or the disk. Cargo
-/// carries the target dir in the step's own env, on its Command.
-pub fn steps(cargo: &Path, npm: &Path, repo: &Path, target: &Path) -> Vec<Step> {
+/// carries the target dir and the clone dir in the step's own env, on its
+/// Command.
+pub fn steps(
+    cargo: &Path,
+    npm: &Path,
+    repo: &Path,
+    target: &Path,
+    llama_cpp_dir: &Path,
+) -> Vec<Step> {
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     let fe = repo.join("fe");
     vec![
@@ -41,7 +48,13 @@ pub fn steps(cargo: &Path, npm: &Path, repo: &Path, target: &Path) -> Vec<Step> 
             program: cargo.to_path_buf(),
             args: args(TEST_CARGO_ARGS),
             cwd: repo.to_path_buf(),
-            env: vec![("CARGO_TARGET_DIR".to_string(), target.display().to_string())],
+            env: vec![
+                ("CARGO_TARGET_DIR".to_string(), target.display().to_string()),
+                (
+                    "PRIVATE_AI_LLAMA_CPP_DIR".to_string(),
+                    llama_cpp_dir.display().to_string(),
+                ),
+            ],
         },
         Step {
             program: npm.to_path_buf(),
@@ -80,6 +93,37 @@ fn command(step: &Step) -> Command {
     c
 }
 
+/// The clone the build phase compiles from: the `llama_cpp_dir` the recorded
+/// config names (`linux/mod.rs`, `windows/mod.rs`, `macos/build_llama.rs`),
+/// else `<build root>/llama.cpp`, where configure puts it. A config that cannot
+/// be read is no answer, as `util`'s build root reads it.
+fn llama_cpp_dir() -> PathBuf {
+    // A blank recorded value is no answer either.
+    let recorded = recorded_llama_cpp_dir();
+    if recorded.is_empty() {
+        util::build_root().join("llama.cpp")
+    } else {
+        PathBuf::from(recorded)
+    }
+}
+
+/// The `llama_cpp_dir` of this OS's recorded config, blank when there is none.
+fn recorded_llama_cpp_dir() -> String {
+    #[cfg(target_os = "linux")]
+    if let Some(c) = crate::linux::config::load_optional().ok().flatten() {
+        return c.llama_cpp_dir;
+    }
+    #[cfg(windows)]
+    if let Some(c) = crate::windows::WinConfig::load_optional().ok().flatten() {
+        return c.llama_cpp_dir;
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(c) = crate::macos::config::load_optional().ok().flatten() {
+        return c.llama_cpp_dir;
+    }
+    String::new()
+}
+
 /// Runs the suite: cargo, then the web UI's steps in `fe/`.
 pub fn run() -> Result<()> {
     let repo = util::repo_root();
@@ -114,7 +158,8 @@ pub fn run() -> Result<()> {
     // The web UI's steps, in `fe/` with the PATH's npm (npm.cmd on Windows),
     // as `xtask build`'s steps do.
     let npm = util::which("npm").context("npm not found: node + npm test the web UI in fe/")?;
-    let steps = steps(&cargo, &npm, &repo, &target);
+    // The clone the build phase compiles from, the recorded one.
+    let steps = steps(&cargo, &npm, &repo, &target, &llama_cpp_dir());
 
     ui::head("Testing the cargo workspace...");
     let mut c = command(&steps[0]);
@@ -166,12 +211,13 @@ mod tests {
     // cwd and the env are asserted as data).
 
     /// Every step of the suite, built from fixed paths so the pins are pure.
-    fn steps_at(target: &Path) -> Vec<Step> {
+    fn steps_at(target: &Path, llama_cpp_dir: &Path) -> Vec<Step> {
         steps(
             Path::new("/bin/cargo"),
             Path::new("/bin/npm"),
             Path::new("/repo"),
             target,
+            llama_cpp_dir,
         )
     }
 
@@ -179,12 +225,18 @@ mod tests {
         resolve_cargo_target_dir(&resolve_build_root(Path::new("/repo"), ""))
     }
 
+    /// The clone under the default root (`build/<os>/llama.cpp`), as the
+    /// build phase's configure records it.
+    fn llama_dir() -> PathBuf {
+        resolve_build_root(Path::new("/repo"), "").join("llama.cpp")
+    }
+
     /// The suite's first step is the whole workspace, in the repo, in the
     /// debug profile: `--release` never appears (the user's rule, AGENTS.md
     /// "Commands").
     #[test]
     fn bd4_the_cargo_step_is_a_workspace_test_run() {
-        let st = steps_at(&target_dir());
+        let st = steps_at(&target_dir(), &llama_dir());
         assert_eq!(st[0].program, PathBuf::from("/bin/cargo"));
         assert_eq!(st[0].cwd, PathBuf::from("/repo"));
         assert_eq!(st[0].args, ["test", "--workspace"]);
@@ -199,7 +251,7 @@ mod tests {
     /// lock (`npm ci`), then the test run (`npm test`).
     #[test]
     fn bd4_the_web_ui_steps_are_npm_ci_then_npm_test() {
-        let st = steps_at(&target_dir());
+        let st = steps_at(&target_dir(), &llama_dir());
         assert_eq!(st[1].program, PathBuf::from("/bin/npm"));
         assert_eq!(st[1].args, ["ci"]);
         assert_eq!(st[2].program, PathBuf::from("/bin/npm"));
@@ -210,7 +262,7 @@ mod tests {
     /// first, the npm steps after it.
     #[test]
     fn bd4_the_cargo_step_runs_before_the_web_ui_steps() {
-        let st = steps_at(&target_dir());
+        let st = steps_at(&target_dir(), &llama_dir());
         let programs: Vec<PathBuf> = st.iter().map(|s| s.program.clone()).collect();
         assert_eq!(
             programs,
@@ -225,7 +277,7 @@ mod tests {
     /// The web UI's npm steps run in `fe/`, as `xtask build`'s do.
     #[test]
     fn bd4_the_web_ui_steps_run_in_fe() {
-        let st = steps_at(&target_dir());
+        let st = steps_at(&target_dir(), &llama_dir());
         assert_eq!(st[0].cwd, PathBuf::from("/repo"));
         assert_eq!(st[1].cwd, PathBuf::from("/repo").join("fe"));
         assert_eq!(st[2].cwd, PathBuf::from("/repo").join("fe"));
@@ -248,10 +300,16 @@ mod tests {
             );
         }
         let target = target_dir();
-        let st = steps_at(&target);
+        let st = steps_at(&target, &llama_dir());
         assert_eq!(
             st[0].env,
-            vec![("CARGO_TARGET_DIR".to_string(), target.display().to_string())]
+            vec![
+                ("CARGO_TARGET_DIR".to_string(), target.display().to_string()),
+                (
+                    "PRIVATE_AI_LLAMA_CPP_DIR".to_string(),
+                    llama_dir().display().to_string()
+                ),
+            ]
         );
         assert!(
             st[1].env.is_empty() && st[2].env.is_empty(),
@@ -291,6 +349,41 @@ mod tests {
             resolve_cargo_target_dir(&resolve_build_root(Path::new("/repo"), "/fast/build")),
             Path::new("/fast/build").join("cargo-target")
         );
+    }
+
+    /// A recorded root moves the clone the cargo step builds against too:
+    /// `PRIVATE_AI_LLAMA_CPP_DIR` names `<root>/llama.cpp`, as the build
+    /// phase passes it (configurator.rs), on the cargo step's own env.
+    #[test]
+    fn bd4_the_cargo_step_points_at_the_clone_under_a_moved_root() {
+        let root = resolve_build_root(Path::new("/repo"), "/fast/build");
+        let llama = root.join("llama.cpp");
+        let st = steps_at(&resolve_cargo_target_dir(&root), &llama);
+        assert!(
+            st[0].env.contains(&(
+                "PRIVATE_AI_LLAMA_CPP_DIR".to_string(),
+                llama.display().to_string()
+            )),
+            "the cargo step's env does not name the moved clone: {:?}",
+            st[0].env
+        );
+    }
+
+    /// The clone dir is set on the cargo step's Command, which overrides an
+    /// exported value; the phase never reads it from the environment (ours
+    /// wins, as in the build phase).
+    #[test]
+    fn bd4_the_clone_dir_is_never_read_from_the_environment() {
+        let prod = production();
+        for read in [
+            "var_os(\"PRIVATE_AI_LLAMA_CPP_DIR\")",
+            "var(\"PRIVATE_AI_LLAMA_CPP_DIR\")",
+        ] {
+            assert!(
+                !prod.contains(read),
+                "the phase reads an exported PRIVATE_AI_LLAMA_CPP_DIR: {prod}"
+            );
+        }
     }
 
     /// Nothing recorded: the repo's `build/<os>`, so the suite's target
