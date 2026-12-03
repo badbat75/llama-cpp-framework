@@ -735,7 +735,8 @@ outside the manager: a scratch folder with the Qwen3-Embedding 0.6B GGUF already
 x`; the next completion's cached token count shows the restore; then swap the file's mtime and see it refused. Unverified: that this model serves
 completions, and that `--device none` touches no GPU runtime (hide the devices by environment too). Whether the helper outlives
 `ExecStartPost=`: a transient `systemd-run --user` service with a `sleep` main process and a forking
-`ExecStartPost=`. Both start something on the user's machine, so both need the go-ahead. Not checkable here: the save's and
+`ExecStartPost=`. (Run on 2026-12-03 on this node, `Type=exec`: the forked process
+was alive in the unit's cgroup seconds after the unit was `active`, so the launch by `wait-ready` stands.) Both start something on the user's machine, so both need the go-ahead. Not checkable here: the save's and
 restore's time on a real conversation, Windows.
 
 Sources: systemd.service(5), systemd.kill(5); llama.cpp v1.1.0 `tools/server/server-context.cpp` (SLOT_SAVE,
