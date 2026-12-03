@@ -94,6 +94,18 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
+### 13e. Default TCP ports (first, user, 2026-12-03)
+
+**Nothing else is worked on until it is closed, then work stops (user, 2026-12-03).** It also moves the ports of this node
+(web UI 8590, gateway 8591, instance 39740683 on 8581; not Strata's 8580). One block, 23600 to 23699 (proposed: unassigned in the IANA registry,
+read 2026-12-03, and below Linux's ephemeral ports): 23600 the gateway, 23601 the web UI, 23602 the director,
+23603 the node channel (step 14), 23604 monitoring (13d) if it needs one, up to 23619 kept for pai; **one range for the
+engines' instances, whatever the engine, 23620 to 23699** (the user's choice, not one range per engine). All configurable:
+each component in its own file, the engines' range in `manager.ini`. `CreateInstance` proposes the range's lowest free
+port, refuses a component's port and says when the range is full (today it counts up from 8581, into the web UI's 8590).
+An explicit port outside the range stays allowed. Other existing installs keep their ports; only new installs and instances take the defaults. The architect first (the key, the web UI's and gateway's upgrade,
+the engine default port, Windows' reserved ports). Done when: a new install listens on them, an upgrade moves nothing.
+
 **Bugs first (user, 2026-12-01):** the open defects come before any other step, in this order:
 (17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
@@ -801,15 +813,6 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     later. Slices: 1 pai-hwmon with measured sample cost, 2 live stream, 3 history, 4 log consultation.
     A future central log collector (not now): OTLP, Fluent Bit on the nodes, VictoriaLogs behind the
     director (ARCHITECTURE.md 13d).
-13e. **Default TCP ports** (user, 2026-12-03; before GW4m). One block, 23600 to 23699 (proposed: unassigned in the IANA registry,
-    read 2026-12-03, and below Linux's ephemeral ports): 23600 the gateway, 23601 the web UI, 23602 the director,
-    23603 the node channel (step 14), 23604 monitoring (13d) if it needs one, up to 23619 kept for pai; **one range for the
-    engines' instances, whatever the engine, 23620 to 23699** (the user's choice, not one range per engine). All configurable:
-    each component in its own file, the engines' range in `manager.ini`. `CreateInstance` proposes the range's lowest free
-    port, refuses a component's port and says when the range is full (today it counts up from 8581, into the web UI's 8590).
-    An explicit port outside the range stays allowed. Existing installs keep their ports (here 8581, 8590, Strata's 8580);
-    only new installs and instances take the defaults. The architect first (the key, the web UI's and gateway's upgrade,
-    the engine default port, Windows' reserved ports). Done when: a new install listens on them, an upgrade moves nothing.
 14. **The router**: R11's gateway, one OpenAI-compatible endpoint, a service of its own, with authentication that
     sends each request to the instance serving the model asked for, across instances and later engines
     (user, 2026-11-17: after nodes and instances). It logs every request (user, 2026-11-18): the
