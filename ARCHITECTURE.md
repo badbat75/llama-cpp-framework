@@ -120,6 +120,91 @@ in `service.rs`); the packaging (part 2b) and the bff's call (part 2c, de07ddf: 
 every session a `pai` member, `session::Identity { user }`); and, below, every route behind a session
 calling the manager for the session's user, so `GET /api/instances/{id}/server` answers a member.
 
+### Sign-in hardening (SI, PLAN.md step 10 item 6's leftovers): designed 2026-12-03, not built
+
+The boundary: anyone who can reach `[Bff] Listen` (the LAN on this node) may `POST /api/session`; the bff is
+the only account `Authenticate` answers; the manager checks the password as root or LocalSystem. Checked in
+the code on 2026-12-03 (`crates/bff/src/session.rs`, `manager/accounts.rs`, `windows/logon.rs`,
+`action_log.rs`). No protocol change and no user decision in any slice.
+
+| Leftover | At HEAD | Ruling |
+|---|---|---|
+| Abandoned or timed-out check keeps its thread | Real: the slot is given back while the `spawn_blocking` thread runs on (tokio: such a task cannot be aborted), and the D-Bus and pipe calls have no bound of their own | SI1 |
+| No cap across user names | Real: the only key is (lowercased name, address) | SI1 |
+| `PAM_USER` not read back | Real: membership is looked up, and the session named, by the typed name | SI2 |
+| `PAM_MAXTRIES` an error | Real: 503, recorded nowhere | SI2 |
+| `.\user`, `HOST\user` | Real on Windows only: each has its own counters, and `.\user` may pass `LogonUserW` and not be found by `NetUserGetLocalGroups` (403) | SI3 |
+| `private-ai-manager.log` uncapped | Real on Windows, and any local user's refused call appends to it | SI4 |
+| UPN spelling | Real, but fails closed at membership: the API documents only `User` and `DOMAIN\User` | Excluded |
+| `PAM_RHOST` | Real, unset | Excluded |
+| Password not zeroed | Real | Excluded |
+
+**SI1, the bound and the address cap (bff, every OS).**
+- A `tokio::sync::Semaphore` of 8 permits, in `Sessions`. The owned permit moves INTO the blocking closure, so
+  it is released when the check ends, not when the request does. Waiting for a permit and the check share one
+  `sign_in_timeout`; over it, 503 `session-unavailable`, nothing counted, as today. Every later sign-in on a
+  hung manager is 503 and starts no thread; restarting the manager breaks the calls and frees the permits.
+  Waiting, not refusing at once, because a wrong password holds its thread for PAM's failure delay.
+- Per address, over every user name: at most 10 in `WINDOW` (60 s) of 401s, 403s and checks in flight
+  together; the next is 429 `session-too-many-attempts` with the seconds until the oldest leaves (`WINDOW`
+  when only pending ones fill it), checked before a pair entry is created, so it also bounds the map. A
+  success clears the pair as today and never the address (a valid account would reset a spray). A 429 and a
+  503 add nothing. The pair rule is unchanged. 10 in flight on 8 permits leaves the other addresses a wait of
+  about one check, not a lockout.
+- Accepted: a proxy or NAT shares one count, and its signed-in sessions are not affected; an attacker with many
+  addresses (IPv6 included) is held by the 8 permits and the OS's own lockout only. An aborted request is not
+  counted: its sender never learns the answer, and its thread keeps its permit.
+- Tests (`tests/session.rs`): 8 blocked checks, then a ninth is 503 and the authenticator saw 8 calls, and a
+  check released lets the next through; the same after the requests were dropped; 10 names wrong from one
+  address, the eleventh 429 with nothing asked, another address still checked; a success between does not
+  reset it; 403s count; the window passing reopens it. Tests that fail more than 10 times from the one
+  `CLIENT` address need a second address.
+
+**SI2, PAM's verdict (manager, Linux).** After `pam_authenticate` and `pam_acct_mgmt` succeed and before
+`pam_end`, `pam_get_item(PAM_USER)` (item 2) is read: anything but the typed name byte for byte, null or a
+failed read included, is `Ok(false)`. "That is, following authentication, PAM_USER identifies the local entity that
+gets to use the service", and a module may map it. Refused rather than adopted: adopting it needs the
+canonical name in the reply, and no stack shipped here maps it. `PAM_MAXTRIES` (11) joins the refusals.
+A refused mapped name reads as a wrong password; the user types the canonical one.
+Pure function `verdict(status, step, text, typed, pam_user) -> Result<bool, PasswordError>`, tests: equal, case
+folded, other name, null, MAXTRIES, an unknown status still the error. The FFI call itself: a real sign-in
+after the deploy (the user's), since no test calls PAM.
+
+**SI3, one name per local account (bff, Windows).** `account_name(typed, computer)`: `.\x` and `<computer>\x`
+(ASCII case aside) become `x`; everything else is unchanged. `computer` is `COMPUTERNAME`; unset, only `.\` is
+folded. The result is what keys the pair, is sent to `Authenticate` and names the `Identity`, so the manager's
+`As` lookups get a spelling the API documents. Applied under `cfg(windows)` only (`\` is an ordinary
+character elsewhere). A spelling not folded (UPN, an unusual case) gets its own pair counters but shares
+SI1's address cap, so the cap, not the folding, is the guarantee. Tests: the pure function, on Linux; the call site
+is type-checked.
+
+**SI4, the log's cap (manager, used on Windows).** `FileActionLog::record`, under its lock: when the file is
+10 MiB or more, it is renamed to `private-ai-manager.previous.log` (replacing it) before the append; a
+rename that fails (a reader holds it) appends as today and is tried again at the next record. A record is never
+dropped for the cap. Accepted: a flood of refused calls can rotate older records away (20 MiB kept).
+Tests on Linux with a small cap passed in: under, at, two rotations keep one previous, a failed rename (the
+previous name a non-empty directory) still appends. Windows type-checked. Then the docs agent corrects
+"no size cap" in `installer/AGENTS.md` and `installer/TEST-PLAN.md`.
+
+Order: SI1, SI2, SI4, SI3; independent.
+
+**Excluded.**
+- `PAM_RHOST`: needs `Authenticate(sss)` on both transports (strict D-Bus signature; a pipe field an older
+  manager ignores) to improve one log field; no module in the shipped stack decides on it. Reopen if a node's stack
+  uses `pam_access` by host or the address is wanted in the auth log.
+- Zeroing: Microsoft asks for `SecureZeroMemory` after `LogonUserW`, but the same password stays in the HTTP
+  body, the JSON value, the D-Bus or pipe message and the bus daemon, which neither program can clear; wiping
+  the last copy alone buys nothing measurable, and who reads either process's memory is root or the bff, which
+  sees the next password anyway. Reopen when the transport can be wiped whole.
+- UPN resolution: directory lookups for a case already refused. A domain member uses `DOMAIN\user`.
+- `Secure` and `__Host-` on the cookie: only with HTTPS, not served; plain HTTP on the LAN stays the larger
+  exposure (the password crosses in clear, accepted by the user 2026-11-17).
+- "Access this computer from the network" denied by a hardened baseline: the administrator's policy, refused
+  closed (`ERROR_LOGON_TYPE_NOT_GRANTED`).
+
+Sources: Linux-PAM `_pam_types.h` (the numbers) and `pam_get_item(3)` (PAM_USER); Microsoft `LogonUserW`,
+`NetUserGetLocalGroups`; tokio `spawn_blocking`. The limits 8, 10 and 10 MiB are choices, not measured.
+
 ### Acting for a signed-in user (step 14 slice 0 and step 10 slice 6b part 3)
 
 Designed 2026-11-15, **built** 2026-11-16 (adab61c the core, 1d2e12c the pipe, b2f3777 D-Bus, c03d911
@@ -290,8 +375,8 @@ the manager" carry the built shapes; `fe/briefs/api-contract.md` keeps two lines
 checks named there are `pai-core` `server_cfg::check`, and a done write with a failed status read is
 a 200 `running: true`.
 Later, not needed now: the manager returning the canonical account name at `Authenticate` (PAM may
-fold case: a mismatch fails closed); renaming `is_admin` and `ADMIN_GROUP` (`PLAN.md` step 10
-leftovers); a size cap or rotation for the Windows log file.
+fold case: a mismatch is refused by SI2); renaming `is_admin` and `ADMIN_GROUP` (`PLAN.md` step 10
+leftovers). The Windows log file's cap is SI4.
 
 ### Slot snapshots at a stop (step 10 slice 9b)
 

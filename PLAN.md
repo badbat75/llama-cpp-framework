@@ -610,6 +610,10 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
    snapshot save (none measured yet), under the fe's 120 s for non-GET calls (fe 19d9594: 15 s for
    a GET, 120 s otherwise, an estimate until this value exists). Optional: answer start and restart after systemd's
    `JobRemoved`, so the first read after a restart is not stale.
+9e. **SI, sign-in hardening** (the leftovers of 6; ARCHITECTURE.md "Sign-in hardening (SI)", 2026-12-03): SI1 bound on
+   concurrent checks and a per-address cap (bff), SI2 `PAM_USER` read back and `PAM_MAXTRIES` (Linux manager; one real
+   sign-in by the user after the deploy), SI4 the Windows manager log's cap, SI3 account spellings on Windows. Excluded
+   there with the reasons: `PAM_RHOST`, zeroing, UPN resolution, `Secure`, the logon policy.
 9c. **Left from the same-origin guard** (built with 9a's review; the bff refuses a foreign `Origin` or
    `Sec-Fetch-Site` on every method but GET, HEAD and OPTIONS, and any request whose `Host` is not a
    loopback name, which stops DNS rebinding; one 64 KiB body cap): the `Service` message the contract
