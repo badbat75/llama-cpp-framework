@@ -2429,3 +2429,196 @@ fn n5t_the_named_as_forms_act_for_the_principal() {
     assert_eq!(asked(&c), vec![], "polkit is never asked for a principal");
     assert_eq!(calls(&c), vec![]);
 }
+
+// ── M5b: the Hugging Face token's verbs ─────────────────────────────
+
+/// The record the bff sends, as its `hf.ini` text: every rule holds.
+fn hf_text() -> String {
+    pai_core::hf_account::Record {
+        access: pai_core::hf::Token("hf_oauth_A1b2C3".into()),
+        refresh: pai_core::hf::Token("hf_oauth_R9x8Y7".into()),
+        issued_at: 1_700_000_000,
+        expires_at: 1_700_028_800,
+        scopes: vec!["gated-repos".into()],
+        account: "alice-hf".into(),
+        client_id: "0123abcd-ef01".into(),
+    }
+    .render()
+    .expect("a rule-abiding record renders")
+}
+
+/// The four verbs are the bff's alone: any other caller, or none, is
+/// NotAuthorized over the pipe, nothing runs, and the connection is kept.
+#[test]
+fn m5b_the_hf_verbs_over_the_pipe_refuse_any_other_caller() {
+    let text = hf_text();
+    let verbs = [
+        json!({"method": "SetHfTokenAs", "principal": "alice", "record": text}),
+        json!({"method": "ClearHfTokenAs", "principal": "alice"}),
+        json!({"method": "HfCredentials"}),
+        json!({"method": "RefreshHfToken", "expected": "0".repeat(64), "record": text}),
+    ];
+    for caller in [alice(), Caller(String::new())] {
+        let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (result, replies) = serve(&c, caller.clone(), requests(&verbs));
+        assert!(result.is_ok(), "{caller:?}: {result:?}");
+        assert_eq!(
+            replies,
+            vec![
+                error("NotAuthorized", "NotAuthorized"),
+                error("NotAuthorized", "NotAuthorized"),
+                error("NotAuthorized", "NotAuthorized"),
+                error("NotAuthorized", "NotAuthorized"),
+            ],
+            "{caller:?}"
+        );
+        assert_eq!(calls(&c), vec![], "{caller:?}: a unit ran");
+    }
+}
+
+/// A caller that is not the bff gets NotAuthorized for a malformed record
+/// too: the gate answers before the record is judged, so the refusal does
+/// not reveal the rules (no `hf-token-invalid` over the pipe).
+#[test]
+fn m5b_a_non_bff_caller_sending_a_malformed_record_is_refused_over_the_pipe() {
+    let bad = BAD_HF_TEXT;
+    let verbs = [
+        json!({"method": "SetHfTokenAs", "principal": "alice", "record": bad}),
+        json!({"method": "RefreshHfToken", "expected": "0".repeat(64), "record": bad}),
+    ];
+    for caller in [alice(), Caller(String::new())] {
+        let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (result, replies) = serve(&c, caller.clone(), requests(&verbs));
+        assert!(result.is_ok(), "{caller:?}: {result:?}");
+        assert_eq!(
+            replies,
+            vec![
+                error("NotAuthorized", "NotAuthorized"),
+                error("NotAuthorized", "NotAuthorized"),
+            ],
+            "{caller:?}"
+        );
+        assert_eq!(calls(&c), vec![], "{caller:?}: a unit ran");
+    }
+}
+
+/// A record whose access token carries a quote: parses as INI, fails the rules.
+const BAD_HF_TEXT: &str = "[Hf]\nAccessToken = hf_\"A1b2C3\nRefreshToken = hf_oauth_R9x8Y7\nIssuedAt = 1700000000\nExpiresAt = 1700028800\nScopes = gated-repos\nAccount = alice-hf\nClientId = 0123abcd-ef01\n";
+
+/// The bff's `HfCredentials` is served over the pipe and reads back the record
+/// it set: `{"ok": null}` with none, `{"ok": text}` with one. Isolated, so the
+/// reads reach a data root of the phase's own.
+#[test]
+fn m5b_the_bff_reads_the_hf_record_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::m5b_the_bff_reads_the_hf_record_over_the_pipe",
+        m5b_the_bff_reads_the_hf_record_phase,
+    );
+}
+
+fn m5b_the_bff_reads_the_hf_record_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let read = |c: &Core| serve(c, bff(), requests(&[json!({"method": "HfCredentials"})])).1;
+    assert_eq!(read(&c), vec![json!({"ok": null})], "none before a set");
+    let text = hf_text();
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "SetHfTokenAs", "principal": "alice", "record": text})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(replies, vec![json!({"ok": null})]);
+    assert_eq!(read(&c), vec![json!({"ok": text})]);
+}
+
+/// The record's verbs over the pipe, server side, in one isolated phase: the
+/// bff sets, refreshes (on the stored hash), clears and reads. The refresh
+/// with its two arguments swapped is refused and changes nothing.
+#[test]
+fn m5b_the_hf_record_round_trips_over_the_pipe() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::m5b_the_hf_record_round_trips_over_the_pipe",
+        m5b_the_hf_record_round_trips_phase,
+    );
+}
+
+fn m5b_the_hf_record_round_trips_phase() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let stored = hf_text();
+    let next = "[Hf]\nAccessToken = hf_oauth_N3w\nRefreshToken = hf_oauth_N3wR\nIssuedAt = 1700100000\nExpiresAt = 1700128800\nScopes = gated-repos\nAccount = someone-else\nClientId = ffff0000\n";
+    let hash: String = Sha256::digest(b"hf_oauth_R9x8Y7")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let run = |frames: Vec<Value>| {
+        let (result, replies) = serve(&c, bff(), requests(&frames));
+        assert!(result.is_ok(), "{result:?}");
+        replies
+    };
+    assert_eq!(
+        run(vec![
+            json!({"method": "SetHfTokenAs", "principal": "alice", "record": stored})
+        ]),
+        vec![json!({"ok": null})]
+    );
+    assert_eq!(
+        run(vec![
+            json!({"method": "RefreshHfToken", "expected": hash, "record": next})
+        ]),
+        vec![json!({"ok": null})]
+    );
+    let (_, swapped) = serve(
+        &c,
+        bff(),
+        requests(&[json!({"method": "RefreshHfToken", "expected": next, "record": hash})]),
+    );
+    assert_ne!(
+        swapped[0],
+        json!({"ok": null}),
+        "swapped arguments were applied"
+    );
+    let after = run(vec![json!({"method": "HfCredentials"})]);
+    let text = after[0]["ok"].as_str().unwrap_or_default();
+    assert!(text.contains("AccessToken = hf_oauth_N3w"), "{after:?}");
+    assert!(text.contains("Account = alice-hf"), "{after:?}");
+    assert_eq!(
+        run(vec![
+            json!({"method": "ClearHfTokenAs", "principal": "alice"})
+        ]),
+        vec![json!({"ok": null})]
+    );
+    assert_eq!(
+        run(vec![json!({"method": "HfCredentials"})]),
+        vec![json!({"ok": null})]
+    );
+}
+
+/// A request missing its principal, its record or its expected hash, or
+/// with one not a string, is BadRequest for the bff too: the connection ends
+/// and nothing runs.
+#[test]
+fn a_malformed_hf_request_is_a_bad_request_over_the_pipe() {
+    let text = hf_text();
+    for request in [
+        json!({"method": "SetHfTokenAs", "principal": "alice"}),
+        json!({"method": "SetHfTokenAs", "record": text}),
+        json!({"method": "SetHfTokenAs", "principal": "alice", "record": 7}),
+        json!({"method": "ClearHfTokenAs"}),
+        json!({"method": "RefreshHfToken", "record": text}),
+        json!({"method": "RefreshHfToken", "expected": "0".repeat(64)}),
+    ] {
+        let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (result, replies) = serve(&c, bff(), requests(std::slice::from_ref(&request)));
+        assert!(result.is_err(), "{request}");
+        assert_eq!(replies.len(), 1, "{request}");
+        assert_bad_request(&replies[0], &request.to_string());
+        assert_eq!(calls(&c), vec![], "{request}");
+    }
+}

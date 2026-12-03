@@ -5532,3 +5532,79 @@ pub(crate) fn mt1_tags_dbus_client_e2e() {
     );
     drop(bound);
 }
+
+/// pai-core's `set_hf_token`, `refresh_hf_token`, `hf_credentials` and
+/// `clear_hf_token` against the interface, as the bff: the refresh's argument
+/// order is the wire's (a swapped order would be refused), an empty text is no
+/// record. Isolated: the verbs write the data root's files.
+pub(crate) fn m5b_the_dbus_client_round_trips_the_hf_record() {
+    use crate::manager::service::fakes::FakePasswords;
+    use pai_core::hf::Token;
+    use pai_core::hf_account::Record;
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let stored = Record {
+        access: Token("hf_oauth_A1b2C3".into()),
+        refresh: Token("hf_oauth_R9x8Y7".into()),
+        issued_at: 1_700_000_000,
+        expires_at: 1_700_028_800,
+        scopes: vec!["gated-repos".into()],
+        account: "alice-hf".into(),
+        client_id: "0123abcd-ef01".into(),
+    };
+    let next = Record {
+        access: Token("hf_oauth_N3w".into()),
+        refresh: Token("hf_oauth_N3wR".into()),
+        issued_at: 1_700_100_000,
+        expires_at: 1_700_128_800,
+        scopes: vec!["gated-repos".into()],
+        account: "someone-else".into(),
+        client_id: "ffff0000".into(),
+    };
+    let hash: String = Sha256::digest(stored.refresh.0.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let (c, _) = auth_core(":1.9", FakePasswords::new());
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client);
+    let (k, s1) = (client.clone(), stored.clone());
+    assert_eq!(
+        bounded("hf_credentials", move || k.hf_credentials()),
+        Ok(None)
+    );
+    let (k, s1b) = (client.clone(), s1.clone());
+    assert_eq!(
+        bounded("set_hf_token", move || k.set_hf_token("alice", &s1b)),
+        Ok(())
+    );
+    let k = client.clone();
+    assert_eq!(
+        bounded("hf_credentials", move || k.hf_credentials()),
+        Ok(Some(stored.clone()))
+    );
+    let (k, n) = (client.clone(), next.clone());
+    let h = hash.clone();
+    assert_eq!(
+        bounded("refresh_hf_token", move || k.refresh_hf_token(&h, &n)),
+        Ok(())
+    );
+    let k = client.clone();
+    let got = bounded("hf_credentials", move || k.hf_credentials())
+        .expect("a record")
+        .expect("refreshed");
+    assert_eq!(got.access, next.access);
+    assert_eq!(got.account, stored.account, "the account is kept");
+    let k = client.clone();
+    assert_eq!(
+        bounded("clear_hf_token", move || k.clear_hf_token("alice")),
+        Ok(())
+    );
+    let k = client.clone();
+    assert_eq!(
+        bounded("hf_credentials", move || k.hf_credentials()),
+        Ok(None)
+    );
+}

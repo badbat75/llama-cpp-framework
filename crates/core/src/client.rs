@@ -1111,6 +1111,64 @@ pub trait ManagerClient {
     /// configure: (ok, can_configure). The manager answers only the bff's
     /// account; anyone else is [`ClientError::NotAuthorized`].
     fn authenticate(&self, user: &str, password: &str) -> Result<(bool, bool), ClientError>;
+    /// Writes the Hugging Face record of the signed-in user `principal`
+    /// (`ARCHITECTURE.md` "(9) M5", M5b): the bff's account only, a principal
+    /// who is a current member of `pai`. A record a rule refuses is
+    /// [`ClientError::Invalid`] with `hf-token-invalid`, nothing written.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn set_hf_token(
+        &self,
+        principal: &str,
+        record: &crate::hf_account::Record,
+    ) -> Result<(), ClientError> {
+        let _ = (principal, record);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetHfTokenAs".into(),
+        ))
+    }
+    /// Removes the Hugging Face record of `principal` (M5b); an absent record
+    /// is ok. The default answers [`ClientError::Other`].
+    fn clear_hf_token(&self, principal: &str) -> Result<(), ClientError> {
+        let _ = principal;
+        Err(ClientError::Other(
+            "this transport of the manager has no ClearHfTokenAs".into(),
+        ))
+    }
+    /// The bff's read of the record (M5b): `None` when there is none. The
+    /// default answers [`ClientError::Other`].
+    fn hf_credentials(&self) -> Result<Option<crate::hf_account::Record>, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no HfCredentials".into(),
+        ))
+    }
+    /// Replaces the record's tokens when the refresh token it holds hashes to
+    /// `expected` (the SHA-256 hex, M5b), keeping its account and client id. A
+    /// mismatch, or no record, is [`ClientError::Changed`]. The default answers
+    /// [`ClientError::Other`].
+    fn refresh_hf_token(
+        &self,
+        expected: &str,
+        record: &crate::hf_account::Record,
+    ) -> Result<(), ClientError> {
+        let _ = (expected, record);
+        Err(ClientError::Other(
+            "this transport of the manager has no RefreshHfToken".into(),
+        ))
+    }
+}
+
+/// The `hf.ini` text of a record the client sends. A record no rule holds is
+/// refused here as the manager would refuse it: nothing is sent.
+pub(crate) fn hf_record_text(record: &crate::hf_account::Record) -> Result<String, ClientError> {
+    record.render().map_err(|_| {
+        ClientError::Invalid(crate::checks::Refusal {
+            key: "hf-token-invalid",
+            values: Vec::new(),
+        })
+    })
 }
 
 #[cfg(test)]

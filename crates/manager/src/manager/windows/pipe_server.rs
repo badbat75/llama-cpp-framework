@@ -304,10 +304,10 @@ fn sid_string(sid: PSID) -> Option<String> {
 }
 
 /// A security descriptor from SDDL, freed when dropped.
-struct Descriptor(PSECURITY_DESCRIPTOR);
+pub(super) struct Descriptor(pub(super) PSECURITY_DESCRIPTOR);
 
 impl Descriptor {
-    fn from_sddl(sddl: &str) -> std::io::Result<Self> {
+    pub(super) fn from_sddl(sddl: &str) -> std::io::Result<Self> {
         let text: Vec<u16> = OsStr::new(sddl)
             .encode_wide()
             .chain(std::iter::once(0))

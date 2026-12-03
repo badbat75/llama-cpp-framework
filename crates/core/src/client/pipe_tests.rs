@@ -102,7 +102,7 @@ fn tags() -> Vec<String> {
     vec!["edge".to_string(), "v2".to_string()]
 }
 
-const EVERY_METHOD: [(&str, Call); 18] = [
+const EVERY_METHOD: [(&str, Call); 22] = [
     ("list_instances", |c| c.list_instances().err()),
     ("instances", |c| c.instances().err()),
     ("devices", |c| c.devices().err()),
@@ -135,6 +135,14 @@ const EVERY_METHOD: [(&str, Call); 18] = [
     }),
     ("authenticate", |c| {
         c.authenticate("alice", "s3cret-Pw").err()
+    }),
+    ("set_hf_token", |c| {
+        c.set_hf_token("alice", &hf_record()).err()
+    }),
+    ("clear_hf_token", |c| c.clear_hf_token("alice").err()),
+    ("hf_credentials", |c| c.hf_credentials().err()),
+    ("refresh_hf_token", |c| {
+        c.refresh_hf_token(&"0".repeat(64), &hf_record()).err()
     }),
     ("version", |c| c.version().err()),
 ];
@@ -2382,6 +2390,75 @@ fn n5t_a_named_create_answer_of_the_wrong_shape_is_other() {
                 Err(ClientError::Other(_))
             ),
             "model: {reply}"
+        );
+    }
+}
+
+// ── M5b: the Hugging Face token's verbs ─────────────────────────────
+
+/// The record the bff sends: every rule holds.
+fn hf_record() -> crate::hf_account::Record {
+    crate::hf_account::Record {
+        access: crate::hf::Token("hf_oauth_A1b2C3".into()),
+        refresh: crate::hf::Token("hf_oauth_R9x8Y7".into()),
+        issued_at: 1_700_000_000,
+        expires_at: 1_700_028_800,
+        scopes: vec!["gated-repos".into()],
+        account: "alice-hf".into(),
+        client_id: "0123abcd-ef01".into(),
+    }
+}
+
+/// `set_hf_token` and `refresh_hf_token` send the record as its `hf.ini` text
+/// (`Record::render`), `clear_hf_token` the principal it names, and each
+/// reads a success as `null`.
+#[test]
+fn m5b_the_hf_verbs_send_their_requests() {
+    let record = hf_record();
+    let text = record.render().expect("a rule-abiding record renders");
+    let hex = "0".repeat(64);
+    let (client, sent) = client_on(input(&[
+        json!({"ok": null}),
+        json!({"ok": null}),
+        json!({"ok": null}),
+    ]));
+    assert_eq!(client.set_hf_token("alice", &record), Ok(()));
+    assert_eq!(client.clear_hf_token("alice"), Ok(()));
+    assert_eq!(client.refresh_hf_token(&hex, &record), Ok(()));
+    assert_eq!(
+        sent_frames(&sent),
+        vec![
+            json!({"method": "SetHfTokenAs", "principal": "alice", "record": text}),
+            json!({"method": "ClearHfTokenAs", "principal": "alice"}),
+            json!({"method": "RefreshHfToken", "expected": hex, "record": text}),
+        ]
+    );
+}
+
+/// `hf_credentials` sends `HfCredentials` with nothing else, and reads the
+/// record's text back as the record.
+#[test]
+fn m5b_hf_credentials_reads_the_record_text() {
+    let text = hf_record().render().expect("renders");
+    let (client, sent) = client_on(input(&[json!({"ok": text})]));
+    assert_eq!(client.hf_credentials(), Ok(Some(hf_record())));
+    assert_eq!(sent_frames(&sent), vec![json!({"method": "HfCredentials"})]);
+}
+
+/// An unexpected reply shape to `hf_credentials` is refused, and its error
+/// (Debug) never holds the reply's body.
+#[test]
+fn m5b_hf_credentials_error_never_holds_the_reply_body() {
+    for reply in [
+        json!({"ok": {"secret": "hf_oauth_LEAK"}}),
+        json!({"ok": ["hf_oauth_LEAK"]}),
+        json!({"ok": "hf_oauth_LEAK not a record"}),
+    ] {
+        let (client, _) = client_on(input(std::slice::from_ref(&reply)));
+        let err = client.hf_credentials().expect_err("not a record");
+        assert!(
+            !format!("{err:?}").contains("hf_oauth_LEAK"),
+            "{reply}: {err:?}"
         );
     }
 }

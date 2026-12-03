@@ -667,6 +667,58 @@ where
             .await?)
     }
 
+    /// `SetHfTokenAs`: the bff's account writes the signed-in user's Hugging
+    /// Face record, `(ss)`: the principal, then the record's `hf.ini` text (M5b).
+    async fn set_hf_token_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        record: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.set_hf_token(&who, &record)).await?)
+    }
+
+    /// `ClearHfTokenAs`: removes the signed-in user's Hugging Face record, `(s)`
+    /// the principal; an absent record is ok (M5b).
+    async fn clear_hf_token_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.clear_hf_token(&who)).await?)
+    }
+
+    /// `HfCredentials`: the bff's account reads the Hugging Face record, `s`:
+    /// its `hf.ini` text, the empty text when there is none (M5b).
+    async fn hf_credentials(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<String, Error> {
+        let caller = sender_of(&header)?;
+        let record = self.core(move |m| m.hf_credentials(&caller)).await?;
+        Ok(match record {
+            Some(record) => super::service::hf_record_text(&record)?,
+            None => String::new(),
+        })
+    }
+
+    /// `RefreshHfToken`: the bff's account replaces the tokens of the stored
+    /// record when `expected`, the SHA-256 hex of its refresh token, is that
+    /// token's hash, `(ss)`: the hash, then the record's `hf.ini` text (M5b).
+    async fn refresh_hf_token(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        expected: String,
+        record: String,
+    ) -> Result<(), Error> {
+        let caller = sender_of(&header)?;
+        Ok(self
+            .core(move |m| m.refresh_hf_token(&caller, &expected, &record))
+            .await?)
+    }
+
     async fn write_file(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,

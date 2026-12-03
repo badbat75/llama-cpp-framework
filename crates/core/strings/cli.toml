@@ -605,3 +605,8 @@ instance-rekeying = "{0} is being moved to its new id; try again in a few minute
 # The Hugging Face account's record (`hf.ini`, ARCHITECTURE.md "(9) M5") refused
 # on a field: {0} is the field's name, never its value.
 hf-record-invalid = "hf.ini: {0} is not valid"
+
+# The Hugging Face token the bff sent (`ARCHITECTURE.md` "(9) M5", M5b): a record
+# the manager refuses whole, with no field named, since a value could carry the
+# token. Nothing is written.
+hf-token-invalid = "the Hugging Face token is not valid: the record was refused and nothing was written"

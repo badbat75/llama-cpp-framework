@@ -53,6 +53,10 @@ mod assignments_lint;
 mod instance_profile_entries;
 // MT1 (ARCHITECTURE.md "Tags on model profiles"): the record's verbs, reads and prune.
 mod model_tags;
+// M5b (ARCHITECTURE.md "(9) M5"): the Hugging Face token's files and the four verbs
+// that write and read them. The phases redirect the data root and run as isolated
+// tests at the end of this file; the DACL pin is a plain text check.
+mod hf_token;
 // IP3c (ARCHITECTURE.md "Convergence: idempotent apply, drift and the last good
 // render"): the fit split judged per instance, the rendered pair as the last good
 // state, the drift of a running instance, and the rows that report both. The rows
@@ -1616,5 +1620,190 @@ fn mt1_write_file_refuses_tag_record_e2e() {
     isolated(
         "tests::mt1_write_file_refuses_tag_record_e2e",
         crate::tests::model_tags::mt1_write_file_refuses_tag_record_e2e,
+    );
+}
+
+// M5b (ARCHITECTURE.md "(9) M5"): one isolated phase per test in `hf_token.rs`.
+#[test]
+fn m5b_a_caller_other_than_the_bff_is_refused_and_writes_nothing() {
+    isolated(
+        "tests::m5b_a_caller_other_than_the_bff_is_refused_and_writes_nothing",
+        crate::tests::hf_token::m5b_a_caller_other_than_the_bff_is_refused_and_writes_nothing,
+    );
+}
+
+#[test]
+fn m5b_a_principal_outside_pai_is_refused_and_the_pair_is_kept() {
+    isolated(
+        "tests::m5b_a_principal_outside_pai_is_refused_and_the_pair_is_kept",
+        crate::tests::hf_token::m5b_a_principal_outside_pai_is_refused_and_the_pair_is_kept,
+    );
+}
+
+#[test]
+fn m5b_a_malformed_principal_is_refused_before_pai_is_asked() {
+    isolated(
+        "tests::m5b_a_malformed_principal_is_refused_before_pai_is_asked",
+        crate::tests::hf_token::m5b_a_malformed_principal_is_refused_before_pai_is_asked,
+    );
+}
+
+#[test]
+fn m5b_a_malformed_record_is_refused_with_nothing_written() {
+    isolated(
+        "tests::m5b_a_malformed_record_is_refused_with_nothing_written",
+        crate::tests::hf_token::m5b_a_malformed_record_is_refused_with_nothing_written,
+    );
+}
+
+#[test]
+fn m5b_a_failed_group_write_leaves_no_file_behind() {
+    isolated(
+        "tests::m5b_a_failed_group_write_leaves_no_file_behind",
+        crate::tests::hf_token::m5b_a_failed_group_write_leaves_no_file_behind,
+    );
+}
+
+#[test]
+fn m5b_a_blocked_first_file_leaves_neither_file() {
+    isolated(
+        "tests::m5b_a_blocked_first_file_leaves_neither_file",
+        crate::tests::hf_token::m5b_a_blocked_first_file_leaves_neither_file,
+    );
+}
+
+#[test]
+fn m5b_set_writes_both_files_with_their_modes_and_the_group() {
+    isolated(
+        "tests::m5b_set_writes_both_files_with_their_modes_and_the_group",
+        crate::tests::hf_token::m5b_set_writes_both_files_with_their_modes_and_the_group,
+    );
+}
+
+#[test]
+fn m5b_set_replaces_what_is_there() {
+    isolated(
+        "tests::m5b_set_replaces_what_is_there",
+        crate::tests::hf_token::m5b_set_replaces_what_is_there,
+    );
+}
+
+#[test]
+fn m5b_clear_removes_both_files_and_is_idempotent() {
+    isolated(
+        "tests::m5b_clear_removes_both_files_and_is_idempotent",
+        crate::tests::hf_token::m5b_clear_removes_both_files_and_is_idempotent,
+    );
+}
+
+#[test]
+fn m5b_hf_credentials_answers_the_bff_only_with_the_record() {
+    isolated(
+        "tests::m5b_hf_credentials_answers_the_bff_only_with_the_record",
+        crate::tests::hf_token::m5b_hf_credentials_answers_the_bff_only_with_the_record,
+    );
+}
+
+#[test]
+fn m5b_hf_credentials_is_none_when_there_is_no_record() {
+    isolated(
+        "tests::m5b_hf_credentials_is_none_when_there_is_no_record",
+        crate::tests::hf_token::m5b_hf_credentials_is_none_when_there_is_no_record,
+    );
+}
+
+#[test]
+fn m5b_refresh_with_no_record_is_changed_and_creates_none() {
+    isolated(
+        "tests::m5b_refresh_with_no_record_is_changed_and_creates_none",
+        crate::tests::hf_token::m5b_refresh_with_no_record_is_changed_and_creates_none,
+    );
+}
+
+#[test]
+fn m5b_refresh_with_a_stale_hash_is_changed_and_writes_nothing() {
+    isolated(
+        "tests::m5b_refresh_with_a_stale_hash_is_changed_and_writes_nothing",
+        crate::tests::hf_token::m5b_refresh_with_a_stale_hash_is_changed_and_writes_nothing,
+    );
+}
+
+#[test]
+fn m5b_refresh_with_the_current_hash_replaces_the_tokens_and_keeps_account_and_client() {
+    isolated(
+        "tests::m5b_refresh_with_the_current_hash_replaces_the_tokens_and_keeps_account_and_client",
+        crate::tests::hf_token::m5b_refresh_with_the_current_hash_replaces_the_tokens_and_keeps_account_and_client,
+    );
+}
+
+#[test]
+fn m5b_refresh_refuses_a_malformed_record_and_writes_nothing() {
+    isolated(
+        "tests::m5b_refresh_refuses_a_malformed_record_and_writes_nothing",
+        crate::tests::hf_token::m5b_refresh_refuses_a_malformed_record_and_writes_nothing,
+    );
+}
+
+#[test]
+fn m5b_the_log_names_the_verb_and_the_file_never_a_value() {
+    isolated(
+        "tests::m5b_the_log_names_the_verb_and_the_file_never_a_value",
+        crate::tests::hf_token::m5b_the_log_names_the_verb_and_the_file_never_a_value,
+    );
+}
+#[test]
+fn m5b_a_failed_second_write_leaves_no_temp_and_no_token() {
+    isolated(
+        "tests::m5b_a_failed_second_write_leaves_no_temp_and_no_token",
+        crate::tests::hf_token::m5b_a_failed_second_write_leaves_no_temp_and_no_token,
+    );
+}
+#[test]
+fn m5b_a_malformed_record_from_the_bff_writes_one_action_line_each() {
+    isolated(
+        "tests::m5b_a_malformed_record_from_the_bff_writes_one_action_line_each",
+        crate::tests::hf_token::m5b_a_malformed_record_from_the_bff_writes_one_action_line_each,
+    );
+}
+
+#[test]
+fn m5b_refresh_and_credentials_write_their_action_lines() {
+    isolated(
+        "tests::m5b_refresh_and_credentials_write_their_action_lines",
+        crate::tests::hf_token::m5b_refresh_and_credentials_write_their_action_lines,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn m5b_a_leftover_temp_of_a_wider_mode_is_replaced() {
+    isolated(
+        "tests::m5b_a_leftover_temp_of_a_wider_mode_is_replaced",
+        crate::tests::hf_token::m5b_a_leftover_temp_of_a_wider_mode_is_replaced,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn m5b_a_symlinked_temp_leaves_its_target_untouched() {
+    isolated(
+        "tests::m5b_a_symlinked_temp_leaves_its_target_untouched",
+        crate::tests::hf_token::m5b_a_symlinked_temp_leaves_its_target_untouched,
+    );
+}
+
+#[test]
+fn m5b_clear_keeps_hf_ini_when_hf_token_cannot_go() {
+    isolated(
+        "tests::m5b_clear_keeps_hf_ini_when_hf_token_cannot_go",
+        crate::tests::hf_token::m5b_clear_keeps_hf_ini_when_hf_token_cannot_go,
+    );
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn m5b_the_dbus_client_round_trips_the_hf_record() {
+    isolated(
+        "tests::m5b_the_dbus_client_round_trips_the_hf_record",
+        crate::tests::dbus_client::m5b_the_dbus_client_round_trips_the_hf_record,
     );
 }

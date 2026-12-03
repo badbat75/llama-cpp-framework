@@ -69,6 +69,7 @@ pub const KEYS: &[&str] = &[
     "no-free-port",
     "profile-bad-name",
     "profile-name-taken",
+    "hf-token-invalid",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -179,6 +180,7 @@ impl Refusal {
             "no-free-port" => strings::fill("no-free-port", &[&v(0), &v(1)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
             "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
+            "hf-token-invalid" => strings::t("hf-token-invalid"),
             other => other.to_string(),
         }
     }

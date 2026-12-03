@@ -3319,6 +3319,8 @@ the user's `HF_TOKEN`.
   refresh writes nothing and revokes; `invalid_grant` is asked once; the cache is emptied; no reply or
   captured stderr holds a token; no session is 401. Done when: those pass; on this node the account reads
   `configured: false`, and public listings work as before.
+  An `Io` answer of `SetHfTokenAs` or `RefreshHfToken` does not mean that nothing was written (M5b's
+  review): the bff re-reads `HfCredentials` before it revokes a pair, in M5c and in M5d.
 - **M5d** (`pai-bff` `hf_account.rs`, `session.rs` peek). The device flow. Red first: an unset client id
   is 409 and sends nothing; two presses send one request; another session gets 409 and no code; a
   `slow_down` waits longer; a sign-out, a cancel, the deadline each end it with no write, an answer that

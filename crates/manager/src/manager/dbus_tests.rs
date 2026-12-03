@@ -4774,3 +4774,199 @@ fn m8_serve_spawns_the_rekey_after_the_name_is_owned() {
             .expect("the loop is not spawned");
     assert!(call > spawn, "{body}");
 }
+
+// ── M5b: the Hugging Face token's verbs over D-Bus ──────────────────
+
+/// The reply's error name of a call, the bus's own name for a refusal.
+fn error_name(result: zbus::Result<zbus::Message>) -> String {
+    match result {
+        Err(zbus::Error::MethodError(name, _, _)) => name.to_string(),
+        Err(zbus::Error::FDO(e)) => {
+            use zbus::DBusError;
+            e.name().to_string()
+        }
+        other => panic!("not a method error reply: {other:?}"),
+    }
+}
+
+/// The four verbs answer NotAuthorized to any sender but the bff's, or to no
+/// sender, and nothing is run for them.
+#[test]
+fn m5b_the_hf_verbs_over_dbus_refuse_any_other_sender() {
+    let text = pai_core::hf_account::Record {
+        access: pai_core::hf::Token("hf_oauth_A1b2C3".into()),
+        refresh: pai_core::hf::Token("hf_oauth_R9x8Y7".into()),
+        issued_at: 1_700_000_000,
+        expires_at: 1_700_028_800,
+        scopes: vec!["gated-repos".into()],
+        account: "alice-hf".into(),
+        client_id: "0123abcd-ef01".into(),
+    }
+    .render()
+    .expect("a rule-abiding record renders");
+    let hex = "0".repeat(64);
+    for sender in [Some(":1.42"), None] {
+        let (core, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (_server, client) = auth_connect(&core, sender);
+        let names = [
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "SetHfTokenAs",
+                &("alice", text.as_str()),
+            )),
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "ClearHfTokenAs",
+                &"alice",
+            )),
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "HfCredentials",
+                &(),
+            )),
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "RefreshHfToken",
+                &(hex.as_str(), text.as_str()),
+            )),
+        ];
+        for name in names {
+            assert_eq!(name, format!("{PREFIX}NotAuthorized"), "{sender:?}");
+        }
+    }
+}
+
+/// From a sender that is not the bff's, a malformed record is still
+/// NotAuthorized (the gate answers before the record is judged), for
+/// `SetHfTokenAs` and `RefreshHfToken`.
+#[test]
+fn m5b_a_non_bff_sender_with_a_malformed_record_is_refused_over_dbus() {
+    let bad = "[Hf]\nAccessToken = hf_\"A1b2C3\nRefreshToken = hf_oauth_R9x8Y7\nIssuedAt = 1700000000\nExpiresAt = 1700028800\nScopes = gated-repos\nAccount = alice-hf\nClientId = 0123abcd-ef01\n";
+    let hex = "0".repeat(64);
+    for sender in [Some(":1.42"), None] {
+        let (core, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+        let (_server, client) = auth_connect(&core, sender);
+        let names = [
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "SetHfTokenAs",
+                &("alice", bad),
+            )),
+            error_name(client.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some(INTERFACE),
+                "RefreshHfToken",
+                &(hex.as_str(), bad),
+            )),
+        ];
+        for name in names {
+            assert_eq!(name, format!("{PREFIX}NotAuthorized"), "{sender:?}");
+        }
+    }
+}
+
+/// The record's verbs over D-Bus, server side, in one isolated phase: `(ss)`
+/// Set and Refresh, `(s)` Clear, `()` HfCredentials answering the text, `""`
+/// with none. The refresh with its arguments swapped is refused, nothing changes.
+#[test]
+fn m5b_the_hf_record_round_trips_over_dbus() {
+    pai_core::isolated::isolated(
+        "manager::dbus::tests::m5b_the_hf_record_round_trips_over_dbus",
+        m5b_the_hf_record_round_trips_over_dbus_phase,
+    );
+}
+
+fn m5b_the_hf_record_round_trips_over_dbus_phase() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let stored = pai_core::hf_account::Record {
+        access: pai_core::hf::Token("hf_oauth_A1b2C3".into()),
+        refresh: pai_core::hf::Token("hf_oauth_R9x8Y7".into()),
+        issued_at: 1_700_000_000,
+        expires_at: 1_700_028_800,
+        scopes: vec!["gated-repos".into()],
+        account: "alice-hf".into(),
+        client_id: "0123abcd-ef01".into(),
+    }
+    .render()
+    .expect("renders");
+    let next = "[Hf]\nAccessToken = hf_oauth_N3w\nRefreshToken = hf_oauth_N3wR\nIssuedAt = 1700100000\nExpiresAt = 1700128800\nScopes = gated-repos\nAccount = someone-else\nClientId = ffff0000\n";
+    let hash: String = Sha256::digest(b"hf_oauth_R9x8Y7")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let (core, _) = auth_core(super::super::service::fakes::FakePasswords::new());
+    let (_server, client) = auth_connect(&core, Some(BFF));
+    let text = |reply: zbus::Result<zbus::Message>| -> String {
+        reply
+            .expect("a reply")
+            .body()
+            .deserialize::<String>()
+            .expect("a string")
+    };
+    client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "SetHfTokenAs",
+            &("alice", stored.as_str()),
+        )
+        .expect("set");
+    client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "RefreshHfToken",
+            &(hash.as_str(), next),
+        )
+        .expect("refresh");
+    let swapped = client.call_method(
+        None::<&str>,
+        OBJECT_PATH,
+        Some(INTERFACE),
+        "RefreshHfToken",
+        &(next, hash.as_str()),
+    );
+    assert!(swapped.is_err(), "swapped arguments were applied");
+    let read = text(client.call_method(
+        None::<&str>,
+        OBJECT_PATH,
+        Some(INTERFACE),
+        "HfCredentials",
+        &(),
+    ));
+    assert!(read.contains("AccessToken = hf_oauth_N3w"), "{read}");
+    assert!(read.contains("Account = alice-hf"), "{read}");
+    client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "ClearHfTokenAs",
+            &"alice",
+        )
+        .expect("clear");
+    let none = text(client.call_method(
+        None::<&str>,
+        OBJECT_PATH,
+        Some(INTERFACE),
+        "HfCredentials",
+        &(),
+    ));
+    assert_eq!(none, "");
+}

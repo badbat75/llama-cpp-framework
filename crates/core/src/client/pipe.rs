@@ -293,6 +293,12 @@ impl<S: Read + Write> PipeClient<S> {
 /// neither list is no answer: the rows are never read out of an answer that has
 /// none. A row's own fields are read by name, as the row of `Instances` reads
 /// its `reason`.
+/// The error of a `HfCredentials` reply that is no record: a fixed text, since
+/// the reply's body is the token itself.
+fn hf_reply_refused() -> ClientError {
+    ClientError::Other("the manager's HfCredentials reply is not a record".into())
+}
+
 fn affected_of(v: &Value) -> Result<Affected, ClientError> {
     let list = |name: &str| -> Result<&Vec<Value>, ClientError> {
         v.get(name)
@@ -1049,6 +1055,42 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             (Some(ok), Some(can_configure)) => Ok((ok, can_configure)),
             _ => Err(ClientError::Other(v.to_string())),
         }
+    }
+    fn set_hf_token(
+        &self,
+        principal: &str,
+        record: &crate::hf_account::Record,
+    ) -> Result<(), ClientError> {
+        let record = super::hf_record_text(record)?;
+        self.call_unit(json!({"method": "SetHfTokenAs", "principal": principal, "record": record}))
+    }
+    fn clear_hf_token(&self, principal: &str) -> Result<(), ClientError> {
+        self.call_unit(json!({"method": "ClearHfTokenAs", "principal": principal}))
+    }
+    fn hf_credentials(&self) -> Result<Option<crate::hf_account::Record>, ClientError> {
+        // The record's text, or null when there is none. Whatever else comes
+        // back is refused with a fixed text: the reply is the secret itself.
+        let reply = self
+            .call(json!({"method": "HfCredentials"}))
+            .map_err(|e| match e {
+                ClientError::Other(_) => hf_reply_refused(),
+                e => e,
+            })?;
+        match reply {
+            Value::Null => Ok(None),
+            Value::String(text) => crate::hf_account::parse_record(&text)
+                .map(Some)
+                .map_err(|_| hf_reply_refused()),
+            _ => Err(hf_reply_refused()),
+        }
+    }
+    fn refresh_hf_token(
+        &self,
+        expected: &str,
+        record: &crate::hf_account::Record,
+    ) -> Result<(), ClientError> {
+        let record = super::hf_record_text(record)?;
+        self.call_unit(json!({"method": "RefreshHfToken", "expected": expected, "record": record}))
     }
     fn model_info(&self, profile: &str) -> Result<ModelInfoReply, ClientError> {
         let v = self.call(self.guarded("ModelInfo", &[("profile", json!(profile))]))?;

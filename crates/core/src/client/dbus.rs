@@ -961,6 +961,37 @@ impl ManagerClient for DbusClient {
     fn authenticate(&self, user: &str, password: &str) -> Result<(bool, bool), ClientError> {
         body(self.call("Authenticate", &(user, password))?)
     }
+    fn set_hf_token(
+        &self,
+        principal: &str,
+        record: &crate::hf_account::Record,
+    ) -> Result<(), ClientError> {
+        let text = super::hf_record_text(record)?;
+        self.call("SetHfTokenAs", &(principal, text.as_str()))
+            .map(|_| ())
+    }
+    fn clear_hf_token(&self, principal: &str) -> Result<(), ClientError> {
+        self.call("ClearHfTokenAs", &(principal,)).map(|_| ())
+    }
+    fn hf_credentials(&self) -> Result<Option<crate::hf_account::Record>, ClientError> {
+        // The bus has no null: an empty text is no record.
+        let text: String = body(self.call("HfCredentials", &())?)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        crate::hf_account::parse_record(&text)
+            .map(Some)
+            .map_err(|e| ClientError::Other(e.to_string()))
+    }
+    fn refresh_hf_token(
+        &self,
+        expected: &str,
+        record: &crate::hf_account::Record,
+    ) -> Result<(), ClientError> {
+        let text = super::hf_record_text(record)?;
+        self.call("RefreshHfToken", &(expected, text.as_str()))
+            .map(|_| ())
+    }
     fn node_info(&self) -> Result<NodeInfoReply, ClientError> {
         // `(s name, s version, s kernel, s vulkan, a(sssssbss) gpus)`: the
         // three OS texts, the Vulkan word, the rows (AN3). The bus has no

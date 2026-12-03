@@ -978,6 +978,164 @@ fn write_synced(mut out: std::fs::File, contents: &str) -> std::io::Result<()> {
     out.sync_all()
 }
 
+/// The two files of the Hugging Face record in the system config folder
+/// (`ARCHITECTURE.md` "(9) M5"): the whole record, and the access token the
+/// instances read.
+const HF_INI_FILE: &str = "hf.ini";
+const HF_TOKEN_FILE: &str = "hf-token";
+
+/// The `hf.ini` text of a record, judged by the rules of `hf_account` first.
+pub fn hf_record_text(record: &pai_core::hf_account::Record) -> Result<String, ManagerError> {
+    record.render().map_err(|_| hf_token_invalid())
+}
+
+fn hf_token_invalid() -> ManagerError {
+    ManagerError::Invalid(pai_core::checks::Refusal {
+        key: "hf-token-invalid",
+        values: Vec::new(),
+    })
+}
+
+/// The record of the `hf.ini` text a transport passes on, judged by the rules
+/// of `hf_account` after the gate. A refusal is `hf-token-invalid` with no
+/// field named: a value could carry the token.
+fn parse_hf_text(text: &str) -> Result<pai_core::hf_account::Record, ManagerError> {
+    pai_core::hf_account::parse_record(text).map_err(|_| hf_token_invalid())
+}
+
+/// The `hf-token` text of a record: the access token and its expiry.
+fn hf_token_text(record: &pai_core::hf_account::Record) -> String {
+    format!(
+        "[Hf]\nAccessToken = {}\nExpiresAt = {}\n",
+        record.access.0, record.expires_at
+    )
+}
+
+/// The stored record, `None` when there is none. A file that is not a record
+/// is an I/O failure of its kind, never its text.
+fn read_hf_record(
+    path: &std::path::Path,
+) -> Result<Option<pai_core::hf_account::Record>, ManagerError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => pai_core::hf_account::parse_record(&text)
+            .map(Some)
+            .map_err(|_| ManagerError::Io(std::io::ErrorKind::InvalidData)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(ManagerError::Io(e.kind())),
+    }
+}
+
+/// Writes the two files of the record: `hf-token` first (group `private-ai`,
+/// 0640), then `hf.ini` (0600, the protected DACL on Windows). A failure stops
+/// the pair where it is: the next set or refresh rewrites both. A failure of
+/// the final `sync_dir` is reported with the pair in place: both renames are
+/// done, only their durability is unknown.
+fn write_hf_files(
+    dir: &std::path::Path,
+    record_text: &str,
+    token_text: &str,
+    group: &dyn FileGroup,
+) -> Result<(), ManagerError> {
+    let io = |e: std::io::Error| ManagerError::Io(e.kind());
+    write_secret_file(
+        &dir.join(HF_TOKEN_FILE),
+        token_text,
+        0o640,
+        Some(INSTANCE_GROUP),
+        None,
+        group,
+    )
+    .map_err(io)?;
+    write_secret_file(
+        &dir.join(HF_INI_FILE),
+        record_text,
+        0o600,
+        None,
+        Some(crate::manager::windows::HF_INI_SDDL),
+        group,
+    )
+    .map_err(io)?;
+    sync_dir(dir).map_err(io)
+}
+
+/// Removes `path`; a file that is not there is ok.
+fn remove_if_present(path: &std::path::Path) -> Result<(), ManagerError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(ManagerError::Io(e.kind())),
+    }
+}
+
+/// Replace `path` with `contents` atomically, as [`write_served_file`] does,
+/// but with the rights given: the temp file beside it is created at `mode`
+/// (Unix) or under the `dacl` SDDL (Windows, `None` inheriting the folder's),
+/// set whole, written and synced, given `group` before the rename. Any failure
+/// leaves the old file as it was and no temp file.
+fn write_secret_file(
+    path: &std::path::Path,
+    contents: &str,
+    mode: u32,
+    group: Option<&str>,
+    dacl: Option<&str>,
+    file_group: &dyn FileGroup,
+) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = path.with_file_name(format!("{name}.tmp"));
+    let write = || -> std::io::Result<()> {
+        // A leftover temp file is replaced, never reused: its rights are not
+        // the ones asked for.
+        let _ = std::fs::remove_file(&tmp);
+        write_synced(create_secret(&tmp, mode, dacl)?, contents)?;
+        if let Some(group) = group {
+            file_group.set_group(&tmp, group)?;
+        }
+        std::fs::rename(&tmp, path)
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// A new file (never an existing one) with `mode` from its creation: the
+/// umask can only narrow it, so the mode is set whole after the open.
+#[cfg(unix)]
+fn create_secret(
+    path: &std::path::Path,
+    mode: u32,
+    _dacl: Option<&str>,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(path)?;
+    out.set_permissions(std::fs::Permissions::from_mode(mode))?;
+    Ok(out)
+}
+
+/// A new file, under the protected DACL when one is given (Windows).
+#[cfg(not(unix))]
+fn create_secret(
+    path: &std::path::Path,
+    _mode: u32,
+    dacl: Option<&str>,
+) -> std::io::Result<std::fs::File> {
+    #[cfg(windows)]
+    if let Some(sddl) = dacl {
+        return crate::manager::windows::protected_file::create_new(path, sddl);
+    }
+    let _ = dacl;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
 /// A host name the resolver could not turn into addresses.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolveError(pub String);
@@ -4915,6 +5073,120 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             Ok(true) => Ok((true, self.passwords.is_admin(user))),
             Ok(false) => Ok((false, false)),
             Err(PasswordError(message)) => Err(ManagerError::Service(ServiceError(message))),
+        }
+    }
+
+    /// `SetHfTokenAs` (`ARCHITECTURE.md` "(9) M5", M5b): the bff's account
+    /// writes the signed-in user's record, `hf-token` first, then `hf.ini`.
+    /// The principal gate ([`Self::hf_principal`]) runs first, then the
+    /// record's rules; a record a rule refuses is refused whole, nothing
+    /// written. One action record, done or refused.
+    pub fn set_hf_token(&self, who: &Requester, record: &str) -> Result<(), ManagerError> {
+        let run = || -> Result<(), ManagerError> {
+            self.hf_principal(who)?;
+            let record = parse_hf_text(record)?;
+            let record_text = hf_record_text(&record)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            write_hf_files(
+                &crate::paths::system_config_dir(),
+                &record_text,
+                &hf_token_text(&record),
+                &*self.group,
+            )
+        };
+        let answer = run();
+        self.record_action("SetHfTokenAs", HF_INI_FILE, Some(who), &answer);
+        answer
+    }
+
+    /// `ClearHfTokenAs`: removes both files, `hf-token` first; a file that is
+    /// absent is ok. The same gate and log as [`Self::set_hf_token`].
+    pub fn clear_hf_token(&self, who: &Requester) -> Result<(), ManagerError> {
+        let run = || -> Result<(), ManagerError> {
+            self.hf_principal(who)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let dir = crate::paths::system_config_dir();
+            remove_if_present(&dir.join(HF_TOKEN_FILE))?;
+            remove_if_present(&dir.join(HF_INI_FILE))?;
+            sync_dir(&dir).map_err(|e| ManagerError::Io(e.kind()))
+        };
+        let answer = run();
+        self.record_action("ClearHfTokenAs", HF_INI_FILE, Some(who), &answer);
+        answer
+    }
+
+    /// `HfCredentials`: the bff's account reads the record, `None` when there
+    /// is none. A read that succeeds logs nothing; a refused one writes its
+    /// line, as every refused call does. The answer is a secret.
+    pub fn hf_credentials(
+        &self,
+        caller: &Caller,
+    ) -> Result<Option<pai_core::hf_account::Record>, ManagerError> {
+        let run = || -> Result<Option<pai_core::hf_account::Record>, ManagerError> {
+            if !self.authority.is_bff(caller) {
+                return Err(ManagerError::NotAuthorized);
+            }
+            read_hf_record(&crate::paths::system_config_dir().join(HF_INI_FILE))
+        };
+        let answer = run();
+        if answer.is_err() {
+            let who = Requester {
+                caller: caller.clone(),
+                principal: None,
+            };
+            self.record_action("HfCredentials", HF_INI_FILE, Some(&who), &answer);
+        }
+        answer
+    }
+
+    /// `RefreshHfToken` (M5b): the bff's account replaces the tokens of the
+    /// stored record when `expected`, the SHA-256 hex of its refresh token,
+    /// is that refresh token's hash; otherwise, or with no record, `Changed`
+    /// and nothing written. The account and client id stored stay: a refresh
+    /// never changes whose record it is. The incoming record is judged whole
+    /// first.
+    pub fn refresh_hf_token(
+        &self,
+        caller: &Caller,
+        expected: &str,
+        record: &str,
+    ) -> Result<(), ManagerError> {
+        let who = Requester {
+            caller: caller.clone(),
+            principal: None,
+        };
+        let run = || -> Result<(), ManagerError> {
+            if !self.authority.is_bff(caller) {
+                return Err(ManagerError::NotAuthorized);
+            }
+            let record = parse_hf_text(record)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let dir = crate::paths::system_config_dir();
+            let stored = read_hf_record(&dir.join(HF_INI_FILE))?.ok_or(ManagerError::Changed)?;
+            if hex(&Sha256::digest(stored.refresh.0.as_bytes())) != expected {
+                return Err(ManagerError::Changed);
+            }
+            let next = pai_core::hf_account::Record {
+                account: stored.account,
+                client_id: stored.client_id,
+                ..record
+            };
+            let record_text = hf_record_text(&next)?;
+            write_hf_files(&dir, &record_text, &hf_token_text(&next), &*self.group)
+        };
+        let answer = run();
+        self.record_action("RefreshHfToken", HF_INI_FILE, Some(&who), &answer);
+        answer
+    }
+
+    /// The gate of the verbs that write the Hugging Face record: a principal
+    /// the bff vouches for, judged by [`Self::check_principal`]. A call with
+    /// no principal is refused: the record is the signed-in user's, never the
+    /// caller's own.
+    fn hf_principal(&self, who: &Requester) -> Result<(), ManagerError> {
+        match &who.principal {
+            Some(principal) => self.check_principal(&who.caller, principal),
+            None => Err(ManagerError::NotAuthorized),
         }
     }
 

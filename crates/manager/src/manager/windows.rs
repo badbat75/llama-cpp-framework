@@ -16,6 +16,8 @@ pub mod logon;
 #[cfg(windows)]
 mod pipe_server;
 #[cfg(windows)]
+pub mod protected_file;
+#[cfg(windows)]
 pub mod scm;
 
 /// The manager's own service, registered by the MSI.
@@ -30,6 +32,11 @@ pub const MANAGER_SERVICE: &str = "private-ai-manager";
 /// interactive nor an administrator's, so it may only ask the read-only calls.
 pub const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
     (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)";
+
+/// The protected DACL of `hf.ini` (`ARCHITECTURE.md` "(9) M5"): SYSTEM and
+/// Administrators full access, and no inherited ACE, so the read the folder
+/// `config\` gives its services does not reach the Hugging Face record.
+pub const HF_INI_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
 
 /// The service SID of `NT SERVICE\private-ai-bff`, the one [`PIPE_SDDL`]'s
 /// last ACE names: the only caller `Authenticate` answers.

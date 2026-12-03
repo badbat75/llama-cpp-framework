@@ -164,6 +164,15 @@ enum Request {
     /// The node's models folder as the `manager.ini` setting gives it (F2b).
     ModelsDir,
     Authenticate(String, String),
+    /// `principal`, `record`: the bff writes the signed-in user's Hugging Face
+    /// record, the `hf.ini` text (M5b).
+    SetHfToken(Principal, String),
+    /// `principal`: removes the record of the signed-in user (M5b).
+    ClearHfToken(Principal),
+    /// The bff's read of the record: its text, or null when there is none.
+    HfCredentials,
+    /// `expected`, `record`: the compare and swap of a refresh (M5b).
+    RefreshHfToken(String, String),
 }
 
 impl Request {
@@ -541,6 +550,12 @@ impl Request {
             // `As` form and no principal.
             "ModelsDir" => Request::ModelsDir,
             "Authenticate" => Request::Authenticate(arg("user")?, arg("password")?),
+            // The Hugging Face record (M5b): the bff's account alone, the core
+            // judges the principal and the record.
+            "SetHfTokenAs" => Request::SetHfToken(principal()?, arg("record")?),
+            "ClearHfTokenAs" => Request::ClearHfToken(principal()?),
+            "HfCredentials" => Request::HfCredentials,
+            "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
             _ => return None,
         })
     }
@@ -1025,6 +1040,24 @@ where
                         .map(|e| json!({"key": e.key, "args": e.args})),
                 })
             }),
+        // The Hugging Face record (M5b): every one goes to the core, which
+        // answers only the bff's account; a record the rules refuse is refused
+        // whole, with nothing written.
+        Request::SetHfToken(principal, text) => requester(caller, Some(principal))
+            .and_then(|who| manager.set_hf_token(&who, &text))
+            .map(|()| Value::Null),
+        Request::ClearHfToken(principal) => requester(caller, Some(principal))
+            .and_then(|who| manager.clear_hf_token(&who))
+            .map(|()| Value::Null),
+        Request::HfCredentials => manager
+            .hf_credentials(caller)
+            .and_then(|record| match record {
+                Some(record) => super::service::hf_record_text(&record).map(Value::String),
+                None => Ok(Value::Null),
+            }),
+        Request::RefreshHfToken(expected, text) => manager
+            .refresh_hf_token(caller, &expected, &text)
+            .map(|()| Value::Null),
         // The empty caller too goes to the core, which answers only the bff.
         Request::Authenticate(user, password) => manager
             .authenticate(caller, &user, &password)
