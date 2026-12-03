@@ -491,14 +491,14 @@ SERVER_DOC = {
     "revision": "r1",
     "values": {
         "Port": 8580, "Hostname": "localhost", "OpencodeBaseUrl": None, "OpencodeApiKey": None,
-        "Threads": None, "ThreadsBatch": 8, "ModelsMax": None, "ModelsMemoryMargin": 512, "ModelsDir": None,
+        "Threads": None, "ThreadsBatch": 8, "ModelsMax": None, "ModelsMemoryMargin": 512,
         "Webui": True, "WebuiMcpProxy": False, "LogVerbosity": 4, "SaveStateOnShutdown": False, "StateDir": None,
         "RocblasUseHipblaslt": None, "RocmHostMemoryGtt": True, "RocprofAttach": False, "CudaAllreduce": None, "CudaDisableGraphs": False,
         "AttnRotDisable": False,
     },
     "defaults": {
         "Port": 9931, "ModelsMax": 4, "ModelsMemoryMargin": 0, "OpencodeBaseUrl": "http://localhost:8580",
-        "ModelsDir": "/var/lib/llama.cpp/models", "StateDir": "/var/lib/llama.cpp/state",
+        "StateDir": "/var/lib/llama.cpp/state",
     },
     "limits": {
         "Port": [1, 65535], "ModelsMax": [0, 2147483647], "ModelsMemoryMargin": [0, 2147483647],

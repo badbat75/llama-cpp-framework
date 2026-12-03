@@ -638,7 +638,7 @@ export function ModelSourceFields({
       <CreateField
         id={ids.file}
         label={t('model-profile-model-file')}
-        hint={t('model-file-hint')}
+        hint={fileHintOf(ctl.folder)}
         error={errors.model}
         hidden={source !== 'file'}
         after={
@@ -796,6 +796,14 @@ export function ModelSourceFields({
       )}
     </>
   )
+}
+
+/** The file field's About text (29 F3c.7): the folder's own `dir` once its read
+ * answered with one, the general hint while it loads, failed or is unreadable. */
+export function fileHintOf(folder: Folder): string {
+  const dir =
+    folder.state === 'ready' || folder.state === 'empty' ? folder.dir : ''
+  return dir === '' ? t('model-file-hint') : t('model-file-hint-folder', dir)
 }
 
 /** The folder's one state line's text (22 P.6): one of the states, the walk's

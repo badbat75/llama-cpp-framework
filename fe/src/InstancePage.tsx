@@ -882,10 +882,10 @@ async function deleteInstance(id: string): Promise<RemoveAnswer> {
         text: t('api-instance-running', ...args),
         signIn: false,
       }
-    case 'instance-protected':
+    case 'instance-rekeying':
       return {
         kind: 'group',
-        text: t('api-instance-protected', ...args),
+        text: t('api-instance-rekeying', ...args),
         signIn: false,
       }
     case 'client-no-instance':

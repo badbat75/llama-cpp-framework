@@ -391,7 +391,11 @@ test('22 P.3: the Model file field is labelled model-profile-model-file with its
     within(field as HTMLElement).getByText(en('model-profile-model-file')),
     'the field is labelled by the key',
   ).not.toBeNull()
-  const hint = within(field as HTMLElement).getByText(en('model-file-hint'))
+  // 29 F3c.7: once the folder read has answered, the About text names its dir.
+  await statusShown(main, en('model-files-count', `${MAIN.length}`))
+  const hint = within(field as HTMLElement).getByText(
+    en('model-file-hint-folder', MODELS_DIR),
+  )
   expect(isHidden(hint), 'the hint starts closed').toBe(true)
   press(
     within(field as HTMLElement).getByRole('button', {
@@ -975,4 +979,110 @@ test('22 P.3 (the reviewer, 22C1 G1): the focus leaving the box closes the list,
   ).toEqual(
     MAIN.filter((r) => r.path.toLowerCase().includes('qwen')).map(optionText),
   )
+})
+
+// ── 29 F3c.7: the Model file field's About text names the folder ────────
+
+/** Which About text the Model file field holds: the folder's (naming `dir`)
+ *  or the plain one. The About text is in the field whether it is open or not. */
+function aboutOf(
+  form: HTMLElement,
+  dir: string,
+): 'folder' | 'plain' | 'neither' {
+  const field = fileBox(form).closest('.field') as HTMLElement
+  if (within(field).queryByText(en('model-file-hint-folder', dir)) !== null) {
+    return 'folder'
+  }
+  if (within(field).queryByText(en('model-file-hint')) !== null) return 'plain'
+  return 'neither'
+}
+
+test('29 F3c.7: once the folder read answers with its dir, the Model file About text names that folder (ready), and the choice moves no focus and makes no live region', async () => {
+  const { main } = await loaded({
+    modelFiles: () => reply(200, modelFilesBody()),
+  })
+  const form = await openForm(main)
+  const focused = document.activeElement
+  await statusShown(main, en('model-files-count', `${MAIN.length}`))
+  expect(aboutOf(form, MODELS_DIR), 'the ready state names the folder').toBe(
+    'folder',
+  )
+  const field = fileBox(form).closest('.field') as HTMLElement
+  const about = within(field).getByText(
+    en('model-file-hint-folder', MODELS_DIR),
+  )
+  expect(
+    about.closest('[aria-live], [role="status"]'),
+    'not a live region',
+  ).toBeNull()
+  expect(document.activeElement, 'no focus moves').toBe(focused)
+  expect(
+    within(field).getByRole('button', {
+      name: `${en('field-about')} ${en('model-profile-model-file')}`,
+    }),
+    'the toggle keeps its name',
+  ).not.toBeNull()
+})
+
+test('29 F3c.7: the empty state names the folder too (model-file-hint-folder with dir)', async () => {
+  const { main } = await loaded({
+    modelFiles: () => reply(200, modelFilesBody([])),
+  })
+  const form = await openForm(main)
+  await statusShown(main, en('model-files-empty', MODELS_DIR))
+  expect(aboutOf(form, MODELS_DIR)).toBe('folder')
+})
+
+test('29 F3c.7: the no-match state names the folder (a text matching nothing still reads the folder)', async () => {
+  const { main } = await loaded({
+    modelFiles: () => reply(200, modelFilesBody()),
+  })
+  const form = await openForm(main)
+  await statusShown(main, en('model-files-count', `${MAIN.length}`))
+  type(fileBox(form), 'zz-no-such-model')
+  await statusShown(main, en('model-files-no-match'))
+  expect(aboutOf(form, MODELS_DIR)).toBe('folder')
+})
+
+test('29 F3c.7: while the folder loads, and when it is unreadable, failed, or answers an empty dir, the About text is the plain model-file-hint', async () => {
+  const gate = deferred()
+  const loading = await loaded({ modelFiles: () => gate.promise })
+  const loadingForm = await openForm(loading.main)
+  expect(aboutOf(loadingForm, MODELS_DIR), 'while it loads').toBe('plain')
+  cleanup()
+  vi.unstubAllGlobals()
+
+  const unreadable = await loaded({
+    modelFiles: () =>
+      reply(
+        200,
+        modelFilesBody([], {
+          error: { key: 'models-dir-unreadable', args: [MODELS_DIR] },
+        }),
+      ),
+  })
+  const unreadableForm = await openForm(unreadable.main)
+  await statusShown(unreadable.main, en('model-files-unreadable', MODELS_DIR))
+  expect(
+    aboutOf(unreadableForm, MODELS_DIR),
+    'unreadable names the folder itself',
+  ).toBe('plain')
+  cleanup()
+  vi.unstubAllGlobals()
+
+  const failed = await loaded({
+    modelFiles: () => reply(200, { files: 'nope' }),
+  })
+  const failedForm = await openForm(failed.main)
+  await statusShown(failed.main, en('model-files-failed'))
+  expect(aboutOf(failedForm, MODELS_DIR), 'failed').toBe('plain')
+  cleanup()
+  vi.unstubAllGlobals()
+
+  const noDir = await loaded({
+    modelFiles: () => reply(200, modelFilesBody(MAIN, { dir: '' })),
+  })
+  const noDirForm = await openForm(noDir.main)
+  await statusShown(noDir.main, en('model-files-count', `${MAIN.length}`))
+  expect(aboutOf(noDirForm, ''), 'an empty dir is the plain text').toBe('plain')
 })

@@ -23,7 +23,9 @@ fn rich_cfg() -> ServerConfig {
         // the page has no field for it yet. Unset here, as the shipped
         // profile: every GPU of the node, so the render carries no line.
         devices: None,
-        models_dir: Some("/srv/models".into()),
+        // The models folder is the node's (29 F3c): the form does not carry
+        // it, so the file it renders has no line for it.
+        models_dir: None,
         rocblas_use_hipblaslt: Some(false),
         // The GTT switch: the explicit on (unset is the same for the
         // launch), the state a "write it only when false" collapse would
@@ -57,7 +59,6 @@ fn body_of(cfg: &ServerConfig) -> Value {
             "ThreadsBatch": cfg.threads_batch,
             "ModelsMax": cfg.models_max,
             "ModelsMemoryMargin": cfg.models_memory_margin,
-            "ModelsDir": cfg.models_dir,
             "RocblasUseHipblaslt": cfg
                 .rocblas_use_hipblaslt
                 .map(|on| if on { "on" } else { "off" }),
@@ -184,10 +185,6 @@ fn body_to_file_refuses_every_body_shape_it_cannot_read() {
         "a bool where a string is read",
     );
     assert_malformed(
-        body_with("ModelsDir", json!(4)),
-        "a number where a string is read",
-    );
-    assert_malformed(
         body_with("Port", json!(true)),
         "a bool where a number is read",
     );
@@ -234,18 +231,18 @@ fn body_to_file_refuses_threads_above_the_cpu_count() {
     );
 }
 
-/// A `;` in `ModelsDir`, or a `#` in any of the free-text keys (the INI
+/// A `;` in `OpencodeBaseUrl`, or a `#` in any of the free-text keys (the INI
 /// format has no escaping): 422 `comment-markers`, `field` the key the
 /// refusal names, which is its `args[0]`.
 #[test]
 fn body_to_file_refuses_comment_markers_in_a_text_value() {
-    let (key, args, field) = refused(body_with("ModelsDir", json!("/srv/mod;els")));
+    let (key, args, field) = refused(body_with("OpencodeBaseUrl", json!("http://gw;x")));
     assert_eq!(key, "comment-markers");
     assert_eq!(
-        field, "ModelsDir",
+        field, "OpencodeBaseUrl",
         "field is args[0], the key the refusal names"
     );
-    assert_eq!(args, vec!["ModelsDir".to_string()]);
+    assert_eq!(args, vec!["OpencodeBaseUrl".to_string()]);
     let (key, args, field) = refused(body_with("StateDir", json!("/srv/st#ate")));
     assert_eq!(key, "comment-markers");
     assert_eq!(field, "StateDir");
@@ -341,29 +338,25 @@ fn body_to_file_stores_the_base_url_without_its_v1_suffix() {
     }
 }
 
-/// A blank `ModelsDir` or `StateDir` is left unset: the file carries the
-/// commented hint, never a folder of the bff's own account (an instance
-/// whose file leaves them unset uses the engine's folders).
+/// A blank `StateDir` is left unset: the file carries the commented hint,
+/// never a folder of the bff's own account (an instance whose file leaves it
+/// unset uses the engine's folder).
 #[test]
 fn body_to_file_leaves_a_blank_directory_unset() {
     let mut cfg = rich_cfg();
-    cfg.models_dir = None;
     cfg.state_dir = None;
-    let mut body = body_with("ModelsDir", json!("   "));
-    values_of(&mut body).insert("StateDir".to_string(), json!(""));
+    let body = body_with("StateDir", json!("   "));
     let got = file(body);
     assert_eq!(
         got,
         server_cfg::render_for(&cfg, true),
-        "a blank ModelsDir or StateDir is left unset"
+        "a blank StateDir is left unset"
     );
-    for key in ["ModelsDir", "StateDir"] {
-        let named: Vec<&str> = got.lines().filter(|l| l.starts_with(key)).collect();
-        assert!(
-            named.is_empty(),
-            "{key} stays out of the file, its hint is a comment: {named:?}"
-        );
-    }
+    let named: Vec<&str> = got.lines().filter(|l| l.starts_with("StateDir")).collect();
+    assert!(
+        named.is_empty(),
+        "StateDir stays out of the file, its hint is a comment: {named:?}"
+    );
 }
 
 /// `OpencodeApiKey: null` writes no key (the line stays a commented hint, so
@@ -532,16 +525,28 @@ fn body_to_file_refuses_a_number_that_is_not_whole_for_an_integer_setting() {
     assert!(text.contains("Threads = 4"), "{text}");
 }
 
-/// `null` clears a setting, and the blank and the all-blank string clear
-/// it the same way: no line of the file starts with the key (the hint of
-/// an unset one is a comment, and so starts with `;`).
+/// 29 F3c.2: a `ModelsDir` of any JSON type, blank, or with a marker is not
+/// read: the file renders as the body without it, and no line of the file
+/// starts with the key.
 #[test]
-fn body_to_file_takes_the_blank_string_as_a_clear() {
-    for blank in [Value::Null, json!(""), json!("   ")] {
-        let text = file(body_with("ModelsDir", blank.clone()));
+fn a_models_dir_of_any_type_is_ignored() {
+    let want = server_cfg::render_for(&rich_cfg(), true);
+    for value in [
+        Value::Null,
+        json!(""),
+        json!("   "),
+        json!(4),
+        json!(true),
+        json!([]),
+        json!({}),
+        json!("/srv/mod;els"),
+        json!("/srv/mo#dels"),
+    ] {
+        let got = file(body_with("ModelsDir", value.clone()));
+        assert_eq!(got, want, "a ModelsDir of {value} is ignored");
         assert!(
-            !text.lines().any(|l| l.starts_with("ModelsDir")),
-            "the blank {blank} leaves ModelsDir out of the file: {text}"
+            !got.lines().any(|l| l.starts_with("ModelsDir")),
+            "a ModelsDir of {value} writes no line: {got}"
         );
     }
 }
@@ -570,7 +575,6 @@ fn the_values_keys_are_the_web_s_field_names() {
             "CudaDisableGraphs",
             "Hostname",
             "LogVerbosity",
-            "ModelsDir",
             "ModelsMax",
             "ModelsMemoryMargin",
             "OpencodeApiKey",

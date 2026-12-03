@@ -1188,17 +1188,12 @@ test('16 17c.7a: confirm-remove sends DELETE /api/instances/<id> saying confirm-
 
 // ── 17c.8: the remove refusals ────────────────────────────────────────────
 
-test('16 17c.8: a refusal answers in the group’s alert and the group stays open: instance-running, instance-protected, 404 as instance-gone, 503', async () => {
+test('16 17c.8: a refusal answers in the group’s alert and the group stays open: instance-running, 404 as instance-gone, 503', async () => {
   const cases: [string, () => Response, string][] = [
     [
       '409 instance-running',
       () => reply(409, { key: 'instance-running', args: ['lab'] }),
       en('api-instance-running', 'lab'),
-    ],
-    [
-      '409 instance-protected',
-      () => reply(409, { key: 'instance-protected', args: ['lab'] }),
-      en('api-instance-protected', 'lab'),
     ],
     [
       '404 client-no-instance',
@@ -1413,7 +1408,6 @@ const GAINS = [
   'confirm-remove',
   'confirm-removing',
   'instance-removed',
-  'api-instance-protected',
   'api-instance-running',
 ]
 
@@ -2039,4 +2033,9 @@ test('28 V2c: strings/en_US.json holds the texts brief 28 section 2 gives for th
   )
   expect(table['instance-name'], 'the ID label is gone').toBeUndefined()
   expect(table['instance-new-id-hint'], 'the ID hint is gone').toBeUndefined()
+})
+
+test('16 17c.13: the protected refusal is gone: a removed default answers no string of its own', () => {
+  const table: Record<string, string> = strings
+  expect(table['api-instance-protected']).toBeUndefined()
 })

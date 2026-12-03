@@ -313,7 +313,7 @@ async function serverForm(): Promise<HTMLElement> {
       reply(
         200,
         serverDoc({
-          ModelsDir: DIR_LONG,
+          StateDir: DIR_LONG,
           OpencodeBaseUrl: URL_LONG,
           ModelsMax: INT_10,
           ModelsMemoryMargin: INT_10,
@@ -344,7 +344,7 @@ test('2e.118: the Server page shows no full-value line: its form holds a long pa
   // The values landed first: a form that never loaded shows no line for the
   // wrong reason.
   const cases: [string, string][] = [
-    [en('server-models-folder'), DIR_LONG],
+    [en('server-snapshot-folder'), DIR_LONG],
     [en('server-base-url'), URL_LONG],
     [en('server-max-models'), String(INT_10)],
     [en('server-memory-margin'), String(INT_10)],

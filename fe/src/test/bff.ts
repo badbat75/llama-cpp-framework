@@ -353,8 +353,6 @@ export const EN: Record<string, string> = {
   'confirm-remove': 'Remove',
   'confirm-removing': 'Removing…',
   'instance-removed': 'The instance {0} was removed.',
-  'api-instance-protected':
-    'the instance `{0}` cannot be removed: it is the instance the configurator and the web UI use',
   'api-instance-running':
     'the instance `{0}` is running: stop it before removing it',
   // Brief 16 slice 17d (as its 17d check of 2026-11-26 amends it): the restart
@@ -415,9 +413,6 @@ export const EN: Record<string, string> = {
     'How many CPU threads read the prompt (prefill).\nDefault: the same as CPU threads. Maximum = the logical processors of the computer running the server.\nFlag: --threads-batch',
   'server-max-models': 'Max models',
   'server-memory-margin': 'Memory margin',
-  'server-models-folder': 'Models folder',
-  'server-models-folder-hint':
-    'The folder holding your models, on the computer running the server. The pickers read its subfolders: models, mmprojs, mtps and dflashs.\nLeft empty, the instance uses its own folder, shown in the field.',
   'server-folder-instance-default': 'unset: the instance uses {0}',
   'server-web-ui': 'Web UI',
   'server-web-ui-hint':
@@ -749,6 +744,9 @@ export const EN: Record<string, string> = {
   // check's P.6a text, which replaces the 22P table's.
   'model-file-hint':
     "A .gguf file in this machine's models folder: type part of its name to narrow the list, then pick it. For a model split in parts, the list shows the first part, which loads them all.",
+  // 29 F3c.7: the About text of the Model file field names the folder the picker read.
+  'model-file-hint-folder':
+    "A .gguf file in this machine's models folder, {0}: type part of its name to narrow the list, then pick it. For a model split in parts, the list shows the first part, which loads them all.",
   'model-files-loading': 'Reading the models folder…',
   'model-files-count': '{0} files in the models folder match.',
   // 22C1 review D2: one file is said as one, never "1 files".
@@ -2357,7 +2355,6 @@ export function serverDoc(
       ThreadsBatch: 16,
       ModelsMax: null,
       ModelsMemoryMargin: 1024,
-      ModelsDir: null,
       Webui: true,
       WebuiMcpProxy: false,
       LogVerbosity: 3,
@@ -2376,7 +2373,6 @@ export function serverDoc(
       ModelsMax: 4,
       ModelsMemoryMargin: 0,
       OpencodeBaseUrl: 'http://127.0.0.1:8580/v1',
-      ModelsDir: '/var/lib/llama.cpp/models',
       StateDir: '/var/lib/llama.cpp/state',
     },
     limits: {

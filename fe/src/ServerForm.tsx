@@ -85,7 +85,6 @@ type Draft = {
   ThreadsBatch: Boxed
   ModelsMax: Boxed
   ModelsMemoryMargin: Boxed
-  ModelsDir: string
   Webui: boolean
   WebuiMcpProxy: boolean
   LogVerbosity: string
@@ -114,7 +113,6 @@ const CARD_OF: Record<Key, string> = {
   ThreadsBatch: 'resources',
   ModelsMax: 'resources',
   ModelsMemoryMargin: 'resources',
-  ModelsDir: 'resources',
   Webui: 'advanced',
   WebuiMcpProxy: 'advanced',
   LogVerbosity: 'advanced',
@@ -179,7 +177,6 @@ function fromValues(v: Keys, d: Keys): Draft {
     ThreadsBatch: auto(v.ThreadsBatch),
     ModelsMax: withDefault(v.ModelsMax, d.ModelsMax),
     ModelsMemoryMargin: withDefault(v.ModelsMemoryMargin, d.ModelsMemoryMargin),
-    ModelsDir: shown(v.ModelsDir),
     Webui: v.Webui == null || v.Webui === true,
     WebuiMcpProxy: v.WebuiMcpProxy === true,
     LogVerbosity: logLevel(v.LogVerbosity),
@@ -306,7 +303,6 @@ function toValues(d: Draft): Keys {
     ThreadsBatch: number(d.ThreadsBatch),
     ModelsMax: number(d.ModelsMax),
     ModelsMemoryMargin: number(d.ModelsMemoryMargin),
-    ModelsDir: folder(d.ModelsDir),
     Webui: d.Webui,
     WebuiMcpProxy: d.WebuiMcpProxy,
     LogVerbosity: Number(d.LogVerbosity),
@@ -375,7 +371,6 @@ function checks(d: Draft, limits: unknown): [Key, string][] {
       'ModelsMemoryMargin',
       numberError(d.ModelsMemoryMargin, limits, 'ModelsMemoryMargin'),
     ],
-    ['ModelsDir', markersError(d.ModelsDir, true)],
     ['StateDir', markersError(d.StateDir, d.SaveStateOnShutdown)],
   ]
   return all.filter((c): c is [Key, string] => c[1] !== undefined)
@@ -1034,15 +1029,6 @@ export default function ServerForm({
           text={shownBox(v.ModelsMemoryMargin, d.ModelsMemoryMargin)}
           onTick={tick('ModelsMemoryMargin')}
           onText={text('ModelsMemoryMargin')}
-        />
-        <TextField
-          id={`${fid}-ModelsDir`}
-          label={t('server-models-folder')}
-          hint={t('server-models-folder-hint')}
-          error={errors.ModelsDir}
-          value={v.ModelsDir}
-          placeholder={folderPlaceholder(d.ModelsDir)}
-          onChange={(s) => edit('ModelsDir', s)}
         />
       </Card>
       <Card title={t('server-advanced')} {...folding('advanced')}>

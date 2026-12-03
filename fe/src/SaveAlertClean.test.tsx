@@ -90,9 +90,9 @@ const IMG_MIN_REFUSAL = {
   field: 'image-min-tokens',
 }
 const IMG_MIN_TEXT = en('api-not-a-number', 'image-min-tokens', 'many')
-/** 198h's Server row: a refused comment marker in ModelsDir (144). */
-const FOLDER = en('server-models-folder')
-const MARKERS_TEXT = en('api-comment-markers', 'ModelsDir')
+/** 198h's Server row: a refused comment marker in StateDir, the Snapshot folder (144). */
+const FOLDER = en('server-snapshot-folder')
+const MARKERS_TEXT = en('api-comment-markers', 'StateDir')
 /** The refused session of the model profile page (1c.43). */
 const REVOKED = en('session-revoked')
 const ENDED = en('session-ended')
@@ -248,17 +248,17 @@ const SERVER_ROWS: Row[] = [
     },
   },
   {
-    // 198h's Server scenario: the refused comment marker in ModelsDir, a field
+    // 198h's Server scenario: the refused comment marker in StateDir, a field
     // nobody edited (144).
-    what: '198h: a refused comment marker in ModelsDir (save-refused)',
+    what: '198h: a refused comment marker in StateDir (save-refused)',
     control: { label: PORT, kind: 'box' },
     from: PORT_LOADED,
     to: PORT_DIRTY,
     answer: () =>
       reply(422, {
         key: 'comment-markers',
-        args: ['ModelsDir'],
-        field: 'ModelsDir',
+        args: ['StateDir'],
+        field: 'StateDir',
       }),
     alert: en('save-refused', MARKERS_TEXT),
     mark: { label: FOLDER, kind: 'box', text: MARKERS_TEXT, keeps: true },

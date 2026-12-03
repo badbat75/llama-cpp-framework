@@ -46,13 +46,7 @@ const CARDS: [string, string[]][] = [
   ['server-network', ['Base URL', 'API key']],
   [
     'server-resources',
-    [
-      'CPU threads',
-      'Batch threads',
-      'Max models',
-      'Memory margin',
-      'Models folder',
-    ],
+    ['CPU threads', 'Batch threads', 'Max models', 'Memory margin'],
   ],
   ['server-advanced', ['Web UI', 'Web UI MCP proxy', 'Log level']],
   ['server-snapshots', ['Save on shutdown', 'Snapshot folder']],
@@ -581,12 +575,6 @@ test('1a.25: each control shows the value of the file (Network and Resources)', 
   expect(
     before(margin.getByRole('textbox', { name: 'Memory margin' }), unit),
   ).toBe(true)
-
-  const models = within(main).getByRole('textbox', { name: 'Models folder' })
-  expect(value(models)).toBe('')
-  expect(models.getAttribute('placeholder')).toBe(
-    en('server-folder-instance-default', '/var/lib/llama.cpp/models'),
-  )
 })
 
 test('1a.25: each control shows the value of the file (Advanced, snapshots, SDK tuning)', async () => {
@@ -674,7 +662,6 @@ test('1a.25: unset values show their defaults, other values their own branch', a
           OpencodeApiKey: '',
           Threads: 8,
           ModelsMemoryMargin: null,
-          ModelsDir: '/srv/models',
           Webui: false,
           LogVerbosity: null,
           SaveStateOnShutdown: null,
@@ -704,9 +691,6 @@ test('1a.25: unset values show their defaults, other values their own branch', a
   expect(value(margin.getByRole('textbox', { name: 'Memory margin' }))).toBe(
     '0',
   )
-  expect(
-    value(within(main).getByRole('textbox', { name: 'Models folder' })),
-  ).toBe('/srv/models')
   expect(
     checked(
       group(main, 'Web UI').getByRole('checkbox', {
@@ -1213,7 +1197,6 @@ const TAB_PATH_FORM = [
     [about('Batch threads'), en('field-auto'), 'Batch threads'],
     [about('Max models'), en('option-default')],
     [about('Memory margin'), en('option-default'), 'Memory margin'],
-    [about('Models folder'), 'Models folder'],
     [en('server-advanced'), about('Web UI'), en('server-web-ui-toggle')],
     [about('Web UI MCP proxy'), en('server-mcp-proxy-toggle')],
     [about('Log level'), 'Log level'],

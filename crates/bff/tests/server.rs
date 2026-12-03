@@ -159,7 +159,7 @@ const KEY_B: [u8; 16] = [
 const SHIPPED: &str = include_str!("../../core/defaults/server@default.ini");
 
 /// Every `[Server]` key `server_cfg::from_text` reads.
-const KEYS: [&str; 22] = [
+const KEYS: [&str; 21] = [
     "Port",
     "Hostname",
     "Threads",
@@ -167,7 +167,6 @@ const KEYS: [&str; 22] = [
     "ModelsMax",
     "ModelsMemoryMargin",
     "Devices",
-    "ModelsDir",
     "RocblasUseHipblaslt",
     "RocmHostMemoryGtt",
     "CudaAllreduce",
@@ -1551,7 +1550,6 @@ Unknown = 7
             "ModelsMax": 2,
             "ModelsMemoryMargin": 1024,
             "Devices": "CUDA0,ROCm1",
-            "ModelsDir": "/srv/models",
             "RocblasUseHipblaslt": "off",
             "RocmHostMemoryGtt": false,
             "CudaAllreduce": "nccl",
@@ -1629,20 +1627,6 @@ async fn unset_keys_are_null_in_the_shipped_file() {
         json!(pai_core::server_cfg::DEFAULT_PORT),
         "the unset port still starts the form at the schema's port, not at nothing"
     );
-    assert_eq!(
-        values["ModelsDir"],
-        Value::Null,
-        "the shipped file names no models folder"
-    );
-    // The read still answers a set models folder: a fixture that sets it.
-    let set = app_holding("[Server]\nModelsDir = /var/lib/llama.cpp/models\n")
-        .read_default()
-        .await
-        .document();
-    assert_eq!(
-        set["values"]["ModelsDir"],
-        json!("/var/lib/llama.cpp/models")
-    );
     for key in [
         "Threads",
         "ThreadsBatch",
@@ -1685,7 +1669,6 @@ Port = abc
 Threads = 1.5
 CudaAllreduce = bogus
 Hostname =
-ModelsDir =
 Webui = maybe
 RocblasUseHipblaslt = sometimes
 RocmHostMemoryGtt = sometimes
@@ -1696,7 +1679,6 @@ RocmHostMemoryGtt = sometimes
         "Threads",
         "CudaAllreduce",
         "Hostname",
-        "ModelsDir",
         "Webui",
         "RocblasUseHipblaslt",
         "RocmHostMemoryGtt",
@@ -1710,7 +1692,99 @@ RocmHostMemoryGtt = sometimes
 async fn an_empty_file_is_every_key_unset() {
     let doc = app_holding("").read_default().await.document();
     assert_eq!(doc["values"]["Port"], Value::Null);
-    assert_eq!(doc["values"]["ModelsDir"], Value::Null);
+}
+
+/// 29 F3c.1: the models folder is the node's, so the read answers no
+/// `ModelsDir` in `values` or in `defaults`, a file holding the line included;
+/// every other key is as before.
+#[tokio::test]
+async fn the_read_has_no_models_dir() {
+    let text = "[Server]\nPort = 8580\nModelsDir = /srv/models\nStateDir = /srv/state\n";
+    let doc = app_holding(text).read_default().await.document();
+    let mut keys: Vec<&str> = doc["values"]
+        .as_object()
+        .expect("values object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    let mut want = KEYS.to_vec();
+    want.sort();
+    assert_eq!(keys, want, "the values hold every server key but ModelsDir");
+    assert_eq!(doc["values"]["Port"], json!(8580));
+    assert_eq!(doc["values"]["StateDir"], json!("/srv/state"));
+    let mut defaults: Vec<&str> = doc["defaults"]
+        .as_object()
+        .expect("defaults object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    defaults.sort();
+    assert_eq!(
+        defaults,
+        vec![
+            "ModelsMax",
+            "ModelsMemoryMargin",
+            "OpencodeBaseUrl",
+            "Port",
+            "StateDir"
+        ],
+        "the defaults hold no ModelsDir"
+    );
+}
+
+/// 29 F3c.2: a save whose values carry `ModelsDir` of any JSON type, or with a
+/// marker, is answered as the save without it (`{revision, running}`), and the
+/// file it writes has no `ModelsDir` line of its own.
+#[tokio::test]
+async fn a_models_dir_in_a_save_is_ignored() {
+    let app = app_writing(WITH_KEY);
+    let cookie = app.sign_in().await;
+    for value in [
+        json!(4),
+        json!(true),
+        json!(["/srv/models"]),
+        json!({"path": "/srv"}),
+        json!("/srv/mod;els"),
+        json!("/srv/mo#dels"),
+        json!("/srv/models"),
+        Value::Null,
+    ] {
+        let doc = app
+            .get("/api/instances/default/server", Some(&cookie))
+            .await
+            .document();
+        let reply = app
+            .put(
+                Some(&cookie),
+                &save_body(&doc, &[("ModelsDir", value.clone())]),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{value}: {}", reply.body);
+        let body = reply.json();
+        let mut answer: Vec<&str> = body
+            .as_object()
+            .expect("the save's answer is an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        answer.sort();
+        assert_eq!(
+            answer,
+            vec!["revision", "running"],
+            "{value}: the answer of a save without ModelsDir"
+        );
+        let lines: Vec<String> = app
+            .file_text()
+            .lines()
+            .filter(|l| l.starts_with("ModelsDir"))
+            .map(str::to_string)
+            .collect();
+        assert!(
+            lines.is_empty(),
+            "{value}: no active ModelsDir line: {lines:?}"
+        );
+    }
 }
 
 /// The snapshot folder of the instance `id`, as the launch resolves it: the
@@ -1745,7 +1819,6 @@ StateDir = /srv/state
             "ModelsMax": 4,
             "ModelsMemoryMargin": 0,
             "OpencodeBaseUrl": "http://127.0.0.1:8580",
-            "ModelsDir": pai_core::paths::instance_models_dir().to_string_lossy(),
             "StateDir": state_dir_of("default"),
         })
     );
@@ -1799,11 +1872,9 @@ async fn the_base_url_default_of_an_empty_file_is_localhost_on_the_default_port(
 #[tokio::test]
 async fn folder_defaults_are_never_the_bff_accounts() {
     let doc = app_holding("").read_default().await.document();
-    let own_models = pai_core::server_cfg::default_models_dir();
     let own_state = pai_core::slot_state::default_state_dir()
         .to_string_lossy()
         .into_owned();
-    assert_ne!(doc["defaults"]["ModelsDir"], json!(own_models));
     assert_ne!(doc["defaults"]["StateDir"], json!(own_state));
 }
 
@@ -2367,47 +2438,38 @@ async fn the_saved_file_keeps_the_api_key_the_body_names() {
     assert_eq!(after["values"]["OpencodeApiKey"], json!("sk-rotated"));
 }
 
-/// A blank `ModelsDir` or `StateDir` is left unset in the file, on every OS:
-/// the save writes no line for it (the file keeps the key's commented hint,
-/// which starts with `;`), and names no folder of the bff's account.
+/// A blank `StateDir` is left unset in the file, on every OS: the save writes
+/// no line for it (the file keeps the key's commented hint, which starts with
+/// `;`), and names no folder of the bff's account.
 #[tokio::test]
-async fn a_blank_directory_is_left_unset_in_the_file() {
+async fn a_blank_snapshot_folder_is_left_unset_in_the_file() {
     let app = app_writing(WITH_KEY);
     let cookie = app.sign_in().await;
     let doc = app.read_default().await.document();
 
     app.put(
         Some(&cookie),
-        &save_body(
-            &doc,
-            &[
-                ("ModelsDir", json!("/mnt/data/models")),
-                ("StateDir", json!("/var/lib/state")),
-            ],
-        ),
+        &save_body(&doc, &[("StateDir", json!("/var/lib/state"))]),
     )
     .await;
     let set = app.file_text();
-    assert!(set.contains("ModelsDir = /mnt/data/models"), "{set}");
     assert!(set.contains("StateDir = /var/lib/state"), "{set}");
 
     let doc = app
         .get("/api/instances/default/server", Some(&cookie))
         .await
         .document();
-    app.put(
-        Some(&cookie),
-        &save_body(&doc, &[("ModelsDir", json!("")), ("StateDir", json!(""))]),
-    )
-    .await;
+    app.put(Some(&cookie), &save_body(&doc, &[("StateDir", json!(""))]))
+        .await;
     let cleared = app.file_text();
-    for key in ["ModelsDir", "StateDir"] {
-        let lines: Vec<&str> = cleared.lines().filter(|l| l.starts_with(key)).collect();
-        assert!(
-            lines.is_empty(),
-            "{key} is left unset: the file keeps its hint commented, never a line of its own: {lines:?}"
-        );
-    }
+    let lines: Vec<&str> = cleared
+        .lines()
+        .filter(|l| l.starts_with("StateDir"))
+        .collect();
+    assert!(
+        lines.is_empty(),
+        "StateDir is left unset: the file keeps its hint commented, never a line of its own: {lines:?}"
+    );
     let own_models = pai_core::server_cfg::default_models_dir();
     let own_state = pai_core::slot_state::default_state_dir()
         .to_string_lossy()

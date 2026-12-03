@@ -264,7 +264,7 @@ a dot folder, a non-file and a shard that is not the first are passed by. A `dir
 or unreadable is a 200 with `files: []` and `"error": {"key": "models-dir-unreadable", "args":
 [<dir>]}`: the picker shows an empty list with a text, the call does not fail. Errors: 401
 `session-required` (manager not asked); 403 `session-not-administrator` (the session ended); 503
-`client-unavailable`; 502 `client-other`. No page calls it yet. Source: `crates/bff/src/node.rs`,
+`client-unavailable`; 502 `client-other`. Source: `crates/bff/src/node.rs`,
 `crates/manager/src/manager/service.rs` `walk_models_dir`, `crates/bff/tests/node_model_files.rs`.
 
 ### `PUT /api/instances/{id}/tags` (T1, being built)
@@ -333,7 +333,7 @@ engine reads changes, nothing restarts. Source: `crates/bff/tests/instance_label
   "revision": "<opaque>",
   "values": { "<INI key>": 8580 | true | "<text>" | null },
   "defaults": { "Port": 0, "ModelsMax": 0, "ModelsMemoryMargin": 0, "OpencodeBaseUrl": "",
-                "ModelsDir": "", "StateDir": "" },
+                "StateDir": "" },
   "limits": { "Port": [0, 0], "ModelsMax": [0, 0], "ModelsMemoryMargin": [0, 0],
               "Threads": [0, 0], "ThreadsBatch": [0, 0] },
   "interfaces": [{ "value": "", "label": "" }]
@@ -347,8 +347,9 @@ engine reads changes, nothing restarts. Source: `crates/bff/tests/instance_label
   the order llama-server's `--device` takes (`"ROCm0,ROCm1"`), or `"none"` for CPU only; `null` is
   the key absent, which is every GPU of the node: these are the cards the memory check measures the
   instances that run this profile against (5fb7b0e).
-- `defaults` are computed on the server from the saved file. `ModelsDir` and `StateDir` are the
-  instance's own defaults, never a folder of the bff's account.
+- `defaults` are computed on the server from the saved file. `StateDir` is the instance's own default,
+  never a folder of the bff's account. `ModelsDir` is not in the document: the models folder is the
+  node's (`manager.ini`), so neither the read nor the save carries it (brief 29 F3c.1, F3c.2).
 - `limits` are `[min, max]`; the thread maximum is the server machine's logical CPU count.
 - `interfaces` are the server machine's network interfaces (`net_ifaces::interfaces()`).
 - `revision` is opaque (16 lowercase hex digits today: SipHash-2-4 of the whole text under a key the
@@ -372,13 +373,13 @@ Checked against the fe's `ServerForm.tsx` (`toValues`, `sendSave`) on 2026-11-17
   `server-malformed`), body at most 64 KiB, `{"revision": <string>, "values": {...}}`. The same-origin
   guard applies (a `PUT` is a write): the browser's own `Origin` and `Sec-Fetch-Site` on a same-origin
   `fetch` pass it.
-- **`values`**: the 22 keys of the read, typed as the read gives them, `null` the key unset: numbers
+- **`values`**: the 21 keys of the read, typed as the read gives them, `null` the key unset: numbers
   (whole, within `i32`) for `Port`, `Threads`, `ThreadsBatch`, `ModelsMax`, `ModelsMemoryMargin`,
   `LogVerbosity`; booleans for `CudaDisableGraphs`, `AttnRotDisable`, `RocprofAttach`, `Webui`,
   `WebuiMcpProxy`, `SaveStateOnShutdown`, `RocmHostMemoryGtt` (GT1, 074b1a5: `null` is its own state,
   the file naming no key, which is the state the launch exports the GTT pair from);
   `"on"`/`"off"` for `RocblasUseHipblaslt`; a list of strings
-  for `Tags`; strings for `Hostname`, `ModelsDir`, `CudaAllreduce`, `StateDir`, `OpencodeBaseUrl`,
+  for `Tags`; strings for `Hostname`, `CudaAllreduce`, `StateDir`, `OpencodeBaseUrl`,
   `OpencodeApiKey`, `Devices`. A value of
   another type (a fraction, a numeric string, another word for the tri-state) is 400
   `server-malformed`. **A key absent from `values` is read as `null`: that key is unset in the file**,
@@ -392,7 +393,7 @@ Checked against the fe's `ServerForm.tsx` (`toValues`, `sendSave`) on 2026-11-17
   (`server_form.rs`). Unknown keys are ignored. For the three off-by-default switches `null` and
   `false` write the same.
 - The bff runs `server_cfg::check` (the number ranges, `LogVerbosity` 0..5, threads 1 to the CPU
-  count, `;`/`#` in `ModelsDir`, `StateDir`, `OpencodeBaseUrl`, `OpencodeApiKey`, `Devices`
+  count, `;`/`#` in `StateDir`, `OpencodeBaseUrl`, `OpencodeApiKey`, `Devices`
   **whatever `SaveStateOnShutdown` says**, the shape of every entry of `Devices`
   (`checks::device_list`: an empty entry, an entry with a space, one carrying `=`, `CPU` in any case,
   and `none` beside another name; judged on shape only, never against the node's GPU list, so an id
@@ -400,8 +401,9 @@ Checked against the fe's `ServerForm.tsx` (`toValues`, `sendSave`) on 2026-11-17
   in `Hostname`), normalizes the base URL (a trailing `/` and `/v1` stripped), then the manager runs
   its file checks and the address check again. The marker rule is checked before the list's, so a
   `;` or a `#` anywhere in `Devices` answers `comment-markers`, not `device-bad-name`.
-- A blank (empty or spaces only) text is left unset; a blank `ModelsDir` or `StateDir` is written as
-  its commented hint, on every OS; the save creates no folder.
+- A blank (empty or spaces only) text is left unset; a blank `StateDir` is written as its commented
+  hint, on every OS; the save creates no folder. A `ModelsDir` in the body, of any type or with a
+  marker, is unknown and ignored (brief 29 F3c.2): the file it writes has no active `ModelsDir` line.
 - `OpencodeApiKey`: a string sets it (as sent, not trimmed), `null` or blank unsets it.
 - The file is rendered whole from the values (`server_cfg::render_for`): unknown keys and the file's
   own comments are not kept, as in the GUI's save. The manager writes the text as rendered.
@@ -910,8 +912,8 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   `chat-template-kwargs`, `reasoning-budget-message` or `fit-target` blocks every web save of that
   model profile (the configurator's save re-renders the line and is not affected). Proposed: check the
   value as read (`RawSection::get`) for lines the save did not change. Platform's decision.
-- **Nothing creates `ModelsDir` after a save** (the GUI creates it as the logged-in user); the design
-  recommends keeping it so, for the user to decide (`ARCHITECTURE.md`, "ModelsDir after a save").
+- **Closed (brief 29 F3c.1, F3c.2)**: nothing creates `ModelsDir` after a save, because the server
+  profile no longer carries it: the models folder is the node's `manager.ini` `[Node] ModelsDir`.
 - **A bind list mixing `0.0.0.0` with other addresses** is refused by the save's `server_cfg::check`
   (422 `bind-all-with-others`, field `Hostname`), served since eff112d.
 - Closed 2026-11-17 (594e15e): a done write whose status read is slow or fails answers 200 with

@@ -142,7 +142,6 @@ pub(crate) fn document(file: &ManagerFile, key: [u8; 16], owner: Owner<'_>) -> V
             "ModelsMax": server_cfg::DEFAULT_MODELS_MAX,
             "ModelsMemoryMargin": server_cfg::DEFAULT_MODELS_MEMORY_MARGIN,
             "OpencodeBaseUrl": base_url,
-            "ModelsDir": paths::instance_models_dir().to_string_lossy(),
             "StateDir": state_dir,
         },
         "limits": {
@@ -284,12 +283,6 @@ const FIELDS: &[Field] = &[
         kind: Kind::Text,
         read: |c| json!(c.devices),
         write: |c, v| c.devices = text(v),
-    },
-    Field {
-        key: "ModelsDir",
-        kind: Kind::Text,
-        read: |c| json!(c.models_dir),
-        write: |c, v| c.models_dir = text(v),
     },
     Field {
         key: "RocblasUseHipblaslt",

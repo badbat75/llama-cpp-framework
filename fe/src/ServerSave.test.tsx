@@ -63,7 +63,6 @@ const UNCHANGED = {
   ThreadsBatch: 16,
   ModelsMax: null,
   ModelsMemoryMargin: 1024,
-  ModelsDir: null,
   Webui: true,
   WebuiMcpProxy: false,
   LogVerbosity: 3,
@@ -293,7 +292,8 @@ test('1b.31: failing checks send nothing, mark each field, focus the first and a
   const { bff, main } = await loaded()
   type(box(main, 'Batch threads'), 'abc')
   type(box(main, 'Batch threads'), '33')
-  type(box(main, 'Models folder'), '/srv/a;b')
+  toggle(main, 'Base URL', en('field-default'))
+  type(box(main, 'Base URL'), 'http://gw.example/a;b')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   expect(bff.to(...PUT)).toHaveLength(0)
@@ -308,11 +308,12 @@ test('1b.31: failing checks send nothing, mark each field, focus the first and a
     'Batch threads',
   )
   expectError(
-    box(main, 'Models folder'),
+    box(main, 'Base URL'),
     en('field-error-comment-markers'),
-    'Models folder',
+    'Base URL',
   )
-  expect(document.activeElement).toBe(box(main, 'Batch threads'))
+  // The first marked control in the form's order: Base URL leads the form.
+  expect(document.activeElement).toBe(box(main, 'Base URL'))
   expectAlert(main, en('save-invalid'))
   // The status line says only the form's state: still unsaved (30a).
   expect(status(main).textContent).toBe(en('save-unsaved'))
@@ -323,7 +324,8 @@ test('1b.31: failing checks send nothing, mark each field, focus the first and a
 test('1b.31: editing a field clears its error and leaves the others', async () => {
   const { main } = await loaded()
   type(box(main, 'Batch threads'), 'abc')
-  type(box(main, 'Models folder'), '/srv/a;b')
+  toggle(main, 'Base URL', en('field-default'))
+  type(box(main, 'Base URL'), 'http://gw.example/a;b')
   fireEvent.click(saveButton(main))
   await within(main).findByText(en('save-invalid'))
   type(box(main, 'Batch threads'), '17')
@@ -336,9 +338,9 @@ test('1b.31: editing a field clears its error and leaves the others', async () =
     within(main).queryByText(en('field-error-number', '1', '32')),
   ).toBeNull()
   expectError(
-    box(main, 'Models folder'),
+    box(main, 'Base URL'),
     en('field-error-comment-markers'),
-    'Models folder still',
+    'Base URL still',
   )
   // Editing clears only the field's error, not the bar's alert (30a).
   expectAlert(main, en('save-invalid'), 'the alert after an edit')
@@ -465,7 +467,7 @@ test('1b.34: a 422 naming a field shows its text under that field, focuses it, a
   expect(status(main).textContent).toBe(en('save-unsaved'))
 })
 
-test('1b.34: a 422 on ModelsDir lands under Models folder, its args filling the text', async () => {
+test('29 F3c.5: a 422 that names ModelsDir (an older manager) marks no field: its text goes to the Save bar alert', async () => {
   const { bff, main } = await loaded({
     serverProfileSave: () =>
       reply(422, {
@@ -474,12 +476,14 @@ test('1b.34: a 422 on ModelsDir lands under Models folder, its args filling the 
         field: 'ModelsDir',
       }),
   })
-  type(box(main, 'Models folder'), '/srv/models')
+  type(box(main, 'Snapshot folder'), '/srv/state')
   await save(main, bff)
   const text = en('api-comment-markers', 'ModelsDir')
   await within(main).findByText(en('save-refused', text))
-  expectError(box(main, 'Models folder'), text, 'Models folder')
-  expect(document.activeElement).toBe(box(main, 'Models folder'))
+  expectAlert(main, en('save-refused', text))
+  for (const el of within(main).queryAllByRole('textbox')) {
+    expectNoError(el, el.getAttribute('aria-label') ?? 'a textbox')
+  }
 })
 
 // A 422 with no `field`: the key, the control its fallback names, and the text.
@@ -825,7 +829,7 @@ it.each(ANSWERS_37)(
 )
 
 test('1b reading order of a reply: 401 first, then server-changed-elsewhere, the client-* keys, a check key', async () => {
-  const markers = en('api-comment-markers', 'ModelsDir')
+  const markers = en('api-comment-markers', 'OpencodeBaseUrl')
   const cases: [
     string,
     () => Response,
@@ -861,16 +865,17 @@ test('1b reading order of a reply: 401 first, then server-changed-elsewhere, the
       () =>
         reply(400, {
           key: 'comment-markers',
-          args: ['ModelsDir'],
-          field: 'ModelsDir',
+          args: ['OpencodeBaseUrl'],
+          field: 'OpencodeBaseUrl',
         }),
       en('save-refused', markers),
-      { reload: false, field: 'Models folder' },
+      { reload: false, field: 'Base URL' },
     ],
   ]
   for (const [what, answer, text, { reload, field }] of cases) {
     const { bff, main } = await loaded({ serverProfileSave: answer })
-    type(box(main, 'Models folder'), '/srv/models')
+    toggle(main, 'Base URL', en('field-default'))
+    type(box(main, 'Base URL'), 'https://gw.example.net')
     await save(main, bff)
     await within(main).findByText(text)
     expectAlert(main, text, what)
@@ -879,7 +884,7 @@ test('1b reading order of a reply: 401 first, then server-changed-elsewhere, the
       `${what}: Reload`,
     ).toBe(reload)
     if (field !== undefined) expectError(box(main, field), markers, what)
-    expect(box(main, 'Models folder').value, what).toBe('/srv/models')
+    expect(box(main, 'Base URL').value, what).toBe('https://gw.example.net')
     cleanup()
     vi.unstubAllGlobals()
   }
@@ -1372,7 +1377,9 @@ test('1b.29: a changed value makes the form dirty; changing it back makes it cle
 })
 
 test('1b.29 (5.4): dirty compares the values a save would send, not the raw text', async () => {
-  const { main } = await loaded()
+  const { main } = await loaded({
+    serverProfile: () => reply(200, serverDoc({ StateDir: null })),
+  })
   const line = status(main)
   // A loaded file with unset switches (RocprofAttach, AttnRotDisable) is clean.
   expect(line.textContent).toBe('')
@@ -1380,7 +1387,7 @@ test('1b.29 (5.4): dirty compares the values a save would send, not the raw text
   type(box(main, 'Batch threads'), ' 16 ')
   expect(line.textContent).toBe('')
   // Spaces in an unset folder still send null.
-  type(box(main, 'Models folder'), '   ')
+  type(box(main, 'Snapshot folder'), '   ')
   expect(line.textContent).toBe('')
   // Text that is not a number differs.
   type(box(main, 'Batch threads'), 'abc')
@@ -1704,10 +1711,9 @@ test('1b.32 (5.4): each field is sent in its typed form', async () => {
   // Unticking default keeps the shown default (4) as the value (5.2).
   fireEvent.click(check(main, 'Max models', en('field-default')))
   fireEvent.click(check(main, 'Memory margin', en('field-default')))
-  type(box(main, 'Models folder'), '  /srv/models  ')
   fireEvent.click(check(main, 'Web UI', en('server-web-ui-toggle')))
   type(select(main, 'Log level'), '5')
-  type(box(main, 'Snapshot folder'), '   ')
+  type(box(main, 'Snapshot folder'), '  /srv/state  ')
   type(select(main, 'hipBLASLt'), 'default')
   fireEvent.click(
     check(main, 'Profiler attach', en('server-profiler-attach-toggle')),
@@ -1729,12 +1735,11 @@ test('1b.32 (5.4): each field is sent in its typed form', async () => {
       ThreadsBatch: null,
       ModelsMax: 4,
       ModelsMemoryMargin: null,
-      ModelsDir: '/srv/models',
       Webui: false,
       WebuiMcpProxy: false,
       LogVerbosity: 5,
       SaveStateOnShutdown: true,
-      StateDir: null,
+      StateDir: '/srv/state',
       RocblasUseHipblaslt: null,
       // 25 GT2.4: the box shows checked for an unset key, so the save writes true.
       RocmHostMemoryGtt: true,
@@ -1746,16 +1751,13 @@ test('1b.32 (5.4): each field is sent in its typed form', async () => {
   })
 })
 
-test('1b.32 (5.4): a blank Models folder or Snapshot folder is sent as null (unset)', async () => {
-  const { bff, main } = await loaded({
-    serverProfile: () => reply(200, serverDoc({ ModelsDir: '/srv/models' })),
-  })
-  type(box(main, 'Models folder'), '')
+test('1b.32 (5.4): a blank Snapshot folder is sent as null (unset)', async () => {
+  const { bff, main } = await loaded()
   type(box(main, 'Snapshot folder'), '  ')
   await save(main, bff)
   expect(bff.to(...PUT)[0]!.body).toEqual({
     revision: REVISION,
-    values: { ...UNCHANGED, ModelsDir: null, StateDir: null },
+    values: { ...UNCHANGED, StateDir: null },
   })
 })
 
@@ -1857,7 +1859,6 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
   type(apiKey(main), '')
   toggle(main, 'CPU threads', en('field-auto'))
   type(box(main, 'CPU threads'), ' 8 ')
-  type(box(main, 'Models folder'), '  /srv/models  ')
   type(box(main, 'Snapshot folder'), '   ')
   const button = saveButton(main)
   button.focus()
@@ -1870,7 +1871,6 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
       OpencodeBaseUrl: 'https://gw.example.net',
       OpencodeApiKey: null,
       Threads: 8,
-      ModelsDir: '/srv/models',
       StateDir: null,
     },
   })
@@ -1882,7 +1882,6 @@ test('1b.33a: after a 200 the controls show the values sent, focus stays on Save
   expect(apiKey(main).disabled).toBe(true)
   expect(apiKey(main).value).toBe('')
   expect(box(main, 'CPU threads').value).toBe('8')
-  expect(box(main, 'Models folder').value).toBe('/srv/models')
   const state = box(main, 'Snapshot folder')
   expect(state.value).toBe('')
   expect(state.placeholder).toBe(
@@ -2406,8 +2405,6 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       check(main, 'Memory margin', en('field-default')),
     ],
     ['Memory margin', box(main, 'Memory margin')],
-    ['About Models folder', about('Models folder')],
-    ['Models folder', box(main, 'Models folder')],
     ['Advanced toggle', toggle('server-advanced')],
     ['About Web UI', about('Web UI')],
     ['Web UI', check(main, 'Web UI', en('server-web-ui-toggle'))],

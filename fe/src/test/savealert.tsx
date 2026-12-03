@@ -104,8 +104,8 @@ export async function profileLoaded(
   return { bff, main }
 }
 
-/** The Server page, read with the Models folder set (so its input is
- * editable) and Port at `PORT_LOADED`, answering the save with `save`. */
+/** The Server page, read with Port at `PORT_LOADED`, answering the save
+ * with `save`. */
 export async function serverLoaded(
   save?: BffOptions['serverProfileSave'],
   over: Record<string, unknown> = {},
@@ -116,7 +116,6 @@ export async function serverLoaded(
       reply(
         200,
         serverProfileDoc({
-          ModelsDir: '/var/lib/models',
           ThreadsBatch: Number(PORT_LOADED),
           ...over,
         }),
