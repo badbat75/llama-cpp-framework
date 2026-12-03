@@ -49,7 +49,7 @@ use crate::strings;
 /// Extension every dump carries: a file in the state folder with any other
 /// extension is not a snapshot, so it is never renamed onto, never pruned, and
 /// never a restore candidate. The restore's leg (`pai-app`'s `slot_state.rs`)
-/// looks for the same one.
+/// and the macOS client's restore (`pai-app`'s `slot_state.rs`) look for the same one.
 pub const STATE_EXT: &str = "llamastate";
 
 /// The one deadline every caller hands to [`save_all`]: the whole run, requests
@@ -188,7 +188,7 @@ pub fn save_all(ep: Endpoint, dir: &Path, budget: Duration) -> (Vec<Transfer>, V
             Err(e) => {
                 // The dump of an earlier stop stays exactly as it is; a save
                 // that did not complete leaves no half-written file for the
-                // restore to pick as the newest one.
+                // restore read under the dump's name.
                 let _ = std::fs::remove_file(dir.join(&partial));
                 errors.push(e);
             }
@@ -247,7 +247,7 @@ fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 /// What is left of the run's one deadline, `None` once it is spent. Every
 /// request's read timeout is this, so the deadline bounds the whole run and not
 /// one request.
-fn remaining(deadline: Instant) -> Option<Duration> {
+pub(crate) fn remaining(deadline: Instant) -> Option<Duration> {
     let now = Instant::now();
     (now < deadline).then_some(deadline - now)
 }
@@ -255,23 +255,25 @@ fn remaining(deadline: Instant) -> Option<Duration> {
 /// The report for a model the run could not finish inside its budget. The
 /// snapshot on disk is the one from the last stop that did finish, which is why
 /// the text says the file stays.
-fn out_of_budget(port: u16, budget: Duration) -> String {
+pub(crate) fn out_of_budget(port: u16, budget: Duration) -> String {
     strings::fill("no-answer-within", &[&port, &budget.as_secs()])
 }
 
 /// One model as the server lists it in `GET /models`: its id, its
 /// `status.value` (one of the strings in `server_model_status_to_string`) and
 /// its `status.preset`, the INI text of its section.
-struct Listed {
-    id: String,
-    status: String,
-    preset: String,
+pub(crate) struct Listed {
+    pub(crate) id: String,
+    pub(crate) status: String,
+    pub(crate) preset: String,
+    /// `status.failed`: a load that failed, which the router reports as `unloaded`.
+    pub(crate) failed: bool,
 }
 
 impl Listed {
     /// The router loads this model at a start: its `load-on-startup`, read as
     /// llama-server reads it ([`flags::load_on_startup_on`]).
-    fn startup(&self) -> bool {
+    pub(crate) fn startup(&self) -> bool {
         preset_keys(&self.preset)
             .get("load-on-startup")
             .is_some_and(|v| flags::load_on_startup_on(v))
@@ -282,7 +284,7 @@ impl Listed {
 /// models are asked to save: `loading` has no slot to snapshot yet and
 /// `sleeping` has released its KV cache, so asking either answers an error,
 /// not a dump.
-fn listed_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<Listed>, String> {
+pub(crate) fn listed_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<Listed>, String> {
     let res = ep.request("GET", "/models", None, timeout)?;
     if res.status != 200 {
         return Err(strings::fill("models-status", &[&res.status]));
@@ -308,6 +310,10 @@ fn listed_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<Listed>, String
                 id: id.to_string(),
                 status: text("value"),
                 preset: text("preset"),
+                failed: status
+                    .and_then(|s| s.get("failed"))
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
             })
         })
         .collect())
@@ -396,11 +402,6 @@ fn file_stamp(path: &Path) -> (String, String) {
 
 /// Ask one model to write `partial`: `POST /slots/{SLOT_ID}?action=save`,
 /// through the ROUTER, which proxies it to the child that owns the model.
-///
-/// The body carries both the routing and the payload: the router's `proxy_post`
-/// reads `model` out of it (`server-models.cpp`), while the child reads
-/// `filename` from the same body and the action from the query string, which the
-/// proxy forwards verbatim.
 fn save_one(
     ep: &Endpoint,
     model: &str,
@@ -409,9 +410,7 @@ fn save_one(
     budget: Duration,
     deadline: Instant,
 ) -> Result<Transfer, String> {
-    let body = serde_json::json!({ "filename": partial, "model": model }).to_string();
-    let path = format!("/slots/{SLOT_ID}?action=save");
-    let res = ep.request("POST", &path, Some(&body), left).map_err(|e| {
+    slot_post(ep, "action=save", model, partial, left).map_err(|e| {
         // A read that ran past the deadline is the budget spent, not a broken
         // pipe: the engine may well still be writing.
         if Instant::now() >= deadline {
@@ -419,7 +418,25 @@ fn save_one(
         } else {
             e
         }
-    })?;
+    })
+}
+
+/// One slot request through the ROUTER, `POST /slots/{SLOT_ID}?{query}` with
+/// `query` the action and its options (`action=save`, `action=restore&autoload=false`):
+/// the router's `proxy_post` reads `model` out of the body
+/// (`server-models.cpp`), while the child reads `filename` from the same body
+/// and the action from the query string, which the proxy forwards verbatim.
+/// `timeout` is the read timeout of this one request.
+pub(crate) fn slot_post(
+    ep: &Endpoint,
+    query: &str,
+    model: &str,
+    filename: &str,
+    timeout: Duration,
+) -> Result<Transfer, String> {
+    let body = serde_json::json!({ "filename": filename, "model": model }).to_string();
+    let path = format!("/slots/{SLOT_ID}?{query}");
+    let res = ep.request("POST", &path, Some(&body), timeout)?;
 
     let parsed: serde_json::Value =
         serde_json::from_str(&res.body).unwrap_or(serde_json::Value::Null);
@@ -436,16 +453,17 @@ fn save_one(
     Ok(transfer_from_json(model, &parsed))
 }
 
-/// Pull the counts out of a save reply: `n_saved` counts TOKENS and
-/// `n_written` bytes (`server_task_result_slot_save_load::to_json`). The two are
-/// easy to get backwards and there is no `n_tokens` to ask for, so a wrong key
-/// reads as a silent zero.
+/// Pull the counts out of a save or restore reply: `n_saved` (or `n_restored`)
+/// counts TOKENS and `n_written` (or `n_read`) bytes
+/// (`server_task_result_slot_save_load::to_json`). The two are easy to get
+/// backwards and there is no `n_tokens` to ask for, so a wrong key reads as a
+/// silent zero.
 fn transfer_from_json(model: &str, parsed: &serde_json::Value) -> Transfer {
     let num = |k: &str| parsed.get(k).and_then(serde_json::Value::as_u64);
     Transfer {
         model: model.to_string(),
-        bytes: num("n_written").unwrap_or(0),
-        tokens: num("n_saved").unwrap_or(0),
+        bytes: num("n_written").or_else(|| num("n_read")).unwrap_or(0),
+        tokens: num("n_saved").or_else(|| num("n_restored")).unwrap_or(0),
     }
 }
 

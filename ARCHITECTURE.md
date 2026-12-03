@@ -628,7 +628,7 @@ unchanged: `instance_main` already saves, then kills the child.
 Out of scope here: the 9-minute start under the same pressure (backend probing or disk), its own
 finding in step 1.
 
-### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, not built
+### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, 9d-1 and 9d-2 built
 
 Requirement (user, 2026-11-16, replaced in part 2026-12-03): under the manager every start of an instance (boot,
 the web's Start, `pai`, `systemctl`) restores snapshots, only when the launch carried `--slot-save-path`
@@ -679,7 +679,8 @@ breaks its request and the process ends. The service is `Running` before it, as 
    folder. None is silent and ends at once. A name two LISTED ids share is one line and not restored.
 2. Each is judged by its sidecar (3) before any wait; the rest are pending. Then `GET /models` every 2 s: a pending model
    that reads `loaded` is posted (4), one at a time, so whichever loads first goes first and a slow one holds up
-   no other; `failed` or `sleeping` is one line and dropped; `unloaded` (not started yet) and `loading` wait. Ends
+   no other; a failed load or `sleeping` is one line and dropped (a failed load reads `value` `unloaded` with
+   `status.failed` true, `server-models.cpp`: there is no status named `failed`); `unloaded` (not started yet) and `loading` wait. Ends
    when nothing is pending or at the budget, one line per model left.
 3. The sidecar `<stem>.llamastate-from`, written by the save, must equal the one computed now; missing or
    different is one line, nothing asked. It holds, from the router's `status.preset` in `/models` (present for an

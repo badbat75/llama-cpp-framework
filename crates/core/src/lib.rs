@@ -55,6 +55,11 @@ pub mod profile_ids;
 pub mod server_cfg;
 // The save leg of the slot snapshots, over the router's HTTP endpoints.
 pub mod slot_save;
+// The restore at the instance's start (ARCHITECTURE.md, "The restore at the instance's start").
+pub mod slot_restore;
+// The fake llama-server the snapshot tests share (test builds only).
+#[cfg(test)]
+pub(crate) mod slot_fake;
 pub mod slot_state;
 pub mod strings;
 // One file per installed package, holding its version, read for the web UI.
