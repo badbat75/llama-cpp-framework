@@ -22525,3 +22525,20 @@ pub(crate) fn m8_start_holds_writing_e2e() {
         "writing is held while the service call is issued"
     );
 }
+
+// The `hf-token` file the manager writes (`hf_token_text`) is the file the
+// launch reads back (`pai_core::launch::instance_hf_token`), M5g.
+#[test]
+fn hf_token_file_text_is_the_one_run_instance_reads() {
+    let record = pai_core::hf_account::parse_record(
+        "[Hf]\nAccessToken = hf_oauth_ROUNDTRIP.1\nRefreshToken = hf_oauth_REFRESH.1\nIssuedAt = 1800000000\nExpiresAt = 1800003600\nScopes = gated-repos\nAccount = alice\nClientId = abc123\n",
+    )
+    .expect("fixture record");
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("hf-token"), hf_token_text(&record)).expect("hf-token");
+    let got = pai_core::launch::instance_hf_token(dir.path(), 1_800_000_000, &|_| false);
+    assert!(
+        got.as_deref() == Some("hf_oauth_ROUNDTRIP.1"),
+        "the file hf_token_text writes gives the token back to the launch"
+    );
+}

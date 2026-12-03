@@ -82,14 +82,8 @@ impl fmt::Display for RecordError {
 
 /// Parses the `[Hf]` section of an `hf.ini` text.
 pub fn parse_record(text: &str) -> Result<Record, RecordError> {
-    // The INI reader cuts a value at a `;` or `#`: a token that holds one
-    // would be read short, so the raw line is refused instead.
     for key in ["AccessToken", "RefreshToken"] {
-        let cut = text
-            .lines()
-            .filter_map(|l| l.split_once('='))
-            .any(|(k, v)| k.trim() == key && (v.contains(';') || v.contains('#')));
-        if cut {
+        if cut_value(text, key) {
             return Err(RecordError { field: key });
         }
     }
@@ -133,6 +127,30 @@ pub fn parse_record(text: &str) -> Result<Record, RecordError> {
     };
     check(&record)?;
     Ok(record)
+}
+
+/// Whether a raw line of `text` under `key` holds a `;` or `#`. The INI reader
+/// cuts a value at one, so a token that holds one would be read short: the
+/// raw line is refused instead.
+fn cut_value(text: &str, key: &str) -> bool {
+    text.lines()
+        .filter_map(|l| l.split_once('='))
+        .any(|(k, v)| k.trim() == key && (v.contains(';') || v.contains('#')))
+}
+
+/// The access token and its expiry of an `hf-token` file (the manager's
+/// writer: the `[Hf]` section with `AccessToken` and `ExpiresAt`), `None` when
+/// the file does not hold them as a token and a number.
+pub fn parse_access_file(text: &str) -> Option<(Token, i64)> {
+    if cut_value(text, "AccessToken") {
+        return None;
+    }
+    let section = ini::parse_sections(text)
+        .into_iter()
+        .find(|s| s.id.eq_ignore_ascii_case("Hf"))?;
+    let access = section.keys.get("AccessToken").filter(|t| valid_token(t))?;
+    let expires_at = section.keys.get("ExpiresAt")?.parse::<i64>().ok()?;
+    Some((Token(access.clone()), expires_at))
 }
 
 /// The rules a record holds to, whether it is read or written.

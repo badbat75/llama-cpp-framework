@@ -331,6 +331,20 @@ pub fn instance_command(
         &crate::paths::data_root(),
         &crate::paths::instance_state_dir(),
     ));
+    // The environment only: the argv, the render and the shown command line
+    // carry no token.
+    // A clock before the epoch has no time to judge the expiry by: no token.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64);
+    if let Some(token) = now.and_then(|now| {
+        instance_hf_token(&crate::paths::system_config_dir(), now, &|name| {
+            std::env::var_os(name).is_some()
+        })
+    }) {
+        cmd.env("HF_TOKEN", token);
+    }
     Ok(cmd)
 }
 
@@ -382,6 +396,27 @@ pub fn with_record_address(
         cfg.port = port;
     }
     cfg
+}
+
+/// The token `run-instance` sets as `HF_TOKEN` for llama-server, read from the
+/// `hf-token` file in `dir`; `None` when none is set. None when the variable
+/// the administrator set (`HF_TOKEN`, a mirror's `MODEL_ENDPOINT` or
+/// `HF_ENDPOINT`) is inherited: the node's token never goes to a mirror, and
+/// an administrator's own token wins.
+pub fn instance_hf_token(
+    dir: &std::path::Path,
+    now: i64,
+    inherited: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    if ["HF_TOKEN", "MODEL_ENDPOINT", "HF_ENDPOINT"]
+        .iter()
+        .any(|name| inherited(name))
+    {
+        return None;
+    }
+    let text = std::fs::read_to_string(dir.join("hf-token")).ok()?;
+    let (token, expires_at) = crate::hf_account::parse_access_file(&text)?;
+    (expires_at > now).then_some(token.0)
 }
 
 /// The working directory of an instance the manager launches: on Windows
@@ -1071,6 +1106,76 @@ pub(crate) fn instance_launch_e2e() {
         Some(LaunchError::StateDir(blocked, kind)),
         "the refusal carries the io error kind"
     );
+}
+
+/// E2E phase for `instance_command`'s `HF_TOKEN` (M5g): the token of the
+/// `hf-token` file in the framework's directory goes into the environment of
+/// the launch, never into its argv, and an inherited `HF_ENDPOINT` keeps it out.
+#[cfg(test)]
+pub(crate) fn instance_hf_token_e2e() {
+    use std::ffi::OsString;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    let framework = crate::paths::system_config_dir();
+    let exe = dir
+        .path()
+        .join("bin")
+        .join(crate::paths::binary_name("llama-server"));
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::create_dir_all(&framework).expect("framework config dir");
+    std::fs::write(
+        sys.join("instances.ini"),
+        "[default]\nServerProfile = default\n",
+    )
+    .expect("instances.ini");
+    std::fs::write(sys.join("server@default.ini"), "[Server]\nPort = 8081\n")
+        .expect("server@default.ini");
+    std::fs::write(
+        sys.join("models@default.ini"),
+        "[Qwen3.8-27B]\nmodel = /m/Qwen3.8-27B-Q8_0.gguf\n",
+    )
+    .expect("render");
+
+    // The variables of the test process itself are set aside first.
+    for name in ["HF_TOKEN", "MODEL_ENDPOINT", "HF_ENDPOINT"] {
+        std::env::remove_var(name);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+    let token = "hf_oauth_TESTTOKEN.e2e-1";
+    std::fs::write(
+        framework.join("hf-token"),
+        format!("[Hf]\nAccessToken = {token}\nExpiresAt = {}\n", now + 3600),
+    )
+    .expect("hf-token");
+
+    let cmd = instance_command("default", &exe).expect("launch of server@default.ini");
+    let hf = cmd
+        .get_envs()
+        .find(|(k, _)| k.to_str() == Some("HF_TOKEN"))
+        .and_then(|(_, v)| v.map(|v| v.to_owned()));
+    assert!(
+        hf == Some(OsString::from(token)),
+        "run-instance sets HF_TOKEN from the valid hf-token file"
+    );
+    assert!(
+        !cmd.get_args()
+            .any(|a| a.to_string_lossy().contains("hf_oauth_")),
+        "the token never rides the argv"
+    );
+
+    // An administrator's own HF_ENDPOINT (a mirror) keeps the token out.
+    std::env::set_var("HF_ENDPOINT", "https://mirror.invalid");
+    let cmd = instance_command("default", &exe).expect("launch with HF_ENDPOINT");
+    assert!(
+        !cmd.get_envs().any(|(k, _)| k.to_str() == Some("HF_TOKEN")),
+        "an inherited HF_ENDPOINT: no HF_TOKEN is set"
+    );
+    std::env::remove_var("HF_ENDPOINT");
 }
 
 #[cfg(test)]

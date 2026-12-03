@@ -535,6 +535,12 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             );
         }
     }
+    // The keyed line the journal keeps when the instance starts with no token.
+    if let Ok((_, cmd)) = &launch {
+        if !cmd.get_envs().any(|(k, _)| k.to_str() == Some("HF_TOKEN")) {
+            eprintln!("{}", strings::t("hf-token-not-set"));
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

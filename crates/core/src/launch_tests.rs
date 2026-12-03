@@ -779,3 +779,160 @@ fn a_fresh_install_renders_the_default_instance_at_localhost_9931() {
         },
     );
 }
+
+// ── HF_TOKEN of a service launch (ARCHITECTURE.md "(9) M5", M5g) ────────
+// Pure: the `hf-token` file is read from a temp dir the test makes, never from
+// `paths::`. Each refusal sits beside a control on the same fixture (a valid
+// file gives the token), so a fixture that never reads cannot green it.
+
+const HF_TOKEN_FIXTURE: &str = "hf_oauth_TESTTOKEN.unit-1";
+const NOW: i64 = 1_800_000_000;
+
+fn hf_file(access: &str, expires_at: &str) -> String {
+    format!("[Hf]\nAccessToken = {access}\nExpiresAt = {expires_at}\n")
+}
+
+fn valid_file(expires_at: i64) -> String {
+    hf_file(HF_TOKEN_FIXTURE, &expires_at.to_string())
+}
+
+fn nothing_inherited(_: &str) -> bool {
+    false
+}
+
+fn write_hf_token(dir: &Path, text: &str) {
+    std::fs::write(dir.join("hf-token"), text).expect("hf-token");
+}
+
+#[test]
+fn hf_token_is_set_from_a_valid_unexpired_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 3600));
+    let got = instance_hf_token(dir.path(), NOW, &nothing_inherited);
+    assert!(
+        got.as_deref() == Some(HF_TOKEN_FIXTURE),
+        "a valid, unexpired hf-token sets HF_TOKEN"
+    );
+}
+
+#[test]
+fn hf_token_is_absent_once_expired() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 3600));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_some(),
+        "control: the valid file gives the token"
+    );
+    write_hf_token(dir.path(), &valid_file(NOW - 1));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_none(),
+        "an expired token is not set"
+    );
+}
+
+#[test]
+fn hf_token_is_absent_at_the_instant_it_expires() {
+    // ExpiresAt is in the future: equal to now is already expired.
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 1));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_some(),
+        "control: one second left gives the token"
+    );
+    write_hf_token(dir.path(), &valid_file(NOW));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_none(),
+        "ExpiresAt equal to now is not in the future"
+    );
+}
+
+#[test]
+fn hf_token_is_absent_when_the_file_is_missing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 3600));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_some(),
+        "control: the valid file gives the token"
+    );
+    std::fs::remove_file(dir.path().join("hf-token")).expect("remove");
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_none(),
+        "no hf-token file: the instance starts with no token"
+    );
+}
+
+#[test]
+fn hf_token_is_absent_when_the_file_is_unreadable() {
+    // A directory under the file's name: reading it fails, whatever the rights.
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 3600));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_some(),
+        "control: the valid file gives the token"
+    );
+    std::fs::remove_file(dir.path().join("hf-token")).expect("remove");
+    std::fs::create_dir(dir.path().join("hf-token")).expect("directory");
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_none(),
+        "an unreadable hf-token changes nothing"
+    );
+}
+
+#[test]
+fn hf_token_is_absent_when_the_file_is_malformed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 3600));
+    assert!(
+        instance_hf_token(dir.path(), NOW, &nothing_inherited).is_some(),
+        "control: the valid file gives the token"
+    );
+    let long = format!("hf_oauth_{}", "a".repeat(8200));
+    let cases = [
+        (
+            "no AccessToken",
+            "[Hf]\nExpiresAt = 1800003600\n".to_string(),
+        ),
+        (
+            "no ExpiresAt",
+            format!("[Hf]\nAccessToken = {HF_TOKEN_FIXTURE}\n"),
+        ),
+        (
+            "an ExpiresAt that is no number",
+            hf_file(HF_TOKEN_FIXTURE, "soon"),
+        ),
+        ("an empty AccessToken", hf_file("", "1800003600")),
+        (
+            "a token with a quote",
+            hf_file("hf_oauth_A\"B", "1800003600"),
+        ),
+        (
+            "a token with a space",
+            hf_file("hf_oauth_A B", "1800003600"),
+        ),
+        ("a token over 8192 bytes", hf_file(&long, "1800003600")),
+    ];
+    for (label, text) in cases {
+        write_hf_token(dir.path(), &text);
+        assert!(
+            instance_hf_token(dir.path(), NOW, &nothing_inherited).is_none(),
+            "malformed hf-token ({label}): no token"
+        );
+    }
+}
+
+#[test]
+fn hf_token_is_absent_when_an_own_token_or_a_mirror_is_inherited() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_hf_token(dir.path(), &valid_file(NOW + 3600));
+    for name in ["HF_TOKEN", "MODEL_ENDPOINT", "HF_ENDPOINT"] {
+        assert!(
+            instance_hf_token(dir.path(), NOW, &nothing_inherited).is_some(),
+            "control: nothing inherited gives the token ({name} case)"
+        );
+        let inherited = |n: &str| n == name;
+        assert!(
+            instance_hf_token(dir.path(), NOW, &inherited).is_none(),
+            "an inherited {name} keeps the node's token out"
+        );
+    }
+}

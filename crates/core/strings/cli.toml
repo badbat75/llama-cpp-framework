@@ -610,3 +610,9 @@ hf-record-invalid = "hf.ini: {0} is not valid"
 # the manager refuses whole, with no field named, since a value could carry the
 # token. Nothing is written.
 hf-token-invalid = "the Hugging Face token is not valid: the record was refused and nothing was written"
+
+# The instance starts with no Hugging Face token (`run-instance`, ARCHITECTURE.md
+# "(9) M5"): its hf-token file is missing, expired or refused, or an
+# administrator's HF_TOKEN, MODEL_ENDPOINT or HF_ENDPOINT is set. No value is
+# written.
+hf-token-not-set = "llama-server starts with no Hugging Face token: no valid hf-token file, or an own HF_TOKEN, MODEL_ENDPOINT or HF_ENDPOINT is set"

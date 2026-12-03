@@ -36,6 +36,15 @@ fn instance_launch_e2e() {
     );
 }
 
+#[test]
+fn instance_hf_token_e2e() {
+    // ── HF_TOKEN of a service launch (launch.rs `instance_hf_token`, M5g) ─
+    isolated(
+        "tests::instance_hf_token_e2e",
+        crate::launch::instance_hf_token_e2e,
+    );
+}
+
 #[cfg(not(windows))]
 #[test]
 fn migrate_e2e() {
