@@ -17,7 +17,7 @@ the packages down. The `.pkg` files are on [the macOS page](build-macos.md). The
 Windows that also means the VC++ runtime. Each OS stages into `staging/` under the build root
 ([the build dir](build-compiling.md#configure-phase)), and the staged tree is the installed tree.
 
-**Windows ships two MSIs, Linux seven packages per format and macOS four, so a machine can leave out
+**Windows ships two MSIs, Linux eight packages per format and macOS four, so a machine can leave out
 the runtime of a GPU it does not have (Linux).** On Linux and Windows
 the engine, llama.cpp, is packaged apart from the framework, under its own name and version
 (`PLAN.md` step 11, R12): on Windows llama.cpp's own MSI holds the engine and all its GPU runtimes,
@@ -32,7 +32,7 @@ and per user on macOS.
 | --- | --- | --- |
 | Windows | The framework's MSI | `private-ai-framework-v<framework>-x64.msi` (`arm64` on an ARM build) |
 | Windows | llama.cpp's MSI, with its GPU runtimes | `llama.cpp-v<release>-x64.msi` (no `+pai<N>`; `arm64` on an ARM build) |
-| Linux | The framework: `config`, `cli`, `bff`, `core` | `private-ai-framework-<package>-v<framework>-amd64.deb`, `-x86_64.rpm` (`arm64`, `aarch64` on ARM) |
+| Linux | The framework: `cli`, `bff`, `core`, `gateway` | `private-ai-framework-<package>-v<framework>-amd64.deb`, `-x86_64.rpm` (`arm64`, `aarch64` on ARM) |
 | Linux | The engine, `llama.cpp` | `llama.cpp-v<release>+pai<N>-amd64.deb`, `-x86_64.rpm` (the same on ARM) |
 | Linux | Its runtimes, `llama.cpp-rocm`, `-cuda`, `-vulkan` | `llama.cpp-<sdk>-v<sdk version>-amd64.deb`, `-x86_64.rpm` (the same on ARM) |
 | macOS | The engine `llama.cpp` and `llama.cpp-vulkan`; the framework's `config`, `cli`, `core` | `llama.cpp-v<release>-arm64.pkg`, `llama.cpp-vulkan-v<sdk version>-arm64.pkg`, `private-ai-framework-<package>-v<framework>-arm64.pkg`: [the macOS page](build-macos.md) |
@@ -264,12 +264,10 @@ The app directory wins the DLL search order, so they go in `bin\`.
 
 ### The `.deb` and `.rpm` (Linux)
 
-**`xtask package` builds seven packages per format from one staged tree, about 3.8 GiB installed with all
+**`xtask package` builds eight packages per format from one staged tree, about 3.8 GiB installed with all
 of them.** `--deb` or `--rpm` builds one format. `xtask package llama` packages the engine and its three
-runtimes alone, `xtask package framework` the framework's three alone; the other product's files in
-`dist/` are left as they are (three framework and four engine packages per format, fourteen in all; the
-same split ran on this machine on 2026-11-14, when the framework had a fourth, `config`, and the
-totals were four, four and sixteen). It
+runtimes alone, `xtask package framework` the framework's four alone; the other product's files in
+`dist/` are left as they are (four framework and four engine packages per format, sixteen in all). It
 checks first what the product needs and refuses without it: the engine `llama-server` in
 `llama.cpp-cmake/bin/`, the framework `pai`, `pai-manager` and `pai-bff` in
 `cargo-target/release/`. It also refuses, for the framework, a built `pai --version` that
@@ -287,11 +285,14 @@ RUNPATH described below.
 | --- | --- | --- | --- |
 | `private-ai-framework-cli` | `pai` (the command line), the benchmark method; no graphics library | `<framework>` | not measured |
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user | `<framework>` | not measured |
+| `private-ai-framework-gateway` | `pai-gateway` (`/usr/libexec/private-ai/`), `private-ai-gateway.service`, the sysusers.d entry of its user `private-ai-gateway`, and the conffile `/etc/private-ai/gateway.ini` (`Listen`, `Source`); requires no other framework package | `<framework>` | not measured |
 | `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
 | `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.1.0+pai4` | not measured |
 | `llama.cpp-rocm` | The ROCm libraries with RCCL, and the kernel stores | The SDK's, `10.1.0` | 831 / 922 MiB |
 | `llama.cpp-cuda` | The CUDA libraries and NCCL | `<cuda>+nccl.<nccl>`, `13.5.0+nccl.2.32.3` | 655 / 675 MiB |
 | `llama.cpp-vulkan` | The Vulkan loader | The SDK's, `1.4.363.1` | 2 / 2 MiB |
+
+The gateway's package is **shipped disabled**: install and upgrade start nothing (an upgrade restarts it only while it runs), and removal disables and stops it. Its `gateway.ini` is declared a conffile in `DEBIAN/conffiles`, so a removal that keeps conffiles (`dpkg -r`, not `--purge`; dpkg's rule, not run here) leaves the file, and the manager still reads its `Listen` to keep that address from its instances and the web service (`check_binding`). The `.rpm` declares it `%config(noreplace)`; its removal was not run. How to use it: [crates\README.md](../crates/README.md#the-gateway-pai-gateway-linux).
 
 The runtimes' sizes are of the v1.0.0 build (framework 2.4.0), as `xtask package` printed them, rounded
 up to the MiB: they hold the same files as then. The framework's packages and `llama.cpp` divide 2.4's
