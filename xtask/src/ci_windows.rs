@@ -848,6 +848,45 @@ fn prerequisites_script_leaves_powershell_alone_under_minimal() {
     );
 }
 
+#[test]
+fn prerequisites_script_does_not_upgrade_openssl_under_minimal() {
+    let script = read(PREREQ);
+    let lines: Vec<&str> = script.lines().collect();
+    let code = |l: &str| !l.trim_start().starts_with('#');
+    let capture = lines
+        .iter()
+        .position(|l| code(l) && l.contains("foreach ($p in $wingetPackages)"))
+        .unwrap_or_else(|| panic!("{PREREQ}: no capture loop over `$wingetPackages`"));
+    let upgrade = capture
+        + lines[capture..]
+            .iter()
+            .position(|l| code(l) && l.contains("foreach ($p in $present)"))
+            .unwrap_or_else(|| panic!("{PREREQ}: `$present` is never iterated"));
+    let dropped = lines[capture..upgrade].iter().any(|l| {
+        code(l)
+            && l.contains("$Minimal")
+            && l.contains("$present =")
+            && l.contains("ShiningLight.OpenSSL.Dev")
+    });
+    assert!(
+        dropped,
+        "{PREREQ}: under -Minimal ShiningLight.OpenSSL.Dev is not dropped from `$present` \
+         before line {}: the script upgrades the OpenSSL already on the runner",
+        upgrade + 1
+    );
+    let dropped_from_list = lines.iter().any(|l| {
+        code(l)
+            && l.contains("$Minimal")
+            && l.contains("$wingetPackages =")
+            && l.contains("ShiningLight.OpenSSL.Dev")
+    });
+    assert!(
+        !dropped_from_list,
+        "{PREREQ}: under -Minimal ShiningLight.OpenSSL.Dev leaves `$wingetPackages`: a missing \
+         OpenSSL would not be installed"
+    );
+}
+
 /// The body of a PowerShell function, from `function <name> {` to the next
 /// line that is a lone `}` at column 0.
 fn ps_function<'a>(script: &'a str, name: &str) -> &'a str {

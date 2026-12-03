@@ -40,7 +40,8 @@
 # AMD, NVIDIA or LunarG, for the CI-only build of `xtask configure --minimal`
 # (docs\build-compiling.md, "The minimal build"). It also leaves PowerShell 7
 # alone: the script runs in pwsh.exe, and upgrading it under the running shell
-# kills the run. WiX, OpenSSL, sccache and Rust are handled as without it.
+# kills the run. WiX, sccache and Rust are handled as without it; an OpenSSL
+# already installed is left as it is (missing, it is installed as without it).
 #
 # Without winget (a CI runner image may lack it) the winget packages are
 # neither checked nor installed, and the run goes on with what is there.
@@ -549,6 +550,9 @@ foreach ($p in $wingetPackages) {
     $before[$p.Id] = $v
     if ($v) { $present += $p } else { $missing += $p }
 }
+# Under -Minimal an OpenSSL already installed is left as it is: its vendor download
+# is slow enough to hang CI, and the copy installed is enough for the build.
+if ($Minimal) { $present = @($present | Where-Object { $_.Id -ne 'ShiningLight.OpenSSL.Dev' }) }
 $rocmBeforeDir = Get-RocmActiveDir
 $rocmBefore    = Get-RocmDirVersion $rocmBeforeDir
 $rocmOnDisk    = Get-RocmInstalled
