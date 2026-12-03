@@ -45,6 +45,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Mutants only for security code (the manager's checks and permissions, the bff's guards and sessions,
   what root reads); elsewhere the red-before-green proof is enough. Never accept "mutant equivalent"
   without the input that shows it.
+- Never resume a coder on a file while the tester holds in-place mutants of it: the restore copies the old file
+  over the fix and both report green (M5g's clock, 2026-12-03). Read the file before the commit.
 - A fe scratch copy for mutants needs a sibling `crates` symlink (tests read
   `crates/core/strings/en_US.toml`) and a `node_modules` symlink.
 - Templates of every fe prompt used so far: git-ignored `build/oc/`; designer review stubs:
