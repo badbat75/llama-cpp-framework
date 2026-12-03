@@ -1640,7 +1640,7 @@ version) and a navigation of hosts holding their instances.
   deadline, as `GET /api/version`):
 
       {"name": "<host name>", "api": "/api", "version": "2.99.1",
-       "engines": [{"engine": "llama.cpp", "version": "1:1.0.0+pai2",
+       "engines": [{"engine": "llama.cpp", "version": "1:1.1.0+pai3",
                     "backends": [{"name": "cuda", "version": "13.5.0+nccl.2.32.3"},
                                  {"name": "rocm", "version": "10.1.0"},
                                  {"name": "vulkan", "version": "1.4.363.1"}]}]}
@@ -3048,7 +3048,7 @@ today. Only a session reaches the route, so an anonymous visitor cannot make the
 **(3) The token: public repos first.** The first slices send none: a gated, private or missing repo
 answers HF's 401, 403 or 404, all one refusal `hf-repo-unavailable` (args: the repo). The token waits
 for item 13's machine-wide state, because llama-server needs the same token when it fetches an
-`hf-repo` at load: the proposal then is one secret the manager owns (beside `bff.ini`'s secret, root
+`hf-repo` at load (the design is (9), which replaces the rest of this sentence): the proposal then is one secret the manager owns (beside `bff.ini`'s secret, root
 and `private-ai-bff` read, written only through the manager by `configure`), handed to the instances
 as `HF_TOKEN` in their environment and to the bff's curl on stdin, never in an argv or a reply.
 
@@ -3147,58 +3147,209 @@ by folder (superseded on 2026-11-21 by "One models folder for every engine": M3 
    folder of the `default` instance's server profile.
 3. **A mirror**: Hugging Face only (fixed endpoint); or an endpoint the administrator sets in `bff.ini`.
 
-**(9) M5: the Hugging Face token by authentication (proposed, 2026-11-21).** The user's words
-(translated): "Of course the token towards Hugging Face will then be handled through authentication."
+**(9) M5: the Hugging Face token by authentication: accepted (user, 2026-12-03), not built.** The
+user's words (translated, 2026-11-21): "Of course the token towards Hugging Face will then be handled
+through authentication." Their answers (2026-12-03): the device code flow; the scope `gated-repos` only;
+one public OAuth app of the project, its client id the default and `bff.ini` overriding it; one account
+per node. `pai`'s own downloads keep the user's own `HF_TOKEN` and never read the node's. This text
+replaces the proposal of 2026-11-21, including its `LoadCredential=` and its bff-readable `hf.ini`.
 
-What Hugging Face offers (huggingface.co/docs/hub/oauth and huggingface.co/.well-known/openid-configuration,
-read 2026-11-21): the authorization code flow with PKCE (`S256` only), the **device code** flow
-(`/oauth/device`, then `/oauth/token`), the `refresh_token` grant, and public apps with no client secret.
-A `redirect_uri` must match a registered one exactly, except an `http` loopback URI, where any port is
-accepted. The scopes this needs: `gated-repos` (public gated repos the user was granted) and, only
-for private repos, `read-repos` (the user's own, and those of the organizations picked at consent). The
-metadata names **no revocation endpoint**, and the page states no access token lifetime for these
-flows (the token exchange's is 8 hours, with no refresh token).
+**Facts, read on 2026-12-03** (huggingface.co/docs/hub/oauth, .../hub/security-tokens,
+huggingface.co/.well-known/openid-configuration, the huggingface_hub client `utils/_oauth_device.py` and
+`utils/_auth.py` on its main branch, RFC 8628; "seen" is a request sent that day).
 
-| Option | Cost | Risk | Verdict |
+| Fact | Source |
+| --- | --- |
+| `POST /oauth/device` (`client_id`), then `POST /oauth/token` (`grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`); a public app sends no secret; an app can be created without one | docs/hub/oauth |
+| The reply's `interval` may be missing (5 s), `expires_in` 900 s in the client's fallback and in the CLI guide; `authorization_pending` and `slow_down` (+5 s) go on, `expired_token`, `access_denied` and any other code stop; timeouts and 5xx back off and go on until the code expires | RFC 8628 3.2, 3.5; huggingface_hub |
+| `{"error":"invalid_client"}` 400 from `/oauth/device` with an unknown client id; `{"error":"invalid_grant"}` from `/oauth/token` with an unknown device code | seen |
+| `grant_type=refresh_token`, `refresh_token`, `client_id`; the answer may carry a new refresh token (else the old one stays); `invalid_grant` means expired or revoked; the client refreshes when less than 24 h are left and retries a transient failure after 5 min | huggingface_hub |
+| Access token lifetime of the device flow: **not documented** (`expires_in` in the answer is the truth); the 8 hours in the docs are the token exchange's | unverified, measured at the first real connect |
+| `scope` in the device request: optional in RFC 8628 3.1; Hugging Face's docs and client send none. Whether a requested `scope` is honoured: unverified | as said |
+| `POST /api/credentials/revoke` `{"credentials":[...]}`, no `Authorization`: revokes OAuth access and refresh tokens, a refresh token takes its access tokens along; the account is notified by email | docs/hub/security-tokens (the metadata lists no revocation endpoint; this one is not OAuth's) |
+| An OAuth token starts with `hf_oauth_`; a malformed one answers "Invalid Compact JWS", so it is a JWT (inferred) | docs; seen |
+| **A bad token is 401 even on a public repo** (`/api/models/<public>/refs`: 401 with a bad token, 200 with none) | seen |
+| **A gated repo answers 401 to an anonymous `/refs`** (three repos) | seen |
+| `GET /api/whoami-v2` takes the OAuth token; it is heavily rate limited. Whether it names the user with `gated-repos` alone: unverified | docs/hub/oauth; huggingface_hub `whoami` |
+
+**llama.cpp's gap (v1.1.0, and master on that day).** `common/hf-cache.cpp` `is_valid_hf_token` takes
+`hf_` plus alphanumerics, 37 to 256 bytes. An `hf_oauth_` JWT fails it (underscore, dots, likely the
+length), so `api_get` lists **without** the token ("invalid token, authentication disabled") and a gated
+repo's listing is 401. The file transfer (`download.cpp` 349) sends the token unchecked. So `HF_TOKEN`
+alone does not make a gated `hf-repo` download work: the engine needs a patch (M5f). The router copies
+its environment at its start (`server-models.cpp` 419) and its models inherit it.
+
+**Where the secret lives.** Two files in the framework's config folder, both written by the manager only,
+temp file created with its final rights, fsync, rename, under `writing`.
+
+| File | Holds | Linux | Windows |
 | --- | --- | --- | --- |
-| **A. "Sign in with Hugging Face" by the device code flow**, from the web UI: the bff asks `/oauth/device` with a public client id, the page shows the code and the link, the administrator approves on huggingface.co from any device, the bff polls `/oauth/token` | Two HF calls and a poll in the bff; one public OAuth app (no secret) | No redirect URI, so it works on any `[Bff] Listen` address, plain HTTP on a LAN included; a code phished to another person grants that person's repos, not ours (the page names the app and the scopes) | **Recommended** |
-| B. Authorization code + PKCE, callback `/api/hf/oauth/callback` | A callback route, `state` bound to the session | The redirect URI must match exactly: a LAN address needs an OAuth app registered per installation; only `http://localhost` works with one shared app | Only if A is refused |
-| C. An administrator pastes a token (a fine-grained read token) | One form | No refresh, no consent screen, the token's scope is whatever was pasted | Fallback, not "authentication" |
+| `hf.ini` | `[Hf]` `AccessToken`, `RefreshToken`, `IssuedAt`, `ExpiresAt` (Unix seconds), `Scopes`, `Account`, `ClientId` (the one that obtained it: a refresh must use it) | `/etc/private-ai/hf.ini`, 0600 root:root | `config\hf.ini`, protected DACL at creation `D:P(A;;FA;;;SY)(A;;FA;;;BA)`: `config\`'s inherited ALL SERVICES read must not reach it |
+| `hf-token` | `[Hf]` `AccessToken`, `ExpiresAt` | `/etc/private-ai/hf-token`, 0640 root:`private-ai` (the pattern of `INSTANCE_GROUP`) | `config\hf-token`, inherits `config\`'s DACL: ALL SERVICES read, so any service on the machine running as a virtual account can read it (a limit, stated) |
 
-- **Where it lives**: one secret per node, item 13's machine-wide state, written only by the manager
-  (`SetHfTokenAs`, `configure`, a current `pai` member): `[Hf]` `AccessToken`, `RefreshToken`,
-  `ExpiresAt`, `Scopes`, `Account` (from `/api/whoami-v2`), in `/etc/private-ai/hf.ini` mode 0640
-  `root:private-ai-bff` (Windows: `%ProgramData%\private-ai\config\hf.ini`, SYSTEM and Administrators
-  full, the bff's service SID read). A new file, so `bff.ini`'s mode and readers do not change.
-- **Who uses it**: the bff's listing (M2, on curl's stdin as today in `hf.rs`) and the instances'
-  downloads of an `hf-repo` (llama-server reads `HF_TOKEN`): the template unit passes the file with
-  `LoadCredential=` and `run-instance` sets `HF_TOKEN` for llama-server from it (Windows: the manager
-  grants the instance's service SID read at create). Never in an argv, a log, a profile or bench.db.
-- **Never to the browser**: `GET /api/hf/account` answers `{connected, account, scopes, expiresAt,
-  state: ok|expired}` only; `POST /api/hf/account` starts the device flow (`{userCode, verificationUri,
-  expiresIn}`) and its poll; `DELETE /api/hf/account` disconnects.
-- **Refresh and revocation**: the bff refreshes shortly before `ExpiresAt` and once on a 401, writing
-  the new pair through the manager; a failed refresh leaves `state: expired` (`hf-token-expired`) and
-  the listing falls back to public repos. A disconnect deletes the file through the manager; since HF
-  lists no revocation endpoint, the page tells the administrator to remove the app in their Hugging
-  Face settings too. A running instance keeps the token it started with until its next start (known
-  limit: a download after expiry is a 401 until a restart).
-- **Slices**: M5a the manager's `hf.ini` and `SetHfTokenAs`/`ClearHfTokenAs` (modes, `pai` only);
-  M5b the bff's device flow, refresh and `/api/hf/account` against a fake HF; M5c `LoadCredential=` and
-  `HF_TOKEN` in `run-instance`; M5d the designer's brief and the page. Each done when its tests pin the
-  above, the token absent from every reply and argv.
-- **Questions for the user** (recommendation first): 1. **Flow**: device code; or authorization code
-  with PKCE (one OAuth app per installation for a LAN address); or a pasted token. 2. **Scopes**:
-  `gated-repos` only; or with `read-repos` for private repos. 3. **The OAuth app**: one public app the
-  project registers, its client id the default in `bff.ini` and overridable; or each administrator
-  registers their own. 4. **Whose account**: one Hugging Face account per node, shared by every
-  administrator; or one per administrator (needs per-user state, which item 13 rules out).
-- **Addition (2.99.2 re-evaluation, 2026-12-01).** `pai`'s own downloads run as the user. They
-  use the user's own `HF_TOKEN` (environment), never the node's `hf.ini`, which only the manager,
-  the bff and the instances read. M5 comes after UL0 and is not part of its deploy. Questions 1 to
-  4 are still open.
+Both are kept apart from `bff.ini` and `manager.ini` (0644). `hf-token` is replaced first, then `hf.ini`;
+a clear removes `hf-token` first. A crash between the two leaves an access token the instances may use
+and an older pair; the next refresh rewrites both.
+
+Alternatives not taken: `LoadCredential=` with an absolute path (the unit is in the **engine's** package,
+so every change restarts the instances; a missing absolute path fails the start unless `SetCredential=`
+gives a default; the same user reads it in the end; Windows has none). `LoadCredential=` of the whole
+`hf.ini` would also hand llama-server the refresh token. The manager refreshing: it would put an
+internet client in the root process.
+
+**Verbs** (D-Bus and pipe, bff account only; every one else `NotAuthorized`; the log names the verb and
+`hf.ini`, never a value; in the requests the tokens are `pai_core::hf::Token`, whose `Debug` is `***`).
+- `SetHfTokenAs(principal, record)`: `configure`, a current `pai` member. Replaces whatever is there.
+- `ClearHfTokenAs(principal)`: same; removing what is absent is ok.
+- `HfCredentials() -> record or none`: `is_bff` with no principal, the one call that answers a secret. No
+  plain form for a `pai` member.
+- `RefreshHfToken(expected, record)`: `is_bff`, no principal (no user is there in the background).
+  `expected` is the SHA-256 hex of the refresh token being replaced; a mismatch or no record is
+  `Changed`, nothing written. It cannot create a record and keeps `Account` and `ClientId`.
+- The manager judges each record: tokens ASCII graphic, no quote, backslash, `;` or `#`, at most
+  8192 bytes; times are integers, `IssuedAt < ExpiresAt`; `ClientId` `[A-Za-z0-9-]{1,64}`; `Account`
+  `[A-Za-z0-9._-]{0,96}`; `Scopes` only `gated-repos`, `openid`, `profile`. Refusal `hf-token-invalid`
+  with no args (an arg could carry the token).
+
+**The client id.** `pai_core::hf_account::DEFAULT_CLIENT_ID: Option<&str>`, `None` until the user has
+registered the app; `bff.ini` `[Hf] ClientId` overrides it (blank is unset; read at each start of a flow,
+so no restart). Unset or malformed: `POST /api/hf/account` is 409 `hf-client-id-missing` /
+`hf-client-id-invalid`, nothing sent. A client id is public, not a secret.
+
+**The bff's outbound calls** go through its own runner (`curl -q -sS -K -`, https only, no `-L`, the
+fixed endpoint, 10 s / 20 s, 16 MiB). New `bff_curl_post_config(url, body, content type)`: the body is a
+`data-raw` line **on stdin**, values percent-encoded by us and passed through `curl_value`; only
+`oauth/device`, `oauth/token`, `api/whoami-v2` (GET) and `api/credentials/revoke` are asked. `verification_uri`
+must begin `https://huggingface.co/`, else 502 `hf-bad-answer`. Answer bodies are parsed, never logged.
+
+**Routes** (behind a session; the mutating ones under the existing `Origin`/`Host` guard).
+- `GET /api/hf/account` -> `{configured, connected, account, scopes, expiresAt, state, flow}`; `state`
+  `none|ok|refresh-failed|expired`; `flow` `null`, `{"state":"other"}` for another session's, or the
+  owner's `{state: pending|denied|expired|failed, key, userCode, verificationUri, expiresIn}`. Never a
+  token or a device code. The page polls this read; it moves no idle deadline.
+- `POST /api/hf/account` (empty body) -> 202 and the owner's `flow`; a second press in the same session
+  answers the same flow with no request; another session's pending flow is 409 `hf-flow-running`.
+- `DELETE /api/hf/account/flow`: the owner cancels; 204; another's is 409 `hf-flow-running`.
+- `DELETE /api/hf/account`: reads the record, `ClearHfTokenAs`, then revokes the **refresh** token
+  best-effort (200 `{"revoked": bool}`; the local clear stands either way). The page says Hugging Face
+  sends an email, and with `revoked: false` says to remove the app in the Hugging Face settings.
+- Keys: the two above, `hf-flow-running` 409, `hf-flow-denied`, `hf-flow-expired`, `hf-flow-ended`,
+  `hf-flow-failed`, `hf-scope-too-wide`, `hf-bad-answer` 502, `hf-unreachable` 504, `hf-tool-missing`
+  503, `hf-client-rejected` (HF's `invalid_client`), 502.
+
+**The flow.** One per bff process, in memory: the session id, the principal, the device code, the
+interval, the deadline (`expires_in`, capped at 900 s). One background task polls: it waits the interval
+(5 s at least) **before** each request, adds 5 s on `slow_down`, doubles after a transport failure, stops
+at the deadline. Before each poll and again before the write it checks the session is still there
+(without renewing it) and the flow is still this one (an id), so a cancel or a sign-out ends it. On
+success: the answer's `scope` (absent means as requested, RFC 6749 5.1) may hold only the three
+scopes above, else the tokens are revoked and the flow is `hf-scope-too-wide`; `expires_in` and
+`refresh_token` must be there, else `hf-bad-answer`; one `whoami-v2` for the name (its failure leaves `Account`
+blank, still connected); then `SetHfTokenAs` with the session's user: a user who has left `pai` is
+refused and the tokens are revoked. A bff restart drops the flow: press again. The request sends
+`scope=gated-repos`; if HF refuses the field at the first real connect, it goes (the app's own scopes
+then decide and the check above still holds).
+
+**Refresh.** One task and one lock in the bff: at start and every 5 min, when
+`ExpiresAt - now < min(24 h, (ExpiresAt - IssuedAt) / 2)`. Under the lock it re-reads `HfCredentials`,
+asks HF, writes with `RefreshHfToken`. `Changed` (a disconnect or a new connect meanwhile): the new pair
+is revoked when no record or another account's record is there, and dropped. `invalid_grant`: `state` `refresh-failed` in
+memory, no more tries for that refresh token; the access token is used until `ExpiresAt`, then `expired`.
+Any other failure: the next tick. If HF rotated the pair and the bff died before the write, the refresh
+token is lost: it ends `expired` and the administrator connects again (accepted; nothing leaks).
+
+**The listing** (M2, and the saves that read it) sends the access token only while `now < ExpiresAt`.
+A 401 or 403 with the token is asked **once more without it**, because a bad token breaks public repos
+too; the second answer stands. The tree cache is emptied on connect and on disconnect, and by a disconnect made while a read
+runs (a generation number), so no gated listing outlives the account. One account per node: every
+signed-in administrator sees the gated listings it opens (the user's choice).
+
+**The instances.** `run-instance` (never `save-slots`, `wait-ready` or the probes) reads `hf-token` and
+sets `HF_TOKEN` on llama-server's command when the file is readable, `ExpiresAt` is in the future, and
+the environment has no `HF_TOKEN`, `MODEL_ENDPOINT` or `HF_ENDPOINT` (an administrator's own token wins;
+a mirror must never be sent it). Any other case starts the server with no token and one journal line
+keyed, no value. It is environment only: not in the argv, `launch@<id>.ini`, the `applied` record, the
+shown command line, so nothing becomes `pendingRestart`. Known limit: a running router keeps its
+token; after its expiry **new** downloads, public ones included, are 401 until a restart (cached models
+still load: `get_repo_commit` catches and the cache answers). The manager restarts nothing for it.
+If the measured lifetime is under 24 h, stop before M5g: the patch must then read the file per request.
+
+**Threats.**
+
+| Attacker | Can | Cannot |
+| --- | --- | --- |
+| Another local user | nothing: 0600, 0640, `ps` shows no secret (stdin, environment) | read a token; call a verb (`is_bff`) |
+| A web visitor without a session | nothing (401) | start, see or cancel a flow |
+| Another administrator | disconnect, connect their own account, list with the node's | see the user code of a flow they did not start |
+| A compromised instance (`private-ai`) | read the access token (gated-repos, public gated repos only, until it expires) | refresh it; read `hf.ini` |
+| A compromised bff | use the account until disconnected; it already vouches for any `pai` member | reach another host through our curl profile by a redirect |
+| A phisher who makes an administrator approve a code | connect the **victim's** account to the phisher's node (RFC 8628 5.4); the approval page names the app | reach this node |
+| HF, or whoever breaks TLS, answering badly | a 502 | a redirect, a foreign `verification_uri`, an unbounded body, a wider scope |
+| root, Administrators, LocalSystem | everything (accepted) | |
+
+Secrets also cross the system bus (manager to bff): only root may monitor it (dbus-daemon, BecomeMonitor).
+Plain HTTP on a LAN `Listen` exposes the session cookie as today; the user code seen there is useless
+without the session, a captured session can disconnect or connect another account.
+
+**Packaging.** No conffile, no `bff.ini` change on upgrade, no unit change for the bff (it already goes
+out on 443 and asks the manager on the bus; `hf.ini` needs no file access) or for the instances. Upgrades
+keep both files. Deb: the core's `postrm purge` removes the two files (today purge keeps the whole
+configuration: the exception is the secret). Rpm: `%postun` on the last erase (`$1` 0) removes them, rpm
+having no purge. Windows: an uninstall **keeps** them (a MajorUpgrade uninstalls first, so a
+`RemoveFile` would sign the node out at each upgrade); the docs say to disconnect first. A downgrade to a
+release without M5 leaves both files unread. macOS: no manager and no bff, so none of this; `pai` reads
+the user's `HF_TOKEN`.
+
+**Slices**, in order; each deployable alone, before the client id exists included.
+- **M5a** (`pai-core`: new `hf_account.rs`, `hf.rs`, `bff_cfg.rs`; pure). The record's parse, render and
+  rules; `ClientId` from a `bff.ini` text; `bff_curl_post_config`; the parsers of the device, token,
+  refresh, whoami answers; `poll_step` (interval, errors) and `refresh_due`. Red first: each row of the
+  facts' error codes; a token with a newline or a quote refused; a wider scope refused; the config's
+  `data-raw` never in an argv; `Debug` of every type shows `***`. Done when: those pass.
+- **M5b** (`pai-manager` `service.rs`, `dbus.rs`, `pipe.rs`; `pai-core` `client.rs`, `client/*.rs`,
+  `checks.rs` key, `cli.toml`). The four verbs, the two files. Red first: modes 0600 and 0640 with the
+  group, no wider temp file; a non-bff caller, a non-member principal and a malformed record each refused
+  with nothing on disk; `RefreshHfToken` with a stale hash is `Changed`, with no record creates none;
+  clear is idempotent; no value in the action log; both transports. Windows: the SDDL pinned as text,
+  type-checked. Done when: those pass.
+- **M5c** (`pai-bff` `hf.rs`, new `hf_account.rs`, `lib.rs`, `main.rs`). `GET` and `DELETE
+  /api/hf/account`, the refresh task, the token in the listing. Red first, against a fake HF and a fake
+  manager with a fake clock: a listing carries the token on stdin and not in the argv; 401 with it is
+  asked once without; expired is not sent; a refresh happens once under two ticks; a disconnect during a
+  refresh writes nothing and revokes; `invalid_grant` is asked once; the cache is emptied; no reply or
+  captured stderr holds a token; no session is 401. Done when: those pass; on this node the account reads
+  `configured: false`, and public listings work as before.
+- **M5d** (`pai-bff` `hf_account.rs`, `session.rs` peek). The device flow. Red first: an unset client id
+  is 409 and sends nothing; two presses send one request; another session gets 409 and no code; a
+  `slow_down` waits longer; a sign-out, a cancel, the deadline each end it with no write, an answer that
+  lands after them included; a too wide scope revokes; a refused principal revokes; a foreign
+  `verification_uri` is 502. Done when: those pass.
+- **M5e** (`fe`, the contract). The designer's brief, then the page: connect, the code and link with
+  Copy, waiting, connected with the account (or none), refresh failed or expired with Connect again,
+  disconnect, not configured. Done when: the designer's review; the UX states are in `STATES`.
+- **M5f** (`patches/llama.cpp/0007-hf-oauth-token.patch`, its README entry, `LLAMA_CPP_REVISION` 4).
+  `is_valid_hf_token` also takes `hf_oauth_` plus `[A-Za-z0-9._-]`, at most 8192 bytes; the old rule
+  unchanged; still no control character. Done when: the patch applies to the built tag and an
+  `hf_oauth_` string reaches `/refs` (a local stub endpoint with `MODEL_ENDPOINT`). The engine's package
+  restarts the instances: the user's go-ahead, not the standing one. Upstreaming is the user's call.
+- **M5g** (`pai-core` `hf_account.rs`, `launch.rs`; `pai-manager` `manager.rs`). `HF_TOKEN` in
+  `run-instance`. Red first: set when valid; absent when expired, unreadable, malformed, or with any of
+  the three variables present; argv, `applied`, the shown command line unchanged. Safe alone; useful for gated repos only with M5f's engine installed.
+- **M5h** (`xtask` `system_files.rs`, package tests; docs agent). The purge and erase lines; the guides,
+  the drawn views, `AGENTS.md`. Red first: the script text removes exactly the two files, on purge and
+  not on remove or upgrade.
+- **M5i, the real check** (the user): connect on this node, note `expires_in`, `scope`, whether
+  `whoami-v2` names the account, one gated listing and (M5f, M5g) one gated download; disconnect.
+
+**The user's**: 1. register the app (huggingface.co/settings/applications/new: no secret, scope
+`gated-repos`; a redirect URI if the form insists, `http://localhost`, never used by the device flow) and give the
+client id, or put it in `bff.ini`; blocks M5i only. 2. The go-ahead for llama.cpp 1.1.0+pai4 (M5f), its
+instance restarts. 3. Accept the terms of one gated GGUF repo with that account, for M5i.
 
 ### One models folder for every engine (user, 2026-11-21): accepted (user, 2026-11-21), `/var/lib/private-ai/models`
+
+**Status**: installed on this node on 2026-12-03 with the migration (framework at 83679d3f, llama.cpp
+1.1.0+pai3), `[Node] ModelsDir = /mnt/data/llama.cpp`; Windows ran in CI only.
 
 The user's words (2026-11-21, translated): one models folder per node shared by every engine
 (llama.cpp now, Strata later), and `[Server] ModelsDir` leaves the server profiles ("unica e basta").
@@ -3252,7 +3403,8 @@ for a new folder, listable), an `o::x` ACL line (replaces the `other` entry, so 
 | instance start, llama.cpp's unit with F4b | 0755 | unchanged |
 | instance start on an older unit (`StateDirectory=private-ai ...`, 1.1.0+pai2) | **0750** | 0750 |
 
-The last row is today's behaviour and no framework package can stop it: llama.cpp's package first (the
+The last row is the behaviour up to 1.1.0+pai2 (this node runs 1.1.0+pai3 since 2026-12-03: the old
+unit's last stop set 0750 once more, put back to 0755 by hand, and the new unit leaves it) and no framework package can stop it: llama.cpp's package first (the
 install order of the reslice), then the core. The data root `.local/share/private-ai` is still a
 `StateDirectory=` at 0750, so systemd re-applies that at each instance start even where an admin opened
 the tree: the snapshots under it are reachable by others until the next start only. What an admin
@@ -4607,6 +4759,10 @@ built whole beside it, called by tests only. Two last slices call it.
     say so. **Yes.** It must be installed before or with M7.
 15. **F3b** (`pai-cli`): as (7) item 8; its refusal names `manager.ini`, which is already read.
     **Yes.**
+16 to 19 were built and installed on this node on 2026-12-03 (framework at 83679d3f, after llama.cpp
+1.1.0+pai3; the result: `PLAN.md` step 10, 2.99.2 item 5). Their notes on not installing are as
+written before.
+
 16. **M7, the wire of the profiles** (`pai-manager`). `start_up` (3300) runs, after `migrate_model`
     and before the renders, M2, M3, M1, M4 under `writing`; a failure is reported as a migration
     failure, leaves the rest alone and **skips M8**. The Windows CI steps that look for
@@ -4624,7 +4780,8 @@ built whole beside it, called by tests only. Two last slices call it.
     two entries call it after the name is owned, and the loop's fixtures pass through it. **Not
     alone**: it stops and starts the running instances.
 
-**Deployable**: 1 to 15 each on their own, in order. 16 to 19 are the migration. Main is
+**Deployable** (done: the migration is installed here since 2026-12-03, so main is deployable): 1 to 15
+each on their own, in order. 16 to 19 are the migration. Main was
 undeployable only from 16's commit to 19's, and 16 to 19 are small. The two wires can also be two
 deploys (a question below).
 
@@ -4633,14 +4790,15 @@ the map, the apply repeats to the same bytes; the map gone, done. Instances: `Re
 resumes from 3; `RekeyFrom` in a new section resumes from 8. A map or a `Rekey*` key
 is the only state, and both are on disk before the step they guard. The manager never draws twice.
 
-**What the deploy must check on this machine first (read-only, seen 2026-12-02).**
+**What the deploy had to check on this machine first (read-only, seen 2026-12-02; history since the
+deploy of 2026-12-03).**
 
 | Fact | Seen | What must hold |
 | --- | --- | --- |
 | Instances | `default` (label embedding, port 8581) active and enabled; `inkling` (label llm, port 8580) inactive and not enabled | Re-read `systemctl list-units 'llama.cpp@*' --all` and the `wants/` links; the result must have the same one running and enabled |
 | Ports | 8580 and 8581 listen; `default` holds 8581, and 8580's process is not readable without root (`inkling` is inactive and `maya-hip` active) | Nothing re-keyed may be started on 8580 |
 | Strata | `/etc/systemd/system/strata.service` has `After=llama.cpp.target`; disabled. `maya-hip` (active) and `maya-cuda` (inactive) order on `network-online.target` only; no unit file names `llama.cpp@default` | Unchanged |
-| The stop | The installed unit has `TimeoutStopSec=300` and no `SuccessExitStatus=`: S2 and F4b are in no installed package (`llama.cpp` 1.1.0+pai2) | llama.cpp's package installed first; then `systemctl show` gives 250 s and SIGKILL, and the journal of that stop is read for PLAN item 3 |
+| The stop (met 2026-12-03 with 1.1.0+pai3: 250 s, `SuccessExitStatus=SIGKILL`, both stops clean) | Then: the installed unit had `TimeoutStopSec=300` and no `SuccessExitStatus=`: S2 and F4b were in no installed package (`llama.cpp` 1.1.0+pai2) | llama.cpp's package installed first; then `systemctl show` gives 250 s and SIGKILL, and the journal of that stop is read for PLAN item 3 |
 | Files | `server@embedding.ini`, `server@llm.ini` (0640, not readable without root); no `server@default.ini`; three model profiles; two instance profiles | Their `ModelsDir` read with `sudo` before: equal, or the conflict known. Free space for the backups |
 | State | `state/default` and `state/inkling` under the data root, same filesystem | `ls` after: the new names, the old gone |
 | `applied` | not read | `pendingRestart` false for `default` before the deploy, so a drift afterwards is the deploy's |
@@ -4650,7 +4808,8 @@ is the only state, and both are on disk before the step they guard. The manager 
 then the framework's packages (the migration, one more restart). Installed the other way, or
 together, the engine's postinst may start the old unit name.
 
-**Decisions that are the user's.**
+**Decisions that were the user's** (closed by the deploy of 2026-12-03; 3 is what was
+built, and the user may still change it).
 1. One deploy for 16 to 19 (their words of 2026-11-27: one migration), or two: M7 alone first (files
    only, no restart, renders compared byte for byte), then F3c, F5 and M8. Recommended: two, the same
    day; the data model still changes once.
