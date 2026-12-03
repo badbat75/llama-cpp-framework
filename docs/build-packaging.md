@@ -101,11 +101,11 @@ named by the component: `llama/` for the `llama.cpp` package). `licenses.rs` (`x
 
 **Windows ships two installers: llama.cpp's own MSI and the framework's, which requires it.** Both
 went green in CI run 43651545466 (2026-11-14): built with the minimal engine, installed by `xtask
-install`, their services and web service checked, repaired and uninstalled, every msiexec silent. CI
+install`, their services and web service checked, repaired and uninstalled, every msiexec silent. The latest green run, 47027759709 on 27be8608, also ran the re-key of the profile ids and instances (M7, M8) and the models folder's rights, through both repairs and the uninstall. CI
 does not cover the GPU runtimes and backends, a desktop session or any dialog, a model run or
 an upgrade from an older version. Beyond that run, the `.wxs` files are checked as XML by xtask's tests,
 their custom-action conditions evaluated over install, repair, upgrade, uninstall and downgrade, and
-the Rust is type-checked only. The authoring, the services, the
+the Rust is type-checked only, except the re-key that run 47027759709 ran. The authoring, the services, the
 ACLs and the test plan are in [installer\AGENTS.md](../installer/AGENTS.md).
 
 | | llama.cpp's MSI | The framework's MSI |
@@ -436,7 +436,7 @@ RUNPATH; it has not been repeated with the absolute one.
 
 **The one config file shipped is `core`'s PAM service (below); `llama.cpp` ships its defaults.** The server profile files
 (`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool; the profile's id is generated, `server@<8 hex digits>.ini`, once the manager's re-key of the profile ids has run, M7, built and not installed), the model profile pool
-(`models.ini`), the instance profile pool (`instance-profiles.ini`) and the instance record (`instances.ini`,
+(`models.ini`), the model profile tags (`model-tags.ini`, MT1, written by the manager only), the instance profile pool (`instance-profiles.ini`) and the instance record (`instances.ini`,
 which instance profile each instance runs and the address it listens on) are the
 engine's, in `/etc/llama.cpp/`
 (`paths::engine_config_dir`), which only the manager writes; the framework's own (`bff.ini`) are in
@@ -462,7 +462,7 @@ pool alone hands the manager's migration a written `[default]` with no entries, 
 keeps a profile already written while it strips the moved keys out of `models.ini`, so `default`'s
 placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are
 copied under `$DPKG_ROOT`, the server file 0644 there, the host's groups not asked for. The
-instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: built, not installed). No file is moved
+instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: built, not installed; run in CI on Windows, run 47027759709). No file is moved
 from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
 `~/.config/llama.cpp/` and `~/.local/share/llama.cpp/` there at its first start
@@ -659,3 +659,5 @@ framework's `.deb`s leaves the new files and the rendered `launch@<id>.ini` in p
 is: stop the instances, copy each `<name>.2.99.0` back over `<name>`, remove `instance-profiles.ini`
 and every `launch@<id>.ini`, install the previous framework `.deb`s (the `.deb` command above allows a
 downgrade), start the instances. From `ARCHITECTURE.md` (IP9); not run on a machine.
+
+A lost `instances.ini` after the re-key is a different case, accepted rather than restored by that way: its recovery is in `ARCHITECTURE.md`, the re-key amendment, bullet "A lost `instances.ini`".
