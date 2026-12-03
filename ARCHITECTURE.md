@@ -3230,7 +3230,7 @@ must begin `https://huggingface.co/`, else 502 `hf-bad-answer`. Answer bodies ar
 - `POST /api/hf/account` (empty body) -> 202 and the owner's `flow`; a second press in the same session
   answers the same flow with no request; another session's pending flow is 409 `hf-flow-running`.
 - `DELETE /api/hf/account/flow`: the owner cancels; 204; another's is 409 `hf-flow-running`.
-- `DELETE /api/hf/account`: reads the record, `ClearHfTokenAs`, then revokes the **refresh** token
+- `DELETE /api/hf/account` ("Disconnect" below): reads the record, `ClearHfTokenAs`, then revokes the **refresh** token
   best-effort (200 `{"revoked": bool}`; the local clear stands either way). The page says Hugging Face
   sends an email, and with `revoked: false` says to remove the app in the Hugging Face settings.
 - Keys: the two above, `hf-flow-running` 409, `hf-flow-denied`, `hf-flow-expired`, `hf-flow-ended`,
@@ -3252,15 +3252,58 @@ then decide and the check above still holds).
 
 **Refresh.** One task and one lock in the bff: at start and every 5 min, when
 `ExpiresAt - now < min(24 h, (ExpiresAt - IssuedAt) / 2)`. Under the lock it re-reads `HfCredentials`,
-asks HF, writes with `RefreshHfToken`. `Changed` (a disconnect or a new connect meanwhile): the new pair
-is revoked when no record or another account's record is there, and dropped. `invalid_grant`: `state` `refresh-failed` in
+asks HF, writes with `RefreshHfToken`. `invalid_grant`: `state` `refresh-failed` in
 memory, no more tries for that refresh token; the access token is used until `ExpiresAt`, then `expired`.
 Any other failure: the next tick. If HF rotated the pair and the bff died before the write, the refresh
 token is lost: it ends `expired` and the administrator connects again (accepted; nothing leaks).
 
+Rulings after M5c's security review (2026-12-03):
+- **One short lock for the record** (`record_lock`, apart from the tick's `turn`, never held across a
+  call to HF): the tick holds it around `RefreshHfToken` and its re-read, DELETE around its read and
+  clear, M5d around `SetHfTokenAs`. So a refresh lands before DELETE's read (DELETE revokes the new
+  pair) or after its clear (`Changed`). A re-read after `Ok` would not close that race and is not made.
+- **Any answer but `Ok`** (`Changed`, `Io`, `Unavailable`, a lost answer, the rest alike) puts the new
+  pair in memory as pending, with the digest of the token it replaces, and settles it at once under the
+  lock by a re-read. A tick with a pending pair settles it first and asks HF nothing until it is settled:
+
+  | The re-read | Then |
+  | --- | --- |
+  | the whole pair (access and refresh) is held | landed: drop the pending pair, revoke nothing |
+  | its refresh token is held with another access token, no rotation | not landed: compare-and-swap again at the next tick; never revoke |
+  | the replaced refresh token is held | `hf-token` may already hold the new access token and the old refresh token may be spent: never revoke; compare-and-swap again at the next tick |
+  | no record, or a record of another `Account` or `ClientId` | revoke the pending refresh token, drop the pair |
+  | another pair, same `Account` (both blank included) and `ClientId` | drop without revoking (whether HF ties the grants of one account together is undocumented) |
+  | the re-read fails | stay pending; the next tick |
+
+  Never revoke a refresh token equal to the held one. A pending pair is lost with the process (accepted).
+- **No `refresh_token` in a refresh answer** keeps the old one (RFC 6749 6; huggingface_hub): `pai-core`
+  gets a refresh parser taking the old token; the device flow's keeps requiring one.
+- **`ScopeTooWide` on a refresh**: the new refresh token is revoked when it came and differs from the
+  held one, else the new access token alone; the held tokens are never revoked. Nothing is written and
+  the held refresh token is marked refused (`refresh-failed`). `AnswerError::ScopeTooWide` therefore
+  carries the tokens (M5d revokes them too); their `Debug` is `***`.
+- A 200 that does not parse gives nothing to revoke: the next tick asks again.
+
+**Disconnect.** One blocking task does it all under `WriteState`: take `record_lock`, read the record,
+`may_write`, clear the record, `landed`, release the lock, empty the listing cache (also emptied before),
+take the pending pair if there is one, revoke its refresh token and the read record's. It ends whatever
+the handler does. The handler waits `WRITE_TIMEOUT` (15 s): not asked is 503 and the task never clears;
+asked is 504 and the task goes on; landed waits `HF_TIMEOUT` (25 s) more for `revoked`, then answers 200
+`{"revoked": false}`. `revoked` is the read record's revoke.
+- The read first: `Io` (an unreadable or malformed `hf.ini`) still clears, with `revoked: false`.
+  `NotAuthorized` is the bff's own account refused: 502 `client-not-authorized`, the session stays;
+  `Unavailable` is 503; any other is 502 `client-other`. None of those three clears.
+- The clear's error is re-read only for `Io`, `Unavailable` and a lost answer (`Other`): no record means
+  it landed. Any other error, a record still there, or a failed re-read answers the clear's error and
+  revokes nothing. `NotAuthorized` from the clear is the user's: 403, the session ends.
+- A listing is kept only if its generation is checked under the cache's lock, which `clear` holds when it
+  moves it on.
+
 **The listing** (M2, and the saves that read it) sends the access token only while `now < ExpiresAt`.
 A 401 or 403 with the token is asked **once more without it**, because a bad token breaks public repos
-too; the second answer stands. The tree cache is emptied on connect and on disconnect, and by a disconnect made while a read
+too; the second answer stands. The token's read is bounded at 2 s (`HF_TOKEN_TIMEOUT`, apart from
+`MANAGER_TIMEOUT`): a manager that does not answer by then gives no token and the listing goes on
+anonymously, `HF_TIMEOUT` still bounding the whole. The tree cache is emptied on connect and on disconnect, and by a disconnect made while a read
 runs (a generation number), so no gated listing outlives the account. One account per node: every
 signed-in administrator sees the gated listings it opens (the user's choice).
 
@@ -3321,11 +3364,20 @@ the user's `HF_TOKEN`.
   `configured: false`, and public listings work as before.
   An `Io` answer of `SetHfTokenAs` or `RefreshHfToken` does not mean that nothing was written (M5b's
   review): the bff re-reads `HfCredentials` before it revokes a pair, in M5c and in M5d.
+  Also red first (the rulings under "Refresh" and "Disconnect"): each row of the pending table, a retry
+  after a lost answer that had landed (`Changed`, the whole pair held) revoking nothing; a refresh
+  answer with no refresh token; `ScopeTooWide` revoking no held token; a refresh landing between a
+  DELETE's start and its clear leaves no unrevoked pair, in either order; a handler that timed out still
+  revokes; DELETE with a pending pair; an unreadable record cleared; the bff's own `NotAuthorized` keeps
+  the session; a hung manager does not stop a public listing. `pai-core` `hf_account.rs` changes too.
 - **M5d** (`pai-bff` `hf_account.rs`, `session.rs` peek). The device flow. Red first: an unset client id
   is 409 and sends nothing; two presses send one request; another session gets 409 and no code; a
   `slow_down` waits longer; a sign-out, a cancel, the deadline each end it with no write, an answer that
   lands after them included; a too wide scope revokes; a refused principal revokes; a foreign
-  `verification_uri` is 502. Done when: those pass.
+  `verification_uri` is 502. `SetHfTokenAs` runs under `record_lock`; on an error that the re-read shows
+  did not land: an older record held is written back with `RefreshHfToken` (its own digest; this
+  repairs `hf-token`), none held is cleared with `ClearHfTokenAs`, then the new tokens are revoked; a
+  failed re-read or repair revokes all the same, flow `failed`. Done when: those pass.
 - **M5e** (`fe`, the contract). The designer's brief, then the page: connect, the code and link with
   Copy, waiting, connected with the account (or none), refresh failed or expired with Connect again,
   disconnect, not configured. Done when: the designer's review; the UX states are in `STATES`.
