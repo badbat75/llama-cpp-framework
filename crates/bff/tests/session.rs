@@ -28,10 +28,10 @@
 //!   own, per (user name in lowercase, client address) within the same
 //!   window; refusals plus the checks in flight reaching the limit makes the
 //!   next request 429, and the count expires after the window.
-//! - One check is bounded by the sign-in timeout: a check that has not
-//!   answered by the bound is 503 `session-unavailable`, counts as no
-//!   lockout failure and frees its slot, so the request after it is checked
-//!   and not refused 429.
+//! - One check is bounded by the sign-in timeout: a wait for a permit that
+//!   outlives it is answered 503 `session-unavailable` and its check never
+//!   starts (nothing counted); a check that started holds its slots to its
+//!   end and counts at its end (SI1, ARCHITECTURE.md).
 //! - A check that cannot answer: 503, also no lockout failure (it is the
 //!   bff's failure, not the caller's guess).
 //! - 5 failed attempts for one user from one client address within 60 s
@@ -1164,41 +1164,6 @@ async fn a_check_that_outlives_the_sign_in_timeout_is_unavailable() {
     assert_eq!(a.auth.calls_for("sleepy"), 1, "asked once");
 }
 
-/// A check that times out is the bff's failure and not the caller's guess:
-/// it adds nothing to the lockout, and it gives its slot back.
-/// [`MAX_FAILURES`] of them, and the request after them is still asked and
-/// answered 503, not refused 429.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_timed_out_check_does_not_count_toward_the_lockout() {
-    let a = app_with_sign_in_timeout(FakeAuth::new(accounts()), SIGN_IN_TIMEOUT);
-    for n in 0..MAX_FAILURES {
-        sign_in(&a.router, "sleepy", "right sleepy")
-            .await
-            .assert_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "session-unavailable",
-                json!([]),
-            );
-        assert!(
-            a.auth.calls_for("sleepy") > n,
-            "the request was not checked: {:?}",
-            a.auth.calls()
-        );
-    }
-    sign_in(&a.router, "sleepy", "right sleepy")
-        .await
-        .assert_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "session-unavailable",
-            json!([]),
-        );
-    assert_eq!(
-        a.auth.calls_for("sleepy"),
-        MAX_FAILURES + 1,
-        "checked, not refused 429"
-    );
-}
-
 /// The bound the service uses for one check: a `SIGN_IN_TIMEOUT` const of
 /// 10 s, declared in `src/` and named there again (its value cannot be
 /// waited out in a test; the two tests above pin the effect with a short
@@ -1505,4 +1470,957 @@ async fn the_session_replies_carry_the_framing_and_sniffing_headers() {
     let malformed = send(&a.router, req).await;
     malformed.assert_error(StatusCode::BAD_REQUEST, "session-malformed", json!([]));
     malformed.assert_security_headers();
+}
+
+// ── SI1: the permits and the address cap ────────────────────────────────
+//
+// ARCHITECTURE.md "Sign-in hardening (SI)", SI1, as amended after the review:
+// a check belongs to a task that holds its pair and address slots until it
+// ends and counts at its end (401 or 403); a wait for a permit that outlives
+// the bound never starts a check and counts nothing. At most 8 checks at once;
+// per address 10 failures, 403s and checks in flight within 60 s over every
+// name, then 429 whatever the name; a success never clears the address.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+/// The checks the bff runs at once (the permits).
+const PERMITS: usize = 8;
+
+/// The bound on one check in the permit tests.
+const PERMIT_BOUND: Duration = Duration::from_millis(300);
+
+/// The bounds the address tests give a check: long enough that requests
+/// queued for a permit are still waiting when the test reaches them.
+const HOLD_BOUND: Duration = Duration::from_secs(2);
+const LONG_BOUND: Duration = Duration::from_secs(4);
+
+/// Failures, 403s and checks in flight one address may hold, over every name.
+const ADDRESS_MAX: usize = 10;
+
+/// Ten names for the address tests.
+const TEN: [&str; 10] = ["u0", "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9"];
+
+/// What a gated check answers once the test releases it.
+#[derive(Clone, Copy)]
+enum Answer {
+    Member,
+    Wrong,
+    Refused,
+    Unavailable,
+}
+
+/// An authenticator whose checks block until the test releases them: one
+/// answer on the channel answers one blocked check. `entered` counts the checks
+/// that reached the authenticator, `returned` those that answered. Once
+/// `drain` is set, every check answers 503 at once; dropping the sender frees
+/// the blocked ones as wrong passwords.
+struct GateAuth {
+    entered: AtomicUsize,
+    returned: AtomicUsize,
+    calls: Mutex<Vec<String>>,
+    release: Mutex<Receiver<Answer>>,
+    drain: AtomicBool,
+}
+
+impl GateAuth {
+    fn entered(&self) -> usize {
+        self.entered.load(Ordering::SeqCst)
+    }
+
+    fn returned(&self) -> usize {
+        self.returned.load(Ordering::SeqCst)
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn drain(&self) {
+        self.drain.store(true, Ordering::SeqCst);
+    }
+
+    /// Back to waiting for answers, the unused ones thrown away.
+    fn resume(&self) {
+        let release = self.release.lock().unwrap_or_else(|e| e.into_inner());
+        while release.try_recv().is_ok() {}
+        self.drain.store(false, Ordering::SeqCst);
+    }
+}
+
+impl Authenticator for GateAuth {
+    fn authenticate(&self, user: &str, _password: &str) -> Result<Identity, AuthError> {
+        self.calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(user.to_string());
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let answer = {
+            let release = self.release.lock().unwrap_or_else(|e| e.into_inner());
+            if self.drain.load(Ordering::SeqCst) {
+                Answer::Unavailable
+            } else {
+                release.recv().unwrap_or(Answer::Wrong)
+            }
+        };
+        self.returned.fetch_add(1, Ordering::SeqCst);
+        match answer {
+            Answer::Member => Ok(Identity {
+                user: user.to_string(),
+            }),
+            Answer::Wrong => Err(AuthError::BadCredentials),
+            Answer::Refused => Err(AuthError::NotAdministrator),
+            Answer::Unavailable => Err(AuthError::Unavailable),
+        }
+    }
+}
+
+/// The gate, and the sender that answers its checks.
+fn gate() -> (Arc<GateAuth>, Sender<Answer>) {
+    let (tx, rx) = channel();
+    let auth = GateAuth {
+        entered: AtomicUsize::new(0),
+        returned: AtomicUsize::new(0),
+        calls: Mutex::new(Vec::new()),
+        release: Mutex::new(rx),
+        drain: AtomicBool::new(false),
+    };
+    (Arc::new(auth), tx)
+}
+
+/// Waits, bounded by `DEADLINE`, until `cond` holds: the condition is what the
+/// test waits for, never a fixed delay.
+async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+    let deadline = Instant::now() + DEADLINE;
+    while !cond() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+/// The router over the gate, one check bounded by `bound`.
+fn gated_router(auth: Arc<GateAuth>, bound: Duration) -> Router {
+    pai_bff::session::routes_with_sign_in_timeout(auth, FakeClock::new().clock(), bound)
+}
+
+/// One sign-in from [`CLIENT`], owned so that it can run as a task.
+async fn from_client(router: Router, user: String, password: String) -> Reply {
+    sign_in_from(&router, CLIENT, &user, &password).await
+}
+
+/// A check the test answers: the request starts, its check waits for the
+/// answer, the answer is sent and the reply comes back.
+async fn answered(
+    router: &Router,
+    auth: &GateAuth,
+    release: &Sender<Answer>,
+    user: &str,
+    password: &str,
+    answer: Answer,
+) -> Reply {
+    let before = auth.entered();
+    let task = tokio::spawn(from_client(
+        router.clone(),
+        user.to_string(),
+        password.to_string(),
+    ));
+    wait_until("the check inside the authenticator", || {
+        auth.entered() > before
+    })
+    .await;
+    release.send(answer).expect("the gate is open");
+    task.await.expect("task")
+}
+
+/// Polls until the request is refused 429 with `secs` left. A 429 with other
+/// seconds is retried (checks still ending are counted in a moment); any other
+/// answer is a failure, since a request that is checked counts itself.
+async fn held_for(router: &Router, user: &str, password: &str, secs: u64) -> Reply {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let r = sign_in(router, user, password).await;
+        if r.status == StatusCode::TOO_MANY_REQUESTS && r.json()["args"] == json!([secs]) {
+            return r;
+        }
+        assert!(
+            r.status == StatusCode::TOO_MANY_REQUESTS && Instant::now() < deadline,
+            "not held for {secs} s: {} {}",
+            r.status,
+            r.body
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+/// After the pair's four asked failures and one check that ended (dropped or
+/// late), its next wrong guess is the fifth: asked and answered 401 once the
+/// ended check has left the pair; then a right password is 429.
+async fn the_fifth_guess_is_asked_then_the_pair_is_locked(
+    router: &Router,
+    release: &Sender<Answer>,
+) {
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        release.send(Answer::Wrong).expect("the gate is open");
+        let r = sign_in(router, "alice", "wrong").await;
+        if r.status == StatusCode::UNAUTHORIZED {
+            break;
+        }
+        assert!(
+            r.status == StatusCode::TOO_MANY_REQUESTS && Instant::now() < deadline,
+            "the fifth guess was refused {}: {}",
+            r.status,
+            r.body
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    // A spare answer: were the lock gone, this check would take it and fail.
+    release.send(Answer::Wrong).expect("the gate is open");
+    sign_in(router, "alice", "correct horse")
+        .await
+        .assert_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "session-too-many-attempts",
+            json!([LOCKOUT_SECS]),
+        );
+}
+
+/// Eight checks blocked in the authenticator and two requests waiting for a
+/// permit, all from [`CLIENT`]: ten in flight. Waits until the eight have
+/// entered, then probes from [`CLIENT`] until one is refused 429. A probe is
+/// not one of the ten: it is refused 429 without counting (a refused request
+/// is never checked). A probe that is not refused waits for a permit, counts
+/// as in flight only while it waits, is 503 at the bound and never starts a
+/// check; the loop goes on until a probe is refused.
+async fn fill_the_address(
+    router: &Router,
+    auth: &Arc<GateAuth>,
+) -> (tokio::task::JoinSet<Reply>, Reply) {
+    let mut held = tokio::task::JoinSet::new();
+    for n in 0..ADDRESS_MAX {
+        held.spawn(from_client(
+            router.clone(),
+            format!("u{n}"),
+            "wrong".to_string(),
+        ));
+    }
+    wait_until("8 checks inside the authenticator", || {
+        auth.entered() == PERMITS
+    })
+    .await;
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        let probe = sign_in(router, "probe", "wrong").await;
+        if probe.status == StatusCode::TOO_MANY_REQUESTS {
+            return (held, probe);
+        }
+        probe.assert_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session-unavailable",
+            json!([]),
+        );
+        assert!(
+            Instant::now() < deadline,
+            "the address was never held: {}",
+            probe.body
+        );
+    }
+}
+
+/// Eight checks blocked take every permit: a ninth request waits inside the
+/// bound and is then 503, its check never started.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_ninth_check_waits_for_a_permit_then_is_unavailable() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), PERMIT_BOUND);
+    let mut held = tokio::task::JoinSet::new();
+    for n in 0..PERMITS {
+        held.spawn(from_client(
+            router.clone(),
+            format!("u{n}"),
+            "wrong".to_string(),
+        ));
+    }
+    wait_until("8 checks inside the authenticator", || {
+        auth.entered() == PERMITS
+    })
+    .await;
+
+    let start = Instant::now();
+    let ninth = sign_in(&router, "u8", "wrong").await;
+    let waited = start.elapsed();
+    ninth.assert_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "session-unavailable",
+        json!([]),
+    );
+    assert!(
+        waited >= PERMIT_BOUND / 2,
+        "answered after {waited:?}: refused at once, not held for a permit"
+    );
+    assert_eq!(
+        auth.entered(),
+        PERMITS,
+        "a ninth check started: {:?}",
+        auth.calls()
+    );
+
+    drop(release);
+    while let Some(done) = held.join_next().await {
+        done.expect("task");
+    }
+}
+
+/// A check that ends frees its permit: the request waiting for one is checked
+/// by its own check, not answered 503.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_check_lets_the_next_request_through() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), Duration::from_secs(5));
+    let mut held = tokio::task::JoinSet::new();
+    for n in 0..PERMITS {
+        held.spawn(from_client(
+            router.clone(),
+            format!("u{n}"),
+            "wrong".to_string(),
+        ));
+    }
+    wait_until("8 checks inside the authenticator", || {
+        auth.entered() == PERMITS
+    })
+    .await;
+
+    release.send(Answer::Wrong).expect("a check is blocked");
+    let first = held.join_next().await.expect("a check").expect("task");
+    first.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-bad-credentials",
+        json!([]),
+    );
+
+    let next = tokio::spawn(from_client(
+        router.clone(),
+        "u8".to_string(),
+        "wrong".to_string(),
+    ));
+    wait_until("the ninth request inside the authenticator", || {
+        auth.entered() == PERMITS + 1
+    })
+    .await;
+
+    drop(release);
+    while let Some(done) = held.join_next().await {
+        done.expect("task");
+    }
+    next.await.expect("task").assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-bad-credentials",
+        json!([]),
+    );
+}
+
+/// A check that timed out keeps its permit while it runs on: eight of them in
+/// turn are each 503 at the bound, and a ninth is 503 without a check.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_timed_out_check_keeps_its_permit() {
+    let bound = Duration::from_millis(100);
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), bound);
+    for n in 0..PERMITS {
+        sign_in(&router, &format!("u{n}"), "wrong")
+            .await
+            .assert_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "session-unavailable",
+                json!([]),
+            );
+        wait_until("the timed-out check inside the authenticator", || {
+            auth.entered() == n + 1
+        })
+        .await;
+    }
+
+    sign_in(&router, "u8", "wrong").await.assert_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "session-unavailable",
+        json!([]),
+    );
+    assert_eq!(
+        auth.entered(),
+        PERMITS,
+        "a ninth check started: {:?}",
+        auth.calls()
+    );
+
+    drop(release);
+}
+
+/// A check that outlives the bound is 503 at the bound and keeps its pair and
+/// address slots until it ends: the next request for the pair is 429 while
+/// they are held. Once the five wrong checks have ended, the pair stays held
+/// (429 with the seconds left of its counted failures). Replaces the old
+/// "a timed-out check does not count" pin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_check_that_outlives_the_bound_keeps_its_slot_and_counts_at_its_end() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), PERMIT_BOUND);
+    for n in 0..MAX_FAILURES {
+        sign_in(&router, "alice", "wrong").await.assert_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session-unavailable",
+            json!([]),
+        );
+        wait_until("the check inside the authenticator", || {
+            auth.entered() == n + 1
+        })
+        .await;
+    }
+    sign_in(&router, "alice", "correct horse")
+        .await
+        .assert_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "session-too-many-attempts",
+            json!([LOCKOUT_SECS]),
+        );
+    assert_eq!(auth.calls().len(), MAX_FAILURES, "asked while held");
+
+    for _ in 0..MAX_FAILURES {
+        release.send(Answer::Wrong).expect("the gate is open");
+    }
+    wait_until("the 5 checks ended", || auth.returned() == MAX_FAILURES).await;
+    held_for(&router, "alice", "correct horse", LOCKOUT_SECS).await;
+    assert_eq!(auth.calls().len(), MAX_FAILURES, "asked after they ended");
+}
+
+/// A wait for a permit that outlives the bound: 503, and the check never
+/// reaches the authenticator, not even after a permit frees, and the wait
+/// counts nothing (five of them for one name do not lock it).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wait_that_times_out_never_checks_and_counts_nothing() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), PERMIT_BOUND);
+    let mut holders = tokio::task::JoinSet::new();
+    for n in 0..PERMITS {
+        holders.spawn(from_client(
+            router.clone(),
+            format!("u{n}"),
+            "wrong".to_string(),
+        ));
+    }
+    wait_until("8 checks inside the authenticator", || {
+        auth.entered() == PERMITS
+    })
+    .await;
+
+    for _ in 0..MAX_FAILURES {
+        sign_in(&router, "late", "wrong").await.assert_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session-unavailable",
+            json!([]),
+        );
+    }
+
+    // The holders end and free their permits; a fresh request takes one, and
+    // the timed-out waits are not among the checks. (The answers go to the
+    // blocked checks in the order they reached the gate, so none is left
+    // blocked when the fresh one is answered.)
+    for _ in 0..PERMITS {
+        release.send(Answer::Wrong).expect("the gate is open");
+    }
+    wait_until("the holders ended", || auth.returned() == PERMITS).await;
+    answered(&router, &auth, &release, "fresh", "wrong", Answer::Wrong)
+        .await
+        .assert_error(
+            StatusCode::UNAUTHORIZED,
+            "session-bad-credentials",
+            json!([]),
+        );
+    assert!(
+        !auth.calls().iter().any(|c| c == "late"),
+        "a timed-out wait reached the authenticator: {:?}",
+        auth.calls()
+    );
+
+    // Not counted: the name is checked, not refused 429.
+    answered(&router, &auth, &release, "late", "wrong", Answer::Wrong)
+        .await
+        .assert_error(
+            StatusCode::UNAUTHORIZED,
+            "session-bad-credentials",
+            json!([]),
+        );
+
+    drop(release);
+    while let Some(done) = holders.join_next().await {
+        done.expect("task");
+    }
+}
+
+/// Requests dropped while their wrong checks run: the checks hold the pair
+/// while they run (429 meanwhile), and once they end, the pair is locked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_wrong_checks_lock_the_pair_once_they_end() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), HOLD_BOUND);
+    let mut dropped = tokio::task::JoinSet::new();
+    for _ in 0..MAX_FAILURES {
+        dropped.spawn(from_client(
+            router.clone(),
+            "alice".to_string(),
+            "wrong".to_string(),
+        ));
+    }
+    wait_until("5 checks inside the authenticator", || {
+        auth.entered() == MAX_FAILURES
+    })
+    .await;
+    dropped.abort_all();
+    while dropped.join_next().await.is_some() {}
+
+    sign_in(&router, "alice", "correct horse")
+        .await
+        .assert_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "session-too-many-attempts",
+            json!([LOCKOUT_SECS]),
+        );
+    assert_eq!(auth.calls().len(), MAX_FAILURES, "asked while held");
+
+    for _ in 0..MAX_FAILURES {
+        release.send(Answer::Wrong).expect("the gate is open");
+    }
+    wait_until("the 5 dropped checks ended", || {
+        auth.returned() == MAX_FAILURES
+    })
+    .await;
+    held_for(&router, "alice", "correct horse", LOCKOUT_SECS).await;
+    assert_eq!(auth.calls().len(), MAX_FAILURES, "asked after they ended");
+}
+
+/// The same for dropped 403s: five right passwords of a non-member, dropped
+/// while checked, lock the pair once they end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_refusals_lock_the_pair_once_they_end() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), HOLD_BOUND);
+    let mut dropped = tokio::task::JoinSet::new();
+    for _ in 0..MAX_FAILURES {
+        dropped.spawn(from_client(
+            router.clone(),
+            "carol".to_string(),
+            "plain carol".to_string(),
+        ));
+    }
+    wait_until("5 checks inside the authenticator", || {
+        auth.entered() == MAX_FAILURES
+    })
+    .await;
+    dropped.abort_all();
+    while dropped.join_next().await.is_some() {}
+
+    sign_in(&router, "carol", "plain carol").await.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+    assert_eq!(auth.calls().len(), MAX_FAILURES, "asked while held");
+
+    for _ in 0..MAX_FAILURES {
+        release.send(Answer::Refused).expect("the gate is open");
+    }
+    wait_until("the 5 dropped checks ended", || {
+        auth.returned() == MAX_FAILURES
+    })
+    .await;
+    held_for(&router, "carol", "plain carol", LOCKOUT_SECS).await;
+    assert_eq!(auth.calls().len(), MAX_FAILURES, "asked after they ended");
+}
+
+/// Ten wrong checks of ten names dropped while they run (8 started, 2 waiting
+/// for a permit, all still in flight): the address is held meanwhile, and once
+/// they end, it is held by their failures for every name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_wrong_checks_lock_the_address_once_they_end() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), LONG_BOUND);
+    let mut dropped = tokio::task::JoinSet::new();
+    for name in TEN {
+        dropped.spawn(from_client(
+            router.clone(),
+            name.to_string(),
+            "wrong".to_string(),
+        ));
+    }
+    wait_until("8 checks inside the authenticator", || {
+        auth.entered() == PERMITS
+    })
+    .await;
+    dropped.abort_all();
+    while dropped.join_next().await.is_some() {}
+
+    held_for(&router, "u10", "wrong", LOCKOUT_SECS).await;
+    assert_eq!(auth.calls().len(), PERMITS, "asked while held");
+
+    for _ in 0..ADDRESS_MAX {
+        release.send(Answer::Wrong).expect("the gate is open");
+    }
+    wait_until("the 10 dropped checks ended", || {
+        auth.returned() == ADDRESS_MAX
+    })
+    .await;
+    held_for(&router, "u11", "wrong", LOCKOUT_SECS).await;
+    assert_eq!(auth.calls().len(), ADDRESS_MAX, "asked after they ended");
+}
+
+/// A dropped success clears no failure: four wrong guesses count, the right
+/// password is dropped while its check runs, and the check ends a success
+/// (the handler that asked is gone, so no session and nothing cleared). The
+/// fifth wrong guess is then asked and the pair locks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dropped_success_clears_no_failure() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), HOLD_BOUND);
+    for _ in 0..MAX_FAILURES - 1 {
+        answered(&router, &auth, &release, "alice", "wrong", Answer::Wrong)
+            .await
+            .assert_error(
+                StatusCode::UNAUTHORIZED,
+                "session-bad-credentials",
+                json!([]),
+            );
+    }
+    let before = auth.entered();
+    let success = tokio::spawn(from_client(
+        router.clone(),
+        "alice".to_string(),
+        "correct horse".to_string(),
+    ));
+    wait_until("the success inside the authenticator", || {
+        auth.entered() > before
+    })
+    .await;
+    success.abort();
+    let _ = success.await;
+    release.send(Answer::Member).expect("the gate is open");
+    wait_until("the success ended", || auth.returned() == MAX_FAILURES).await;
+
+    the_fifth_guess_is_asked_then_the_pair_is_locked(&router, &release).await;
+}
+
+/// A late success (its check outlives the bound: 503, no cookie) clears no
+/// failure either: the check's answer comes later and changes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_success_clears_no_failure_and_leaves_no_session() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), HOLD_BOUND);
+    for _ in 0..MAX_FAILURES - 1 {
+        answered(&router, &auth, &release, "alice", "wrong", Answer::Wrong)
+            .await
+            .assert_error(
+                StatusCode::UNAUTHORIZED,
+                "session-bad-credentials",
+                json!([]),
+            );
+    }
+    let before = auth.entered();
+    let late = tokio::spawn(from_client(
+        router.clone(),
+        "alice".to_string(),
+        "correct horse".to_string(),
+    ));
+    wait_until("the success inside the authenticator", || {
+        auth.entered() > before
+    })
+    .await;
+    let reply = late.await.expect("task");
+    reply.assert_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "session-unavailable",
+        json!([]),
+    );
+    assert!(reply.set_cookies.is_empty(), "{:?}", reply.set_cookies);
+
+    release.send(Answer::Member).expect("the gate is open");
+    wait_until("the late success ended", || auth.returned() == MAX_FAILURES).await;
+
+    the_fifth_guess_is_asked_then_the_pair_is_locked(&router, &release).await;
+}
+
+/// Twenty names at once from one address against a closed gate: eight enter
+/// their checks, two wait for a permit (admitted, in flight), and the other
+/// ten are refused 429 with the window (60 s) as the seconds left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn twenty_names_at_once_admit_ten_and_refuse_ten() {
+    let (auth, _release) = gate();
+    let router = gated_router(auth.clone(), LONG_BOUND);
+    let mut burst = tokio::task::JoinSet::new();
+    for n in 0..2 * ADDRESS_MAX {
+        burst.spawn(from_client(
+            router.clone(),
+            format!("n{n}"),
+            "wrong".to_string(),
+        ));
+    }
+    for _ in 0..ADDRESS_MAX {
+        let r = burst.join_next().await.expect("a request").expect("task");
+        r.assert_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "session-too-many-attempts",
+            json!([LOCKOUT_SECS]),
+        );
+    }
+    wait_until("8 checks inside the authenticator", || {
+        auth.entered() == PERMITS
+    })
+    .await;
+    assert_eq!(auth.calls().len(), PERMITS, "a ninth check started");
+
+    // The admitted ten end: their answers are the test's to give.
+    auth.drain();
+    while let Some(done) = burst.join_next().await {
+        let r = done.expect("task");
+        assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    }
+}
+
+/// Ten wrong passwords for ten names from one address: each is asked and
+/// answered 401. Then the address is held for every name, even the right
+/// password of a member, 429 with the window in seconds and nothing asked;
+/// another address still signs in.
+#[tokio::test]
+async fn ten_failures_from_one_address_hold_every_name() {
+    let a = app();
+    for name in TEN {
+        sign_in(&a.router, name, "wrong").await.assert_error(
+            StatusCode::UNAUTHORIZED,
+            "session-bad-credentials",
+            json!([]),
+        );
+    }
+    assert_eq!(a.auth.calls().len(), ADDRESS_MAX, "{:?}", a.auth.calls());
+
+    sign_in(&a.router, "u10", "wrong").await.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+    sign_in(&a.router, "alice", "correct horse")
+        .await
+        .assert_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "session-too-many-attempts",
+            json!([LOCKOUT_SECS]),
+        );
+    assert_eq!(
+        a.auth.calls().len(),
+        ADDRESS_MAX,
+        "asked while the address is held: {:?}",
+        a.auth.calls()
+    );
+
+    let other = sign_in_from(&a.router, "127.0.0.2:51000", "alice", "correct horse").await;
+    assert_eq!(other.status, StatusCode::OK, "{}", other.body);
+}
+
+/// The seconds left are those until the oldest counted attempt leaves. A
+/// refused request (429) adds nothing: were the one at +20 s counted, the
+/// address would still be held at +61 s; it is not, so the next name is asked.
+#[tokio::test]
+async fn the_address_counts_down_from_its_oldest_attempt_and_reopens() {
+    let a = app();
+    for name in TEN {
+        sign_in(&a.router, name, "wrong").await.assert_error(
+            StatusCode::UNAUTHORIZED,
+            "session-bad-credentials",
+            json!([]),
+        );
+    }
+    a.clock.advance(Duration::from_secs(20));
+    sign_in(&a.router, "u10", "wrong").await.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS - 20]),
+    );
+
+    a.clock.advance(Duration::from_secs(41));
+    sign_in(&a.router, "u11", "wrong").await.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-bad-credentials",
+        json!([]),
+    );
+    assert_eq!(
+        a.auth.calls().len(),
+        ADDRESS_MAX + 1,
+        "{:?}",
+        a.auth.calls()
+    );
+}
+
+/// A success never clears the address: nine failures, a right password of a
+/// member signs in (not counted), then the tenth failure is asked and the
+/// eleventh is 429.
+#[tokio::test]
+async fn a_success_does_not_clear_the_address() {
+    let a = app();
+    for name in &TEN[..ADDRESS_MAX - 1] {
+        sign_in(&a.router, name, "wrong").await.assert_error(
+            StatusCode::UNAUTHORIZED,
+            "session-bad-credentials",
+            json!([]),
+        );
+    }
+    let member = sign_in(&a.router, "alice", "correct horse").await;
+    assert_eq!(member.status, StatusCode::OK, "{}", member.body);
+
+    sign_in(&a.router, "u9", "wrong").await.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-bad-credentials",
+        json!([]),
+    );
+    sign_in(&a.router, "u10", "wrong").await.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+}
+
+/// The 403 counts toward the address: ten right passwords of ten non-members
+/// are each asked and answered 403, and the eleventh is 429 with nothing asked.
+#[tokio::test]
+async fn refusals_count_toward_the_address() {
+    let mut list = accounts();
+    for name in TEN {
+        list.push(Account {
+            typed_user: name,
+            password: "plain",
+            answer: Err(AuthError::NotAdministrator),
+            hang: Duration::ZERO,
+        });
+    }
+    let a = app_with(FakeAuth::new(list));
+    for name in TEN {
+        sign_in(&a.router, name, "plain").await.assert_error(
+            StatusCode::FORBIDDEN,
+            "session-not-administrator",
+            json!([]),
+        );
+    }
+    sign_in(&a.router, "alice", "wrong").await.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+    assert_eq!(a.auth.calls().len(), ADDRESS_MAX, "{:?}", a.auth.calls());
+}
+
+/// A check that cannot answer (503) counts toward nothing: ten of them from
+/// one address, then ten names are each asked and answered 401, and only the
+/// eleventh failure is refused 429.
+#[tokio::test]
+async fn unavailable_checks_do_not_count_toward_the_address() {
+    let a = app();
+    for _ in 0..ADDRESS_MAX {
+        sign_in(&a.router, "dave", "right dave").await.assert_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "session-unavailable",
+            json!([]),
+        );
+    }
+    for name in TEN {
+        sign_in(&a.router, name, "wrong").await.assert_error(
+            StatusCode::UNAUTHORIZED,
+            "session-bad-credentials",
+            json!([]),
+        );
+    }
+    sign_in(&a.router, "u10", "wrong").await.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+}
+
+/// Ten requests in flight from one address hold it: the next is 429 with the
+/// window in its args and no check started; another address is not refused
+/// 429 but waits for a permit and is 503 at the bound.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ten_checks_in_flight_hold_the_address() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), HOLD_BOUND);
+    let (mut held, refused) = fill_the_address(&router, &auth).await;
+    refused.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+    assert_eq!(auth.entered(), PERMITS, "a ninth check started");
+
+    let start = Instant::now();
+    let other = sign_in_from(&router, "127.0.0.2:51000", "alice", "correct horse").await;
+    let waited = start.elapsed();
+    other.assert_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "session-unavailable",
+        json!([]),
+    );
+    assert!(
+        waited >= HOLD_BOUND / 2,
+        "the other address was refused at once ({waited:?})"
+    );
+
+    auth.drain();
+    for _ in 0..ADDRESS_MAX {
+        let _ = release.send(Answer::Unavailable);
+    }
+    while let Some(done) = held.join_next().await {
+        done.expect("task");
+    }
+}
+
+/// Once the checks that held an address end, the address is free: 503s count
+/// nothing, so a fresh name is checked and answered 401, not 429.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_address_is_free_once_its_checks_end() {
+    let (auth, release) = gate();
+    let router = gated_router(auth.clone(), HOLD_BOUND);
+    let (mut held, refused) = fill_the_address(&router, &auth).await;
+    refused.assert_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        json!([LOCKOUT_SECS]),
+    );
+
+    auth.drain();
+    for _ in 0..ADDRESS_MAX {
+        let _ = release.send(Answer::Unavailable);
+    }
+    while let Some(done) = held.join_next().await {
+        done.expect("task");
+    }
+
+    // One token answers the probe below wrong; the drain ended with the
+    // checks above, so the probe is checked and not answered 503 at once.
+    auth.resume();
+    release.send(Answer::Wrong).expect("the gate is open");
+    let deadline = Instant::now() + DEADLINE;
+    loop {
+        // A 429 is refused, not checked: the probe retries until the slots
+        // the ended checks held are free. The first answer that is not 429
+        // is the probe's own check, which takes the one token.
+        let probe = sign_in(&router, "u10", "wrong").await;
+        if probe.status != StatusCode::TOO_MANY_REQUESTS {
+            probe.assert_error(
+                StatusCode::UNAUTHORIZED,
+                "session-bad-credentials",
+                json!([]),
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the address stayed held: {}",
+            probe.body
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
 }

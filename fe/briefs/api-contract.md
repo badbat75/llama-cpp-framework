@@ -316,7 +316,8 @@ engine reads changes, nothing restarts. Source: `crates/bff/tests/instance_label
   - 403 `session-not-administrator`: the password was right, but the account is not in the `pai`
     group. Answered only after the password check; the 429 limit is checked first.
   - 429 `session-too-many-attempts` with `args: [seconds left]`: after 5 failures for one user from
-    one client address within 60 s.
+    one client address within 60 s, or after 10 in 60 s from one client address over every user name
+    (401s, 403s and checks in flight together).
   - 503 `session-unavailable`: the bff has no way to check a password (no authenticator, or it
     failed). The bff shipped before the OS login exists answers this to every sign-in.
   - 400 `session-malformed`: a malformed body or an empty user name. The fe checks both fields

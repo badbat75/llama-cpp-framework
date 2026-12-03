@@ -56,10 +56,21 @@ const IDLE: Duration = Duration::from_secs(30 * 60);
 const MAX_FAILURES: usize = 5;
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// How long one check is given to answer: a check that has not answered by
-/// the bound is answered 503 `session-unavailable`, records no lockout
-/// entry and frees its place in the counters, so the next request is
-/// checked and not refused 429.
+/// Failed sign-ins, refusals and checks in flight one client address may hold
+/// within [`WINDOW`], over every user name: the next request is 429 whatever
+/// the name, until the oldest of them leaves.
+const ADDRESS_MAX: usize = 10;
+
+/// Checks the authenticator may run at once: each one holds a thread of the
+/// blocking pool until the manager answers. A request waiting for one is held
+/// inside its [`SIGN_IN_TIMEOUT`], then 503.
+const CHECKS: usize = 8;
+
+/// How long one sign-in is given to answer: the wait for a permit, and the
+/// check if it got one. A sign-in not answered by the bound is 503
+/// `session-unavailable`. A check that has started keeps its slots and
+/// counts its answer when it ends; one that never got a permit by the bound
+/// never starts and frees its slots uncounted.
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The random bytes of a session id.
@@ -73,8 +84,10 @@ const MAX_USER_BYTES: usize = 256;
 pub(crate) struct Sessions {
     auth: Arc<dyn Authenticator>,
     clock: Clock,
-    /// How long one check is given, [`SIGN_IN_TIMEOUT`] in the service.
+    /// How long one sign-in is given, [`SIGN_IN_TIMEOUT`] in the service.
     sign_in_timeout: Duration,
+    /// One permit per check that may run at once.
+    permits: Arc<tokio::sync::Semaphore>,
     state: Mutex<Store>,
 }
 
@@ -86,6 +99,8 @@ struct Store {
     /// refusals, the end of the lock they caused and the sign-ins still
     /// being checked.
     attempts: HashMap<(String, IpAddr), Attempts>,
+    /// By client address, over every user name: see [`Address`].
+    addresses: HashMap<IpAddr, Address>,
 }
 
 #[derive(Default)]
@@ -115,33 +130,111 @@ impl Attempts {
     }
 }
 
-/// A sign-in being checked, holding its slot in [`Attempts::in_flight`];
-/// releasing it (or dropping the sign-in when the request is abandoned)
-/// gives the slot back.
+/// What one client address has done over every user name.
+#[derive(Default)]
+struct Address {
+    /// The 401 and 403 answers within [`WINDOW`], when they were given.
+    counted: Vec<Instant>,
+    /// Sign-ins the authenticator has not answered yet.
+    in_flight: usize,
+}
+
+impl Address {
+    /// Whether the entry still holds anything at `now`.
+    fn live(&self, now: Instant) -> bool {
+        self.in_flight > 0
+            || self
+                .counted
+                .iter()
+                .any(|t| now.saturating_duration_since(*t) < WINDOW)
+    }
+}
+
+/// The time left before `address` may try again, when its answers within
+/// [`WINDOW`] and its checks in flight fill [`ADDRESS_MAX`]: until the oldest
+/// answer leaves, or a whole window when only checks in flight fill it.
+fn address_hold(address: Option<&Address>, now: Instant) -> Option<Duration> {
+    let address = address?;
+    let kept: Vec<Instant> = address
+        .counted
+        .iter()
+        .copied()
+        .filter(|t| now.saturating_duration_since(*t) < WINDOW)
+        .collect();
+    if kept.len() + address.in_flight < ADDRESS_MAX {
+        return None;
+    }
+    let until = match kept.iter().min() {
+        Some(oldest) => *oldest + WINDOW,
+        None => now + WINDOW,
+    };
+    Some(until - now)
+}
+
+/// A sign-in's slots in [`Attempts::in_flight`] and [`Address::in_flight`],
+/// held by the task that runs its check. [`InFlight::finish`] counts the
+/// answer and frees them; a task that ends without finishing (a panic, a
+/// runtime shutdown) frees them uncounted in `Drop`.
 struct InFlight {
     sessions: Arc<Sessions>,
     key: (String, IpAddr),
-    /// False once the slot was given back, so `Drop` does not give it
+    /// False once the slots were given back, so `Drop` does not give them
     /// a second time.
     held: bool,
 }
 
 impl InFlight {
-    /// Gives the slot back and prunes the entry when nothing is left of
-    /// it, under one lock.
-    fn release(&mut self) {
+    /// Gives the slots back and prunes each entry when nothing is left of it,
+    /// under the caller's lock.
+    fn release_in(&mut self, store: &mut Store, now: Instant) {
         if !self.held {
             return;
         }
         self.held = false;
-        let now = (self.sessions.clock)();
-        let mut store = self.sessions.store();
         if let Some(attempts) = store.attempts.get_mut(&self.key) {
             attempts.in_flight = attempts.in_flight.saturating_sub(1);
             if !attempts.live(now) {
                 store.attempts.remove(&self.key);
             }
         }
+        let ip = self.key.1;
+        if let Some(address) = store.addresses.get_mut(&ip) {
+            address.in_flight = address.in_flight.saturating_sub(1);
+            if !address.live(now) {
+                store.addresses.remove(&ip);
+            }
+        }
+    }
+
+    /// Counts the answer (a 401 or a 403, to the pair and the address, under
+    /// the same lock) and frees the slots. Any other answer is uncounted.
+    fn finish(mut self, answer: &Result<Identity, AuthError>) {
+        let sessions = self.sessions.clone();
+        let now = (sessions.clock)();
+        let mut guard = sessions.store();
+        let store = &mut *guard;
+        match answer {
+            Err(AuthError::BadCredentials) => {
+                record_failure(store, &self.key, now);
+                count_for_address(store, self.key.1, now);
+            }
+            Err(AuthError::NotAdministrator) => {
+                record_refusal(store, &self.key, now);
+                count_for_address(store, self.key.1, now);
+            }
+            Ok(_) | Err(AuthError::Unavailable) => {}
+        }
+        self.release_in(store, now);
+    }
+
+    fn release(&mut self) {
+        if !self.held {
+            return;
+        }
+        let sessions = self.sessions.clone();
+        let now = (sessions.clock)();
+        let mut store = sessions.store();
+        self.release_in(&mut store, now);
     }
 }
 
@@ -149,6 +242,29 @@ impl Drop for InFlight {
     fn drop(&mut self) {
         self.release();
     }
+}
+
+/// Counts one 401 for the pair `key` at `now`; the fifth one within
+/// [`WINDOW`] sets the lock.
+fn record_failure(store: &mut Store, key: &(String, IpAddr), now: Instant) {
+    let attempts = store.attempts.entry(key.clone()).or_default();
+    attempts
+        .failures
+        .retain(|t| now.saturating_duration_since(*t) < WINDOW);
+    attempts.failures.push(now);
+    if attempts.failures.len() >= MAX_FAILURES {
+        attempts.failures.clear();
+        attempts.locked_until = Some(now + WINDOW);
+    }
+}
+
+/// Counts one 403 for the pair `key` at `now`, on the refusals' own counter.
+fn record_refusal(store: &mut Store, key: &(String, IpAddr), now: Instant) {
+    let attempts = store.attempts.entry(key.clone()).or_default();
+    attempts
+        .refusals
+        .retain(|t| now.saturating_duration_since(*t) < WINDOW);
+    attempts.refusals.push(now);
 }
 
 impl Sessions {
@@ -226,12 +342,12 @@ impl Sessions {
 }
 
 /// No session yet, signing in through `auth` and reading the time from
-/// `clock`, one check given [`SIGN_IN_TIMEOUT`].
+/// `clock`, one sign-in given [`SIGN_IN_TIMEOUT`].
 pub(crate) fn sessions(auth: Arc<dyn Authenticator>, clock: Clock) -> Arc<Sessions> {
     sessions_with(auth, clock, SIGN_IN_TIMEOUT)
 }
 
-/// The same with `sign_in_timeout` as the bound on one check.
+/// The same with `sign_in_timeout` as the bound on one sign-in.
 fn sessions_with(
     auth: Arc<dyn Authenticator>,
     clock: Clock,
@@ -241,15 +357,15 @@ fn sessions_with(
         auth,
         clock,
         sign_in_timeout,
+        permits: Arc::new(tokio::sync::Semaphore::new(CHECKS)),
         state: Mutex::new(Store::default()),
     })
 }
 
-/// The session routes, with one sign-in's check bounded by
-/// `sign_in_timeout`: a check that has not answered by the bound is
-/// answered 503 `session-unavailable`, counts as no lockout failure and
-/// gives its slot in the lockout counters back (the next request is
-/// checked, not refused 429).
+/// The session routes, with one sign-in bounded by `sign_in_timeout`: not
+/// answered by the bound, it is 503 `session-unavailable`. A check started
+/// before the bound keeps its slots and counts its answer when it ends; one
+/// that never got a permit by the bound frees its slots uncounted.
 pub fn routes_with_sign_in_timeout(
     auth: Arc<dyn Authenticator>,
     clock: Clock,
@@ -287,12 +403,24 @@ async fn sign_in(
     let Some((user, password)) = credentials(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "session-malformed", &[]);
     };
-    let key = (user.to_lowercase(), client.ip());
+    let ip = client.ip();
+    let key = (user.to_lowercase(), ip);
     let now = (s.clock)();
+    // The sign-in's whole wait, the permit included, is bounded from here.
+    let deadline = tokio::time::Instant::now() + s.sign_in_timeout;
     {
-        let mut store = s.store();
-        if !store.attempts.contains_key(&key) {
+        // The limits and the reservation share this one lock: no await
+        // happens while it is held.
+        let mut guard = s.store();
+        let store = &mut *guard;
+        if !store.attempts.contains_key(&key) || !store.addresses.contains_key(&ip) {
             store.attempts.retain(|_, a| a.live(now));
+            store.addresses.retain(|_, a| a.live(now));
+        }
+        // The address first, over every name: refused before any pair entry
+        // is made, so the map stays bounded.
+        if let Some(left) = address_hold(store.addresses.get(&ip), now) {
+            return too_many_attempts(left);
         }
         let attempts = store.attempts.entry(key.clone()).or_default();
         attempts
@@ -314,36 +442,24 @@ async fn sign_in(
             None => None,
         };
         if let Some(until) = until {
-            let left = until - now;
-            let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
-            return error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "session-too-many-attempts",
-                &[secs],
-            );
+            return too_many_attempts(until - now);
         }
         attempts.in_flight += 1;
+        store.addresses.entry(ip).or_default().in_flight += 1;
     }
-    let mut slot = InFlight {
+    // The task owns the slots from here: an abort of this request changes
+    // nothing it does.
+    let slot = InFlight {
         sessions: s.clone(),
         key: key.clone(),
         held: true,
     };
-    let answer = if password.is_empty() {
-        Err(AuthError::BadCredentials)
-    } else {
-        let auth = s.auth.clone();
-        let typed = user.clone();
-        let check = tokio::task::spawn_blocking(move || auth.authenticate(&typed, &password));
-        match tokio::time::timeout(s.sign_in_timeout, check).await {
-            Ok(grounded) => grounded.unwrap_or(Err(AuthError::Unavailable)),
-            // The check did not answer: the bff's own failure, so nothing
-            // is recorded, and `slot` gives its place back as it is
-            // dropped: the next request is checked, not refused 429.
-            Err(_elapsed) => {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "session-unavailable", &[])
-            }
-        }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(run_check(slot, user, password, deadline, tx));
+    let answer = match tokio::time::timeout_at(deadline, rx).await {
+        Ok(Ok(answer)) => answer,
+        // Late, or the task ended without answering: the bff's own failure.
+        Ok(Err(_)) | Err(_) => Err(AuthError::Unavailable),
     };
     match answer {
         Ok(identity) => {
@@ -357,7 +473,8 @@ async fn sign_in(
             let mut store = s.store();
             if let Some(attempts) = store.attempts.get_mut(&key) {
                 // A right password ends the pair's counters, the refusals
-                // included: whoever holds it has nothing to guess.
+                // included: whoever holds it has nothing to guess. The
+                // address's count is not cleared.
                 attempts.failures.clear();
                 attempts.refusals.clear();
                 attempts.locked_until = None;
@@ -366,6 +483,7 @@ async fn sign_in(
                 .sessions
                 .retain(|_, (_, used)| now.saturating_duration_since(*used) <= IDLE);
             store.sessions.insert(id.clone(), (identity, now));
+            drop(store);
             (
                 [(
                     header::SET_COOKIE,
@@ -376,42 +494,81 @@ async fn sign_in(
                 .into_response()
         }
         Err(AuthError::BadCredentials) => {
-            let now = (s.clock)();
-            let mut store = s.store();
-            let attempts = store.attempts.entry(key).or_default();
-            attempts
-                .failures
-                .retain(|t| now.saturating_duration_since(*t) < WINDOW);
-            attempts.failures.push(now);
-            if attempts.failures.len() >= MAX_FAILURES {
-                attempts.failures.clear();
-                attempts.locked_until = Some(now + WINDOW);
-            }
-            drop(store);
-            drop(slot);
             error(StatusCode::UNAUTHORIZED, "session-bad-credentials", &[])
         }
         Err(AuthError::NotAdministrator) => {
-            // The refusal confirms the password: it joins the refusals' own
-            // counter, never the failures'. The 429 check ran above, before
-            // the check. The slot goes back with the refusal recorded.
-            let now = (s.clock)();
-            let mut store = s.store();
-            let attempts = store.attempts.entry(key).or_default();
-            attempts
-                .refusals
-                .retain(|t| now.saturating_duration_since(*t) < WINDOW);
-            attempts.refusals.push(now);
-            drop(store);
-            slot.release();
             error(StatusCode::FORBIDDEN, "session-not-administrator", &[])
         }
         Err(AuthError::Unavailable) => {
-            // The system could not check at all: the bff's failure, so
-            // nothing is recorded and `slot` is dropped with the request.
             error(StatusCode::SERVICE_UNAVAILABLE, "session-unavailable", &[])
         }
     }
+}
+
+/// The task of one sign-in, spawned once its slots are reserved: waits for a
+/// permit until `deadline`, runs the check, counts a 401 or 403, frees the
+/// slots, and only then sends the answer to the handler, which may be gone.
+/// A check that never got a permit by the deadline is `Unavailable`, uncounted.
+async fn run_check(
+    slot: InFlight,
+    user: String,
+    password: String,
+    deadline: tokio::time::Instant,
+    tx: tokio::sync::oneshot::Sender<Result<Identity, AuthError>>,
+) {
+    let answer = if password.is_empty() {
+        Err(AuthError::BadCredentials)
+    } else {
+        check_once(&slot.sessions, &user, password, deadline).await
+    };
+    slot.finish(&answer);
+    let _ = tx.send(answer);
+}
+
+/// One check: a permit, waited for until `deadline`, then the authenticator on
+/// a blocking thread that holds the permit until it returns. A check that has
+/// started runs to its end, its answer counts even when nobody waits; a panic
+/// is `Unavailable`.
+async fn check_once(
+    s: &Sessions,
+    user: &str,
+    password: String,
+    deadline: tokio::time::Instant,
+) -> Result<Identity, AuthError> {
+    let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, s.permits.clone().acquire_owned()).await
+    else {
+        return Err(AuthError::Unavailable);
+    };
+    let auth = s.auth.clone();
+    let typed = user.to_string();
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        auth.authenticate(&typed, &password)
+    })
+    .await
+    {
+        Ok(answer) => answer,
+        Err(_panicked) => Err(AuthError::Unavailable),
+    }
+}
+
+/// Records one answer (a 401 or a 403) for `ip` at `now`, over every name.
+fn count_for_address(store: &mut Store, ip: IpAddr, now: Instant) {
+    let address = store.addresses.entry(ip).or_default();
+    address
+        .counted
+        .retain(|t| now.saturating_duration_since(*t) < WINDOW);
+    address.counted.push(now);
+}
+
+/// The 429 that names the seconds left, rounded up.
+fn too_many_attempts(left: Duration) -> Response {
+    let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "session-too-many-attempts",
+        &[secs],
+    )
 }
 
 /// `GET /api/session`: who is signed in.
@@ -521,3 +678,7 @@ impl Authenticator for SystemAuthenticator {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;
