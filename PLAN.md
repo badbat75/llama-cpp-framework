@@ -810,6 +810,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     the prompt or the reply text, nor a key. No time field where the record goes to the journal, which stamps it
     (user, 2026-11-18); a log file (Windows has no journal) carries the time. The design decides the
     format, where the log goes and its rotation.
+    Designed 2026-12-03 (ARCHITECTURE.md "The gateway (R11 ...)"), slices GW1 to GW8; four decisions with the user.
 
 Later slices (not yet written): the benchmark portal.
 

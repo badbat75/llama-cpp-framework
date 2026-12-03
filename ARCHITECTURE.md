@@ -4206,6 +4206,7 @@ server profile and model profile tags. 4. Routing by `"model": "tag:<tag>"`.
 - **The model list for the gateway**, (6), comes from the instance profiles' entries in
   `instance-profiles.ini` that the instances' records name. `assign::rows` and `assignments.ini`
   are retired.
+  Amended by "The gateway" (2026-12-03, open): the list is read from the running instances' `GET /models`.
 
 ### About and node info (user, 2026-11-22, `PLAN.md` "About and node info"): accepted (user, 2026-11-22), the manager reads the node
 
@@ -6382,6 +6383,198 @@ body moved to its own file because it overflowed the child's stack).
 A phase that still fails intermittently alone (the `Err(Unavailable)` seen near `dbus_client.rs`
 774) is a timing defect of that phase, to be fixed in its own right. Isolation removes only the
 interference between phases.
+
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, not built, four decisions open
+
+One OpenAI-compatible endpoint in `pai-bff`: a client holds one address and one API key, names a model, and
+the gateway sends the request to the running instance that serves it. "Router" below means llama-server's
+own router mode, which every instance runs; "gateway" is ours. llama.cpp facts were read in the v1.1.0 clone
+(17152752), `tools/server/` unless another path is given.
+
+### What exists
+
+- The bff serves one listener (`[Bff] Listen`), plain HTTP, on a current-thread tokio runtime (`serve.rs`),
+  every route under the `Host` and same-origin guard with a 64 KiB body cap (`origin.rs` `MAX_BODY`). It writes no
+  file, holds no right of its own and may name a signed-in user to the manager (the `As` methods). Its only
+  outbound HTTP is the system `curl` for Hugging Face.
+- Each instance is a router over its rendered `models@<id>.ini`. No launch passes `--api-key` or
+  `--cors-origins` (`pai_core::launch::server_args`), so CORS is `*` (`common/common.h` 678) and **an instance's
+  port asks nobody who they are**: on this node both instances listen on `0.0.0.0`.
+- The router picks the model by the body's `model` (`proxy_post`, `server-models.cpp` 2165), an alias
+  resolved first. An unknown one is 400 (`router_validate_model`, 2029). Unloaded, it is loaded and the request waits
+  (`ensure_model_ready`, 1591), evicting idle models past `--models-max`, unless autoload is off at launch or by
+  the query `?autoload=false` (`is_autoload`, 2048): then 400 `model is not loaded`.
+- `GET /models` answers per model `id`, `aliases`, `source` (`preset`, `models_dir`, `cache`) and
+  `status.value` (`unloaded`, `loading`, `loaded`, `sleeping`, ...: `server-models.h` 52-72), and also the child's
+  argv and preset text, paths included (`get_router_models`, 2214-2260). With the models folder as
+  `LLAMA_CACHE` it lists cached files no profile names. It starts nothing.
+- A client that goes away stops the work: the handler's `should_stop` is the socket's `is_connection_closed`
+  (`server-http.cpp` 808), read at each result (`server-context.cpp` 5508) and while waiting for a load
+  (`server-models.cpp` 1674). **Except with the header `X-Conversation-Id`**: the request is then a resumable
+  session which a dead socket does not cancel, replacing any session of that id (2176-2183, `server-stream.cpp`
+  578-603), and that a later `/v1/stream` can read. The gateway must never forward it.
+- Streams carry an SSE comment every 30 s (`common.h` 656, `server-context.cpp` 5511); llama-server's own read and write
+  timeouts are 3600 s (`common.h` 654), its body cap 100 MiB (`vendor/cpp-httplib/httplib.h` 142).
+- Tokens: a whole answer ends with `usage` and `timings`. A stream has `usage` only when the client asked
+  `stream_options.include_usage`, but its last chunk carries `timings` either way (`server-task.cpp` 494-510,
+  713): prompt tokens are `cache_n + prompt_n`, completion tokens `predicted_n` (`server-common.cpp` 149-156). So the
+  log needs no change to the request.
+- The model id clients send is the profile's display name; its charset is letters, digits, `.`, `-`, `_`, and it is
+  unique in the node's pool, case ignored (`checks::model_profile_id`, `profile_ids::check_names_unique`). So one
+  name on two instances is the same profile served twice, never two models. `:` cannot occur: `tag:<tag>` is free.
+
+### Where it runs and listens
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Routes on `[Bff] Listen` | Nothing new to configure | API clients need the admin UI's port open to them; the guard and the 64 KiB cap need per-route exceptions |
+| **B. A second listener in `pai-bff`, `[Gateway] Listen` in `bff.ini`, off when unset (recommended)** | The admin UI can stay on the loopback while the gateway is on the LAN; two router trees, so no admin route can answer on the gateway's port nor the reverse; nothing opens on upgrade | One more port; same process as the code that may vouch for an administrator |
+| C. Its own process and account (`private-ai-gateway`, no `As` right) | A compromise of the proxy gains no administrator right; a bff deploy need not cut generations | A unit, account, service SID, MSI service and a bff-like manager identity on two OSes; not what R11 says ("in the bff") |
+
+B, because the part reachable before authentication is the same HTTP parser the admin listener already exposes
+(hyper, safe Rust), and after it one JSON peek and a byte relay. The code is one module, `gateway/`, taking the
+key check and the routing table as seams, so C stays a later move.
+
+An unparsable or unbindable `[Gateway] Listen` prints one error line and leaves the gateway off, the admin UI
+up. The gateway's router takes no session store, reads no cookie, sets none, sends no CORS
+header and answers `OPTIONS` 405: browsers on other origins cannot use it. It needs no `Host` guard, there being
+no ambient authority for a rebound page to use.
+
+The manager's address check (`check_binding` and `proposed_port`, which read `bff_cfg::listen()`) must also judge the gateway's address.
+
+At a service stop the gateway stops accepting, gives open requests 5 s, then drops them (a generation can
+outlast `TimeoutStopSec`). **A framework deploy therefore cuts running generations**: clients retry.
+
+### Authentication: API keys
+
+- **Every request needs a key, from the loopback too**, in `Authorization: Bearer <key>` (or `X-Api-Key`, as llama-server
+  takes both: `server-http.cpp` 358-368). Only `GET /health` (`{"status":"ok"}`, nothing asked) answers without.
+- **Shape**: `pai_<id>_<secret>`, id 8 hex digits (`ids::generate_id`), secret 32 bytes of the OS source in hex. The id
+  finds the record and is what logs name.
+- **Stored** by the manager in `api-keys.ini` in the framework's config folder, beside `hf.ini`, root only
+  (0600; SYSTEM and Administrators), written atomically under `writing`: `[<id>]` with `Name` (the label rule),
+  `Sha256`, `Created`, `CreatedBy`. At most 64 keys. Plain SHA-256: NIST SP 800-63B-4 requires a salted
+  password hashing scheme only for look-up secrets under 112 bits, and these have 256
+  (https://pages.nist.gov/800-63-4/sp800-63b.html, its rule for verifiers of look-up secrets, applied by analogy).
+  Compared over all 32 bytes without an early exit. A file that does not parse authenticates nobody.
+- **Who**: a member of `pai` (`configure`) creates, lists and deletes. `CreateApiKey(name)` answers id and key, the
+  key **once**; `ListApiKeys` answers id, name, created, by; `DeleteApiKey(id)`; each with its `As` form. `ApiKeyHashes()`
+  answers id and hash, to the bff's account alone (`is_bff`, the `HfCredentials` precedent). Action records
+  name the id, never the key or hash. No expiry, no scopes, no per-key models in the first build: every key may use every model.
+- Rejected: OS passwords on API calls (an administrator's password on every request in clear); a key list in
+  `bff.ini` (clear text, hand-edited); a file of the bff's own (the bff writes none).
+- The bff holds the hashes with the routing table, at most 5 s old, read on demand by a single refresh others wait
+  for. So a deleted key dies within 5 s, unauthenticated floods cost one manager read per 5 s, and a manager that
+  does not answer is 503 for everyone (fails closed). A request already admitted runs on.
+- A key guess is 2^256: no lockout. Wrong, missing and unknown keys are one 401.
+
+### Routing
+
+**Where the table comes from.** Options: the manager renders it (a new verb, records only, no loaded state); the
+bff joins `instances()`, the entries and the names (no loaded state either); or **the bff asks each running
+instance (recommended)**: `instances()` and `status()` as today, then `GET /models` on the `running` ones at once, 2 s each.
+It is what the instance serves now, with the loaded state, and needs no new manager verb. This amends "Tags on model profiles"
+(6), which built the list from records.
+
+- Kept: rows whose `source` is `preset`. An instance that does not answer is left out of this table (and logged
+  once per change of state); the others serve.
+- The upstream address comes from the instance's row only: `Hostname` (first entry of a list; wildcard or blank is the
+  loopback of that family) and `Port`. Nothing a client sends selects a host or port, and no redirect is followed: no SSRF.
+- **Match**: `model` exactly an id, else exactly one of the aliases (an id wins over another instance's alias). No
+  match: 404 `model_not_found`. No `model` string: 400.
+- **Several instances serve it** (the same profile): those where it is `loaded` or `sleeping`, else `loading`,
+  else any; in a tie the lowest instance id. Deterministic so that a conversation keeps its prompt cache; balancing by load waits until asked.
+- **Unloaded**: sent as is; the instance autoloads or refuses by its own setting. Its 4xx and 5xx are
+  relayed. The gateway never starts, stops or loads: a stopped instance's models are not listed and not found.
+- **No failover** after a request was sent: a generation may have run. A refused connection is 502 `upstream_unavailable` and drops the table.
+- **Port squatting**: only instances the manager reports `running` are asked. Between a stop and the next table (5 s)
+  a local process could take the port and read a prompt; accepted, the port itself being open to every local user today.
+- `GET /v1/models`: each served id once, sorted: `{id, object: "model", created: 0, owned_by: "private-ai"}`, plus `tags`
+  (GW7). Built, never relayed: argv and paths stay inside.
+- **Later engines**: the engine of the row picks the reader of its model list; an engine with no
+  status (an OpenAI `GET /v1/models`) counts as loaded. Other nodes: step 14, the table's rows gain a node.
+
+### The relay
+
+- **Routes** (`POST`, JSON): `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`. An allow list: everything
+  else is 404, so `/slots`, `/props`, `/tools`, `/cors-proxy`, `/models/load`, `/lora-adapters`, `/v1/stream` and
+  `/v1/chat/completions/control` cannot be reached with a key. Later: `/v1/messages`, audio (multipart), `/v1/realtime`.
+- **Body**: read whole, 32 MiB (413), 60 s (408), forwarded **byte for byte**. Only `model` is read, with a borrowed struct.
+  It is never parsed and written back: `serde_json` sorts keys here, and the order of a tool schema's keys reaches the
+  prompt. For GW7 the value is replaced in place by its span (`serde_json` `raw_value`).
+- **Request headers**: a new set, `Content-Type`, `Accept`, `Host`, `Content-Length`. Nothing of the client's goes on: no key,
+  cookie, `X-Conversation-Id`, `Origin`, query string. **Answer**: status, `Content-Type`, `Cache-Control: no-store`, the body as it
+  arrives, chunk by chunk, with backpressure and no buffering.
+- **Client**: `hyper`'s `client::conn::http1`, one connection per request; `hyper` and `hyper-util` are in the lock (features
+  added). No `reqwest`.
+- **Cancel**: the upstream connection belongs to the answer's body. hyper drops the handler or the body when the client's
+  socket ends (`half_close` is false by default, `hyper` 1.12.0 `server/conn/http1.rs` 260-268, `proto/h1/conn.rs` 493), which closes
+  the upstream socket and stops the slot. A load already started goes on.
+- **Limits** (choices, not measured): 32 requests in flight, the next 429 with `Retry-After: 1`, taken after the key check and before the body;
+  connect 2 s; no byte from upstream for 3600 s ends it (llama-server's own figure; a load and a whole non-streamed
+  generation send nothing). Queueing per model stays the instance's. The worst case is 32 bodies of 32 MiB.
+- **Errors** in OpenAI's shape `{"error": {"message", "type", "param": null, "code"}}`, messages in `cli.toml`.
+
+### The request log
+
+One JSON object per line, one line per request when it ends, the refused ones included:
+`{"event":"request","client","forwarded_by","user_agent","key","route","model","instance","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`.
+`key` is the id; `model` as asked; `outcome` is `done`, `refused`, `client-closed` (with the status already sent, else 499),
+`upstream-error` or `shutdown`. Unknown fields are absent. Written by a guard's `Drop`, so a cancelled request has its line.
+
+- Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model` and `route` are cut at 256
+  characters, and a 401's `model` is absent (no body read). JSON escaping keeps one record on one line.
+- **Tokens**: a JSON answer is copied up to 1 MiB beside the relay and parsed at the end; in a stream only the last `data:` event
+  holding `timings` or `usage` is kept, at most 1 MiB. Larger: no token fields. Never an error.
+- **Linux**: stderr of `pai-bff`, so the journal, which stamps it: no time field; rotation, retention and rate limiting are journald's.
+- **Windows**: `%ProgramData%\private-ai\logs\gateway\requests.log`, the same line with `time` (UTC, RFC 3339); 10 MiB, then
+  `.previous.log` (SI4's `FileActionLog`, moved to `pai-core`). The folder is the MSI's, SYSTEM, Administrators full and the bff's service SID
+  modify, no Users: client addresses are personal data. Until it exists (GW6) the gateway refuses to listen on Windows.
+- **Client address**: the peer, IPv4-mapped folded. Only when the peer is in `[Gateway] TrustedProxies` (addresses and CIDRs) and
+  `ForwardedHeader` names **one** header (`X-Forwarded-For` or `Forwarded`, RFC 7239), because a proxy that sets one may pass the other through from the
+  client: the list is walked from the right over trusted addresses to the first that is not, and `forwarded_by` is the peer. Unparsable: the peer.
+  The address decides nothing, it is only logged.
+
+### Trust boundaries
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Client to gateway | The API key; plain HTTP | On the wire: read prompts and keys (TLS is a proxy's or later). With a key: use every model, evict idle ones by autoload, hold 32 places. Without: open connections, write 401 lines | 401; no manager, no table: 503 |
+| Gateway to instance | The address, from the manager's record | A model server that lies: its body reaches the client as JSON or SSE; it sees prompts, never a key | 502 |
+| Gateway to manager | The OS account (`is_bff`) | A compromised bff: read hashes (not keys), everything it can already do | `NotAuthorized` |
+| Administrator to keys | The web session or polkit / the pipe token, group `pai` | Create keys: recorded with their name | refused, recorded |
+| Client to an instance's own port | **Nobody** | Everything: the gateway is no gate while an instance listens on the LAN (decision 2) | no |
+
+An API key opens nothing on the admin listener and a session nothing on the gateway.
+
+### Slices (each test first)
+
+- **GW1, pai-core, pure.** Key format, parse, hash, compare; `api-keys.ini` read and write; `[Gateway]` parse (`Listen`; default off). Done when: a drawn
+  key verifies, one hex digit changed does not, a broken or duplicate section authenticates nobody, no `Debug` prints a secret.
+- **GW2, manager and `pai`.** The four verbs and their `As`, D-Bus and pipe, protocol raised; `pai key create <name> | list | delete <id>`; the
+  address check knows the gateway. Done when: a non-member is refused, `ApiKeyHashes` is refused to any caller but the bff, the file is 0600 and holds no key, the log
+  has no key, an instance on the gateway's port is `AddressInUse`.
+- **GW3, listener, keys, table, `GET /v1/models`, the log line.** Done when, with stub instances: no `[Gateway]` opens nothing; 401 and one line; a
+  deleted key is 401 after 5 s of the test clock; the manager gone is 503; a hidden, cached or stopped instance's model is absent; no path in the answer;
+  an admin route is 404 here and `/v1/models` 404 there.
+- **GW4, the relay.** Done when: the body arrives identical (a schema with unsorted keys), only the four headers, `X-Conversation-Id` gone; chunks arrive before the
+  stub ends; the client's drop closes the stub's socket within 1 s, before headers and mid-stream, and logs `client-closed`; 413, 429, 404, 502; loaded
+  before unloaded, then lowest id; a route outside the list 404; tokens from `usage` and from `timings`; the prompt in no line; the 5 s stop. First usable release: a real client against `embedding` on this node, the user's go-ahead.
+- **GW5, trusted proxies.** Done when: an untrusted peer's header is ignored, the unnamed header is ignored, a spoofed left entry is not taken.
+- **GW6, Windows.** File log, MSI folder and ACL, listener allowed. Rotation tested on Linux; the rest CI.
+- **GW7, tags.** `tags` in the list, `tag:<tag>` (a loaded one first, then the first id), `model` replaced in its span. Done when: every other byte is identical.
+- **GW8, the web UI.** Routes and a page for keys and the gateway's state (designer's brief first).
+
+Documentation and the drawn views follow GW4. Waiting until asked: expiry, per-key models, quotas and rate limits, balancing, TLS, usage charts, per-key usage, other nodes.
+
+### Decisions for the user (recommendation first)
+
+1. **Where**: (a) `pai-bff`, its own port, off until set; (b) the admin port; (c) a separate service and account: the strongest isolation, about two more slices and an installer change.
+2. **The instances' own ports**: (a) leave them, document that the gateway is a gate only for instances on `127.0.0.1`, and show it on the gateway page (existing clients go on); (b) the
+   manager draws a key per instance, given with `--api-key-file`, known to the bff: closes every port but breaks today's direct clients, llama.cpp's chat page and our own calls (snapshot save
+   and restore, benchmarks) until they send it, and touches the engine's launch; (c) refuse a non-loopback instance while the gateway is on.
+3. **Autoload**: (a) a key may ask for any served model and the instance loads it by its own settings, evicting idle ones, as its port does today; (b) the gateway adds `?autoload=false`: only models already loaded answer.
+4. **The LAN in clear**: (a) any address allowed over plain HTTP, as for the admin UI (2026-11-17), with TLS left to a reverse proxy; (b) the loopback only until the gateway speaks TLS itself.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
