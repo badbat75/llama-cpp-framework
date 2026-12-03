@@ -68,9 +68,11 @@ pub(crate) fn rekey_instance_applied_e2e() {
         fs::write(config.join(format!("models@{id}.ini")), "new pair\n")?;
         fs::write(config.join(format!("launch@{id}.ini")), "new launch\n")
     };
+    let logs = dir.path().join("logs");
     let env = Env {
         config_dir: &config,
         state_root: &state,
+        logs_dir: &logs,
         state_dir_user_set: false,
         service: &service,
         writing: &writing,

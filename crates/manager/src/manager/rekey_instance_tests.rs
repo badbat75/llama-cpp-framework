@@ -193,9 +193,15 @@ struct Units {
     stuck_later: Mutex<BTreeSet<String>>,
     failing_stop: BTreeSet<String>,
     polls: usize,
+    /// Ids whose stop is refused, and whose unit begins to deactivate while it is refused.
+    stopping_on_refusal: BTreeSet<String>,
     writing: Mutex<()>,
     free_at_start: Mutex<Vec<bool>>,
     free_at_status: Mutex<Vec<bool>>,
+    /// Set by a test: the new id's `set_boot_enabled` is refused (on Windows it creates the service).
+    new_refused: Mutex<bool>,
+    /// Set by a test: `remove` is refused (a crash between create and remove).
+    remove_fails: Mutex<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,6 +261,9 @@ impl ServiceControl for Units {
     fn stop(&self, id: &str) -> Result<(), ServiceError> {
         self.record(Call::Stop(id.into()));
         if self.failing_stop.contains(id) {
+            if self.stopping_on_refusal.contains(id) {
+                self.stopping.lock().unwrap().insert(id.into(), 3);
+            }
             return Err(ServiceError(format!(
                 "llama.cpp@{id}.service failed to stop"
             )));
@@ -304,6 +313,9 @@ impl ServiceControl for Units {
     }
     fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
         self.record(Call::SetBootEnabled(id.into(), enabled));
+        if id == NEW && *self.new_refused.lock().unwrap() {
+            return Err(ServiceError(format!("set_boot_enabled refused for {id}")));
+        }
         let mut set = self.enabled.lock().unwrap();
         if enabled {
             set.insert(id.into());
@@ -314,6 +326,9 @@ impl ServiceControl for Units {
     }
     fn remove(&self, id: &str) -> Result<(), ServiceError> {
         self.record(Call::Remove(id.into()));
+        if *self.remove_fails.lock().unwrap() {
+            return Err(ServiceError(format!("DeleteService refused for {id}")));
+        }
         self.active.lock().unwrap().remove(id);
         self.enabled.lock().unwrap().remove(id);
         Ok(())
@@ -326,6 +341,7 @@ struct Fixture {
     dir: tempfile::TempDir,
     config: std::path::PathBuf,
     state: std::path::PathBuf,
+    logs: std::path::PathBuf,
     units: Units,
     clock: Cell<Duration>,
     log: RefCell<Vec<String>>,
@@ -347,6 +363,8 @@ impl Fixture {
         let dir = tempfile::tempdir().expect("tempdir");
         let config = dir.path().join("engine");
         let state = dir.path().join("state");
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).expect("logs dir");
         fs::create_dir_all(&config).expect("config dir");
         fs::create_dir_all(state.join(OLD)).expect("state dir");
         fs::write(config.join("instances.ini"), RECORD_WITH_INTENT).expect("record");
@@ -364,6 +382,7 @@ impl Fixture {
             dir,
             config,
             state,
+            logs,
             units,
             clock: Cell::new(Duration::ZERO),
             log: RefCell::new(Vec::new()),
@@ -434,6 +453,7 @@ impl Fixture {
         let env = Env {
             config_dir: &self.config,
             state_root: &self.state,
+            logs_dir: &self.logs,
             state_dir_user_set: self.user_state_dir.get(),
             service: &self.units,
             writing: &self.units.writing,
@@ -1320,4 +1340,418 @@ fn m6_52_a_new_section_without_rekey_from_after_the_commit_is_refused_untouched(
     assert!(fx.config.join(format!("models@{OLD}.ini")).exists());
     assert!(fx.config.join(format!("launch@{OLD}.ini")).exists());
     assert!(fx.units.starts().is_empty());
+}
+
+// M6w: the new id's unit is created by its set_boot_enabled (on Windows it creates
+// a missing service), before the old one is removed; the logs move at step 5.
+
+/// The position of the first call equal to `call`; a call that is missing fails.
+fn at(calls: &[Call], call: &Call) -> usize {
+    calls
+        .iter()
+        .position(|c| c == call)
+        .unwrap_or_else(|| panic!("{call:?} is not called in {calls:?}"))
+}
+
+fn read(path: std::path::PathBuf) -> String {
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// M6w.1: the new unit is created (its boot state set, enabled) before the old one
+/// is removed, and the new one starts after that removal.
+#[test]
+fn m6w_1_the_new_service_is_created_before_the_old_one_is_removed() {
+    let fx = Fixture::new(true, true);
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    let calls = fx.units.calls();
+    let created = at(&calls, &Call::SetBootEnabled(NEW.into(), true));
+    let removed = at(&calls, &Call::Remove(OLD.into()));
+    let started = at(&calls, &Call::Start(NEW.into()));
+    assert!(created < removed, "create before remove: {calls:?}");
+    assert!(removed < started, "remove before the start: {calls:?}");
+}
+
+/// M6w.2: the new id's boot state is set, on or off as the old one was, before the
+/// old unit is removed.
+#[test]
+fn m6w_2_the_boot_state_is_set_on_the_new_id_before_the_old_unit_is_removed() {
+    for boot in [true, false] {
+        let fx = Fixture::new(false, boot);
+        assert_eq!(fx.run().expect("run"), Outcome::Moved);
+        let calls = fx.units.calls();
+        let set = at(&calls, &Call::SetBootEnabled(NEW.into(), boot));
+        let removed = at(&calls, &Call::Remove(OLD.into()));
+        assert!(set < removed, "boot {boot}: {calls:?}");
+        assert_eq!(fx.units.is_enabled(NEW), boot, "boot {boot}");
+    }
+}
+
+/// M6w.3: the refused creation (the new id's boot state refused) ends the re-key
+/// with its error before the old unit is removed; the old pair stays, nothing
+/// starts, and the commit of step 7 stands.
+#[test]
+fn m6w_3_a_failed_creation_leaves_the_old_service() {
+    let fx = Fixture::new(true, true);
+    *fx.units.new_refused.lock().unwrap() = true;
+    assert!(
+        matches!(fx.run(), Err(RekeyInstanceError::Service(_))),
+        "a refused creation ends the re-key with its error"
+    );
+    let calls = fx.units.calls();
+    assert!(!calls.contains(&Call::Remove(OLD.into())), "{calls:?}");
+    assert!(fx.units.starts().is_empty(), "{calls:?}");
+    assert!(fx.config.join(format!("models@{OLD}.ini")).exists());
+    assert!(fx.config.join(format!("launch@{OLD}.ini")).exists());
+    let record = fx.record();
+    assert!(record.contains(&format!("[{NEW}]")), "{record}");
+    assert!(record.contains(&format!("RekeyFrom = {OLD}")), "{record}");
+}
+
+/// M6w.4: after a refused creation the rerun creates the new unit, removes the old
+/// one and ends in the same state as an undisturbed run.
+#[test]
+fn m6w_4_a_failed_creation_resumes_to_the_same_end() {
+    let fx = Fixture::new(true, true);
+    *fx.units.new_refused.lock().unwrap() = true;
+    assert!(fx.run().is_err(), "the refused creation ends the first run");
+    *fx.units.new_refused.lock().unwrap() = false;
+    assert_eq!(fx.run().expect("the rerun"), Outcome::Moved);
+    assert_end(&fx, true, true);
+}
+
+/// M6w.5: a removal refused after the creation (a crash between the two) resumes
+/// to the same end, with the new unit started once and not before.
+#[test]
+fn m6w_5_a_crash_between_create_and_removal_resumes_to_the_same_end() {
+    let fx = Fixture::new(true, true);
+    *fx.units.remove_fails.lock().unwrap() = true;
+    assert!(fx.run().is_err(), "the refused removal ends the first run");
+    assert!(fx
+        .units
+        .calls()
+        .contains(&Call::SetBootEnabled(NEW.into(), true)));
+    assert!(fx.units.starts().is_empty());
+    *fx.units.remove_fails.lock().unwrap() = false;
+    assert_eq!(fx.run().expect("the rerun"), Outcome::Moved);
+    assert_end(&fx, true, true);
+}
+
+/// M6w.6: the instance's log moves to the new id at step 5, and a missing previous
+/// log is no error: only the log that is there is renamed.
+#[test]
+fn m6w_6_the_log_moves_to_the_new_id_and_a_missing_previous_log_is_no_error() {
+    let fx = Fixture::new(false, false);
+    fs::write(
+        fx.logs.join(format!("llama-server@{OLD}.log")),
+        "last run\n",
+    )
+    .expect("log");
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.log"))),
+        "last run\n"
+    );
+    assert!(!fx.logs.join(format!("llama-server@{OLD}.log")).exists());
+    assert!(!fx
+        .logs
+        .join(format!("llama-server@{NEW}.previous.log"))
+        .exists());
+}
+
+/// M6w.7: both logs, the last run's and the one before it, move to the new id with
+/// their contents.
+#[test]
+fn m6w_7_both_logs_move_to_the_new_id() {
+    let fx = Fixture::new(false, false);
+    fs::write(
+        fx.logs.join(format!("llama-server@{OLD}.log")),
+        "last run\n",
+    )
+    .expect("log");
+    fs::write(
+        fx.logs.join(format!("llama-server@{OLD}.previous.log")),
+        "run before\n",
+    )
+    .expect("previous");
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.log"))),
+        "last run\n"
+    );
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.previous.log"))),
+        "run before\n"
+    );
+    assert!(!fx.logs.join(format!("llama-server@{OLD}.log")).exists());
+    assert!(!fx
+        .logs
+        .join(format!("llama-server@{OLD}.previous.log"))
+        .exists());
+}
+
+/// M6w.8: a crash after step 5 leaves the logs under the new id; the rerun finds the
+/// old names gone and ends in the same state.
+#[test]
+fn m6w_8_a_crash_after_the_log_move_resumes_to_the_same_end() {
+    let fx = Fixture::new(true, true);
+    fs::write(
+        fx.logs.join(format!("llama-server@{OLD}.log")),
+        "last run\n",
+    )
+    .expect("log");
+    fs::write(
+        fx.logs.join(format!("llama-server@{OLD}.previous.log")),
+        "run before\n",
+    )
+    .expect("previous");
+    let crash_after_5 = |step: u8| step != 5;
+    assert!(matches!(
+        fx.run_with(&crash_after_5),
+        Err(RekeyInstanceError::Crashed(5))
+    ));
+    assert_eq!(fx.run().expect("the rerun"), Outcome::Moved);
+    assert_end(&fx, true, true);
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.log"))),
+        "last run\n"
+    );
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.previous.log"))),
+        "run before\n"
+    );
+}
+
+/// M6w.9: a log whose new name is taken is kept where it is, both logs untouched,
+/// the skip logged, and the re-key goes on.
+#[test]
+fn m6w_9_an_existing_target_log_keeps_both_and_the_re_key_goes_on() {
+    let fx = Fixture::new(false, false);
+    fs::write(fx.logs.join(format!("llama-server@{OLD}.log")), "old run\n").expect("old");
+    fs::write(fx.logs.join(format!("llama-server@{NEW}.log")), "new run\n").expect("new");
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{OLD}.log"))),
+        "old run\n"
+    );
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.log"))),
+        "new run\n"
+    );
+    let log = fx.log.borrow().clone();
+    assert!(
+        log.iter()
+            .any(|line| line.contains(&format!("llama-server@{OLD}.log"))),
+        "the skipped log is logged: {log:?}"
+    );
+}
+
+/// M6w.10: a log rename the file system refuses is logged and the re-key goes on
+/// (a read-only logs folder; where a write still succeeds, as for root, it is skipped).
+#[cfg(unix)]
+#[test]
+fn m6w_10_a_failed_log_rename_is_logged_and_the_re_key_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fixture::new(false, false);
+    let old_log = fx.logs.join(format!("llama-server@{OLD}.log"));
+    fs::write(&old_log, "last run\n").expect("log");
+    fs::set_permissions(&fx.logs, fs::Permissions::from_mode(0o500)).expect("read-only");
+    let probe = fx.logs.join("probe");
+    if fs::write(&probe, "").is_ok() {
+        let _ = fs::remove_file(&probe);
+        fs::set_permissions(&fx.logs, fs::Permissions::from_mode(0o700)).expect("writable");
+        eprintln!("m6w_10 skipped: the logs folder accepts a write here (root)");
+        return;
+    }
+    let outcome = fx.run();
+    fs::set_permissions(&fx.logs, fs::Permissions::from_mode(0o700)).expect("writable");
+    assert_eq!(outcome.expect("run"), Outcome::Moved);
+    assert_eq!(read(old_log), "last run\n");
+    let log = fx.log.borrow().clone();
+    assert!(
+        log.iter()
+            .any(|line| line.contains(&format!("llama-server@{OLD}.log"))),
+        "the refused rename is logged: {log:?}"
+    );
+}
+
+/// M6w.11: a stop refused while the unit is Deactivating is not an error: the stop
+/// was asked before the state folder moved, the unit settles, and the re-key goes on.
+#[test]
+fn m6w_11_a_refused_stop_of_a_deactivating_unit_is_waited_for() {
+    let mut fx = Fixture::new(true, true);
+    fx.units.failing_stop.insert(OLD.into());
+    let stops_at_move = Cell::new(None);
+    let under_way = |step: u8| {
+        if step == 3 {
+            fx.units.stopping.lock().unwrap().insert(OLD.to_string(), 3);
+        }
+        if step == 5 {
+            stops_at_move.set(Some(fx.units.stops_of(OLD)));
+        }
+        true
+    };
+    assert_eq!(fx.run_with(&under_way).expect("run"), Outcome::Moved);
+    assert!(
+        stops_at_move.get().is_some_and(|n| n >= 1),
+        "a stop asked before the move: {:?}",
+        fx.units.calls()
+    );
+    assert_end(&fx, true, true);
+}
+
+/// M6w.12: a stop refused while the unit is still Active is an error.
+#[test]
+fn m6w_12_a_refused_stop_of_an_active_unit_is_an_error() {
+    let mut fx = Fixture::new(true, true);
+    fx.units.failing_stop.insert(OLD.into());
+    assert!(
+        matches!(fx.run(), Err(RekeyInstanceError::Service(_))),
+        "a refused stop of a running unit ends the re-key with its error"
+    );
+    assert!(fx.config.join(format!("models@{OLD}.ini")).exists());
+    assert!(fx.units.starts().is_empty());
+}
+
+/// M6w.13: a stop refused after which the unit began to deactivate is waited for,
+/// and the re-key goes on.
+#[test]
+fn m6w_13_a_stop_refused_while_the_unit_began_deactivating_is_waited_for() {
+    let mut fx = Fixture::new(true, true);
+    fx.units.failing_stop.insert(OLD.into());
+    fx.units.stopping_on_refusal.insert(OLD.into());
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert_end(&fx, true, true);
+}
+
+/// M6w.14: a Deactivating unit that never settles times out: nothing moves and
+/// the intent is kept.
+#[test]
+fn m6w_14_a_deactivating_unit_that_never_settles_times_out_and_moves_nothing() {
+    let fx = Fixture::new(true, true);
+    let never = |step: u8| {
+        if step == 3 {
+            fx.units
+                .stopping
+                .lock()
+                .unwrap()
+                .insert(OLD.to_string(), 100_000);
+        }
+        true
+    };
+    assert_eq!(fx.run_with(&never).expect("run"), Outcome::StopTimedOut);
+    assert_eq!(rekey_to(&fx.record(), OLD).as_deref(), Some(NEW));
+    assert!(fx.state.join(OLD).exists());
+    assert!(fx.config.join(format!("models@{OLD}.ini")).exists());
+}
+
+/// M6w.15: a resume after the previous log moved (the last run's log still under
+/// the old name) renames the last run's log and leaves the moved one alone.
+#[test]
+fn m6w_15_a_resume_with_the_previous_log_already_moved_moves_the_last_run_only() {
+    let fx = Fixture::new(false, false);
+    fs::write(
+        fx.logs.join(format!("llama-server@{OLD}.log")),
+        "last run\n",
+    )
+    .expect("log");
+    fs::write(
+        fx.logs.join(format!("llama-server@{NEW}.previous.log")),
+        "run before\n",
+    )
+    .expect("moved previous");
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.log"))),
+        "last run\n"
+    );
+    assert_eq!(
+        read(fx.logs.join(format!("llama-server@{NEW}.previous.log"))),
+        "run before\n"
+    );
+    assert!(!fx.logs.join(format!("llama-server@{OLD}.log")).exists());
+}
+
+/// M6w.16: a link in place of the log is skipped and logged; the link and its
+/// target are untouched.
+#[cfg(unix)]
+#[test]
+fn m6w_16_a_link_in_place_of_a_log_is_skipped_and_logged() {
+    let fx = Fixture::new(false, false);
+    let victim = fx.dir.path().join("victim.txt");
+    fs::write(&victim, "keep\n").expect("victim");
+    let old_log = fx.logs.join(format!("llama-server@{OLD}.log"));
+    std::os::unix::fs::symlink(&victim, &old_log).expect("link");
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert!(old_log
+        .symlink_metadata()
+        .expect("the link stays")
+        .file_type()
+        .is_symlink());
+    assert_eq!(read(victim), "keep\n");
+    assert!(!fx.logs.join(format!("llama-server@{NEW}.log")).exists());
+    let log = fx.log.borrow().clone();
+    assert!(
+        log.iter()
+            .any(|line| line.contains(&format!("llama-server@{OLD}.log"))),
+        "the skipped link is logged: {log:?}"
+    );
+}
+
+/// M6w.17: a link at the new name's target is skipped and logged; the old log
+/// stays where it is.
+#[cfg(unix)]
+#[test]
+fn m6w_17_a_link_at_the_target_log_is_skipped_and_logged() {
+    let fx = Fixture::new(false, false);
+    let victim = fx.dir.path().join("victim.txt");
+    fs::write(&victim, "keep\n").expect("victim");
+    let old_log = fx.logs.join(format!("llama-server@{OLD}.log"));
+    fs::write(&old_log, "last run\n").expect("log");
+    let new_log = fx.logs.join(format!("llama-server@{NEW}.log"));
+    std::os::unix::fs::symlink(&victim, &new_log).expect("link");
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert_eq!(read(old_log.clone()), "last run\n");
+    assert!(new_log
+        .symlink_metadata()
+        .expect("the link stays")
+        .file_type()
+        .is_symlink());
+    assert_eq!(read(victim), "keep\n");
+    let log = fx.log.borrow().clone();
+    assert!(
+        log.iter()
+            .any(|line| line.contains(&format!("llama-server@{OLD}.log"))),
+        "the skipped rename is logged: {log:?}"
+    );
+}
+
+/// M6w.18: an Inactive instance still gets a stop before its state folder moves: a
+/// stop cancels a start the service manager has pending for the unit.
+#[test]
+fn m6w_18_an_inactive_instance_is_stopped_before_the_state_moves() {
+    let fx = Fixture::new(false, false);
+    let stops_at_move = Cell::new(None);
+    let at_move = |step: u8| {
+        if step == 5 {
+            stops_at_move.set(Some(fx.units.stops_of(OLD)));
+        }
+        true
+    };
+    assert_eq!(fx.run_with(&at_move).expect("run"), Outcome::Moved);
+    assert!(
+        stops_at_move.get().is_some_and(|n| n >= 1),
+        "a stop asked before the move: {:?}",
+        fx.units.calls()
+    );
+}
+
+/// M6w.19: a stop of an Inactive instance refused is no error: the status settles
+/// (Inactive), and the re-key goes on after the refused stop was asked.
+#[test]
+fn m6w_19_a_refused_stop_of_an_inactive_instance_goes_on() {
+    let mut fx = Fixture::new(false, false);
+    fx.units.failing_stop.insert(OLD.into());
+    assert_eq!(fx.run().expect("run"), Outcome::Moved);
+    assert!(fx.units.stops_of(OLD) >= 1, "{:?}", fx.units.calls());
+    assert_end(&fx, false, false);
 }

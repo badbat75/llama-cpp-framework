@@ -86,6 +86,9 @@ pub struct Env<'a, S: ServiceControl> {
     pub config_dir: &'a Path,
     /// The state root: `<root>/<id>` is an instance's default state folder.
     pub state_root: &'a Path,
+    /// The engine's log folder: `llama-server@<id>.log` and `.previous.log` are
+    /// renamed to the new id at step 5.
+    pub logs_dir: &'a Path,
     /// True when the instance's server profile sets `StateDir` itself.
     pub state_dir_user_set: bool,
     pub service: &'a S,
@@ -197,6 +200,7 @@ pub fn rekey_instance<S: ServiceControl>(
         return Ok(Outcome::StopTimedOut);
     }
     move_state(env, old, &new).map_err(RekeyInstanceError::Io)?;
+    move_logs(env, old, &new);
     checkpoint(env, 5)?;
     if !render_and_commit(env, old, &new).map_err(RekeyInstanceError::Io)? {
         (env.log)(&format!(
@@ -287,32 +291,35 @@ fn removed_after_commit<S: ServiceControl>(
     Ok(Outcome::Removed)
 }
 
-/// True when `id` is stopped by the time this returns. A status read first; a
-/// running unit is stopped and waited for, `Ok(false)` past `started` plus
-/// [`STOP_BOUND`] of the injected clock.
+/// True when `id` is stopped by the time this returns. The stop is always asked,
+/// settled units included: on Windows `Scm::stop` also cancels a pending delayed
+/// start (`gate.cancel`), which must happen here too. A refused stop is an error
+/// only when the unit is still up; a unit that is settled or going down is waited
+/// for. `Ok(false)` past `started` plus [`STOP_BOUND`] of the injected clock.
 fn ensure_stopped<S: ServiceControl>(
     env: &Env<'_, S>,
     id: &str,
     started: Duration,
 ) -> Result<bool, RekeyInstanceError> {
-    let state = env
-        .service
-        .status(id)
-        .map_err(RekeyInstanceError::Service)?;
-    if settled(state) {
-        return Ok(true);
+    if let Err(refusal) = env.service.stop(id) {
+        let now = env
+            .service
+            .status(id)
+            .map_err(RekeyInstanceError::Service)?;
+        if !(settled(now) || now == UnitState::Deactivating) {
+            return Err(RekeyInstanceError::Service(refusal));
+        }
     }
-    stop_and_wait(env, id, started)
+    wait_settled(env, id, started)
 }
 
-/// Stops `id` and reads its status until it is settled. `Ok(false)` when it
-/// has not settled by `started` plus [`STOP_BOUND`]; the caller logs.
-fn stop_and_wait<S: ServiceControl>(
+/// Reads the status of `id` until it is settled. `Ok(false)` when it has not
+/// settled by `started` plus [`STOP_BOUND`]; the caller logs.
+fn wait_settled<S: ServiceControl>(
     env: &Env<'_, S>,
     id: &str,
     started: Duration,
 ) -> Result<bool, RekeyInstanceError> {
-    env.service.stop(id).map_err(RekeyInstanceError::Service)?;
     loop {
         let state = env
             .service
@@ -366,6 +373,54 @@ fn move_state<S: ServiceControl>(env: &Env<'_, S>, old: &str, new: &str) -> io::
         to.display()
     ));
     Ok(())
+}
+
+/// Step 5: the two logs of `old` in `logs_dir`, the last run's and the one
+/// before it, renamed to `new`. A log that is not there is skipped; a link at
+/// either name is skipped and logged, as [`move_state`] does; a target that
+/// exists keeps both files (logged); a rename the file system refuses is
+/// logged and the re-key goes on.
+fn move_logs<S: ServiceControl>(env: &Env<'_, S>, old: &str, new: &str) {
+    for suffix in ["log", "previous.log"] {
+        let from = env.logs_dir.join(format!("llama-server@{old}.{suffix}"));
+        let to = env.logs_dir.join(format!("llama-server@{new}.{suffix}"));
+        let unmovable = match (is_link(&from), is_link(&to)) {
+            (Ok(false), Ok(false)) => None,
+            (Ok(true), _) | (_, Ok(true)) => Some("a link".to_string()),
+            (Err(e), _) | (_, Err(e)) => Some(e.to_string()),
+        };
+        if let Some(reason) = unmovable {
+            (env.log)(&format!(
+                "rekey: log {} not moved to {}: {reason}",
+                from.display(),
+                to.display()
+            ));
+            continue;
+        }
+        if !from.exists() {
+            continue;
+        }
+        if to.exists() {
+            (env.log)(&format!(
+                "rekey: log {} and {} both kept",
+                from.display(),
+                to.display()
+            ));
+            continue;
+        }
+        match fs::rename(&from, &to) {
+            Ok(()) => (env.log)(&format!(
+                "rekey: log {} moved to {}",
+                from.display(),
+                to.display()
+            )),
+            Err(e) => (env.log)(&format!(
+                "rekey: log {} not moved to {}: {e}",
+                from.display(),
+                to.display()
+            )),
+        }
+    }
 }
 
 /// Steps 6 and 7 under one hold of `writing`. `Ok(false)` when section `old`
