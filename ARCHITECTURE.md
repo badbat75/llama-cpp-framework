@@ -6537,7 +6537,7 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
 | **Conversation affinity, then least in flight (recommended)** | Keeps the cache; a long conversation can queue behind another on its backend while one is idle, accepted: a wait is usually shorter than the prefill, and nothing measured says otherwise yet |
 
 - **Candidates** are the healthy backends whose token for the name is one and the same.
-- **Choice** for a new conversation: the model `loaded` or `sleeping` first, then `loading`, then the rest; within these the fewest requests
+- **Choice** (GW4a; the probe keeps each row's `status` word) for a new conversation: the model `loaded` or `sleeping` first, then `loading`, then the rest; within these the fewest requests
   this gateway has in flight there; then the backend that served longest ago (so even idle servers share), then the name.
 - **The conversation's key** (GW5): a SipHash of the API key's id, the model, and the raw bytes of `messages` up to and including the first
   `user` one (`prompt`'s first 1 KiB on `/v1/completions`; `input` likewise, a list's first element, on `/v1/responses`), with a random
@@ -6546,7 +6546,9 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
 - A sticky backend that is down or no longer lists the model: a new choice, which sticks.
 - **Failover, once, and only before any byte reached the client**: on a failed connect, a connection lost before the response
   headers, or a 502 or 503 answer. Not on a timeout, 429, another status or anything after the first byte. A lost
-  connection may have computed for nothing; a completion has no other effect. The retry goes to a backend not tried yet, else 502.
+  connection may have computed for nothing; a completion has no other effect. The retry goes to a backend not tried yet, **of the profile the first choice had**, even if the answer changed meanwhile. A 502 or 503 is not a health signal.
+  **With no other backend to try** (the usual node has one), or at the second try, a 502 or 503 the backend answered is **relayed as it is**, `Retry-After` included: it says why ("Loading model"), and ours would hide it. Our 502 is for a connection that failed or was lost, or a head that is no final answer (a 1xx, `101` included: `upstream_failed`). Nothing left after a
+  first try is never 404 or `model_unavailable`, even if the row went meanwhile. A **refused connect takes the backend down at once**, as a refused probe does (same address and generation), so the next request does not meet it.
 
 ### Switching engines (user, 2026-12-03): the manager decides
 
@@ -6625,18 +6627,23 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
 - **Cancel**: the upstream connection belongs to the answer's body. hyper drops the handler or the body when the client's socket ends (`half_close` false by
   default, `hyper` 1.12.0 `server/conn/http1.rs` 260-268, `proto/h1/conn.rs` 493), which closes the upstream socket and stops the slot. A load already started goes on.
 - **Limits** (choices, not measured): 32 in flight, then 429 with `Retry-After: 1`, taken after the key check and before the body; connect 2 s; 3600 s with no byte
-  from upstream (llama-server's own figure; a load and a non-streamed generation send nothing). Worst case 32 bodies of 32 MiB.
+  from upstream (llama-server's own figure; a load and a non-streamed generation send nothing). Worst case 32 bodies of 32 MiB, which holds only if a body is read into **one growing buffer** (never grown past
+  the limit, sized from `Content-Length` only as far as the limit and as bytes arrive): collected frames keep their own buffers and cost more.
 - **The listener** (choices, not measured): `Listen` may be a LAN address, so what a host with **no key** can hold is bounded. `axum::serve` gives none of it: it sets no timer, so hyper's 30 s header timeout does not run, it
   has no cap, and its connections are tasks of their own that nothing can end. So **a serve loop of our own**, about 80 lines in one file, the router unchanged:
   - `axum::serve::Listener::accept` (it retries accept errors), then per connection `hyper::server::conn::http1` (HTTP/1 only, no upgrade) over `TokioIo`, `TokioTimer`, with the router in `TowerToHyperService` behind an `Extension(ConnectInfo(peer))` layer, in a `JoinSet`. New features only, no
     new crate: `hyper` `server`, `hyper-util` `service`.
-  - **Headers and idle: 30 s, one figure.** `header_read_timeout` runs whenever the connection waits for a request head, the keep-alive wait included (`hyper` 1.12.0 `proto/h1/conn.rs` 224-272): a client that sends nothing, half a head, or no next request is closed. It does not run while a request is served,
-    so a long generation is never cut by it. `max_buf_size` 64 KiB (a longer head is 431). The body's 60 s is above.
+  - **Headers and idle: 30 s, one figure.** `header_read_timeout` runs while the connection reads for a request head and has nothing left to write, the keep-alive wait included (`hyper` 1.12.0 `proto/h1/conn.rs` 224-272): a client that sends nothing, half a head, or no next request is closed. It does not run while a request is served,
+    so a long generation is never cut by it. **The head is at most 64 KiB, checked in the handler**, first of all the checks: method, target and each header's name, value and 4 bytes; past it 431 in the error shape, with a log line.
+    hyper's `max_buf_size` (64 KiB too) bounds the memory only and is not exact, since it counts what a read brought: past it hyper answers a bare 431 and closes, with no line. The body's 60 s is above.
   - **256 connections**, a semaphore permit taken **before** the accept: past it new ones wait in the kernel's backlog, one log line `{"event":"connections","state":"full"}` when it begins. Under systemd's usual soft limit of 1024 files with the 32 upstream and the probes. No cap per address: one
     host can fill the 256, in turns of 30 s; accepted, it blocks no answer in progress, and it goes to a later slice if a LAN needs it.
   - **The stop**: the listener is dropped, each connection gets `graceful_shutdown` (an idle one ends at once), 5 s for the `JoinSet`; then a flag is set and the set is aborted **and awaited**, so every request's guard drops while the flag is up and logs `shutdown` (`client-closed`
     otherwise), and its upstream connection closes with it. Last, the runtime's `shutdown_background`: a pull that hangs does not add to the 5 s.
-  - Not covered: a client that stops reading its answer, or vanishes without a FIN during a silent wait, holds its place until a write fails or the 3600 s. It needs a key.
+  - **Write stall: 30 s, the same figure**, in an IO wrapper under `TokioIo`: a `poll_write`, `poll_write_vectored`, `poll_flush` or `poll_shutdown` that is `Pending` starts a timer, any progress clears it, its end is a `TimedOut` error that ends the connection (and with it the request, its line `client-closed`, and its upstream).
+    The header timer does not cover this: a client with **no key** that pipelines requests and reads nothing stops hyper at the write, before it reads the next head, so 256 such sockets would close the gateway (`hyper` 1.12.0 `proto/h1/conn.rs` 180-190, 224-283, `dispatch.rs` 168-181, 356-388). It also bounds a relay to a client that stops reading.
+  - `TCP_NODELAY` on both sides, the accepted socket and the one to the backend: a token's chunk is not held back.
+  - Not covered: a client that reads a little every 30 s (no key needed; the cap is what bounds it, as for one that opens connections in turns), and one that vanishes without a FIN during a silent wait (it needs a key): its place is held until a write stalls or the 3600 s.
 - **Errors**: `{"error": {"message", "type", "param": null, "code"}}`, messages in `cli.toml`, never an address, a path or a body. `code` is a string, `type` is llama-server's word where it
   has one (`tools/server/server-common.cpp` 104-133, v1.1.0); the rest are ours. A backend's own error is relayed as it is.
 
@@ -6648,13 +6655,14 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
 | 405 | `invalid_request_error` | `method_not_allowed` | With `Allow` |
 | 408 | `invalid_request_error` | `request_timeout` | The body took over 60 s |
 | 413 | `invalid_request_error` | `request_too_large` | |
+| 431 | `invalid_request_error` | `header_too_large` | The head over 64 KiB |
 | 429 | `rate_limit_error` | `too_many_requests`, `too_many_waiting` (GW7) | With `Retry-After` |
-| 502 | `server_error` | `upstream_failed` | No backend left to try, nothing sent yet |
+| 502 | `server_error` | `upstream_failed` | The connection failed or was lost, no backend left to try, nothing sent yet |
 | 503 | `unavailable_error` | `not_ready` (no answer from the source yet), `model_unavailable` (listed, no backend up); GW7: `engine_busy`, `engine_failed`, `engine_cooling`, `switch_timeout` | |
 | 504 | `server_error` | `upstream_timeout` | 3600 s with no byte, nothing sent yet |
 | 508 | `server_error` | `gateway_loop` | |
 
-- **Order of the checks**: `GET /health` first; no answer from the source yet 503 for every other request; key 401; loop guard 508; route 404, method 405; places 429; body 408, 413, 400; model 404, 503.
+- **Order of the checks**: the head's size 431; `GET /health`; no answer from the source yet 503 for every other request; key 401; loop guard 508; route 404, method 405; places 429; body 408, 413, 400; model 404, 503.
   So an unknown route without a key is 401, and nothing about the routes is learned without one; `OPTIONS` without a key is 401 too.
 
 ### The request log
@@ -6663,7 +6671,7 @@ One JSON line per request when it ends, the refused ones included, written by a 
 `{"event":"request","client","forwarded_by","user_agent","key","route","model","backend","retried","waited_ms","activated","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`;
 `key` the id, `waited_ms` the time in the switch queue, `activated` the instance that was started while it waited, `outcome` `done`, `refused`, `wait-timeout`, `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
 
-- Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`.
+- Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`, a 404 `model_not_found` names the requested one (cut). A client gone while its body is read is `client-closed`, 499, not a 400.
 - Tokens from `usage` or `timings`: a JSON answer copied up to 1 MiB, in a stream the last `data:` event holding one, at most 1 MiB. Larger: absent.
 - **Linux**: stderr, the journal, which stamps it (no time field); retention and rate limiting are journald's. **Windows** (GW8): the same line with `time` (UTC, RFC 3339) in
   `%ProgramData%\private-ai\logs\gateway\requests.log`, 10 MiB, then `.previous.log` (SI4's `FileActionLog`, moved to `pai-core`), the MSI's folder for SYSTEM, Administrators and the
