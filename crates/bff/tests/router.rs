@@ -241,3 +241,18 @@ async fn every_reply_carries_the_framing_and_sniffing_headers() {
         r.assert_security_headers();
     }
 }
+
+/// The API answers carry no public caching: a shared cache must not keep a
+/// session's reply for another reader. No `Cache-Control` at all is allowed.
+#[tokio::test]
+async fn api_replies_carry_no_public_caching() {
+    for uri in ["/api/version", "/api/instances"] {
+        let r = send(Method::GET, uri).await;
+        for value in r.values_of("cache-control") {
+            assert!(
+                !value.contains("public") && !value.contains("immutable"),
+                "GET {uri} carries {value:?}"
+            );
+        }
+    }
+}

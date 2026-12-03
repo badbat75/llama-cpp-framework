@@ -693,8 +693,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     the instance's own `Tags`, set by `PUT /api/instances/{id}/tags`; tags are labels only. The web UI part is
     fe brief 12 (slice T1).
     The About page, the host name in the navigation and each instance's start at boot in
-    `GET /api/instances` are done (slices 13 and N, 2026-11-20). Left from their reviews: `GET /api/node` reads its folder in the async
-    handler (tiny, not `spawn_blocking`).
+    `GET /api/instances` are done (slices 13 and N, 2026-11-20).
     Creating and removing instances is done in the manager and the bff (slice 16, 2026-11-21; the web UI
     is slice 17). Left from its review: on a CRLF `instances.ini` the appended section is LF, so the file
     has mixed line endings (the manager reads both); `"default"` as the protected id is written in both

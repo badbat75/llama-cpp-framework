@@ -259,3 +259,47 @@ async fn the_page_and_its_assets_carry_the_framing_and_sniffing_headers() {
         get(uri).await.assert_security_headers();
     }
 }
+
+// ── Caching ─────────────────────────────────────────────────────────────
+
+/// The page is the one unhashed file, so a browser must ask again each time:
+/// `GET /` answers `Cache-Control: no-cache`, and no other value.
+#[tokio::test]
+async fn the_root_page_is_revalidated_on_every_load() {
+    let r = get("/").await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.values_of("cache-control"), vec!["no-cache"], "GET /");
+}
+
+/// The assets carry a content hash in their names, so each one is cached for a
+/// year and never revalidated: `public, max-age=31536000, immutable`.
+#[tokio::test]
+async fn every_asset_the_page_names_is_cached_as_immutable() {
+    let index = std::fs::read_to_string(embedded().join("index.html")).expect("index.html");
+    let refs = asset_refs(&index);
+    assert!(!refs.is_empty(), "the page names no asset");
+    for uri in &refs {
+        let r = get(uri).await;
+        assert_eq!(r.status, StatusCode::OK, "GET {uri}");
+        assert_eq!(
+            r.values_of("cache-control"),
+            vec!["public, max-age=31536000, immutable"],
+            "GET {uri}"
+        );
+    }
+}
+
+/// A missing asset is not the hashed file, so the immutable header never
+/// goes on its 404: a browser would keep the refusal for a year.
+#[tokio::test]
+async fn a_missing_asset_is_not_cached_as_immutable() {
+    let r = get("/assets/no-such-file-0000.js").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(
+        r.values_of("cache-control")
+            .iter()
+            .all(|v| !v.contains("immutable")),
+        "the 404 carries {:?}",
+        r.values_of("cache-control")
+    );
+}

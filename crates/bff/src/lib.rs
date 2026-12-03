@@ -205,10 +205,12 @@ pub(crate) fn router_with(
         }
     };
     axum::Router::new()
-        .route("/", get(|| async { serve("index.html") }))
+        .route("/", get(|| async { serve("index.html", NO_CACHE) }))
         .route(
             "/assets/{*path}",
-            get(|Path(path): Path<String>| async move { serve(&format!("assets/{path}")) }),
+            get(|Path(path): Path<String>| async move {
+                serve(&format!("assets/{path}"), IMMUTABLE)
+            }),
         )
         .route("/api/version", get(version))
         .route("/api/instances", get(instances))
@@ -917,15 +919,26 @@ mod fe {
     include!(concat!(env!("OUT_DIR"), "/fe_files.rs"));
 }
 
+/// `Cache-Control` of the page: the one unhashed file, revalidated on each load.
+const NO_CACHE: &str = "no-cache";
+
+/// `Cache-Control` of an asset: its name carries a content hash, cached a year.
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
 /// The embedded file at `path`, or a 404. Only a path in the table matches,
-/// so `..` reaches nothing else.
-fn serve(path: &str) -> axum::response::Response {
+/// so `..` reaches nothing else. The file carries `cache`; the 404 carries none.
+fn serve(path: &str, cache: &'static str) -> axum::response::Response {
     use axum::http::{header, StatusCode};
     use axum::response::IntoResponse;
     match fe::FILES.iter().find(|(p, _, _)| *p == path) {
-        Some((_, bytes, content_type)) => {
-            ([(header::CONTENT_TYPE, *content_type)], *bytes).into_response()
-        }
+        Some((_, bytes, content_type)) => (
+            [
+                (header::CONTENT_TYPE, *content_type),
+                (header::CACHE_CONTROL, cache),
+            ],
+            *bytes,
+        )
+            .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }

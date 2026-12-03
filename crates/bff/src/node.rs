@@ -187,10 +187,14 @@ async fn read(
     let Some((session, identity)) = sessions.peeked(&headers) else {
         return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     };
-    let engines = versions_dir
-        .as_deref()
-        .map(pai_core::versions::installed)
-        .unwrap_or_default();
+    let engines = tokio::task::spawn_blocking(move || {
+        versions_dir
+            .as_deref()
+            .map(pai_core::versions::installed)
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
     let name = name(&crate::listen::hostname());
     let user = identity.user;
     let ask = tokio::task::spawn_blocking(move || -> Result<_, pai_core::client::ClientError> {
