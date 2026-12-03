@@ -101,7 +101,7 @@ named by the component: `llama/` for the `llama.cpp` package). `licenses.rs` (`x
 
 **Windows ships two installers: llama.cpp's own MSI and the framework's, which requires it.** Both
 went green in CI run 43651545466 (2026-11-14): built with the minimal engine, installed by `xtask
-install`, their services and web service checked, repaired and uninstalled, every msiexec silent. The latest green run, 47027759709 on 27be8608, also ran the re-key of the profile ids and instances (M7, M8) and the models folder's rights, through both repairs and the uninstall. CI
+install`, their services and web service checked, repaired and uninstalled, every msiexec silent. The latest green run, 47098350644 on af830ae6, also ran the re-key of the profile ids and instances (M7, M8) and the models folder's rights, through both repairs and the uninstall. CI
 does not cover the GPU runtimes and backends, a desktop session or any dialog, a model run or
 an upgrade from an older version. Beyond that run, the `.wxs` files are checked as XML by xtask's tests,
 their custom-action conditions evaluated over install, repair, upgrade, uninstall and downgrade, and
