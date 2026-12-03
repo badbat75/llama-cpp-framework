@@ -2710,6 +2710,58 @@ p + .ot-add {
   margin-top: var(--space-3);
 }
 
+/* The Waiting panel of the Hugging Face account (33 E2.2, E2.16): a bordered
+   box; its code is large, selected whole, and on a row of its own with Copy. */
+.hf-wait {
+  border: var(--border-w) solid var(--control);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.hf-wait h3 {
+  margin-top: 0;
+}
+
+.hf-wait li {
+  margin-top: var(--space-2);
+}
+
+.hf-wait strong {
+  font-size: var(--fs-h2);
+  user-select: all;
+}
+
+.hf-code {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hf-code strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The button beside the code sits on the code's line, not 6 px under it
+   (33 E2.18). */
+.hf-code > .ot-add {
+  margin-top: 0;
+}
+
+.hf-wait ol {
+  padding-inline-start: 1.5rem;
+}
+
+/* The two links of the gated line stand one under the other (33 E3.5). */
+.hf-gated {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+
 /* Auto and Even follow the list, apart from its last row (32 L3.5). */
 .field > .check-list-actions {
   margin-top: var(--space-2);

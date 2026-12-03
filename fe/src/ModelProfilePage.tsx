@@ -1210,6 +1210,11 @@ function Content({
     memory.isOpen('assets') && source === 'file',
     { text: doc.values['model'] ?? '', hfText: doc.values['hf-repo'] ?? '' },
   )
+  /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
+  const chooseSource = (next: 'file' | 'hf') => {
+    setSource(next)
+    ctl.dropGated()
+  }
   /** The picker holds a value the saved source does not (22 E.3): another
    * choice, or a field edited to another file or quant. A kept value, an
    * unedited field, is never a change. */
@@ -1969,7 +1974,7 @@ function Content({
                     checked={source === 'file'}
                     onChange={() => {
                       ctl.invalidate()
-                      setSource('file')
+                      chooseSource('file')
                     }}
                   />
                   {t('model-source-file')}
@@ -1981,7 +1986,7 @@ function Content({
                     checked={source === 'hf'}
                     onChange={() => {
                       ctl.invalidate()
-                      setSource('hf')
+                      chooseSource('hf')
                     }}
                   />
                   {t('model-source-hf')}

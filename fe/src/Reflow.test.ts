@@ -206,6 +206,7 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       '.model-profile-summary = anywhere',
       '.jump ul button = anywhere',
       '.full-value = anywhere',
+      '.hf-code strong = anywhere',
       '.assets dd = anywhere',
       // Brief 14, DESIGN.md 5.2 "GPU list" (GD1.12): the row's label breaks a
       // 64-character id inside the `li`, at 320 px and at 200 % text.

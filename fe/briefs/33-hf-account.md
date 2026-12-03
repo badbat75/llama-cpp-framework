@@ -214,6 +214,34 @@ Reused: `read-again`, `confirm-cancel`, `request-failed`, `write-timeout`, `api-
     be pasted ([3.3.8](https://www.w3.org/TR/WCAG22/#accessible-authentication-minimum) is Hugging
     Face's page; ours must not hinder the copy).
 
+12. **33 E2.12** (E2's review) After a 409 `hf-flow-running` whose re-read shows another session's flow,
+    `api-hf-flow-running` goes to the section's status and stays until that flow ends (a read with another
+    `flow`) or the next press; there is no alert. When the re-read fails or shows no such flow, E2.1's
+    alert stays and the status says nothing.
+13. **33 E2.13** A read that removes the section control holding the focus (Connect, Connect again,
+    Disconnect, the confirm, the panel) moves the focus to the `h2`
+    ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)); a focus elsewhere stays. A control the same
+    read keeps stays the same DOM node and keeps it (Connect again and Disconnect beside each other).
+14. **33 E2.14** The words of an ended flow are said once. A read that shows the flow ended while the status
+    still says them adds no paragraph; and with `state` `ok` they are never shown. E2.8's paragraph is for the
+    arrival only, and a press of Connect drops it.
+15. **33 E2.15** `hf-tool-missing` says `api-hf-tool-missing`, as a press's refusal and as an ended flow's key.
+16. **33 E2.16** The panel's box (E2.11 named `.confirm-group`, which has no border: this replaces it). The
+    class is `hf-wait` alone: `border: var(--border-w) solid var(--control)`, `border-radius: var(--radius-card)`,
+    `padding: var(--space-4)`, `margin-top: var(--space-3)`; its `h3` has no margin above. Its `li` are
+    `--space-2` apart. The code and Copy are one `span.hf-code` on a line of its own under "Enter this code:":
+    `display: flex`, `align-items: center`, gap `--space-2`, the code `min-width: 0`,
+    `overflow-wrap: anywhere`. Copy stays beside the code at 320 px; centres within 1 px.
+    `HfConnect33.test.tsx` 33 E2.11 (the class) and the sheet tests change with it.
+17. **33 E2.17** Connect again asks for no disconnect first: the old pair is dead or expired in the two
+    states that offer it, Disconnect stands beside it, and an extra step would give nothing.
+
+18. **33 E2.18** (second review) `.hf-code > .ot-add { margin-top: 0 }`, as `.field-control > .ot-add`: the
+    button's own 12 px puts its centre 6 px under the code's. `.hf-wait ol { padding-inline-start: 1.5rem }`:
+    at 320 px the address then stays on one line (the default 40 px breaks it after "devic").
+19. **33 E2.19** The status's `api-hf-flow-running` (E2.12) is emptied by the read that shows no `other`
+    flow any more, so it never stands over an active Connect.
+
 Timing ([2.2.1](https://www.w3.org/TR/WCAG22/#timing-adjustable)): the limit is the provider's; the user is told it, told again
 at the last minute, and gets a new code with one press, no data lost.
 
@@ -229,6 +257,10 @@ at the last minute, and gets a new code with one press, no data lost.
 3. **33 E3.3** They go with the alert: at an edit of the field, at the next press, at a reset and on a
    switch of source. No request is made to choose the words, and the account is never named here.
 4. **33 E3.4** After coming back, pressing Show quants lists again; nothing retries by itself.
+
+5. **33 E3.5** (review) The two links are one under the other, apart from the button: `.hf-gated` is
+   `display: flex`, column, `align-items: flex-start`, gap `--space-2`, `margin: var(--space-2) 0 0`. Inline
+   they read as one sentence ("... on Hugging Face Hugging Face account ...") 2 px under the button.
 
 ## 8. Tests
 

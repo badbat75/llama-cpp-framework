@@ -665,3 +665,117 @@ test('22 E.3 (round 3): switching to the file source while Show quants is read c
     'Show quants can be pressed again',
   ).not.toBe('true')
 })
+
+// ── 33 E3: a refused repo in the download fields ────────────────────────────
+
+/** The repo the check does not show (E3.1): the words of section 4 (changed). */
+const UNAVAILABLE = (): Response =>
+  reply(404, { key: 'hf-repo-unavailable', args: [HF_REPO] })
+
+const UNAVAILABLE_TEXT =
+  'Hugging Face did not show the repo ' +
+  HF_REPO +
+  '. Check the name. If it is gated, the account connected to this node must have accepted its terms on Hugging Face; private repos cannot be added.'
+
+const HINT_TEXT =
+  'The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on Node info; private repos cannot be listed.'
+
+/** Types the repo and presses Show quants; the answer is the refusal. */
+async function refusedRepo() {
+  press(radio('model-source-hf'))
+  type(repoBox(), HF_REPO)
+  const show = within(body()).getByRole('button', {
+    name: en('hf-show-quants'),
+  })
+  press(show)
+  await within(body()).findByRole('alert')
+  return show
+}
+
+const gatedLine = (): HTMLElement | null => body().querySelector('p.hf-gated')
+
+test('33 E3.1: a refused repo says the section 4 words in the alert, the hint says the gated sentence, and the focus stays on Show quants', async () => {
+  await page({ model: OUTSIDE }, { hfFiles: UNAVAILABLE })
+  const show = await refusedRepo()
+  expect(within(body()).getByRole('alert').textContent).toBe(UNAVAILABLE_TEXT)
+  expect(document.activeElement, 'the focus stays on Show quants').toBe(show)
+  within(body()).getByText(HINT_TEXT)
+})
+
+test('33 E3.2: a refused repo adds a p.hf-gated after Show quants with two links in a new tab: the checked repo on Hugging Face, then Node info', async () => {
+  await page({ model: OUTSIDE }, { hfFiles: UNAVAILABLE })
+  const show = await refusedRepo()
+  const gated = gatedLine()
+  expect(gated, 'the gated line').not.toBeNull()
+  expect(
+    show.compareDocumentPosition(gated!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'after Show quants',
+  ).toBeTruthy()
+  const links = gated!.querySelectorAll('a')
+  expect(links.length).toBe(2)
+  expect(links[0]!.textContent).toBe(en('hf-repo-open', HF_REPO))
+  expect(links[0]!.getAttribute('href')).toBe(
+    `https://huggingface.co/${HF_REPO}`,
+  )
+  expect(links[1]!.textContent).toBe(en('hf-repo-account'))
+  expect(links[1]!.getAttribute('href')).toBe('#/node')
+  for (const link of Array.from(links)) {
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')?.split(' ')).toEqual(
+      expect.arrayContaining(['noopener', 'noreferrer']),
+    )
+  }
+  expect(
+    within(
+      body().querySelector('[role="alert"]') as HTMLElement,
+    ).queryAllByRole('link'),
+    'no link inside the alert',
+  ).toHaveLength(0)
+})
+
+test('33 E3.3: the gated line goes at an edit of the repo field', async () => {
+  await page({ model: OUTSIDE }, { hfFiles: UNAVAILABLE })
+  await refusedRepo()
+  expect(gatedLine()).not.toBeNull()
+  type(repoBox(), 'ggml-org/other-GGUF')
+  expect(gatedLine(), 'gone at the edit').toBeNull()
+})
+
+test('33 E3.3: the gated line goes at the next press of Show quants, before its answer', async () => {
+  await page({ model: OUTSIDE }, { hfFiles: UNAVAILABLE })
+  const show = await refusedRepo()
+  expect(gatedLine()).not.toBeNull()
+  press(show)
+  expect(gatedLine(), 'gone at the next press').toBeNull()
+})
+
+test('33 E3.3: the gated line goes when the source is switched', async () => {
+  await page({ model: OUTSIDE }, { hfFiles: UNAVAILABLE })
+  await refusedRepo()
+  expect(gatedLine()).not.toBeNull()
+  press(radio('model-source-file'))
+  expect(gatedLine(), 'gone at a switch of source').toBeNull()
+})
+
+test('33 E3.4: after a refusal nothing reads again by itself; a press of Show quants lists the quants', async () => {
+  let answers = 0
+  const bff = (
+    await page(
+      { model: OUTSIDE },
+      {
+        hfFiles: () => {
+          answers += 1
+          return answers === 1 ? UNAVAILABLE() : reply(200, hfFilesBody())
+        },
+      },
+    )
+  ).bff
+  await refusedRepo()
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0))
+  })
+  expect(hfReads(bff).length, 'no retry by itself').toBe(1)
+  press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
+  await within(body()).findByRole('group', { name: en('hf-quant-legend') })
+  expect(hfReads(bff).length).toBe(2)
+})

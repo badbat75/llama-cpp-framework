@@ -60,6 +60,9 @@ STATE = {
     # (Hugging Face no longer renews it), `expired` and `down` (the manager did
     # not answer: 503). The device flow's modes come with E2.
     "hf": "none",
+    # The Hugging Face listing of the New model profile form (brief 33 E3): `refused`
+    # answers the repo as not shown (the state `hf-repo-refused` of check.js).
+    "hffiles": "ok",
     # The GPU distribution card's split mode (brief 14 GD1.2, brief 19 section 7):
     # `tensor` as the document carries it, `layer` with the key removed, the file's
     # mode where the block controls show.
@@ -669,6 +672,25 @@ def hf_account():
         body.update(
             connected=True, account="example-user", state="refresh-failed", expiresAt=1900000000
         )
+    elif mode == "pending":
+        # Brief 33 E2 (section 8): a device flow of this session, the address
+        # and the code long, so they must break at 320 px.
+        body["flow"] = {
+            "state": "pending",
+            "userCode": "ABCDEFGH-IJKLMNOP-QRSTUVWX-YZ012345",
+            "verificationUri": "https://huggingface.co/device-auth/" + "q" * 80,
+            "expiresIn": 900,
+            "key": None,
+        }
+    elif mode == "other":
+        # Another session's flow: no code, no address (api-contract.md M5d).
+        body["flow"] = {
+            "state": "other",
+            "userCode": None,
+            "verificationUri": None,
+            "expiresIn": None,
+            "key": None,
+        }
     elif mode == "expired":
         # M5c (crates/bff/src/hf_account.rs `view`): a record that has run out
         # is still configured and named, not connected, with its expiry.
@@ -939,6 +961,9 @@ class Handler(SimpleHTTPRequestHandler):
         # stub answers the repo the fixture spells, whatever the page asks for,
         # so the state needs no query of its own.
         if p == "/api/hf/files":
+            # Brief 33 E3 (the state `hf-repo-refused`): the repo is not shown.
+            if STATE["hffiles"] == "refused":
+                return self.json(404, {"key": "hf-repo-unavailable", "args": [HF_REPO]})
             return self.json(200, HF_FILES)
         # The facts of a model file (brief 19, section 0): the block counts and the
         # experts, read by the manager from the GGUF.
@@ -1194,6 +1219,10 @@ class Handler(SimpleHTTPRequestHandler):
                 )
             row["models"].append(model)
             return self.json(201, {"running": [], "notConverged": []})
+        # Brief 33 (E2): the connect starts a device flow (202, the flow); the
+        # check never presses it.
+        if p == "/api/hf/account":
+            return self.json(202, hf_account()["flow"] or {"state": "pending", "userCode": "ABCD-EFGH", "verificationUri": "https://huggingface.co/device", "expiresIn": 900, "key": None})
         return self.send_error(404, "no POST of " + p)
 
     def do_DELETE(self):
@@ -1285,6 +1314,12 @@ class Handler(SimpleHTTPRequestHandler):
         # check opens its confirm and never presses the verb.
         if p == "/api/hf/account":
             return self.json(200, {"revoked": True})
+        # Brief 33 (E2): the cancel of a flow answers 204; the check never
+        # presses it.
+        if p == "/api/hf/account/flow":
+            self.send_response(204)
+            self.end_headers()
+            return
         return self.send_error(404, "no DELETE of " + p)
 
 

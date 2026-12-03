@@ -848,6 +848,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // Brief 22, 22 D4.8 (fe/briefs/22-model-sources.md): the confirm group of a
     // list row is in a table cell, so it shrinks below its content and a long
     // id wraps instead of widening the scroll box (1.4.10).
+    '.hf-code strong: min-width: 0',
     '.confirm-group: min-width: 0',
     // 22 D4.24 (the 22D4 composition amendment) takes the 7rem floor off
     // `.hint-box`: the box of a row's − and its reason is as wide as the −, so

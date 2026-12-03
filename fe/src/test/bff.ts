@@ -792,7 +792,7 @@ export const EN: Record<string, string> = {
   'model-source-hf': 'A Hugging Face repo',
   'model-profile-hf-repo': 'Hugging Face repo',
   'model-profile-hf-repo-hint':
-    'The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Only public repos can be listed for now.',
+    'The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on Node info; private repos cannot be listed.',
   // Brief 33, slice E1 (section 4): the Hugging Face account section of Node info.
   'hf-title': 'Hugging Face account',
   'hf-account-loading': 'Reading the account…',
@@ -820,6 +820,52 @@ export const EN: Record<string, string> = {
   'hf-disconnected': 'The account is disconnected.',
   'hf-disconnected-not-revoked':
     "The account is disconnected from this node, but Hugging Face did not confirm it. If this app is still listed in that account's settings on Hugging Face, remove it there.",
+  // Brief 33, slice E2 (section 4): the device flow's words, as en_US.json
+  // will hold them.
+  'hf-connect': 'Connect an account',
+  'hf-connect-again': 'Connect again',
+  'hf-connecting': 'Asking Hugging Face for a code…',
+  'hf-flow-other':
+    'An account is being connected from another session. It ends by itself within 15 minutes.',
+  'hf-wait-title': 'Approve on Hugging Face',
+  'hf-wait-open': 'Open this page and sign in with the account to connect:',
+  'hf-wait-code': 'Enter this code:',
+  'hf-wait-approve':
+    'Approve the request. This page then says it is connected.',
+  'hf-wait-note':
+    'You can leave this page while you approve. Signing out here stops it.',
+  'hf-code-copy': 'Copy code',
+  'hf-code-copied': 'Code copied.',
+  'hf-code-copy-failed': 'Not copied: select the code and copy it.',
+  'hf-code-minutes': 'The code expires in {0} minutes.',
+  'hf-code-minute': 'The code expires in less than a minute.',
+  'hf-code-over': "The code's time is over.",
+  'hf-cancel': 'Cancel',
+  'hf-cancelling': 'Cancelling…',
+  'hf-cancelled': 'Cancelled: no account was connected.',
+  'hf-waiting': 'Waiting for your approval on Hugging Face.',
+  'hf-now-connected': 'The account is connected.',
+  'hf-auth-bad-answer':
+    "Hugging Face's answer could not be read. Try again later.",
+  'api-hf-client-id-invalid':
+    'The Hugging Face app id in bff.ini is not valid. Correct ClientId in its [Hf] section, then try again.',
+  'api-hf-client-rejected':
+    "Hugging Face does not know this node's app id. Check ClientId in the [Hf] section of bff.ini.",
+  'api-hf-flow-running':
+    'An account is already being connected from another session. Try again when it has ended.',
+  'api-hf-flow-denied':
+    'The request was refused on Hugging Face. Nothing was connected.',
+  'api-hf-flow-expired':
+    'The code expired before it was approved. Connect again for a new one.',
+  'api-hf-flow-ended':
+    'The connection was stopped before it was approved. Connect again for a new code.',
+  'api-hf-flow-failed':
+    'The account was not connected. Connect again for a new code.',
+  'api-hf-scope-too-wide':
+    "Hugging Face gave more access than this node asks for, so it was given back and nothing was connected. The app's scopes on Hugging Face must be gated-repos only.",
+  // Brief 33, slice E3 (section 4): the gated line's two links.
+  'hf-repo-open': 'Open {0} on Hugging Face',
+  'hf-repo-account': 'Hugging Face account on Node info',
   'hf-show-quants': 'Show quants',
   'hf-quants-loading': 'Reading the files of {0} from Hugging Face…',
   'hf-quant-legend': 'Quant',
@@ -830,7 +876,7 @@ export const EN: Record<string, string> = {
   'api-hf-repo-invalid':
     'Enter the repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF.',
   'api-hf-repo-unavailable':
-    'Hugging Face shows no public repo {0}. Check the name; gated and private repos cannot be added from here yet.',
+    'Hugging Face did not show the repo {0}. Check the name. If it is gated, the account connected to this node must have accepted its terms on Hugging Face; private repos cannot be added.',
   'api-hf-repo-moved':
     'The repo {0} has moved on Hugging Face: enter its new name.',
   'api-hf-unreachable':
@@ -2545,6 +2591,18 @@ export const HF_ACCOUNT: Record<string, unknown> = {
   flow: null,
 }
 
+/**
+ * A device flow as POST /api/hf/account answers it (api-contract.md M5d, brief
+ * 33 section 2 A5): the code, the address and the seconds left at the answer.
+ */
+export const HF_FLOW: Record<string, unknown> = {
+  state: 'pending',
+  userCode: 'ABCD-EFGH',
+  verificationUri: 'https://huggingface.co/device',
+  expiresIn: 900,
+  key: null,
+}
+
 export type BffOptions = {
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
@@ -2614,6 +2672,15 @@ export type BffOptions = {
    * `{"revoked": true}`.
    */
   hfDisconnect?: Answer
+  /**
+   * POST /api/hf/account (api-contract.md M5d): the reply. Default 202 with
+   * `HF_FLOW`.
+   */
+  hfConnect?: Answer
+  /**
+   * DELETE /api/hf/account/flow (api-contract.md M5d): the reply. Default 204.
+   */
+  hfCancel?: Answer
   /**
    * POST /api/profiles/model (brief 22, 22 C.5): the reply to the n-th create
    * (from 1), given the parsed body. Default 201 `{"id": <the body's id>}`.
@@ -3092,6 +3159,10 @@ export function fakeBff(options: BffOptions = {}) {
         options.hfDisconnect ?? (() => reply(200, { revoked: true })),
         init,
       )
+    if (route === 'POST /api/hf/account')
+      return answer(options.hfConnect ?? (() => reply(202, HF_FLOW)), init)
+    if (route === 'DELETE /api/hf/account/flow')
+      return answer(options.hfCancel ?? (() => reply(204)), init)
     if (route === 'GET /api/instances') {
       const i = instances ?? INSTANCES
       if (Array.isArray(i)) return Promise.resolve(reply(200, i))

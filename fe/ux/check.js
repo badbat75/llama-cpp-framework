@@ -1629,6 +1629,52 @@ const STATES = [
     ],
   },
   {
+    // 33 E2.2 and section 8: a pending flow of this session, the Waiting panel
+    // with the long address and code (320 px: they break, no sideways scroll).
+    name: 'hf-pending',
+    set: 'session=admin&node=ok&hf=pending',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'h3', text: S['hf-wait-title'] },
+      { selector: 'main a', text: 'https://huggingface.co/device-auth/' },
+      { selector: 'main strong', text: 'ABCDEFGH-IJKLMNOP' },
+    ],
+  },
+  {
+    // 33 E2.10: another session's flow: its words, no code, no Connect.
+    name: 'hf-other',
+    set: 'session=admin&node=ok&hf=other',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main p', text: S['hf-flow-other'] },
+    ],
+  },
+  {
+    // 33 E3 (section 8): a refused repo on the New model profile form: the alert
+    // and the gated line after Show quants (stub.py `hffiles=refused`).
+    name: 'hf-repo-refused',
+    set: 'session=admin&hffiles=refused',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+      },
+      {
+        fill: `main form input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+        value: 'ggml-org/gemma-3-1b-it-GGUF',
+      },
+      {
+        click: `main form button:has-text("${S['hf-show-quants']}")`,
+        then: `main form p.hf-gated a:has-text("${S['hf-repo-account']}")`,
+      },
+    ],
+  },
+  {
     // 33 E1.6: Disconnect asks in place, the confirm under the buttons.
     name: 'hf-disconnect-ask',
     set: 'session=admin&node=ok&hf=ok',
@@ -2341,7 +2387,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short&unfitname=short',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short&unfitname=short',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

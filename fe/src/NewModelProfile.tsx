@@ -194,6 +194,11 @@ function NewProfileForm({
     },
     true,
   )
+  /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
+  const chooseSource = (next: 'file' | 'hf' | 'copy') => {
+    setSource(next)
+    ctl.dropGated()
+  }
   const { picked, text, hfPick } = ctl
 
   // The Name takes the focus when the form opens (22 C.1).
@@ -447,7 +452,7 @@ function NewProfileForm({
                 type="radio"
                 name={`${uid}-source`}
                 checked={source === 'file'}
-                onChange={() => setSource('file')}
+                onChange={() => chooseSource('file')}
               />
               {t('model-source-file')}
             </label>
@@ -457,7 +462,7 @@ function NewProfileForm({
                 type="radio"
                 name={`${uid}-source`}
                 checked={source === 'hf'}
-                onChange={() => setSource('hf')}
+                onChange={() => chooseSource('hf')}
               />
               {t('model-source-hf')}
             </label>
@@ -468,7 +473,7 @@ function NewProfileForm({
                   type="radio"
                   name={`${uid}-source`}
                   checked={source === 'copy'}
-                  onChange={() => setSource('copy')}
+                  onChange={() => chooseSource('copy')}
                 />
                 {t('model-source-copy')}
               </label>

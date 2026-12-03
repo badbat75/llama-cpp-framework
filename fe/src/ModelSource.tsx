@@ -194,6 +194,11 @@ const HF_REFUSALS: RefusalTable = {
   field: (key) => (key === 'hf-repo-invalid' ? 'hf' : undefined),
 }
 
+/** The repo's page on Hugging Face, each part percent-encoded (33 E3.2). */
+function hfRepoHref(repo: string): string {
+  return `https://huggingface.co/${repo.split('/').map(encodeURIComponent).join('/')}`
+}
+
 /** The ids of the picker's controls, as the host gives them. */
 export type SourceIds = {
   file: string
@@ -242,6 +247,9 @@ export function useModelSource(
   const [quantAt, setQuantAt] = useState<number | null>(null)
   const [hfPick, setHfPick] = useState<HfValue | null>(null)
   const [reading, setReading] = useState(false)
+  // The repo a refusal `hf-repo-unavailable` named: its gated line shows until
+  // the next press, an edit, a reset or a switch of source (33 E3.2, E3.3).
+  const [gated, setGated] = useState<string | null>(null)
   const readingRef = useRef(false)
   // The listing in flight is the latest one asked: an edit of the repo field, a
   // reset, a switch of the source and a new Show quants each make the answer of
@@ -437,6 +445,7 @@ export function useModelSource(
     setReading(true)
     const mine = ++listing.current
     host.setAlert(null)
+    setGated(null)
     setQuants(null)
     setQuantAt(null)
     setHfPick(null)
@@ -518,6 +527,7 @@ export function useModelSource(
       document.getElementById(ids.hf)?.focus()
       return
     }
+    if (refusal?.key === 'hf-repo-unavailable') setGated(parsed.repo)
     host.setAlert({ text: refusal?.text ?? t('request-failed'), signIn: false })
   }
 
@@ -531,8 +541,14 @@ export function useModelSource(
     setHfPick(null)
     host.setStatus('')
     host.setAlert(null)
+    setGated(null)
     host.setError('hf', undefined)
     host.onEdit?.('hf')
+  }
+
+  /** A switch of the source drops the gated line (33 E3.3). */
+  function dropGated() {
+    setGated(null)
   }
 
   /** Checking a quant (22 P.9): its pair is the pick, its `hf-repo` is what the
@@ -554,6 +570,7 @@ export function useModelSource(
     setListOpen(false)
     setActive(null)
     setHfText(next.hfText ?? '')
+    setGated(null)
     setQuants(null)
     setQuantAt(null)
     setHfPick(null)
@@ -590,6 +607,8 @@ export function useModelSource(
     pickQuant,
     reset,
     invalidate,
+    gated,
+    dropGated,
   }
 }
 
@@ -754,6 +773,20 @@ export function ModelSourceFields({
             >
               {t('hf-show-quants')}
             </button>
+            {ctl.gated !== null && (
+              <p className="hf-gated">
+                <a
+                  href={hfRepoHref(ctl.gated)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('hf-repo-open', ctl.gated)}
+                </a>{' '}
+                <a href="#/node" target="_blank" rel="noopener noreferrer">
+                  {t('hf-repo-account')}
+                </a>
+              </p>
+            )}
           </>
         }
       >

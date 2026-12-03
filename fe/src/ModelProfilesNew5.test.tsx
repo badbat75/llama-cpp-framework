@@ -575,3 +575,19 @@ test('22 C.7: a listing 401 never signed in, then a Create 401 signed in, return
   ).toBe(create)
   expect(posts(bff), 'nothing is sent again').toHaveLength(1)
 })
+
+// ── 33 E3.2, E3.3: the gated line after Show quants, host wiring only ────────
+
+test('33 E3.2: a refused repo shows the p.hf-gated line with its two links after Show quants, and an edit of the repo removes it (E3.3)', async () => {
+  const { form, box } = await shown(HF_REPO, () =>
+    reply(404, { key: 'hf-repo-unavailable', args: [HF_REPO] }),
+  )
+  await within(form).findByRole('alert')
+  const gated = form.querySelector('p.hf-gated')
+  expect(gated, 'the gated line').not.toBeNull()
+  expect(
+    Array.from(gated!.querySelectorAll('a')).map((a) => a.getAttribute('href')),
+  ).toEqual([`https://huggingface.co/${HF_REPO}`, '#/node'])
+  type(box, 'ggml-org/other-GGUF')
+  expect(form.querySelector('p.hf-gated'), 'gone at an edit').toBeNull()
+})
