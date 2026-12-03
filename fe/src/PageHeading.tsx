@@ -10,8 +10,10 @@ import {
 } from 'react'
 import { t } from './strings.ts'
 
-/** Raised by the app on every page change; 0 until the first one. */
-export const FocusRequest = createContext(0)
+/** Raised by the app on every page change; `n` is 0 until the first one. `keep`
+ * says the page was restored to a kept scroll position, so its h1 takes the
+ * focus without scrolling (17 U17d). */
+export const FocusRequest = createContext({ n: 0, keep: false })
 
 export default function PageHeading({
   text,
@@ -31,7 +33,9 @@ export default function PageHeading({
   }, [text])
 
   useEffect(() => {
-    if (request > 0) ref.current?.focus()
+    if (request.n === 0) return
+    if (request.keep) ref.current?.focus({ preventScroll: true })
+    else ref.current?.focus()
   }, [request])
 
   const heading = (

@@ -112,9 +112,92 @@ UX: with `unfit=1` the stub's save of a server profile answers one row for `defa
 `check.js` gains `server-profile-saved-unfit`: an edit, Save changes, the status
 `save-saved-unfit` and the alert; it is the one state that measures the long bar at 320 px and 200 % text.
 
+## 3b. Slice N3: after the review (before NC's commit)
+
+Coordinator, 2026-12-03, on the design review. N3 wins over N1 and N2 where they differ (listed at the
+end). A partly applied save is a warning, not a refusal: the file is written.
+
+Texts (the keys not here keep section 1's):
+
+| Key | English |
+|---|---|
+| `unfit-bar` (new) | `Not applied to: {0}.` |
+| `unfit-profile-link` (new) | `Open its instance profile` |
+| `save-saved-unfit` (changed) | `Saved, but not applied to this instance.` |
+| `api-model-profile-over-memory` (changed) | `{0} does not fit the GPU memory of instance {1}: it needs {2} MiB, the GPUs of its server profile have {3} MiB. Lower its Context size or pick a smaller K-cache type or V-cache type (on its page in the instance profile), or let the server profile use more GPUs.` |
+| `api-load-on-startup-over-max` (changed) | `{0} enabled model profiles would load on startup, but the server loads at most {1} models at once (Max models) and would not start. Turn Load on startup off on another one, or raise Max models.` |
+| `api-load-on-startup-unlimited` (changed) | `{0} enabled model profile(s) would load on startup with Max models = 0, which llama-server rejects at startup (it reads 0 as a limit there, not as unlimited). Set Max models to at least {0}, or turn Load on startup off.` |
+| `api-model-profile-device-outside` (changed) | `{2} = {3} names a GPU outside the GPUs of instance {1}'s server profile, so model profile {0} may not use it. Pick one of those GPUs, or let the server profile use more first.` |
+
+"Max models" is `server-max-models`, "GPUs" is `server-devices`. `cli.toml` keeps its texts: it names
+the keys of the file.
+
+1. **30 N3.1** The texts above are in `en_US.json`, exactly.
+2. **30 N3.2** In the Save bar (server profile, model profile, model entry) the rows are one `div` with
+   `role="alert"` and class `not-converged-rows`, holding one `p.notice`: the `triangle-alert` icon, then
+   one `span` with `unfit-bar`, its `{0}` the instances' names joined by `", "`, in the answer's order,
+   each instance once. A name the list has is a link to that instance's page (N1.4 says why there); one
+   it has not is `name-unread`, plain text. No reason in the bar.
+3. **30 N3.3** The bar's status, 200 with rows and no `running`: the text `save-saved` ("Saved.") with
+   the class `saved-unfit`; with `running` it stays `save-saved-restart-ids` with its class. Both classes
+   and `saved-restart` are `--warning`; the words and the icon carry it without colour
+   ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)).
+4. **30 N3.4** On the instance profile page and the instance page each row stays whole (N2.1's
+   `unfit-row`), as `p.notice` with the icon and the text in one `span`, not `p.save-alert`; the `div`
+   keeps `role="alert"`.
+5. **30 N3.5** On the instance page a row for the instance itself is not shown: the status says
+   `save-saved-unfit` and the header's notice says why. Rows of other instances stay. Only its own row:
+   no `div`.
+6. **30 N3.6** The notice of N1.4 ends with a link `unfit-profile-link` to the instance's instance
+   profile, in the same `span` after the words, when the item's `instanceProfile` is not empty; else no
+   link.
+7. **30 N3.7** Address form: when a later read brings another record, a clean form takes its values; a
+   dirty one keeps the typed ones and is compared with the new record. A read that brings the same
+   record changes nothing (N1.7 stays).
+8. **30 N3.8** The sheet: `.not-converged-rows { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere }`
+   ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)). Between two `p` of it, `--space-2`; no margin after
+   the last in the bar.
+9. **30 N3.9** `check.js`: in `openedChain` and `opened`, a control not visible within `RENDER_MS` is a
+   finding, in every state (wait for it, do not only ask `isVisible`). Measured 2026-12-03 for
+   `openedChain`: of the 14 states with `opens` only `server-profile-saved-unfit` turns red (18 of 18
+   loads). `opened` was not measured: if a state hides its control at a width on purpose, give that state
+   `optional: true` and name it in the report.
+10. **30 N3.10** `server-profile-saved-unfit`: `key=set`; expects `#page-heading` and `.save-bar`; opens:
+    `fill` `[id$="-ThreadsBatch-control"]` with `2`
+    (the stub's document holds 8, so the control is enabled), click Save changes, await `.save-bar .not-converged-rows .notice`. A new state
+    `server-profile-saved-unfit-many` does the same with `unfit=2` and `list=many`: the stub answers two rows,
+    `default` and the instance labelled `LONG_LABEL`, and `running: ["default"]`; it awaits the Restart
+    button too.
+11. **30 N3.11** The `many` state carries `barMax: 0.5`: at 320x900, 100 % text, the bar's height is
+    at most half the viewport's, a finding otherwise. No sideways scroll in any mode, as for every state.
+    The tester shows N3.9 to N3.11 red before the sheet changes.
+
+Focus and keyboard: no focus move. The bar's links are after Save, Discard and Delete and before
+the Restart offer in the Tab order, as in the DOM. Following one leaves a clean form, so nothing is asked.
+
+**What changes in N1 and N2:**
+
+| Criterion | Change | Test file |
+|---|---|---|
+| N1.1 | texts | `strings.test.ts`, `test/bff.ts` |
+| N1.4 | the link ends the notice; the words are the `span`'s text | `InstanceUnfit30.test.tsx` |
+| N1.6 | adds: a clean form follows the record | `InstanceAddressDirty30.test.tsx` ("a changed record is the saved value": the fields now change by themselves; add the dirty case) |
+| N2.1 | one `p.notice` with links in the bar; `p.notice` rows elsewhere | `NotConverged30Server.test.tsx`, `NotConverged30Pages.test.tsx`, `NotConverged30Instance.test.tsx` |
+| N2.2, N2.5, N2.6 | status `save-saved` with the class, for `save-saved-unfit` | `NotConverged30Server.test.tsx`, `NotConverged30Pages.test.tsx` |
+| N2.7 | the rows' markup only | `NotConverged30Instance.test.tsx` |
+| N2.8 | the own row is not shown, the status is | `NotConverged30Instance.test.tsx` |
+| N2.10 | in the bar, plain text in the list of names | `NotConverged30Server.test.tsx`, `NotConverged30Instance.test.tsx` |
+
+N2.3, N2.4 and N2.9 stand as written. Also: `Reflow.test.ts` (10 R1.8) gains the class
+`not-converged-rows`, and `saved-unfit` and `saved-restart-ids` if its list names the classes.
+`ServerSave.test.tsx` reads the changed texts through `en()`, so it stays.
+
+Out: a link to the entry page of the named model (the reason carries a name, not an id), the tile's
+weight, the instance profile page's status words.
+
 ## 4. Order and out of scope
 
-N1, then N2 (N2 uses N1's reason text), then U17e E1 (same three form files).
+N1, then N2 (N2 uses N1's reason text), then N3, then U17e E1 (same three form files).
 Out: pending restart on the tile, a nav mark, showing the rows of the create forms and deletes (they
 answer none), a retry button (fixing the setting and saving is the retry), the rename's own text.
 Tests that change: those that pin `save-saved` after a reply with rows (none found today; every fixture

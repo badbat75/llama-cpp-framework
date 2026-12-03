@@ -32,6 +32,7 @@ import ModelProfiles, { type Sort } from './ModelProfiles.tsx'
 import NotFound from './NotFound.tsx'
 import Overview from './Overview.tsx'
 import { FocusRequest } from './PageHeading.tsx'
+import { currentEntryKey, holdScroll } from './ScrollKeep.ts'
 import ModelProfilePage from './ModelProfilePage.tsx'
 import NodePage from './NodePage.tsx'
 import { instanceHref, legacyHref, parseRoute, type Route } from './route.ts'
@@ -101,8 +102,22 @@ export default function App() {
   // The Model profiles list's sort, kept for the tab's life as the filter is,
   // so it outlives the page (brief 17, U17c).
   const [sort, setSort] = useState<Sort | null>(null)
-  // Raised on every page change: the new page's h1 takes the focus.
-  const [focus, setFocus] = useState(0)
+  // Raised on every page change: the new page's h1 takes the focus, without
+  // scrolling when the page is restored to a kept position (17 U17d).
+  const [focus, setFocus] = useState({ n: 0, keep: false })
+  // The scroll position of each history entry left, by its key (17 U17d).
+  // Memory only: a reload loses them and Sign out clears them.
+  const positions = useRef(new Map<string, number>())
+  // Positions are kept only while a session is open: a hashchange of Sign out
+  // or of a 401 must not store the page left (17 U17d). Set where the session
+  // starts and ends, so the next hashchange reads it at once.
+  const keepsPositions = useRef(false)
+  // The key of the entry the page is at, and the position its arrival restores.
+  const entryKey = useRef<string | null>(currentEntryKey())
+  const restoreAt = useRef<number | undefined>(undefined)
+  // The position a restoring is holding right now, if any: a page left while
+  // it holds keeps this, not the clamped scrollY (17 U17d).
+  const holdY = useRef<number | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   // The page holds unsaved changes, from whichever section of it has them:
   // the Server form, the model profile, the instance's tags (12 T1.13).
@@ -159,12 +174,30 @@ export default function App() {
   // before any page reads (5b.8). The route already reads the rewritten one.
   useEffect(() => {
     rewriteLegacy(window.location.hash)
+    // The browser must not scroll before the hashchange (17 U17d): only on an
+    // entry, where the position can be kept.
+    if (currentEntryKey() !== null) history.scrollRestoration = 'manual'
   }, [])
+
+  // The position a page arrival restores, held until another arrival or a
+  // reader's input ends it (17 U17d): the effect's cleanup ends it.
+  useEffect(() => {
+    const y = restoreAt.current
+    restoreAt.current = undefined
+    if (y === undefined) return
+    holdY.current = y
+    return holdScroll(y, () => {
+      holdY.current = null
+    })
+  }, [hash])
 
   useEffect(() => {
     let live = true
     readSession().then((s) => {
-      if (live) setSession(s)
+      if (live) {
+        setSession(s)
+        keepsPositions.current = s !== null
+      }
     })
     return () => {
       live = false
@@ -270,7 +303,7 @@ export default function App() {
         if (going.current === next) going.current = null
         if (aliased) {
           replaceTo(next)
-          setFocus((n) => n + 1)
+          setFocus((f) => ({ n: f.n + 1, keep: false }))
         }
         return
       }
@@ -287,6 +320,9 @@ export default function App() {
           '',
           `${window.location.pathname}${window.location.search}${hash}`,
         )
+        // The browser is on the entry Back went to; the page shown is still
+        // the one left, now under that entry (17 U17d).
+        entryKey.current = currentEntryKey()
         setLeaving((l) => ({
           href: next,
           // Nothing focused, the body or a null activeElement (the spec
@@ -298,11 +334,31 @@ export default function App() {
         }))
         return
       }
+      // The page left keeps its position under its entry; a page with edits
+      // keeps none, and forgets the one it had (17 U17d.6). A hold still on
+      // keeps the position it is holding, not the clamped scrollY.
+      const kept = keepsPositions.current
+      if (entryKey.current !== null) {
+        if (dirty) positions.current.delete(entryKey.current)
+        else if (kept) {
+          positions.current.set(
+            entryKey.current,
+            holdY.current ?? window.scrollY,
+          )
+        }
+      }
+      entryKey.current = currentEntryKey()
+      const restore =
+        !kept || entryKey.current === null
+          ? undefined
+          : positions.current.get(entryKey.current)
+      restoreAt.current = restore
+      if (entryKey.current !== null) history.scrollRestoration = 'manual'
       setHash(next)
       // The alias asks for the Overview and the bar has to say so (S1a.10).
       if (aliased) replaceTo(next)
       forgetNotice()
-      setFocus((n) => n + 1)
+      setFocus((f) => ({ n: f.n + 1, keep: restore !== undefined }))
       setMenuOpen(false)
     }
     window.addEventListener('hashchange', onHash)
@@ -311,11 +367,12 @@ export default function App() {
 
   const signedIn = (s: Session) => {
     setSession(s)
+    keepsPositions.current = true
     forgetNotice()
     // The kept filter belongs to the one who typed it: another user starts
     // empty (62a).
     if (filter !== null && filter.owner !== s.user) setFilter(null)
-    setFocus((n) => n + 1)
+    setFocus((f) => ({ n: f.n + 1, keep: false }))
     // Signed in at `#/sign-in`: the address and the route move in this one
     // update (S1a.9), so the Overview mounts once at `#/` and its h1 takes the
     // focus; the alias effect sees the moved hash and does nothing.
@@ -332,9 +389,10 @@ export default function App() {
   const renewed = (s: Session) => {
     const kept = session?.user === s.user
     setSession(s)
+    keepsPositions.current = true
     if (!kept) {
       setFilter(null)
-      setFocus((n) => n + 1)
+      setFocus((f) => ({ n: f.n + 1, keep: false }))
     }
     return kept
   }
@@ -367,7 +425,9 @@ export default function App() {
     // The host name belongs to the session that ended: the sign-in page has no
     // nav, and the next session reads again (13 N.3).
     setHostFor(null)
-    setFocus((n) => n + 1)
+    positions.current.clear()
+    keepsPositions.current = false
+    setFocus((f) => ({ n: f.n + 1, keep: false }))
   }, [])
 
   // Escape on the Menu button or in the open nav closes it, focus on the button.

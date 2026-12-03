@@ -343,10 +343,12 @@ Cited `17 U17d.n`. React: none.
 address. The key names the entry's slot and survives `replaceState`
 ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/NavigationHistoryEntry/key), Baseline January
 2026; checked in the three Playwright engines 2026-12-03). So `App` writes no `history.state`, and the
-tests that count `replaceState` calls stay. A browser without `window.navigation` behaves as today.
+tests that count `replaceState` calls stay. A browser without `window.navigation` behaves as before:
+no position is stored or restored, and `history.scrollRestoration` is left as it was.
 
-- `history.scrollRestoration` is set to `'manual'` at start **and at every arrival** (WebKit keeps it
-  per entry): otherwise the browser scrolls before `hashchange` and the old page's position is lost.
+- With `window.navigation`, `history.scrollRestoration` is set to `'manual'` at start **and at every
+  arrival** (WebKit keeps it per entry): otherwise the browser scrolls before `hashchange` and the
+  old page's position is lost.
 - In `onHash`, before `setHash`, `window.scrollY` is stored under the entry being left (a ref holds its
   key, since `currentEntry` is already the new one).
 - A new entry has no stored position: the heading takes the focus, as today. A known one: the heading
@@ -367,12 +369,15 @@ tests that count `replaceState` calls stay. A browser without `window.navigation
 5. **U17d.5** A `wheel` or `keydown` before that ends the restoring; so does a navigation.
 6. **U17d.6** With unsaved edits, Back opens the dialog: no position is stored or restored, and Keep
    editing calls no `scrollTo`. Discard then goes on as a new entry, from the top.
-7. **U17d.7** With `window.navigation` undefined: no `scrollTo`, `focus()` as today, no error.
+7. **U17d.7** With `window.navigation` undefined: no `scrollTo`, `focus()` as before, no error, and
+   `history.scrollRestoration` is never written.
 8. **U17d.8** `history.length` is unchanged by all this, no `replaceState` is added, and
-   `history.scrollRestoration` reads `manual` after start and after each arrival.
+   with `window.navigation` `history.scrollRestoration` reads `manual` after start and after each
+   arrival.
 
 A reload loses the positions (memory only), which is accepted. The positions go at Sign out.
-UX STATES: none (a state at rest); the designer drives it once in three engines.
+UX STATES: none (a state at rest); the designer drives it once in three engines (done
+2026-12-03).
 
 ## U17f. Copy About and Node info
 

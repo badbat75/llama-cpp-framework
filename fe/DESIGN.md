@@ -871,6 +871,13 @@ Each is one React component, reused by every page.
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
   moving the focus, is gone at the next edit or write it belongs to, and restarts nothing by itself.
+- **Settings not applied** (brief 30): a write that landed while an instance keeps its old settings is
+  a warning, never `--danger`, which says refused and nothing written. The bar's status keeps its
+  "Saved" words in `--warning`, and one Notice (`triangle-alert`, `role="alert"` on its box) names the
+  instances, each a link to its page, where the Notice gives the reason and a link to its instance
+  profile. A bar never holds the reason: at 320x900 px and 100 % text it stays within half the
+  viewport, so the fields to fix stay in sight. Outside a bar the Notice holds the whole reason under
+  the section's status line.
 
 ### 5.3 React patterns
 
