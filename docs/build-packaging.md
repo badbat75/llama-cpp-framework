@@ -37,7 +37,7 @@ and per user on macOS.
 | Linux | Its runtimes, `llama.cpp-rocm`, `-cuda`, `-vulkan` | `llama.cpp-<sdk>-v<sdk version>-amd64.deb`, `-x86_64.rpm` (the same on ARM) |
 | macOS | The engine `llama.cpp` and `llama.cpp-vulkan`; the framework's `config`, `cli`, `core` | `llama.cpp-v<release>-arm64.pkg`, `llama.cpp-vulkan-v<sdk version>-arm64.pkg`, `private-ai-framework-<package>-v<framework>-arm64.pkg`: [the macOS page](build-macos.md) |
 
-For example, `private-ai-framework-core-v2.99.1-amd64.deb`, `llama.cpp-v1.0.0+pai2-amd64.deb`,
+For example, `private-ai-framework-core-v2.99.1-amd64.deb`, `llama.cpp-v<release>+pai<N>-amd64.deb`,
 `llama.cpp-rocm-v10.1.0-amd64.deb`, `private-ai-framework-v2.99.1-x64.msi`, `llama.cpp-v1.0.0-x64.msi`. Release 2.4 and
 earlier named them `llama-cpp-framework-*`: the new packages upgrade those in place (below, per format).
 A [minimal build](build-compiling.md#the-minimal-build) (Windows and macOS, CI only) names the engine's
@@ -193,7 +193,7 @@ as a set: the server file and the pool only when `instances.ini` is missing, so 
 without the pool the data model reads (IP8, c828957d: `installer/llama.cpp.wxs`'s
 `LLAMA_INSTANCE_RECORD_FOUND` AppSearch). As on Linux the manager reads the server file with pai's
 defaults for every other key and rewrites it in pai's template at its first write. The instance
-`default` therefore exists from the engine's install, until the manager's first start re-keys it (the migration's re-key, M8: built, not installed).
+`default` therefore exists from the engine's install, until the manager's first start re-keys it (the migration's re-key, M8: installed on this Linux node 2026-12-03; on Windows only in CI).
 
 **The framework's MSI installs the `private-ai-manager` service.** It is `pai-manager.exe serve` as
 LocalSystem, started at boot and restarted after a failure; it runs each instance as its own
@@ -288,7 +288,7 @@ RUNPATH described below.
 | `private-ai-framework-cli` | `pai` (the command line), the benchmark method; no graphics library | `<framework>` | not measured |
 | `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user | `<framework>` | not measured |
 | `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
-| `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.0.0+pai2` | not measured |
+| `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.1.0+pai3` | not measured |
 | `llama.cpp-rocm` | The ROCm libraries with RCCL, and the kernel stores | The SDK's, `10.1.0` | 831 / 922 MiB |
 | `llama.cpp-cuda` | The CUDA libraries and NCCL | `<cuda>+nccl.<nccl>`, `13.5.0+nccl.2.32.3` | 655 / 675 MiB |
 | `llama.cpp-vulkan` | The Vulkan loader | The SDK's, `1.4.363.1` | 2 / 2 MiB |
@@ -435,7 +435,7 @@ still wins over RUNPATH. That no file is opened under the dists or the build tre
 RUNPATH; it has not been repeated with the absolute one.
 
 **The one config file shipped is `core`'s PAM service (below); `llama.cpp` ships its defaults.** The server profile files
-(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool; the profile's id is generated, `server@<8 hex digits>.ini`, once the manager's re-key of the profile ids has run, M7, built and not installed), the model profile pool
+(`server@<profile>.ini`, named by the `ServerProfile` of an instance profile's section of the pool; the profile's id is generated, `server@<8 hex digits>.ini`, once the manager's re-key of the profile ids has run, M7, installed on this Linux node 2026-12-03; on Windows only in CI), the model profile pool
 (`models.ini`), the model profile tags (`model-tags.ini`, MT1, written by the manager only), the instance profile pool (`instance-profiles.ini`) and the instance record (`instances.ini`,
 which instance profile each instance runs and the address it listens on) are the
 engine's, in `/etc/llama.cpp/`
@@ -462,7 +462,7 @@ pool alone hands the manager's migration a written `[default]` with no entries, 
 keeps a profile already written while it strips the moved keys out of `models.ini`, so `default`'s
 placement keys would be lost (IP8, c828957d, `ARCHITECTURE.md`). Under `dpkg`'s chroot the files are
 copied under `$DPKG_ROOT`, the server file 0644 there, the host's groups not asked for. The
-instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: built, not installed; run in CI on Windows, run 47027759709). No file is moved
+instance `default` therefore exists from the first install, named by the record, until the manager's first start re-keys it (M8: installed on this Linux node 2026-12-03; on Windows only in CI, run 47027759709). No file is moved
 from `/etc/private-ai/`: there is no migration between the pre-release layouts. `pai` keeps `settings.ini` per
 user in `${XDG_CONFIG_HOME:-~/.config}/private-ai/` (`paths::config_dir`) and moves release 2.4's
 `~/.config/llama.cpp/` and `~/.local/share/llama.cpp/` there at its first start
