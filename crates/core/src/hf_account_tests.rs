@@ -248,7 +248,65 @@ fn token_answer_with_a_quote_in_a_token_is_a_bad_answer() {
 #[test]
 fn token_answer_with_a_wider_scope_is_too_wide() {
     let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"hf_oauth_r.c","expires_in":28800,"scope":"gated-repos write-repos"}"#;
-    assert_eq!(parse_tokens(body), Err(AnswerError::ScopeTooWide));
+    assert!(matches!(
+        parse_tokens(body),
+        Err(AnswerError::ScopeTooWide(_))
+    ));
+}
+
+#[test]
+fn token_answer_with_a_wider_scope_carries_the_refresh_token_that_came() {
+    let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"hf_oauth_r.c","expires_in":28800,"scope":"gated-repos write-repos"}"#;
+    match parse_tokens(body) {
+        Err(AnswerError::ScopeTooWide(came)) => {
+            assert!(
+                came.secret() == "hf_oauth_r.c",
+                "the carried token is not the new refresh token"
+            );
+        }
+        _ => panic!("a wider scope is not refused as too wide"),
+    }
+}
+
+#[test]
+fn scope_too_wide_debug_shows_no_token() {
+    let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"hf_oauth_r.c","expires_in":28800,"scope":"gated-repos write-repos"}"#;
+    let err = parse_tokens(body).expect_err("a wider scope");
+    let shown = format!("{err:?}");
+    assert!(
+        shown.contains("***"),
+        "the Debug of the refusal shows no mask"
+    );
+    assert!(
+        !shown.contains("hf_oauth_r.c") && !shown.contains("hf_oauth_a.b"),
+        "the Debug of the refusal shows a token"
+    );
+}
+
+#[test]
+fn refresh_answer_without_a_refresh_token_keeps_the_held_one() {
+    let body = r#"{"access_token":"hf_oauth_new.a","expires_in":28800,"scope":"gated-repos"}"#;
+    let held = Token("hf_oauth_held.d".to_string());
+    let tokens = parse_refresh_tokens(body, &held).expect("a refresh answer");
+    assert!(
+        tokens.refresh == held,
+        "the held refresh token was not kept"
+    );
+    assert!(
+        tokens.access.secret() == "hf_oauth_new.a",
+        "the new access token was not read"
+    );
+}
+
+#[test]
+fn refresh_answer_with_a_refresh_token_takes_the_new_one() {
+    let body = r#"{"access_token":"hf_oauth_new.a","refresh_token":"hf_oauth_new.r","expires_in":28800,"scope":"gated-repos"}"#;
+    let held = Token("hf_oauth_held.d".to_string());
+    let tokens = parse_refresh_tokens(body, &held).expect("a refresh answer");
+    assert!(
+        tokens.refresh.secret() == "hf_oauth_new.r",
+        "the new refresh token was not taken"
+    );
 }
 
 #[test]
@@ -591,5 +649,16 @@ fn poll_slow_down_adds_five_but_never_goes_over_three_hundred() {
     assert!(
         matches!(poll_step(Some("slow_down"), u64::MAX), Step::Again(s) if s <= 300),
         "saturating, and never over 300"
+    );
+}
+
+#[test]
+fn refresh_answer_with_a_null_refresh_token_keeps_the_held_one() {
+    let body = r#"{"access_token":"hf_oauth_new.a","refresh_token":null,"expires_in":28800,"scope":"gated-repos"}"#;
+    let held = Token("hf_oauth_held.d".to_string());
+    let tokens = parse_refresh_tokens(body, &held).expect("a refresh answer");
+    assert!(
+        tokens.refresh == held,
+        "a null refresh token did not keep the held one"
     );
 }

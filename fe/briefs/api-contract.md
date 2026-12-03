@@ -780,8 +780,9 @@ The GGUF files of one Hugging Face repository, grouped as the files to pick, for
 a model source (M4, open work in `PLAN.md`). A page read behind a session (moves the idle deadline),
 the whole read having 25 s. The browser sends a repository id, never a URL: the two requests are built
 from the fixed endpoint `https://huggingface.co/` and `pai_core::hf::parse_spec` judges the id first,
-so an id it refuses fetches nothing. No token is sent, so a gated, a private and a missing repository
-answer the same. 200:
+so an id it refuses fetches nothing. The listing sends the account's access token while it is fresh
+(`ExpiresAt` not passed, `GET /api/hf/account` below); a 401 or 403 with it is asked once more without
+it, so a gated, a private and a missing repository answer the same without one. 200:
 
     {"source": "hf", "repo": "org/model", "revision": "<commit>",
      "files": [{"tag": "Q8_0", "file": "model-Q8_0.gguf", "shards": 1,
@@ -802,6 +803,35 @@ tree, never read out of it): 10 minutes, 64 repositories, at most 2 calls runnin
 pick: not JSON, over the cap, no branch, no GGUF); 503 `hf-tool-missing` (no `curl` on this machine);
 504 `hf-unreachable` (HF never reached). Source: `crates/bff/src/hf.rs`,
 `crates/bff/tests/hf_files.rs`, `ARCHITECTURE.md` "Choosing the model file on the web".
+
+### `GET /api/hf/account` and `DELETE /api/hf/account` (M5c, the node's Hugging Face account)
+
+The one account of this node (ARCHITECTURE.md "(9) M5"), behind a session: the read moves no idle
+deadline (the page polls it), the delete does. No session: 401 `session-required`, the manager not
+asked. 200 of the read:
+
+    {"configured": bool, "connected": bool, "account": "<name>" | null, "scopes": ["gated-repos"],
+     "expiresAt": <Unix seconds> | null, "state": "none|ok|refresh-failed|expired", "flow": null}
+
+`configured` is true when the app's client id is set (`bff.ini` `[Hf] ClientId`, else the default) or a
+record exists; `connected` when a record exists and its access token has not run out; `refresh-failed`
+when Hugging Face refused the last refresh (the access token is still used until `expiresAt`); `flow`
+is null until the device flow (M5d). Never a token. A manager that does not answer in time: 503
+`client-unavailable`; the bff's own account refused: 502 `client-not-authorized`; anything else 502
+`client-other`.
+
+200 `{"revoked": bool}` of the delete: the record is cleared as the signed-in user, and its refresh
+token is revoked best-effort (`revoked` false when Hugging Face did not answer 2xx). The local clear
+stands either way. A clear the manager refuses answers as the other writes do: 403
+`session-not-administrator` (the session ends), 503 `client-unavailable`, 504 `client-timeout` (the
+write was asked), 502 `client-service-failed` or `client-other`; nothing is revoked unless a re-read
+shows the record gone. The delete waits for a refresh whose write the manager is running (the record
+is locked for that write), not for the call to Hugging Face. Its read of the record: the bff's own
+account refused is 502 `client-not-authorized` (the session stays), a manager that does not answer is
+503 `client-unavailable`, anything else 502 `client-other`; none of these clears. An unreadable record is
+cleared, with `revoked: false`. The handler waits the write bound: a clear not yet asked is 503 and the
+task then clears nothing; a clear asked and not yet answered is 504; a clear that landed while the
+revoke still runs waits 25 s more, then answers 200 `{"revoked": false}`.
 
 ## IP4: the instance profile routes (all served)
 

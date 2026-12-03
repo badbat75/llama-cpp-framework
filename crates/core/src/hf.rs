@@ -1150,15 +1150,26 @@ pub fn bff_curl_post_config(
     body: &[(&str, &str)],
     content_type: &str,
 ) -> Result<String, HfError> {
-    let form: Vec<String> = body
+    bff_curl_post_body(url, &form_body(body), content_type)
+}
+
+/// The form body of `pairs`: each name and value percent-encoded, joined by `&`.
+pub fn form_body(pairs: &[(&str, &str)]) -> String {
+    pairs
         .iter()
         .map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v)))
-        .collect();
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// [`bff_curl_post_config`] for a body the caller has encoded already (a form
+/// from [`form_body`], or JSON): the body rides one `data-raw` line.
+pub fn bff_curl_post_body(url: &str, body: &str, content_type: &str) -> Result<String, HfError> {
     let mut c = bff_profile(url)?;
     c.push_str(&format!(
         "header = {}\ndata-raw = {}\n",
         curl_value(&format!("Content-Type: {content_type}"))?,
-        curl_value(&form.join("&"))?,
+        curl_value(body)?,
     ));
     Ok(c)
 }

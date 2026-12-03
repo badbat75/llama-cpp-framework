@@ -246,7 +246,9 @@ pub struct Tokens {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnswerError {
     Bad,
-    ScopeTooWide,
+    /// The token that came with the wider scope (the new refresh token, else
+    /// the access token), so the caller can revoke it. Its `Debug` is `***`.
+    ScopeTooWide(Token),
 }
 
 /// The answer's JSON object, `Bad` when it is not JSON.
@@ -306,32 +308,81 @@ pub fn parse_device(body: &str) -> Result<Device, AnswerError> {
     })
 }
 
-/// Parses the answer of `POST /oauth/token` (or of a refresh). A missing
-/// `scope` means the requested one (RFC 6749 5.1).
-pub fn parse_tokens(body: &str) -> Result<Tokens, AnswerError> {
-    let v = answer(body)?;
-    let access = text_of(&v, "access_token")
+/// The access token of a token answer.
+fn access_of(v: &serde_json::Value) -> Result<Token, AnswerError> {
+    text_of(v, "access_token")
         .filter(|t| valid_token(t))
-        .ok_or(AnswerError::Bad)?;
-    let refresh = text_of(&v, "refresh_token")
+        .map(Token)
+        .ok_or(AnswerError::Bad)
+}
+
+/// The refresh token of a token answer.
+fn refresh_of(v: &serde_json::Value) -> Result<Token, AnswerError> {
+    text_of(v, "refresh_token")
         .filter(|t| valid_token(t))
-        .ok_or(AnswerError::Bad)?;
-    let expires_in = lifetime_of(&v)?;
-    let scopes: Vec<String> = match v.get("scope") {
-        None => vec![REQUESTED_SCOPE.to_string()],
-        Some(s) => s
+        .map(Token)
+        .ok_or(AnswerError::Bad)
+}
+
+/// The scopes of a token answer: the requested one when `scope` is absent
+/// (RFC 6749 5.1).
+fn scopes_of(v: &serde_json::Value) -> Result<Vec<String>, AnswerError> {
+    match v.get("scope") {
+        None => Ok(vec![REQUESTED_SCOPE.to_string()]),
+        Some(s) => Ok(s
             .as_str()
             .ok_or(AnswerError::Bad)?
             .split_whitespace()
             .map(str::to_string)
-            .collect(),
-    };
-    if !scopes.iter().all(|s| SCOPES.contains(&s.as_str())) {
-        return Err(AnswerError::ScopeTooWide);
+            .collect()),
+    }
+}
+
+/// Whether every scope of an answer is one the app may hold.
+fn in_scope(scopes: &[String]) -> bool {
+    scopes.iter().all(|s| SCOPES.contains(&s.as_str()))
+}
+
+/// Parses the answer of `POST /oauth/token` (the device flow's exchange).
+pub fn parse_tokens(body: &str) -> Result<Tokens, AnswerError> {
+    let v = answer(body)?;
+    let access = access_of(&v)?;
+    let refresh = refresh_of(&v)?;
+    let expires_in = lifetime_of(&v)?;
+    let scopes = scopes_of(&v)?;
+    if !in_scope(&scopes) {
+        return Err(AnswerError::ScopeTooWide(refresh));
     }
     Ok(Tokens {
-        access: Token(access),
-        refresh: Token(refresh),
+        access,
+        refresh,
+        expires_in,
+        scopes,
+    })
+}
+
+/// Parses the answer of a refresh (M5c ruling): a refresh token the answer
+/// leaves out keeps `held` (RFC 6749 6). A scope wider than the app's is
+/// refused with the token to revoke: the new refresh token when it came and
+/// differs from `held`, else the new access token. The held refresh token is
+/// never the one carried.
+pub fn parse_refresh_tokens(text: &str, held: &Token) -> Result<Tokens, AnswerError> {
+    let v = answer(text)?;
+    let access = access_of(&v)?;
+    // A refresh token the answer leaves out, or sends as null, keeps the held one.
+    let refresh = match v.get("refresh_token") {
+        None | Some(serde_json::Value::Null) => held.clone(),
+        Some(_) => refresh_of(&v)?,
+    };
+    let expires_in = lifetime_of(&v)?;
+    let scopes = scopes_of(&v)?;
+    if !in_scope(&scopes) {
+        let carried = if refresh == *held { access } else { refresh };
+        return Err(AnswerError::ScopeTooWide(carried));
+    }
+    Ok(Tokens {
+        access,
+        refresh,
         expires_in,
         scopes,
     })

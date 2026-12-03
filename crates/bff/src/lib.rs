@@ -4,6 +4,7 @@
 pub mod bff;
 mod control;
 pub mod hf;
+pub mod hf_account;
 mod instance_pool;
 mod instances;
 pub mod listen;
@@ -98,6 +99,14 @@ pub fn router() -> axum::Router {
 /// let anyone who reads the binary check a guess about a file they are not
 /// allowed to read.
 pub fn try_router_at(listen: std::net::SocketAddr) -> Result<axum::Router, std::io::Error> {
+    try_service_at(listen).map(|(router, _)| router)
+}
+
+/// [`try_router_at`] with the account the routes serve, for the service to
+/// start its refresh task on ([`hf_account::spawn_refresh`]).
+pub fn try_service_at(
+    listen: std::net::SocketAddr,
+) -> Result<(axum::Router, std::sync::Arc<hf_account::Account>), std::io::Error> {
     let hosts = listen::load_hosts(&listen::config_path());
     let fixed = hosts
         .as_deref()
@@ -105,7 +114,7 @@ pub fn try_router_at(listen: std::net::SocketAddr) -> Result<axum::Router, std::
     let source: origin::HostSource = std::sync::Arc::new(|| {
         listen::host_names(&listen::hostname(), &listen::resolv_conf(), None)
     });
-    system_router(origin::HostPolicy::with_source(listen, fixed, source))
+    system_service(origin::HostPolicy::with_source(listen, fixed, source))
 }
 
 /// The routes of [`router`], as [`try_router_at`] builds them with no name of
@@ -113,28 +122,54 @@ pub fn try_router_at(listen: std::net::SocketAddr) -> Result<axum::Router, std::
 /// answered, which is what a test of the routes asks for, the machine's own
 /// names read by no test.
 pub fn try_router() -> Result<axum::Router, std::io::Error> {
-    system_router(origin::HostPolicy::loopback())
+    system_service(origin::HostPolicy::loopback()).map(|(router, _)| router)
 }
 
 /// The routes over the system's manager and authenticator, the secret drawn
-/// from the OS here, the guard handed `policy`.
-fn system_router(policy: origin::HostPolicy) -> Result<axum::Router, std::io::Error> {
+/// from the OS here, the guard handed `policy`, and the Hugging Face account:
+/// its client id is `bff.ini`'s `[Hf] ClientId` when set, else the app's
+/// default, and its calls to Hugging Face go through the bff's own runner.
+fn system_service(
+    policy: origin::HostPolicy,
+) -> Result<(axum::Router, std::sync::Arc<hf_account::Account>), std::io::Error> {
     let mut key = [0u8; 16];
     getrandom::fill(&mut key)?;
-    Ok(router_with_policy(
-        std::sync::Arc::new(system_connect),
+    let connect: Connect = std::sync::Arc::new(system_connect);
+    let clock: session::Clock = std::sync::Arc::new(std::time::Instant::now);
+    let bff_cfg = pai_core::bff_cfg::config_path();
+    let client_id: hf_account::ClientIdOf = std::sync::Arc::new(move || {
+        let bff_ini = std::fs::read_to_string(&bff_cfg).unwrap_or_default();
+        pai_core::hf_account::client_id_or_default(
+            pai_core::hf_account::DEFAULT_CLIENT_ID,
+            &bff_ini,
+        )
+        .ok()
+        .flatten()
+    });
+    let (hf, account) = hf_account::wire(
+        connect.clone(),
         MANAGER_TIMEOUT,
         WRITE_TIMEOUT,
-        std::sync::Arc::new(session::SystemAuthenticator::new(std::sync::Arc::new(
-            system_connect,
-        ))),
-        std::sync::Arc::new(std::time::Instant::now),
+        hf_account::system_wall(),
+        std::sync::Arc::new(hf_account::CurlPost),
+        client_id,
+        hf::runner(),
+        clock.clone(),
+    );
+    let router = router_with_policy(
+        connect.clone(),
+        MANAGER_TIMEOUT,
+        WRITE_TIMEOUT,
+        std::sync::Arc::new(session::SystemAuthenticator::new(connect)),
+        clock,
         key,
         policy,
         pai_core::bff_cfg::versions_dir(),
         std::path::PathBuf::from("/"),
-        hf::runner(),
-    ))
+        hf,
+        Some(account.clone()),
+    );
+    Ok((router, account))
 }
 
 /// The routes every builder starts from: the web UI's page at `/` and its
@@ -225,6 +260,52 @@ pub fn router_with_session(
     router_with_session_and_write_timeout(connect, timeout, timeout, auth, clock, key)
 }
 
+/// The router with the Hugging Face account routes (`GET`/`DELETE
+/// /api/hf/account`, ARCHITECTURE.md "(9) M5", slice M5c), listing through
+/// `fetch` with the record's token, and revoking and refreshing through `post`.
+/// `wall` is the clock the record's times are read against; `default_client_id`
+/// is the app's client id (`pai_core::hf_account::DEFAULT_CLIENT_ID`'s stand-in).
+#[allow(clippy::too_many_arguments)]
+pub fn router_with_hf_account(
+    connect: Connect,
+    timeout: std::time::Duration,
+    write_timeout: std::time::Duration,
+    auth: std::sync::Arc<dyn session::Authenticator>,
+    clock: session::Clock,
+    wall: hf_account::UnixClock,
+    key: [u8; 16],
+    fetch: std::sync::Arc<dyn pai_core::hf::Fetch + Send + Sync>,
+    post: std::sync::Arc<dyn hf_account::Post>,
+    default_client_id: Option<&str>,
+) -> (axum::Router, std::sync::Arc<hf_account::Account>) {
+    let default_client_id: Option<String> = default_client_id.map(str::to_string);
+    let client_id: hf_account::ClientIdOf = std::sync::Arc::new(move || default_client_id.clone());
+    let (hf, account) = hf_account::wire(
+        connect.clone(),
+        timeout,
+        write_timeout,
+        wall,
+        post,
+        client_id,
+        fetch,
+        clock.clone(),
+    );
+    let router = router_with_policy(
+        connect,
+        timeout,
+        timeout,
+        auth,
+        clock,
+        key,
+        origin::HostPolicy::loopback(),
+        pai_core::bff_cfg::versions_dir(),
+        std::path::PathBuf::from("/"),
+        hf,
+        Some(account.clone()),
+    );
+    (router, account)
+}
+
 /// `router_with_session` with the Hugging Face fetch the
 /// `GET /api/hf/files` route lists through (ARCHITECTURE.md, "Choosing the
 /// model file on the web", slice M2): the service hands its curl runner
@@ -238,6 +319,7 @@ pub fn router_with_session_and_hf(
     key: [u8; 16],
     fetch: std::sync::Arc<dyn pai_core::hf::Fetch + Send + Sync>,
 ) -> axum::Router {
+    let hf = hf::state(fetch, clock.clone(), hf::none());
     router_with_policy(
         connect,
         timeout,
@@ -248,7 +330,8 @@ pub fn router_with_session_and_hf(
         origin::HostPolicy::loopback(),
         pai_core::bff_cfg::versions_dir(),
         std::path::PathBuf::from("/"),
-        fetch,
+        hf,
+        None,
     )
 }
 
@@ -289,6 +372,7 @@ pub fn router_with_session_and_roots(
     versions_dir: Option<std::path::PathBuf>,
     os_root: std::path::PathBuf,
 ) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
     router_with_policy(
         connect,
         timeout,
@@ -299,7 +383,8 @@ pub fn router_with_session_and_roots(
         origin::HostPolicy::loopback(),
         versions_dir,
         os_root,
-        hf::runner(),
+        hf,
+        None,
     )
 }
 
@@ -320,6 +405,7 @@ pub fn router_with_session_and_write_timeout(
     clock: session::Clock,
     key: [u8; 16],
 ) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
     router_with_policy(
         connect,
         timeout,
@@ -330,7 +416,8 @@ pub fn router_with_session_and_write_timeout(
         origin::HostPolicy::loopback(),
         pai_core::bff_cfg::versions_dir(),
         std::path::PathBuf::from("/"),
-        hf::runner(),
+        hf,
+        None,
     )
 }
 
@@ -350,13 +437,18 @@ fn router_with_policy(
     policy: origin::HostPolicy,
     versions_dir: Option<std::path::PathBuf>,
     os_root: std::path::PathBuf,
-    fetch: std::sync::Arc<dyn pai_core::hf::Fetch + Send + Sync>,
+    hf: std::sync::Arc<hf::Hf>,
+    account: Option<std::sync::Arc<hf_account::Account>>,
 ) -> axum::Router {
     use axum::extract::Path;
     let sessions = session::sessions(auth, clock.clone());
-    // The Hugging Face listing state, shared by the picker's route and by the
-    // model profile save's check of a `hf-file`, so the two read one cache.
-    let hf = hf::state(fetch, clock.clone());
+    // The account routes, when the router has an account (M5c). The listing
+    // state comes from the caller, shared by the picker's route and the model
+    // profile save's check of a `hf-file`, so the two read one cache.
+    let account_routes = match account {
+        Some(account) => hf_account::routes(account, sessions.clone()),
+        None => axum::Router::new(),
+    };
     let read = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
         move |Path(id): Path<String>, headers: axum::http::HeaderMap| {
@@ -537,6 +629,7 @@ fn router_with_policy(
             versions_dir,
         ))
         .merge(hf::routes(hf, sessions))
+        .merge(account_routes)
         .layer(axum::extract::DefaultBodyLimit::max(origin::MAX_BODY))
         .layer(axum::middleware::from_fn_with_state(policy, origin::guard))
         .layer(axum::middleware::from_fn(framing))
@@ -556,6 +649,7 @@ pub fn router_with_session_and_hosts(
     hosts: Vec<String>,
     listen: std::net::SocketAddr,
 ) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
     router_with_policy(
         connect,
         timeout,
@@ -566,7 +660,8 @@ pub fn router_with_session_and_hosts(
         origin::HostPolicy::new(hosts, listen),
         pai_core::bff_cfg::versions_dir(),
         std::path::PathBuf::from("/"),
-        hf::runner(),
+        hf,
+        None,
     )
 }
 
@@ -586,6 +681,7 @@ pub fn router_with_session_and_host_source(
     listen: std::net::SocketAddr,
     source: origin::HostSource,
 ) -> axum::Router {
+    let hf = hf::state(hf::runner(), clock.clone(), hf::none());
     router_with_policy(
         connect,
         timeout,
@@ -596,7 +692,8 @@ pub fn router_with_session_and_host_source(
         origin::HostPolicy::with_source(listen, hosts, source),
         pai_core::bff_cfg::versions_dir(),
         std::path::PathBuf::from("/"),
-        hf::runner(),
+        hf,
+        None,
     )
 }
 

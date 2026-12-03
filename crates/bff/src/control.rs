@@ -495,7 +495,7 @@ fn tags_failure(
 /// `client-unavailable` when it stayed Idle: the connect never handed anything
 /// over. Only a handler that stopped waiting sets Cancelled, so the state a
 /// task hands back is Idle or Asked.
-fn action_failure(
+pub(crate) fn action_failure(
     sessions: &Arc<Sessions>,
     session: &str,
     failure: ClientError,
@@ -530,7 +530,7 @@ fn action_failure(
 /// because the refusal is of the bff's account and not of the signed-in user,
 /// and a read is no action. The service manager's failure is not a read's
 /// news: the read asks for no job, so it is `client-other`.
-fn read_failure(failure: ClientError) -> Response {
+pub(crate) fn read_failure(failure: ClientError) -> Response {
     match failure {
         ClientError::NoInstance | ClientError::InvalidId => {
             error(StatusCode::NOT_FOUND, "client-no-instance", &[])

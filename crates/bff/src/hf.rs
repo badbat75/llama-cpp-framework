@@ -52,6 +52,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -66,6 +67,9 @@ const CACHE_REPOS: usize = 64;
 /// the answer is 429 `hf-busy`.
 const MAX_CALLS: usize = 2;
 
+/// The longest a listing waits for the record's token from the manager.
+const HF_TOKEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// The argv of the bff's own curl runner: `-q` first (no `~/.curlrc`),
 /// `-sS`, the config on stdin (`-K -`), never `-L` (a 3xx answers
 /// `hf-repo-moved`).
@@ -76,13 +80,6 @@ pub fn curl_argv() -> Vec<String> {
         "-K".to_string(),
         "-".to_string(),
     ]
-}
-
-/// The runner's stdin config for `url`: the bff profile of
-/// `pai_core::hf::bff_curl_config` (fixed endpoint, `proto =https`, no
-/// `location`, the bounds of section (2)).
-pub fn curl_config(url: &str) -> Result<String, HfError> {
-    pai_core::hf::bff_curl_config(url, None)
 }
 
 /// The runner the service lists through.
@@ -105,6 +102,13 @@ pub fn runner_command() -> Command {
     cmd
 }
 
+/// The stdin config one runner request is piped with, `token` (the record's
+/// access token while it is fresh) in its `Authorization` header (ARCHITECTURE.md
+/// "(9) M5"): the fixed profile of `pai_core::hf::bff_curl_config`.
+pub fn runner_config(url: &str, token: Option<&Token>) -> Result<String, HfError> {
+    pai_core::hf::bff_curl_config(url, token)
+}
+
 /// The bff's own `curl` runner: the app's `pai_core::hf::Curl` follows
 /// redirects and honours the endpoint variables, and the bff may do neither
 /// (the module header).
@@ -114,7 +118,10 @@ impl Runner {
     /// Run `curl` with the command [`runner_command`] builds and return its
     /// stdout. The child bounds itself: `max-time` is in the config, so no
     /// curl outlives the route that started it.
-    fn run(config: Result<String, HfError>, token: Option<&Token>) -> Result<Vec<u8>, HfError> {
+    pub(crate) fn run(
+        config: Result<String, HfError>,
+        token: Option<&Token>,
+    ) -> Result<Vec<u8>, HfError> {
         let config = config?;
         let mut child = runner_command().spawn().map_err(|e| {
             HfError::MissingTool(pai_core::strings::fill("curl-not-started", &[&e]))
@@ -137,7 +144,7 @@ impl Runner {
 
 impl Fetch for Runner {
     fn get(&self, url: &str, token: Option<&Token>) -> Result<(u16, String), HfError> {
-        let out = Runner::run(pai_core::hf::bff_curl_config(url, token), token)?;
+        let out = Runner::run(runner_config(url, token), token)?;
         pai_core::hf::parse_curl_output(&String::from_utf8_lossy(&out))
     }
 
@@ -316,6 +323,15 @@ struct Cached {
     tree: Tree,
 }
 
+/// The token a listing sends, read when the listing starts (M5c): the record's
+/// access token while it is fresh, `None` otherwise or when no manager answers.
+pub(crate) type TokenOf = Arc<dyn Fn() -> Option<Token> + Send + Sync>;
+
+/// No token: the listing of a router with no account, and of a node that has none.
+pub(crate) fn none() -> TokenOf {
+    Arc::new(|| None)
+}
+
 /// The route's state, shared by every request of one router: the fetch, the
 /// clock the cache ages by, the cache, and the slots a listing takes. The model
 /// profile save shares it with the route, so a repo the picker listed is checked
@@ -323,18 +339,32 @@ struct Cached {
 pub(crate) struct Hf {
     fetch: Arc<dyn Fetch + Send + Sync>,
     clock: Clock,
+    token: TokenOf,
     cache: Mutex<HashMap<String, Cached>>,
     slots: Arc<tokio::sync::Semaphore>,
+    /// Counts the disconnects ([`Hf::clear`]): a listing keeps its tree only
+    /// when no disconnect came while it ran.
+    generation: AtomicU64,
 }
 
 impl Hf {
-    fn new(fetch: Arc<dyn Fetch + Send + Sync>, clock: Clock) -> Self {
+    fn new(fetch: Arc<dyn Fetch + Send + Sync>, clock: Clock, token: TokenOf) -> Self {
         Self {
             fetch,
             clock,
+            token,
             cache: Mutex::new(HashMap::new()),
             slots: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
+            generation: AtomicU64::new(0),
         }
+    }
+
+    /// Empties the cache and moves the generation on: a listing still running
+    /// keeps nothing (the account's disconnect, ARCHITECTURE.md "(9) M5").
+    pub(crate) fn clear(&self) {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.clear();
+        self.generation.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The repo's tree: the one this cache keeps when it is young, else the
@@ -348,9 +378,26 @@ impl Hf {
         let Ok(permit) = Arc::clone(&self.slots).try_acquire_owned() else {
             return Err(Refused::busy());
         };
+        // The generation is read before the token: a disconnect after this point
+        // keeps this listing out of the cache.
+        let generation = self.generation.load(Ordering::SeqCst);
         let fetch = Arc::clone(&self.fetch);
+        let token_of = Arc::clone(&self.token);
         let asked = repo.to_string();
-        let ask = tokio::task::spawn_blocking(move || listing(fetch.as_ref(), &asked));
+        let ask = async move {
+            // A manager that does not answer in time gives no token: the listing
+            // goes on anonymously (ARCHITECTURE.md "(9) M5").
+            let token = match tokio::time::timeout(
+                HF_TOKEN_TIMEOUT,
+                tokio::task::spawn_blocking(move || token_of()),
+            )
+            .await
+            {
+                Ok(Ok(token)) => token,
+                _ => None,
+            };
+            tokio::task::spawn_blocking(move || listing(fetch.as_ref(), &asked, token)).await
+        };
         let tree = match tokio::time::timeout(crate::HF_TIMEOUT, ask).await {
             Ok(Ok(Ok(tree))) => tree,
             Ok(Ok(Err(refused))) => return Err(refused),
@@ -361,7 +408,7 @@ impl Hf {
         // ends, on every path: a listing the caller gave up on keeps running, it
         // keeps no slot (the M2 review's G1).
         drop(permit);
-        self.keep(repo, &tree);
+        self.keep(repo, &tree, generation);
         Ok(tree)
     }
 
@@ -377,8 +424,11 @@ impl Hf {
 
     /// Keep `tree` for `repo`, the oldest listing going first once the cache
     /// holds [`CACHE_REPOS`] of them.
-    fn keep(&self, repo: &str, tree: &Tree) {
+    fn keep(&self, repo: &str, tree: &Tree, generation: u64) {
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if self.generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
         if cache.len() >= CACHE_REPOS && !cache.contains_key(repo) {
             let oldest = cache
                 .iter()
@@ -401,8 +451,8 @@ impl Hf {
 /// The listing state of one router, from its fetch and the clock its cache ages
 /// by: the router hands it to `routes` and to the model profile save, so the two
 /// read one cache.
-pub(crate) fn state(fetch: Arc<dyn Fetch + Send + Sync>, clock: Clock) -> Arc<Hf> {
-    Arc::new(Hf::new(fetch, clock))
+pub(crate) fn state(fetch: Arc<dyn Fetch + Send + Sync>, clock: Clock, token: TokenOf) -> Arc<Hf> {
+    Arc::new(Hf::new(fetch, clock, token))
 }
 
 /// The route of this module: `GET /api/hf/files`, gated by `sessions`, listing
@@ -465,15 +515,23 @@ async fn files(
 
 /// The two GETs of a listing, over `fetch` and the fixed endpoint: the repo's
 /// tree at the commit, with no tag and no file applied (the caller's spec is
-/// applied to it per request, see [`document`]).
-fn listing(fetch: &dyn Fetch, repo: &str) -> Result<Tree, Refused> {
+/// applied to it per request, see [`document`]). The GETs carry `token` while it
+/// is given (ARCHITECTURE.md "(9) M5").
+fn listing(fetch: &dyn Fetch, repo: &str, token: Option<Token>) -> Result<Tree, Refused> {
+    let mut token = token;
     let endpoint = pai_core::hf::bff_endpoint();
-    let refs = get_json(fetch, &format!("{endpoint}api/models/{repo}/refs"), repo)?;
+    let refs = get_json(
+        fetch,
+        &format!("{endpoint}api/models/{repo}/refs"),
+        repo,
+        &mut token,
+    )?;
     let commit = pai_core::hf::commit_from_refs(&refs).ok_or_else(Refused::bad_answer)?;
     let tree = get_json(
         fetch,
         &format!("{endpoint}api/models/{repo}/tree/{commit}?recursive=true"),
         repo,
+        &mut token,
     )?;
     Ok(Tree {
         commit,
@@ -481,12 +539,26 @@ fn listing(fetch: &dyn Fetch, repo: &str) -> Result<Tree, Refused> {
     })
 }
 
-/// One GET of the listing as JSON: 200 and a body that parses, or the
-/// refusal its status answers. No token is sent (section (3)).
-fn get_json(fetch: &dyn Fetch, url: &str, repo: &str) -> Result<serde_json::Value, Refused> {
-    let (status, body) = fetch
-        .get(url, None)
+/// One GET of the listing as JSON: 200 and a body that parses, or the refusal
+/// its status answers. With a `token` a 401 or 403 is asked once more without
+/// it, and that second answer stands. The rest of the listing goes without the
+/// token too: a bad token breaks public repos as well (ARCHITECTURE.md "(9) M5").
+fn get_json(
+    fetch: &dyn Fetch,
+    url: &str,
+    repo: &str,
+    token: &mut Option<Token>,
+) -> Result<serde_json::Value, Refused> {
+    let mut answer = fetch
+        .get(url, token.as_ref())
         .map_err(|e| Refused::from_error(&e, repo))?;
+    if token.is_some() && matches!(answer.0, 401 | 403) {
+        *token = None;
+        answer = fetch
+            .get(url, None)
+            .map_err(|e| Refused::from_error(&e, repo))?;
+    }
+    let (status, body) = answer;
     if status != 200 {
         return Err(Refused::from_status(status, repo));
     }

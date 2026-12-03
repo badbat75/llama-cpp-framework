@@ -1052,7 +1052,7 @@ fn m2_review_g2_the_runner_builds_its_command_through_the_seam() {
 #[test]
 fn m2_the_runner_uses_the_bff_profile_config() {
     let url = "https://huggingface.co/api/models/o/r/refs";
-    let cfg = pai_bff::hf::curl_config(url).expect("the config builds");
+    let cfg = pai_bff::hf::runner_config(url, None).expect("the config builds");
     assert_eq!(
         cfg,
         pai_core::hf::bff_curl_config(url, None).expect("the bff profile"),
