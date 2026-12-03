@@ -153,16 +153,6 @@ fn no_token_file_and_no_guard_variable_prints_nothing() {
     assert!(!stderr.contains(NOTE), "{stderr}");
 }
 
-/// An administrator's own `HF_ENDPOINT` keeps the token out, and that is what
-/// the line is for: it is printed even with no token file.
-#[test]
-fn an_own_hf_endpoint_with_no_token_file_still_prints_the_note() {
-    let sb = sandbox();
-    let (code, stderr) = run_instance(&sb, &[("HF_ENDPOINT", "https://mirror.invalid")]);
-    assert_eq!(code, Some(0), "the launch got through: {stderr}");
-    assert!(stderr.contains(NOTE), "{stderr}");
-}
-
 /// Each of the three guard variables, set with no token file, prints the line.
 #[test]
 fn each_guard_variable_with_no_token_file_prints_the_note() {

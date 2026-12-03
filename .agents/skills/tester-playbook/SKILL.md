@@ -210,3 +210,5 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - A fake's background loop fails loud: record "no canned answer" and a bounded-sleep panic, assert none at settle; a panic in a spawned thread is silent under libtest capture.
 - Wait for a detached blocking task by `Arc::strong_count` back at rest, then assert the negative; never a fixed window. Over an existing record, `connected` is no proof a connect landed: wait for the new token.
 - Match text on an element's `textContent` (bff.ts queryText/getText/findText) when the markup splits it; under fake timers flush with `act` + `setImmediate`, RTL waits never resolve. Never a sync getByRole after a click whose answer is async.
+- A run from a scratch worktree on the shared `CARGO_TARGET_DIR` leaves artifacts with the worktree path baked in (`env!(CARGO_MANIFEST_DIR)`): the next main-tree run prints raw string keys. Give the worktree its own target dir.
+- Two agents briefed at once on tests and code lose the red: the tester then shows it with a mutant in a scratch worktree. A test that writes an executable and runs it holds one static Mutex from write to run (ETXTBSY).

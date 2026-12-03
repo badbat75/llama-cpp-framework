@@ -222,3 +222,4 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - A waiter `while pgrep -f "<title>"` matches its own `bash -c` command line and never ends; wait on a PID (`while kill -0 <pid>`) instead, and never `kill` a `pgrep -f` result unchecked: it matches your own shell too.
 - A Claude subagent that put a run in the background can wait forever on a process already gone: on a liveness check, compare its output mtime with ps and tell it to run in the foreground, or stop it and give its files to a fresh one.
 - A slice that bumps LLAMA_CPP_REVISION stays on a branch until the engine's install go-ahead: the framework then requires that engine.
+- A review fix is briefed tester first, coder after: briefed together, the code lands before the red.
