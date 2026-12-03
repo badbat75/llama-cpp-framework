@@ -23,7 +23,7 @@ as the column says. A requirement still open must be covered by a step.
 | R7 | The fastest presets for the test machine's GPUs: port an out-of-tree optimization when its gain pays for its upkeep | Open: steps 4 to 9 |
 | R8 | llama-server runs as an OS service per instance (`llama.cpp@<id>` on Linux, config `server@<id>.ini`, a Windows service) managed by the runtime service `private-ai-manager`; the OS starts at boot the instances enabled for it (systemd, the SCM start type), set through the manager, which is what the GUI and CLI talk to (D-Bus plus polkit on Linux, a named pipe with an ACL on Windows); units started by hand stay under its management; the manager owns every check on the config it writes and the GUI is a thin client; later engines (Strata) are to fit the same manager | Open: step 1 |
 | R9 | The project is `private-ai-framework`, its executables `pai-config` and `pai-manager` (decided 2026-11-13), with upgrades from the old packages and the user's data carried over | Open: step 2 |
-| R10 | The GUI and the CLI are two executables over one shared library: GUI `pai-config`, CLI `pai`, the shared logic in a new crate without Slint (decided with the user on 2026-11-13) | Open: step 3 |
+| R10 | The logic is in libraries without a GUI toolkit, used by the CLI `pai` (decided with the user on 2026-11-13 as a GUI and a CLI; the GUI `pai-config` removed by GR, the web UI in its place) | Met |
 | R11 | A backend-for-frontend (`bff`) running as a local service beside `private-ai-manager`, in the same packages: the web UI of the configurator (a `fe` it serves), a gateway in front of the llama-server instances (one OpenAI-compatible endpoint, authentication, routing across instances and later engines), and the benchmark portal over `bench.db` (decided with the user on 2026-11-14) | Open: step 10 |
 | R12 | The framework is built and versioned apart from its engines: each engine (llama.cpp today, Strata later) is named explicitly and has its own package at the engine's version, the framework's packages carry only the framework's version and a minimum-version dependency on the engine (decided with the user on 2026-11-14) | Open: step 11 |
 | R13 | The director: an optional component, installed on its own server, that governs several `private-ai-manager`s on other machines (nodes) and hosts the models they download (user, 2026-11-21); a bff connected to it also offers the management of the nodes (user, 2026-11-15) | Open: step 14 |
@@ -162,389 +162,44 @@ the installed engine, pinned by a test.
 
 ### 1. Run llama-server as a service under `private-ai-manager`
 
-Covers: R8.
+Covers: R8. Built, installed and running on this Linux node; on Windows it has run only in CI with the minimal
+engine (the design: `ARCHITECTURE.md`; what was decided and done: `git log` of this file). Left:
 
-Today `llama-cpp-config` spawns llama-server as its own child (`runstate::start`, `stop`, `is_running`,
-called by the GUI, the CLI's `server` commands and the benchmarks). That moves into OS services.
-Decisions taken with the user on 2026-11-13:
+- Linux: a user outside `pai` refused by polkit, in a real session.
+- Windows, on a real machine: the services, the pipe and an instance started under the SCM on the GPU (LocalService
+  the fallback if GPU compute fails from session 0): with step 9.
+- The 240 s save budget and the stop timeouts set from a first measured save.
+- Watched: a start that took 9 minutes before the backends had loaded, on a busy disk with the memory in swap
+  (2026-11-25, twice).
 
-- **Instances have an ID, not a port, as their name.** Each instance has its own config file,
-  `server@<id>.ini`, and its own unit, `llama.cpp@<id>`; the port is a key inside the file like any
-  other. The coordinator chose this over naming by port (the user left it open, 2026-11-13): changing
-  the port, a common edit in the Server tab, would otherwise rename the unit, the config file, the log
-  and the state, with a stop and start in between. The ID is short, lowercase letters, digits and `-`
-  (safe in a unit name with no escaping); the first instance, and the one a migrated config becomes,
-  is `default`. The ID also leaves room for two instances on the same port bound to different
-  interfaces (the user's case, 2026-11-13): the manager refuses two instances only when their address
-  and port collide, a wildcard address (`0.0.0.0`, `::`) colliding with every address on that port. `presets.ini` stays one file shared
-  by every instance (no per-instance option until one is needed, W2).
-- **Linux.** A template unit `llama.cpp@.service` (`llama.cpp@default`). It runs as a dedicated system
-  user (`llama-cpp`, `private-ai` after step 2; in the GPU groups) and its `ExecStart` is a launcher that reads `server@<id>.ini`
-  itself and execs llama-server with `runstate::server_args()`, so a unit started by hand
-  (`systemctl start llama.cpp@default`) runs the same command as one the manager starts.
-  `private-ai-manager.service` owns the D-Bus name on the system bus, lists the instances it
-  finds as `server@<id>.ini` files (systemd starts at boot the enabled ones) and starts, stops and reports them through systemd's
-  own D-Bus API. It reads instance state from systemd every time and keeps none of its own, so a unit a
-  user started or stopped with `systemctl` is still one it manages. Every call that changes something
-  is checked with polkit (`CheckAuthorization`, subject = the caller's bus name).
-- **Windows.** The same split as Windows services, registered by the MSI (WiX `ServiceInstall`). The
-  GUI and CLI reach the manager over a local named pipe whose security descriptor is the polkit
-  counterpart: SYSTEM, Administrators and interactive users.
-- **macOS** stays on today's direct spawn: R3 is untested and launchd is not in scope here.
-- **Scope of the first round:** the serving instance only. Benchmarks and the HF fit probes still spawn
-  their own short-lived llama-server; where they stop and restart the instance today
-  (`bench/exec.rs`, `bench/sweep.rs`) they go through the manager instead.
-
-**Requirement change: the server config moves out of the user's tree.** A service started at boot
-cannot read `~/.config/llama.cpp/`. `server.ini` (renamed `server@<id>.ini`, one per instance) and
-`presets.ini` (and `presets.ini.disabled`) move to
-`/etc/llama.cpp/` on Linux and `%ProgramData%\llama.cpp\config\` on Windows, written only through the
-manager. `settings.ini` (the configurator's preferences) and `bench.db` stay per user. An existing
-per-user config is migrated once, never lost (Definition of Done 4).
-
-Slices, in order, each test first (slice 1, the system config directory and the instance paths in
-`paths.rs`, and slice 2, the launcher `private-ai-manager run-instance <id>`, are done; the numbers of
-the others stay as they are cited). The `llama-cpp-config` crate now has a library target (`src/lib.rs`)
-so the second binary, `private-ai-manager`, shares its modules: a `[[bin]]` alone could not reach them.
-
-3. **The manager behind a seam.** Only `private-ai-manager` writes the INI files of the system
-   directory (`server@<id>.ini`, `presets.ini`, `presets.ini.disabled`): it exposes reading and writing
-   them over D-Bus / the pipe, under polkit / the ACL. Every writer in the configurator goes through
-   it: the Server tab's save, the presets editor and `presets::set_enabled`, the benchmark sweep that
-   sets a key and puts it back, the migration. The configurator never writes those files itself; the
-   launcher only reads them. Until this slice the configurator keeps writing its per-user files, since
-   the manager does not exist yet.
-   Split in three. **3a, done:** the OS-neutral core, `manager::service::Manager` over the
-   `ServiceControl`, `Authority` and `Resolver` traits (polkit check first on every change, the file
-   whitelist, atomic writes, collisions on resolved addresses with a wildcard colliding with every
-   address on its port, start at boot), tested with fakes. **3b, done:** `private-ai-manager serve`, the
-   D-Bus service on the system bus (`org.privateai.Manager1`, zbus 5 blocking) with the systemd and
-   polkit implementations of the traits, tested over a peer-to-peer connection with the fakes; the
-   systemd and polkit proxies and `serve` itself wait for a real run (slice 5). Left: `serve extra`
-   prints the run-instance usage hint.
-   The manager answers while polkit waits (done: a write lock inside the core taken after
-   authorization, `async fn` D-Bus methods running the core off zbus's executor thread).
-   **3c**, in four pieces, each test first: **3c-1** (done) the content checks in `pai-core`
-   (`checks.rs`), refused by the manager with a strings key and its values; **3c-2** (done) the client `pai_core::client` with its D-Bus
-   implementation; **3c-3** (done, `server_control.rs`) the
-   configurator picks a backend, the manager on Linux and today's direct spawn and per-user files on
-   macOS and, until slice 6, Windows, and `runstate`'s callers (GUI, CLI `server`, benchmarks) go
-   through it for the `default` instance; **3c-4** (done) every INI reader and writer goes through it. The
-   configurator's existing per-user `server.ini` and `presets.ini` are handed to the manager by slice 7.
-   The manager owns every check on the
-   content it writes (decided with the user on 2026-11-13): before a write it runs all the checks the
-   configurator runs today (`server_form.rs`, the presets checks) and refuses invalid content with an
-   error carrying a strings key and its values, which the configurator shows in its own language. The
-   configurator is a thin client: it keeps no check of its own; it may call the same shared code for
-   feedback while the user types, but the manager's answer decides. The Windows SCM and pipe
-   implementations come with slice 6.
-4. **Logs, through journald** (user, 2026-11-13; done on the configurator's side: the unit itself
-   comes with slice 5). On Linux the unit writes both streams to the journal
-   (`StandardOutput=journal`, systemd's default), journald rotates them, and `LogRotate` and
-   `LogRotateKb` no longer apply there (they stay for the Direct backend). The GUI's Log window and
-   the tray's Open log read `journalctl -u llama.cpp@<id> -f -o cat` through the backend seam;
-   reading a system unit's journal needs root or the `systemd-journal`, `adm` or `wheel` group
-   (journalctl(1)); without it the window says so through a strings key. The first users of Ubuntu and
-   Fedora are usually in `adm` and `wheel`: check on the user's machine. Windows keeps a file under
-   `%ProgramData%\private-ai\logs\` (slice 6).
-5. **Linux packaging.** The `-llama` package ships the two units, the D-Bus policy
-   (`/usr/share/dbus-1/system.d/`), the polkit action file (`/usr/share/polkit-1/actions/`) and a
-   sysusers.d entry for `llama-cpp`. This adds the first maintainer scripts to the `.deb` and `.rpm`
-   (enable the manager, reload systemd), so the "no post-install script" rule in `AGENTS.md` changes.
-   Checked with `xtask package` and the contents of the packages; installing them is the user's run.
-   **Requirement change (user, 2026-11-13): the Linux packages use the standard layout under `/usr`,
-   not `/opt/private-ai`.** `pai-config` and llama.cpp's executables (`llama-server`, `llama-bench`,
-   ...) in `/usr/bin` (the packages keep their Conflicts with the distros' llama.cpp, so no file is
-   shared); `pai-manager` in `/usr/libexec/private-ai` (internal: FHS 3.0, adopted by Debian Policy
-   9.1.1, and Fedora), called by the units by full path; libllama, the ggml backends and the bundled
-   ROCm, CUDA and Vulkan runtimes in the private `/usr/lib/private-ai` (RPATH), never in the system
-   library directories; data in `/usr/share/private-ai` (the benchmark specs and prompts, the licences),
-   the desktop entry and icon where they are today. The per-executable links in `/usr/bin` go. The
-   configurator's install lookups (`llama-server`, `share/benchmarks`) follow. macOS keeps
-   `/opt/private-ai`.
-   llama-server finds its ggml backends in `/usr/lib/private-ai` through `GGML_BACKEND_DIR`, compiled in
-   (user, 2026-11-13); the footgun, a tree-built llama-server loading the installed backends first while
-   the package is installed, goes in the footguns of `docs/build-packaging.md`. Split in **5a** (done: the
-   layout, `pai-manager` in `-llama`) and **5b** (done: units, D-Bus policy, polkit, sysusers, the first
-   maintainer scripts; `xtask install` is not blocked by the services, which the scripts restart). Left:
-   the user's real run (`xtask package`, `xtask install`, then the step's "Done when" checks).
-6. **Windows.** Split in four, each test first: **6a** (done) the OS-neutral protocol the manager serves
-   over the named pipe (`pai_core::client::pipe`, `manager::pipe`: a u32 length and a JSON body of at
-   most 1 MiB, the D-Bus method and error names), tested on Linux over a socket pair; **6b** (done, type-checked only) the
-   Windows-only parts (the pipe server and client with the security descriptor, the caller from the
-   client token, the Authority over it, the SCM `ServiceControl`, `serve` and `run-instance` as
-   services), type-checked here and tried on the user's Windows build; on Windows `control` is any
-   interactive user and `configure` a member of the local group `pai` (user, 2026-11-15; Administrators
-   until 1e4094a), elevated or not (user, 2026-11-13: no prompt can cross the pipe); each instance's service and virtual account are named
-   `llama.cpp_<id>` (`NT SERVICE\llama.cpp_<id>`: `_`, not systemd's `@`; user, 2026-11-14), the files keep
-   `server@<id>.ini` and `llama-server@<id>.log` on both OSes; the manager service and its pipe are named `private-ai-manager`
-   (`\\.\pipe\private-ai-manager`), as the Linux unit; Stop kills llama-server outright (user, 2026-11-14); **6c** (done; its Windows arm compiled first by the user's build) the configurator's
-   manager backend on Windows and the log file; **6d** (done, checked on the .wxs text; the installer test plan on Windows is the user's run) the
-   MSI, below.
-   **Windows packaging.** The MSI registers the manager service (automatic start) and creates
-   `%ProgramData%\private-ai\` with the right ACL. SCM has no template services, so the manager creates
-   one service per instance (`llama.cpp_<id>`, manual start) when the instance is added and removes it
-   with the instance; the uninstall removes them. An upgrade keeps the config. Runs the installer test
-   plan of `installer/AGENTS.md`.
-7. **Migration** (done on the configurator's side; tried for real with the packages of slice 5).
-   When the backend is the manager, the user has a per-user `server.ini` and some per-user file has no
-   system copy, the GUI offers the import at start (Import / Not now, asked again next start) and
-   `pai config import` does it: `server@default.ini`, then `presets.ini`, then
-   `presets.ini.disabled` (the manager checks presets against the instances' `ModelsMax`), exact bytes,
-   never overwriting a system file, stopping at a refusal and resuming on the next run; the user's
-   files are left in place.
-
-Points of design, and what is still open:
-
-- The service user must be able to read `ModelsDir` (and write it, as `LLAMA_CACHE`, for downloads by
-  name). A models directory under a home with mode 0700 is not readable by `llama-cpp`: the manager
-  reports it rather than changing permissions (agreed with the user on 2026-11-13).
-- Polkit defaults, agreed with the user on 2026-11-13: start, stop and status for the active local
-  session without a password, config writes `auth_admin_keep`.
-- `SaveStateOnShutdown` and `StateDir`: the slot snapshots are written by the server, so by the service
-  user; their default directory moves with it.
-- `OpencodeApiKey` sits in `server@<id>.ini` (user, 2026-11-14): the server files are mode 0640
-  root:private-ai (the instance still reads them; on Windows the ACL counterpart), and reading them
-  through the manager needs the `control` authorization (done: the manager writes them so, with
-  the group set before the rename, and refuses a save when the group is missing; the preset files stay
-  0644 and open to read; `/etc/llama.cpp`, where they now live, and `/etc/private-ai` stay 0755). A file an earlier version wrote 0644 is
-  tightened at its next save.
-- Windows accounts and logs (user, 2026-11-14): each instance runs as its virtual account
-  `NT SERVICE\llama.cpp_<id>`, LocalService the fallback if GPU compute fails from session 0; a
-  ModelsDir it cannot read is reported, and the MSI may create a default models folder under
-  `%ProgramData%\private-ai\models` readable by it (6d). The instance log is a file keeping one
-  previous run; the Event Log is not used (llama-server's output is too verbose for it), and a launch
-  error is written into the instance log.
-- The D-Bus name and polkit action ids, agreed with the user on 2026-11-13: `org.privateai.Manager1`,
-  `org.privateai.manager.*`.
-- **A stop that hangs** (seen 2026-11-23, a deploy's `prerm upgrade`): `systemctl stop llama.cpp@default`
-  ran out `TimeoutStopSec=300` and systemd sent SIGKILL. The router's child (`Qwen3-Embedding-0.6B-Q8_0`)
-  was force-killed and exited within 11 s, but the router process itself never exited (journal of
-  `llama.cpp@default`, 17:45:45 to 17:50:45). Find out whether llama-server's router mode, the
-  manager's `run-instance` or `save-slots` holds the stop, and make a stop end without the kill.
-  Seen again 2026-11-25 01:33 to 01:38 (the restart after GT1's deploy; strata-framework agent's
-  trace): the router (no child loaded) sat in D state the whole time, its kernel stack
-  do_swap_page -> folio_wait_bit_common, paging its swapped-out memory back in during cleanup
-  (414 MB swap peak) on a busy disk. So under memory pressure a stop can take minutes and
-  `save-slots` may not finish; the fix has to cover a router whose pages are in swap.
-  A third time 2026-11-25 08:06:56 to 08:11:57 (411 MB swap peak): the embedder child was
-  force-killed at 08:07:12, the router held on to the SIGKILL. The start after it took 9 minutes
-  before the backends had loaded (08:12:14 init to 08:21:14, the same 9 minutes at 01:38), then
-  init ended at 08:23:13; find where those 9 minutes go (backend probing, the disk). The restart at 09:30:12, with
-  memory pressure lower, stopped in 1 s and was healthy at 09:30:16: the slow stop and start follow
-  the swap and disk load, not the instance itself.
-
-- Done when: on Linux, after installing the packages, the instance in `server@default.ini` starts at
-  boot, `systemctl start/stop llama.cpp@default` and the GUI agree on its state, and a user without
-  authorization is refused by polkit; on Windows the same with the services and the pipe; the user's
-  previous config has been migrated without loss; `AGENTS.md` and the guides describe the new layout.
+- Done when: each line above was seen in the real thing.
 
 ### 2. Rename the project to private-ai-framework
 
-Covers: R9.
+Covers: R9. Done in the code, the packages, the paths and the docs. Left, the user's:
 
-Decided with the user on 2026-11-13: the project becomes `private-ai-framework` (it was
-`llama.cpp-framework`), the configurator `private-ai-config` (it was `llama-cpp-config`); today it supports
-llama.cpp, later other engines (Strata). Done between slices 3b and 3c of step 1, so 3c and the packaging
-slices are written with the new names. The GitHub repository rename, and with it the Pages site URL, is
-the user's to do.
+- Rename the GitHub repository (Settings > Repository name). GitHub redirects the web pages and git operations but not
+  the Pages site, whose URL changes. Then, ours: `git remote set-url`, and the URLs in `README.md`, `docs/README.md`,
+  `tools/site/src/main.rs`, `fe/src/About.tsx` and `.github/workflows/docs-site.yml`. Never create a new repository under
+  the old name (it breaks the redirects). Renaming the local folder too moves Claude Code's per-project memory, keyed
+  by the path: copy it over.
+- The in-place upgrade of an installed 2.4.0 on each OS, the user's config and data found after it.
 
-What changes:
+The specs `standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in a comment: frozen by sha256.
 
-- **Code:** the crates and their directories (`crates/`, slice 1), the binary, the window title and the
-  strings that name the product; `private-ai-manager` already has its final name.
-- **Packages:** `private-ai-framework-config`, `-llama`, `-rocm`, `-cuda`, `-vulkan` (`.deb`, `.rpm`), the
-  macOS `.pkg` names, the MSI `private-ai-framework-v<version>-v<llama tag>-x64.msi`. An upgrade replaces
-  the old packages: `Replaces`/`Conflicts`/`Provides` on the `.deb`, `Obsoletes`/`Provides` on the `.rpm`,
-  the same `UpgradeCode` on the MSI (so MajorUpgrade still removes the old product).
-- **Paths:** install `/usr` (Linux, its `private-ai` subdirectories), `/opt/private-ai` (macOS) and
-  the Windows install dir; user data `~/.config/private-ai`, `~/.local/share/private-ai`, `%LOCALAPPDATA%\private-ai`; the registry key; the
-  system config dir of step 1 (`/etc/private-ai`, `%ProgramData%\private-ai\config`), and on Linux the engine's
-  `/etc/llama.cpp` for the instance files (`paths::engine_config_dir`). The engine's names
-  keep `llama.cpp`: the unit `llama.cpp@<id>`, `llama-server`, the `-llama` package's contents.
-- **Migration:** the first run of the new version moves the old user tree to the new one once, when the
-  new one does not exist yet, and leaves the old one untouched if anything fails (Definition of Done 4).
-- **Not rewritten:** the committed `benchmarks/bench.db`: its recorded software names are history.
-- **Docs:** README, every `AGENTS.md`, the guides, `PLAN.md`.
-- **AI scaffolding:** the role files (`.opencode/agents/`), every skill in `.agents/skills/` (role
-  playbooks and task skills: today `coordinator.md`, `coder-playbook`, `tester-playbook`, `bench-spec`,
-  `optimize-preset` and `write-docs` name the old project or crate), `.claude/settings.json` and
-  `.opencode/opencode.json`, the commands and paths the skills give (`cargo test -p private-ai-config`,
-  the data root variable), so an agent starting from zero finds nothing stale.
-- **Repository, the user's action:** rename it on GitHub (Settings > Repository name). GitHub redirects
-  the web pages and git operations to the new name but not the Pages site, whose URL changes, so every
-  link to the site and `.github/workflows/docs-site.yml` are checked; never create a new repository
-  under the old name (it breaks the redirects); `git remote set-url origin` on each clone. Renaming the
-  local folder too moves Claude Code's per-project memory, which is keyed by the folder's path: copy it
-  over when that happens.
-
-Decided with the user on 2026-11-13: the service user is `private-ai` (it was `llama-cpp` in step 1);
-the environment variables become `PRIVATE_AI_DIST_ROOT` and `PRIVATE_AI_DATA_ROOT` (they were
-`LLAMA_FW_DIST_ROOT` and `LLAMA_CPP_CONFIG_DATA_ROOT`), with no fallback to the old names.
-
-Slices, in order:
-
-Slices 1 to 5 are done (`git log`): the crate layout (`crates/core`, `crates/manager`, `crates/config`,
-packages `pai-*`, one workspace version), the names that behave (executables `pai-config` and
-`pai-manager`; display name "Private AI Framework"; identifiers `org.privateai.Config`; paths
-`private-ai` under `~/.config`, `~/.local/share`, `%LOCALAPPDATA%`, `/etc`, `%ProgramData%`, `/opt`,
-`C:\Program Files`; registry `Software\private-ai`; every `LLAMA_FW_*` variable now `PRIVATE_AI_*`)
-the migration of the old user tree and start-at-login entry, and the packages
-(`private-ai-framework-*`; deb `Conflicts`/`Replaces`/`Provides` and rpm `Obsoletes`/`Provides` of
-the old package of each component; the MSI keeps its UpgradeCode, keeps a directory chosen in 2.4
-and moves the old default; `installer/private-ai-framework.wxs`).
-
-What is left is the user's: the in-place upgrade of an installed 2.4.0 on each OS, the Windows
-build and installer test plan ("Waiting for the user"), and renaming the GitHub repository (then the
-repository URLs in `README.md`, `docs/README.md` and `tools/site/src/main.rs` follow). The specs
-`standard-1.0.ini` and `standard-1.1.ini` keep the old binary name in a comment: frozen by sha256,
-they change only with a new spec version.
-
-- Done when: nothing outside the engine's own names and bench.db history says `llama.cpp-framework` or
-  `llama-cpp-config`; the packages and the MSI upgrade an installed 2.4.0 in place (checked by the user on
-  each OS); a user's existing config and data are found after the upgrade.
-
-### 3. Split the configurator into a GUI and a CLI
-
-Covers: R10.
-
-Decided with the user on 2026-11-13, to do after step 1 reaches parity: the GUI keeps the name
-`pai-config` (desktop entry, start at login, single instance and MSI shortcut unchanged); the CLI
-becomes `pai` (`pai bench run`, `pai preset enable ...`), short to type over SSH. The logic both share
-(presets, benchmarks, HF, GGUF, the configuration, the server control seam) moves into a new crate
-without Slint, `crates/app` (package `pai-app`); `pai-core` stays what the manager links (paths, INI,
-checks, client, launch). Why: a headless server administered over SSH needs the CLI without Slint,
-Skia and the graphics libraries; on Windows a console executable replaces the console attach of
-today's one binary; the CLI and the shared crate become type-checkable on the Windows GNU target
-(W15), which Skia blocks today.
-
-Slices, each test first: **1** (done: `pai-app` holds the shared modules, with a `test-support`
-feature for the fakes pai-config's tests use; it passes the Windows GNU check given
-`PRIVATE_AI_LLAMA_CPP_DIR`); **2** (done) `crates/cli` (package `pai-cli`,
-binary `pai`) with today's CLI, `pai-config` left GUI-only (no argument parsing beyond what the GUI
-needs, no console attach); **3** (done) packaging: `pai` in its own `-cli` package on Linux and macOS,
-`/usr/bin/pai`, `pai.exe` on the MSI's PATH, and `installer/msi-stop-processes.ps1` running `pai.exe
-control stop-and-close`; **4** (done) docs, skills and guides from `pai-config <cmd>` to `pai <cmd>`,
-and how `pai` is built, packaged, installed and put on PATH on each OS.
-
-Left: "the packages ship both" holds in xtask's code and tests only. No package with `pai` has been
-built yet (`dist/` holds only 2.4.0 packages, `xtask/src/macos/package.rs` is not compiled on Linux):
-the Linux packages in step 1's real run, the MSI in the Windows build of step 2 (the installer test
-plan's `pai --version` and graceful-stop checks). The step closes with that run.
-
-- Done when: `pai` runs every command `pai-config` runs today with the same output; `pai-config` opens
-  the GUI only; `pai-app` and `pai-cli` link no Slint and pass the Windows GNU check; the packages ship
-  both; the docs name `pai` for commands.
+- Done when: nothing outside the engine's own names, the frozen specs and bench.db history says `llama.cpp-framework`
+  or `llama-cpp-config`, and the upgrade was checked.
 
 ### 11. Decouple the framework from its engines
 
-Covers: R12. Comes before step 1's real run, so the packages installed for real are the new ones.
+Covers: R12. Built; installed here on Linux, and built, installed and removed in CI on Windows and macOS with the minimal
+engine. Left:
 
-Decided with the user on 2026-11-14:
+- Nothing pins the llama.cpp release across the three build machines (`xtask/src/common/llama.rs` takes the newest tag):
+  each package says its own release; decide whether a release run names one.
+- A 2.4 macOS install in `/opt/llama.cpp` is not removed (`docs/build-macos.md`): accept or fix.
 
-- **The engine is its own package, named after it.** Linux: `llama.cpp`, at version
-  `1:<release>+pai<N>` (`1:1.0.0+pai1`): the engine's release, `+pai<N>` our build revision (raised
-  when anything but llama.cpp's code changes on the same release: the patches, the build options, the
-  package's scripts or files; back to 1 at every new llama.cpp release; user, 2026-11-14), and the epoch `1:` because Ubuntu
-  26.04 ships its own `llama.cpp` at `8681+dfsg-1`, which apt would otherwise rank above `1.0.0`. It
-  holds llama.cpp's executables and libraries, the ggml backends and libomp, nothing of the framework.
-  It must refuse to sit beside the distro's packages that carry the same files (`llama.cpp-tools` on
-  Ubuntu, `llama-cpp` on Fedora: check the names and files in the slice) and replaces 2.4's
-  `llama-cpp-framework-llama`.
-- **The runtimes belong to the engine:** `llama.cpp-rocm`, `llama.cpp-cuda`, `llama.cpp-vulkan`,
-  versioned by their SDK as today, recommended by `llama.cpp`; each replaces its 2.4 predecessor.
-- **A new `private-ai-framework-core`** holds what the framework puts in `-llama` today: pai-manager,
-  `private-ai-manager.service`, the D-Bus and polkit policies, the sysusers entry, `cli.toml` and the
-  manager's maintainer scripts. Every framework package requires it.
-- **The engine's instance unit belongs to the engine** (user, 2026-11-14): `llama.cpp@.service` ships in
-  the `llama.cpp` package, which stops its running instances before its files are replaced and starts
-  them again afterwards. Its `ExecStart` stays `pai-manager run-instance %i`, which the engine does not
-  require (core requires the engine, not the reverse): the unit carries
-  `ConditionFileIsExecutable=/usr/libexec/private-ai/pai-manager`, so without the framework it does not
-  run. A later engine brings its own unit the same way (`strata@.service`).
-- **The engine's configuration lives in the engine's directory** (user, 2026-11-14): on Linux the
-  instance files (`server@<id>.ini`, `presets.ini`, `presets.ini.disabled`) move from `/etc/private-ai/`
-  to **`/etc/llama.cpp/`**; `/etc/private-ai/` keeps the framework's own (`bff.ini`). The manager reads
-  and writes them there, with the same modes and checks. The `llama.cpp` package ships the defaults
-  read-only in `/usr/share/private-ai/llama.cpp/` (`server@default.ini` with a few starting values,
-  an empty `presets.ini`) and its postinst copies each to `/etc/llama.cpp/` only when missing
-  (`server@default.ini` 0640 root:private-ai), so an upgrade never touches what the user or the manager
-  wrote and dpkg asks nothing; the instance `default` then exists from the first install, disabled at
-  boot. No migration between pre-release layouts (user, 2026-11-14): nothing moves files
-  from `/etc/private-ai/`. Windows and macOS: to settle with the
-  user in their slices (the same split would be `%ProgramData%\llama.cpp\`).
-  **The format belongs to the framework, the engine ships only starting values** (user,
-  2026-11-14): the engine's `server@default.ini` holds a few `[Server]` values (port, host, models
-  folder) and no copy of pai's template; the manager reads it like any file (missing keys take pai's
-  defaults) and rewrites it in the installed pai's template at its first write. A change of pai's
-  template no longer touches the engine package, and the engine's starting values no longer follow
-  pai's render (the test that pinned the file equal to the render becomes "the manager accepts it and
-  reads these values").
-- **Framework packages carry only the framework's version** (`2.99.1`, no `+llama.cpp...`) and
-  require `llama.cpp (>= 1:<release built against>)`; a newer llama.cpp installs without a framework
-  rebuild. Package files: `private-ai-framework-<component>-v<version>-<arch>`, and
-  `llama.cpp-v<release>+pai<N>-<arch>` for the engine (and its runtimes by SDK version).
-- **Windows: two installers** (user, 2026-11-14, replacing "one MSI with two features"): the
-  framework's MSI, named by the framework's version only (`private-ai-framework-v<version>-x64.msi`),
-  and **llama.cpp's own MSI** with its runtimes, named and versioned by the engine's release alone, no
-  `+pai<N>` (user, 2026-11-14): `llama.cpp-v<release>-x64.msi`, ProductVersion `<release>`;
-  each with its own UpgradeCode, upgraded on its own. The framework's MSI refuses to install without
-  llama.cpp at the minimum version it was built against (a launch condition over the engine's
-  registration). llama.cpp's MSI has **its own install folder** (e.g. `%ProgramFiles%\llama.cpp\`),
-  **owns the instance services** `llama.cpp_<id>` and ships **its own default configuration**
-  (`server@default.ini`, an empty `presets.ini`, read-only, copied into the engine's configuration
-  folder, e.g. `%ProgramData%\llama.cpp\`, only when missing; `paths::engine_config_dir()` follows on
-  Windows). Two small Windows manager fixes go with it (found 2026-11-14): `windows::entry::serve`'s doc
-  comment still says "or started", and `scm.rs` `sync` reports an SCM-wide failure with an empty
-  instance id ("instance ``"). (Slice 3a done: the Rust paths below and the two manager fixes. Slice 3b done, type-checked and
-  text-checked only, never compiled by WiX nor run: `installer/llama.cpp.wxs` and the framework's
-  `.wxs` without the engine, `xtask package|install` per product on Windows; llama.cpp's MSI removes a
-  2.4 install; the framework no longer carries over a 2.4 install folder. Slice 3c done the same way (type- and text-checked only): llama.cpp's MSI stops the running
-  instances before an upgrade or repair and starts them again (`instances.running` under
-  `%ProgramData%\llama.cpp`), keeps the instance services on a downgrade through `xtask install`
-  (`KEEPINSTANCES=1`), guards against a non-MSI `Uninstall\llama.cpp` entry and creates `state\`;
-  Windows instances without ModelsDir/StateDir use `%ProgramData%\llama.cpp\{models,state}`; `xtask
-  install <engine> <framework>`; two stale mentions gone. Accepted as is: llama.cpp's MSI takes a
-  2.4-chosen install folder. Left: the real WiX build and the installer test plan on
-  Windows (the user); under the manager the Server form shows both folders blank with the instance
-  default as hint (user, 2026-11-14).) Folders (user, 2026-11-14): the program in `%ProgramFiles%\llama.cpp\` (with the
-  read-only defaults); everything of the engine's instances under `%ProgramData%\llama.cpp\`:
-  `config\` (`server@<id>.ini`, `presets.ini`, `presets.ini.disabled`; `paths::engine_config_dir()`),
-  `logs\` (`llama-server@<id>.log` and its `.previous.log`) and `models\` (the default `ModelsDir`);
-  `%ProgramData%\private-ai\` keeps only the framework's (`config\bff.ini`). Uninstalling llama.cpp's
-  MSI stops and deletes the instance services and **asks whether to remove its configuration too**
-  (user, 2026-11-14): a checkbox, cleared by default, as the framework's user-data question; a silent
-  or basic-UI uninstall, and every upgrade, keeps `%ProgramData%\llama.cpp\`.
-- **macOS:** the same split of the `.pkg` (an engine `.pkg` beside the framework's).
-- **The build is split too:** the engine and the framework are separate builds, so either can be
-  rebuilt alone. The framework still reads the engine's source at build time (`pai-app`'s architecture
-  tables); what bench.db records as the software stack must come from the installed engine, not from
-  the framework's build: an open point for the slice.
-
-The 2.99.x packages were never published, so no upgrade relation names them. Requirement change: R1,
-R2 and the release process (the `release` skill) (installer name, release title) follow this.
-
-Asked by the user on 2026-11-14: **the packages stop the services they hold** before their files are
-replaced, on upgrade as on removal, and start again afterwards what was running: `core` stops the
-manager, `llama.cpp` its running instances (`llama.cpp@*`), `bff` its service (deb `prerm upgrade`, rpm `%pre`
-of the new package, since rpm runs the old `%preun` after the new files are in place), and their
-`postinst` / `%posttrans` start the manager and bring back the instances that were running.
-`xtask install` then no longer refuses because of the framework's own services: only a llama-server
-outside them (started by hand) stops it; an open `pai-config` or `pai` is named in a warning, not a
-refusal.
-
-Found after slice 1: the engine package had no maintainer scripts, so upgrading `llama.cpp` alone left
-running instances on the old llama-server; settled by the engine owning its unit and its scripts
-(above).
-
-Slices, each test first: **1** (done) the Linux split (`core`, the engine and its runtimes,
-versions, relations, file names; a non-release llama.cpp build is refused; the runtimes' copyright
-files and the engine's homepage are llama.cpp's); **2** (done, Linux) the packages stop the services they hold (the engine its instances, with its unit), and the build split in xtask (`xtask build|package [llama|framework]`); **2b** (done, Linux) the engine's configuration in `/etc/llama.cpp/` with its defaults copied when missing; **3** the two Windows installers (the framework's and llama.cpp's);
-**4** (done, type-checked only: the engine's `.pkg` in `/opt/llama.cpp`, `org.privateai.llama.cpp`, `llama.cpp-v<release>-arm64.pkg` and its `-vulkan` runtime; the framework's `config`, `cli`, `core` in `/opt/private-ai`; `xtask package` per product, `install` the engine first; left: a 2.4 macOS install in `/opt/llama.cpp` is not removed) the macOS `.pkg`; **5** (release process written in the `release` skill) docs and the release process: **one GitHub release per framework release, with every package** (the framework's and llama.cpp's at the release it was built against, on every OS), the title kept as `vX.Y.Z (llama.cpp vA.B.C)` (user, 2026-11-14); a llama.cpp-only rebuild (`+pai<N+1>`) goes out with the next framework release or as re-uploaded assets. Open: nothing pins the llama.cpp release across the three build machines (`common/llama.rs` takes the newest tag at build time), so one release could carry different engines per OS.
-
-- Done when: `xtask package` on Linux makes the framework packages at `2.99.1` requiring `llama.cpp (>=
-  1:1.0.0)` and the engine package at `1:1.0.0+pai1`; the engine or the framework can be rebuilt alone;
-  the two Windows installers and the `.pkg` follow the same split; the docs describe it.
+- Done when: both are decided and, if a fix, built.
 
 ### 14. The director governing several managers
 
@@ -810,7 +465,7 @@ serves three things: the configurator's web UI (what `pai-config` does: server, 
 stop, logs, benchmarks), talking to `private-ai-manager` like the GUI does; a gateway in front of the
 instances; the benchmark portal over `bench.db`. The `fe` is developed with React and Vite in TypeScript and
 built to static files (user, 2026-11-14). The rest is the coordinator's proposal, to review with the
-user: the bff in Rust (axum, over `pai-core` and the `pai-app` crate of step 3), the `fe` built at
+user: the bff in Rust (axum, over `pai-core` and the `pai-app` crate), the `fe` built at
 package time and embedded in the bff, so one binary, the same tests and the
 same packaging.
 
@@ -1021,9 +676,6 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
    both section lists per check (two slices would do); a test for the exemption with a duplicate id;
    the docs pass. Reload of llama-server after a save: a later design; until then `running` drives
    "restart to apply".)
-11f. **The configurator's "Saved preset" says when a restart is needed** (from the architect,
-   2026-11-16): when the preset is in `presets.ini` and the instance is active, the GUI's `model-profile-saved`
-   message adds "restart to apply" (one status read, one string).
 11. (Done, 2026-11-17: `GET /api/presets`, `crates/bff/src/presets.rs`. A `[*]` section lists as a
     preset named `*`, as in the GUI.)
 
@@ -1074,14 +726,10 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     and 12): `GET /api/instances` items `{id, engine, state, port, tags, instanceTags}`, tags in the server
     profile's `[Server] Tags` (read-only in the web UI until the server profile page, user 2026-11-20) and in
     the instance's own `Tags`, set by `PUT /api/instances/{id}/tags`; tags are labels only. The web UI part is
-    fe brief 12 (slice T1). Left: a GUI Server save refused for hand-written bad tags has no field to fix
-    them (the CLI or the file does).
+    fe brief 12 (slice T1).
     The About page, the host name in the navigation and each instance's start at boot in
-    `GET /api/instances` are done (slices 13 and N, 2026-11-20). Left from their reviews: the bff reads every
-    instance's boot flag inside the list's one read timeout, so many instances or a slow service manager
-    turn the whole list into a 503 instead of per-item nulls; `GET /api/node` reads its folder in the async
-    handler (tiny, not `spawn_blocking`); `installer/llama.cpp.wxs` ~121 describes the payload without
-    `share\versions`; `fe/briefs/api-contract.md` still calls `/api/node` and `boot` "being built".
+    `GET /api/instances` are done (slices 13 and N, 2026-11-20). Left from their reviews: `GET /api/node` reads its folder in the async
+    handler (tiny, not `spawn_blocking`).
     Creating and removing instances is done in the manager and the bff (slice 16, 2026-11-21; the web UI
     is slice 17). Left from its review: on a CRLF `instances.ini` the appended section is LF, so the file
     has mixed line endings (the manager reads both); `"default"` as the protected id is written in both
@@ -1373,27 +1021,8 @@ Later slices (not yet written): the benchmark portal.
 
 ### 16. A configurable build dir for xtask
 
-Asked by the user on 2026-11-28: every build runs on the fast disk (on this machine nvme0, ext4: the
-checkout's /mnt/data is ntfs3, whose bulk writes stall), the dir kept inside xtask ("can't it stay
-in xtask for the build too?"), the repo's `build/<os>` when nothing is configured. Why: Windows'
-generated `.cargo/config.toml` pinned `target-dir = build/windows/cargo-target` on the shared
-checkout, so Linux's bare cargo builds spilled 36 GB there (the file was removed the same day;
-Windows regenerates it with `xtask configure`); Cargo cannot vary `target-dir` per OS in a shared
-config file (https://doc.rust-lang.org/cargo/reference/config.html). Bare cargo is not xtask's
-business: agents get `CARGO_TARGET_DIR` from the gitignored `.claude/settings.local.json` env.
-- BD1 and BD2 built 2026-11-28: `xtask configure --build-dir <path>` (flag, else the recorded value, else
-  blank: the repo's `build/<os>`), every build dir under the root, the cargo target always
-  `<root>/cargo-target`, Windows' generated `.cargo/config.toml` with no `target-dir`. On this machine the build root is
-  `~/.cache/private-ai/build-linux` since the migrating deploy (2026-11-29: clone and `.sccache` moved,
-  the old copies under `build/linux/` removed, llama.cpp rebuilt there).
-- BD4 built 2026-11-28: `xtask test` runs `cargo test --workspace` with the target under the build root,
-  then `npm ci` and `npm test` in fe/, stopping at the first failure; on Windows it refuses without the
-  generated `.cargo/config.toml`, naming `xtask configure`.
-- BD3 built 2026-11-28 with BD4's docs; left: README's per-OS quick-start blocks, its line about
-  `build/linux/` (about line 144) and the `build-pipeline.svg` diagram, which list the five phases
-  without `test` and predate `--build-dir`.
-- Left on the checkout's disk: `fe/node_modules` and `fe/dist`, which `npm ci` and the Vite build
-  write inside `fe/` (small; moving them is not planned).
+BD1 to BD4 built 2026-11-28. Left (docs): README's per-OS quick-start blocks and the `build-pipeline.svg` diagram
+predate `xtask test` and `--build-dir`.
 
 ### 15. A minimal install image with the manager (last)
 
