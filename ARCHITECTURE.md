@@ -57,7 +57,7 @@ Linux system files in `xtask/src/linux/system_files.rs`.
   `<Method>As` forms of the guarded ones (nine since slice 8: the seven of protocol 1, then
   `SetModelProfile` and `SetServerProfile`) and `Version` (protocol 1; "Acting for a signed-in
   user" below), plus `WriteFileIf` and `WriteFileIfAs`, the compare and swap of a write (protocol 2;
-  "Saving the server file from the web" below). The client works over any `Read + Write` stream.
+  "Saving the server file from the web" below). The protocol is 5 today (`manager::pipe::PROTOCOL`; 2.99.2 ships 4). The client works over any `Read + Write` stream.
 - **The bff's HTTP API**: the routes and error shape `{key, args}` in
   [crates/bff/README.md](crates/bff/README.md); the contract the web UI is built against in
   `fe/briefs/api-contract.md`.
@@ -257,7 +257,7 @@ both transports:
 | `WriteFileAs(s principal, s name, s contents, b keep_api_key)` | `{"method":"WriteFileAs","principal":..,"name":..,"contents":..,"keep_api_key":..}` | as `WriteFile` |
 | `WriteFileIfAs(s principal, s name, s contents, s expected)` | `{"method":"WriteFileIfAs","principal":..,"name":..,"contents":..,"expected":..}` | as `WriteFileIf`: `Changed` when the file's bytes are not `expected` |
 | `SetBootEnabledAs(s principal, s id, b enabled)` | `{"method":"SetBootEnabledAs","principal":..,"id":..,"enabled":..}` | as `SetBootEnabled` |
-| `Version() -> (s version, u protocol)` | `{"method":"Version"}` | `{"ok":{"version":"<framework>","protocol":3}}` |
+| `Version() -> (s version, u protocol)` | `{"method":"Version"}` | `{"ok":{"version":"<framework>","protocol":5}}` |
 
 `ListInstances`, `Status`, `BootEnabled` and `Authenticate` get no `As` form: they need no right, or
 answer the bff alone. On the pipe a `principal` field on any other method is `BadRequest`, and an `As`
@@ -1836,8 +1836,7 @@ version) and a navigation of hosts holding their instances.
 
 - **`Instances()` gains `server_profile`** now, after `engine` (D-Bus `a(sssqasas)`, pipe field
   `server_profile`), the `ServerProfile` of the instance's `instances.ini` section verbatim, also when
-  its file is missing (then port 0, as today). It is protocol 3, which no release carries (the last tag
-  is 2.4.0), so no version bump. Every client that needs an instance's server file asks `Instances()`
+  its file is missing (then port 0, as today). It was added under protocol 3, then in no release, so it bumped nothing. Every client that needs an instance's server file asks `Instances()`
   and reads `server@<server_profile>.ini`:
   - `pai-app` `ServerControl` (`ConfigFile::Server`, `server_control.rs` 154) for `INSTANCE`, so the
     GUI and `pai`; and the import's target (`migration.rs` 74), which writes the per-user `server.ini`
@@ -1941,7 +1940,7 @@ version. Each crate's clippy and fmt green.
 - **Errors and keys.** New `ManagerError::ServerProfileExists(profile)` (`error_reply`, `error_kind`,
   `ClientError::ServerProfileExists`, `client-server-profile-exists` `{0}` in both strings files and
   `client.rs`'s key table). `unknown-engine` and `server-profile-bad-id` join `checks::KEYS` with one
-  value each, both strings files (slice 16's `CreateInstance` reuses `unknown-engine`). Protocol stays 3.
+  value each, both strings files (slice 16's `CreateInstance` reuses `unknown-engine`). The protocol was not raised (3 then).
 - **Wire.** D-Bus `CreateServerProfile(ssq)`, `DeleteServerProfile(ss)`, `ServerProfiles() ->
   a(ssqass)`, `CreateServerProfileAs(sssq)`, `DeleteServerProfileAs(sss)` (principal first, as every
   `As`). Pipe: `{"method": "CreateServerProfile", "engine", "profile", "port"}`, `port` an integer
@@ -2044,7 +2043,7 @@ merge conflicts.
      "name", "backend", "total_mib", "free_mib"}]}`. `ManagerClient::devices() -> Result<NodeDevices,
      ClientError>` (`probed_at: Option<u64>`, `0` read as `None`; `devices: Vec<DeviceInfo>`), default
      body `Other` as its siblings; the D-Bus and pipe clients pick `DevicesAs` when `acting_for` set a
-     principal. Protocol stays 3 (no release carries it). A cold probe can last up to
+     principal. The protocol was not raised (3 then, in no release). A cold probe can last up to
      `GPU_PROBE_TIMEOUT` (30 s): zbus sets no method timeout unless asked (zbus 5.19.0,
      `connection/builder.rs`, `method_timeout: None`); dbus-daemon's own `reply_timeout` default is
      unverified. If a transport cuts the call, the probe still finishes and caches, and the next read is
@@ -2262,7 +2261,7 @@ no instance is given the profile, so `restart: []` and no state asked.
   and `ManagerClient` (`create_instance`, `remove_instance`), the start refusal, and the bff's two routes.
   Inside the round the tester orders: the start refusal first (a created instance has an empty render),
   then create, remove, the bff. If the red set is too big for one coder run, cut at the client: 16a the
-  manager and its transports, 16b the bff. Protocol stays 3 (no release carries it; last tag 2.4.0).
+  manager and its transports, 16b the bff. The protocol was not raised (3 then, in no release).
 - **Refusals are keyed `Invalid` refusals, not new variants** (changed from (d) and (d')'s
   `InstanceExists`, `InstanceProtected`, `InstanceRunning`, `NoModelProfiles`): `Refusal` already crosses
   both transports and `ClientError` decodes it, so no `ManagerError`/`ClientError`/D-Bus/pipe arm is
@@ -2833,7 +2832,7 @@ runtimes (the `versions/` files, slice 13). The backends the engine can load are
 - **Where from.** The manager, not the bff: across machines (Part 2) only the node's manager sees its
   hardware, and on one machine the bff's `PrivateDevices=yes` hides the GPUs anyway. `Devices()` /
   `DevicesAs()` gain `ram_mib` and `cpu_threads` (D-Bus `(t, a(ssstt), t, u)`, pipe fields of the same
-  names; additive while protocol 3 is in no release); RAM from `hwmon::system_ram` once 13d slice 1 has
+  names; additive, the protocol then 3 and in no release); RAM from `hwmon::system_ram` once 13d slice 1 has
   moved it to `pai-hwmon` (the manager links it), else a reader of `MemTotal` (proc_meminfo(5)) and
   `GlobalMemoryStatusEx` (Microsoft Learn) in `pai-core`. The versions stay the bff's file read (the
   files are world-readable and per node; across machines they join the same reply in step 14).
@@ -4537,7 +4536,7 @@ missing field `BadRequest`), `{"method": "DeleteModelProfile", "profile"}`, thei
 `principal`. The manager sorts `values` by key before building anything (playbook: JSON object order
 differs per build). `ManagerClient`: `create_model_profile(profile, source: &ModelProfileSource)`, the
 enum `From(id)` / `Model(path)` / `Hf { repo, file: Option }`, and `delete_model_profile(profile)`,
-default body `Other` as their siblings, the `As` name when `acting_for` set a principal. Protocol stays 3
+default body `Other` as their siblings, the `As` name when `acting_for` set a principal. The protocol was not raised
 (additive methods, as slice 14: the bff and the manager ship together).
 
 **Atomicity and the lock.** Each call is one critical section under `writing`: every check, the
@@ -6457,7 +6456,8 @@ The director chose a role because it shares the manager's protocol and checks; t
 - **Bootstrap** `/etc/private-ai/gateway.ini` (root, 0644, kept on upgrade): `[Gateway]` `Listen` and `Source` (`manager`, the default when
   absent; `director` is refused until step 14, which adds its address). Nothing else. Any other value stops the service with an error.
 - Where the gateway's package is on a manager's machine, the manager's address check (`check_binding`, `proposed_port`) also
-  judges `gateway.ini`'s `Listen`; no file, no address.
+  judges `gateway.ini`'s `Listen`, beside the web service's, in both places: so a create, `SetInstanceAddress` and the save of a server file all meet it (`check_binding`'s three callers), refused as `AddressInUse` naming `private-ai-gateway`. No file (the package is not installed) holds nothing, 8591 included; a file with no `Listen` holds 8591;
+  one that cannot be read or parsed holds nothing, as `bff_cfg::listen_at`. The unit enabled or not is not asked.
 - At a stop it stops accepting, gives open requests 5 s and drops them. It is restarted by its own package's upgrade only, so a deploy of
   the other packages no longer cuts generations.
 - **Step 14**: the gateway is the data path, the director the control path: "Where its configuration comes from".
@@ -6469,11 +6469,18 @@ One answer, the same from both sources: `{revision, keys: [{id, sha256}], option
 
 **One node: the manager.** A new read `GatewayConfig()`, pulled each 5 s (a D-Bus call, a pipe call on Windows).
 - **Identity**: `Authority::is_gateway`, as `is_bff`: the caller's uid is `private-ai-gateway`'s (`is_bff_uid`'s rule, an unknown uid is nobody), on Windows the
-  SID of `NT SERVICE\private-ai-gateway` (the pipe's SDDL gains it, GW8). Anyone else is `NotAuthorized`, the bff included; the gateway's account may call only this and
-  `EngineSync` (GW6). A compromised gateway therefore reads hashes, addresses and names, asks for marked instances under the manager's own rules, and names no user.
+  token's SID equal to the constant of `NT SERVICE\private-ai-gateway`, as `BFF_SID`: `S-1-5-80-2204959170-1039471563-1536988270-1261409399-75162194` (SHA-1 of the upper-case name in UTF-16, the rule that gives `BFF_SID`; check with `sc showsid private-ai-gateway`). The pipe's SDDL gains it in GW8. Anyone else is `NotAuthorized`, the bff included; the gateway's account may call only this and
+  `EngineSync` (GW6). A compromised gateway therefore reads hashes, addresses and names, asks for marked instances under the manager's own rules, and names no user. The refusal is explicit and in
+  one rule, `is_gateway` is `NotAuthorized` first thing in `authorize` and `authorize_quietly`, before polkit or the token is asked, so adding the account to `pai` by mistake opens nothing; a call naming a principal is refused already (`is_bff`). Reads with no gate (`ListInstances`, `Status`, `Version`, the open files) stay
+  open to it as to any local account.
 - **Content**, built by the manager per call: the key hashes; each instance, running or not, with its `state` (`running`, `starting`, `stopping`, `stopped`, `failed`), group and startable mark (`<engine>-<id>`; first `Hostname` entry, wildcard or blank the loopback of its
   family; `Port`) with the model names and profile ids of its render, from `models@<id>.ini` against the pool's names. `profile` is the model profile's generated
   id: two instances of a node serving one profile balance, whatever their entries (placement) are. A name the render holds and the pool no longer does has no row.
+- **What cannot be read** (GW2b2): a record that does not parse, 65 keys included, is an answer with `keys: []` and one log line when it begins: the manager writes it atomically, so it is no transient
+  state, and the gateway's last good answer must not keep a key someone removed by hand. A record that is not there is no keys. An **I/O error** on it, or on `instances.ini`, `models.ini` or `instance-profiles.ini`, fails the call, and the last
+  good answer stays (no key can be deleted meanwhile either). One instance never fails the call: no render or an unreadable one is a row with no models; an address that does not resolve, or a state the service manager cannot give, is no row. Names resolve with no lock held.
+- **At most 512 KiB** of JSON: half the pipe's frame (`MAX_FRAME`, 1 MiB). Rows in id order; the first that does not fit and those after it are left out, with a log line when it begins. Keys are never left out (64 at most), so revoking always works.
+- **A row is named `llama.cpp-<id>` and carries no label**: the id is in the name and never changes, while a label does and would start a new metrics series and break a log search. Whoever shows it joins the label by id.
 - `options` is empty at first; GW9's trusted proxies are its first key, in the manager's record beside the keys.
 
 **Pull, not push**: the gateway holds no listener but the client one, a source that restarts needs no list of gateways, and 5 s is enough for a revoked key.
@@ -6685,8 +6692,8 @@ Every one is doable before the director.
 - **GW1, pai-core, pure.** `api_keys.rs`, and `gateway_cfg.rs` reduced to the bootstrap. Done when: a drawn key verifies, one digit changed does not, a broken or repeated section is an error, no `Debug`
   prints a secret, a bad `Listen` or `Source` is refused.
 - **GW2a, the key record and its three verbs** with their `As` (in progress). Done when: a non-member is refused; the file is 0600 and holds no key, nor do the logs.
-- **GW2b, `GatewayConfig`, `is_gateway`, both transports**, the protocol raised, the address check on `gateway.ini`. The rows carry every instance with `state`, `group` (null) and `startable` (false) from the start, so GW6 adds no
-  field. Done when: refused to root, the bff and a `pai` member alike; a stopped instance is a row with its names; two instances of one profile answer one token; a broken record answers no keys.
+- **GW2b, `GatewayConfig`, `is_gateway`, both transports**, the protocol 5 that GW2b1 raised (no release has it, so not raised again), the address check on `gateway.ini`. The rows carry every instance with `state`, `group` (null) and `startable` (false) from the start, so GW6 adds no
+  field. Done when: refused to root, the bff and a `pai` member alike; a stopped instance is a row with its names; two instances of one profile answer one token; a record that does not parse answers its rows with no keys, an unreadable one (a folder in its place) is an error; a missing render is a row with no models and an unresolvable host no row, the others answered; an answer past the bound keeps every key; no `gateway.ini` leaves 8591 free, a present one with no `Listen` does not; an address on the gateway's port is refused.
 - **GW2c, `pai key`.** Done when: the key is printed once by `create` and never by `list`.
 - **GW3, the binary, `GET /v1/models`, the log line.** The pull, the last good answer, keys, probes. Done when, with stub source and backends: no answer yet is 503; the source gone changes nothing; a deleted key is 401 at the next pull; a bad answer keeps the
   last; a model the backend does not list is absent, as is a stopped instance's, which is never probed; down after two probes and back; no path in the answer.
@@ -7467,7 +7474,7 @@ promote and demote, the gateway across nodes
 - **The revision** (`PLAN.md` step 10 slice 8): key the hash before it crosses a network, as already
   planned.
 - **A protocol version** (built: Part 1, "Acting for a signed-in user"): `Version` answers the
-  framework version and protocol 1 to anybody; nothing calls it in production yet.
+  framework version and the protocol (5 today, `manager::pipe::PROTOCOL`) to anybody; nothing calls it in production yet.
 
 ### Questions only the user can answer
 
