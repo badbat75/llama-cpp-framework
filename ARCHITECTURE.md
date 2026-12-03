@@ -624,7 +624,7 @@ unchanged: `instance_main` already saves, then kills the child.
 Out of scope here: the 9-minute start under the same pressure (backend probing or disk), its own
 finding in step 1.
 
-### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, 9d-1 to 9d-4 built
+### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, built (9d-1 to 9d-5; Windows type-checked only)
 
 Requirement (user, 2026-11-16, replaced in part 2026-12-03): under the manager every start of an instance (boot,
 the web's Start, `pai`, `systemctl`) restores snapshots, only when the launch carried `--slot-save-path`
@@ -748,7 +748,7 @@ layers, 8 KV heads of 128, f16, 512 tokens) and the buffers and two processes, a
 `GGML_VK_VISIBLE_DEVICES=` so no GPU is opened (check with `--list-devices` first, and stop if one shows). Steps: one completion of
 about 200 tokens; `MAINPID=<pid> pai-manager save-slots x`; stop, start; `MAINPID=<pid> pai-manager restore-slots x`; the same
 prompt again reports its tokens as cached; then `touch` a copy's weights (a second run on a copy, the models folder is never
-written) and the restore refuses. Unverified: that this model serves completions. The helper's survival after
+written) and the restore refuses. Run 2026-12-03 as written (llama.cpp 1.1.0+pai4, framework 2.99.3 at 9d-4, `--list-devices` none, peak 229 MB in the scope): 181 tokens saved and restored (19 MiB, each call under 10 ms, the file in the page cache), the same prompt again took 161 of its 162 tokens from the cache; the same through `wait-ready`, which started the helper itself; after a `touch` of the weights' copy the restore refused in one line and the dump stayed. The helper's survival after
 `ExecStartPost=` is done (682dac9c). Not checkable here: the save's and
 restore's time on a real conversation, Windows.
 
