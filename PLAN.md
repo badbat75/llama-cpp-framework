@@ -511,9 +511,10 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
      repeats `error_reply`; U+2028 in a caller of the action log has no test; `PAM_RHOST` unset; the password is
      not zeroed; instance services have no dependency on the manager (Windows).
    - LO5, small: `parse_sections` through `value_of_line`; `known_sections` clones.
-   - 9d, the restore at every instance start (user, 2026-11-16; ARCHITECTURE.md "The restore at the instance's start"):
-     9d-1 to 9d-5. To confirm with the user: only the newest dump is restored; the CPU llama-server round trip of 9d-5
-     (no GPU, a scratch folder). The 240 s and 300 s come from a first measured save.
+   - 9d, the restore at an instance's start (user, 2026-12-03, a requirement change: not the newest dump but, for every model
+     the instance profile loads at startup, its own dump; the restore loads nothing; ARCHITECTURE.md "The restore at the
+     instance's start"): 9d-1 to 9d-5. 9d-5's CPU llama-server is approved if it takes little memory (2 GB cap). The 240 s and
+     300 s come from a first measured save.
    - Later: `Secure` and `__Host-` cookies with step 14's TLS; `GET /api/engines` with 13c.
    - The user or Windows: one real sign-in after the SI deploy (SI2's call to PAM; SI3's call site and SI4 are Windows
      only); `WRITE_TIMEOUT` from a first real save; the bff's account reading `config\`; the network logon right.

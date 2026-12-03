@@ -631,9 +631,12 @@ finding in step 1.
 
 ### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, not built
 
-Requirement (user, 2026-11-16): under the manager every start of an instance (boot, the web's Start, `pai`,
-`systemctl`) restores its newest snapshot, loading that model. Only when the launch carried
-`--slot-save-path` (`SaveStateOnShutdown`). macOS keeps the client's restore.
+Requirement (user, 2026-11-16, replaced in part 2026-12-03): under the manager every start of an instance (boot,
+the web's Start, `pai`, `systemctl`) restores snapshots, only when the launch carried `--slot-save-path`
+(`SaveStateOnShutdown`). "Which models start at boot is specified in the instance profile" (user, 2026-12-03):
+the restore decides nothing about what is loaded. Every model the router loads at startup
+(`load-on-startup` in its entry) gets its own dump back, if there is one and it matches; no other model is
+loaded, and its dump is left. macOS keeps the client's restore (the newest dump).
 
 **What changed since the 9b text** (checked 2026-12-03, llama.cpp v1.1.0):
 - The state folder is the launch's, `<state root>/<instance id>` or the profile's `StateDir`; after M8 the id is
@@ -643,8 +646,12 @@ Requirement (user, 2026-11-16): under the manager every start of an instance (bo
   Renaming a profile orphans its dump. Two served names may sanitize alike: such a dump is refused as ambiguous.
 - The client matched dump names against its own pool; the service account matches them against the running
   router's `GET /models`, which is what can be restored and needs no read of the pool.
-- Models load lazily. `POST /slots/0?action=restore` loads an unloaded model and waits for it (`proxy_post`,
-  `ensure_model_ready`), subject to the router's autoload and eviction.
+- Other models load lazily. `POST /slots/0?action=restore` would load an unloaded one (`proxy_post`,
+  `is_autoload`); `&autoload=false` makes the router answer 400 instead, and so the restore always sends it.
+- `status.preset` is TEXT, the `[name]` section `common_preset::to_ini` writes, not a JSON object; values are raw, so
+  `load-on-startup` is read with `pai_core::flags`' rule (llama.cpp's four truthy values), the pool's `[*]` included
+  by the router's cascade. The router starts those loads after its setup, so they may still read `unloaded`
+  when `/health` first answers 200.
 - llama-server refuses a wrong magic or version, a truncated file, a prompt over the slot's context and invalid
   tokens, then CLEARS the slot (400). It cannot tell other weights of the same shape: the old KV would silently serve a
   different model. Two other faults lose a good dump: a stop after a failed or unused load saves 0 tokens
@@ -661,19 +668,20 @@ Requirement (user, 2026-11-16): under the manager every start of an instance (bo
 | D. A unit of its own ordered after the instance, or the manager | Engine package, or boot and `systemctl` not covered, and root doing it. Rejected |
 
 systemd kills what `ExecStartPre=` forks before going on (systemd.service(5)) and states no such rule for
-`ExecStartPost=`; that the helper survives is checked in 9d-5 before 9d counts as done. If it does not
-survive, only the launch changes (a `-` line in the unit, with an engine package).
+`ExecStartPost=`; that the helper survives was checked on this node (2026-12-03, 682dac9c, a transient user unit).
 
 **Windows.** `instance_main` starts a thread after the spawn: `GET /health` every 2 s for at most 10 min, then the
 same restore, its lines to `llama-server@<id>.log`. The stop path does not join it: the child's kill
 breaks its request and the process ends. The service is `Running` before it, as today.
 
 **The restore** (`pai-core` `slot_restore.rs`, the transfer moved from `pai-app`, which keeps macOS's call):
-`restore_newest(ep, dir, budget) -> Result<Option<Transfer>, String>`.
-1. The newest `*.llamastate` by mtime that is a regular file; none is `None`, silent.
-2. `GET /models`: exactly one model id whose `dump_file_name` is that name; none (renamed, removed from the
-   instance profile) or two is one line, nothing asked. An older dump is NOT tried instead: that would load a
-   model the user was not on.
+`restore_startup(ep, dir, budget) -> (Vec<Transfer>, Vec<String>)`; mtimes choose nothing.
+1. `GET /models`: the models with `load-on-startup`, in the router's order, whose `dump_file_name` is a regular file in the
+   folder. None is silent and ends at once. A name two LISTED ids share is one line and not restored.
+2. Each is judged by its sidecar (3) before any wait; the rest are pending. Then `GET /models` every 2 s: a pending model
+   that reads `loaded` is posted (4), one at a time, so whichever loads first goes first and a slow one holds up
+   no other; `failed` or `sleeping` is one line and dropped; `unloaded` (not started yet) and `loading` wait. Ends
+   when nothing is pending or at the budget, one line per model left.
 3. The sidecar `<stem>.llamastate-from`, written by the save, must equal the one computed now; missing or
    different is one line, nothing asked. It holds, from the router's `status.preset` in `/models` (present for an
    unloaded model too), the values of `model`, `hf-repo`, `hf-file`, `model-url`, `lora`, `lora-scaled`,
@@ -681,18 +689,21 @@ breaks its request and the process ends. The service is `Running` before it, as 
    local file these name (a split model: its first shard). Sampling, context, cache types and placement are left out:
    changing them and restarting is the normal use, and llama-server itself refuses what no longer fits. So a
    dump from before 9d is not restored, once.
-4. The POST, with what is left of the budget: 900 s for the whole run (`TRANSFER_TIMEOUT` today, a guess;
-   measured with the save in 9b's open point iii). An error is one line; the dump stays for the next start.
+4. `POST /slots/0?action=restore&autoload=false`, with what is left of the budget: 900 s, one deadline for the whole run,
+   loads included (`TRANSFER_TIMEOUT` today, a guess; measured with the save in 9b's open point iii). An error is one
+   line, the dump stays for the next start and the next model goes on. A POST that hangs takes the rest of the budget (accepted).
 
 **Save-side changes** (`slot_save.rs`): a save of 0 tokens removes its partial, keeps the old dump and is reported as
-neither saved nor failed; the prune keeps the dumps of every model `loading` too; the old sidecar is removed before the dump's
+neither saved nor failed; models with `load-on-startup` are saved first (the budget goes to dumps a start will read), the other
+loaded ones after, as today; the prune keeps the dumps of every model `loading` and of every listed model with
+`load-on-startup`, loaded or not (one evicted before the stop gets its older dump back); an unloaded one without it is pruned as today; the old sidecar is removed before the dump's
 rename and the new one written after it (temp, rename), so a crash leaves a dump with no sidecar, not restored;
 the prune drops a sidecar whose dump it drops.
 
 **Failure and races.** Nothing here can fail or delay a start: the helper always exits 0 and its spawn failing is a
 line. A stop meanwhile: the model `loading` has no slot and its dump is kept; a restore being read finishes first
 in the child's task queue, then the save runs inside its 240 s; SIGTERM ends the helper with the cgroup. A
-client that asked first keeps the slot busy and the restore waits its turn, then replaces that slot: that new
+client of a model that answers before its restore keeps the slot busy and the restore waits its turn, then replaces that slot: that new
 conversation's cache is lost, not its answer (accepted). An automatic restart after a crash restores the last clean
 stop's dump (older, harmless: the prompt is compared token by token). Two starts cannot run two helpers: the old cgroup is
 emptied first.
@@ -703,9 +714,10 @@ can write there already feeds llama-server. Same-user processes could race a por
 receive a file name, never the dump. Unlike the save's lines, the sidecar holds paths: it stays in the folder, not in the log.
 
 **Accepted limits.** Slot 0 only, so `parallel` above 1 may save and restore another conversation than the last.
-With several loaded models "newest" is the last one the router listed at the stop, not the last used. A restored model
-takes its VRAM after `llama.cpp.target` is reached, so a consumer that sizes itself on free VRAM then (Strata) does not see it;
-the embedder here has no `--slot-save-path`, so nothing changes on this node today.
+The restore loads nothing, so the instance's VRAM is what it is without it. **A lazily loaded model gets nothing**, now or at its
+later load: its dump is written at a stop and read only if the profile later loads it at startup. Restoring at a lazy
+load is not cheap in the framework: something resident would watch the router's model states and race the very
+request that caused the load, which wants slot 0 first; it belongs in llama.cpp. Not now. The embedder here has no `--slot-save-path`, so nothing changes on this node today.
 
 **What the clients drop.** Under the manager `pai control start|restart` restore nothing (`snapshot_after_start` behind
 the same gate as `snapshot_before_stop`, `client_saves_snapshots`); this closes 9b's open point (i).
@@ -715,11 +727,14 @@ untouched. A running instance gets 9d at its next start, the new save at its nex
 
 **Slices** (test first).
 - **9d-1, the save** (`pai-core`): the 0-token rule, the prune's `loading` rule, the sidecar. Tests on the fake server of
-  `slot_save_tests.rs`: 0 tokens leaves the old bytes; a `loading` model's dump survives a prune; sidecar content,
+  `slot_save_tests.rs`: 0 tokens leaves the old bytes; a `loading` model's dump and an unloaded startup model's survive a prune, an
+  unloaded other's does not; a startup model listed second is saved first; the fake's `status.preset` is INI text; sidecar content,
   order (a failed rename leaves none) and prune.
-- **9d-2, the restore** (`pai-core`): tests: newest of two; no dump silent; unknown, ambiguous, no sidecar and changed
-  weights (size, mtime, `lora`) each send no POST; a changed `temp` or `ctx-size` still posts; a 400 is an error and
-  the dump stays; a server that never answers ends at the budget.
+- **9d-2, the restore** (`pai-core`): tests: two startup models both restored, the one `loaded` first posted first; a model without the
+  flag never posted, dump left, `[*]`-style truthy values read; no dump silent with one request; ambiguous, no sidecar
+  and changed weights (size, mtime, `lora`) each send no POST; a changed `temp` or `ctx-size` still posts; `unloaded` then
+  `loading` then `loaded` posts once; every POST carries `autoload=false`; a 400 or `failed` does not stop the next and
+  its dump stays; a model that never loads ends at the budget.
 - **9d-3, Linux** (`pai-manager`): `restore-slots <id>` (argv through `$MAINPID`, as `save-slots`; always 0) and its launch by
   `wait-ready` after a 200 only, through a seam. Tests: the parser; ready with the flag launches once and does not
   wait; no flag, a deadline and a failed launch do not change `wait-ready`'s exit code; off Linux it refuses.
@@ -727,16 +742,18 @@ untouched. A running instance gets 9d at its next start, the new save at its nex
   before); `instance_main`'s thread, the loop a pure function tested here, the call type-checked. Texts in `cli.toml`.
 - **9d-5, the check** (the user's go-ahead), then the docs agent.
 
-**What can be tried without the GPU.** The `embedding` instance (39740683) runs without `--slot-save-path`, so it exercises
-only "does nothing": its next ordinary restart must read the same. The real round trip can run on the CPU as the user,
-outside the manager: a scratch folder with the Qwen3-Embedding 0.6B GGUF already on disk as a plain completion model
-(no `embeddings` key) in a one-section preset, `llama-server --models-preset ... --slot-save-path <scratch> --port <free>
---device none`; one completion; `MAINPID=<pid> pai-manager save-slots x`; stop, start, `MAINPID=<pid> pai-manager restore-slots
-x`; the next completion's cached token count shows the restore; then swap the file's mtime and see it refused. Unverified: that this model serves
-completions, and that `--device none` touches no GPU runtime (hide the devices by environment too). Whether the helper outlives
-`ExecStartPost=`: a transient `systemd-run --user` service with a `sleep` main process and a forking
-`ExecStartPost=`. (Run on 2026-12-03 on this node, `Type=exec`: the forked process
-was alive in the unit's cgroup seconds after the unit was `active`, so the launch by `wait-ready` stands.) Both start something on the user's machine, so both need the go-ahead. Not checkable here: the save's and
+**What can be tried without the GPU** (approved by the user, 2026-12-03, if it takes little memory). The `embedding` instance
+(39740683) runs without `--slot-save-path`: its next ordinary restart must read the same. The round trip runs on the CPU, as
+the user, outside the manager, with the Qwen3-Embedding 0.6B Q8_0 already on disk (639 MB) as a plain completion
+model in a one-section preset: `load-on-startup = true`, `ctx-size = 512`, `parallel = 1`, `ubatch-size = 64`,
+`device = none`, `fit = off`, no `embeddings`. Memory, estimated: 639 MB of weights, mapped and reclaimable, about 60 MB of KV (28
+layers, 8 KV heads of 128, f16, 512 tokens) and the buffers and two processes, about 1 GB in all; hold it to 2 GB with
+`systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=0`, with `HIP_VISIBLE_DEVICES=-1`, `CUDA_VISIBLE_DEVICES=` and
+`GGML_VK_VISIBLE_DEVICES=` so no GPU is opened (check with `--list-devices` first, and stop if one shows). Steps: one completion of
+about 200 tokens; `MAINPID=<pid> pai-manager save-slots x`; stop, start; `MAINPID=<pid> pai-manager restore-slots x`; the same
+prompt again reports its tokens as cached; then `touch` a copy's weights (a second run on a copy, the models folder is never
+written) and the restore refuses. Unverified: that this model serves completions. The helper's survival after
+`ExecStartPost=` is done (682dac9c). Not checkable here: the save's and
 restore's time on a real conversation, Windows.
 
 Sources: systemd.service(5), systemd.kill(5); llama.cpp v1.1.0 `tools/server/server-context.cpp` (SLOT_SAVE,
