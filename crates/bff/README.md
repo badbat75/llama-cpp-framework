@@ -28,7 +28,7 @@ administrators only, members of the group `pai` (user, 2026-11-15): a right pass
 member signs in, a right password of anyone else is 403 `session-not-administrator`
 (`fe/briefs/api-contract.md`). Behind
 sign-in it has the Overview (version, instances), the About page (the framework's version and the operating system),
-a Node info page (this host's name, OS and kernel, each installed engine's version and backends, and each GPU's drivers, [below](#the-node)), an instance page (the server file, Start, Stop, Restart, start at boot, the instance's label set: all served)
+the node's page (`#/node`, the host's name, OS and kernel, each installed engine's version and backends, and each GPU's drivers, [below](#the-node)), an instance page (the server file, Start, Stop, Restart, start at boot, the instance's label set: all served)
 and the Model profiles page (the model profile list plain, each row ending with a delete, and one model
 profile's page read, saved and deleted: all served, [below](#the-model-profile-routes), no on/off switch on
 either since IP5, 0d855368); on that page every settings card is editable, the Engine field, the
@@ -401,7 +401,7 @@ Like `GET /api/version` it is gated by a session and leaves the session's idle d
 not there or answers past the bound is still 200, `os`, `vulkan` and `gpus` `null` and
 `"nodeInfo": {"key": "client-unavailable", "args": []}`; any other client failure the same with
 `client-other`; the manager refusing the user is 403 `session-not-administrator`, and the session
-ends. With no failure `nodeInfo` is absent. The web UI reads it for the Node info page
+ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's page
 ([below](#the-web-ui-fe)).
 
 | Field | From |
@@ -1301,7 +1301,7 @@ at the first real connect. The engine takes the token since patch 0007
 not fetch a gated `hf-repo`. Checked on 2026-12-03 with the installed llama-server against a local stub
 endpoint, never against the real Hugging Face (`patches\llama.cpp\README.md`, 0007).
 
-The Node info page reads the account and disconnects it (E1); the connect page starts the device flow (E2), and a refused repo shows its two links (E3); both installed
+The node's page reads the account and disconnects it (E1); the connect page starts the device flow (E2), and a refused repo shows its two links (E3); both installed
 2026-12-03.
 Source: `crates/bff/src/hf_account.rs` (the flow, the refresh, the routes), `crates/core/src/hf_account.rs`,
 `crates/bff/tests/hf_account.rs`.
@@ -1479,9 +1479,9 @@ kept by the `designer`; the slice briefs and the API contract the fe is built ag
 **A shell with hash routes** (`fe/src/App.tsx`, `fe/src/route.ts`), since the bff serves only `/`
 and `/assets/`: a skip link, a banner (Sign in, or the user and Sign out, no role word: fe slice R4,
 1827023), a nav (behind a Menu button below 960px; fe slice N1, `fe/briefs/20-nodes-menu.md`: **Overview** first;
-then a **Nodes** group, `nav-nodes`, holding the host as a plain label named by the host, the computer
-icon, and under it its instances as links named by `instanceName` (f70d631, 16 17f.2: the label, the
-engine and the port, the id alone), the box icon, then **Node info**, the cpu icon, `nav-node`; then a
+then a **Nodes** group, `nav-nodes`, holding the host as a link to `#/node`, `nav-host` (named by the host;
+`This node` while the name is unknown; brief 34), with the computer icon, and under it its instances as links named by `instanceName` (f70d631, 16 17f.2: the label, the
+engine and the port, the id alone), the box icon; then a
 **Profiles** group, `nav-profiles`, holding **Server profiles**, `nav-server-profiles`, the server icon
 (098c177), and **Model profiles**, `nav-model-profiles`, the layers icon, each one the current item for
 its own page (`aria-current` "page") and for a profile's page ("true", 16 17a.2); and last, in a list of
@@ -1505,7 +1505,7 @@ nobody out; a sign-out and a sign-in read it again. An old `#/models` bookmark i
 | `#/profiles/instance` | The instance profile pool (`fe/src/InstanceProfiles.tsx`, IP6a c1a0500d, 26.2): the pool read once each time the page opens from `GET /api/profiles/instance`, one row per profile in the reply's order, the id a link to its page, its server profile a link to that page, the model count, and the instances that run it, the columns not sorting (below 480 px the Server profile column folds into the name cell as a muted second line). The list's `+` at the end of the list discloses the create form (26.4): the name, a select of the node's server profiles read with the list, and the **Start from** fieldset (CP3 67b52e46), sent as `POST /api/profiles/instance` with `{id, server}` or `{id, from}`. Each row ends with the shared trash can (26.3): switched off with its reason while `usedBy` names an instance, its **Delete** sending `DELETE /api/profiles/instance/<id>` | signed in; otherwise the sign-in form in its place |
 | `#/profiles/instance/<id>` | One instance profile (`fe/src/InstanceProfilePage.tsx`, IP6b 2083c50c, 26.5 to 26.8 and 26.12): the way back to the list, the id as the heading, the row of the instances that run it, the **Server profile** section naming the profile it runs as a link with a switch to every other profile of the pool (`PUT /api/profiles/instance/<id>/server`, no revision), and the **Model profiles** section listing the entries in the file's order with their placement count, each id a link to its entry page, the add of a model profile the node has (`POST .../models`) and the remove of one (`DELETE .../models/<model>`, the row's minus). A write that answers `running` names the instances leaves the restart offer under it (26.12); `notConverged` names why an instance is not fitted | signed in; otherwise the sign-in form in its place |
 | `#/profiles/instance/<id>/models/<model>` | One model's placement entry of one instance profile (`fe/src/InstanceProfileModelEntry.tsx`, IP6c b6080ec3, 26.9 to 26.12): read from `GET /api/profiles/instance/<id>/models/<model>`, its cards the model profile page's cards narrowed to the placement keys that moved there (`fe/src/EntryCards.tsx`), the GPU and Tensor cards reading `GET /api/node/devices` and the model's facts `GET /api/profiles/model/<model>/model-info`, the model profile behind the entry lending its `mmproj` and draft file to the rules that follow them, and the server profile the instance profile names saying which GPUs the entry may use. The save sends `PUT` there with the read's `revision` and the keys that changed, a stale one being 409 `stale-revision`; there is no Delete, the entry is removed on the profile's page | signed in; otherwise the sign-in form in its place |
-| `#/node` | Node info (`fe/src/NodePage.tsx`, fe slice AN5, `fe/briefs/18-about-node-info.md`), read again at every arrival from `GET /api/node` (an engine upgrade does not restart the web service): the host name, the operating system and kernel, the framework's version, one section per installed engine with its version and a row per GPU runtime package (the three known suffixes by their own word, any other as sent; a `null` version as Unknown, an engine with no runtime as None, CPU only, `engines: []` as a paragraph that there is no engine), then one block per GPU (vendor, PCI address, driver, Vulkan driver). When the reply carries `nodeInfo` (the manager did not answer), the OS and kernel show as Unknown and the GPU section is a paragraph saying the manager did not answer or could not read them. A **Copy this page** button copies the page's facts as plain text. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
+| `#/node` | The node's page, titled with the host's name (brief 34, reached from the node's name in the nav; `fe/src/NodePage.tsx`, fe slice AN5, `fe/briefs/18-about-node-info.md`), read again at every arrival from `GET /api/node` (an engine upgrade does not restart the web service): the host name, the operating system and kernel, the framework's version, one section per installed engine with its version and a row per GPU runtime package (the three known suffixes by their own word, any other as sent; a `null` version as Unknown, an engine with no runtime as None, CPU only, `engines: []` as a paragraph that there is no engine), then one block per GPU (vendor, PCI address, driver, Vulkan driver). When the reply carries `nodeInfo` (the manager did not answer), the OS and kernel show as Unknown and the GPU section is a paragraph saying the manager did not answer or could not read them. A **Copy this page** button copies the page's facts as plain text. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
 | `#/about` | The framework's version and the operating system with its version (`fe/src/About.tsx`, fe slice AN5), read again at every arrival from `GET /api/version`; a **Copy this page** button copies its facts as plain text. A read with nothing to show is a fixed message, and a 401 ends the session | signed in; otherwise the sign-in form in its place |
 | anything else | Not found | anyone |
 

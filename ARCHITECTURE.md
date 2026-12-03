@@ -6457,7 +6457,9 @@ The director chose a role because it shares the manager's protocol and checks; t
 - Where the gateway's package is on a manager's machine, the manager's address check (`check_binding`, `proposed_port`) also
   judges `gateway.ini`'s `Listen`, beside the web service's, in both places: so a create, `SetInstanceAddress` and the save of a server file all meet it (`check_binding`'s three callers), refused as `AddressInUse` naming `private-ai-gateway`. No file (the package is not installed) holds nothing, 8591 included; a file with no `Listen` holds 8591;
   one that cannot be read or parsed holds nothing, as `bff_cfg::listen_at`. The unit enabled or not is not asked.
-- At a stop it stops accepting, gives open requests 5 s and drops them. It is restarted by its own package's upgrade only, so a deploy of
+- At a stop it stops accepting, gives open requests 5 s and drops them.
+- A `gateway.ini` it refuses or cannot read, and a `Listen` it cannot bind, are exit code 1 and one line `{"event":"config","error"}`, its text from `cli.toml`, naming the section or key (or the address that did not bind), never another value of the file. No file is the defaults.
+- The service is restarted by its own package's upgrade only, so a deploy of
   the other packages no longer cuts generations.
 - **Step 14**: the gateway is the data path, the director the control path: "Where its configuration comes from".
 
@@ -6481,6 +6483,10 @@ One answer, the same from both sources: `{revision, keys: [{id, sha256}], option
 - **At most 512 KiB** of JSON: half the pipe's frame (`MAX_FRAME`, 1 MiB). Rows in id order; the first that does not fit and those after it are left out, with a log line when it begins. Keys are never left out (64 at most), so revoking always works.
 - **A row is named `llama.cpp-<id>` and carries no label**: the id is in the name and never changes, while a label does and would start a new metrics series and break a log search. Whoever shows it joins the label by id.
 - `options` is empty at first; GW9's trusted proxies are its first key, in the manager's record beside the keys.
+
+**The pull** (GW3b): on a blocking thread, so a slow manager delays no request and no probe. **At most one in flight**: a tick while one runs starts none, so answers are applied in order. Past **5 s** it is noted `no reply` and goes on;
+its **late answer is applied** (nothing newer exists, and the next tick replaces it). A call that never returns stops the pulls, and the last good answer stays: the manager's end ends it, the bus or the pipe answering an error. The connection is made at the first pull, not at the start
+(a manager that is down does not stop the gateway), and **dropped after any failed call**, so the next pull connects anew. An applied answer's new or reset rows are probed at once.
 
 **Pull, not push**: the gateway holds no listener but the client one, a source that restarts needs no list of gateways, and 5 s is enough for a revoked key.
 
