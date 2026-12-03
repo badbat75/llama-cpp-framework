@@ -6393,7 +6393,8 @@ instance runs. llama.cpp facts were read in the v1.1.0 clone (17152752), `tools/
 **User, 2026-12-03:** the gateway is a separate service that balances several services on several servers (a
 requirement change: the first design put it in the bff). The instances' own ports stay without a key, and the pages and guides say so;
 a request may autoload a model, as today; plain HTTP on the LAN, as the admin UI. The same day, later: **it receives its
-configuration from the manager or the director, whatever machine it is on**; one name on two servers is balanced only when
+configuration from the manager or the director, whatever machine it is on**; it lists every model of the node's instances,
+stopped ones included, and a request may make the manager switch engines ("Switching engines"); one name on two servers is balanced only when
 both run the same model profile; local instances come from the manager. So the gateway is a data plane with no
 declared backends: a foreign OpenAI-compatible server, upstream keys for it and its TLS are out until asked (they would
 be rows of the source's answer, never a file of the gateway).
@@ -6463,17 +6464,17 @@ The director chose a role because it shares the manager's protocol and checks; t
 
 ### Where its configuration comes from
 
-One answer, the same from both sources: `{revision, keys: [{id, sha256}], options, backends: [{name, address, models: [{name, profile}]}]}`.
+One answer, the same from both sources: `{revision, keys: [{id, sha256}], options, backends: [{name, address, state, group, startable, models: [{name, profile}]}]}`.
 `profile` is an **opaque token the gateway compares for equality only**: that is what keeps the cross-node question out of it.
 
 **One node: the manager.** A new read `GatewayConfig()`, pulled each 5 s (a D-Bus call, a pipe call on Windows).
 - **Identity**: `Authority::is_gateway`, as `is_bff`: the caller's uid is `private-ai-gateway`'s (`is_bff_uid`'s rule, an unknown uid is nobody), on Windows the
-  SID of `NT SERVICE\private-ai-gateway` (the pipe's SDDL gains it, GW6). Anyone else is `NotAuthorized`, the bff included; the gateway's account may call nothing
-  guarded. A compromised gateway therefore reads hashes, addresses and names, and names no user.
-- **Content**, built by the manager per call: the key hashes; each `running` instance (`<engine>-<id>`; first `Hostname` entry, wildcard or blank the loopback of its
-  family; `Port`) with the model names and profile ids of the render it serves, from `models@<id>.ini` against the pool's names. `profile` is the model profile's generated
+  SID of `NT SERVICE\private-ai-gateway` (the pipe's SDDL gains it, GW8). Anyone else is `NotAuthorized`, the bff included; the gateway's account may call only this and
+  `ActivateInstance` (GW6). A compromised gateway therefore reads hashes, addresses and names, starts instances marked startable, and names no user.
+- **Content**, built by the manager per call: the key hashes; each instance, running or not, with its `state` (`running`, `starting`, `stopping`, `stopped`, `failed`), group and startable mark (`<engine>-<id>`; first `Hostname` entry, wildcard or blank the loopback of its
+  family; `Port`) with the model names and profile ids of its render, from `models@<id>.ini` against the pool's names. `profile` is the model profile's generated
   id: two instances of a node serving one profile balance, whatever their entries (placement) are. A name the render holds and the pool no longer does has no row.
-- `options` is empty at first; GW7's trusted proxies are its first key, in the manager's record beside the keys.
+- `options` is empty at first; GW9's trusted proxies are its first key, in the manager's record beside the keys.
 
 **Pull, not push**: the gateway holds no listener but the client one, a source that restarts needs no list of gateways, and 5 s is enough for a revoked key.
 
@@ -6495,14 +6496,16 @@ the manager is on the same machine. An answer that does not parse, or holds an u
 
 **Who writes what.** Keys belong to the source. Manager: `gateway-keys.ini` in the framework's config folder, root only (0600; SYSTEM and
 Administrators), atomic, under `writing`; verbs `CreateApiKey(name)` (the key once), `ListApiKeys()` (no hash), `DeleteApiKey(id)`, guarded by `configure`, so members of `pai`, each with
-its `As` form (GW8's page); `pai key create <name> | list | delete <id>`. The manager draws the key; records and logs name the id alone. `CreatedBy` is the
+its `As` form (GW10's page); `pai key create <name> | list | delete <id>`. The manager draws the key; records and logs name the id alone. `CreatedBy` is the
 caller's account name, or the principal of an `As` call: it is verified, no longer informational. With the director, its own record and the same command on its machine.
 
 **The table and health.** Each backend's `GET /v1/models` every 10 s, 2 s bound, 1 MiB, for liveness and the load state: a row counts when the source's answer names it for that backend **and** the
 backend lists it (`source` `preset`), so a renamed or not yet reloaded model is not routed to. Up at the first answer, down at 2 failed probes or at once on a refused connection; one log line per change.
-- Match: `model` exactly a served name (no aliases: the source names one). None: 404 `model_not_found`; known and every backend down: 503.
-- `GET /v1/models`: each name once, sorted, `{id, object: "model", created: 0, owned_by: "private-ai"}`. Built, never relayed: argv and paths stay inside.
-- The gateway never starts, stops or loads: an unloaded model autoloads by its instance's own setting. Later engines: the backend's row gains what its probe needs.
+- Only `running` instances are probed. A stopped one's names come from its render alone.
+- Match: `model` exactly a listed name (no aliases: the source names one). None: 404 `model_not_found`; listed and every backend down and none startable: 503.
+- Listed: the names of running instances and of stopped **startable** ones.
+- `GET /v1/models`: each listed name once, sorted, `{id, object: "model", created: 0, owned_by: "private-ai"}`. Built, never relayed: argv and paths stay inside.
+- Loading a model in a running instance stays the instance's (autoload). Starting a stopped one: "Switching engines". Later engines: the backend's row gains what its probe needs.
 - Nothing a client sends selects a host, and no redirect is followed: no SSRF. **Loop guard**: it sends `X-Private-AI-Gateway: 1` and answers 508 to a request that carries it.
 - Port squatting: after a stop a local process may take the port and read a prompt, up to 5 s with the source up; accepted, the port being open to local users anyway.
 
@@ -6529,10 +6532,55 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
   headers, or a 502 or 503 answer. Not on a timeout, 429, another status or anything after the first byte. A lost
   connection may have computed for nothing; a completion has no other effect. The retry goes to a backend not tried yet, else 502.
 
+### Switching engines (user, 2026-12-03)
+
+A request for a model no running instance serves, on a stopped startable instance, makes the manager start it, after stopping the running
+instances of its exclusive group. One engine per instance, profiles unchanged. An instance outside any group is never stopped by this.
+
+**Declared** in `instances.ini`, per instance, written by the manager alone (`configure`, so `pai` members; each verb with its `As`):
+- `ExclusiveGroup = <word>` (the tag word rule), at most one group an instance: `SetInstanceGroup(id, group)`, blank removes; `pai instance group <id> [<word>]`. It means: while one
+  runs, the gateway may stop it to start another of the group.
+- `GatewayStart = true`, absent is off: `SetInstanceGatewayStart(id, on)`; `pai instance gateway-start <id> on|off`. Off means that no request ever starts it, whatever stopped it. Recommended off by default (decision 1):
+  a start takes GPU memory from programs the manager does not know (a benchmark, Strata's own unit), and an upgrade must change nothing. A hand stop is not a hold: the mark is the hold.
+- **Boot**: switching never writes the boot flag. Two members enabled at boot would both start, so `SetBootEnabled` and `SetInstanceGroup` refuse a second one (`exclusive-group-boot`).
+- **By hand**: `Start` of a second member is allowed as today (a person's choice); the next activation in the group stops every other running member.
+
+**Who stops and starts: the manager**, by one narrow verb, `ActivateInstance(id, key_id)`, answered to `is_gateway` alone; the gateway holds no `control`.
+- It refuses an instance that is not startable, has no model profile, or is being re-keyed; else it answers `accepted` at once (also when that switch is under way), or `busy` while another switch
+  of the node runs: one at a time. The work is a thread of the manager, never under `writing` while it waits (the start itself takes it, as `start` does).
+- Steps: read the group and who runs; stop each other running member (the stop saves conversations as any stop does) and wait until inactive, 260 s (`TimeoutStopSec=250`; Windows its own stop bound); start the target; wait until active,
+  670 s (`TimeoutStartSec=11min`). The running members are read again before the start.
+- A stop that does not end: no start, the target reads `failed` for this switch. **A start that fails** (unit failed or the wait over): stop it, start once the members this switch stopped, and refuse the target for 10 min (`cooling`). A failed way back is logged and left.
+- A person's `Stop` of the target meanwhile wins: nothing is restarted. A manager that restarts mid-switch forgets it; the next request asks again.
+- Recorded in the action log: `activate`, the target, the key's id, what it stopped, the outcome.
+
+**Who drains: the gateway**, before it calls the verb.
+- From the moment a switch is due it sends the group's running members no new request (they queue) and waits for its own in flight there to end.
+- Direct clients of an instance's port are invisible to it, so it also asks each `loaded` model `GET /slots?model=<m>&autoload=false` each second until none has `is_processing` (`server-context.cpp` 834; the endpoint is on by default,
+  `common/common.h` 710; it is what the snapshot save reads). No answer or 501 counts as idle. A direct request that arrives after the last look is cut, as any stop cuts it: accepted.
+- **Limit 300 s** from the start of the drain. Beyond it: no switch, the members take requests again, the waiting ones get 503 `engine_busy` with `Retry-After: 60`.
+
+**Queue and fairness.** One queue per group (an instance in no group is its own), requests grouped by target instance.
+- **Coalescing**: every waiting request for the target is released by its one start.
+- **Minimum residence**: a switch away starts draining no earlier than 120 s after the active member answered its first probe, so two clients alternating cost at most one switch per residence, not one per request.
+- **No starvation**: once a waiter is past the residence the drain begins whatever traffic the active member has; the next target is the one of the oldest waiter.
+- **Caps**: 16 waiting requests on the node (429 beyond), of the 32 places, so a switch never takes the embedding's; 15 min of waiting each, then 503 with `Retry-After: 60`.
+- **A client that leaves** while waiting is dropped from the queue. A target with no waiter left before the stop was asked is not switched to; after it, the switch completes.
+- **Target** among several stopped startable instances of the one token: the one whose start stops fewest, then the lowest id. A `starting` one always wins.
+- While a switch runs the gateway pulls `GatewayConfig` each second; the target takes requests at its first good probe, which is also the readiness on Windows, where no `wait-ready` runs.
+
+**Keeping the client**: a streaming request waiting longer than 10 s gets 200, `text/event-stream` and then an SSE comment each 15 s (llama-server's own ping is one); from there a failure is a `data:` event with the error and the end of the
+stream, and an upstream answer that is not a stream is turned into that event. Comments do not count as first bytes for the failover. A non-streaming client gets nothing until its answer: its own timeout decides, and leaving is safe. Affinity entries of a stopped backend are dropped.
+
+**Denial of service.** Any key can now make the node switch between startable members, once per 120 s plus the drain, and hold the 16 waiting places; each switch costs the other users' prompt caches (kept only where the instance saves its state). It can stop nothing outside a declared
+group, start nothing unmarked, and the log names the key, which a `pai` member deletes. A compromised gateway has the same reach and no residence rule; the manager enforces one switch at a time and the cooling.
+
+**Several nodes (step 14)**: groups are a node's own; the director would carry the verb to the node for the gateway's certificate. A running instance on any node is preferred to a switch.
+
 ### Authentication: API keys
 
 - **Every request needs a key, from the loopback too**, in `Authorization: Bearer` or `X-Api-Key` (as llama-server: `server-http.cpp` 358-368).
-  Only `GET /health` answers without. Every key may use every model; no expiry in the first build.
+  Only `GET /health` answers without; `GET /metrics` needs one too. Every key may use every model; no expiry in the first build.
 - **Shape**: `pai_<id>_<secret>`, id 8 hex digits (`ids::generate_id`), secret 32 bytes of the OS source in hex.
 - **Stored** by the source, above; the gateway holds hashes only. `[<id>]`: `Name`, `Sha256`, `Created`, `CreatedBy`; at most 64. Plain SHA-256: NIST SP 800-63B-4 asks for a password
   hashing scheme only for look-up secrets under 112 bits, and these have 256 (https://pages.nist.gov/800-63-4/sp800-63b.html, applied by analogy).
@@ -6560,24 +6608,67 @@ conversation costs a whole prefill. So **sticky by conversation, least in flight
 ### The request log
 
 One JSON line per request when it ends, the refused ones included, written by a guard's `Drop`:
-`{"event":"request","client","forwarded_by","user_agent","key","route","model","backend","retried","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`;
-`key` the id, `outcome` `done`, `refused`, `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
+`{"event":"request","client","forwarded_by","user_agent","key","route","model","backend","retried","waited_ms","activated","status","stream","outcome","ms","first_byte_ms","prompt_tokens","completion_tokens"}`;
+`key` the id, `waited_ms` the time in the switch queue, `activated` the instance this request's wait started, `outcome` `done`, `refused`, `wait-timeout`, `client-closed` (499 when no status was sent), `upstream-error` or `shutdown`, unknown fields absent.
 
 - Never the prompt, the reply, a key or a rejected key's text. `user_agent`, `model`, `route` cut at 256 characters; a 401 has no `model`.
 - Tokens from `usage` or `timings`: a JSON answer copied up to 1 MiB, in a stream the last `data:` event holding one, at most 1 MiB. Larger: absent.
-- **Linux**: stderr, the journal, which stamps it (no time field); retention and rate limiting are journald's. **Windows** (GW6): the same line with `time` (UTC, RFC 3339) in
+- **Linux**: stderr, the journal, which stamps it (no time field); retention and rate limiting are journald's. **Windows** (GW8): the same line with `time` (UTC, RFC 3339) in
   `%ProgramData%\private-ai\logs\gateway\requests.log`, 10 MiB, then `.previous.log` (SI4's `FileActionLog`, moved to `pai-core`), the MSI's folder for SYSTEM, Administrators and the
   service's SID only: client addresses are personal data.
-- **Client address**: the peer. Only (GW7) when the peer is in the options' `TrustedProxies` (addresses, CIDRs) and `ForwardedHeader` names **one** header (`X-Forwarded-For` or `Forwarded`, RFC 7239; a proxy
+- **Client address**: the peer. Only (GW9) when the peer is in the options' `TrustedProxies` (addresses, CIDRs) and `ForwardedHeader` names **one** header (`X-Forwarded-For` or `Forwarded`, RFC 7239; a proxy
   may pass the other through from the client) the list is walked from the right over trusted addresses to the first that is not. Unparsable: the peer. Logged only, it decides nothing.
+
+### Metrics (user, 2026-12-03)
+
+Prefill and generation speed and the gateway's own state, the list open. **Prometheus text** (`GET /metrics`, `text/plain; version=0.0.4`,
+https://prometheus.io/docs/instrumenting/exposition_formats/): read by every collector, OpenMetrics and OTLP included, and by eye. JSON was the other option: nothing scrapes it and
+it has no type for a counter. Written by hand (a few tens of lines), no client library. Built from the relay's own copy of the answers: no scrape of the instances, whose `--metrics` is off by default.
+
+**Where and who.** On the gateway's own listener, with an API key as every route (`Authorization: Bearer`, which Prometheus sends). Every key may read it: the labels are the model names that `GET /v1/models` lists and
+the instances. Rejected: no key on the loopback (any local account, and a proxy on the machine is the loopback too); a second listener (one more port for one route). A key only for metrics can wait for per-key rights.
+
+| Metric (`pai_gateway_` before each) | Type | Labels |
+| --- | --- | --- |
+| `requests_total` | counter | `model`, `backend`, `route`, `status`, `outcome` |
+| `prompt_tokens_processed_total`, `prompt_seconds_total` | counters | `model`, `backend` |
+| `prompt_tokens_cached_total` | counter | `model`, `backend` |
+| `generated_tokens_total`, `generation_steps_total`, `generation_seconds_total` | counters | `model`, `backend` |
+| `draft_tokens_total`, `draft_tokens_accepted_total` | counters | `model`, `backend` |
+| `untimed_prompt_tokens_total`, `untimed_generated_tokens_total` | counters | `model`, `backend` |
+| `first_byte_seconds`, `request_seconds` | histograms | `model`, `backend` |
+| `in_flight` | gauge | `backend` |
+| `waiting` | gauge | `group` |
+| `switches_total` | counter | `backend`, `outcome` |
+| `switch_drain_seconds`, `switch_stop_start_seconds`, `queue_wait_seconds` | histograms | `backend` |
+| `backend_up` | gauge | `backend` |
+| `failovers_total` | counter | `model` |
+| `affinity_total` | counter | `result` (`hit`, `new`, `moved`) |
+| `config_age_seconds`, `build_info` | gauges | none, `version` |
+
+- **Rates are two counters**: prefill t/s is `rate(prompt_tokens_processed_total[w]) / rate(prompt_seconds_total[w])`, generation likewise, over any window and any sum of models or instances. Its numerator is `generation_steps_total`, `max(predicted_n - 1, 0)`: the
+  first token is free (it comes from the prompt's last batch) and `predicted_ms` starts after it, as llama.cpp's own `predicted_per_second` counts (`server-common.h` 495-516). No average gauge: it cannot be
+  re-aggregated. It is the rate while a request was being processed, summed over requests (two at once count both times), not the card's throughput; `rate(generated_tokens_total[w])` alone is the throughput.
+- **v1.1.0 fields** (`server-common.cpp` 146-163, `server-common.h` 440-500): `timings` holds `prompt_n` (tokens processed, cache excluded), `prompt_ms`, `cache_n` (from the prompt cache), `predicted_n`, `predicted_ms`, and `draft_n`, `draft_n_accepted` only when
+  a draft ran. So processed and cached are apart at the source, and cached tokens never enter the prefill rate. The prompt time starts when the slot starts the prompt, so queueing in the instance is in `first_byte_seconds`, not in the rate.
+- **Where they are**: `/v1/chat/completions` and `/v1/completions`, streamed or not (`server-task.cpp` 400, 448, 509), and a streamed `/v1/responses` (713). A whole `/v1/responses`, embeddings and rerank carry `usage` only: counted in the `untimed_` pair (`cached_tokens` of
+  `prompt_tokens_details` or `input_tokens_details` taken out and into the cached counter), never with a guessed time. So does **an engine that sends no `timings`** (any OpenAI-compatible one): tokens, requests, `first_byte_seconds` and `request_seconds`, no rates. No engine gets an estimate.
+- **Cancelled requests** have no final chunk: counted in `requests_total` and the histograms, their tokens in no counter (a stated undercount).
+- **`first_byte_seconds`** is the first body byte of the upstream answer that is not an SSE comment, from the request's arrival, streams only, less the switch wait (in `queue_wait_seconds`). For llama.cpp's chat the first chunk may be the role before a token: it is a first byte, named so.
+- Buckets (choices): 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600 s.
+- **Cardinality** (https://prometheus.io/docs/practices/naming/: every label combination is a series): only names the source's answer holds become labels. An unknown model, a 401, a 404 route are `model="", backend=""`, so a client cannot create a series. `route` is one of the
+  relay's paths or empty. Never a key or its id, a client address, a User-Agent, a conversation, a prompt. A name or instance gone from the source keeps its series until the restart; model and backend are escaped by the text format's rule.
+- In memory, zero at each start (a counter reset is what `rate()` expects). Keeping history is the collector's, or 13d's later, which can read the same registry.
+- **Adding one** is one row in one table in `gateway/metrics.rs` (name, type, help, labels), the rendering read from it; names are stable, a changed meaning takes a new name. The help texts are the collector's, literal in the code as the units' descriptions are (read by programs).
+- Fed where the log line is written (the same guard), so a request is in both or in neither.
 
 ### Trust boundaries
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
-| Client to gateway | The API key, plain HTTP | On the wire: read prompts and keys. With a key: use every model, evict idle ones by autoload, hold 32 places | 401 |
+| Client to gateway | The API key, plain HTTP | On the wire: read prompts and keys. With a key: use every model, evict idle ones by autoload, trigger switches between startable instances, hold 32 places | 401 |
 | Gateway to a backend | The address the source gave | A lying server sees prompts, never a key; on another node's wire, prompts in clear until step 14 decides | 502 |
-| Gateway to the manager | Its OS account (`is_gateway`) | A compromised gateway: read hashes, addresses, prompts in flight; no administrator right, no other call | `NotAuthorized`; no first answer: 503 |
+| Gateway to the manager | Its OS account (`is_gateway`) | A compromised gateway: read hashes, addresses, prompts in flight; start startable instances, stopping their group's; no administrator right, no other call | `NotAuthorized`; no first answer: 503 |
 | Gateway to the director (step 14) | mTLS, the gateway's own certificate | The same; the director can send clients' prompts anywhere, as it governs the nodes | handshake refused |
 | Administrator to keys | The session or polkit / the pipe token, group `pai` | Create keys, recorded with their name | refused, recorded |
 | Client to an instance's own port | **Nobody** (the user's decision) | Everything: the gateway is a gate only for instances on `127.0.0.1`, or behind a firewall for other nodes | no |
@@ -6588,28 +6679,43 @@ Every one is doable before the director.
 
 - **GW1, pai-core, pure.** `api_keys.rs`, and `gateway_cfg.rs` reduced to the bootstrap. Done when: a drawn key verifies, one digit changed does not, a broken or repeated section is an error, no `Debug`
   prints a secret, a bad `Listen` or `Source` is refused.
-- **GW2, the manager and `pai key`** (Linux; Windows type-checked). The record, the three verbs and their `As`, `GatewayConfig`, `is_gateway`, the protocol raised, the address check on `gateway.ini`.
-  Done when: a non-member is refused; `GatewayConfig` is refused to root's shell, the bff and a `pai` member alike; the file is 0600 and holds no key, nor do the logs; a stopped instance is absent, two instances of one profile answer one token; a broken record answers no keys.
+- **GW2a, the key record and its three verbs** with their `As` (in progress). Done when: a non-member is refused; the file is 0600 and holds no key, nor do the logs.
+- **GW2b, `GatewayConfig`, `is_gateway`, both transports**, the protocol raised, the address check on `gateway.ini`. The rows carry every instance with `state`, `group` (null) and `startable` (false) from the start, so GW6 adds no
+  field. Done when: refused to root, the bff and a `pai` member alike; a stopped instance is a row with its names; two instances of one profile answer one token; a broken record answers no keys.
+- **GW2c, `pai key`.** Done when: the key is printed once by `create` and never by `list`.
 - **GW3, the binary, `GET /v1/models`, the log line.** The pull, the last good answer, keys, probes. Done when, with stub source and backends: no answer yet is 503; the source gone changes nothing; a deleted key is 401 at the next pull; a bad answer keeps the
-  last; a model the backend does not list is absent; down after two probes and back; no path in the answer.
-- **GW4, the relay, least in flight, failover, packaging (Linux). The first usable slice: one node, several instances.** Done when: the body arrives identical (a schema with unsorted keys), only the listed headers; chunks arrive
+  last; a model the backend does not list is absent, as is a stopped instance's, which is never probed; down after two probes and back; no path in the answer.
+- **GW4, the relay, least in flight, failover, packaging (Linux). The first usable slice: one node, several instances.** Done when: **one address and one key answer a chat from the LLM instance and
+  embeddings from the embedding instance, on their two ports**; the body arrives identical (a schema with unsorted keys), only the listed headers; chunks arrive
   before the stub ends; the client's drop closes the stub's socket within 1 s before headers and mid-stream; two concurrent requests take two backends of one token; a refused connect and a 503 go to the second once, a 500
   and a cut stream do not; 404, 413, 429, 502, 503, 508; tokens from `usage` and `timings`; no prompt in any line; the 5 s stop; the unit disabled, the package requiring nothing. On this node: one real client
   against `embedding` (the user's go-ahead), and a check that the probes do not fill the instance's journal.
+- **GW4m, metrics** (after GW4; the switch and affinity rows come with GW7 and GW5). Done when: 401 without a key; the text parses by a reader in the test, every histogram ending in `+Inf` equal to its count; after two stub answers the token and second
+  counters are the sums of their `timings`, cached apart from processed; an answer with `usage` alone moves the untimed pair and no seconds; a cancelled stream counts once and adds no token; 100 unknown model names add no series; no key id or address in the text.
 - **GW5, conversation affinity.** Done when: growing turns stay on one backend while another is idle, another first message goes to the other, a down one moves and sticks, the table is bounded.
-- **GW6, Windows**: service, file log, MSI, the pipe's SDDL for its SID. Type-checked, then CI.
-- **GW7, options and tags**: trusted proxies in the manager's record; `tag:<tag>` and `tags` in the list, `model` replaced in its span.
-- **GW8, the web UI**: keys and the gateway's state (designer's brief first).
+- **GW6, the manager switches** (can precede GW5). The two keys and their verbs, the boot rule, `ActivateInstance`. Done when, over the fake service manager: refused to anyone but the gateway; an unmarked instance is refused; an ungrouped instance
+  is never stopped; the others are inactive before the target's start is asked; a second call for the target is `accepted`, for another `busy`; a failed start brings the previous back once and cools the target; a person's stop wins; a config write during a switch is not blocked.
+- **GW7, the gateway switches.** GW7a drain, queue, coalescing, residence, limits (a test clock); GW7b the stream's keep-alive and the log fields. Done when: ten waiters make one activation; alternating models switch at most once per residence and neither starves;
+  a busy slot of a direct client delays, the drain limit gives 503 with `Retry-After` and the old engine takes requests again; a waiter that leaves before the stop cancels it; the embedding answers throughout; a stopped startable model is listed, an
+  unmarked one is not. On this node: `llm` and a second LLM in one group, the user's go-ahead.
+- **GW8, Windows**: service, file log, MSI, the pipe's SDDL for its SID. Type-checked, then CI.
+- **GW9, options and tags**: trusted proxies in the manager's record; `tag:<tag>` and `tags` in the list, `model` replaced in its span.
+- **GW10, the web UI**: keys, groups, the start mark, the gateway's state (designer's brief first).
 - With step 14: `Source = director`, the certificate, the disk cache, `<name>@<node>`.
 
-Documentation and the drawn views follow GW4. Waiting until asked: foreign servers and their keys and TLS, TLS for clients, expiry, per-key models, quotas, weights, per-backend concurrency, macOS.
+Documentation and the drawn views follow GW4. Waiting until asked: a metrics-only key, foreign servers and their keys and TLS, TLS for clients, expiry, per-key models, quotas, weights, per-backend concurrency, macOS.
 
-**What GW1's uncommitted tests keep and change.** `api_keys.rs`, `api_keys_tests.rs` (32 tests) and `lib.rs`'s two modules stay, every test as written; the comment saying the gateway's machine keeps the
+**What GW1's tests kept and changed** (closed, bf02f17b). `api_keys.rs`, `api_keys_tests.rs` (32 tests) and `lib.rs`'s two modules stay, every test as written; the comment saying the gateway's machine keeps the
 record says the manager does. `gateway_cfg.rs` keeps `parse`, `DEFAULT_LISTEN` and `ConfigError`; `Config` becomes `{listen, source}`, `Source` an enum with `Manager` alone; `Backend` and `local_instances` go. Of its 15 tests the 5 on
 `Listen` stay; the 3 on `LocalInstances` and the 7 on `[Backend]` go. Added: `Source` absent and `manager` read the same; `director` is refused, naming the key; another word and a blank are refused; a `[Backend x]` section is refused, not ignored, and so is an unknown key of `[Gateway]` (a
 leftover must not look applied).
 
-**Decisions.** None open. The user's answers of 2026-12-03 are in the text; the step 14 lines are proposals for that step.
+**Decisions for the user (recommendation first).**
+1. **May a request start any stopped instance?** (a) only one marked `GatewayStart`, off until set: nothing changes on upgrade, and an instance kept off for a benchmark or another program stays off; (b) every instance unless marked off: all models listed at once;
+   (c) every instance, but one a person stopped stays off until a person starts it (the manager must record stops, and cannot see `systemctl stop`).
+2. **How long a running answer may hold a switch, and how long an engine stays:** (a) 300 s and 120 s, fixed for now; (b) settable per group from the start.
+
+Earlier answers (2026-12-03) are in the text; the step 14 lines are proposals for that step.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
