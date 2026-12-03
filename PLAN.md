@@ -984,11 +984,6 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
 
 Later slices (not yet written): the benchmark portal.
 
-### 16. A configurable build dir for xtask
-
-BD1 to BD4 built 2026-11-28. Left (docs): README's per-OS quick-start blocks and the `build-pipeline.svg` diagram
-predate `xtask test` and `--build-dir`.
-
 ### 15. A minimal install image with the manager (last)
 
 Covers: R14. Asked by the user on 2026-11-22, to come at the very end of the order: a minimal

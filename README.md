@@ -83,11 +83,17 @@ cargo run -p xtask -- configure --llama-cpp-dir "C:\path\to\my\llama.cpp"
 # Or keep the SDKs on another drive (give the prerequisites script the same root as -DistRoot):
 cargo run -p xtask -- configure --dist-root "D:\sdk"
 
+# Or put every build artifact under another directory (Windows and Linux; macOS keeps the repo's build\):
+cargo run -p xtask -- configure --build-dir "D:\build"
+
 # 3. Build llama.cpp
 cargo run -p xtask -- build
 
 # 4. Produce the Windows installers in dist\: llama.cpp's MSI and the framework's (package llama|framework for one)
 cargo run -p xtask -- package
+
+# Before installing a build of main: the full suite, stopping at the first failure
+cargo run -p xtask -- test
 
 # 5. Install them on this machine, llama.cpp's first (UAC prompt; upgrade, repackage or downgrade alike)
 cargo run -p xtask -- install
@@ -108,7 +114,10 @@ cargo run -p xtask -- prereq
 # 2. Auto-detect paths and generate build/linux/config-build.toml
 cargo run -p xtask -- configure
 
-# 3. Build llama.cpp into build/linux/llama.cpp-cmake/bin/, and pai, pai-manager and
+# Or put every build artifact under another directory (Linux and Windows; the config file stays in build/<os>/):
+cargo run -p xtask -- configure --build-dir /mnt/build
+
+# 3. Build llama.cpp into the build root's llama.cpp-cmake/bin/ (build/linux/ by default), and pai, pai-manager and
 #    pai-bff into the build root's cargo-target/release/
 cargo run -p xtask -- build
 
@@ -116,6 +125,9 @@ cargo run -p xtask -- build
 #    dist/llama.cpp-v<release>+pai<N>-amd64.deb, dist/llama.cpp-{rocm,cuda,vulkan}-v<sdkVersion>-amd64.deb,
 #    and the same as -x86_64.rpm (llama.cpp must be on a release tag)
 cargo run -p xtask -- package
+
+# Before installing a build of main: the full suite, stopping at the first failure
+cargo run -p xtask -- test
 
 # 5. Install (or upgrade, or reinstall) the newest package of each component in dist/: the .deb
 #    or the .rpm, as the distribution takes (sudo). Name the files to install only those.
@@ -140,7 +152,7 @@ The dists install side by side as `<root>/<version>/linux` under `/mnt/data` (`T
 
 ## macOS
 
-Apple Silicon only, Metal and Vulkan (through MoltenVK). **Untested**: written and compile-checked on Linux, not yet run on a Mac.
+Apple Silicon only, Metal and Vulkan (through MoltenVK). **Only the minimal Metal build has run**: built, installed and reinstalled in CI, never on a user's Mac; Vulkan and a model run have not run on a Mac.
 
 ```bash
 # 1. First time only: checks the Xcode Command Line Tools, installs cmake, ninja and

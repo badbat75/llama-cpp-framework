@@ -73,7 +73,7 @@ exist yet. Change this file first when a shape changes.
 | `GET /api/version` | signed in | exists; `name`, `os` AN4, served (e52480d) | `{"version", "name", "os"}` |
 | `GET /api/node` | signed in | 13; `os`, `vulkan`, `gpus`, `nodeInfo` AN4, served (e52480d) | `{"name", "api", "version", "engines", "os", "vulkan", "gpus"}` (+ `nodeInfo` on a manager failure) |
 | `GET /api/node/devices` | signed in | GD (bff slice G2, served 66b2bb3), `ramMib`/`cpuThreads` served (a1a3458) | `{"probedAt", "ramMib", "cpuThreads", "devices"}` |
-| `GET /api/instances` | anyone | 1a, changed; T1 being built (bff slices 11, 12); `boot` 13; `removable` 16, served (e262708); `label` IL2, served (5ec6cf8); `instanceProfile`, `hostname`, `converged`, `reason`, `pendingRestart` IP4d, served (870fa961), IP8 (c828957d) | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "converged", "reason", "pendingRestart"}]` |
+| `GET /api/instances` | anyone | 1a, changed; T1 served (bff slices 11, 12); `boot` 13; `removable` 16, served (e262708); `label` IL2, served (5ec6cf8); `instanceProfile`, `hostname`, `converged`, `reason`, `pendingRestart` IP4d, served (870fa961), IP8 (c828957d) | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "converged", "reason", "pendingRestart"}]` |
 | `GET /api/session` | anyone | 1a | 200 `{"user"}`, or 401 |
 | `POST /api/session` | administrator (`pai` group) | 1a | 200 `{"user"}` and the cookie |
 | `DELETE /api/session` | signed in | 1a, served | 204 |
@@ -82,7 +82,7 @@ exist yet. Change this file first when a shape changes.
 | `POST /api/instances/{id}/start`, `/stop`, `/restart` | administrator | 1c, served (9a); 409 `instance-no-model-profiles` 16, served (e262708) | 204 |
 | `GET /api/instances/{id}/boot` | anyone | 1c, served (9a) | `{"enabled"}` |
 | `PUT /api/instances/{id}/boot` | administrator (`configure`) | 1c, served (9a) | `{"enabled"}` |
-| `PUT /api/instances/{id}/tags` | administrator (`configure`) | T1, being built (bff slice 12) | 204 |
+| `PUT /api/instances/{id}/tags` | administrator (`configure`) | T1, served (bff slice 12) | 204 |
 | `PUT /api/instances/{id}/label` | administrator (`configure`) | IL2, served (5ec6cf8) | 204 |
 | `GET /api/engines` | anyone | model profiles slice, proposed | `[{"id", "name"}]` |
 | `GET /api/profiles/model` | administrator | 2a, 2b, served (257147e); `assignments` 15, gone with IP4f; `usedBy` IP4e, served (IP8, c828957d); `tags` MT2 | `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy", "tags"}]` |
@@ -133,14 +133,14 @@ Today's reply gains `engine` (the engine id, `llama.cpp` today) and its errors m
 `client-not-authorized`, 502 `client-other` for any other failure, each with empty `args` (the
 manager's detail never reaches the body).
 
-**T1 (`fe/briefs/12-instance-tags.md`; bff slices 11 and 12, being built).** Each item gains
+**T1 (`fe/briefs/12-instance-tags.md`; bff slices 11 and 12, served).** Each item gains
 `port` (number: the configured port of its server profile, 0 when that file is missing), `tags`
 (the union shown: the server profile's tags first, then the instance's own, a tag in both kept once
 at its first place; `[]` when the manager answers no rows) and **`instanceTags`** (the instance's own
 list, for the editor; asked of the bff, not yet in its tests: brief 12 question C1). The fe reads a
 missing or mistyped `port` as 0 and a missing or mistyped list as `[]`, never failing the list.
 
-**13 (`fe/briefs/13-node-about.md`; bff slice 13, being built).** Each item gains `boot`: `true` or
+**13 (`fe/briefs/13-node-about.md`; bff slice 13, served).** Each item gains `boot`: `true` or
 `false` from the manager's `BootEnabled(id)`, `null` when that one read failed; a failed boot read never
 fails or shortens the list. The fe reads anything but a boolean as `null` (no Start at boot row on the
 tile). `GET /api/instances/{id}/boot` stays (the instance page, and after a `PUT`). Source:
@@ -268,7 +268,7 @@ or unreadable is a 200 with `files: []` and `"error": {"key": "models-dir-unread
 `client-unavailable`; 502 `client-other`. Source: `crates/bff/src/node.rs`,
 `crates/manager/src/manager/service.rs` `walk_models_dir`, `crates/bff/tests/node_model_files.rs`.
 
-### `PUT /api/instances/{id}/tags` (T1, being built)
+### `PUT /api/instances/{id}/tags` (T1, served)
 
 Body `{"tags": [string]}`, the instance's own tags in order (`[]` clears them); the server
 profile's tags are not touched. 204 with no body. Errors: 401 `session-required`; 403
