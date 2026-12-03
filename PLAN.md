@@ -815,7 +815,9 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     user's: the instances' own ports stay without a key, said on the page; a request may autoload a model, as today; plain HTTP
     on the LAN as the admin UI. It receives its configuration
     from the manager or the director, whatever machine it is on; one model name on two servers is balanced only when both use the
-    same model profile; local instances come from the manager (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2 started.
+    same model profile; local instances come from the manager (user, 2026-12-03). One address
+    serves instances of different kinds on different ports, e.g. an LLM and an embedding one, each request going to the
+    instance that serves the model asked for (user, 2026-12-03; GW4's done-when: chat and embeddings through one address). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2 started.
 
 Later slices (not yet written): the benchmark portal.
 
