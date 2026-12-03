@@ -592,7 +592,7 @@ with the 5 s limit of a read.
 ```
 
 - `id` as the file spells it; `engine`, `engineAvailable`, `enabled` as in `GET /api/profiles/model`.
-- `values`: every key of the section, keyed by the model profile file's key name **in the file's own
+- `values`: every key of the section but a name key (`pai_core::profile_ids::is_name_key`, any letter case; `name` answers the display name), keyed by the model profile file's key name **in the file's own
   letter case** (`CTX-SIZE` stays `CTX-SIZE`; the fe reads keys in exact case, as llama-server
   does), each value a string **as the INI parser reads it, as llama-server reads the file**
   (`pai-core` `ini::parse_sections`): trimmed, **cut at the first `;` or `#`** (an inline comment
@@ -842,7 +842,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
 | `DELETE /api/profiles/instance/{p}` | none | 204 | 409 `instance-profile-in-use` `[instance]`, 404 |
 | `PUT /api/profiles/instance/{p}/server` | `{"server"}`, no revision | the affected answer | 404, 422 `no-server-profile-named` (`field` `server`) |
 | `POST /api/profiles/instance/{p}/models` | `{"model"}`, no revision | 201, the affected answer | 404, 422 `no-model-profile-named` (`field` `model`), 409 `instance-profile-model-listed` |
-| `GET /api/profiles/instance/{p}/models/{m}` | none | `{profile, server, model, values: {<key>: <value>…}, revision}`, the entry's keys in file order | 404 as the entry's save |
+| `GET /api/profiles/instance/{p}/models/{m}` | none | `{profile, server, model, values: {<key>: <value>…}, revision}`, the entry's keys in file order, name keys left out | 404 as the entry's save |
 | `PUT /api/profiles/instance/{p}/models/{m}` | `{"values", "revision"}`, a `values` value a string to write or `null` the cleared key (the model profile save's rule) | 200 `{revision, running, notConverged}` | 404 `no-instance-profile-model`, 422 `model-profile-stay-key` `[key]`, the value rules 422 (`not-whole-number-in-range`, `tensor-split-format`, `override-no-device`, the enums), 409 `stale-revision`, 422 `model-profiles-malformed` when the body carries no revision or a value that is neither a string nor `null` (IP4c, the same rule as the model profile save's) |
 | `DELETE /api/profiles/instance/{p}/models/{m}` | none | the affected answer | 404 `no-instance-profile-model` |
 

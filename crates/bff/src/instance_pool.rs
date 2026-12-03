@@ -371,6 +371,7 @@ async fn entry(
                 "values": held
                     .keys
                     .iter()
+                    .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
                     .map(|(key, value)| (key.clone(), json!(value)))
                     .collect::<Map<_, _>>(),
                 "revision": revision(&info.revision, &id),

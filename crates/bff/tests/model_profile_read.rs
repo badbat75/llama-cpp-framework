@@ -1764,3 +1764,34 @@ async fn the_digest_covers_the_section_as_the_file_is_written() {
         "the section's text ends with its last line"
     );
 }
+
+// ── V2d: a name key never answers as a value ─────────────────────────────
+
+/// V2d: `values` holds no name key (`pai_core::profile_ids::is_name_key`, in
+/// any letter case), and `name` still answers the display name.
+#[tokio::test]
+async fn v2d_values_hold_no_name_key_and_name_still_answers() {
+    let file = "[alpha]\r\nDISPLAY-NAME = Alpha tuned\r\nname = Old\r\nServerProfile = default\r\nInstanceProfile = alpha\r\nmodel = /models/a.gguf\r\n";
+    let app = app_holding(file, "");
+    set_names(&app, &[("model", "alpha", "Alpha tuned")]);
+    let doc = app.read("alpha").await.document();
+    assert_eq!(
+        doc["values"],
+        json!({ "model": "/models/a.gguf" }),
+        "no name key is a value: {doc}"
+    );
+    assert_eq!(doc["name"], json!("Alpha tuned"), "{doc}");
+}
+
+/// V2d: a key that only starts with a name key is not one, so `values` keeps it.
+#[tokio::test]
+async fn v2d_a_key_only_starting_with_a_name_key_stays_in_values() {
+    let file = "[alpha]\r\nname-alt = x\r\ndisplay-name-alt = y\r\nmodel = /models/a.gguf\r\n";
+    let app = app_holding(file, "");
+    let doc = app.read("alpha").await.document();
+    assert_eq!(
+        doc["values"],
+        json!({ "name-alt": "x", "display-name-alt": "y", "model": "/models/a.gguf" }),
+        "{doc}"
+    );
+}

@@ -3827,3 +3827,27 @@ async fn save_a_changed_hf_file_while_hf_redirects_is_refused() {
     assert!(app.app.no_write_asked(), "no write of any kind was asked");
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
 }
+
+// ── V2d: a save that does not send the name keeps it ─────────────────────
+
+/// V2d: a save that does not send `display-name` keeps the line on disk: the bff
+/// rewrites only the edited key of the section, the name line stays as it was.
+#[tokio::test]
+async fn v2d_a_save_that_does_not_send_the_name_keeps_it_on_disk() {
+    let file = "[alpha]\r\ndisplay-name = Alpha tuned\r\nmodel = C:\\Models\\alpha.gguf\r\n";
+    let app = app_holding(file, "");
+    let revision = rev(&KEY_A, MODELS, file, ALPHA);
+    let reply = app
+        .save_on_revision(ALPHA, &revision, json!({ "ctx-size": "8192" }))
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let text = app.file_text(MODELS).expect("models.ini");
+    assert!(
+        text.contains("display-name = Alpha tuned\r\n"),
+        "the name line is kept on disk: {text:?}"
+    );
+    assert!(
+        text.contains("ctx-size = 8192\r\n"),
+        "the edited key is written: {text:?}"
+    );
+}

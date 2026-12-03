@@ -2805,3 +2805,35 @@ async fn v1bc_a_name_body_that_is_not_json_or_has_a_null_name_is_400() {
         "a malformed body asked the manager"
     );
 }
+
+// ── V2d: a name key never answers as an entry value ──────────────────────
+
+/// V2d: the entry's `values` holds no name key (`is_name_key`, any letter case);
+/// the placement key beside them stays.
+#[tokio::test]
+async fn v2d_an_entry_values_hold_no_name_key() {
+    let fixture = Fixture::default();
+    *fixture.pool.lock().unwrap_or_else(|e| e.into_inner()) = pool_text(
+        &[("alpha", "default")],
+        &[(
+            "alpha",
+            "alpha1",
+            &[
+                ("DISPLAY-NAME", "Alpha tuned"),
+                ("name", "Old"),
+                ("ServerProfile", "default"),
+                ("InstanceProfile", "alpha"),
+                ("device", "cuda0"),
+            ],
+        )],
+    );
+    let app = app_for(fixture);
+    let (reply, _) = app.entry("alpha", "alpha1").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["values"],
+        json!({ "device": "cuda0" }),
+        "{}",
+        reply.body
+    );
+}

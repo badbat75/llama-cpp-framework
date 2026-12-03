@@ -67,7 +67,7 @@ use pai_core::client::{
     Affected, ClientError, ManagerClient, ManagerFile, ModelInfoReply, ModelProfileSource,
 };
 use pai_core::{checks, ini};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -812,7 +812,12 @@ fn document(
                 "engine": crate::ENGINE_LLAMA_CPP,
                 "engineAvailable": true,
                 "enabled": enabled,
-                "values": section.keys,
+                "values": section
+                    .keys
+                    .into_iter()
+                    .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
+                    .map(|(key, value)| (key, json!(value)))
+                    .collect::<Map<_, _>>(),
                 "projectUrl": ini::project_url_of(&section.comments),
                 "revision": section_revision(name, text, &section.id, key),
                 "usedBy": Vec::<Value>::new(),

@@ -2930,3 +2930,28 @@ async fn v1e_the_names_read_moves_the_idle_deadline() {
     let reply = app.get("/api/profiles/names", Some(&cookie)).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
 }
+
+// ── V2d: a name key never answers as a value ─────────────────────────────
+
+/// V2d, a guard: the server read's `values` are the Server form's keys, which
+/// hold no `Name`, so a file that carries one answers it as `name` only.
+#[tokio::test]
+async fn v2d_a_server_profiles_values_hold_no_name_key() {
+    let mut fixture = Fixture::pool(&[("big", 8123)]).names(&[("server", "big", "Office")]);
+    fixture.files.insert(
+        "server@big.ini".to_string(),
+        "[Server]\r\nName = Office\r\nPort = 8123\r\n".to_string(),
+    );
+    let app = app_for(fixture);
+    let (doc, _) = app.document("big").await;
+    assert_eq!(doc.status, StatusCode::OK, "{}", doc.body);
+    let values = doc.json()["values"].clone();
+    let named: Vec<&String> = values
+        .as_object()
+        .expect("the values object")
+        .keys()
+        .filter(|key| pai_core::profile_ids::is_name_key(key))
+        .collect();
+    assert!(named.is_empty(), "name keys in values: {named:?}");
+    assert_eq!(doc.json()["name"], json!("Office"), "{}", doc.body);
+}
