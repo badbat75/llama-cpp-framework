@@ -33,10 +33,11 @@ pub const MANAGER_SERVICE: &str = "private-ai-manager";
 pub const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b;;;IU)\
     (A;;0x12008b;;;S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098)";
 
-/// The protected DACL of `hf.ini` (`ARCHITECTURE.md` "(9) M5"): SYSTEM and
-/// Administrators full access, and no inherited ACE, so the read the folder
-/// `config\` gives its services does not reach the Hugging Face record.
-pub const HF_INI_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
+/// The protected DACL of the secret records (`hf.ini`, `ARCHITECTURE.md` "(9) M5";
+/// `gateway-keys.ini`, "The gateway (R11"): SYSTEM and Administrators full
+/// access, and no inherited ACE, so the read the folder `config\` gives its
+/// services does not reach the record.
+pub const SECRET_FILE_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
 
 /// The service SID of `NT SERVICE\private-ai-bff`, the one [`PIPE_SDDL`]'s
 /// last ACE names: the only caller `Authenticate` answers.
@@ -208,7 +209,76 @@ impl TokenAuthority {
     }
 }
 
+/// The account name of the SID string `sid`: `DOMAIN\name`, or the name alone
+/// when the account has no domain; None when the SID does not convert or no
+/// account holds it (`ConvertStringSidToSidW`, `LookupAccountSidW`).
+#[cfg(windows)]
+fn account_of_sid(sid: &str) -> Option<String> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
+    use windows_sys::Win32::Security::{LookupAccountSidW, PSID, SID_NAME_USE};
+    let wide: Vec<u16> = sid.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut psid: PSID = std::ptr::null_mut();
+    // SAFETY: `wide` is NUL-terminated and outlives the call; on success `psid`
+    // is a SID the system allocated, freed below.
+    if unsafe { ConvertStringSidToSidW(wide.as_ptr(), &mut psid) } == 0 {
+        return None;
+    }
+    let (mut name_len, mut domain_len, mut kind): (u32, u32, SID_NAME_USE) = (0, 0, 0);
+    // SAFETY: with no buffers the call only reports the two lengths it needs.
+    unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            psid,
+            std::ptr::null_mut(),
+            &mut name_len,
+            std::ptr::null_mut(),
+            &mut domain_len,
+            &mut kind,
+        )
+    };
+    let mut name = vec![0u16; name_len as usize];
+    let mut domain = vec![0u16; domain_len as usize];
+    // SAFETY: each buffer has the length the first call reported; `psid` is live.
+    let found = unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            psid,
+            name.as_mut_ptr(),
+            &mut name_len,
+            domain.as_mut_ptr(),
+            &mut domain_len,
+            &mut kind,
+        )
+    };
+    // SAFETY: `psid` came from ConvertStringSidToSidW, which LocalFree frees.
+    unsafe { LocalFree(psid) };
+    if found == 0 {
+        return None;
+    }
+    let name = String::from_utf16_lossy(&name[..name_len as usize]);
+    let domain = String::from_utf16_lossy(&domain[..domain_len as usize]);
+    Some(if domain.is_empty() {
+        name
+    } else {
+        format!("{domain}\\{name}")
+    })
+}
+
 impl Authority for TokenAuthority {
+    /// The account of the caller's SID; None off Windows, where no SID exists.
+    fn account_name(&self, caller: &Caller) -> Option<String> {
+        #[cfg(windows)]
+        {
+            account_of_sid(&caller.0)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = caller;
+            None
+        }
+    }
+
     /// Windows never prompts: the same answer as [`Self::is_authorized`].
     fn is_authorized_quietly(&self, caller: &Caller, action: Action) -> bool {
         self.is_authorized(caller, action)

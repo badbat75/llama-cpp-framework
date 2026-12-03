@@ -12,6 +12,8 @@
 mod accounts;
 // The sinks for the log of who acted, the service installs on `with_log`.
 pub mod action_log;
+// The gateway's API key verbs (ARCHITECTURE.md "The gateway (R11").
+pub mod api_keys;
 #[cfg(target_os = "linux")]
 pub mod dbus;
 pub mod pipe;

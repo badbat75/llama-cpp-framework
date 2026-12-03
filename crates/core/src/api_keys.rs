@@ -214,7 +214,7 @@ fn check_record(record: &KeyRecord) -> Result<(), RecordError> {
 /// A name the way `Name` and `CreatedBy` are kept: the profile name rule, and no
 /// space at either end (the strict reader keeps a value whole, so such a space
 /// would be written and read back, not dropped).
-fn plain_name(text: &str) -> bool {
+pub fn plain_name(text: &str) -> bool {
     text.trim() == text && profile_ids::check_name(Kind::Server, text).is_ok()
 }
 

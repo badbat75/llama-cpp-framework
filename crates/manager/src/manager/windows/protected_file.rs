@@ -1,5 +1,5 @@
 //! The file a secret is created in under a protected DACL (`ARCHITECTURE.md`
-//! "(9) M5"): `hf.ini` is made with `HF_INI_SDDL`, so the read its folder
+//! "(9) M5"): `hf.ini` is made with `SECRET_FILE_SDDL`, so the read its folder
 //! gives its services does not reach it. Win32 glue, type-checked on Linux and
 //! run only on Windows.
 

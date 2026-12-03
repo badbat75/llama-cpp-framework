@@ -70,6 +70,13 @@ pub const KEYS: &[&str] = &[
     "profile-bad-name",
     "profile-name-taken",
     "hf-token-invalid",
+    "api-key-record-invalid",
+    "api-keys-full",
+    "api-key-unknown",
+    "api-key-no-random",
+    "api-key-name-invalid",
+    "api-key-no-account",
+    "no-id-space",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -181,6 +188,13 @@ impl Refusal {
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
             "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
             "hf-token-invalid" => strings::t("hf-token-invalid"),
+            "api-key-record-invalid" => strings::fill("api-key-record-invalid", &[&v(0)]),
+            "api-keys-full" => strings::fill("api-keys-full", &[&v(0)]),
+            "api-key-unknown" => strings::t("api-key-unknown"),
+            "api-key-no-random" => strings::t("api-key-no-random"),
+            "api-key-name-invalid" => strings::t("api-key-name-invalid"),
+            "api-key-no-account" => strings::t("api-key-no-account"),
+            "no-id-space" => strings::fill("no-id-space", &[&v(0)]),
             other => other.to_string(),
         }
     }

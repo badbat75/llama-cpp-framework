@@ -100,6 +100,11 @@ pub trait Authority {
     /// Whether `caller` is the bff's own account (`private-ai-bff`), the
     /// only one [`Manager::authenticate`] answers. A failed lookup is false.
     fn is_bff(&self, caller: &Caller) -> bool;
+    /// The account name a key made by `caller` records as its creator: the
+    /// user name of its uid on Linux, the account of its SID on Windows
+    /// (`DOMAIN\name`, or the name alone). `None` when it does not resolve, and
+    /// the create is refused.
+    fn account_name(&self, caller: &Caller) -> Option<String>;
 }
 
 /// A failure of the password check itself (PAM or `LogonUser` unusable), its
@@ -440,6 +445,15 @@ const ID_DRAW_MAX: usize = 64;
 pub(crate) fn os_random() -> impl Fn() -> Option<[u8; 4]> + Send + Sync {
     move || {
         let mut bytes = [0u8; 4];
+        getrandom::fill(&mut bytes).ok().map(|()| bytes)
+    }
+}
+
+/// The 32 secret bytes of an API key from the OS source (`getrandom`, the one
+/// the id source uses). A call that gets no bytes answers `None`.
+pub(crate) fn os_key_random() -> impl Fn() -> Option<[u8; 32]> + Send + Sync {
+    move || {
+        let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).ok().map(|()| bytes)
     }
 }
@@ -1047,7 +1061,7 @@ fn write_hf_files(
         record_text,
         0o600,
         None,
-        Some(crate::manager::windows::HF_INI_SDDL),
+        Some(crate::manager::windows::SECRET_FILE_SDDL),
         group,
     )
     .map_err(io)?;
@@ -1068,7 +1082,7 @@ fn remove_if_present(path: &std::path::Path) -> Result<(), ManagerError> {
 /// (Unix) or under the `dacl` SDDL (Windows, `None` inheriting the folder's),
 /// set whole, written and synced, given `group` before the rename. Any failure
 /// leaves the old file as it was and no temp file.
-fn write_secret_file(
+pub(super) fn write_secret_file(
     path: &std::path::Path,
     contents: &str,
     mode: u32,
@@ -1201,10 +1215,10 @@ pub fn addresses_collide(a: &Binding, b: &Binding) -> bool {
 /// shared by every caller at once: only writes run one at a time.
 pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     service: S,
-    authority: A,
+    pub(super) authority: A,
     resolver: R,
     /// Sets the group of a written instance file.
-    group: Box<dyn FileGroup + Send + Sync>,
+    pub(super) group: Box<dyn FileGroup + Send + Sync>,
     /// Checks the passwords [`Manager::authenticate`] is given.
     passwords: Box<dyn PasswordChecker + Send + Sync>,
     /// The GPU totals the memory check of a model profile measure against.
@@ -1231,11 +1245,16 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// [`Self::with_id_random`], so a drawn id is known and a clash is
     /// reproducible.
     id_random: Box<dyn Fn() -> Option<[u8; 4]> + Send + Sync>,
+    /// The 32 secret bytes of a new API key; `None` is the source running out,
+    /// which refuses the create with nothing written. The default is the OS
+    /// source ([`os_key_random`]); a test injects one with
+    /// [`Self::with_key_random`].
+    pub(super) key_random: Box<dyn Fn() -> Option<[u8; 32]> + Send + Sync>,
     /// Held by a write from its address check to its rename, so a check
     /// sees every write before it (and `write_served_file`'s one temp
     /// name per file is never shared). Taken only after the authorization:
     /// a caller polkit is still asking about holds up nobody.
-    writing: std::sync::Mutex<()>,
+    pub(super) writing: std::sync::Mutex<()>,
     /// Set when the re-key of the profile ids (M7) failed at the start, so M8
     /// skips itself on it ([`Self::rekey_failed`]).
     rekey_failed: std::sync::atomic::AtomicBool,
@@ -1267,6 +1286,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // built manager draws ids. A test injects a scripted one with
             // [`Self::with_id_random`].
             id_random: Box::new(os_random()),
+            key_random: Box::new(os_key_random()),
             writing: std::sync::Mutex::new(()),
             rekey_failed: std::sync::atomic::AtomicBool::new(false),
             not_converged: std::sync::Mutex::new(Vec::new()),
@@ -1341,6 +1361,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         random: impl Fn() -> Option<[u8; 4]> + Send + Sync + 'static,
     ) -> Self {
         self.id_random = Box::new(random);
+        self
+    }
+
+    /// The 32 secret bytes of an API key drawn from `random` (a test's seeded
+    /// source; the default is [`os_key_random`]).
+    pub fn with_key_random(
+        mut self,
+        random: impl Fn() -> Option<[u8; 32]> + Send + Sync + 'static,
+    ) -> Self {
+        self.key_random = Box::new(random);
         self
     }
 
@@ -3808,7 +3838,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`ID_DRAW_MAX`] draws ([`pai_core::ids::generate_id`]); the caller holds
     /// the `writing` lock. A source that runs out is refused with no byte
     /// written.
-    fn draw_id(&self, taken: impl Fn(&str) -> bool) -> Result<String, ManagerError> {
+    pub(super) fn draw_id(&self, taken: impl Fn(&str) -> bool) -> Result<String, ManagerError> {
         let mut draws = std::iter::from_fn(|| (self.id_random)()).take(ID_DRAW_MAX);
         pai_core::ids::generate_id(taken, &mut draws).ok_or_else(|| {
             ManagerError::Invalid(pai_core::checks::Refusal {
@@ -5198,7 +5228,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// caller or principal carrying a quote, a newline or a NUL forges no second
     /// record. Never a password, never file contents: a write names only the
     /// file it wrote.
-    fn record_action<T>(
+    pub(super) fn record_action<T>(
         &self,
         action: &str,
         target: &str,
@@ -5239,7 +5269,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// about the action: polkit's subject is the caller, never the user the
     /// caller vouches for. Either refusal is [`ManagerError::NotAuthorized`]
     /// before any path is resolved, so a refused call reads and writes nothing.
-    fn authorize_as(&self, who: &Requester, action: Action) -> Result<(), ManagerError> {
+    pub(super) fn authorize_as(&self, who: &Requester, action: Action) -> Result<(), ManagerError> {
         self.gate_principal(who)?;
         if who.principal.is_none() {
             return self.authorize(&who.caller, action);

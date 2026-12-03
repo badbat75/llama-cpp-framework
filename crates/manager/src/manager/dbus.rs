@@ -1949,13 +1949,27 @@ impl Authority for PolkitAuthority {
     /// The caller's uid from the bus (`GetConnectionUnixUser`) against the
     /// uid of the user `private-ai-bff`, both looked up at each call.
     fn is_bff(&self, caller: &Caller) -> bool {
-        let caller_uid = zbus::blocking::fdo::DBusProxy::new(&self.conn)
+        is_bff_uid(self.caller_uid(caller), super::accounts::uid_of(BFF_USER))
+    }
+
+    /// The account name of the caller's uid (`getpwuid_r` through nix); None
+    /// when the bus does not name a uid or the uid has no account.
+    fn account_name(&self, caller: &Caller) -> Option<String> {
+        let uid = nix::unistd::Uid::from_raw(self.caller_uid(caller)?);
+        nix::unistd::User::from_uid(uid)
             .ok()
-            .and_then(|bus| {
-                let name = zbus::names::BusName::try_from(caller.0.as_str()).ok()?;
-                bus.get_connection_unix_user(name).ok()
-            });
-        is_bff_uid(caller_uid, super::accounts::uid_of(BFF_USER))
+            .flatten()
+            .map(|user| user.name)
+    }
+}
+
+impl PolkitAuthority {
+    /// The caller's uid as the bus reports it (`GetConnectionUnixUser`); None
+    /// for a failed lookup.
+    fn caller_uid(&self, caller: &Caller) -> Option<u32> {
+        let bus = zbus::blocking::fdo::DBusProxy::new(&self.conn).ok()?;
+        let name = zbus::names::BusName::try_from(caller.0.as_str()).ok()?;
+        bus.get_connection_unix_user(name).ok()
     }
 }
 

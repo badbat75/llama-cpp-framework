@@ -57,6 +57,10 @@ mod model_tags;
 // that write and read them. The phases redirect the data root and run as isolated
 // tests at the end of this file; the DACL pin is a plain text check.
 mod hf_token;
+// GW2a of the gateway: the manager's API key verbs (`manager/api_keys.rs`). The
+// refusals are plain tests in the module; each phase that touches the record is
+// registered below.
+mod gw2_api_keys;
 // IP3c (ARCHITECTURE.md "Convergence: idempotent apply, drift and the last good
 // render"): the fit split judged per instance, the rendered pair as the last good
 // state, the drift of a running instance, and the rows that report both. The rows
@@ -1821,5 +1825,187 @@ fn m5b_the_dbus_client_round_trips_the_hf_record() {
     isolated(
         "tests::m5b_the_dbus_client_round_trips_the_hf_record",
         crate::tests::dbus_client::m5b_the_dbus_client_round_trips_the_hf_record,
+    );
+}
+
+// GW2a (ARCHITECTURE.md "The gateway (R11"): one isolated phase per test in `gw2_api_keys.rs`.
+#[test]
+fn gw2_create_returns_a_key_of_the_drawn_secret() {
+    isolated(
+        "tests::gw2_create_returns_a_key_of_the_drawn_secret",
+        crate::tests::gw2_api_keys::gw2_create_returns_a_key_of_the_drawn_secret,
+    );
+}
+#[test]
+fn gw2_the_record_holds_the_hash_and_never_the_key_text() {
+    isolated(
+        "tests::gw2_the_record_holds_the_hash_and_never_the_key_text",
+        crate::tests::gw2_api_keys::gw2_the_record_holds_the_hash_and_never_the_key_text,
+    );
+}
+#[cfg(unix)]
+#[test]
+fn gw2_the_record_is_written_0600() {
+    isolated(
+        "tests::gw2_the_record_is_written_0600",
+        crate::tests::gw2_api_keys::gw2_the_record_is_written_0600,
+    );
+}
+#[test]
+fn gw2_a_create_leaves_no_temp_file_beside_the_record() {
+    isolated(
+        "tests::gw2_a_create_leaves_no_temp_file_beside_the_record",
+        crate::tests::gw2_api_keys::gw2_a_create_leaves_no_temp_file_beside_the_record,
+    );
+}
+#[test]
+fn gw2_an_as_create_records_the_principal_as_created_by() {
+    isolated(
+        "tests::gw2_an_as_create_records_the_principal_as_created_by",
+        crate::tests::gw2_api_keys::gw2_an_as_create_records_the_principal_as_created_by,
+    );
+}
+#[test]
+fn gw2_the_key_text_never_reaches_the_action_log() {
+    isolated(
+        "tests::gw2_the_key_text_never_reaches_the_action_log",
+        crate::tests::gw2_api_keys::gw2_the_key_text_never_reaches_the_action_log,
+    );
+}
+#[test]
+fn gw2_list_answers_rows_without_the_hash() {
+    isolated(
+        "tests::gw2_list_answers_rows_without_the_hash",
+        crate::tests::gw2_api_keys::gw2_list_answers_rows_without_the_hash,
+    );
+}
+#[test]
+fn gw2_list_with_no_record_answers_no_keys() {
+    isolated(
+        "tests::gw2_list_with_no_record_answers_no_keys",
+        crate::tests::gw2_api_keys::gw2_list_with_no_record_answers_no_keys,
+    );
+}
+#[test]
+fn gw2_delete_removes_one_key_and_keeps_the_others() {
+    isolated(
+        "tests::gw2_delete_removes_one_key_and_keeps_the_others",
+        crate::tests::gw2_api_keys::gw2_delete_removes_one_key_and_keeps_the_others,
+    );
+}
+#[test]
+fn gw2_delete_of_an_unknown_id_is_refused_and_writes_nothing() {
+    isolated(
+        "tests::gw2_delete_of_an_unknown_id_is_refused_and_writes_nothing",
+        crate::tests::gw2_api_keys::gw2_delete_of_an_unknown_id_is_refused_and_writes_nothing,
+    );
+}
+#[test]
+fn gw2_create_past_64_keys_is_refused_and_keeps_the_record() {
+    isolated(
+        "tests::gw2_create_past_64_keys_is_refused_and_keeps_the_record",
+        crate::tests::gw2_api_keys::gw2_create_past_64_keys_is_refused_and_keeps_the_record,
+    );
+}
+#[test]
+fn gw2_a_corrupt_record_lists_as_an_error_not_as_no_keys() {
+    isolated(
+        "tests::gw2_a_corrupt_record_lists_as_an_error_not_as_no_keys",
+        crate::tests::gw2_api_keys::gw2_a_corrupt_record_lists_as_an_error_not_as_no_keys,
+    );
+}
+#[test]
+fn gw2_a_create_over_a_corrupt_record_keeps_its_bytes() {
+    isolated(
+        "tests::gw2_a_create_over_a_corrupt_record_keeps_its_bytes",
+        crate::tests::gw2_api_keys::gw2_a_create_over_a_corrupt_record_keeps_its_bytes,
+    );
+}
+#[test]
+fn gw2_an_entropy_failure_is_an_error_and_writes_nothing() {
+    isolated(
+        "tests::gw2_an_entropy_failure_is_an_error_and_writes_nothing",
+        crate::tests::gw2_api_keys::gw2_an_entropy_failure_is_an_error_and_writes_nothing,
+    );
+}
+#[cfg(unix)]
+#[test]
+fn gw2_a_failed_write_keeps_the_record_as_it_was() {
+    isolated(
+        "tests::gw2_a_failed_write_keeps_the_record_as_it_was",
+        crate::tests::gw2_api_keys::gw2_a_failed_write_keeps_the_record_as_it_was,
+    );
+}
+
+// GW2a review pins (the creator's account name, the name rule, the bounds): `gw2_api_keys.rs`.
+#[test]
+fn gw2_a_plain_create_records_the_callers_account_name() {
+    isolated(
+        "tests::gw2_a_plain_create_records_the_callers_account_name",
+        crate::tests::gw2_api_keys::gw2_a_plain_create_records_the_callers_account_name,
+    );
+}
+#[test]
+fn gw2_a_plain_create_with_no_account_name_is_refused_and_writes_nothing() {
+    isolated("tests::gw2_a_plain_create_with_no_account_name_is_refused_and_writes_nothing", crate::tests::gw2_api_keys::gw2_a_plain_create_with_no_account_name_is_refused_and_writes_nothing);
+}
+#[test]
+fn gw2_a_key_name_the_rules_refuse_is_refused_and_nothing_is_written() {
+    isolated("tests::gw2_a_key_name_the_rules_refuse_is_refused_and_nothing_is_written", crate::tests::gw2_api_keys::gw2_a_key_name_the_rules_refuse_is_refused_and_nothing_is_written);
+}
+#[test]
+fn gw2_a_refused_key_name_is_not_held_by_the_error() {
+    isolated(
+        "tests::gw2_a_refused_key_name_is_not_held_by_the_error",
+        crate::tests::gw2_api_keys::gw2_a_refused_key_name_is_not_held_by_the_error,
+    );
+}
+#[test]
+fn gw2_a_create_over_an_oversize_record_is_refused_and_keeps_its_bytes() {
+    isolated("tests::gw2_a_create_over_an_oversize_record_is_refused_and_keeps_its_bytes", crate::tests::gw2_api_keys::gw2_a_create_over_an_oversize_record_is_refused_and_keeps_its_bytes);
+}
+#[test]
+fn gw2_a_delete_on_a_corrupt_record_is_refused_and_keeps_its_bytes() {
+    isolated(
+        "tests::gw2_a_delete_on_a_corrupt_record_is_refused_and_keeps_its_bytes",
+        crate::tests::gw2_api_keys::gw2_a_delete_on_a_corrupt_record_is_refused_and_keeps_its_bytes,
+    );
+}
+#[test]
+fn gw2_a_delete_logs_no_pasted_key() {
+    isolated(
+        "tests::gw2_a_delete_logs_no_pasted_key",
+        crate::tests::gw2_api_keys::gw2_a_delete_logs_no_pasted_key,
+    );
+}
+
+// GW2a review corrections: `gw2_api_keys.rs`.
+#[test]
+fn gw2_a_refused_key_name_is_refused_under_its_own_key() {
+    isolated(
+        "tests::gw2_a_refused_key_name_is_refused_under_its_own_key",
+        crate::tests::gw2_api_keys::gw2_a_refused_key_name_is_refused_under_its_own_key,
+    );
+}
+#[test]
+fn gw2_list_and_delete_as_a_member_of_pai_are_allowed() {
+    isolated(
+        "tests::gw2_list_and_delete_as_a_member_of_pai_are_allowed",
+        crate::tests::gw2_api_keys::gw2_list_and_delete_as_a_member_of_pai_are_allowed,
+    );
+}
+#[cfg(unix)]
+#[test]
+fn gw2_a_rewrite_leaves_the_record_0600() {
+    isolated(
+        "tests::gw2_a_rewrite_leaves_the_record_0600",
+        crate::tests::gw2_api_keys::gw2_a_rewrite_leaves_the_record_0600,
+    );
+}
+#[test]
+fn gw2_a_creator_the_rules_refuse_is_refused_as_api_key_no_account() {
+    isolated(
+        "tests::gw2_a_creator_the_rules_refuse_is_refused_as_api_key_no_account",
+        crate::tests::gw2_api_keys::gw2_a_creator_the_rules_refuse_is_refused_as_api_key_no_account,
     );
 }

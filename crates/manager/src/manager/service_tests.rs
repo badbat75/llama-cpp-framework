@@ -234,6 +234,10 @@ pub(crate) mod fakes {
             self.asked_bff.lock().unwrap().push(caller.clone());
             self.bff.as_ref() == Some(caller)
         }
+        /// Every caller is the account `operator` here.
+        fn account_name(&self, _caller: &Caller) -> Option<String> {
+            Some("operator".into())
+        }
     }
 
     /// The accounts of the authentication tests: each `(user, password,
@@ -687,6 +691,10 @@ pub(crate) mod fakes {
         /// Nobody is the bff here.
         fn is_bff(&self, _caller: &Caller) -> bool {
             false
+        }
+        /// No caller has an account name here.
+        fn account_name(&self, _caller: &Caller) -> Option<String> {
+            None
         }
     }
 

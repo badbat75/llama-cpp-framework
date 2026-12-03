@@ -625,3 +625,14 @@ hf-token-invalid = "the Hugging Face token is not valid: the record was refused 
 # administrator's HF_TOKEN, MODEL_ENDPOINT or HF_ENDPOINT is set. No value is
 # written.
 hf-token-not-set = "llama-server starts with no Hugging Face token: no valid hf-token file, or an own HF_TOKEN, MODEL_ENDPOINT or HF_ENDPOINT is set"
+
+# The gateway's API keys (`ARCHITECTURE.md` "The gateway (R11", "Who writes what"):
+# the record `gateway-keys.ini` refused on a field ({0} is the field's name, never
+# its value), the most keys it keeps ({0} is that count), an id no key holds, and
+# a key source that gave no bytes. Nothing is written in any of them.
+api-key-record-invalid = "gateway-keys.ini: {0} is not valid"
+api-keys-full = "the gateway keeps {0} keys at most: delete one before a new key is made"
+api-key-unknown = "no API key has this id"
+api-key-no-random = "the OS random source gave no bytes: no key was made and nothing was written"
+api-key-name-invalid = "the key name is not valid: 1 to 64 characters, no control character, `;` or `#`, no space at either end. Nothing was written"
+api-key-no-account = "the caller has no account name the manager can read: no key was made and nothing was written"
