@@ -1919,10 +1919,20 @@ pub fn serve() -> zbus::Result<Connection> {
     // file renders again.
     let failures = core.start_up();
     core.report_render_failures(&failures);
-    zbus::blocking::connection::Builder::system()?
-        .serve_at(OBJECT_PATH, ManagerInterface::new(core))?
+    let connection = zbus::blocking::connection::Builder::system()?
+        .serve_at(OBJECT_PATH, ManagerInterface::new(core.clone()))?
         .name(BUS_NAME)?
-        .build()
+        .build()?;
+    // M8: the re-key of the instances runs once the name is owned, in a thread
+    // nothing joins: a stop's wait of up to 620 s never holds the service's
+    // exit. A SIGTERM mid-way ends the thread with the process; the next start
+    // reads the record's `Rekey*` keys and resumes (`rekey_instance`).
+    if !core.rekey_failed() {
+        std::thread::spawn(move || {
+            core.rekey_instances();
+        });
+    }
+    Ok(connection)
 }
 
 #[cfg(test)]

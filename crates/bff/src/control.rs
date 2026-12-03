@@ -425,10 +425,11 @@ fn label_text(headers: &HeaderMap, body: &[u8]) -> Option<String> {
 /// ([`action_failure`], `write_asked` the shared state's word that the write
 /// was sent), plus the refusal of the text: 422 with the check's key, its
 /// values and `field` "label", the manager's own message left out of the body
-/// and the session left alive. The one refusal that is no refusal of the text
-/// is left to [`action_failure`]: `instance-label-taken` is a state the manager
-/// refuses (the label of another row), so it is the 409 with its key and args
-/// and no field to mark.
+/// and the session left alive. The refusals that are no refusal of the text
+/// are left to [`action_failure`]: `instance-label-taken` is a state the manager
+/// refuses (the label of another row), and `instance-rekeying` one of the
+/// instance being moved, so each is the 409 with its key and args and no field
+/// to mark.
 fn label_failure(
     sessions: &Arc<Sessions>,
     session: &str,
@@ -436,7 +437,7 @@ fn label_failure(
     write_asked: bool,
 ) -> Response {
     if let ClientError::Invalid(refusal) = &failure {
-        if refusal.key != "instance-label-taken" {
+        if refusal.key != "instance-label-taken" && refusal.key != "instance-rekeying" {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 axum::Json(json!({

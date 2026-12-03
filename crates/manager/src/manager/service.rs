@@ -416,11 +416,6 @@ const BACKUP_SUFFIX: &str = ".2.99.0";
 /// accept.
 const ENGINE: &str = "llama.cpp";
 
-/// `default`: the instance every install ships, the one the configurator
-/// controls and the web UI calls the node's own. `RemoveInstance` refuses it;
-/// every other id is the administrator's to create and remove.
-const PROTECTED_INSTANCE: &str = "default";
-
 /// The port a new instance starts looking for: the node's first instance port,
 /// the one a node holding nothing from here up is given. Every port of the
 /// node's bindings belongs to an instance it runs or to the web service, so a
@@ -1217,6 +1212,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Control)?;
+            // The re-key check and the job are one step under `writing`: a
+            // re-key writing its intent takes the lock too, so it cannot land
+            // between them. The job only queues on Linux; on Windows it is the
+            // SCM's start (no wait for the service to run), not a stop's wait.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(id)?;
             existing_id(id)?;
             has_profiles(id)?;
             self.service.start(id).map_err(ManagerError::Service)
@@ -1242,6 +1243,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Control)?;
+            // The re-key check and the job are one step under `writing`: a
+            // re-key writing its intent takes the lock too, so it cannot land
+            // between them. The job only queues on Linux; on Windows it is the
+            // SCM's start (no wait for the service to run), not a stop's wait.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(id)?;
             existing_id(id)?;
             has_profiles(id)?;
             self.service.restart(id).map_err(ManagerError::Service)
@@ -1500,6 +1507,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(id)?;
             existing_id(id)?;
             self.service
                 .set_boot_enabled(id, enabled)
@@ -1841,6 +1850,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.authorize_as(&who, Action::Configure)?;
             // A poisoned lock is taken over: it guards no data of its own.
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(instance)?;
             valid_id(instance)?;
             pai_core::checks::instance_label(label).map_err(ManagerError::Invalid)?;
             let label = label.trim_matches([' ', '\t']);
@@ -2963,6 +2973,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<Affected, ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(instance)?;
             let record = self.read_record_locked()?;
             if !pai_core::ini::parse_sections(&record)
                 .iter()
@@ -3015,6 +3026,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let run = || -> Result<Affected, ManagerError> {
             self.authorize_as(&who, Action::Configure)?;
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            self.rekeying_check(instance)?;
             let record = self.read_record_locked()?;
             if !pai_core::ini::parse_sections(&record)
                 .iter()
@@ -3093,6 +3105,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn read_record_locked(&self) -> Result<String, ManagerError> {
         read_record(&crate::paths::engine_config_dir().join(INSTANCES_FILE))
             .map_err(|e| ManagerError::Io(e.kind()))
+    }
+
+    /// The re-key refusal of `instance`, judged on the record as it stands. The
+    /// caller holds the `writing` lock, so the check and its write are one step.
+    fn rekeying_check(&self, instance: &str) -> Result<(), ManagerError> {
+        match rekeying_refusal(&self.read_record_locked()?, instance) {
+            Some(refused) => Err(refused),
+            None => Ok(()),
+        }
     }
 
     /// The text of `instance-profiles.ini`, as [`read_pool`] reads it.
@@ -3516,17 +3537,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// The id of a new instance whose caller named none: 8 random lowercase hex
     /// digits, drawn from `id_random` through [`pai_core::ids::generate_id`] and
-    /// skipped while the record `record` holds the id it drew
-    /// (`ARCHITECTURE.md`, "Collisions"). The caller holds the `writing` lock,
+    /// skipped while the record `record` holds the id it drew, as a section or
+    /// as a `RekeyTo` or `RekeyFrom` value (`ARCHITECTURE.md`, "Collisions"; M8
+    /// decision C). The caller holds the `writing` lock,
     /// so the record read is the record the id is written to, and two creates
     /// that race cannot take one id. A source that runs out is refused with no
     /// byte written: a node cannot name an instance it cannot draw a name for.
     fn generated_id(&self, record: &str) -> Result<String, ManagerError> {
-        self.draw_id(|id| {
-            pai_core::ini::parse_sections(record)
-                .iter()
-                .any(|section| section.id == id)
-        })
+        self.draw_id(|id| super::rekey_instance::taken(record, id))
     }
 
     /// The first id the source draws that `taken` does not name, at most
@@ -3602,7 +3620,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// the id rule ([`ManagerError::InvalidId`], before any path), the record
     /// read with [`read_record`] (a record that cannot be read is
     /// [`ManagerError::Io`], one with no section of the id
-    /// [`ManagerError::NoInstance`]), [`PROTECTED_INSTANCE`] (even stopped), and
+    /// [`ManagerError::NoInstance`]), and
     /// the unit's state read from the service manager: anything but inactive or
     /// failed is `instance-running`, and a state that cannot be read is the
     /// service manager's own failure, never a state seen stopped. Every step is
@@ -3620,14 +3638,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let io = |e: std::io::Error| ManagerError::Io(e.kind());
             let dir = crate::paths::engine_config_dir();
             let record = read_record(&dir.join(INSTANCES_FILE)).map_err(io)?;
+            if let Some(refused) = rekeying_refusal(&record, id) {
+                return Err(refused);
+            }
             if !pai_core::ini::parse_sections(&record)
                 .iter()
                 .any(|section| section.id == id)
             {
                 return Err(ManagerError::NoInstance);
-            }
-            if id == PROTECTED_INSTANCE {
-                return Err(one_value_refusal("instance-protected", id));
             }
             let state = self.service.status(id).map_err(ManagerError::Service)?;
             if !matches!(state, UnitState::Inactive | UnitState::Failed) {
@@ -3867,6 +3885,52 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         } else {
             Vec::new()
         }
+    }
+
+    /// M8 (`ARCHITECTURE.md`, UL0 step 19): the re-key of the instances, run by
+    /// the start after its name is owned, in a thread nothing joins. Every
+    /// instance of the record under a non-generated id is moved to a generated
+    /// one by `rekey_all` with the real seams: the service manager, the state
+    /// folders under `paths::instance_state_dir`, the record and the pairs in the
+    /// engine's config folder, and the logs of `paths::system_log_dir`. Holds
+    /// `writing` only for the record and pair writes, never across a stop's wait.
+    /// Failures are logged by `rekey_all` and answered here for the caller's own
+    /// use. When the record changed, the render pass runs again so the rows it
+    /// keeps (`not_converged`) name the ids the record holds now.
+    pub fn rekey_instances(&self) -> Vec<(String, super::rekey_instance::RekeyInstanceError)> {
+        use super::rekey_instance::{rekey_all, Env};
+        let dir = crate::paths::engine_config_dir();
+        let before = std::fs::read_to_string(dir.join(INSTANCES_FILE)).unwrap_or_default();
+        let state_root = crate::paths::instance_state_dir();
+        let logs_dir = crate::paths::system_log_dir();
+        let origin = std::time::Instant::now();
+        let now = || origin.elapsed();
+        let sleep = |d: std::time::Duration| std::thread::sleep(d);
+        let render = |old: &str, new: &str| rekey_copy(&*self.group, old, new);
+        let log = |line: &str| eprintln!("{line}");
+        let env = Env {
+            config_dir: &dir,
+            state_root: &state_root,
+            logs_dir: &logs_dir,
+            state_dir_user_set: &profile_sets_state_dir,
+            service: &self.service,
+            writing: &self.writing,
+            now: &now,
+            sleep: &sleep,
+            render: &render,
+            checkpoint: &|_| true,
+            log: &log,
+        };
+        let draw = || {
+            let mut draws = std::iter::from_fn(|| (self.id_random)()).take(ID_DRAW_MAX);
+            pai_core::ids::generate_id(|_| false, &mut draws)
+        };
+        let failures = rekey_all(&env, &draw);
+        let after = std::fs::read_to_string(dir.join(INSTANCES_FILE)).unwrap_or_default();
+        if after != before {
+            self.report_render_failures(&self.render_failures());
+        }
+        failures
     }
 
     /// Whether the re-key of the profile ids (M7) failed at the start, so M8 skips
@@ -5382,6 +5446,22 @@ fn engine_file_text(name: &str) -> String {
 
 /// The refusal of a rule that carries one value: the key, and the name the
 /// rule refused.
+/// The refusal of a verb on an instance whose section holds a re-key of its id:
+/// `RekeyTo` while the move is intended, `RekeyFrom` once it is committed (M8,
+/// decision B). Named by the display name, `instance-rekeying`; `None` otherwise.
+fn rekeying_refusal(record: &str, instance: &str) -> Option<ManagerError> {
+    let rekeying = pai_core::ini::parse_sections(record).iter().any(|section| {
+        section.id == instance
+            && (section.keys.contains_key("RekeyTo") || section.keys.contains_key("RekeyFrom"))
+    });
+    rekeying.then(|| {
+        one_value_refusal(
+            "instance-rekeying",
+            &pai_core::ids::instance_display(record, instance),
+        )
+    })
+}
+
 fn one_value_refusal(key: &'static str, value: &str) -> ManagerError {
     ManagerError::Invalid(pai_core::checks::Refusal {
         key,
@@ -6278,6 +6358,46 @@ fn render_of_id(id: &str, record: &str) -> String {
             &std::fs::read_to_string(dir.join(MODELS_DISABLED_FILE)).unwrap_or_default(),
         ),
     }
+}
+
+/// M8: whether the server profile of instance `id` sets `StateDir` itself, read
+/// from the record and the profile files on disk: the re-key asks it before the
+/// commit, while the section still holds `id`.
+fn profile_sets_state_dir(id: &str) -> bool {
+    crate::paths::instance_server_profile(id)
+        .and_then(|name| crate::paths::instance_ini(&name))
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|text| crate::server_cfg::from_text(&text).state_dir.is_some())
+}
+
+/// M8: copies the pair of instance `old` to `new` byte for byte, `models@` and
+/// `launch@` each under the name its instance path gives. An old file that is
+/// not there is not copied; a new one already there is rewritten with the old
+/// bytes (a resumed run), the file written as [`write_served_file`] writes a
+/// served file. Run under `writing` by `rekey_all`, so it takes no lock.
+fn rekey_copy(group: &dyn FileGroup, old: &str, new: &str) -> std::io::Result<()> {
+    let pair = |id: &str| {
+        let (Some(models), Some(launch)) = (
+            crate::paths::instance_models(id),
+            crate::launch::instance_launch_ini(id),
+        ) else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the instance id names no pair",
+            ));
+        };
+        Ok([
+            (models, ConfigFile::Models),
+            (launch, ConfigFile::ServerProfile(id.to_string())),
+        ])
+    };
+    for ((from, _), (to, file)) in pair(old)?.into_iter().zip(pair(new)?) {
+        if !from.exists() {
+            continue;
+        }
+        write_served_file(&to, &file, &std::fs::read_to_string(&from)?, group)?;
+    }
+    Ok(())
 }
 
 /// The text of `launch@<id>.ini`: the server config instance `id` launches

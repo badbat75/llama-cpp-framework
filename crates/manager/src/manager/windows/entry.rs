@@ -143,6 +143,15 @@ fn run_manager(report: Report) -> std::io::Result<()> {
     // file renders again.
     let failures = manager.start_up();
     manager.report_render_failures(&failures);
+    // M8: the re-key of the instances, in a thread nothing joins: a stop's wait
+    // of up to 620 s never holds the service's exit. A stop mid-way ends the
+    // thread with the process; the next start resumes from the record's keys.
+    if !manager.rekey_failed() {
+        let rekeying = manager.clone();
+        std::thread::spawn(move || {
+            rekeying.rekey_instances();
+        });
+    }
     pipe_server::serve(manager)
 }
 

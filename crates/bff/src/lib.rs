@@ -695,8 +695,8 @@ async fn version(
 /// instance's own list, the one the editor saves back. `boot` is the
 /// instance's own start-at-boot flag (`BootEnabled`); one the service manager
 /// cannot answer is `null`. `removable` says the page may offer a remove of the
-/// row: true of every id, false of the one protected id alone
-/// (`instances::removable`, the id the removal refuses). `instanceProfile` is
+/// row: true of every id, since no id is protected (the removal refuses a
+/// running one, whatever its state). `instanceProfile` is
 /// the instance profile the record binds and `hostname` the host of its
 /// section, each `null` when the record carries neither: the instance then takes
 /// its bind from its server profile. `converged`, `reason` and `pendingRestart`
@@ -741,7 +741,7 @@ async fn instances(
                     "tags": tags_of_row(row),
                     "instanceTags": row.map_or_else(Vec::new, |row| row.instance_tags.clone()),
                     "boot": client.boot_enabled(&id).ok(),
-                    "removable": instances::removable(&id),
+                    "removable": true,
                     "instanceProfile": row.and_then(|row| row.instance_profile.clone()),
                     "hostname": row.and_then(|row| row.hostname.clone()),
                     "converged": row.is_none_or(|row| row.converged),

@@ -1257,17 +1257,10 @@ pub(crate) fn manager_pipe_client_e2e() {
             "a second remove has nothing to remove"
         );
 
-        // The remove's refusals: the protected id, a running one, an id the
-        // rule refuses, and no such instance. The running one is refused
-        // because its state is read: the status is asked for it, and it alone.
+        // The remove's refusals: a running one, an id the rule refuses, and no
+        // such instance. The running one is refused because its state is read:
+        // the status is asked for it, and it alone.
         for (answer, want) in [
-            (
-                client.remove_instance("default"),
-                Err(ClientError::Invalid(Refusal {
-                    key: "instance-protected",
-                    values: vec!["default".into()],
-                })),
-            ),
             (
                 client.remove_instance("lan-2"),
                 Err(ClientError::Invalid(Refusal {

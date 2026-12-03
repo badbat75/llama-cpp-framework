@@ -868,6 +868,22 @@ fn rekey_instance_records_e2e() {
 }
 
 #[test]
+fn rekey_instances_e2e() {
+    isolated(
+        "tests::rekey_instances_e2e",
+        rekey_instance_e2e::rekey_instances_e2e,
+    );
+}
+
+#[test]
+fn remove_default_e2e() {
+    isolated(
+        "tests::remove_default_e2e",
+        rekey_instance_e2e::remove_default_e2e,
+    );
+}
+
+#[test]
 fn rekey_wire_renders_e2e() {
     isolated(
         "tests::rekey_wire_renders_e2e",
@@ -1409,5 +1425,38 @@ fn n6_over_memory_names_profile_e2e() {
     isolated(
         "tests::n6_over_memory_names_profile_e2e",
         crate::manager::service::n6_over_memory_names_profile_e2e,
+    );
+}
+
+#[test]
+fn m8_rekeying_refusals_e2e() {
+    isolated(
+        "tests::m8_rekeying_refusals_e2e",
+        rekey_instance_e2e::m8_rekeying_refusals_e2e,
+    );
+}
+
+#[test]
+fn m8_generated_id_avoids_rekey_values_e2e() {
+    isolated(
+        "tests::m8_generated_id_avoids_rekey_values_e2e",
+        rekey_instance_e2e::m8_generated_id_avoids_rekey_values_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn m8_pair_copy_is_byte_for_byte_e2e() {
+    isolated(
+        "tests::m8_pair_copy_is_byte_for_byte_e2e",
+        rekey_instance_e2e::m8_pair_copy_is_byte_for_byte_e2e,
+    );
+}
+
+#[test]
+fn m8_start_holds_writing_e2e() {
+    isolated(
+        "tests::m8_start_holds_writing_e2e",
+        crate::manager::service::m8_start_holds_writing_e2e,
     );
 }

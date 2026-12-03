@@ -2407,12 +2407,6 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
             "the section and the render are gone"
         );
         for (id, kind, want, why) in [
-            (
-                "default",
-                "Invalid",
-                Some(refusal("instance-protected", &["default"])),
-                "the protected id",
-            ),
             ("nope", "NoInstance", None, "an id the record has not"),
             ("../x", "InvalidId", None, "an id the rule refuses"),
         ] {
@@ -4749,4 +4743,34 @@ pub(crate) fn manager_ul1b_dbus_create_shape_e2e() {
         before,
         "UL1b: the call of the retired body left the record as it stood"
     );
+}
+
+/// M8: `serve` spawns the re-key loop after the name is owned (after `build`),
+/// guarded by `rekey_failed()`, and the spawn runs the loop. The loop is not
+/// run inline: `serve` returns the connection.
+#[test]
+fn m8_serve_spawns_the_rekey_after_the_name_is_owned() {
+    let src = include_str!("dbus.rs");
+    let at = src.find("pub fn serve() ").expect("serve");
+    let rest = &src[at..];
+    let end = rest.find("\n}\n").expect("the end of serve");
+    let body: String = rest[..end]
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let build = body.find(".build()").expect("the connection is built");
+    let guard = body
+        .find("rekey_failed()")
+        .expect("no rekey_failed() guard");
+    assert!(build < guard, "the guard comes after the build:\n{body}");
+    let spawn = guard
+        + body[guard..]
+            .find("spawn(")
+            .expect("no spawn after the guard");
+    let call = spawn
+        + body[spawn..]
+            .find("rekey_")
+            .expect("the loop is not spawned");
+    assert!(call > spawn, "{body}");
 }

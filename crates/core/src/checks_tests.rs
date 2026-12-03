@@ -25,9 +25,9 @@ const MOE_TENSOR: &str = "moe-cache-with-tensor-split";
 const INSTANCE_KEYS: [&str; 5] = [
     "instance-bad-id",
     "instance-exists",
-    "instance-protected",
     "instance-running",
     "instance-no-model-profiles",
+    "instance-rekeying",
 ];
 
 fn refusal(key: &'static str, values: &[&str]) -> Refusal {

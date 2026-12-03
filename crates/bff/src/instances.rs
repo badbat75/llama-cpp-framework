@@ -58,10 +58,6 @@ use std::time::Duration;
 /// as the revision it compares.
 const INSTANCES: &str = "instances.ini";
 
-/// The id no remove takes away, the one the engine's install writes and every
-/// host has: the same id the manager protects (`service.rs`).
-const PROTECTED_INSTANCE: &str = "default";
-
 /// The key the retired create named, before an instance was bound by an
 /// instance profile: a create body that still carries it is refused, never read
 /// as the instance profile that supersedes it (IP4, `ARCHITECTURE.md`).
@@ -450,13 +446,6 @@ fn json_response(doc: &Value) -> Response {
     (StatusCode::OK, axum::Json(doc.clone())).into_response()
 }
 
-/// `removable` of one row of the list (`lib.rs`): the page offers a remove of
-/// every instance except [`PROTECTED_INSTANCE`], whatever its state (whether it
-/// runs is `state`, and the removal refuses a running one anyway).
-pub(crate) fn removable(id: &str) -> bool {
-    id != PROTECTED_INSTANCE
-}
-
 /// The answer to one of these writes the manager could not do. A content check
 /// it ran keeps its key and its values ([`refusal_answer`]). No server profile
 /// of that name: 404 naming it; one another instance runs: 409 naming the
@@ -525,8 +514,8 @@ fn write_failure(
 
 /// The answer to one of the manager's refusals: 422 with `field` for the two
 /// words of the create's body the form marks (the engine and the id), 409 for
-/// the three rules about the id itself (its name is taken, it is the protected
-/// one, it runs), 503 `no-free-port` when the node has no address left for the
+/// the three rules about the id itself (its name is taken, it runs, a re-key
+/// is moving it), 503 `no-free-port` when the node has no address left for the
 /// create, 422 `invalid-port` for the manager's range rule (the key the contract
 /// names, the manager's values kept), and 422 with the key and its values alone
 /// for any other check the manager ran, the page having no control of the form
@@ -540,7 +529,7 @@ fn refusal_answer(refusal: Refusal) -> Response {
     match refusal.key {
         "unknown-engine" => refused(refusal.key, &refusal.values, "engine"),
         "instance-bad-id" => refused(refusal.key, &refusal.values, "id"),
-        "instance-exists" | "instance-protected" | "instance-running" => {
+        "instance-exists" | "instance-running" | "instance-rekeying" => {
             keyed(StatusCode::CONFLICT, refusal.key, &args)
         }
         "no-free-port" => keyed(StatusCode::SERVICE_UNAVAILABLE, refusal.key, &args),

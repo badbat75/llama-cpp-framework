@@ -56,7 +56,10 @@ use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::checks::Refusal;
-use pai_core::client::{ClientError, InstanceInfo, InstanceState, ManagerClient, ManagerFile};
+use pai_core::client::{
+    Affected, ClientError, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient,
+    ManagerFile,
+};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -118,6 +121,9 @@ struct FakeManager {
     rows: Result<Vec<InstanceInfo>, ClientError>,
     /// What `set_instance_tags` answers.
     tags: Result<(), ClientError>,
+    /// M8: the instance's section holds its re-key intent: the writes that act
+    /// on it are refused `instance-rekeying`, the profile's read answering.
+    rekeying: bool,
     log: Log,
 }
 
@@ -149,6 +155,7 @@ impl FakeManager {
             boots: HashMap::new(),
             rows: Err(ClientError::Other("no Instances verb".into())),
             tags: Ok(()),
+            rekeying: false,
             log: log.clone(),
         }
     }
@@ -252,7 +259,48 @@ impl ManagerClient for FakeManager {
     }
     fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ClientError> {
         self.record(format!("set_boot_enabled {id} {enabled}"));
+        if self.rekeying {
+            return Err(rekeying_refusal());
+        }
         Ok(())
+    }
+    fn instance_profile(&self, profile: &str) -> Result<InstanceProfileInfo, ClientError> {
+        if !self.rekeying {
+            return Err(ClientError::Other("no GetInstanceProfile".into()));
+        }
+        Ok(InstanceProfileInfo {
+            id: profile.to_string(),
+            server_profile: "lan-2".to_string(),
+            entries: Vec::new(),
+            revision: "r1".to_string(),
+        })
+    }
+    fn set_instance_profile(
+        &self,
+        instance: &str,
+        profile: &str,
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        self.record(format!(
+            "set_instance_profile {instance} {profile} {revision}"
+        ));
+        Err(rekeying_refusal())
+    }
+    fn set_instance_address(
+        &self,
+        instance: &str,
+        host: &str,
+        port: &str,
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        self.record(format!(
+            "set_instance_address {instance} {host} {port} {revision}"
+        ));
+        Err(rekeying_refusal())
+    }
+    fn set_instance_label(&self, instance: &str, label: &str) -> Result<(), ClientError> {
+        self.record(format!("set_instance_label {instance} {label}"));
+        Err(rekeying_refusal())
     }
     fn authenticate(&self, _user: &str, _password: &str) -> Result<(bool, bool), ClientError> {
         Err(ClientError::Unavailable)
@@ -844,7 +892,7 @@ async fn an_instance_removed_meanwhile_is_left_out() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }]),
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }]),
         "no rows: port 0, no tags"
     );
 }
@@ -883,7 +931,7 @@ async fn each_instance_with_its_state_in_the_manager_s_order() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "failed", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "big-model", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "a", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "activating", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
@@ -916,7 +964,7 @@ async fn each_instance_carries_its_own_boot_flag() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": true, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": true, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
         ])
     );
@@ -960,7 +1008,7 @@ async fn a_boot_flag_that_cannot_be_read_is_null_and_the_list_answers() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": null, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
         ]),
         "the instance whose flag is unanswerable is listed, its flag null"
@@ -1033,7 +1081,7 @@ async fn a_manager_started_later_is_seen_at_the_next_request() {
     assert_eq!(second.status, StatusCode::OK, "{}", second.body);
     assert_eq!(
         second.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }])
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }])
     );
     assert_eq!(asked.load(Ordering::SeqCst), 2, "asked anew each time");
     assert_eq!(app.connects.load(Ordering::SeqCst), 2);
@@ -1114,7 +1162,7 @@ async fn a_session_read_only_through_the_gated_reads_still_expires() {
     let r = app.get("/api/instances", Some(&cookie)).await;
     assert_eq!(
         r.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }]),
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }]),
         "{}",
         r.body
     );
@@ -1205,7 +1253,7 @@ async fn the_rows_carry_the_tags_of_the_profile_then_their_own_none_twice() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": "default", "state": "active", "port": 8080, "tags": ["edge", "v2", "gpu"], "instanceTags": ["v2", "gpu"], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": "default", "state": "active", "port": 8080, "tags": ["edge", "v2", "gpu"], "instanceTags": ["v2", "gpu"], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "coder", "label": null, "engine": "llama.cpp", "serverProfile": "coder", "state": "inactive", "port": 18123, "tags": ["bench"], "instanceTags": ["bench"], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
         ]),
         "the union, the profile's tags first, `v2` once, in the list's order; the port the row carries, not a constant"
@@ -1240,7 +1288,7 @@ async fn the_shown_tags_are_the_union_the_editable_ones_the_instance_s_own() {
             "tags": ["edge", "v2", "gpu", "lab"],
             "instanceTags": ["v2", "lab"],
             "boot": false,
-            "removable": false,
+            "removable": true,
             "instanceProfile": null,
             "hostname": null,
             "converged": true,
@@ -1265,7 +1313,7 @@ async fn a_manager_that_answers_no_rows_shows_no_tags() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         r.json(),
-        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }]),
+        json!([{ "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }]),
         "no rows: port 0, no tags"
     );
     assert!(
@@ -1737,12 +1785,6 @@ async fn the_instance_remove_answers_the_refusals() {
     };
     for (failure, status, key, args) in [
         (
-            refusal("instance-protected", "default"),
-            StatusCode::CONFLICT,
-            "instance-protected",
-            &["default"][..],
-        ),
-        (
             refusal("instance-running", "lan-2"),
             StatusCode::CONFLICT,
             "instance-running",
@@ -1861,7 +1903,7 @@ async fn the_instance_list_carries_removable() {
     assert_eq!(
         r.json(),
         json!([
-            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": false, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
+            { "id": "default", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "active", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false },
             { "id": "lan-2", "label": null, "engine": "llama.cpp", "serverProfile": null, "state": "inactive", "port": 0, "tags": [], "instanceTags": [], "boot": false, "removable": true, "instanceProfile": null, "hostname": null, "converged": true, "reason": null, "pendingRestart": false }
         ]),
         "{}",
@@ -1999,4 +2041,69 @@ async fn v1bc_an_instance_create_with_a_label_that_is_not_text_is_400_and_asks_n
         r.body
     );
     assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+/// M8 (decision B): a remove of an instance whose section holds its re-key
+/// intent is 409 `instance-rekeying` naming the instance by its display name.
+#[tokio::test]
+async fn a_remove_of_a_rekeying_instance_is_a_conflict() {
+    let app = app_crud(
+        Ok(()),
+        Err(ClientError::Invalid(Refusal {
+            key: "instance-rekeying",
+            values: vec!["llama.cpp :8581".to_string()],
+        })),
+    );
+    let cookie = app.sign_in().await;
+    let r = app
+        .ask(Method::DELETE, "/api/instances/lan-2", Some(&cookie))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({ "key": "instance-rekeying", "args": ["llama.cpp :8581"] }),
+        "{}",
+        r.body
+    );
+}
+
+/// The refusal a write of an instance holding its re-key intent gets.
+fn rekeying_refusal() -> ClientError {
+    ClientError::Invalid(Refusal {
+        key: "instance-rekeying",
+        values: vec!["llama.cpp :8581".to_string()],
+    })
+}
+
+/// M8 (decision B): the boot, profile, address and label writes of an instance
+/// whose section holds its re-key intent are 409 `instance-rekeying` naming the
+/// instance by its display name.
+#[tokio::test]
+async fn the_instance_writes_answer_the_rekeying_conflict() {
+    let app = app_at(|l| FakeManager {
+        rekeying: true,
+        ..FakeManager::new(l, &[("lan-2", InstanceState::Inactive)])
+    });
+    let cookie = app.sign_in().await;
+    for (uri, body) in [
+        ("/api/instances/lan-2/boot", r#"{"enabled": true}"#),
+        (
+            "/api/instances/lan-2/profile",
+            r#"{"instanceProfile": "a1b2c3d4"}"#,
+        ),
+        (
+            "/api/instances/lan-2/address",
+            r#"{"hostname": "127.0.0.1", "port": "8581"}"#,
+        ),
+        ("/api/instances/lan-2/label", r#"{"label": "llm"}"#),
+    ] {
+        let r = app.ask_json(Method::PUT, uri, Some(&cookie), body).await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{uri}: {}", r.body);
+        assert_eq!(
+            r.json(),
+            json!({ "key": "instance-rekeying", "args": ["llama.cpp :8581"] }),
+            "{uri}: {}",
+            r.body
+        );
+    }
 }

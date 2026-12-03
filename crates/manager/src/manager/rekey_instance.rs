@@ -1,6 +1,7 @@
 //! The instance re-key of the node's profile ids (`ARCHITECTURE.md`, the UL0
-//! steps 1 to 9): the record steps on the text of `instances.ini` (M5) and
-//! `rekey_instance`, one instance over `ServiceControl` (M6). Nothing calls it yet.
+//! steps 1 to 9): the record steps on the text of `instances.ini` (M5),
+//! `rekey_instance`, one instance over `ServiceControl` (M6), and `rekey_all`,
+//! the loop over the record a start runs (M8).
 
 use super::rekey::{write_whole, POOL_MODE};
 use super::service::{sync_dir, ServiceControl, ServiceError, UnitState, INSTANCES_FILE};
@@ -89,17 +90,19 @@ pub struct Env<'a, S: ServiceControl> {
     /// The engine's log folder: `llama-server@<id>.log` and `.previous.log` are
     /// renamed to the new id at step 5.
     pub logs_dir: &'a Path,
-    /// True when the instance's server profile sets `StateDir` itself.
-    pub state_dir_user_set: bool,
+    /// True when the server profile of the instance with this old id sets
+    /// `StateDir` itself. // M8 STUB: was one flag for the node.
+    pub state_dir_user_set: &'a dyn Fn(&str) -> bool,
     pub service: &'a S,
     /// The manager's `writing` lock; never held across a stop's wait or a start.
     pub writing: &'a Mutex<()>,
     /// Elapsed time since an origin of the caller's choosing.
     pub now: &'a dyn Fn() -> Duration,
     pub sleep: &'a dyn Fn(Duration),
-    /// Writes the pair of the id given, `models@<id>.ini` and `launch@<id>.ini`,
-    /// from the `instances.ini` text given: the file on disk is not written yet.
-    /// Called with `writing` held; it must not take it.
+    /// Copies the pair of `old` to `new`, `models@<old>.ini` and `launch@<old>.ini`
+    /// byte for byte, the files `new` gets: an old file that is not there is not
+    /// copied. Called with `writing` held, before the record holds the commit;
+    /// it must not take the lock.
     pub render: &'a dyn Fn(&str, &str) -> io::Result<()>,
     /// Called after steps 2, 3, 4, 5, 7, 8 and after the start of step 9.
     pub checkpoint: &'a dyn Fn(u8) -> bool,
@@ -210,6 +213,130 @@ pub fn rekey_instance<S: ServiceControl>(
     }
     checkpoint(env, 7)?;
     finish(env, old, &new, boot, run)
+}
+
+/// M8 (`ARCHITECTURE.md`, UL0 step 19): the loop a start runs after its name is
+/// owned. The sections holding `RekeyFrom` go first, each resumed from step 8
+/// with that value. Then each non-generated id of a fresh read: a section with
+/// no `RekeyTo` gets one drawn by `draw` (under `writing`, the drawn id checked
+/// against the node's ids and must not clash, drawn again on a clash; `draw`
+/// takes no lock), written in one write, then `rekey_instance`. A failure is
+/// returned with its id and logged, and the loop goes on.
+pub fn rekey_all<S: ServiceControl>(
+    env: &Env<'_, S>,
+    draw: &dyn Fn() -> Option<String>,
+) -> Vec<(String, RekeyInstanceError)> {
+    let mut failures = Vec::new();
+    let mut fail = |id: String, e: RekeyInstanceError| {
+        (env.log)(&format!("rekey: instance {id} not re-keyed: {e:?}"));
+        failures.push((id, e));
+    };
+    let Ok(text) = record_now(env) else {
+        (env.log)("rekey: instances.ini cannot be read: nothing re-keyed");
+        return Vec::new();
+    };
+    let froms: Vec<String> = ini::parse_sections(&text)
+        .into_iter()
+        .filter_map(|section| section.keys.get(REKEY_FROM).map(|v| v.trim().to_string()))
+        .collect();
+    for old in froms {
+        if let Err(e) = rekey_instance(env, &old) {
+            fail(old, e);
+        }
+    }
+    // Each pass reads the record afresh. A failed id stays non-generated, so it
+    // is tried once per run: `tried` keeps the loop from asking it again.
+    let mut tried: Vec<String> = Vec::new();
+    while let Ok(text) = record_now(env) {
+        let next = ini::parse_sections(&text)
+            .into_iter()
+            .map(|section| section.id)
+            .find(|id| !is_generated_id(id) && !tried.contains(id));
+        let Some(id) = next else {
+            break;
+        };
+        tried.push(id.clone());
+        if rekey_to(&text, &id).is_none() {
+            match intent(env, &id, draw) {
+                Ok(Intent::Written) => {}
+                Ok(Intent::Gone) => continue,
+                Ok(Intent::NoId) => {
+                    fail(
+                        id,
+                        RekeyInstanceError::Malformed("no free generated id was drawn".into()),
+                    );
+                    continue;
+                }
+                Err(e) => {
+                    fail(id, RekeyInstanceError::Io(e));
+                    continue;
+                }
+            }
+        }
+        if let Err(e) = rekey_instance(env, &id) {
+            fail(id, e);
+        }
+    }
+    failures
+}
+
+/// What the intent step (M8, step 2 of the loop) found under `writing`.
+enum Intent {
+    /// `RekeyTo` written into the section.
+    Written,
+    /// The section was removed while the id was drawn: nothing written.
+    Gone,
+    /// No id the source drew was free.
+    NoId,
+}
+
+/// How many draws the intent step makes before it gives up on an instance.
+const DRAW_TRIES: usize = 64;
+
+/// Draws a generated id for section `id` under `writing`, re-reads the record
+/// after the draw (a client may have removed the section meanwhile), and writes
+/// `RekeyTo` in one write. A drawn id that clashes with an id, or a `RekeyTo` or
+/// `RekeyFrom` value, of the record is drawn again.
+fn intent<S: ServiceControl>(
+    env: &Env<'_, S>,
+    id: &str,
+    draw: &dyn Fn() -> Option<String>,
+) -> io::Result<Intent> {
+    let _guard = lock(env.writing);
+    for _ in 0..DRAW_TRIES {
+        let Some(candidate) = draw() else {
+            return Ok(Intent::NoId);
+        };
+        let text = read_record(env.config_dir)?;
+        if !has_section(&text, id) {
+            return Ok(Intent::Gone);
+        }
+        if !is_generated_id(&candidate) || taken(&text, &candidate) {
+            continue;
+        }
+        write_whole(
+            &env.config_dir.join(INSTANCES_FILE),
+            &set_rekey_to(&text, id, &candidate),
+            None,
+            POOL_MODE,
+        )?;
+        return Ok(Intent::Written);
+    }
+    Ok(Intent::NoId)
+}
+
+/// True when the record names `candidate` as a section, or as the `RekeyTo` or
+/// `RekeyFrom` of one.
+pub fn taken(text: &str, candidate: &str) -> bool {
+    ini::parse_sections(text).iter().any(|section| {
+        section.id == candidate
+            || [REKEY_TO, REKEY_FROM].iter().any(|key| {
+                section
+                    .keys
+                    .get(*key)
+                    .is_some_and(|value| value.trim() == candidate)
+            })
+    })
 }
 
 /// Steps 8 and 9 from the commit on: the record re-read before each write that
@@ -340,7 +467,7 @@ fn wait_settled<S: ServiceControl>(
 /// `new` (both logged) when `new` exists already. A state folder that is a link,
 /// live or dangling, on either side is an error and nothing moves.
 fn move_state<S: ServiceControl>(env: &Env<'_, S>, old: &str, new: &str) -> io::Result<()> {
-    if env.state_dir_user_set {
+    if (env.state_dir_user_set)(old) {
         return Ok(());
     }
     let _guard = lock(env.writing);
@@ -424,9 +551,10 @@ fn move_logs<S: ServiceControl>(env: &Env<'_, S>, old: &str, new: &str) {
 }
 
 /// Steps 6 and 7 under one hold of `writing`. `Ok(false)` when section `old`
-/// no longer holds `RekeyTo = new`: nothing rendered or written. Otherwise the
+/// no longer holds `RekeyTo = new`: nothing copied or written. Otherwise the
 /// commit is computed first and must take (an `Err` when section `new` exists
-/// already), then the pair of `new` is rendered and the commit written.
+/// already), then the pair of `old` is copied to `new` while the record still
+/// names `RekeyTo`, and the commit written.
 fn render_and_commit<S: ServiceControl>(
     env: &Env<'_, S>,
     old: &str,
@@ -438,7 +566,7 @@ fn render_and_commit<S: ServiceControl>(
         return Ok(false);
     }
     let committed = commit_text(&text, old, new)?;
-    (env.render)(new, &committed)?;
+    (env.render)(old, new)?;
     write_whole(
         &env.config_dir.join(INSTANCES_FILE),
         &committed,

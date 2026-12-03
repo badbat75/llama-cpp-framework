@@ -8126,8 +8126,8 @@ pub(crate) fn manager_server_profile_crud_e2e() {
 /// `BootEnabled` is false; Windows creates the service at the first `Start`.
 ///
 /// `RemoveInstance(id)` reads the state first, and removes only an instance
-/// seen stopped (`inactive` or `failed`): `default` is `instance-protected`,
-/// anything else and a state that cannot be read is `instance-running` or the
+/// seen stopped (`inactive` or `failed`); anything else and a state that cannot
+/// be read is `instance-running` or the
 /// failure. Then, each step idempotent and the record last, it calls the new
 /// [`ServiceControl::remove`], removes the render and the record section. It
 /// leaves the server profile, the model profiles, the state directory and every
@@ -8885,13 +8885,6 @@ pub(crate) fn manager_instance_crud_e2e() {
             &'static str,
         );
         let cases: Vec<RemoveCase> = vec![
-            (
-                UnitState::Inactive,
-                Vec::new(),
-                "default",
-                refused("instance-protected", "default"),
-                "the one protected id, even stopped",
-            ),
             (
                 UnitState::Active,
                 Vec::new(),
@@ -22447,4 +22440,88 @@ pub(crate) fn n6_over_memory_names_profile_e2e() {
                 && r.values[1] == "box" => {}
         other => panic!("N6b: the over-memory refusal names the model profile: {other:?}"),
     }
+}
+
+/// M8 e2e (coordinator r3 must-fix): `start` and `restart` hold `writing` while
+/// the service call is issued, so the intent of a re-key cannot slip in between
+/// the check and the start. The probe reads whether `writing` is free at each
+/// call; the manager's lock is reached through a pointer set once the manager
+/// is boxed (its address is then stable).
+pub(crate) fn m8_start_holds_writing_e2e() {
+    use std::cell::Cell;
+    use std::sync::Mutex;
+    struct Probe<'a> {
+        inner: fakes::FakeService,
+        lock: &'a Cell<*const Mutex<()>>,
+        free: &'a Mutex<Vec<bool>>,
+    }
+    impl Probe<'_> {
+        fn note(&self) {
+            let lock = self.lock.get();
+            // SAFETY: set to `&m.writing` of the boxed manager that owns this
+            // probe; the box is alive for the whole phase and never moved.
+            let free = unsafe { (*lock).try_lock().is_ok() };
+            self.free.lock().unwrap().push(free);
+        }
+    }
+    impl ServiceControl for Probe<'_> {
+        fn start(&self, id: &str) -> Result<(), ServiceError> {
+            self.note();
+            self.inner.start(id)
+        }
+        fn stop(&self, id: &str) -> Result<(), ServiceError> {
+            self.inner.stop(id)
+        }
+        fn restart(&self, id: &str) -> Result<(), ServiceError> {
+            self.note();
+            self.inner.restart(id)
+        }
+        fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
+            self.inner.status(id)
+        }
+        fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
+            self.inner.boot_enabled(id)
+        }
+        fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
+            self.inner.set_boot_enabled(id, enabled)
+        }
+        fn remove(&self, id: &str) -> Result<(), ServiceError> {
+            self.inner.remove(id)
+        }
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&config).expect("engine config dir");
+    std::fs::write(
+        config.join(INSTANCES_FILE),
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n",
+    )
+    .expect("record");
+    std::fs::write(
+        config.join("models@desk.ini"),
+        "[b2c3d4e5]\nmodel = /models/alpha.gguf\n",
+    )
+    .expect("pair");
+    let lock: Cell<*const Mutex<()>> = Cell::new(std::ptr::null());
+    let free = Mutex::new(Vec::new());
+    let probe = Probe {
+        inner: fakes::FakeService::new(),
+        lock: &lock,
+        free: &free,
+    };
+    let m = Box::new(Manager::new(
+        probe,
+        fakes::FakeAuthority::new(true),
+        fakes::FakeResolver::lan(),
+    ));
+    lock.set(&m.writing as *const Mutex<()>);
+    let caller = Caller(":1.42".into());
+    assert_eq!(m.start(&caller, "desk"), Ok(()), "start is answered");
+    assert_eq!(m.restart(&caller, "desk"), Ok(()), "restart is answered");
+    assert_eq!(
+        *free.lock().unwrap(),
+        vec![false, false],
+        "writing is held while the service call is issued"
+    );
 }

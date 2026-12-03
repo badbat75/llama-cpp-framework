@@ -2459,3 +2459,25 @@ fn the_delayed_start_checks_its_generation_before_it_starts() {
              thread (begin {begin_args:?}, asked {asked:?})"
     );
 }
+
+/// M8: `run_manager` spawns the re-key loop after `start_up` and its render
+/// report, guarded by `rekey_failed()`; the spawn does not run it inline, since
+/// `pipe_server::serve` never returns.
+#[test]
+fn m8_run_manager_spawns_the_rekey_after_start_up() {
+    let body = entry_fn("run_manager");
+    let start = body.find("start_up()").expect("start_up is called");
+    let guard = start
+        + body[start..]
+            .find("rekey_failed()")
+            .expect("no rekey_failed() guard after start_up");
+    let spawn = guard
+        + body[guard..]
+            .find("spawn(")
+            .expect("no spawn after the guard");
+    let call = spawn
+        + body[spawn..]
+            .find("rekey_")
+            .expect("the loop is not spawned");
+    assert!(call > spawn, "{body}");
+}

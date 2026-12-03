@@ -1078,7 +1078,7 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "tags": [],
                 "instanceTags": [],
                 "boot": false,
-                "removable": false,
+                "removable": true,
                 "instanceProfile": "alpha",
                 "hostname": "127.0.0.1",
                 "converged": true,

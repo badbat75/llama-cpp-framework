@@ -1703,3 +1703,40 @@ async fn a_start_of_no_session_is_refused_and_asks_nothing() {
     assert!(app.calls().is_empty(), "{:?}", app.calls());
     assert_eq!(app.connects.load(Ordering::SeqCst), 0, "connected");
 }
+
+/// M8 (decision B): a start or a restart of an instance whose section holds its
+/// re-key intent is 409 `instance-rekeying` naming the instance by its display
+/// name; a stop is still answered.
+#[tokio::test]
+async fn a_start_of_a_rekeying_instance_is_a_conflict() {
+    let rekeying = Err(ClientError::Invalid(Refusal {
+        key: "instance-rekeying",
+        values: vec!["llama.cpp :8581".to_string()],
+    }));
+    let app = app_for(
+        Answer {
+            verb: rekeying,
+            stop: Some(Ok(())),
+            ..Answer::ok()
+        },
+        Ok(()),
+        false,
+        None,
+        Vec::new(),
+    );
+    let cookie = app.sign_in().await;
+    let replies = app.control("default", &cookie).await;
+    for (verb, r) in ["start", "stop", "restart"].iter().zip(replies) {
+        if *verb == "stop" {
+            r.assert_accepted();
+            continue;
+        }
+        assert_eq!(r.status, StatusCode::CONFLICT, "{verb}: {}", r.body);
+        assert_eq!(
+            r.json(),
+            json!({ "key": "instance-rekeying", "args": ["llama.cpp :8581"] }),
+            "{verb}: {}",
+            r.body
+        );
+    }
+}

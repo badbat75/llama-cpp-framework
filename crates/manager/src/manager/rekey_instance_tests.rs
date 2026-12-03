@@ -4,8 +4,8 @@
 //! so no test sleeps and none resolves the data root.
 
 use super::{
-    commit_rekey, drop_rekey_keys, rekey_instance, rekey_state, rekey_to, set_rekey_state,
-    set_rekey_to, Env, Outcome, RekeyInstanceError,
+    commit_rekey, drop_rekey_keys, rekey_all, rekey_instance, rekey_state, rekey_to,
+    set_rekey_state, set_rekey_to, Env, Outcome, RekeyInstanceError,
 };
 use crate::manager::service::{ServiceControl, ServiceError, UnitState};
 use pai_core::ini;
@@ -335,6 +335,18 @@ impl ServiceControl for Units {
     }
 }
 
+/// Step 6 as the M8 pair copy: `models@<old>.ini` and `launch@<old>.ini` copied
+/// byte for byte to the new id; an absent old file is not copied.
+fn copy_pair(config: &Path, old: &str, new: &str) -> io::Result<()> {
+    for file in ["models", "launch"] {
+        let from = config.join(format!("{file}@{old}.ini"));
+        if from.exists() {
+            fs::copy(&from, config.join(format!("{file}@{new}.ini")))?;
+        }
+    }
+    Ok(())
+}
+
 /// One instance on disk and in the fake: the config folder, the state root,
 /// the fake units, the clock and the log lines.
 struct Fixture {
@@ -347,13 +359,15 @@ struct Fixture {
     log: RefCell<Vec<String>>,
     fail_render: Cell<bool>,
     user_state_dir: Cell<bool>,
+    /// Old ids whose server profile sets `StateDir` (per instance, M8).
+    user_set_ids: RefCell<Vec<String>>,
     /// Set by a test: the first wait of the stop rewrites the record without `default`
     /// (a user removed the instance while it stopped).
     remove_during_wait: Cell<bool>,
     /// Whether `writing` was held when the render ran.
     render_saw_lock: Cell<Option<bool>>,
-    /// The committed record text the render was given, and the record on disk at that moment.
-    render_text: RefCell<Option<(String, String)>>,
+    /// The old and the new id the pair copy (step 6) was given, and the record on disk at that moment.
+    render_text: RefCell<Option<(String, String, String)>>,
 }
 
 impl Fixture {
@@ -388,6 +402,7 @@ impl Fixture {
             log: RefCell::new(Vec::new()),
             fail_render: Cell::new(false),
             user_state_dir: Cell::new(false),
+            user_set_ids: RefCell::new(Vec::new()),
             remove_during_wait: Cell::new(false),
             render_saw_lock: Cell::new(None),
             render_text: RefCell::new(None),
@@ -427,6 +442,35 @@ impl Fixture {
         self.run_as(OLD, checkpoint)
     }
 
+    /// The M8 loop over the record as it stands, with the same seams as `run_as`.
+    fn run_all(&self, draw: &dyn Fn() -> Option<String>) -> Vec<(String, RekeyInstanceError)> {
+        let now = || self.clock.get();
+        let sleep = |d: Duration| self.clock.set(self.clock.get() + d);
+        let render = |old: &str, new: &str| -> io::Result<()> {
+            if self.fail_render.get() {
+                return Err(io::Error::other("copy refused"));
+            }
+            copy_pair(&self.config, old, new)
+        };
+        let log = |line: &str| self.log.borrow_mut().push(line.to_string());
+        let env = Env {
+            config_dir: &self.config,
+            state_root: &self.state,
+            logs_dir: &self.logs,
+            state_dir_user_set: &|id| {
+                self.user_state_dir.get() || self.user_set_ids.borrow().iter().any(|s| s == id)
+            },
+            service: &self.units,
+            writing: &self.units.writing,
+            now: &now,
+            sleep: &sleep,
+            render: &render,
+            checkpoint: &|_| true,
+            log: &log,
+        };
+        rekey_all(&env, draw)
+    }
+
     fn run_as(
         &self,
         old: &str,
@@ -439,22 +483,22 @@ impl Fixture {
                 self.write_record("[inkling]\nLabel = other\nPort = 8580\n");
             }
         };
-        let render = |id: &str, text: &str| -> io::Result<()> {
+        let render = |old: &str, new: &str| -> io::Result<()> {
             self.render_saw_lock
                 .set(Some(self.units.writing.try_lock().is_err()));
-            *self.render_text.borrow_mut() = Some((text.to_string(), self.record()));
+            *self.render_text.borrow_mut() =
+                Some((old.to_string(), new.to_string(), self.record()));
             if self.fail_render.get() {
                 return Err(io::Error::other("render refused"));
             }
-            fs::write(self.config.join(format!("models@{id}.ini")), "rendered\n")?;
-            fs::write(self.config.join(format!("launch@{id}.ini")), "rendered\n")
+            copy_pair(&self.config, old, new)
         };
         let log = |line: &str| self.log.borrow_mut().push(line.to_string());
         let env = Env {
             config_dir: &self.config,
             state_root: &self.state,
             logs_dir: &self.logs,
-            state_dir_user_set: self.user_state_dir.get(),
+            state_dir_user_set: &|_| self.user_state_dir.get(),
             service: &self.units,
             writing: &self.units.writing,
             now: &now,
@@ -627,15 +671,15 @@ fn m6_9_a_user_set_state_dir_is_not_moved() {
     assert!(!fx.state.join(NEW).exists());
 }
 
-/// M6.10: the pair is rendered under the new id and the old pair is removed.
+/// M6.10: the old pair is copied byte for byte under the new id and removed.
 #[test]
 fn m6_10_render_writes_the_new_pair_and_removes_the_old_one() {
     let fx = Fixture::new(true, true);
     assert_eq!(fx.run().expect("run"), Outcome::Moved);
-    for file in ["models", "launch"] {
+    for (file, bytes) in [("models", "old render\n"), ("launch", "old launch\n")] {
         assert_eq!(
-            fs::read_to_string(fx.config.join(format!("{file}@{NEW}.ini"))).expect("render"),
-            "rendered\n"
+            fs::read_to_string(fx.config.join(format!("{file}@{NEW}.ini"))).expect("copy"),
+            bytes
         );
         assert!(!fx.config.join(format!("{file}@{OLD}.ini")).exists());
     }
@@ -1292,24 +1336,17 @@ fn m6_50_the_render_holds_writing_and_the_other_sections_survive_the_commit() {
     );
 }
 
-/// M6.51: the render gets the committed record text, with section `new` holding
-/// `RekeyFrom = default`, while the file on disk does not yet hold it.
+/// M6.51: the pair copy is given the old and the new id, and runs before the
+/// file holds the commit: the record on disk still names `RekeyTo`, with no
+/// `RekeyFrom` yet.
 #[test]
-fn m6_51_the_render_is_given_the_committed_text_before_the_file_holds_it() {
+fn m6_51_the_pair_copy_is_given_both_ids_before_the_file_holds_the_commit() {
     let fx = Fixture::new(true, true);
     assert_eq!(fx.run().expect("run"), Outcome::Moved);
-    let (given, on_disk) = fx.render_text.borrow().clone().expect("the render ran");
-    assert_eq!(ids(&given), [NEW, "inkling"], "{given}");
-    let section = ini::parse_sections(&given)
-        .into_iter()
-        .find(|section| section.id == NEW)
-        .expect("section new");
-    assert_eq!(
-        section.keys.get("RekeyFrom").map(String::as_str),
-        Some(OLD),
-        "{given}"
-    );
+    let (old, new, on_disk) = fx.render_text.borrow().clone().expect("the copy ran");
+    assert_eq!((old.as_str(), new.as_str()), (OLD, NEW));
     assert_eq!(ids(&on_disk), [OLD, "inkling"], "{on_disk}");
+    assert_eq!(rekey_to(&on_disk, OLD).as_deref(), Some(NEW), "{on_disk}");
     assert!(!on_disk.contains("RekeyFrom"), "{on_disk}");
 }
 
@@ -1754,4 +1791,343 @@ fn m6w_19_a_refused_stop_of_an_inactive_instance_goes_on() {
     assert_eq!(fx.run().expect("run"), Outcome::Moved);
     assert!(fx.units.stops_of(OLD) >= 1, "{:?}", fx.units.calls());
     assert_end(&fx, false, false);
+}
+
+// M8: the loop over the whole record (`rekey_all`) over the same fake.
+
+/// Two plain instances, no intent yet: `default` (running and enabled in the
+/// fixture) and `inkling` (stopped).
+const PLAIN_TWO: &str = "; the record\n[default]\nLabel = llm\nInstanceProfile = desk\nPort = 8581\n\n[inkling]\nLabel = other\nPort = 8580\n";
+/// `default` with its intent written already (its id kept, no draw), `inkling` plain.
+const RESUMED_TWO: &str = "; the record\n[default]\nLabel = llm\nInstanceProfile = desk\nPort = 8581\nRekeyTo = 1a2b3c4d\n\n[inkling]\nLabel = other\nPort = 8580\n";
+
+/// A draw that answers `ids` in order, then none, counting its calls in `count`.
+fn draws<'a>(ids: &[&str], count: &'a Cell<usize>) -> impl Fn() -> Option<String> + 'a {
+    let queue = RefCell::new(
+        ids.iter()
+            .map(|id| id.to_string())
+            .collect::<std::collections::VecDeque<_>>(),
+    );
+    move || {
+        count.set(count.get() + 1);
+        queue.borrow_mut().pop_front()
+    }
+}
+
+/// Whether a call of the fake concerns unit `id`.
+fn concerns(call: &Call, id: &str) -> bool {
+    match call {
+        Call::Start(i)
+        | Call::Stop(i)
+        | Call::Status(i)
+        | Call::BootEnabled(i)
+        | Call::SetBootEnabled(i, _)
+        | Call::Remove(i) => i == id,
+    }
+}
+
+/// M8.1: the loop draws an id for each plain instance and moves it: the running
+/// and enabled one stays so under its new id, the stopped one stays stopped.
+#[test]
+fn m8_1_the_loop_moves_every_plain_instance_under_a_drawn_id() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[NEW, INKLING_NEW], &count));
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(count.get(), 2, "one draw per plain instance");
+    let record = fx.record();
+    assert_eq!(ids(&record), [NEW, INKLING_NEW], "{record}");
+    assert!(!record.contains("RekeyTo"), "{record}");
+    assert!(fx.units.is_active(NEW) && fx.units.is_enabled(NEW));
+    assert!(!fx.units.is_active(INKLING_NEW) && !fx.units.is_enabled(INKLING_NEW));
+    assert_eq!(fx.units.starts(), [NEW.to_string()]);
+}
+
+/// M8.2: a section holding `RekeyFrom` is resumed before the other instances:
+/// the old unit of the committed one is removed before `inkling` is touched.
+#[test]
+fn m8_2_a_rekey_from_section_is_resumed_before_the_other_instances() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(
+        "; the record\n[1a2b3c4d]\nLabel = llm\nInstanceProfile = desk\nPort = 8581\nRekeyFrom = default\nRekeyBoot = true\nRekeyRun = true\n\n[inkling]\nLabel = other\nPort = 8580\n",
+    );
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[INKLING_NEW], &count));
+    assert!(failures.is_empty(), "{failures:?}");
+    let calls = fx.units.calls();
+    let removed = calls
+        .iter()
+        .position(|c| *c == Call::Remove(OLD.into()))
+        .expect("the old unit of the committed section is removed");
+    let first_inkling = calls
+        .iter()
+        .position(|c| concerns(c, "inkling"))
+        .expect("inkling is asked");
+    assert!(removed < first_inkling, "{calls:?}");
+    assert_eq!(ids(&fx.record()), [NEW, INKLING_NEW], "{}", fx.record());
+    assert_eq!(fx.units.starts(), [NEW.to_string()]);
+}
+
+/// M8.3: a failing instance is returned and logged, and the next one is still
+/// moved; the failing one keeps the id it drew.
+#[test]
+fn m8_3_a_failing_instance_does_not_stop_the_next() {
+    let mut fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    fx.units.failing_stop.insert(OLD.to_string());
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[NEW, INKLING_NEW], &count));
+    assert!(
+        failures.iter().any(|(id, _)| id == OLD),
+        "the failure names its id: {failures:?}"
+    );
+    assert!(
+        fx.log.borrow().iter().any(|line| line.contains(OLD)),
+        "the failure is logged: {:?}",
+        fx.log.borrow()
+    );
+    let record = fx.record();
+    assert_eq!(rekey_to(&record, OLD).as_deref(), Some(NEW), "{record}");
+    assert_eq!(ids(&record), [OLD, INKLING_NEW], "{record}");
+}
+
+/// M8.4: no stop wait holds `writing`: every status read of the wait finds
+/// the lock free, so a save is not held up by it.
+#[test]
+fn m8_4_the_loop_holds_no_lock_across_a_stop_wait() {
+    let mut fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    fx.units.polls = 2;
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[NEW, INKLING_NEW], &count));
+    assert!(failures.is_empty(), "{failures:?}");
+    let frees = fx.units.free_at_status.lock().unwrap().clone();
+    assert!(!frees.is_empty(), "the stop was waited for");
+    assert!(frees.iter().all(|free| *free), "{frees:?}");
+    let starts = fx.units.free_at_start.lock().unwrap().clone();
+    assert!(starts.iter().all(|free| *free), "{starts:?}");
+}
+
+/// M8.5: a second run over a record with only generated ids changes nothing:
+/// no id drawn, no call of the service manager, no change of the record.
+#[test]
+fn m8_5_a_second_run_draws_and_moves_nothing() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    let count = Cell::new(0);
+    assert!(fx.run_all(&draws(&[NEW, INKLING_NEW], &count)).is_empty());
+    let calls = fx.units.calls().len();
+    let record = fx.record();
+    let failures = fx.run_all(&|| -> Option<String> { panic!("the second run draws no id") });
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(fx.units.calls().len(), calls, "no call on the second run");
+    assert_eq!(fx.record(), record);
+}
+
+/// M8.6: a section with its `RekeyTo` keeps that id and draws none; only the
+/// plain one draws.
+#[test]
+fn m8_6_a_section_with_its_intent_keeps_its_id_and_draws_none() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(RESUMED_TWO);
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[INKLING_NEW], &count));
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(count.get(), 1, "only inkling draws");
+    assert_eq!(ids(&fx.record()), [NEW, INKLING_NEW], "{}", fx.record());
+}
+
+/// M8.7: a drawn id that clashes with an instance's id is drawn again, and the
+/// instance holding it is left alone.
+#[test]
+fn m8_7_a_clashing_drawn_id_is_drawn_again() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(
+        "; the record\n[default]\nLabel = llm\nInstanceProfile = desk\nPort = 8581\n\n[5e6f7a8b]\nLabel = other\nPort = 8582\n",
+    );
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[INKLING_NEW, NEW], &count));
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(count.get(), 2, "the clash is drawn again");
+    let record = fx.record();
+    assert_eq!(ids(&record), [NEW, INKLING_NEW], "{record}");
+    assert!(
+        record.contains("[5e6f7a8b]\nLabel = other\nPort = 8582\n"),
+        "{record}"
+    );
+    assert!(
+        fx.units.calls().iter().all(|c| !concerns(c, INKLING_NEW)),
+        "the instance holding the clashing id is not touched"
+    );
+}
+
+/// M8.8: an instance removed between its read and its write is skipped: no
+/// intent is written for it, nothing is stopped or moved for it.
+#[test]
+fn m8_8_an_instance_removed_before_its_write_is_skipped() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    let config = fx.config.clone();
+    let calls = Cell::new(0);
+    // The first draw is the client's moment: it removes `default` before its write.
+    let draw = || -> Option<String> {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            fs::write(
+                config.join("instances.ini"),
+                "; the record\n[inkling]\nLabel = other\nPort = 8580\n",
+            )
+            .expect("the removal");
+            Some(NEW.to_string())
+        } else {
+            Some(INKLING_NEW.to_string())
+        }
+    };
+    let failures = fx.run_all(&draw);
+    assert!(failures.is_empty(), "{failures:?}");
+    assert!(
+        fx.units.calls().iter().all(|c| !concerns(c, OLD)),
+        "{:?}",
+        fx.units.calls()
+    );
+    let record = fx.record();
+    assert_eq!(ids(&record), [INKLING_NEW], "{record}");
+    assert!(
+        !record.contains(NEW) && !record.contains("RekeyTo"),
+        "{record}"
+    );
+}
+
+/// M8.9: the StateDir of one instance's server profile keeps only that
+/// instance's folder; the other instance's folder moves, in the same run.
+#[test]
+fn m8_9_a_user_state_dir_is_per_instance_in_one_run() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    fs::create_dir_all(fx.state.join(INKLING)).expect("inkling's state folder");
+    fs::write(fx.state.join(INKLING).join("slots.bin"), "kv\n").expect("state file");
+    fx.user_set_ids.borrow_mut().push(OLD.to_string());
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[NEW, INKLING_NEW], &count));
+    assert!(failures.is_empty(), "{failures:?}");
+    assert!(
+        fx.state.join(OLD).join("slots.bin").exists(),
+        "default's folder is kept"
+    );
+    assert!(
+        !fx.state.join(NEW).exists(),
+        "default's folder is not moved"
+    );
+    assert!(
+        !fx.state.join(INKLING).exists(),
+        "inkling's folder moved away"
+    );
+    assert!(
+        fx.state.join(INKLING_NEW).join("slots.bin").exists(),
+        "inkling's folder moved under its new id"
+    );
+}
+
+/// M6.53: the new pair holds the old pair's bytes at the start of step 9 (the
+/// checkpoint after step 8), though a fresh render would differ: step 6 copies
+/// and renders nothing.
+#[test]
+fn m6_53_the_new_pair_holds_the_old_bytes_at_the_start_of_step_9() {
+    let fx = Fixture::new(true, true);
+    let seen = RefCell::new(None);
+    let watch = |step: u8| {
+        if step == 8 {
+            *seen.borrow_mut() = Some((
+                read(fx.config.join(format!("models@{NEW}.ini"))),
+                read(fx.config.join(format!("launch@{NEW}.ini"))),
+            ));
+        }
+        true
+    };
+    assert_eq!(fx.run_with(&watch).expect("run"), Outcome::Moved);
+    assert_eq!(
+        seen.borrow().clone(),
+        Some(("old render\n".to_string(), "old launch\n".to_string()))
+    );
+}
+
+/// M6.54: an old pair that is not on disk is not copied: no new pair at step 9,
+/// and the re-key still ends moved.
+#[test]
+fn m6_54_an_absent_old_pair_is_not_copied() {
+    let fx = Fixture::new(true, true);
+    fs::remove_file(fx.config.join(format!("models@{OLD}.ini"))).expect("old models");
+    fs::remove_file(fx.config.join(format!("launch@{OLD}.ini"))).expect("old launch");
+    let seen = RefCell::new(None);
+    let watch = |step: u8| {
+        if step == 8 {
+            *seen.borrow_mut() = Some((
+                fx.config.join(format!("models@{NEW}.ini")).exists(),
+                fx.config.join(format!("launch@{NEW}.ini")).exists(),
+            ));
+        }
+        true
+    };
+    assert_eq!(fx.run_with(&watch).expect("run"), Outcome::Moved);
+    assert_eq!(seen.borrow().clone(), Some((false, false)));
+}
+
+/// M8.10: a unit still Deactivating at step 3 is recorded as not running
+/// (`RekeyRun = false` is accepted, not refused), so the re-key ends moved and
+/// nothing is started under the new id.
+#[test]
+fn m8_10_a_unit_deactivating_at_step_3_is_recorded_as_not_running() {
+    let fx = Fixture::new(true, true);
+    fx.units.stopping.lock().unwrap().insert(OLD.into(), 5);
+    let seen = RefCell::new(String::new());
+    let watch = |step: u8| {
+        if step == 4 {
+            *seen.borrow_mut() = fx.record();
+        }
+        true
+    };
+    assert_eq!(fx.run_with(&watch).expect("run"), Outcome::Moved);
+    assert!(
+        seen.borrow().contains("RekeyRun = false"),
+        "{}",
+        seen.borrow()
+    );
+    assert!(fx.units.starts().is_empty(), "{:?}", fx.units.calls());
+}
+
+/// M8.11: the loop copies the moved instance's pair byte for byte under its new
+/// id, as `rekey_instance` does (step 6 renders nothing).
+#[test]
+fn m8_11_the_loop_copies_the_moved_pair_byte_for_byte() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    let count = Cell::new(0);
+    assert!(fx.run_all(&draws(&[NEW, INKLING_NEW], &count)).is_empty());
+    assert_eq!(
+        read(fx.config.join(format!("models@{NEW}.ini"))),
+        "old render\n"
+    );
+    assert_eq!(
+        read(fx.config.join(format!("launch@{NEW}.ini"))),
+        "old launch\n"
+    );
+}
+
+/// M8.12: a failed pair copy in the loop commits nothing for that instance: its
+/// `RekeyTo` is kept, no section holds the new id, and the failure names it.
+#[test]
+fn m8_12_a_failed_pair_copy_in_the_loop_keeps_the_intent() {
+    let fx = Fixture::new(true, true);
+    fx.write_record(PLAIN_TWO);
+    fx.fail_render.set(true);
+    let count = Cell::new(0);
+    let failures = fx.run_all(&draws(&[NEW, INKLING_NEW], &count));
+    assert!(
+        failures.iter().any(|(id, _)| id == OLD),
+        "the failure names its id: {failures:?}"
+    );
+    let record = fx.record();
+    assert_eq!(rekey_to(&record, OLD).as_deref(), Some(NEW), "{record}");
+    assert!(ids(&record).iter().all(|id| id != NEW), "{record}");
 }

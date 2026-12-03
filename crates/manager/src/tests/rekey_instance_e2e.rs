@@ -64,16 +64,24 @@ pub(crate) fn rekey_instance_applied_e2e() {
     let clock = Cell::new(Duration::ZERO);
     let now = || clock.get();
     let sleep = |d: Duration| clock.set(clock.get() + d);
-    let render = |id: &str, _text: &str| -> std::io::Result<()> {
-        fs::write(config.join(format!("models@{id}.ini")), "new pair\n")?;
-        fs::write(config.join(format!("launch@{id}.ini")), "new launch\n")
+    // Step 6 copies the old pair under the new id (M8).
+    let render = |old: &str, new: &str| -> std::io::Result<()> {
+        fs::copy(
+            config.join(format!("models@{old}.ini")),
+            config.join(format!("models@{new}.ini")),
+        )?;
+        fs::copy(
+            config.join(format!("launch@{old}.ini")),
+            config.join(format!("launch@{new}.ini")),
+        )
+        .map(|_| ())
     };
     let logs = dir.path().join("logs");
     let env = Env {
         config_dir: &config,
         state_root: &state,
         logs_dir: &logs,
-        state_dir_user_set: false,
+        state_dir_user_set: &|_| false,
         service: &service,
         writing: &writing,
         now: &now,
@@ -211,4 +219,306 @@ pub(crate) fn rekey_instance_records_e2e() {
         fs::read(config.join(INSTANCES_FILE)).expect("record"),
         before
     );
+}
+
+/// M8 e2e: `default` is removed like any other instance: stopped, it leaves the
+/// record and its pair, and no refusal names it (`instance-protected` is gone).
+pub(crate) fn remove_default_e2e() {
+    use crate::manager::service::Caller;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::engine_config_dir();
+    fs::create_dir_all(&config).expect("engine config dir");
+    fs::write(
+        config.join(INSTANCES_FILE),
+        "[default]\nInstanceProfile = a1b2c3d4\nPort = 8581\n\n[inkling]\nPort = 8580\n",
+    )
+    .expect("record");
+    fs::write(config.join("models@default.ini"), "pair\n").expect("models");
+    fs::write(config.join("launch@default.ini"), "pair\n").expect("launch");
+    let m = manager(stopped());
+    let caller = Caller(":1.42".into());
+    assert_eq!(
+        m.remove_instance(&caller, "default"),
+        Ok(()),
+        "default is removable like any other instance"
+    );
+    let record = fs::read_to_string(config.join(INSTANCES_FILE)).expect("record");
+    assert!(!record.contains("[default]"), "{record}");
+    assert!(record.contains("[inkling]"), "{record}");
+    assert!(!config.join("models@default.ini").exists());
+    assert!(!config.join("launch@default.ini").exists());
+}
+
+/// M8 e2e: `Manager::rekey_instances` with the real seams moves a plain instance
+/// under the id the draw gives: its pair is rendered under the new id and the old
+/// one is gone, its state folder moves, and no row or render failure names the
+/// old id.
+pub(crate) fn rekey_instances_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::engine_config_dir();
+    let state = crate::paths::instance_state_dir();
+    seed(
+        dir.path(),
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n",
+    );
+    fs::write(config.join("models@desk.ini"), "old pair\n").expect("old models");
+    fs::write(config.join("launch@desk.ini"), "old launch\n").expect("old launch");
+    fs::create_dir_all(state.join("desk")).expect("old state folder");
+    fs::write(state.join("desk").join("slots.bin"), "kv\n").expect("state file");
+
+    let m = manager(stopped()).with_id_random(|| Some([0x1a, 0x2b, 0x3c, 0x4d]));
+    let failures = m.rekey_instances();
+    assert!(failures.is_empty(), "{failures:?}");
+
+    let record = fs::read_to_string(config.join(INSTANCES_FILE)).expect("record");
+    assert!(
+        record.contains("[1a2b3c4d]\n") && !record.contains("[desk]"),
+        "{record}"
+    );
+    assert!(!record.contains("Rekey"), "{record}");
+    assert!(
+        config.join("models@1a2b3c4d.ini").exists(),
+        "rendered under the new id"
+    );
+    assert!(
+        !config.join("models@desk.ini").exists(),
+        "the old pair is gone"
+    );
+    assert!(
+        state.join("1a2b3c4d").join("slots.bin").exists(),
+        "the state folder moved"
+    );
+    assert!(
+        !m.render_failures().iter().any(|(id, _)| id == "desk"),
+        "no render failure names the old id"
+    );
+    let rows = m.instances();
+    assert!(
+        rows.iter().any(|row| row.id == "1a2b3c4d"),
+        "the new id is listed"
+    );
+    assert!(
+        !rows.iter().any(|row| row.id == "desk"),
+        "the old id is not"
+    );
+}
+
+/// M8 e2e (decision B): a section holding `RekeyTo` (or `RekeyFrom`) refuses
+/// the verbs that act on its instance with the keyed `instance-rekeying`, named
+/// by its display name, and writes nothing. `Stop` stays allowed and another
+/// instance is unaffected.
+pub(crate) fn m8_rekeying_refusals_e2e() {
+    use crate::manager::service::{Caller, ManagerError};
+    use pai_core::checks::Refusal;
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::engine_config_dir();
+    fs::create_dir_all(&config).expect("engine config dir");
+    let refused = || {
+        ManagerError::Invalid(Refusal {
+            key: "instance-rekeying",
+            values: vec!["llama.cpp :8581".into()],
+        })
+    };
+    let caller = Caller(":1.42".into());
+    let record = |text: &str| fs::write(config.join(INSTANCES_FILE), text).expect("record");
+    let text = || fs::read_to_string(config.join(INSTANCES_FILE)).expect("record");
+    let m = manager(stopped());
+
+    // The old section holds the intent (`RekeyTo`).
+    record("[default]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyTo = 1a2b3c4d\n\n[inkling]\nPort = 8580\n");
+    let before = text();
+    assert_eq!(m.start(&caller, "default").err(), Some(refused()), "start");
+    assert_eq!(
+        m.restart(&caller, "default").err(),
+        Some(refused()),
+        "restart"
+    );
+    assert_eq!(
+        m.set_boot_enabled(&caller, "default", true).err(),
+        Some(refused()),
+        "boot"
+    );
+    assert_eq!(
+        m.set_instance_profile(&caller, "default", "a1b2c3d4", "")
+            .err(),
+        Some(refused()),
+        "profile"
+    );
+    assert_eq!(
+        m.set_instance_address(&caller, "default", "127.0.0.1", "8581", "")
+            .err(),
+        Some(refused()),
+        "address"
+    );
+    assert_eq!(
+        m.set_instance_label(&caller, "default", "llm").err(),
+        Some(refused()),
+        "label"
+    );
+    assert_eq!(
+        m.remove_instance(&caller, "default").err(),
+        Some(refused()),
+        "remove"
+    );
+    assert!(m.stop(&caller, "default").is_ok(), "stop stays allowed");
+    assert_eq!(text(), before, "the refusals wrote nothing");
+    assert!(
+        m.set_boot_enabled(&caller, "inkling", true).is_ok(),
+        "another instance is unaffected"
+    );
+
+    // The committed section holds `RekeyFrom`: its id is refused the same way.
+    record("[1a2b3c4d]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyFrom = default\nRekeyBoot = false\nRekeyRun = false\n\n[inkling]\nPort = 8580\n");
+    assert_eq!(
+        m.start(&caller, "1a2b3c4d").err(),
+        Some(refused()),
+        "start of a committed section"
+    );
+    assert_eq!(
+        m.remove_instance(&caller, "1a2b3c4d").err(),
+        Some(refused()),
+        "remove of a committed section"
+    );
+}
+
+/// M8 e2e (decision C): the id a create draws is not a `RekeyTo` or `RekeyFrom`
+/// value of the node's record: the first draw names the value of a section's
+/// intent, the next draw is the id the create takes.
+pub(crate) fn m8_generated_id_avoids_rekey_values_e2e() {
+    use crate::manager::service::{fakes::Draws, Caller};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let caller = Caller(":1.42".into());
+    let cases = [
+        // A section's intent names the first draw.
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyTo = 1a2b3c4d\n\n[inkling]\nPort = 8580\n",
+        // A committed section names it as its old id.
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\nRekeyFrom = 1a2b3c4d\n\n[inkling]\nPort = 8580\n",
+    ];
+    for record in cases {
+        seed(dir.path(), record);
+        let m = manager(stopped())
+            .with_id_random(Draws(&[[0x1a, 0x2b, 0x3c, 0x4d], [0x5e, 0x6f, 0x7a, 0x8b]]).call());
+        let created = m.create_instance_generated(&caller, "llama.cpp", "a1b2c3d4", "", "", "");
+        assert_eq!(
+            created.map(|(id, _)| id),
+            Ok("5e6f7a8b".to_string()),
+            "{record}"
+        );
+    }
+}
+
+/// M8 e2e (decision A, coordinator r3 (b)): the pair copy of step 6 gives the
+/// new id the old pair's bytes and the normal writer's modes (`models@` 0644,
+/// `launch@` 0640), seen by the service manager at each call for the new id;
+/// the normal start pass after the loop then renders the pair fresh.
+#[cfg(unix)]
+pub(crate) fn m8_pair_copy_is_byte_for_byte_e2e() {
+    use crate::manager::service::ServiceControl;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Mutex;
+    /// The fake service manager, noting the new id's pair at each of its calls.
+    struct PairAt<'a> {
+        inner: FakeService,
+        config: std::path::PathBuf,
+        seen: &'a Mutex<Vec<(String, String, u32, u32)>>,
+    }
+    impl PairAt<'_> {
+        fn note(&self, id: &str) {
+            if id != "1a2b3c4d" {
+                return;
+            }
+            let read = |file: &str| {
+                fs::read_to_string(self.config.join(format!("{file}@{id}.ini")))
+                    .unwrap_or_else(|_| "absent".into())
+            };
+            let mode = |file: &str| {
+                fs::metadata(self.config.join(format!("{file}@{id}.ini")))
+                    .map(|m| m.permissions().mode() & 0o777)
+                    .unwrap_or(0)
+            };
+            self.seen.lock().unwrap().push((
+                read("models"),
+                read("launch"),
+                mode("models"),
+                mode("launch"),
+            ));
+        }
+    }
+    impl ServiceControl for PairAt<'_> {
+        fn start(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
+            self.note(id);
+            self.inner.start(id)
+        }
+        fn stop(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
+            self.inner.stop(id)
+        }
+        fn restart(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
+            self.note(id);
+            self.inner.restart(id)
+        }
+        fn status(&self, id: &str) -> Result<UnitState, crate::manager::service::ServiceError> {
+            self.note(id);
+            self.inner.status(id)
+        }
+        fn boot_enabled(&self, id: &str) -> Result<bool, crate::manager::service::ServiceError> {
+            self.inner.boot_enabled(id)
+        }
+        fn set_boot_enabled(
+            &self,
+            id: &str,
+            enabled: bool,
+        ) -> Result<(), crate::manager::service::ServiceError> {
+            self.note(id);
+            self.inner.set_boot_enabled(id, enabled)
+        }
+        fn remove(&self, id: &str) -> Result<(), crate::manager::service::ServiceError> {
+            self.inner.remove(id)
+        }
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let config = crate::paths::engine_config_dir();
+    seed(
+        dir.path(),
+        "[desk]\nInstanceProfile = a1b2c3d4\nPort = 8581\n",
+    );
+    fs::write(config.join("models@desk.ini"), "old pair\n").expect("old models");
+    fs::write(config.join("launch@desk.ini"), "old launch\n").expect("old launch");
+    for file in ["models@desk.ini", "launch@desk.ini"] {
+        fs::set_permissions(config.join(file), fs::Permissions::from_mode(0o600)).expect("mode");
+    }
+    let seen = Mutex::new(Vec::new());
+    let service = PairAt {
+        inner: stopped(),
+        config: config.clone(),
+        seen: &seen,
+    };
+    let m = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
+        .with_group(FakeGroup::new())
+        .with_gpus(FakeGpus::new(&[("CUDA0", 16 << 30)]))
+        .with_id_random(crate::manager::service::fakes::Draws(&[[0x1a, 0x2b, 0x3c, 0x4d]]).call());
+    let failures = m.rekey_instances();
+    assert!(failures.is_empty(), "{failures:?}");
+
+    let seen = seen.lock().unwrap().clone();
+    assert!(
+        !seen.is_empty(),
+        "the service manager was asked for the new id"
+    );
+    for (models, launch, models_mode, launch_mode) in &seen {
+        assert_eq!(models, "old pair\n", "the new id holds the old bytes");
+        assert_eq!(launch, "old launch\n", "the new id holds the old bytes");
+        assert_eq!(*models_mode, 0o644, "the writer's model mode");
+        assert_eq!(*launch_mode, 0o640, "the writer's instance mode");
+    }
+    // The normal start pass renders the pair fresh after the loop.
+    let failures = m.start_up();
+    assert!(failures.is_empty(), "{failures:?}");
+    let models = fs::read_to_string(config.join("models@1a2b3c4d.ini")).expect("models");
+    assert_ne!(models, "old pair\n", "the start pass renders the pair");
+    assert!(models.contains("[b2c3d4e5]"), "{models}");
 }

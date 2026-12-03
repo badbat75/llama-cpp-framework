@@ -151,7 +151,6 @@ image-prompt-skipped = "Skipping {0}: an image prompt, and model profile `{1}` l
 image-size-format = "image size `{0}`: WxH (e.g. {1}) or `original`"
 instance-bad-id = "invalid instance id `{0}`: use lowercase letters, digits and '-', starting with a letter or digit, up to 32 characters"
 instance-exists = "an instance named `{0}` already exists"
-instance-protected = "the instance `{0}` cannot be removed: it is the instance the configurator and the web UI use"
 instance-running = "the instance `{0}` is running: stop it before removing it"
 instance-no-model-profiles = "the instance `{0}` has no model profiles: assign it one before starting it"
 instance-bad-label = "the label `{0}` is not a text of 1 to 64 characters with no control character and no ; or #, and not of the form <engine> :<port>"
@@ -597,3 +596,8 @@ instance-direct-refused = "This system runs one llama-server: --instance names o
 # ones. {1} is the kind (`server`, `model`, `instance`).
 profile-no-match = "no {1} profile is called `{0}`. The {1} profiles are: {2}"
 profile-ambiguous = "more than one {1} profile is called `{0}`. Candidates, each with its id: {2}"
+
+# The instance whose id is being moved to its new one (`ARCHITECTURE.md`,
+# UL0 step 19): the verbs that act on it wait for the move. {0} is the
+# instance's display name.
+instance-rekeying = "{0} is being moved to its new id; try again in a few minutes"
