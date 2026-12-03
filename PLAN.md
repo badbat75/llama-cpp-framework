@@ -822,7 +822,9 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     instance's model makes the server stop an engine and start the one assigned to it: an instance keeps one engine, only
     instances of one declared exclusive group exclude each other (the embedding never stops), the running answers end first
     within a limit, beyond it 503 (user, 2026-12-03; supersedes the design's "starts nothing"). It exposes an endpoint with
-    metrics, such as the t/s of prefill and generation, and others to be found later (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2a (the manager's key record and verbs) closed 2026-12-03; GW2b1, the keys' wire, started.
+    metrics, such as the t/s of prefill and generation, and others to be found later (user, 2026-12-03). Only an
+    instance marked `GatewayStart` (off until set) is started by a request; the drain limit (300 s) and the least stay (120 s)
+    are fixed for now (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2a (the manager's key record and verbs) closed 2026-12-03; GW2b1, the keys' wire, started.
 
 Later slices (not yet written): the benchmark portal.
 
