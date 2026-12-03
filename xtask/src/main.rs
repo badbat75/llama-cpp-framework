@@ -145,7 +145,7 @@ pub enum Product {
     /// llama.cpp: CMake configure + Ninja build; the engine's package and
     /// its runtimes
     Llama,
-    /// pai, pai-manager, pai-bff and the web UI: cargo build --release;
+    /// pai, pai-manager, pai-bff, pai-gateway and the web UI: cargo build --release;
     /// the framework's packages
     Framework,
 }

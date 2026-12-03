@@ -6446,9 +6446,11 @@ be rows of the source's answer, never a file of the gateway).
 
 The director chose a role because it shares the manager's protocol and checks; the gateway shares neither.
 
-- **Package** `private-ai-framework-gateway`, at the framework's version, requiring no other package. It carries the binary,
-  `private-ai-gateway.service`, its sysusers entry and `gateway.ini`. Its texts are in `crates/core/strings/cli.toml`, the one strings file, which `pai-core` embeds in the binary. So it installs on a machine with no manager, engine or bff; there it
+- **Package** `private-ai-framework-gateway`, at the framework's version, requiring no other package. It carries the binary
+  (`/usr/libexec/private-ai/pai-gateway`, beside the manager's and the bff's: a service, not a command), `private-ai-gateway.service`, its sysusers entry and `gateway.ini`. Its texts are in `crates/core/strings/cli.toml`, the one strings file, which `pai-core` embeds in the binary. So it installs on a machine with no manager, engine or bff; there it
   works only with the director (step 14). Until then the package is useful only beside `-core`, which is not a package relation.
+- **No D-Bus policy of its own**: the bus lets everyone call `org.privateai.Manager1` and the manager decides, and for `GatewayConfig` it compares the caller's uid (`is_gateway`) before any file is read. A policy for the account would be a second place for one rule, in a package that installs without the bus name.
+- **Scriptlets**: nothing enables or starts it; an upgrade is `try-restart` (a stopped one stays stopped); a removal stops **and disables** it, so a package removed and installed again is off.
 - **Identity**: the system user `private-ai-gateway`, in no other group, the bff unit's hardening, no capability (so a port of 1024 or
   more). It writes no file and reads one. Shipped disabled: nothing opens on install or upgrade. `Listen` defaults to
   `127.0.0.1:8591`; an invalid one stops the service with an error.

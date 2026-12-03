@@ -104,7 +104,7 @@ const OLD_CONFIG: &str = concat!("private-ai-framework", "-config");
 // Relative to the package root.
 const LIB_DIR: &str = "usr/lib/private-ai"; // llama.cpp's libraries, the ggml backends
 const RT_DIR: &str = "usr/lib/private-ai/lib"; // the bundled GPU runtimes
-const LIBEXEC_DIR: &str = "usr/libexec/private-ai"; // pai-manager, pai-bff
+const LIBEXEC_DIR: &str = "usr/libexec/private-ai"; // pai-manager, pai-bff, pai-gateway
 /// The RUNPATH of every staged llama.cpp ELF file, by absolute path:
 /// [`LIB_DIR`], [`RT_DIR`] and every directory of the ROCm dist mirrored
 /// under [`RT_DIR`]: the loader searches only what is named here, so the
@@ -116,10 +116,10 @@ const RUNPATH: &str =
 /// Where a file the build produces is installed, relative to the package
 /// root: an executable of the build's `bin/` (or `pai`) in
 /// `usr/bin`, a library or ggml backend in the private `usr/lib/private-ai`,
-/// `pai-manager` and `pai-bff` (from cargo's target dir) in
+/// `pai-manager`, `pai-bff` and `pai-gateway` (from cargo's target dir) in
 /// `usr/libexec/private-ai`.
 fn place(name: &str) -> String {
-    if name == "pai-manager" || name == "pai-bff" {
+    if matches!(name, "pai-manager" | "pai-bff" | "pai-gateway") {
         format!("{LIBEXEC_DIR}/{name}")
     } else if name.starts_with("lib") && name.contains(".so") {
         format!("{LIB_DIR}/{name}")
@@ -236,7 +236,10 @@ fn rpm_spec(f: &Fields, license: &str, libraries: &str, root: &Path) -> String {
     // Those under /usr/share/private-ai (the engine's defaults) are already
     // taken by its line above (rpmbuild warns of a file listed twice).
     for (rel, _) in system_files::files() {
-        if root.join(rel).is_file() && !rel.starts_with("usr/share/private-ai/") {
+        if root.join(rel).is_file()
+            && !rel.starts_with("usr/share/private-ai/")
+            && rel != system_files::GATEWAY_CONFIG
+        {
             files.push_str(&format!("/{rel}\n"));
         }
     }
@@ -245,6 +248,14 @@ fn rpm_spec(f: &Fields, license: &str, libraries: &str, root: &Path) -> String {
     // the symlink it is.
     if root.join(system_files::TARGET_LINK).is_symlink() {
         files.push_str(&format!("/{}\n", system_files::TARGET_LINK));
+    }
+    // The gateway's bootstrap file is the administrator's to edit (its listen
+    // address), listed once, as a config file: an update keeps a local edit.
+    if root.join(system_files::GATEWAY_CONFIG).is_file() {
+        files.push_str(&format!(
+            "%config(noreplace) /{}\n",
+            system_files::GATEWAY_CONFIG
+        ));
     }
     // The PAM service is the administrator's to edit: an update keeps a local
     // edit (rpm-spec(5) `%config(noreplace)`).
@@ -386,7 +397,7 @@ fn cp(flags: &str, srcs: &[PathBuf], dest: &Path) -> Result<()> {
 /// and does not find under `build_root` as an executable: the engine needs
 /// llama.cpp's build tree (`llama.cpp-cmake/bin/llama-server`), the framework
 /// cargo's release build (`cargo-target/release/`: `pai`, `pai-manager`,
-/// `pai-bff`) and nothing of llama.cpp's build tree.
+/// `pai-bff`, `pai-gateway`) and nothing of llama.cpp's build tree.
 pub(crate) fn missing_input(build_root: &Path, product: Option<Product>) -> Option<PathBuf> {
     let mut needed = Vec::new();
     if product != Some(Product::Framework) {
@@ -400,7 +411,7 @@ pub(crate) fn missing_input(build_root: &Path, product: Option<Product>) -> Opti
 }
 
 /// The framework's executables, staged from cargo's release dir.
-const FRAMEWORK_EXES: [&str; 3] = ["pai", "pai-manager", "pai-bff"];
+const FRAMEWORK_EXES: [&str; 4] = ["pai", "pai-manager", "pai-bff", "pai-gateway"];
 
 /// Packages `product` (both when None) into ./dist/; the other product's
 /// packages there are left as they are.
@@ -525,11 +536,11 @@ pub fn run(
         }
     }
     if framework {
-        // `pai`, `pai-manager` and `pai-bff`, from cargo's release dir.
+        // `pai`, `pai-manager`, `pai-bff` and `pai-gateway`, from cargo's release dir.
         let bff = build_root.join("cargo-target/release/pai-bff");
         std::fs::copy(&bff, stage.join(place("pai-bff")))
             .with_context(|| format!("copying {}", bff.display()))?;
-        for exe in ["pai", "pai-manager"] {
+        for exe in ["pai", "pai-manager", "pai-gateway"] {
             let from = release.join(exe);
             std::fs::copy(&from, stage.join(place(exe)))
                 .with_context(|| format!("copying {}", from.display()))?;
@@ -815,7 +826,9 @@ pub fn run(
         None => sdk_version(dists.find_cuda()),
     };
     let version_of = |c: Component| match c {
-        Component::Cli | Component::Bff | Component::Core => fw_version.clone(),
+        Component::Cli | Component::Bff | Component::Core | Component::Gateway => {
+            fw_version.clone()
+        }
         Component::Llama => engine_version.clone(),
         Component::Rocm => sdk_version(Some(PathBuf::from(&hip_root))),
         Component::Cuda => cuda_version.clone(),
@@ -939,7 +952,7 @@ pub fn run(
         }
     }
 
-    // The maintainer scripts (the core's and the bff's only) are written by
+    // The maintainer scripts (the core's, the bff's and the gateway's only) are written by
     // build_deb and rpm_spec.
 
     let repo_git =
@@ -1105,6 +1118,13 @@ fn texts(c: Component, llama_build: &str) -> (&'static str, String) {
             "CUDA runtime libraries for llama.cpp",
             "The CUDA and NCCL libraries the CUDA backend of llama.cpp loads. Only the NVIDIA\n\
              driver has to be installed besides it.\n"
+                .to_string(),
+        ),
+        Component::Gateway => (
+            "pai-gateway: the OpenAI-compatible gateway of the framework",
+            "pai-gateway, the OpenAI-compatible gateway of the framework: one address and one\n\
+             key for the llama.cpp instances behind it. A systemd service, shipped disabled:\n\
+             it starts once an administrator enables it.\n"
                 .to_string(),
         ),
         Component::Bff => (
@@ -1287,8 +1307,11 @@ fn deb_control(
 /// for the command line, the bff and the core, which those releases did not
 /// have.
 fn old_package(c: Component) -> Option<String> {
-    (!matches!(c, Component::Cli | Component::Bff | Component::Core))
-        .then(|| format!("{MONOLITH}-{}", c.suffix()))
+    (!matches!(
+        c,
+        Component::Cli | Component::Bff | Component::Core | Component::Gateway
+    ))
+    .then(|| format!("{MONOLITH}-{}", c.suffix()))
 }
 
 /// A version as rpm spells it: (Epoch, Version, Release). The engine's
@@ -1374,7 +1397,10 @@ fn rpm_relations(f: &Fields) -> String {
             framework_version()
         ));
     }
-    if matches!(f.component, Component::Core | Component::Bff) {
+    if matches!(
+        f.component,
+        Component::Core | Component::Bff | Component::Gateway
+    ) {
         // What the scriptlets run (Fedora's %systemd_requires, plus %pre and
         // %posttrans).
         for tag in ["pre", "post", "preun", "postun", "posttrans"] {

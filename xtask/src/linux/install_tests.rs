@@ -521,3 +521,26 @@ fn the_install_warning_uses_is_stale() {
         "run() still compares every package with llama-server"
     );
 }
+
+/// GW4b: the gateway's package is stale when pai-gateway is newer, as the
+/// other framework packages are against their executables.
+#[test]
+fn gw4b_the_gateway_package_is_stale_when_pai_gateway_is_newer() {
+    let t = Tmp::new("gw4b-stale");
+    let dist = t.0.join("dist");
+    let bin = t.0.join("cargo-target/release/pai-gateway");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::File::create(&bin)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(3_000))
+        .unwrap();
+    let p = package_at(
+        &dist,
+        "private-ai-framework-gateway-v2.99.1-amd64.deb",
+        2_000,
+    );
+    assert!(
+        is_stale(Component::Gateway, &p, &t.0),
+        "the gateway package is not stale"
+    );
+}

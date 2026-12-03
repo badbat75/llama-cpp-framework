@@ -168,6 +168,7 @@ fn is_stale(c: Component, package: &Path, build_root: &Path) -> bool {
     let built = match c {
         Component::Cli => "cargo-target/release/pai",
         Component::Bff => "cargo-target/release/pai-bff",
+        Component::Gateway => "cargo-target/release/pai-gateway",
         Component::Core => "cargo-target/release/pai-manager",
         Component::Llama => "llama.cpp-cmake/bin/llama-server",
         Component::Rocm | Component::Cuda | Component::Vulkan => return false,

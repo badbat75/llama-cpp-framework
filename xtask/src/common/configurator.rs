@@ -25,7 +25,7 @@ pub const NEXT_TO_SERVER: &[&str] = &["pai"];
 /// the committed lock, then Vite's build into `fe/dist`, which pai-bff embeds.
 pub const FE_STEPS: &[&[&str]] = &[&["ci"], &["run", "build"]];
 
-/// Builds the web UI, then `pai`, `pai-manager` and `pai-bff` in release mode
+/// Builds the web UI, then `pai`, `pai-manager`, `pai-bff` and `pai-gateway` in release mode
 /// and returns cargo's target dir.
 /// `llama_cpp_dir` is the clone the architecture tables come from; `build_jobs` caps
 /// cargo (0 = cargo's default, all cores).
@@ -108,6 +108,8 @@ pub fn build(llama_cpp_dir: &str, build_jobs: u32) -> Result<PathBuf> {
         "pai-manager",
         "-p",
         "pai-bff",
+        "-p",
+        "pai-gateway",
     ]);
     // Its build script generates the architecture tables from this clone.
     c.env("PRIVATE_AI_LLAMA_CPP_DIR", llama_cpp_dir);
@@ -184,13 +186,13 @@ mod tests {
         }
     }
 
-    /// Since 2.99.1 the framework build is three binaries: `pai`,
-    /// `pai-manager` and `pai-bff`, each named by its own `-p`. The GUI is
+    /// Since GW4b the framework build is four binaries: `pai`,
+    /// `pai-manager`, `pai-bff` and `pai-gateway`, each named by its own `-p`. The GUI is
     /// out of the workspace, so nothing builds it and cargo's release dir
     /// holds no `pai-config` for the package phases to pick up
     /// (ARCHITECTURE.md, "Removing pai-config", slice GR3).
     #[test]
-    fn the_framework_build_compiles_three_binaries_and_no_gui() {
+    fn the_framework_build_compiles_four_binaries_and_no_gui() {
         let code = production();
         let at = code
             .find("\"build\",\n        \"--release\"")
@@ -199,7 +201,7 @@ mod tests {
         let args = &rest[..rest.find(';').expect("end of the build args")];
         assert_eq!(
             args.matches("\"-p\"").count(),
-            3,
+            4,
             "the cargo build names {} packages:\n{args}",
             args.matches("\"-p\"").count()
         );
@@ -372,5 +374,21 @@ mod tests {
                 .any(|l| l.contains("Id = 'OpenJS.NodeJS.LTS'") && l.contains("Name = ")),
             "Node.js LTS is not in $wingetPackages:\n{list}"
         );
+    }
+}
+
+#[cfg(test)]
+mod gw4b_tests {
+    /// GW4b: `xtask build framework` builds pai-gateway beside the other
+    /// framework programs, in the one cargo build the package phases read.
+    #[test]
+    fn gw4b_the_build_compiles_pai_gateway_with_the_other_framework_programs() {
+        let code = include_str!("configurator.rs");
+        let at = code
+            .find("\"build\",\n        \"--release\"")
+            .expect("the cargo build");
+        let rest = &code[at..];
+        let args = &rest[..rest.find(';').expect("end of the build args")];
+        assert!(args.contains("\"pai-gateway\""), "the cargo build:\n{args}");
     }
 }

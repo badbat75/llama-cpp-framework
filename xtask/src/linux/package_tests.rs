@@ -17,10 +17,11 @@ fn build_root_with(name: &str, files: &[&str], exec: bool) -> PathBuf {
     root
 }
 
-const CARGO_OUTPUTS: [&str; 3] = [
+const CARGO_OUTPUTS: [&str; 4] = [
     "cargo-target/release/pai",
     "cargo-target/release/pai-manager",
     "cargo-target/release/pai-bff",
+    "cargo-target/release/pai-gateway",
 ];
 const ENGINE_OUTPUT: &str = "llama.cpp-cmake/bin/llama-server";
 
@@ -2558,4 +2559,81 @@ fn ds2_the_icon_is_the_largest_png_frame_under_the_web_ui_name() {
     std::fs::write(&ico_path, [0, 0, 1, 0, 0, 0]).unwrap();
     assert_eq!(stage_icon(&ico_path, &stage).unwrap(), None);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ── GW4b: pai-gateway in the Linux packages ──────────────────────────
+
+/// GW4b: pai-gateway is a service, not a user command: beside pai-manager and
+/// pai-bff in /usr/libexec/private-ai, in the gateway's package.
+#[test]
+fn gw4b_pai_gateway_goes_to_libexec_in_the_gateway_package() {
+    assert_eq!(place("pai-gateway"), "usr/libexec/private-ai/pai-gateway");
+    assert_eq!(components::of(&place("pai-gateway")), Component::Gateway);
+}
+
+/// GW4b: the framework package phase names a missing pai-gateway in cargo's
+/// release dir, as it does the other framework executables.
+#[test]
+fn gw4b_the_framework_package_names_a_missing_pai_gateway() {
+    let left: Vec<&str> = CARGO_OUTPUTS
+        .into_iter()
+        .filter(|f| !f.ends_with("pai-gateway"))
+        .collect();
+    let root = build_root_with("gw4b-missing-gateway", &left, true);
+    assert_eq!(
+        missing_input(&root, Some(Product::Framework)),
+        Some(root.join("cargo-target/release/pai-gateway"))
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// GW4b: the gateway's package requires no other framework package, in
+/// either format: no Depends on a private-ai-framework package in the .deb,
+/// no Requires of one in the .rpm.
+#[test]
+fn gw4b_the_gateway_package_requires_no_other_framework_package() {
+    let f = fields_v(Component::Gateway, FW, &[], None);
+    let depends = depends_line(&f, "libc6 (>= 2.34)");
+    assert!(!depends.contains("private-ai-framework"), "{depends}");
+    let rpm = rpm_relations(&f);
+    for line in rpm.lines().filter(|l| l.starts_with("Requires")) {
+        assert!(!line.contains("private-ai-framework"), "{line}\n{rpm}");
+    }
+}
+
+/// GW4b: the gateway's .deb control names its own package.
+#[test]
+fn gw4b_the_gateway_deb_names_its_own_package() {
+    let f = fields_v(Component::Gateway, FW, &[], None);
+    let depends = depends_line(&f, "libc6 (>= 2.34)");
+    let text = deb_control(&f, "amd64", "Someone <a@b.c>", "1234", &depends);
+    assert!(
+        text.lines()
+            .any(|l| l == "Package: private-ai-framework-gateway"),
+        "{text}"
+    );
+}
+
+/// GW4b: gateway.ini is a `%config(noreplace)` file of the .rpm, as the PAM
+/// service of the core is, so an upgrade keeps an edited one.
+#[test]
+fn gw4b_the_gateway_ini_is_a_noreplace_config_in_the_rpm() {
+    let dir = std::env::temp_dir().join(format!("xtask-gw4b-rpm-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("etc/private-ai")).unwrap();
+    std::fs::write(dir.join("etc/private-ai/gateway.ini"), "[Gateway]\n").unwrap();
+    let f = fields_v(Component::Gateway, FW, &[], None);
+    let spec = rpm_spec(&f, "AGPL-3.0-or-later", "", &dir);
+    assert!(
+        spec.contains("%config(noreplace) /etc/private-ai/gateway.ini"),
+        "{spec}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// GW4b: the gateway is new in this release, so its package names no
+/// predecessor (no Obsoletes, Conflicts or Replaces of an older name).
+#[test]
+fn gw4b_the_gateway_names_no_predecessor_package() {
+    assert_eq!(old_package(Component::Gateway), None);
 }

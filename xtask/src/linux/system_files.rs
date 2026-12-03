@@ -9,7 +9,9 @@
 //! maintainer scripts that stop the running instances and start them
 //! again, which the engine's package ships; and the unit of the web
 //! service, the sysusers.d entry of its user and its maintainer scripts,
-//! which the `-bff` package ships. The engine's
+//! which the `-bff` package ships; and the unit, the sysusers.d entry and the
+//! bootstrap file `gateway.ini` of pai-gateway, which the `-gateway` package
+//! ships (shipped disabled). The engine's
 //! package also ships its defaults read-only, which its maintainer scripts
 //! copy into the engine's configuration directory when missing.
 
@@ -29,6 +31,13 @@ const MANAGER_SERVICE: &str = "private-ai-manager.service";
 const BFF_EXE: &str = "/usr/libexec/private-ai/pai-bff";
 /// The web service's unit.
 const BFF_SERVICE: &str = "private-ai-bff.service";
+/// Where the package places pai-gateway (`package::place`).
+const GATEWAY_EXE: &str = "/usr/libexec/private-ai/pai-gateway";
+/// The gateway's unit.
+const GATEWAY_SERVICE: &str = "private-ai-gateway.service";
+/// The gateway's bootstrap file, relative to the package root: a conffile,
+/// kept on upgrade (`Listen` and `Source`, ARCHITECTURE.md "The gateway (R11").
+pub const GATEWAY_CONFIG: &str = "etc/private-ai/gateway.ini";
 /// Every instance's unit, for systemctl.
 const INSTANCES: &str = "'llama.cpp@*.service'";
 /// Where the engine's scripts record the instances running before its files
@@ -100,6 +109,15 @@ pub fn files() -> Vec<(&'static str, String)> {
         ("usr/lib/sysusers.d/private-ai.conf", sysusers()),
         ("usr/lib/systemd/system/private-ai-bff.service", bff_unit()),
         ("usr/lib/sysusers.d/private-ai-bff.conf", bff_sysusers()),
+        (
+            "usr/lib/systemd/system/private-ai-gateway.service",
+            gateway_unit(),
+        ),
+        (
+            "usr/lib/sysusers.d/private-ai-gateway.conf",
+            gateway_sysusers(),
+        ),
+        (GATEWAY_CONFIG, gateway_config()),
         (
             "usr/share/private-ai/llama.cpp/server@default.ini",
             include_str!("../../../crates/core/defaults/server@default.ini").to_string(),
@@ -299,6 +317,69 @@ pub fn bff_unit() -> String {
     )
 }
 
+/// `private-ai-gateway.service`: pai-gateway, the OpenAI-compatible gateway.
+/// Its static system user, hardened as the web service is (the same
+/// directives, systemd.exec(5)), with no state directory and no writable
+/// path. Shipped disabled: nothing enables it.
+pub fn gateway_unit() -> String {
+    format!(
+        "{}# Local changes go in a drop-in: systemctl edit {GATEWAY_SERVICE}\n\
+         \n\
+         [Unit]\n\
+         Description=Private AI Framework gateway\n\
+         Wants=network-online.target\n\
+         After=network-online.target\n\
+         StartLimitIntervalSec=120\n\
+         StartLimitBurst=12\n\
+         \n\
+         [Service]\n\
+         Type=exec\n\
+         ExecStart={GATEWAY_EXE}\n\
+         User=private-ai-gateway\n\
+         Group=private-ai-gateway\n\
+         ProtectSystem=strict\n\
+         ProtectHome=yes\n\
+         PrivateTmp=yes\n\
+         RemoveIPC=yes\n\
+         NoNewPrivileges=yes\n\
+         RestrictSUIDSGID=yes\n\
+         CapabilityBoundingSet=\n\
+         PrivateDevices=yes\n\
+         ProtectKernelTunables=yes\n\
+         ProtectKernelModules=yes\n\
+         ProtectControlGroups=yes\n\
+         RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n\
+         Restart=on-failure\n\
+         RestartSec=5\n\
+         \n\
+         [Install]\n\
+         WantedBy=multi-user.target\n",
+        header_of(Component::Gateway, "#")
+    )
+}
+
+/// The sysusers.d entry of the gateway's user: no home, no shell, no group but
+/// its own (the account the manager checks for `GatewayConfig`).
+pub fn gateway_sysusers() -> String {
+    format!(
+        "{}\n\
+         u private-ai-gateway - \"Private AI Framework gateway\"\n",
+        header_of(Component::Gateway, "#")
+    )
+}
+
+/// `gateway.ini` as shipped: the two keys with the values pai-gateway takes
+/// when its file says nothing (`pai_core::gateway_cfg`), so the file loads and
+/// states them. A conffile: its comments are the administrator's to keep.
+fn gateway_config() -> String {
+    "# The gateway's bootstrap (ARCHITECTURE.md, \"The gateway (R11\"): the address it\n\
+     # listens on and where its backends come from. These are the defaults.\n\
+     [Gateway]\n\
+     Listen = 127.0.0.1:8591\n\
+     Source = manager\n"
+        .to_string()
+}
+
 /// The D-Bus policy of the manager's bus name.
 pub fn dbus_policy() -> String {
     format!(
@@ -475,6 +556,9 @@ pub fn deb_scripts(c: Component) -> Vec<(&'static str, String)> {
     if c == Component::Bff {
         return bff_deb_scripts();
     }
+    if c == Component::Gateway {
+        return gateway_deb_scripts();
+    }
     if c == Component::Llama {
         return engine_deb_scripts();
     }
@@ -604,6 +688,44 @@ fi
     vec![("postinst", postinst), ("prerm", prerm), ("postrm", postrm)]
 }
 
+/// The gateway's `.deb` maintainer scripts. Its user is created; the unit is
+/// reloaded and restarted on an upgrade only when it runs (`try-restart`), and
+/// disabled and stopped on removal only, never on an upgrade. Nothing enables it.
+fn gateway_deb_scripts() -> Vec<(&'static str, String)> {
+    let head =
+        "#!/bin/sh\nset -e\n# Generated by the package phase of private-ai-framework-gateway\n\
+                # (xtask/src/linux/system_files.rs), not edited.\n";
+    let postinst = format!(
+        r#"{head}if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ] ; then
+	systemd-sysusers ${{DPKG_ROOT:+--root="$DPKG_ROOT"}} private-ai-gateway.conf
+
+	if [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		if [ -n "$2" ]; then
+			systemctl --system try-restart {GATEWAY_SERVICE} >/dev/null || true
+		fi
+	fi
+fi
+"#
+    );
+    let prerm = format!(
+        r#"{head}if [ -z "$DPKG_ROOT" ] && [ "$1" = remove ] ; then
+	systemctl --system disable {GATEWAY_SERVICE} >/dev/null || true
+fi
+if [ -z "$DPKG_ROOT" ] && [ "$1" = remove ] && [ -d /run/systemd/system ] ; then
+	deb-systemd-invoke stop {GATEWAY_SERVICE} >/dev/null || true
+fi
+"#
+    );
+    let postrm = format!(
+        r#"{head}if [ "$1" = remove ] && [ -d /run/systemd/system ] ; then
+	systemctl --system daemon-reload >/dev/null || true
+fi
+"#
+    );
+    vec![("postinst", postinst), ("prerm", prerm), ("postrm", postrm)]
+}
+
 /// The test that opens a prerm's stop: before the package's files are
 /// replaced (deb-prerm(5): `upgrade`, `remove`, `deconfigure`), never in a
 /// chroot install or without systemd running.
@@ -723,8 +845,9 @@ fi
     vec![("postinst", postinst), ("prerm", prerm), ("postrm", postrm)]
 }
 
-/// Writes [`deb_scripts`] into `root/DEBIAN`, mode 0755, and for the core
-/// its PAM service with the `.deb` text, declared in `DEBIAN/conffiles`.
+/// Writes [`deb_scripts`] into `root/DEBIAN`, mode 0755, and the conffiles
+/// of the core (its PAM service, with the `.deb` text) and of the gateway
+/// (`gateway.ini`), declared in `DEBIAN/conffiles`.
 pub fn write_deb_scripts(root: &Path, c: Component) -> Result<()> {
     let scripts = deb_scripts(c);
     if scripts.is_empty() {
@@ -744,6 +867,12 @@ pub fn write_deb_scripts(root: &Path, c: Component) -> Result<()> {
             .with_context(|| format!("writing {}", p.display()))?;
         set_mode(&p, 0o644)?;
     }
+    if c == Component::Gateway {
+        let p = dir.join("conffiles");
+        std::fs::write(&p, format!("/{GATEWAY_CONFIG}\n"))
+            .with_context(|| format!("writing {}", p.display()))?;
+        set_mode(&p, 0o644)?;
+    }
     Ok(())
 }
 
@@ -751,7 +880,7 @@ pub fn write_deb_scripts(root: &Path, c: Component) -> Result<()> {
 pub fn deb_depends(c: Component) -> &'static str {
     // What dh_installsysusers adds for systemd-sysusers; deb-systemd-helper
     // and deb-systemd-invoke come with init-system-helpers, which is Essential.
-    if c == Component::Core || c == Component::Bff {
+    if matches!(c, Component::Core | Component::Bff | Component::Gateway) {
         "systemd | systemd-standalone-sysusers | systemd-sysusers"
     } else {
         ""
@@ -763,6 +892,9 @@ pub fn deb_depends(c: Component) -> &'static str {
 pub fn rpm_scriptlets(c: Component) -> String {
     if c == Component::Bff {
         return bff_rpm_scriptlets();
+    }
+    if c == Component::Gateway {
+        return gateway_rpm_scriptlets();
     }
     if c == Component::Llama {
         return engine_rpm_scriptlets();
@@ -854,6 +986,36 @@ if [ -d /run/systemd/system ]; then
     if systemctl is-enabled --quiet {BFF_SERVICE}; then
         systemctl restart {BFF_SERVICE} || :
     fi
+fi
+
+"#
+    )
+}
+
+/// The gateway's `.rpm` scriptlets: its user created, nothing enabled; an
+/// upgrade restarts it in %posttrans when it runs, and the removal stops it.
+fn gateway_rpm_scriptlets() -> String {
+    format!(
+        r#"%pre
+# An upgrade keeps the gateway running: %posttrans restarts it when it is active.
+
+%post
+systemd-sysusers private-ai-gateway.conf || :
+
+%preun
+if [ $1 -eq 0 ]; then
+    systemctl disable --now {GATEWAY_SERVICE} || :
+fi
+
+%postun
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || :
+fi
+
+%posttrans
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || :
+    systemctl try-restart {GATEWAY_SERVICE} || :
 fi
 
 "#

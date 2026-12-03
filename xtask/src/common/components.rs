@@ -5,6 +5,8 @@
 //! - `cli`: pai (the command line) and the benchmark method, which every
 //!   front end reads.
 //! - `bff`: pai-bff, the web service, and its systemd unit (Linux only).
+//! - `gateway`: pai-gateway, the OpenAI-compatible gateway, its systemd unit,
+//!   its sysusers.d entry and `gateway.ini` (Linux only, shipped disabled).
 //! - `core`: pai-manager with the system files of its service (its systemd
 //!   unit, the D-Bus and polkit policies, the sysusers.d entry) and
 //!   `cli.toml` (the texts every program prints); every other framework
@@ -49,10 +51,11 @@ pub enum Component {
     Rocm,
     Cuda,
     Vulkan,
+    Gateway,
 }
 
 impl Component {
-    pub const ALL: [Component; 7] = [
+    pub const ALL: [Component; 8] = [
         Component::Cli,
         Component::Bff,
         Component::Core,
@@ -60,6 +63,7 @@ impl Component {
         Component::Rocm,
         Component::Cuda,
         Component::Vulkan,
+        Component::Gateway,
     ];
     pub const RUNTIMES: [Component; 3] = [Component::Rocm, Component::Cuda, Component::Vulkan];
 
@@ -72,6 +76,7 @@ impl Component {
             Component::Rocm => "rocm",
             Component::Cuda => "cuda",
             Component::Vulkan => "vulkan",
+            Component::Gateway => "gateway",
         }
     }
 
@@ -129,6 +134,16 @@ pub fn of(rel: &str) -> Component {
         || path == "usr/lib/sysusers.d/private-ai-bff.conf"
     {
         return Component::Bff;
+    }
+    // The gateway: its binary, its unit, the sysusers.d entry of its user and
+    // its bootstrap file (`gateway.ini`, a conffile). Ahead of the rules that
+    // give the systemd and sysusers.d folders to the core.
+    if path == "usr/libexec/private-ai/pai-gateway"
+        || path == "usr/lib/systemd/system/private-ai-gateway.service"
+        || path == "usr/lib/sysusers.d/private-ai-gateway.conf"
+        || path == "etc/private-ai/gateway.ini"
+    {
+        return Component::Gateway;
     }
     // The version file of an engine or runtime package, in the folder the web
     // service reads: each belongs to the package its own name names, ahead of

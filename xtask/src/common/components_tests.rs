@@ -28,7 +28,10 @@ fn a_package_run_takes_the_components_of_the_product_it_names() {
         of_product(Some(Product::Llama)),
         vec![Llama, Rocm, Cuda, Vulkan]
     );
-    assert_eq!(of_product(Some(Product::Framework)), vec![Cli, Bff, Core]);
+    assert_eq!(
+        of_product(Some(Product::Framework)),
+        vec![Cli, Bff, Core, Gateway]
+    );
     assert_eq!(of_product(None), Component::ALL.to_vec());
 }
 
@@ -210,6 +213,7 @@ fn packages_carry_the_project_or_the_engine_name() {
             "llama.cpp-rocm",
             "llama.cpp-cuda",
             "llama.cpp-vulkan",
+            "private-ai-framework-gateway",
         ]
     );
     assert!(!names.contains(&"private-ai-framework-config".to_string()));
@@ -831,4 +835,72 @@ fn ds2_the_icon_goes_to_the_bff_package_at_any_size() {
         let rel = format!("usr/share/icons/hicolor/{px}/apps/org.privateai.Web.png");
         assert_eq!(of(&rel), Component::Bff, "{rel}");
     }
+}
+
+// ── GW4b: pai-gateway in the Linux packages (ARCHITECTURE.md, "The gateway (R11") ──
+
+/// The gateway is a framework package of its own, `private-ai-framework-gateway`,
+/// and one of the components a package run takes.
+#[test]
+fn gw4b_the_gateway_is_a_framework_package_of_its_own() {
+    assert_eq!(Component::Gateway.package(), "private-ai-framework-gateway");
+    assert_eq!(Component::Gateway.product(), Product::Framework);
+    assert!(Component::ALL.contains(&Component::Gateway));
+}
+
+/// The gateway's files go to its own package: the binary, its unit, its
+/// sysusers.d entry and `gateway.ini` under /etc/private-ai.
+#[test]
+fn gw4b_the_gateway_files_go_to_the_gateway_package() {
+    for rel in [
+        "usr/libexec/private-ai/pai-gateway",
+        "usr/lib/systemd/system/private-ai-gateway.service",
+        "usr/lib/sysusers.d/private-ai-gateway.conf",
+        "etc/private-ai/gateway.ini",
+    ] {
+        assert_eq!(of(rel), Component::Gateway, "{rel}");
+    }
+}
+
+/// The gateway's licence texts go to its own folder, which is its package's
+/// (each package carries the licence texts of what it ships).
+#[test]
+fn gw4b_the_gateway_licence_folder_is_its_own() {
+    assert_eq!(
+        of("usr/share/private-ai/licenses/gateway/README.txt"),
+        Component::Gateway
+    );
+}
+
+/// The gateway's package ships no web UI texts: only the bff's does.
+#[cfg(target_os = "linux")]
+#[test]
+fn gw4b_the_gateway_package_ships_no_web_ui_texts() {
+    use crate::common::licenses::component_ships_web_ui;
+    assert!(!component_ships_web_ui(Component::Gateway));
+}
+
+/// macOS carries no gateway: the build copies only pai next to llama-server,
+/// and the macOS package and install phases name no pai-gateway (GW8 adds it).
+#[test]
+fn gw4b_no_macos_package_carries_pai_gateway() {
+    use crate::common::configurator::NEXT_TO_SERVER;
+    assert!(
+        !NEXT_TO_SERVER.contains(&"pai-gateway"),
+        "pai-gateway copied next to llama-server: {NEXT_TO_SERVER:?}"
+    );
+    for (name, text) in [
+        ("macos/package.rs", include_str!("../macos/package.rs")),
+        ("macos/install.rs", include_str!("../macos/install.rs")),
+    ] {
+        assert!(!text.contains("pai-gateway"), "{name} names pai-gateway");
+    }
+}
+
+/// Windows carries no gateway yet: the framework's MSI takes the binaries of
+/// `CARGO_EXES`, which names no pai-gateway.exe (GW8 adds it).
+#[test]
+fn gw4b_no_windows_installer_carries_pai_gateway() {
+    use crate::common::msi::CARGO_EXES;
+    assert!(!CARGO_EXES.contains(&"pai-gateway.exe"), "{CARGO_EXES:?}");
 }

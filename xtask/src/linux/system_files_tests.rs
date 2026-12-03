@@ -101,12 +101,16 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
         DEFAULT_INSTANCES,
         TMPFILES,
         CORE_TMPFILES,
+        GATEWAY_UNIT,
+        GATEWAY_SYSUSERS,
+        GATEWAY_INI,
     ];
     want.sort();
     assert_eq!(paths, want);
     for (path, text) in &got {
         let owner = match *path {
             BFF_UNIT | BFF_SYSUSERS => Component::Bff,
+            GATEWAY_UNIT | GATEWAY_SYSUSERS | GATEWAY_INI => Component::Gateway,
             INSTANCE_UNIT
             | DEFAULT_SERVER
             | DEFAULT_MODELS
@@ -124,6 +128,9 @@ fn the_system_files_go_to_their_directories_in_their_packages() {
             POLKIT_POLICY => polkit_policy(),
             POLKIT_RULES => polkit_rules(),
             BFF_UNIT => bff_unit(),
+            GATEWAY_UNIT => gateway_unit(),
+            GATEWAY_SYSUSERS => gateway_sysusers(),
+            GATEWAY_INI => gateway_config(),
             BFF_SYSUSERS
             | DEFAULT_SERVER
             | DEFAULT_MODELS
@@ -164,7 +171,12 @@ fn staging_writes_every_system_file_and_the_split_gives_them_to_their_packages()
     let into = dir.join("into");
     assert_eq!(
         components::split(&stage_dir, &into).unwrap(),
-        [Component::Bff, Component::Core, Component::Llama]
+        [
+            Component::Bff,
+            Component::Core,
+            Component::Llama,
+            Component::Gateway
+        ]
     );
     for (path, _) in files() {
         let owner = components::of(path).suffix();
@@ -1907,6 +1919,9 @@ fn the_system_files_and_scripts_name_the_core_package() {
             ![
                 BFF_UNIT,
                 BFF_SYSUSERS,
+                GATEWAY_UNIT,
+                GATEWAY_SYSUSERS,
+                GATEWAY_INI,
                 INSTANCE_UNIT,
                 TARGET_UNIT,
                 DEFAULT_SERVER,
@@ -3822,4 +3837,415 @@ fn assert_no_removal_but(allowed: &[String], text: &str, label: &str) {
             );
         }
     }
+}
+
+// ── GW4b: pai-gateway's unit, sysusers entry, gateway.ini and scripts ──
+
+const GATEWAY_UNIT: &str = "usr/lib/systemd/system/private-ai-gateway.service";
+const GATEWAY_SYSUSERS: &str = "usr/lib/sysusers.d/private-ai-gateway.conf";
+const GATEWAY_INI: &str = "etc/private-ai/gateway.ini";
+
+/// The deb maintainer script `name` of the gateway's package.
+fn gateway_deb(name: &str) -> String {
+    deb_scripts(Component::Gateway)
+        .into_iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, text)| text)
+        .unwrap_or_else(|| panic!("the gateway's package has no {name}"))
+}
+
+/// The lines of a maintainer script that are not comments.
+fn code_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+/// The body of one rpm scriptlet, `tag` being its header line (`%post\n`).
+fn rpm_block<'a>(text: &'a str, tag: &str) -> &'a str {
+    let at = text
+        .find(tag)
+        .unwrap_or_else(|| panic!("{tag:?} missing:\n{text}"));
+    let rest = &text[at + tag.len()..];
+    &rest[..rest.find("\n%").unwrap_or(rest.len())]
+}
+
+/// GW4b: the gateway ships its unit and the sysusers.d entry of its user.
+#[test]
+fn gw4b_the_gateway_ships_its_unit_and_its_sysusers_entry() {
+    assert!(file(GATEWAY_UNIT).contains("[Service]"), "{GATEWAY_UNIT}");
+    assert!(file(GATEWAY_SYSUSERS).contains("u private-ai-gateway "));
+}
+
+/// GW4b: the gateway runs as its own static user and group.
+#[test]
+fn gw4b_the_gateway_unit_runs_as_the_gateway_user() {
+    let unit = file(GATEWAY_UNIT);
+    let service = section(&unit, "[Service]");
+    assert!(service.contains(&"User=private-ai-gateway"), "{unit}");
+    assert!(service.contains(&"Group=private-ai-gateway"), "{unit}");
+}
+
+/// GW4b: the unit starts the binary where the package places it.
+#[test]
+fn gw4b_the_gateway_unit_runs_pai_gateway_where_the_package_places_it() {
+    let unit = file(GATEWAY_UNIT);
+    assert!(
+        section(&unit, "[Service]").contains(&"ExecStart=/usr/libexec/private-ai/pai-gateway"),
+        "{unit}"
+    );
+}
+
+/// GW4b: the gateway's hardening is the bff's: every directive of the bff
+/// unit's hardening is in the gateway unit with the same value.
+#[test]
+fn gw4b_the_gateway_unit_has_the_bff_hardening() {
+    let bff = file(BFF_UNIT);
+    let gateway = file(GATEWAY_UNIT);
+    let service = section(&gateway, "[Service]");
+    let mut checked = 0;
+    for line in section(&bff, "[Service]") {
+        let key = line.split('=').next().unwrap_or("");
+        let hardening = [
+            "Protect",
+            "Private",
+            "Restrict",
+            "NoNew",
+            "RemoveIPC",
+            "CapabilityBoundingSet",
+        ]
+        .iter()
+        .any(|p| key.starts_with(p));
+        if hardening {
+            checked += 1;
+            assert!(
+                service.contains(&line),
+                "{line} is not in the gateway unit:\n{gateway}"
+            );
+        }
+    }
+    assert!(
+        checked >= 10,
+        "the bff unit's hardening was not read ({checked} lines)"
+    );
+}
+
+/// GW4b: the gateway writes no file: no directory of its own, no writable path.
+#[test]
+fn gw4b_the_gateway_unit_grants_no_writable_path() {
+    let unit = file(GATEWAY_UNIT);
+    for key in [
+        "ReadWritePaths=",
+        "ReadWriteDirectories=",
+        "StateDirectory=",
+        "CacheDirectory=",
+        "LogsDirectory=",
+    ] {
+        assert!(
+            !section(&unit, "[Service]")
+                .iter()
+                .any(|l| l.starts_with(key)),
+            "{key} in the gateway unit:\n{unit}"
+        );
+    }
+}
+
+/// GW4b: a failure restarts the gateway after 5 s (`Restart=on-failure`).
+#[test]
+fn gw4b_the_gateway_unit_restarts_on_failure_after_five_seconds() {
+    let unit = file(GATEWAY_UNIT);
+    let service = section(&unit, "[Service]");
+    assert!(service.contains(&"Restart=on-failure"), "{unit}");
+    assert!(service.contains(&"RestartSec=5"), "{unit}");
+}
+
+/// GW4b: the restarts are bounded, 12 starts in 120 s, in the [Unit] section
+/// (systemd.unit(5) lists StartLimitIntervalSec= and StartLimitBurst= there).
+#[test]
+fn gw4b_the_gateway_unit_bounds_its_starts_to_twelve_in_120_seconds() {
+    let unit = file(GATEWAY_UNIT);
+    let unit_section = section(&unit, "[Unit]");
+    assert!(
+        unit_section.contains(&"StartLimitIntervalSec=120"),
+        "{unit}"
+    );
+    assert!(unit_section.contains(&"StartLimitBurst=12"), "{unit}");
+}
+
+/// GW4b: the gateway waits for the network, the one that a LAN address needs.
+#[test]
+fn gw4b_the_gateway_unit_waits_for_the_network() {
+    let unit = file(GATEWAY_UNIT);
+    let unit_section = section(&unit, "[Unit]");
+    assert!(
+        unit_section.contains(&"Wants=network-online.target"),
+        "{unit}"
+    );
+    assert!(
+        unit_section.contains(&"After=network-online.target"),
+        "{unit}"
+    );
+}
+
+/// GW4b: nothing enables or starts the gateway at install or upgrade: it is
+/// shipped disabled, and its deb postinst and rpm %post leave it so.
+#[test]
+fn gw4b_the_gateway_is_shipped_disabled() {
+    for line in code_lines(&gateway_deb("postinst")) {
+        assert!(
+            !line.contains("enable") && !line.contains(" start "),
+            "the deb postinst enables or starts it: {line}"
+        );
+    }
+    let rpm = rpm_scriptlets(Component::Gateway);
+    for line in code_lines(rpm_block(&rpm, "%post\n")) {
+        assert!(
+            !line.contains("enable") && !line.contains(" start "),
+            "the rpm %post enables or starts it: {line}"
+        );
+    }
+}
+
+/// GW4b: an upgrade restarts the gateway only if it is active: the deb
+/// postinst runs `try-restart`, which starts nothing that is stopped.
+#[test]
+fn gw4b_a_deb_upgrade_try_restarts_the_gateway() {
+    let postinst = gateway_deb("postinst");
+    assert!(
+        postinst.contains("try-restart") && postinst.contains("private-ai-gateway"),
+        "{postinst}"
+    );
+}
+
+/// GW4b: the same for the rpm: %posttrans runs `try-restart` on the gateway.
+#[test]
+fn gw4b_an_rpm_upgrade_try_restarts_the_gateway() {
+    let rpm = rpm_scriptlets(Component::Gateway);
+    let posttrans = rpm_block(&rpm, "%posttrans\n");
+    assert!(
+        posttrans.contains("try-restart") && posttrans.contains("private-ai-gateway"),
+        "{rpm}"
+    );
+}
+
+/// GW4b: an upgrade does not stop the gateway before its postinst or %posttrans
+/// restarts it: the deb prerm names no upgrade and the rpm %pre stops nothing,
+/// or a stopped gateway would not be restarted.
+#[test]
+fn gw4b_an_upgrade_does_not_stop_the_gateway() {
+    assert!(
+        !gateway_deb("prerm").contains("upgrade"),
+        "{}",
+        gateway_deb("prerm")
+    );
+    let rpm = rpm_scriptlets(Component::Gateway);
+    assert!(!rpm_block(&rpm, "%pre\n").contains("stop"), "{rpm}");
+}
+
+/// GW4b: removing the package stops the gateway (the deb prerm, the rpm %preun).
+#[test]
+fn gw4b_removing_the_package_stops_the_gateway() {
+    let prerm = gateway_deb("prerm");
+    assert!(
+        prerm.contains("stop") && prerm.contains("private-ai-gateway") && prerm.contains("remove"),
+        "{prerm}"
+    );
+    let rpm = rpm_scriptlets(Component::Gateway);
+    let preun = rpm_block(&rpm, "%preun\n");
+    assert!(
+        preun.contains("stop private-ai-gateway")
+            || preun.contains("disable --now private-ai-gateway"),
+        "{rpm}"
+    );
+}
+
+/// GW4b: gateway.ini is a conffile of the deb (DEBIAN/conffiles), so an
+/// upgrade keeps an edited one.
+#[test]
+fn gw4b_the_gateway_ini_is_a_deb_conffile() {
+    let dir = std::env::temp_dir().join(format!("xtask-gw4b-conffile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    write_deb_scripts(&dir, Component::Gateway).unwrap();
+    let conffiles = std::fs::read_to_string(dir.join("DEBIAN/conffiles"))
+        .unwrap_or_else(|e| panic!("no DEBIAN/conffiles: {e}"));
+    assert!(
+        conffiles
+            .lines()
+            .any(|l| l == "/etc/private-ai/gateway.ini"),
+        "{conffiles}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// GW4b: gateway.ini is staged as a plain 0644 file of its package.
+#[test]
+fn gw4b_the_gateway_ini_is_staged_as_a_0644_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("xtask-gw4b-mode-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    stage(&dir).unwrap();
+    let mode = std::fs::metadata(dir.join(GATEWAY_INI))
+        .unwrap_or_else(|e| panic!("{GATEWAY_INI} not staged: {e}"))
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o644);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// GW4b: gateway.ini holds one `[Gateway]` section and nothing but its two
+/// keys, `Listen` and `Source` (ARCHITECTURE.md: "Nothing else").
+#[test]
+fn gw4b_the_gateway_ini_holds_only_listen_and_source() {
+    let text = file(GATEWAY_INI);
+    let lines = code_lines(&text);
+    assert_eq!(lines.first(), Some(&"[Gateway]"), "{text}");
+    assert_eq!(
+        lines.iter().filter(|l| l.starts_with('[')).count(),
+        1,
+        "{text}"
+    );
+    for line in &lines[1..] {
+        let key = line.split('=').next().unwrap_or("").trim();
+        assert!(
+            matches!(key, "Listen" | "Source"),
+            "{key} in gateway.ini:\n{text}"
+        );
+    }
+}
+
+/// GW4b: the sysusers.d entry creates exactly the account the manager checks
+/// for `GatewayConfig` (`GATEWAY_USER` in manager dbus.rs), and no other user.
+#[test]
+fn gw4b_the_gateway_sysusers_creates_the_account_the_manager_checks() {
+    assert!(
+        DBUS_RS.contains("const GATEWAY_USER: &str = \"private-ai-gateway\";"),
+        "the manager names another gateway account"
+    );
+    let text = file(GATEWAY_SYSUSERS);
+    let users: Vec<&str> = code_lines(&text)
+        .into_iter()
+        .filter(|l| l.starts_with("u "))
+        .collect();
+    assert_eq!(users.len(), 1, "{text}");
+    assert!(users[0].starts_with("u private-ai-gateway "), "{text}");
+}
+
+/// GW4b: the gateway's account is in no group of its own choosing: no
+/// membership (`m`) and no extra group (`g`) in its sysusers.d entry.
+#[test]
+fn gw4b_the_gateway_account_joins_no_other_group() {
+    let text = file(GATEWAY_SYSUSERS);
+    for line in code_lines(&text) {
+        assert!(
+            !line.starts_with("m ") && !line.starts_with("g "),
+            "{line} in the gateway's sysusers.d entry:\n{text}"
+        );
+    }
+}
+
+/// The nearest `if` line above the first line holding `needle` (empty when
+/// there is none): the condition the line runs under.
+fn enclosing_if<'a>(text: &'a str, needle: &str) -> &'a str {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} missing:\n{text}"));
+    lines[..at]
+        .iter()
+        .rev()
+        .find(|l| l.trim_start().starts_with("if "))
+        .copied()
+        .unwrap_or("")
+}
+
+/// GW4b: removing the package disables the gateway, so it does not start at
+/// the next boot; the deb prerm does it under a remove-only condition, not
+/// under the /run/systemd/system test that guards the stop.
+#[test]
+fn gw4b_the_deb_prerm_disables_the_gateway_on_remove_only() {
+    let prerm = gateway_deb("prerm");
+    let disable = code_lines(&prerm)
+        .into_iter()
+        .find(|l| l.contains("disable") && l.contains("private-ai-gateway"))
+        .unwrap_or_else(|| panic!("the deb prerm does not disable the gateway:\n{prerm}"));
+    let condition = enclosing_if(&prerm, disable);
+    assert!(
+        condition.contains("remove"),
+        "{disable} runs under {condition:?}:\n{prerm}"
+    );
+    assert!(
+        !condition.contains("upgrade"),
+        "{disable} runs on upgrade:\n{prerm}"
+    );
+    assert!(
+        !condition.contains("/run/systemd/system"),
+        "{disable} is under the /run/systemd/system test:\n{prerm}"
+    );
+}
+
+/// GW4b: the deb prerm stops the gateway on remove, under a remove-only
+/// condition (`deb-systemd-invoke stop` and `systemctl stop` both pass).
+#[test]
+fn gw4b_the_deb_prerm_stops_the_gateway_on_remove() {
+    let prerm = gateway_deb("prerm");
+    let stop = code_lines(&prerm)
+        .into_iter()
+        .find(|l| l.contains("stop") && l.contains("private-ai-gateway"))
+        .unwrap_or_else(|| panic!("the deb prerm does not stop the gateway:\n{prerm}"));
+    let condition = enclosing_if(&prerm, stop);
+    assert!(
+        condition.contains("remove") && !condition.contains("upgrade"),
+        "{condition:?}\n{prerm}"
+    );
+}
+
+/// GW4b: the deb postinst restarts the gateway only on an upgrade: its
+/// `try-restart` sits under the `-n "$2"` test, which is false on a first
+/// install (no old version named), so a fresh install starts nothing.
+#[test]
+fn gw4b_the_deb_postinst_restarts_only_when_an_old_version_is_named() {
+    let postinst = gateway_deb("postinst");
+    let condition = enclosing_if(&postinst, "try-restart");
+    assert!(
+        condition.contains(r#"-n "$2""#),
+        "{condition:?}:\n{postinst}"
+    );
+}
+
+/// GW4b: the shipped gateway.ini states pai-gateway's own defaults, the
+/// values `pai_core::gateway_cfg` takes when its file says nothing (xtask
+/// does not link pai-core, so the defaults are read from its source).
+#[test]
+fn gw4b_the_shipped_gateway_ini_states_pai_gateways_defaults() {
+    const GATEWAY_CFG_RS: &str = include_str!("../../../crates/core/src/gateway_cfg.rs");
+    assert!(
+        GATEWAY_CFG_RS.contains("Ipv4Addr::LOCALHOST,\n    8591,"),
+        "pai-core's default Listen is no longer 127.0.0.1:8591"
+    );
+    assert!(
+        GATEWAY_CFG_RS.contains("let mut source = Source::Manager;"),
+        "pai-core's default Source is no longer manager"
+    );
+    let text = file(GATEWAY_INI);
+    let lines = code_lines(&text);
+    assert!(lines.contains(&"Listen = 127.0.0.1:8591"), "{lines:?}");
+    assert!(lines.contains(&"Source = manager"), "{lines:?}");
+}
+
+/// GW4b: the last removal of the rpm disables the gateway and stops it at
+/// once (`disable --now`), in the `$1 -eq 0` branch, so a removed gateway
+/// neither runs nor starts at the next boot; an upgrade (`$1` of 1 or more)
+/// leaves it as it is.
+#[test]
+fn gw4b_the_rpm_preun_disables_and_stops_the_gateway_on_the_last_removal() {
+    let rpm = rpm_scriptlets(Component::Gateway);
+    let preun = rpm_block(&rpm, "%preun\n");
+    assert!(preun.contains("disable --now private-ai-gateway"), "{rpm}");
+    assert!(
+        enclosing_if(preun, "disable --now").contains("$1 -eq 0"),
+        "the rpm %preun disables the gateway outside the $1 -eq 0 branch:\n{rpm}"
+    );
 }

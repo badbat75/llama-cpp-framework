@@ -443,6 +443,7 @@ fn the_linux_component_that_ships_the_web_ui_is_the_bff() {
     for component in Component::ALL {
         let expected = match component {
             Component::Cli => false,
+            Component::Gateway => false, // GW4b STUB
             Component::Bff => true,
             Component::Core => false,
             Component::Llama => false,
