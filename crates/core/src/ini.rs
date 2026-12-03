@@ -99,6 +99,73 @@ pub fn parse_sections(text: &str) -> Vec<Section> {
     out
 }
 
+/// A line `strict_sections` refuses: the section it is in and the key on it,
+/// both empty when the line names none. Neither carries a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrictError {
+    pub section: String,
+    pub key: String,
+}
+
+/// The sections of [`strict_sections`]: each name with its key lines in file order.
+pub type StrictSections = Vec<(String, Vec<(String, String)>)>;
+
+/// A strict read of INI text, for the files that refuse what they cannot read
+/// (`gateway.ini`, `gateway-keys.ini`): a byte-order mark is dropped; blank
+/// lines and comments are skipped; a `[name]` header ends its line; every other
+/// line is `key = value` inside a section, the value kept whole: no `;` or `#`
+/// cut (so `Listen = x ; note` is a value with a comment in it, refused by the
+/// caller, never read as `x`), and no trim beyond the one separator space after
+/// the `=`, so a value with a space at either end comes back with it. A key outside a section, a
+/// line with no `=`, an empty key, or a key given twice in one section is an
+/// error. The sections come in file order; a repeated section is kept as its
+/// own entry for the caller to refuse.
+pub fn strict_sections(text: &str) -> Result<StrictSections, StrictError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut sections: StrictSections = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with([';', '#']) {
+            continue;
+        }
+        if let Some(header) = t.strip_prefix('[') {
+            let name = header
+                .strip_suffix(']')
+                .filter(|name| !name.contains(['[', ']']))
+                .ok_or(StrictError {
+                    section: String::new(),
+                    key: String::new(),
+                })?;
+            sections.push((name.trim().to_string(), Vec::new()));
+            continue;
+        }
+        let Some((name, keys)) = sections.last_mut() else {
+            let key = line.split_once('=').map_or("", |(key, _)| key).trim();
+            return Err(StrictError {
+                section: String::new(),
+                key: key.to_string(),
+            });
+        };
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(StrictError {
+                section: name.clone(),
+                key: String::new(),
+            });
+        };
+        let key = key.trim();
+        if key.is_empty() || keys.iter().any(|(seen, _)| seen == key) {
+            return Err(StrictError {
+                section: name.clone(),
+                key: key.to_string(),
+            });
+        }
+        // One space after the `=` is the separator; any other space is the value's.
+        let value = value.strip_prefix(' ').unwrap_or(value);
+        keys.push((key.to_string(), value.to_string()));
+    }
+    Ok(sections)
+}
+
 /// The named section's key lines, in the order the file has them, each read as
 /// `parse_sections` reads it; nothing when the file has no such section.
 /// `parse_sections` puts a section's keys in a map, sorted: a writer that

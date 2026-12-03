@@ -1,0 +1,79 @@
+//! The gateway's bootstrap file, `gateway.ini` (ARCHITECTURE.md, "The gateway
+//! (R11", "Bootstrap"): its `[Gateway]` section only, with `Listen` and
+//! `Source`. Everything else (keys, backends, instances) is the source's: the
+//! manager's records, not this file. Pure: the caller reads the file and passes
+//! its text.
+
+use crate::ini;
+use std::net::SocketAddr;
+
+#[cfg(test)]
+#[path = "gateway_cfg_tests.rs"]
+mod tests;
+
+/// The address the gateway listens at when its file says nothing.
+pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::new(
+    std::net::Ipv4Addr::LOCALHOST,
+    8591,
+));
+
+/// The one section the file may hold.
+const GATEWAY: &str = "Gateway";
+
+/// Where the gateway takes its backends from. `Manager` alone until step 14
+/// adds `director`, which is refused until then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Manager,
+}
+
+/// The gateway's bootstrap settings as its file gives them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub listen: SocketAddr,
+    pub source: Source,
+}
+
+/// A section or key that fails a rule. It names the section and the key,
+/// never a value a secret could sit in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError {
+    pub section: String,
+    pub key: String,
+}
+
+/// A refusal naming `[section]` and `key`.
+fn refused(section: &str, key: &str) -> ConfigError {
+    ConfigError {
+        section: section.to_string(),
+        key: key.to_string(),
+    }
+}
+
+/// Parses the text of `gateway.ini`. A bad section or key is an error, never
+/// skipped: a leftover must not look applied.
+pub fn parse(text: &str) -> Result<Config, ConfigError> {
+    let sections = ini::strict_sections(text).map_err(|e| refused(&e.section, &e.key))?;
+    let mut listen = DEFAULT_LISTEN;
+    let mut source = Source::Manager;
+    for (index, (name, keys)) in sections.iter().enumerate() {
+        if name != GATEWAY || index > 0 {
+            return Err(refused(name, ""));
+        }
+        for (key, value) in keys {
+            match key.as_str() {
+                "Listen" => {
+                    listen = value.parse().map_err(|_| refused(GATEWAY, "Listen"))?;
+                }
+                "Source" => {
+                    source = match value.as_str() {
+                        "manager" => Source::Manager,
+                        _ => return Err(refused(GATEWAY, "Source")),
+                    };
+                }
+                other => return Err(refused(GATEWAY, other)),
+            }
+        }
+    }
+    Ok(Config { listen, source })
+}
