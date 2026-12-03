@@ -351,9 +351,9 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
     en('theme-dark'),
     en('session-sign-out'),
     en('nav-overview'),
+    en('nav-this-node'),
     'default',
     'coder',
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),

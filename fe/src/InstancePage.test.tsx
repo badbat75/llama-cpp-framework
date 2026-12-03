@@ -1111,12 +1111,12 @@ const SHELL = [
   en('theme-dark'),
   en('session-sign-out'),
   en('nav-overview'),
+  en('nav-this-node'),
   'default',
   'coder',
   // Brief 20 (20 N.7): Node info sits in the host list, after its instances,
   // and fe/briefs/02-models.md 2a criterion 1 keeps Model profiles after it,
   // where brief 16 (17a.2) puts the new Server profiles before them.
-  en('nav-node'),
   // Brief 26 (26.1): Instance profiles leads the Profiles group.
   en('nav-instance-profiles'),
   en('nav-server-profiles'),

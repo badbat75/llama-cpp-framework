@@ -61,24 +61,7 @@ const SHAPES: Record<string, Shape[]> = {
     ['rect', { x: '2', y: '14', width: '20', height: '8', rx: '2' }],
     ['rect', { x: '4', y: '2', width: '16', height: '12', rx: '2' }],
   ],
-  // 18 AN.6: the Node info entry. The path data is lucide-static 1.74.0
-  // icons/cpu.svg, as the brief names it.
-  cpu: [
-    ['path', { d: 'M12 20v2' }],
-    ['path', { d: 'M12 2v2' }],
-    ['path', { d: 'M17 20v2' }],
-    ['path', { d: 'M17 2v2' }],
-    ['path', { d: 'M2 12h2' }],
-    ['path', { d: 'M2 17h2' }],
-    ['path', { d: 'M2 7h2' }],
-    ['path', { d: 'M20 12h2' }],
-    ['path', { d: 'M20 17h2' }],
-    ['path', { d: 'M20 7h2' }],
-    ['path', { d: 'M7 20v2' }],
-    ['path', { d: 'M7 2v2' }],
-    ['rect', { x: '4', y: '4', width: '16', height: '16', rx: '2' }],
-    ['rect', { x: '8', y: '8', width: '8', height: '8', rx: '1' }],
-  ],
+  // The cpu entry left the shapes block with the Node info entry (34 NL.10).
   house: [
     ['path', { d: 'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8' }],
     [
@@ -334,7 +317,7 @@ test.each(NAMES)(
 
 // ── H8a.2: the nav ────────────────────────────────────────────────────────
 
-test('H8a.2: the Overview link holds Icon house then its text, the Server profiles link Icon server (17a.2), the Instance profiles link Icon box (26.1), the Model profiles link Icon layers, the Node info link Icon cpu, the About link Icon info, each instance link Icon box, the host label Icon computer, and the names by role are unchanged', async () => {
+test('H8a.2: the Overview link holds Icon house then its text, the Server profiles link Icon server (17a.2), the Instance profiles link Icon box (26.1), the Model profiles link Icon layers, the host link Icon computer (34 NL.2), the About link Icon info, each instance link Icon box, and the names by role are unchanged', async () => {
   openApp()
   const nav = await screen.findByRole('navigation', { name: en('nav-label') })
   await within(nav).findByRole('link', { name: 'default' })
@@ -373,19 +356,17 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
     before(serverProfiles, profiles),
     '17a.2: Server profiles sits before Model profiles',
   ).toBe(true)
-  const node = within(nav).getByRole('link', { name: en('nav-node') })
-  expectIcon(node, 'cpu', 'the Node info link (18 AN.6)')
-  expect(text(node), 'and its name').toBe(en('nav-node'))
+  // Brief 34 (NL.2): the host link is the node's name, with the computer icon.
+  const node = within(nav).getByRole('link', { name: en('nav-this-node') })
+  expectIcon(node, 'computer', 'the host link (34 NL.2)')
+  expect(text(node), 'and its name').toBe(en('nav-this-node'))
   const about = within(nav).getByRole('link', { name: en('nav-about') })
   expectIcon(about, 'info', 'the About link (13 N.6)')
   expect(text(about), 'and its name').toBe(en('nav-about'))
   expect(
-    before(node, about),
-    'Node info comes before About: it is in the host list, About in the last one (20 N.7, 20 N.9)',
+    before(node, instanceProfiles),
+    'the node link leads the Nodes group, before the Profiles group (34 NL.1)',
   ).toBe(true)
-  const host = nav.querySelector('#nav-host')
-  expect(host, '20 N.4: the host label of the Nodes group').not.toBeNull()
-  expectIcon(host!, 'computer', 'the host label (20 N.4)')
   for (const id of ['default', 'coder']) {
     const link = within(nav).getByRole('link', { name: id })
     expect(text(link), `the instance link ${id} keeps its id as its text`).toBe(
@@ -396,8 +377,8 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   }
   expect(
     nav.querySelectorAll('svg.icon').length,
-    'nine icons in the nav: Overview, the host label, the two instance links, Node info, Instance profiles, Server profiles, Model profiles, About (20 N.4, N.5, N.7, N.8, N.9, 17a.2, 26.1)',
-  ).toBe(9)
+    'eight icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, About (20 N.5, N.8, N.9, 17a.2, 26.1)',
+  ).toBe(8)
 })
 
 // ── H8a.3: the banner ─────────────────────────────────────────────────────
@@ -525,9 +506,9 @@ test.each([
   // Brief 20 (20 N.4, N.5): the nav gains the host label's computer and one
   // box per instance link; brief 16 (17a.2) the Server profiles entry's
   // server; brief 26 (26.1) the Instance profiles entry's box. The signed-in
-  // nav draws nine: Overview, the host, its two instances, Node info, Instance
-  // profiles, Server profiles, Model profiles, About (as H8a.2).
-  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 9 },
+  // nav draws eight: Overview, the host (computer, 34 NL.2), its two instances,
+  // Instance profiles, Server profiles, Model profiles, About (as H8a.2).
+  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 8 },
   // 09 S1a.4: signed out there is no nav, so the nav has no icon to sweep and
   // the banner has the theme icon only.
   {

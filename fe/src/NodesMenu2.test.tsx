@@ -227,38 +227,41 @@ function expectShape(link: Element, name: string, what: string): void {
   ).toEqual(LUCIDE[name]!)
 }
 
-// ── 20 N.7: Node info, at the end of the host's list ────────────────────────
+// ── 20 N.7, as brief 34 (NL.1, NL.5) amends it: the node link leads the host ─
 
-test('20 N.7: the host list ends with the Node info link, its cpu icon first, its text nav-node, the Profiles group after the host', async () => {
+test('34 NL.1 (20 N.7 amended): the host link is the first item of the Nodes list, its text the host name, and the instance list follows it, in the manager order', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
-  const list = hostList(nav)
-  expect(list, 'the host list is there').not.toBeNull()
-  const items = Array.from(list!.children)
-  const last = items[items.length - 1]!
-  expect(last.tagName.toLowerCase(), 'Node info is the last item').toBe('li')
-  const links = Array.from(list!.querySelectorAll('a'))
-  const node = links[links.length - 1]!
+  const host = byId('nav-host')!
+  expect(host.tagName.toLowerCase(), 'a link, not a paragraph').toBe('a')
+  expect(host.getAttribute('href'), 'the node page').toBe('#/node')
+  expect(words(host), 'the text is the host name').toBe(VERSION_HOST.name)
+  expectShape(
+    host,
+    'computer',
+    'the host link keeps its computer icon (34 NL.2)',
+  )
   expect(
-    node.getAttribute('href'),
-    'the address is unchanged (decision 4)',
-  ).toBe('#/node')
-  expect(words(node), 'the text is nav-node').toBe(en('nav-node'))
-  expect(node.getAttribute('aria-label'), 'named by its text').toBeNull()
-  expectShape(node, 'cpu', 'Node info keeps its cpu icon (decision 7)')
+    navLinks(nav).map((a) => a.getAttribute('href')),
+    'the node link, then the instance links in the manager order',
+  ).toEqual([
+    '#/',
+    '#/node',
+    '#/instances/default',
+    '#/instances/coder',
+    '#/profiles/instance',
+    '#/profiles/server',
+    '#/profiles/model',
+    '#/about',
+  ])
   expect(
-    links.map((a) => a.getAttribute('href')),
-    'the instance links first, in the manager order, Node info last',
-  ).toEqual(['#/instances/default', '#/instances/coder', '#/node'])
-  const groups = Array.from(nav.querySelectorAll(':scope > ul'))
-  expect(
-    groups[groups.length - 1]!.contains(node),
-    'Node info is NOT in the nav last list: it moved into the host list',
-  ).toBe(false)
+    within(nav).getByRole('list', { name: VERSION_HOST.name }),
+    'the instance list is named by the host link',
+  ).toBe(hostList(nav))
 })
 
-test('20 N.7: the Node info link carries aria-current="page" on #/node and none on the other pages, and the page still answers with its h1', async () => {
+test('34 NL.5 (20 N.7 amended): the host link carries aria-current="page" on #/node and none on the other pages, and the page still answers with its h1', async () => {
   const { nav } = await open({ version: VERSION_HOST, node: NODE })
-  const node = () => within(nav).getByRole('link', { name: en('nav-node') })
+  const node = () => within(nav).getByRole('link', { name: VERSION_HOST.name })
   expect(node().hasAttribute('aria-current'), 'not on the Overview').toBe(false)
   for (const hash of ['#/instances/default', '#/profiles/model', '#/about']) {
     navigate(hash)
@@ -266,7 +269,7 @@ test('20 N.7: the Node info link carries aria-current="page" on #/node and none 
     expect(node().hasAttribute('aria-current'), `not on ${hash}`).toBe(false)
   }
   navigate('#/node')
-  await screen.findByRole('heading', { level: 1, name: en('node-title') })
+  await screen.findByRole('heading', { level: 1, name: VERSION_HOST.name })
   expect(node().getAttribute('aria-current'), 'on its own page').toBe('page')
 })
 
@@ -408,9 +411,9 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     en('theme-dark'),
     en('session-sign-out'),
     en('nav-overview'),
+    NODE.name,
     'default',
     'coder',
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -446,9 +449,9 @@ test('20 N.10: the Menu button opens the nav holding the same links in the same 
     'the same links, in the same order, as the Tab path',
   ).toEqual([
     en('nav-overview'),
+    NODE.name,
     'default',
     'coder',
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -545,21 +548,7 @@ const topBy = (compact: string, what: string) =>
     `the top-level rule whose selector is exactly ${compact} (${what})`,
   )
 
-test('20 N.11 (as the N1 review amends it): index.css gains .nav-label:has(> .icon) with the entries layout, and .nav-instance with flex 1 1 4rem, min-width 0 and overflow-wrap anywhere, each one rule, each declaring nothing else and no custom property', () => {
-  const host = topBy(
-    '.nav-label:has(>.icon)',
-    'the host label laying its icon out as the entries do',
-  )
-  expect(
-    declared(host.body).sort(),
-    'the rule declares the three properties of 20 N.11 and nothing else',
-  ).toEqual(['align-items', 'display', 'gap'])
-  expect(prop(host.body, 'display'), 'a row, like .nav a').toBe('flex')
-  expect(prop(host.body, 'align-items'), 'centred').toBe('center')
-  expect(prop(host.body, 'gap'), 'the entries gap (H8a.5)').toBe(
-    'var(--space-2)',
-  )
-
+test('20 N.11 (as brief 34 NL.8 amends it): index.css keeps .nav-instance with flex 1 1 4rem, min-width 0 and overflow-wrap anywhere, and no rule styles the host link as .nav-label:has(> .icon), each declaring nothing else and no custom property', () => {
   const instance = topBy('.nav-instance', 'the instance text run')
   expect(
     declared(instance.body).sort(),
@@ -593,9 +582,9 @@ test('20 N.11 (as the N1 review amends it): index.css gains .nav-label:has(> .ic
   ])
   expect(
     naming('.nav-label:has'),
-    'one rule styles the host label with its icon',
-  ).toEqual(['.nav-label:has(> .icon)'])
-  for (const rule of [host, instance])
+    'no rule styles the host link: it is a link in the .nav a rules (34 NL.8)',
+  ).toEqual([])
+  for (const rule of [instance])
     expect(
       declared(rule.body).filter((name) => name.startsWith('--')),
       'no custom property: no token, no colour (decision 8)',

@@ -1,6 +1,6 @@
 // The host and what is installed on it, read from the bff's GET /api/node
 // (fe/briefs/13-node-about.md, section 0, and fe/briefs/18-about-node-info.md,
-// section 0): the Node info page reads it at every arrival. The reply answers
+// section 0): the node page reads it at every arrival. The reply answers
 // 200 with `os`, `vulkan` and `gpus` null when the manager did not answer, so
 // every one of them is read as a fact the reply may not carry.
 import { call, isRecord, sessionEnded, sessionRevoked } from './api.ts'

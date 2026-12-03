@@ -92,12 +92,13 @@ test('H5b.7: one nav landmark named Main, each group named by a .nav-label above
   const links = navLinks(nav)
   expect(
     links.map((a) => a.textContent),
-    'the tab order follows the list: Overview, the instances, Node info under them, the model profiles, About (13 N.11, 18 AN.6, 20 N.7)',
+    'the tab order follows the list: Overview, the node link, the instances, the model profiles, About (13 N.11, 18 AN.6, 20 N.7, 34 NL.7)',
   ).toEqual([
     'Overview',
+    // Brief 34 (NL.1): the node's name leads the Nodes group, before its instances.
+    EN['nav-this-node'],
     'default',
     'coder',
-    EN['nav-node'],
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     EN['nav-instance-profiles'],
     EN['nav-server-profiles'],

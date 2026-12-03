@@ -66,11 +66,11 @@ async function openAbout(over: BffOptions = {}) {
 
 /** The app at `#/node`, its reads answered by `over` (the node and the probe by default); it returns at the h1, so a read still open is seen too. */
 async function openNode(over: BffOptions = {}) {
-  fakeBff({ node: NODE, devices: DEVICES, ...over })
+  fakeBff({ version: VERSION_HOST, node: NODE, devices: DEVICES, ...over })
   render(<App />)
   navigate('#/node')
   const main = screen.getByRole('main')
-  await within(main).findByRole('heading', { level: 1, name: 'Node info' })
+  await within(main).findByRole('heading', { level: 1, name: NODE.name })
   return { main }
 }
 
@@ -96,12 +96,12 @@ const ABOUT_TEXT = [
   'Source code: github.com/badbat75/llama-cpp-framework',
 ].join('\n')
 
-/** The Node info text for the two times the page shows (`Read at` and `As of`),
+/** The node page's copied text (its first line is the host name, 34 NL.6) for the two times the page shows (`Read at` and `As of`),
  * which depend on the local time zone, so they are read from the page's time
  * elements. */
 function nodeText(readAt: string, asOf: string): string {
   return [
-    'Node info',
+    'gpu-box',
     `Read at ${readAt}`,
     'Host name: gpu-box',
     'Operating system: Ubuntu 26.04',

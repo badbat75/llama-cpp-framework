@@ -1,4 +1,4 @@
-// The Hugging Face account of the node, a section of Node info (fe/briefs/
+// The Hugging Face account of the node, a section of the node page (fe/briefs/
 // 33-hf-account.md, section 5 for the read and Disconnect, section 6 for the
 // connect): what GET /api/hf/account says, the page's and the section's Read
 // again, Disconnect with its confirm in place, and the device flow (the Waiting

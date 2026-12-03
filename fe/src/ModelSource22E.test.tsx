@@ -678,7 +678,7 @@ const UNAVAILABLE_TEXT =
   '. Check the name. If it is gated, the account connected to this node must have accepted its terms on Hugging Face; private repos cannot be added.'
 
 const HINT_TEXT =
-  'The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on Node info; private repos cannot be listed.'
+  "The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on this node's page; private repos cannot be listed."
 
 /** Types the repo and presses Show quants; the answer is the refusal. */
 async function refusedRepo() {
@@ -702,7 +702,7 @@ test('33 E3.1: a refused repo says the section 4 words in the alert, the hint sa
   within(body()).getByText(HINT_TEXT)
 })
 
-test('33 E3.2: a refused repo adds a p.hf-gated after Show quants with two links in a new tab: the checked repo on Hugging Face, then Node info', async () => {
+test("33 E3.2: a refused repo adds a p.hf-gated after Show quants with two links in a new tab: the checked repo on Hugging Face, then the node's page (34 NL.9)", async () => {
   await page({ model: OUTSIDE }, { hfFiles: UNAVAILABLE })
   const show = await refusedRepo()
   const gated = gatedLine()

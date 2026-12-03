@@ -375,37 +375,36 @@ test('18 AN.15: the shell reads the host from GET /api/version, the Overview h2 
 
 // ── 13 N.4: the host names the instance group ───────────────────────────────
 
-test('13 N.4: once the read answered, the label over the instance links is the host and the list accessible name is it, the links and their order unchanged', async () => {
+test('34 NL.1 (13 N.4 amended): once the read answered, the host link carries the host name and names the instance list, whose links are the instances in their order', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   expect(await hostLabel(nav), 'the name as sent').toBe(VERSION_HOST.name)
   const { list, label } = await instanceList(nav)
-  expect(label?.classList.contains('nav-label'), 'a p.nav-label').toBe(true)
-  expect(label?.tagName, 'the label stays a paragraph, not a heading').toBe('P')
+  expect(label?.tagName, 'the host link is a link').toBe('A')
+  expect(label?.getAttribute('href'), 'to the node page').toBe('#/node')
   expect(list.getAttribute('aria-labelledby'), 'the list is named by it').toBe(
     label?.id,
   )
   expect(list.getAttribute('aria-label'), 'not by an aria-label').toBeNull()
   expect(
     Array.from(list.querySelectorAll('a')).map((a) => a.textContent?.trim()),
-    'the links are the instances, in the order of the list, then Node info (20 N.7)',
-  ).toEqual(['default', 'coder', en('nav-node')])
+    'the links are the instances, in the order of the list',
+  ).toEqual(['default', 'coder'])
   expect(
     Array.from(list.querySelectorAll('a')).map((a) => a.getAttribute('href')),
-    'their addresses are the instance pages, and #/node',
-  ).toEqual(['#/instances/default', '#/instances/coder', '#/node'])
+    'their addresses are the instance pages',
+  ).toEqual(['#/instances/default', '#/instances/coder'])
   expect(
     within(nav).getAllByRole('list', { name: VERSION_HOST.name }).length,
     'one list carries the host name: the host list (20 N.4)',
   ).toBe(1)
 })
 
-test('13 N.4: the label is text, no link and no button, its one icon decorative (20 N.4), and the nav holds no disclosure of its own', async () => {
+test('34 NL.1 (13 N.4 amended): the host link holds no button and no disclosure, and its one icon is decorative (34 NL.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   const { label } = await instanceList(nav)
-  expect(label?.querySelector('a'), 'the host is not a link').toBeNull()
   expect(label?.querySelector('button'), 'not a button').toBeNull()
   const icon = label?.querySelector('svg')
-  expect(icon, '20 N.4: the computer icon beside the host').not.toBeNull()
+  expect(icon, '34 NL.2: the computer icon beside the host').not.toBeNull()
   expect(icon?.classList.contains('icon'), 'the class the sheet sizes').toBe(
     true,
   )
@@ -441,8 +440,8 @@ test('13 N.4: before the answer the label is "This node" (20 N.4), and the same 
     Array.from(after.list.querySelectorAll('a')).map((a) =>
       a.textContent?.trim(),
     ),
-    'the same links, Node info included (20 N.7)',
-  ).toEqual(['default', 'coder', en('nav-node')])
+    'the instance links only: the node link is not in the instance list (34 NL.1)',
+  ).toEqual(['default', 'coder'])
   expect(after.label, 'the same label element').toBe(before.label)
   expect(
     (after.label?.textContent ?? '').trim(),
@@ -477,7 +476,7 @@ test('20 N.6: no instances to show, the Nodes label, the host label and the Node
     'Overview, Node info (alone in the host list), the model profiles, About',
   ).toEqual([
     en('nav-overview'),
-    en('nav-node'),
+    VERSION_HOST.name,
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -541,7 +540,7 @@ test('20 N.9: signed in, the nav last list holds the About link only, with its i
 
 test('18 AN.6: the Node info link carries aria-current="page" on #/node and none on the other pages, and the About link keeps its own', async () => {
   const { nav } = await open({ version: VERSION_HOST })
-  const node = () => within(nav).getByRole('link', { name: en('nav-node') })
+  const node = () => within(nav).getByRole('link', { name: VERSION_HOST.name })
   const about = () => within(nav).getByRole('link', { name: en('nav-about') })
   expect(node().hasAttribute('aria-current'), 'not on the Overview').toBe(false)
   for (const hash of ['#/instances/default', '#/profiles/model', '#/about']) {
@@ -554,7 +553,7 @@ test('18 AN.6: the Node info link carries aria-current="page" on #/node and none
     ).toBe(hash === '#/about' ? 'page' : null)
   }
   navigate('#/node')
-  await screen.findByRole('heading', { level: 1, name: en('node-title') })
+  await screen.findByRole('heading', { level: 1, name: VERSION_HOST.name })
   expect(node().getAttribute('aria-current'), 'on its own page').toBe('page')
 })
 
@@ -608,9 +607,9 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     en('theme-dark'),
     en('session-sign-out'),
     en('nav-overview'),
+    VERSION_HOST.name,
     'default',
     'coder',
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -650,9 +649,9 @@ test('13 N.11: the Menu button opens the nav, its links read in the same order w
     'the same links, in the same order, About last (20 N.10)',
   ).toEqual([
     en('nav-overview'),
+    VERSION_HOST.name,
     'default',
     'coder',
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),

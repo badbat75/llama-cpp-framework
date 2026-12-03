@@ -356,9 +356,9 @@ export const EN: Record<string, string> = {
   'instance-new-note':
     'The new instance gets the first free port from 8581, which its page can change. It does not start at boot until you set it there.',
   'instance-remove': 'Remove instance',
-  'instance-remove-stop-first': 'Stop it first to remove it.',
+  'instance-remove-stop-first': 'To remove this instance, stop it first.',
   'instance-remove-question':
-    'Remove the instance {0}? Its service and its model profile choices are removed; its server profile stays in the list of server profiles. This cannot be undone.',
+    'Remove the instance {0}? Its service, name, address and instance tags are removed; its instance profile stays in the list of instance profiles. This cannot be undone.',
   'confirm-remove': 'Remove',
   'confirm-removing': 'Removing…',
   'instance-removed': 'The instance {0} was removed.',
@@ -792,7 +792,7 @@ export const EN: Record<string, string> = {
   'model-source-hf': 'A Hugging Face repo',
   'model-profile-hf-repo': 'Hugging Face repo',
   'model-profile-hf-repo-hint':
-    'The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on Node info; private repos cannot be listed.',
+    "The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on this node's page; private repos cannot be listed.",
   // Brief 33, slice E1 (section 4): the Hugging Face account section of Node info.
   'hf-title': 'Hugging Face account',
   'hf-account-loading': 'Reading the account…',
@@ -864,7 +864,7 @@ export const EN: Record<string, string> = {
     "Hugging Face gave more access than this node asks for, so it was given back and nothing was connected. The app's scopes on Hugging Face must be gated-repos only.",
   // Brief 33, slice E3 (section 4): the gated line's two links.
   'hf-repo-open': 'Open {0} on Hugging Face',
-  'hf-repo-account': 'Hugging Face account on Node info',
+  'hf-repo-account': "Hugging Face account on this node's page",
   'hf-show-quants': 'Show quants',
   'hf-quants-loading': 'Reading the files of {0} from Hugging Face…',
   'hf-quant-legend': 'Quant',
@@ -1427,9 +1427,8 @@ export const EN: Record<string, string> = {
   'backend-rocm': 'ROCm/HIP',
   'backend-vulkan': 'Vulkan',
   // Slice 18 AN5a (fe/briefs/18-about-node-info.md, section 2): the Node info
-  // page, its nav entry, and the joined OS, driver and Vulkan rows.
-  'nav-node': 'Node info',
-  'node-title': 'Node info',
+  // page and the joined OS, driver and Vulkan rows. Brief 34 (NL): the nav
+  // entry and the page's title are the host's name, so nav-node and node-title leave.
   'node-loading': "Loading the node's information…",
   'node-failed': "The node's information could not be read.",
   'node-host': 'Host name',

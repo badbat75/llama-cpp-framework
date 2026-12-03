@@ -1,4 +1,4 @@
-// The Copy this page button of About and Node info (fe/briefs/17-ux-pass.md,
+// The Copy this page button of About and the node page (fe/briefs/17-ux-pass.md,
 // U17f, criteria 17 U17f.1 to 17 U17f.7): one secondary button that writes the
 // page's facts as plain text, one line per fact, and a status line that says
 // how it went. Both pages share it, so the copy cannot differ between them.
@@ -55,7 +55,7 @@ function pageText(root: Element): string {
   return out.join('\n')
 }
 
-/** The copy button, after the page's own `children` (Read again on Node info)
+/** The copy button, after the page's own `children` (Read again on the node page)
  * in one `div.page-actions`, and its status line right after that div (17
  * U17f.8). */
 export default function PageCopy({ children }: { children?: ReactNode }) {

@@ -73,7 +73,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: name, server profile, model count, used by; New instance profile (create form in place). A profile's page: the name with its pencil (brief 28), its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
 | Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: name, tags (under the name below 480 px, brief 28 V2f), used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: the name with its pencil (brief 28), Used by, Delete while unused, the whole Server form and save | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
 | Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its name, its tags (filtered, brief 31), engine and the instance profiles that use it (IP5: no on/off any more); the model profile editor (the name with its pencil, brief 28), hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
-| Nodes > *host* > Node info (after the host's instances, brief 20) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node: host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`). After the host list, the section **Hugging Face account** (`GET /api/hf/account`, its own read; left out of Copy this page): the node's one account, shared by its administrators, with Connect (a device code: the **Waiting panel**, three numbered steps, the code as text with Copy, the time left in whole minutes; its read polled every 5 s and at the tab's return, never moving the focus but when it removes the focused control) and Disconnect | administrator | AN5 (`fe/briefs/18-about-node-info.md`); E1, E2 (`fe/briefs/33-hf-account.md`) |
+| Nodes > *host* (the node's name is the link, its instances under it, brief 34) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node (`h1` its name, else "This node"): host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`). After the host list, the section **Hugging Face account** (`GET /api/hf/account`, its own read; left out of Copy this page): the node's one account, shared by its administrators, with Connect (a device code: the **Waiting panel**, three numbered steps, the code as text with Copy, the time left in whole minutes; its read polled every 5 s and at the tab's return, never moving the focus but when it removes the focused control) and Disconnect | administrator | AN5 (`fe/briefs/18-about-node-info.md`); E1, E2 (`fe/briefs/33-hf-account.md`); NL (`fe/briefs/34-node-link.md`) |
 | About (last entry, alone in its list) | `#/about` | The web service's machine: the framework's version and the operating system with its version (`GET /api/version`) | administrator | 13; AN5 (`fe/briefs/18-about-node-info.md`) |
 | Downloads | `#/downloads` | Hugging Face search, candidates, running downloads | administrator | later, **open** (below) |
 | Benchmarks | `#/benchmarks` | Run a benchmark, saved runs, reports | administrator | later, **open** (below) |
@@ -97,7 +97,7 @@ Deliberate moves from the GUI:
 **Open: per-user state with no home yet.** `settings.ini`, `bench.db` (and the benchmark's prompt
 and database choice) and `opencode.json` are per OS user and live in the
 user's home, which the bff's account cannot reach (`ProtectHome`; inventory section 4.1). The Hugging
-Face account is not among them: it is the node's, on Node info (brief 33). Until the
+Face account is not among them: it is the node's, on the node's page (brief 33). Until the
 user decides where a web user's state lives, Downloads, Benchmarks, Integrations and Settings stay
 out of the nav. Integrations can ship earlier as read-only snippets (copy, no write).
 
@@ -159,15 +159,15 @@ Decided with the user on 2026-11-14.
   web UI are one interface, the director showing more). Signed in, in order: **Overview** (`house`
   icon) in a `ul` of its own with no label, outside every group (the landing page; in hub mode the
   view of every node). Then **Nodes**: a `p.nav-label` "Nodes" and a `ul` labelled by it with one
-  `li` per host; each `li` holds the host's label (`computer` icon) and a `ul` labelled by it with
-  one link per instance (`box` icon, the same for each), from `GET /api/instances`, in the manager's
-  order, then **Node info** (`cpu` icon); the group labels "Nodes" and "Profiles" carry no icon. The
-  host label is the `name` of `GET /api/version`, read once per session by the shell, and "This
+  `li` per host; each `li` holds the host's link (`computer` icon, `#/node`, brief 34) and, when there
+  is an instance, a `ul` labelled by it with one link per instance (`box` icon, the same for each), from
+  `GET /api/instances`, in the manager's order; the group labels "Nodes" and "Profiles" carry no icon. The
+  host's link reads the `name` of `GET /api/version`, read once per session by the shell, and "This
   node" while that read is pending or after it failed (the shell's read never signs out); the
-  Overview's `h2` over the tiles reads the host name or "Instances". With one host the host label is
-  a `p.nav-label`, text with no link, icon or button; hub mode (step 14) makes each a disclosure
-  button (`aria-expanded`, controlling its host's list) and changes nothing else (principle 4).
-  The host group is always shown, so Node info never vanishes; its instance links appear once a list
+  Overview's `h2` over the tiles reads the host name or "Instances". With one host the group
+  does not collapse; hub mode (step 14) adds a disclosure button after each link, a target of its own
+  (`aria-expanded`, controlling its host's list), never the link itself (principle 4).
+  The host's link is always shown, so the node's page is always reachable; its instance links appear once a list
   read gave instances and keep the last success through a failed read. An instance link is the
   instance's **name** (user, 2026-11-23; briefs 16 17f and 28): its free label, else its engine and
   port (`llama.cpp :9931`), else "Unnamed instance" (`instance-unnamed`); the menu entry is the name
@@ -288,8 +288,8 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
   forced colours. Every icon is decorative, the first child of a host that holds the same words as
   text, at `--space-2` from them. In the shell: Menu (`menu`), the theme button (`moon`, kept at
   1.25rem by `.theme-switch svg`), Sign in (`log-in`), Sign out (`log-out`), the nav's Overview
-  (`house`), Model profiles (`layers`), About (`info`, brief 13), Node info (`cpu`), the host label
-  (`computer`) and every instance link (`box`, brief 20). The icon
+  (`house`), Model profiles (`layers`), About (`info`, brief 13), the host's link
+  (`computer`, brief 34) and every instance link (`box`, brief 20). The icon
   hosts are `.menu-button` (a class: an id would outweigh the wide screen's hide rule) and
   `.session button` as `inline-flex`; a nav entry with an icon wraps its label whole under the icon
   rather than mid-word (`:has(> .icon)`, brief 08 H8a.5). Measured 2026-11-19: 21.3 px beside the
@@ -798,7 +798,7 @@ Each is one React component, reused by every page.
   announced while typing. A closed card says "n changed" in its toggle, before the chevron, as
   `.card-changed` (`--muted`, `--fs-sm`, never broken: the toggle wraps instead, 17 U17e.17); an open
   card says nothing. Only the three pages with a Save bar mark their fields.
-- **Copy this page** (brief 17 U17f, About and Node info): one secondary button with the `copy` icon
+- **Copy this page** (brief 17 U17f, About and the node's page): one secondary button with the `copy` icon
   writes the facts the page shows as plain text, one per line, and says "Copied." in a `role="status"`
   that is in the page as long as the button. The web UI is served over plain HTTP, where
   `navigator.clipboard` is usually missing: the page then selects the facts and says so, the focus

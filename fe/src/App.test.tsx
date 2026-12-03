@@ -93,10 +93,9 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
     'the nav links once the session answers, in the order of 20 N.3 and 20 N.7',
   ).toEqual([
     en('nav-overview'),
+    en('nav-this-node'),
     'default',
     'coder',
-    // Brief 20 (20 N.7): Node info moved into the host's list, after them.
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -125,7 +124,7 @@ test('1a.4: a failed instances read leaves the instance links out of the nav, th
   // Model profiles stays (fe/briefs/02-models.md, 2a criterion 1).
   expect(navLinks()).toEqual([
     en('nav-overview'),
-    en('nav-node'),
+    en('nav-this-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -323,23 +322,18 @@ test('1a.4: signed in, the nav holds Overview then the host list with one link p
     'coder',
     'default',
     'big-model',
-    // Brief 20 (20 N.7): the host list ends with Node info.
-    en('nav-node'),
   ])
   expect(links.map((a) => a.getAttribute('href'))).toEqual([
     '#/instances/coder',
     '#/instances/default',
     '#/instances/big-model',
-    '#/node',
   ])
   expect(navLinks()).toEqual([
     en('nav-overview'),
+    en('nav-this-node'),
     'coder',
     'default',
     'big-model',
-    // Brief 20 (20 N.7): Node info sits under the instances, in the host list,
-    // before the Profiles group (2a criterion 1 keeps Model profiles there).
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),

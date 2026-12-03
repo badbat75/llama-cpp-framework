@@ -494,10 +494,9 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
   expect(models.getAttribute('href')).toBe('#/profiles/model')
   expect(navLinksIn(n)).toEqual([
     en('nav-overview'),
+    en('nav-this-node'),
     'default',
     'coder',
-    // 20 N.7: Node info is in the host list, after its instances.
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -521,7 +520,7 @@ test('2a.1: a failed instances read leaves out the instance links, not Model pro
   ).toBeNull()
   expect(navLinks()).toEqual([
     en('nav-overview'),
-    en('nav-node'),
+    en('nav-this-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -762,10 +761,9 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
     en('theme-dark'),
     en('session-sign-out'),
     en('nav-overview'),
+    en('nav-this-node'),
     'default',
     'coder',
-    // 20 N.7: Node info is in the host list, after its instances.
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),

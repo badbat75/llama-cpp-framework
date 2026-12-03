@@ -2,7 +2,7 @@
 // the two facts that stayed, the framework's version and the operating system
 // with its version, read from GET /api/version at every arrival, since an
 // upgrade does not restart the web service. The engines and the GPUs are the
-// Node info page's now (NodePage.tsx).
+// node page's now (NodePage.tsx).
 import { useEffect, useState } from 'react'
 import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'

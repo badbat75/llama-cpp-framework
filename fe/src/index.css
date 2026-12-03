@@ -623,15 +623,6 @@ button {
   font-weight: 600;
 }
 
-/* A nav label that holds an icon, the host of the Nodes group (20 N.4,
-   20 N.11): the icon sits beside the words at the entries gap, the way it does
-   in an entry. */
-.nav-label:has(> .icon) {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 main {
   padding: var(--space-5) var(--space-4);
   min-width: 0;

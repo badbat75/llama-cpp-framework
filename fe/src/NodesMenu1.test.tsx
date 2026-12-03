@@ -178,6 +178,8 @@ test('20 N.1: en_US.json gains the four keys of section 2 with that English, and
     ),
     'the keys the file gains, each with the English of section 2',
   ).toEqual([])
+  // 34 NL.10: nav-node leaves the file with the Node info entry.
+  expect(table['nav-node'], 'nav-node is gone (34 NL.10)').toBeUndefined()
   expect(
     table['nav-instances'],
     'nav-instances is gone: the nav was its only user (App.tsx 618)',
@@ -190,7 +192,6 @@ test('20 N.1: en_US.json gains the four keys of section 2 with that English, and
     'nav-profiles',
     'nav-server-profiles',
     'nav-model-profiles',
-    'nav-node',
     'nav-about',
     'instances-title',
   ])
@@ -293,16 +294,16 @@ test('20 N.3: signed in, the nav is the Overview list, the Nodes label and its l
     Array.from(hosts[0]!.children).map(
       (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}`,
     ),
-    'the host li is the host label then the host list',
-  ).toEqual(['p#nav-host', 'ul'])
+    'the host li is the host link (34 NL.1) then the instance list',
+  ).toEqual(['a#nav-host', 'ul'])
   const hostList = hosts[0]!.querySelector('ul[aria-labelledby="nav-host"]')
   expect(hostList, 'the host list is named by the host label').not.toBeNull()
   expect(
     Array.from(hostList!.querySelectorAll('a')).map((a) =>
       a.getAttribute('href'),
     ),
-    'the host list is the instance links and then Node info',
-  ).toEqual(['#/instances/default', '#/instances/coder', '#/node'])
+    'the instance list is the instance links',
+  ).toEqual(['#/instances/default', '#/instances/coder'])
 
   const profiles = byId('nav-profiles')
   expect(words(profiles), 'the Profiles label reads nav-profiles').toBe(
@@ -338,12 +339,15 @@ test('20 N.3: signed in, the nav is the Overview list, the Nodes label and its l
 
 // ── 20 N.4: the host label ──────────────────────────────────────────────────
 
-test('20 N.4: the host label is the host name the shell read, after a first child svg.icon of computer that is decorative, its text alone naming the host list; it is text, no link, no button and no tab stop', async () => {
+test('34 NL.2 (20 N.4 amended): the host link is the host name the shell read, after a first child svg.icon of computer that is decorative, leads to #/node, and is the one Tab stop of the entry', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   const host = byId('nav-host')
   expect(host, 'the host entry exists').not.toBeNull()
-  expect(host?.tagName, 'a paragraph, not a heading').toBe('P')
-  expect(host?.classList.contains('nav-label'), 'reusing .nav-label').toBe(true)
+  expect(host?.tagName, 'a link to the node page (34 NL.1)').toBe('A')
+  expect(host?.getAttribute('href')).toBe('#/node')
+  expect(host?.hasAttribute('class'), 'no class of its own (34 NL.8)').toBe(
+    false,
+  )
   const icon = host?.firstElementChild
   expect(
     host?.firstChild,
@@ -354,28 +358,23 @@ test('20 N.4: the host label is the host name the shell read, after a first chil
     true,
   )
   expect(icon?.getAttribute('aria-hidden'), 'decorative').toBe('true')
-  expect(words(host), 'then the host name, as the read answered it').toBe(
-    VERSION_HOST.name,
-  )
   expect(
-    host?.children.length,
-    'the icon is the only element child of the label (the computer icon itself ' +
-      'holds its paths and rects, so this counts children, not descendants)',
-  ).toBe(1)
+    host?.querySelector('span.nav-instance')?.textContent,
+    'then the host name, as the read answered it',
+  ).toBe(VERSION_HOST.name)
   expect(
     within(nav).getByRole('list', { name: VERSION_HOST.name }) ===
       nav.querySelector('ul[aria-labelledby="nav-host"]'),
-    'the host list is named by the label, the icon adding nothing',
+    'the instance list is named by the link',
   ).toBe(true)
-  expect(host?.querySelector('a'), 'not a link').toBeNull()
   expect(host?.querySelector('button'), 'not a button').toBeNull()
   expect(
     tabbable().filter((el) => host?.contains(el)).length,
-    'it takes no Tab stop',
-  ).toBe(0)
+    'the link is one Tab stop',
+  ).toBe(1)
   expect(
     tabbable().filter((el) => el.closest('.nav-label') !== null).length,
-    'no nav label takes a stop: Nodes, the host and Profiles are words',
+    'no nav label takes a stop: Nodes and Profiles are words',
   ).toBe(0)
 })
 
@@ -400,9 +399,9 @@ test('20 N.4: before the host read answers the label is "This node", and when th
   )
   expect(navNames(nav), 'the links are the ones the fixture answers').toEqual([
     en('nav-overview'),
+    VERSION_HOST.name,
     'default',
     'coder',
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -515,8 +514,12 @@ test('20 N.5 (as 16 17f.2 amends it): the links are the instances of the list in
   })
   render(<App />)
   const nav = await navOf()
-  const list = nav.querySelector('ul[aria-labelledby="nav-host"]')
-  expect(list, 'the host list exists').not.toBeNull()
+  // The list is drawn once the read has instances (34 NL.4): wait for it.
+  const list = await waitFor(() => {
+    const found = nav.querySelector('ul[aria-labelledby="nav-host"]')
+    expect(found, 'the host list exists').not.toBeNull()
+    return found
+  })
   // The links come with the list read, after the nav: wait for the last one of
   // the reply, so the order below is the whole list, not a partial one.
   await waitFor(() =>
@@ -586,25 +589,21 @@ async function noInstances(options: BffOptions): Promise<HTMLElement> {
     ),
   )
   expect(
-    within(nav).getByRole('link', { name: en('nav-node') }),
-    'Node info is there',
+    within(nav).getByRole('link', { name: VERSION_HOST.name }),
+    'the node link is there (34 NL.4)',
   ).toBeTruthy()
   expect(
     nav.querySelectorAll('a[href^="#/instances/"]').length,
     'no instance link',
   ).toBe(0)
-  const hostList = nav.querySelector('ul[aria-labelledby="nav-host"]')
-  expect(hostList, 'the host list is there').not.toBeNull()
   expect(
-    Array.from(hostList!.querySelectorAll('a')).map((a) =>
-      a.getAttribute('href'),
-    ),
-    'and holds the Node info link only',
-  ).toEqual(['#/node'])
+    nav.querySelector('ul[aria-labelledby="nav-host"]'),
+    'no host list with no instance to show (34 NL.4)',
+  ).toBeNull()
   return nav
 }
 
-test('20 N.6: while the first list read is open, after it failed, and when it answered [] the Nodes label, the host label and Node info are there, and the host list holds the Node info link only', async () => {
+test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it failed, and when it answered [] the Nodes label and the host link are there, and no host list is drawn', async () => {
   const h = held()
   const pending = await noInstances({ instances: h.answer })
   expect(
@@ -613,7 +612,7 @@ test('20 N.6: while the first list read is open, after it failed, and when it an
   ).toBe(VERSION_HOST.name)
   expect(navNames(pending)).toEqual([
     en('nav-overview'),
-    en('nav-node'),
+    VERSION_HOST.name,
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -627,7 +626,7 @@ test('20 N.6: while the first list read is open, after it failed, and when it an
   })
   expect(navNames(failed)).toEqual([
     en('nav-overview'),
-    en('nav-node'),
+    VERSION_HOST.name,
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
@@ -639,7 +638,7 @@ test('20 N.6: while the first list read is open, after it failed, and when it an
   const empty = await noInstances({ instances: [] })
   expect(navNames(empty)).toEqual([
     en('nav-overview'),
-    en('nav-node'),
+    VERSION_HOST.name,
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),

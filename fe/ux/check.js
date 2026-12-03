@@ -1510,7 +1510,7 @@ const STATES = [
     set: 'session=admin&node=ok',
     hash: '#/node',
     expect: [
-      { selector: '#page-heading', text: S['node-title'] },
+      { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-engines'] },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'dl.assets', count: 5 },
@@ -1518,7 +1518,7 @@ const STATES = [
     ],
   },
   {
-    // Brief 24 (24 A5.1, A5.2, A10.1): Node info with the GPU memory section:
+    // Brief 24 (24 A5.1, A5.2, A10.1): the node page with the GPU memory section:
     // the probe's three rows (two identical cards and the first seen again by
     // Vulkan, the last with a long name), each a label, the free text and a
     // meter, with the As of line under the section's heading and the page's
@@ -1530,7 +1530,7 @@ const STATES = [
     set: 'session=admin&node=ok&probe=node',
     hash: '#/node',
     expect: [
-      { selector: '#page-heading', text: S['node-title'] },
+      { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-gpu-memory-title'] },
       { selector: '[role="meter"]', count: 3 },
       {
@@ -1546,7 +1546,7 @@ const STATES = [
     set: 'session=admin&node=down',
     hash: '#/node',
     expect: [
-      { selector: '#page-heading', text: S['node-title'] },
+      { selector: '#page-heading', text: HOST },
       { selector: 'dl.assets', count: 2 },
       { selector: 'p', text: S['node-info-unavailable'] },
     ],
@@ -1560,14 +1560,14 @@ const STATES = [
     set: 'session=admin&node=long',
     hash: '#/node',
     expect: [
-      { selector: '#page-heading', text: S['node-title'] },
+      { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'h3', count: 32, message: 'one heading per GPU row' },
     ],
   },
   {
     // Brief 33, slice E1 (fe/briefs/33-hf-account.md, section 3 and 8): the
-    // Hugging Face section of Node info, one state per row of its table. The
+    // Hugging Face section of the node page, one state per row of its table. The
     // section sits after the host list; its h2 is the marker. `hf=` sets the
     // account (stub.py `hf_account`).
     name: 'hf-none',
@@ -1697,7 +1697,7 @@ const STATES = [
     hash: '#/node',
     hold: true,
     expect: [
-      { selector: '#page-heading', text: S['node-title'] },
+      { selector: '#page-heading', text: S['nav-this-node'] },
       { selector: 'main .skeleton', count: 6 },
       { selector: '[role="status"]' },
       { selector: '.visually-hidden' },

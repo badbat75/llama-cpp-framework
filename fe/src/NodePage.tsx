@@ -1,4 +1,4 @@
-// The Node info page (#/node, fe/briefs/18-about-node-info.md, 18 AN.5, AN.8,
+// The node page (#/node, fe/briefs/18-about-node-info.md, 18 AN.5, AN.8,
 // AN.9, AN.10 to AN.14): what is installed on this host, read from GET
 // /api/node at every arrival, since an engine upgrade does not restart the web
 // service. The read asks the manager, which may spawn its Vulkan child, so the
@@ -321,10 +321,14 @@ function MemorySection({
 
 export default function NodePage({
   onSignedOut,
+  host,
 }: {
   /** Raised when the read answers 401, the session being gone, or 403, the
    * manager refusing its user (18 AN.9, 09 S1b.1). */
   onSignedOut: (reason: SignedOut) => void
+  /** The host's name the shell read (brief 34, NL.6), the heading's words;
+   * null while that read is open or after it failed. */
+  host: string | null
 }) {
   // undefined while the read is open, null when it has nothing to show.
   const [node, setNode] = useState<NodeInfo | null | undefined>(undefined)
@@ -402,7 +406,7 @@ export default function NodePage({
 
   return (
     <>
-      <PageHeading text={t('node-title')} />
+      <PageHeading text={host ?? t('nav-this-node')} />
       {node === undefined ? (
         // The page's skeleton (17a.4, 18 AN.9): six lines, the four rows of
         // the host list and the engine's to come.

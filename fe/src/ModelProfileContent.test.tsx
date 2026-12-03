@@ -487,10 +487,9 @@ test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back
     en('theme-dark'),
     en('session-sign-out'),
     en('nav-overview'),
+    en('nav-this-node'),
     'default',
     'coder',
-    // Brief 20 (20 N.7): Node info is in the host list, after its instances.
-    en('nav-node'),
     // Brief 26 (26.1): Instance profiles leads the Profiles group.
     en('nav-instance-profiles'),
     en('nav-server-profiles'),

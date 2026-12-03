@@ -63,7 +63,7 @@ async function open(over: BffOptions = {}) {
   const main = screen.getByRole('main')
   const h1 = await within(main).findByRole('heading', {
     level: 1,
-    name: en('node-title'),
+    name: en('nav-this-node'),
   })
   return { bff, main, h1 }
 }
@@ -243,10 +243,9 @@ function decl(body: string, name: string): string {
 
 // ── 18 AN.1: the keys of section 2, with that English ───────────────────────
 
-/** The 27 keys of section 2's table, with the English it gives. */
+/** The keys of section 2's table, with the English it gives (34 NL.10: the two
+ * keys of the entry and the title leave it). */
 const SECTION_2: Array<[string, string]> = [
-  ['nav-node', 'Node info'],
-  ['node-title', 'Node info'],
   ['node-loading', "Loading the node's information…"],
   ['node-failed', "The node's information could not be read."],
   ['node-host', 'Host name'],
@@ -285,7 +284,7 @@ const SECTION_2: Array<[string, string]> = [
 
 test('18 AN.1: en_US.json has the 27 keys of section 2 with that English, and changes no other', () => {
   const table = strings as Record<string, string>
-  expect(SECTION_2.length, 'the table holds the brief\u2019s 27 keys').toBe(27)
+  expect(SECTION_2.length, 'the table holds the 25 keys that remain').toBe(25)
   expect(
     SECTION_2.filter(([key, text]) => table[key] !== text).map(([k]) => k),
     'keys missing, or with other English than the brief',
@@ -320,9 +319,12 @@ test('18 AN.5: the route #/node is the node page, and #/node/ and #/node/x are n
 test('18 AN.5: at #/node the document title is Node info with the app name, the h1 reads node-title and takes the focus on arrival', async () => {
   await open()
   expect(document.title, 'the page name and the app name, as every page').toBe(
-    en('page-title', en('node-title')),
+    en('page-title', en('nav-this-node')),
   )
-  const h1 = screen.getByRole('heading', { level: 1, name: en('node-title') })
+  const h1 = screen.getByRole('heading', {
+    level: 1,
+    name: en('nav-this-node'),
+  })
   expect(h1.getAttribute('tabindex'), 'the h1 is focusable').toBe('-1')
   await waitFor(() =>
     expect(document.activeElement, 'the focus is on the h1').toBe(h1),
@@ -357,10 +359,10 @@ test('18 AN.8: arriving at #/node sends one GET /api/node, leaving and coming ba
     'the Overview reads the node nothing',
   ).toBe(1)
   navigate('#/node')
-  await screen.findByRole('heading', { level: 1, name: en('node-title') })
+  await screen.findByRole('heading', { level: 1, name: en('nav-this-node') })
   expect(bff.to('GET', '/api/node').length, 'the page reads again').toBe(2)
   fireEvent.click(
-    screen.getByRole('heading', { level: 1, name: en('node-title') }),
+    screen.getByRole('heading', { level: 1, name: en('nav-this-node') }),
   )
   expect(bff.to('GET', '/api/node').length, 'no read for a click').toBe(2)
 })
@@ -773,7 +775,10 @@ test.each(NODE_FAILURES)(
       'the loading text is gone',
     ).toBeNull()
     expect(
-      within(main).getByRole('heading', { level: 1, name: en('node-title') }),
+      within(main).getByRole('heading', {
+        level: 1,
+        name: en('nav-this-node'),
+      }),
       'the h1 is kept',
     ).toBe(h1)
   },

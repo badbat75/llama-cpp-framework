@@ -47,8 +47,8 @@ const INSTANCE_ENTRY = en('nav-instance-profiles')
 const INSTANCE_LIST_HASH = '#/profiles/instance'
 /** Slice 13 (13 N.3): the last entry of the nav. */
 const ABOUT = en('nav-about')
-/** Slice 18 (18 AN.6): Node info, the entry before About. */
-const NODE_INFO = en('nav-node')
+/** The host link's words when no name is read: the fallback (34 NL.3). */
+const HOST_LINK = en('nav-this-node')
 /** The strings file itself (5b.11 pins its keys and texts, exactly). */
 
 let dialogs: ReturnType<typeof stubDialog> | null = null
@@ -243,14 +243,13 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
   expect(before(instances, label!), 'the host list comes first').toBe(true)
   expect(before(label!, list), 'the label right above its list').toBe(true)
   expect(n.contains(label), 'the group is inside the nav').toBe(true)
-  // The screen reader's nav reads Overview, each instance, Node info under
-  // them, Instance profiles, Server profiles, Model profiles (20 N.3, 20 N.7,
-  // 26.1).
+  // The screen reader's nav reads Overview, the node link, each instance,
+  // Instance profiles, Server profiles, Model profiles (20 N.3, 34 NL.1, 26.1).
   expect(navLinks()).toEqual([
     en('nav-overview'),
+    HOST_LINK,
     'default',
     'coder',
-    NODE_INFO,
     INSTANCE_ENTRY,
     SERVER_ENTRY,
     ENTRY,
@@ -262,7 +261,7 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
   ).toBeNull()
 })
 
-test('5b.1: the Profiles group shows whatever the instances read gives: loading, empty or failed, and the host list stays with its Node info entry (20 N.6)', async () => {
+test('5b.1: the Profiles group shows whatever the instances read gives: loading, empty or failed, and the node link stays (34 NL.4)', async () => {
   // Loading: the group is there while the instances read is pending.
   const pending = deferred()
   open({ instances: () => pending.promise })
@@ -272,20 +271,24 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
   })
   cleanup()
   vi.unstubAllGlobals()
-  // Empty: the host list is there, holding Node info only, and the Profiles
-  // group follows the Nodes group.
+  // Empty: the node link is there with no list under it (34 NL.4), and the
+  // Profiles group follows the Nodes group.
   open({ instances: [] })
   expect(await profilesList(), 'empty').toBeTruthy()
   expect(
-    within(nav()).getByRole('list', { name: en('nav-this-node') }),
-    'the host list is there (20 N.6)',
+    within(nav()).getByRole('link', { name: en('nav-this-node') }),
+    'the node link is there (34 NL.4)',
   ).toBeTruthy()
+  expect(
+    nav().querySelector('ul[aria-labelledby="nav-host"]'),
+    'no host list with no instance',
+  ).toBeNull()
   expect(before(within(nav()).getAllByRole('list')[0]!, profilesLabel()!)).toBe(
     true,
   )
   expect(navLinks()).toEqual([
     en('nav-overview'),
-    NODE_INFO,
+    HOST_LINK,
     INSTANCE_ENTRY,
     SERVER_ENTRY,
     ENTRY,
@@ -315,16 +318,20 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
   expect(failedLinks[2]!.textContent).toBe(ENTRY)
   expect(failedLinks[2]!.getAttribute('href')).toBe(LIST_HASH)
   expect(
-    within(nav()).getByRole('list', { name: en('nav-this-node') }),
-    'the host list is there after a failed read too (20 N.6)',
+    within(nav()).getByRole('link', { name: en('nav-this-node') }),
+    'the node link is there after a failed read too (34 NL.4)',
   ).toBeTruthy()
+  expect(
+    nav().querySelector('ul[aria-labelledby="nav-host"]'),
+    'no host list after a failed read with no earlier answer (34 NL.4)',
+  ).toBeNull()
   expect(
     before(within(nav()).getAllByRole('list')[0]!, profilesLabel()!),
     'the group comes after the Overview list',
   ).toBe(true)
   expect(navLinks()).toEqual([
     en('nav-overview'),
-    NODE_INFO,
+    HOST_LINK,
     INSTANCE_ENTRY,
     SERVER_ENTRY,
     ENTRY,

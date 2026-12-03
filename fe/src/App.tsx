@@ -627,8 +627,8 @@ export default function App() {
               </li>
             </ul>
             {/* The nav's last entry, in a list of its own with no label of its
-                own: one place, not a group of many (13 N.6, 20 N.9: Node info
-                moved into the host's list, About stays last). */}
+                own: one place, not a group of many (13 N.6, 20 N.9: the node
+                page is reached from the Nodes group, About stays last). */}
             <ul>
               <li>
                 <a
@@ -707,11 +707,11 @@ function SessionBar({
 }
 
 /**
- * The one host of the Nodes group, the `li` of its list: the host's label
- * (20 N.4) and the host's list (20 N.5, N.7), with one link per instance of
- * the latest list a read gave since the session started, and Node info at the
- * end. The group is shown even with no instance to show (20 N.6): the host
- * entry is always there, so Node info never vanishes.
+ * The one host of the Nodes group, the `li` of its list: the host's name, as
+ * the link to the node page (brief 34, NL.1 to NL.5), and under it the host's
+ * list (20 N.5, N.7), with one link per instance of the latest list a read gave
+ * since the session started. The link is always there (NL.4), so the node page
+ * is never out of reach; the list is drawn only when it has an instance.
  */
 function NavHost({
   route,
@@ -737,40 +737,37 @@ function NavHost({
 
   return (
     <li>
-      <p id="nav-host" className="nav-label">
+      <a
+        id="nav-host"
+        href="#/node"
+        aria-current={route.page === 'node' ? 'page' : undefined}
+      >
         <Icon name="computer" />
-        {host ?? t('nav-this-node')}
-      </p>
-      <ul aria-labelledby="nav-host">
-        {instances.map((i) => (
-          <li key={i.id}>
-            <a
-              href={instanceHref(i.id)}
-              aria-current={
-                route.page === 'instance' && route.id === i.id
-                  ? 'page'
-                  : undefined
-              }
-            >
-              <Icon name="box" />
-              {/* The name alone (16 17f.2, closing 20 N.5's decision 5): the
+        <span className="nav-instance">{host ?? t('nav-this-node')}</span>
+      </a>
+      {instances.length > 0 && (
+        <ul aria-labelledby="nav-host">
+          {instances.map((i) => (
+            <li key={i.id}>
+              <a
+                href={instanceHref(i.id)}
+                aria-current={
+                  route.page === 'instance' && route.id === i.id
+                    ? 'page'
+                    : undefined
+                }
+              >
+                <Icon name="box" />
+                {/* The name alone (16 17f.2, closing 20 N.5's decision 5): the
                   label, the engine and the port, or the id. No server profile
                   and no id run: two unlabelled instances on one port read
                   alike, and their pages tell them apart. */}
-              <span className="nav-instance">{instanceName(i)}</span>
-            </a>
-          </li>
-        ))}
-        <li>
-          <a
-            href="#/node"
-            aria-current={route.page === 'node' ? 'page' : undefined}
-          >
-            <Icon name="cpu" />
-            {t('nav-node')}
-          </a>
-        </li>
-      </ul>
+                <span className="nav-instance">{instanceName(i)}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   )
 }
@@ -924,7 +921,7 @@ function Page({
   }
   if (route.page === 'node') {
     // What is installed on this host, read again at every arrival (18 AN.5).
-    return <NodePage onSignedOut={onSignedOut} />
+    return <NodePage onSignedOut={onSignedOut} host={host} />
   }
   if (route.page === 'about') {
     // The versions of this host, read again at every arrival (13 N.7).

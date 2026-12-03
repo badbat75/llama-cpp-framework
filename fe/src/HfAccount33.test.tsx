@@ -70,7 +70,7 @@ async function open(over: BffOptions = {}) {
   const main = screen.getByRole('main')
   const h1 = await within(main).findByRole('heading', {
     level: 1,
-    name: en('node-title'),
+    name: en('nav-this-node'),
   })
   return { bff, main, h1 }
 }
@@ -179,7 +179,7 @@ test('33 E1.1: no account read while the node read runs, one read sent when the 
   const main = screen.getByRole('main')
   await within(main).findByRole('heading', {
     level: 1,
-    name: en('node-title'),
+    name: en('nav-this-node'),
   })
   expect(
     bff.to('GET', '/api/hf/account').length,
