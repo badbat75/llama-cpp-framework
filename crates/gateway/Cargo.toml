@@ -21,7 +21,7 @@ pai-core = { path = "../core" }
 # The HTTP router (lib.rs `router`), as pai-bff: its default features serve over tokio.
 axum = "0.8.9"
 # The pull's and the probes' timers and the probe bound; the version the lock holds.
-tokio = { version = "1.54", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util", "signal"] }
 # The `/v1/models` body and the request log line.
 serde_json = "1"
 # The probes' and the relay's HTTP client: hyper's http1 client over a tokio
@@ -31,5 +31,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1.5"
 
 [dev-dependencies]
+# The gateway.ini files of the GW3b tests, in a folder of their own.
+tempfile = "3"
 # The router is tested without a socket: `ServiceExt::oneshot` hands it one request.
 tower = { version = "0.5.3", features = ["util"] }

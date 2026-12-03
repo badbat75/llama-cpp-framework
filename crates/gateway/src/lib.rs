@@ -5,8 +5,10 @@
 mod auth;
 mod client;
 mod log;
+pub mod manager;
 mod probe;
 mod router;
+pub mod run;
 mod state;
 
 use std::collections::{BTreeSet, HashMap};
@@ -79,13 +81,25 @@ impl Gateway {
     /// One pull of the source: a good answer replaces the last, a bad one or a
     /// failed call keeps it.
     pub fn pull(&self, source: &dyn Source) {
-        match source.gateway_config() {
+        self.apply(source.gateway_config());
+    }
+
+    /// Applies one pull's result: a good answer replaces the last; a failed call or
+    /// a bad answer keeps it, and is noted.
+    pub(crate) fn apply(&self, result: Result<GatewayConfig, ClientError>) {
+        match result {
+            Err(ClientError::NotAuthorized) => self.shared.source_failed("refused"),
             Err(_) => self.shared.source_failed("no reply"),
             Ok(config) => match Answer::from_config(&config) {
                 None => self.shared.source_failed("bad answer"),
                 Some(answer) => self.shared.install(answer),
             },
         }
+    }
+
+    /// Notes a pull that has not answered in time; its late answer still applies.
+    pub(crate) fn no_reply(&self) {
+        self.shared.source_failed("no reply");
     }
 
     /// The names of the backends whose row is new or reset and not probed since:

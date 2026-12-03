@@ -1105,6 +1105,7 @@ dependencies = [
  "hyper-util",
  "pai-core",
  "serde_json",
+ "tempfile",
  "tokio",
  "tower",
 ]

@@ -20,7 +20,37 @@ fn value(text: &str) -> String {
 }
 
 /// `text` with every key text replaced by [`REDACTED`].
-fn redact(text: &str) -> String {
+pub(crate) fn redact(text: &str) -> String {
+    redact_hex(&redact_keys(text))
+}
+
+/// `text` with every run of 64 lowercase hex digits replaced by `<redacted>`: a
+/// bare secret, a SHA-256 of a key's text among them.
+fn redact_hex(text: &str) -> String {
+    fn flush(out: &mut String, run: &mut String) {
+        if run.len() >= 64 {
+            out.push_str("<redacted>");
+        } else {
+            out.push_str(run);
+        }
+        run.clear();
+    }
+    let mut out = String::new();
+    let mut run = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_digit() || ('a'..='f').contains(&ch) {
+            run.push(ch);
+        } else {
+            flush(&mut out, &mut run);
+            out.push(ch);
+        }
+    }
+    flush(&mut out, &mut run);
+    out
+}
+
+/// `text` with each key text in it redacted (`redact` also redacts bare hex runs).
+fn redact_keys(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("pai_") {
@@ -83,6 +113,23 @@ pub fn backend(name: &str, up: bool) -> String {
     fields.insert("event".into(), json!("backend"));
     fields.insert("backend".into(), json!(value(name)));
     fields.insert("state".into(), json!(if up { "up" } else { "down" }));
+    line(fields)
+}
+
+/// The line of a configuration that is refused or a bind that fails: its text, the
+/// same text the caller returns, through the same value rule as the request lines.
+pub fn config_error(text: &str) -> String {
+    let mut fields = Map::new();
+    fields.insert("event".into(), json!("config"));
+    fields.insert("error".into(), json!(value(text)));
+    line(fields)
+}
+
+/// The line of the service ending without a stop: its text.
+pub fn exit(text: &str) -> String {
+    let mut fields = Map::new();
+    fields.insert("event".into(), json!("exit"));
+    fields.insert("error".into(), json!(value(text)));
     line(fields)
 }
 

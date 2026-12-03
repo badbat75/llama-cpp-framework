@@ -658,3 +658,13 @@ gateway-key-invalid = "the API key is missing, malformed, wrong or deleted: send
 gateway-loop = "this request came through a gateway already: a gateway does not call a gateway"
 gateway-route-not-found = "there is no such route on this gateway"
 gateway-method-not-allowed = "this route does not take this method"
+
+# The gateway's bootstrap file and its service (GW3b, ARCHITECTURE.md "The gateway
+# (R11", "Bootstrap"): a refused file names its section or key, never its value.
+gateway-config-section = "gateway.ini: section [{0}] is not valid"
+gateway-config-key = "gateway.ini: [{0}] {1} is not valid"
+gateway-config-unreadable = "gateway.ini cannot be read"
+gateway-listen-bind = "the gateway cannot listen on {0}: the address is busy or is not this machine's"
+# The gateway's tasks that end before a stop (GW3b): the service exits non-zero.
+gateway-server-stopped = "the gateway's server stopped before a stop was asked"
+gateway-driver-stopped = "the gateway's pulls and probes stopped before a stop was asked"

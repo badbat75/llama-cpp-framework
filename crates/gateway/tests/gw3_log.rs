@@ -275,3 +275,40 @@ async fn gw3_quote_and_backslash_in_the_user_agent_give_one_parsable_line() {
     assert_eq!(lines.len(), 1, "{:?}", log.lines());
     assert_eq!(lines[0]["user_agent"], agent);
 }
+
+#[tokio::test]
+async fn gw3_a_bare_64_hex_secret_in_the_path_is_not_logged() {
+    let key = drawn("0000000a", 0xa1);
+    let (gw, log) = new_gateway();
+    gw.pull(&FakeSource::answering(config(&[&key], vec![])));
+    let auth = bearer(&key);
+    let secret = &key.text[key.text.len() - 64..];
+    call(
+        &gw.router(),
+        &format!("/slots/{secret}"),
+        &[("authorization", &auth)],
+    )
+    .await;
+    for line in log.lines() {
+        assert!(!line.contains(secret), "the bare secret is logged: {line}");
+    }
+}
+
+#[tokio::test]
+async fn gw3_a_bare_64_hex_secret_in_the_user_agent_is_not_logged() {
+    let key = drawn("0000000a", 0xa1);
+    let (gw, log) = new_gateway();
+    gw.pull(&FakeSource::answering(config(&[&key], vec![])));
+    let auth = bearer(&key);
+    let secret = &key.text[key.text.len() - 64..];
+    let agent = format!("probe {secret}");
+    call(
+        &gw.router(),
+        "/v1/models",
+        &[("authorization", &auth), ("user-agent", &agent)],
+    )
+    .await;
+    for line in log.lines() {
+        assert!(!line.contains(secret), "the bare secret is logged: {line}");
+    }
+}
