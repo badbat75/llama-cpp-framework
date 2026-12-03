@@ -501,7 +501,12 @@ test('1b.38d: Discard changes goes to the hash asked for, shows that page as a r
     level: 1,
     name: 'coder',
   })
-  expect(document.title).toBe(en('page-title', 'coder'))
+  // The title follows the hashchange in its own task: wait for it.
+  await waitFor(() =>
+    expect(document.title, 'the title of the page asked for').toBe(
+      en('page-title', 'coder'),
+    ),
+  )
   expect(
     navLink(en('nav-server-profiles')).getAttribute('aria-current'),
     'still the group entry, on the coder profile page',

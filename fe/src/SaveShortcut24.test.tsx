@@ -180,6 +180,8 @@ for (const page of PAGES) {
 
   test(`23 A8.1, ${page.label}: with a clean form Ctrl+S sends nothing and still prevents the browser's save dialog`, async () => {
     const { bff } = await page.open()
+    // The save bar's passive effect (the keydown listener) settles after the open.
+    await act(async () => {})
     expect(chord(document.body), 'the save dialog stays prevented').toBe(false)
     await act(async () => {})
     expect(puts(bff), 'nothing is saved').toHaveLength(0)

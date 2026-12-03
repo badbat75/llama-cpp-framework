@@ -239,6 +239,15 @@ PROFILE_ENTRIES = {
     "office": {},
 }
 
+# The tags of a model profile (brief 31 A.12): the `tags` state of the stub sets
+# them on the one document and on its row, `few` the two of the page's fixture,
+# `long` the eight of LONG_OWN; the other model profiles carry none.
+def model_tags(pid):
+    if pid != "Qwen3-27B":
+        return []
+    return list(LONG_OWN) if STATE["tags"] == "long" else ["coding", "fast"]
+
+
 # GET /api/profiles/model: rows with every engine shape the list shows. Brief 22
 # slice IP5 (IP5.0): a row carries no `enabled` and no `assignments`, and carries
 # `usedBy`, the instance profiles that list the model in their file order; the
@@ -866,11 +875,13 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/model":
             if STATE["listread"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
-            return self.json(
-                200,
+            rows = (
                 MODEL_PROFILES_USED_BY_LONG
                 if STATE["usedby"] == "long"
-                else MODEL_PROFILES,
+                else MODEL_PROFILES
+            )
+            return self.json(
+                200, [dict(row, tags=model_tags(row["id"])) for row in rows]
             )
         # Brief 22 slice 22C1 (22 C.10a, the state `model-profiles-new` of
         # check.js): the folder the Model file picker reads.
@@ -895,6 +906,7 @@ class Handler(SimpleHTTPRequestHandler):
             if pid == MODEL_PROFILE_DOC["id"]:
                 doc = dict(MODEL_PROFILE_DOC)
                 doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid
+                doc["tags"] = model_tags(pid)
                 if STATE["split"] == "layer":
                     # The file's mode: `split-mode` absent, and a ratio of 40 and
                     # 25 the facts read projects to block counts (19 G.4).

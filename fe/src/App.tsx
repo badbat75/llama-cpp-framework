@@ -854,6 +854,7 @@ function Page({
     return (
       <ModelProfilePage
         id={route.id}
+        store={store}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
         onDirty={onDirty}

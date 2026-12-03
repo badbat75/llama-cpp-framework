@@ -60,7 +60,8 @@ async function form(options: BffOptions = {}) {
   render(<App />)
   const main = screen.getByRole('main')
   await within(main).findByRole('heading', { level: 1, name: ID })
-  await within(main).findByRole('heading', { level: 3, name: TITLES[0] })
+  // TITLES[0] is the Tags card (31 A.2); Assets is the second.
+  await within(main).findByRole('heading', { level: 3, name: TITLES[1] })
   return { bff, main }
 }
 
@@ -151,9 +152,9 @@ test('H9b.4: the rail is the region the settings heading names, and a press open
   ).toEqual([])
 
   // The press of an entry moves focus to its card, and opens nothing.
-  const title = TITLES[4]!
+  const title = TITLES[5]!
   const h3 = within(main).getByRole('heading', { level: 3, name: title })
-  fireEvent.click(buttons[4]!)
+  fireEvent.click(buttons[5]!)
   expect(document.activeElement, `a press focuses ${title}`).toBe(h3)
   expect(
     screen.queryByRole('dialog'),
@@ -221,11 +222,11 @@ test('H9b.4: the disclosure and the entries are the stops right after the save b
     level: 3,
     name: en('model-profile-assets'),
   })
-  // The card that follows the Assets card: TITLES[0] is Assets, the first of
-  // the ten (H11a.1), so the first 2e card is TITLES[1].
+  // The card that follows the Assets card: TITLES[0] is the Tags card (31 A.2),
+  // TITLES[1] Assets, so the first 2e card is TITLES[2].
   const firstCard = within(main).getByRole('heading', {
     level: 3,
-    name: TITLES[1],
+    name: TITLES[2],
   })
   const bar = within(section)
     .getByRole('button', { name: en('save-button') })

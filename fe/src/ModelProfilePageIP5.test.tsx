@@ -227,9 +227,10 @@ test('IP5.4: with no instance profile using the model, the head row says so in w
 
 // ── IP5.5: the cards that stay ──────────────────────────────────────────
 
-test('IP5.5: the page draws exactly the eight cards of IP5.5, in DOM order, and its jump list matches them', async () => {
+test('IP5.5: the page draws the Tags card (31 A.2) and the eight cards of IP5.5, in DOM order, and its jump list matches them', async () => {
   const { main } = await page()
   const eight = [
+    en('model-profile-tags'),
     en('model-profile-assets'),
     en('model-profile-embeddings'),
     en('model-profile-kv-cache'),
@@ -512,8 +513,9 @@ test('IP5.4: the page says nothing of a profile being on or off', async () => {
 test('IP5.5: every jump target of the list is a card the page draws', async () => {
   const { main } = await page()
   const targets = jumpTitles(main).map(() => null)
-  expect(targets, 'the jump list is the eight, pinned above').toHaveLength(8)
+  expect(targets, 'the jump list is the nine, pinned above').toHaveLength(9)
   for (const id of [
+    'tags',
     'assets',
     'embeddings',
     'kv-cache',

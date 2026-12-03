@@ -40,6 +40,9 @@ import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
+import Card from './Card.tsx'
+import type { InstancesStore, TagsRefusal } from './Instances.tsx'
+import { TagsField, type TagsWrite } from './TagsField.tsx'
 import { ModelSourceFields, useModelSource } from './ModelSource.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
@@ -126,6 +129,8 @@ type ModelProfileDoc = {
   usedBy?: string[]
   /** The profile's name (28 V2b.1): null when it could not be read. */
   name?: string | null
+  /** The profile's tags (31 MT2): a list of strings, or absent. */
+  tags?: unknown
   values: Record<string, string>
   projectUrl: string
   revision: string
@@ -234,6 +239,57 @@ function assetRows(doc: ModelProfileDoc): AssetRow[] {
   ]
 }
 
+/** The tags a document carries (31 A.4): a list of strings, else none. */
+function tagsOf(value: unknown): string[] {
+  return Array.isArray(value) && value.every((one) => typeof one === 'string')
+    ? value
+    : []
+}
+
+/** Writes a model profile's whole tag list (`PUT /api/profiles/model/<id>/tags`,
+ * 31 MT2): 'saved' on 2xx, 'signed-out' on 401, 'revoked' on a 403
+ * `session-not-administrator`, a refusal as its key and args, else 'failed'. */
+async function writeModelTags(id: string, tags: string[]): Promise<TagsWrite> {
+  try {
+    const reply = await call(
+      `/api/profiles/model/${encodeURIComponent(id)}/tags`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags }),
+      },
+    )
+    if (reply.ok) return 'saved'
+    if (reply.status === 401) return 'signed-out'
+    if (sessionRevoked(reply)) return 'revoked'
+    const refusal = apiError(reply.body)
+    return refusal === null ? 'failed' : { ...refusal, status: reply.status }
+  } catch {
+    return 'failed'
+  }
+}
+
+/** The text of a refusal the tags route answered (31 A.7, A.8): the 422 of the
+ * rule is the box's error, a 404 says the profile is gone, a 504 reached the
+ * manager, and a key nobody knows is shown with its key. */
+function modelTagRefusalText(refusal: TagsRefusal): string {
+  const { key, args, status } = refusal
+  switch (key) {
+    case 'server-bad-tags':
+      return t('api-server-bad-tags', ...args)
+    case 'no-model-profile-named':
+      return t('model-profile-gone')
+    case 'client-not-authorized':
+      return t('api-client-not-authorized')
+    case 'client-unavailable':
+      return t('api-client-unavailable')
+    case 'client-timeout':
+      return t('write-timeout')
+    default:
+      return status === 422 ? t('api-other', key) : t('request-failed')
+  }
+}
+
 async function readModelProfile(id: string): Promise<Answer> {
   try {
     const reply = await call(`/api/profiles/model/${encodeURIComponent(id)}`)
@@ -265,6 +321,7 @@ const MODEL_NAME_RULE = /^[A-Za-z0-9._-]+$/
 
 export default function ModelProfilePage({
   id,
+  store,
   onSignedOut,
   onRenewed,
   onDirty,
@@ -282,6 +339,8 @@ export default function ModelProfilePage({
   nameOf: (id: string) => string
   /** The app's instance list read again (16 17d.2a). */
   onInstances: () => void
+  /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
+  store: InstancesStore
 }) {
   // undefined while the reply is awaited.
   const [answer, setAnswer] = useState<Answer | undefined>(undefined)
@@ -618,6 +677,7 @@ export default function ModelProfilePage({
         key={signIns.rereads}
         id={id}
         answer={answer}
+        store={store}
         dropped={signIns.dropped}
         renewals={signIns.kept}
         onDirty={trackDirty}
@@ -642,6 +702,7 @@ export default function ModelProfilePage({
 function Body({
   id,
   answer,
+  store,
   dropped,
   renewals,
   renames,
@@ -657,6 +718,8 @@ function Body({
 }: {
   id: string
   answer: Answer | undefined
+  /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
+  store: InstancesStore
   /** The edits were dropped by a sign-in as another session (152). */
   dropped: boolean
   /** The rename reads the form has seen, and the latest one (28 V2d.6). */
@@ -703,6 +766,7 @@ function Body({
     return (
       <Content
         doc={answer.doc}
+        store={store}
         dropped={dropped}
         renewals={renewals}
         renames={renames}
@@ -943,6 +1007,7 @@ async function sendModelProfileSave(
  * (criteria 130 to 141, 155 to 157, 164). */
 function Content({
   doc,
+  store,
   dropped,
   renewals,
   renames,
@@ -957,6 +1022,8 @@ function Content({
   onInstances,
 }: {
   doc: ModelProfileDoc
+  /** The instance list's store: the tags pill reads it when it opens (31 B.4). */
+  store: InstancesStore
   /** The edits were dropped by a sign-in as another session (152). */
   dropped: boolean
   /** The rename reads the form has seen, and the latest one (28 V2d.6). */
@@ -1035,9 +1102,45 @@ function Content({
   const [jumpOpen, setJumpOpen] = useState(false)
   // 23 K.3 to K.5: the cards fold, Assets closed on a first arrival, and the
   // last layout is remembered for the page kind; a save keeps it as it is.
+  // The page's unsaved parts (31 A.10): the form's edits and the tag box's
+  // text. Leaving asks for either; the Save bar counts the form alone.
+  const uid = useId()
+  const tagsId = `${uid}-tags`
+  const parts = useRef({ form: false, tags: false })
+  const reportPart = useCallback(
+    (part: 'form' | 'tags', d: boolean) => {
+      if (parts.current[part] === d) return
+      parts.current[part] = d
+      onDirty(parts.current.form || parts.current.tags)
+    },
+    [onDirty],
+  )
+  const formDirty = useCallback(
+    (d: boolean) => reportPart('form', d),
+    [reportPart],
+  )
+  const tagsDirty = useCallback(
+    (d: boolean) => reportPart('tags', d),
+    [reportPart],
+  )
+  // The Sign in of the tag field's writes (31 A.9), as the page's other dialogs.
+  const askTags = useSignInDialog(`${tagsId}-add`)
+  // Back on the box while the pill is open, else the + (15 C1.10, as the
+  // instance page's sign-in).
+  const tagsSignedIn = (session: Session) => {
+    onRenewed(session)
+    const pillOpen = document.getElementById(`${tagsId}-box`) !== null
+    askTags.close(`${tagsId}-${pillOpen ? 'box' : 'add'}`)
+  }
+  // The tags as the page reads them again after a 504 (31 A.8): the document,
+  // of which only the tags are taken; the form is not read again.
+  const readTags = async (): Promise<string[] | undefined> => {
+    const a = await readModelProfile(doc.id)
+    return typeof a === 'object' && 'doc' in a ? tagsOf(a.doc.tags) : undefined
+  }
   const memory = useCardMemory(
     'model-profile',
-    ['assets', ...pageCards().map((card) => card.id)],
+    ['tags', 'assets', ...pageCards().map((card) => card.id)],
     ['assets'],
   )
   /** Opens the card holding a field before the focus goes to it (23 K.6). */
@@ -1157,7 +1260,7 @@ function Content({
   // 22 E.7: the summary follows the saved values: the model's file name, or the
   // Hugging Face repo when there is no model.
   const summaryName = modelFileName(loaded.values) || savedRepo
-  useDirtyReport(dirty, onDirty)
+  useDirtyReport(dirty, formDirty)
   useWarnOnLeave(dirty)
   // The bar's alert, with the rule of 2h.4b (198b, 198c, 198g): it knows the
   // form's dirtiness and whether a save is in flight (the flag, not the
@@ -1757,6 +1860,7 @@ function Content({
             className={jumpOpen ? undefined : 'collapsed'}
           >
             {[
+              { id: cardHeadingId('tags'), title: t('model-profile-tags') },
               { id: cardHeadingId('assets'), title: t('model-profile-assets') },
               ...cardJumps(),
             ].map(({ id, title }) => (
@@ -1784,6 +1888,30 @@ function Content({
             jump target of 196 keeps its id. The body carries hidden, not a
             class: it has no rail of the 1280 px kind (section 0). */}
         <CardControls memory={memory} />
+        {/* 31 A.2: the tags card, open with nothing stored, before Assets. Its
+            field saves each change at once: it is no part of the form. */}
+        <Card
+          title={t('model-profile-tags')}
+          headingId={cardHeadingId('tags')}
+          open={memory.isOpen('tags')}
+          onToggle={() => memory.toggle('tags')}
+          bodyId={`${cardHeadingId('tags')}-body`}
+        >
+          <TagsField
+            fieldId={tagsId}
+            label={t('model-profile-tags-own')}
+            hint={t('model-profile-tags-hint')}
+            own={tagsOf(doc.tags)}
+            write={(tags) => writeModelTags(doc.id, tags)}
+            shownText={(tag) => t('model-profile-tag-shown', tag)}
+            refusalText={modelTagRefusalText}
+            renewals={renewals}
+            onSignIn={() => askTags.open()}
+            onTimeout={readTags}
+            onDirty={tagsDirty}
+            suggest={{ read: () => store.read() }}
+          />
+        </Card>
         <section className="card assets-card">
           {/* H11a.5: a native button, so Enter and Space come with it, and the
               focus it is pressed with stays on it: the body holds nothing
@@ -1984,6 +2112,12 @@ function Content({
       )}
       {askSignIn.asking && (
         <SignInDialog onSignedIn={signedIn} onClose={() => askSignIn.close()} />
+      )}
+      {askTags.asking && (
+        <SignInDialog
+          onSignedIn={tagsSignedIn}
+          onClose={() => askTags.close(`${tagsId}-sign-in`)}
+        />
       )}
       {/* The sign-in the delete's alert offers (22 D.7): the page and its group
           stay behind it. */}

@@ -2111,6 +2111,16 @@ input[type='radio'] {
   color: var(--muted);
 }
 
+/* The tags of a model profile row, under its name (brief 31, 31 B.2): the
+   muted words of the name cell at every width, broken where a long tag would
+   otherwise push the cell past the table. */
+.profile-tags {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
 @media (min-width: 720px) {
   .assets {
     grid-template-columns: 200px minmax(0, 1fr);
@@ -3100,15 +3110,15 @@ html:has(.save-bar) {
 }
 
 /* The rows of a write that did not apply (30 N3.8): one line of the bar, a long
-   name breaking inside it (1.4.10). Two lines of rows sit --space-2 apart. */
+   name breaking inside it (1.4.10). The rows sit flush: no gap between them. */
 .not-converged-rows {
   flex-basis: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.not-converged-rows > p + p {
-  margin-top: var(--space-2);
+.not-converged-rows > p {
+  margin: 0;
 }
 
 /* So it still reads as inactive in a high-contrast theme. The − of a row that

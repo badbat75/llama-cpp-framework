@@ -72,10 +72,10 @@ const SUMMARY_SEL = '.model-profile-summary'
 // selector is the coder's, so the toggle is read through the cascade and the
 // chevron's rule by the part of its selector that names the open state.
 const CHEVRON_PART = "[aria-expanded='true'] .icon"
-/** The card headings in the page order of 83: Assets, then the nine of 2e. */
+/** The card headings in the page order: Tags (31 A.2), Assets, then the 2e cards. */
 const CARD_TITLES = cardHeadings()
-/** The nine 2e cards: the jump list's entries after Assets. */
-const OTHER_TITLES = CARD_TITLES.slice(1)
+/** Every card but Assets: the jump list's other entries (Tags included). */
+const OTHER_TITLES = CARD_TITLES.filter((t) => t !== ASSETS)
 /** A path case whose file name is the no-model line. */
 
 let scrolled: Element[] = []
@@ -422,7 +422,7 @@ test('H11a.6: the Assets jump opens the card and moves the focus and the scroll 
     scrollSaw.push(state())
     Element.prototype.scrollIntoView.call(h3)
   }
-  fireEvent.click(entries(main)[0]!)
+  fireEvent.click(entries(main)[1]!)
   // Both spies ran, so the records below are a jump and not an empty list.
   expect(focusSaw, 'the jump moved the focus to the h3').toHaveLength(1)
   expect(scrollSaw, 'the jump scrolled the h3 into view').toHaveLength(1)
@@ -436,7 +436,7 @@ test('H11a.6: the Assets jump opens the card and moves the focus and the scroll 
   expect(window.location.hash, 'a jump writes no hash (196)').toBe(HASH)
 })
 
-test('H11a.6: a card already open stays open under the Assets jump, and the nine other jumps leave Assets as it is and still land on their own h3', async () => {
+test('H11a.6: a card already open stays open under the Assets jump, and the other jumps leave Assets as it is and still land on their own h3', async () => {
   const { main } = await form()
   // The entry of a card, by its text (H10.1: the jump list is buttons in the
   // list's order).
@@ -448,8 +448,8 @@ test('H11a.6: a card already open stays open under the Assets jump, and the nine
   const assets = jumpTo(ASSETS)
   expect(
     entries(main).indexOf(assets),
-    'the list opens with Assets (196)',
-  ).toBe(0)
+    'the list opens with Tags, then Assets (196, 31 A.3)',
+  ).toBe(1)
 
   // Open, then a jump to Assets: nothing closes.
   fireEvent.click(toggleOf())
@@ -520,7 +520,7 @@ test('H11a.8: the h3, the toggle and the jump entry are all named Assets, and th
     'H11a.8: two controls carry the name (2.5.3, 4.1.2)',
   ).toEqual([
     // The jump list is above the cards in the DOM: the entry, then the toggle.
-    entries(main)[0]!,
+    entries(main)[1]!,
     toggleOf(),
   ])
   expect(within(card).getAllByRole('button'), 'the card: one button').toEqual([

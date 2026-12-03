@@ -1048,6 +1048,10 @@ test('2d.67: the model profile is read once on open and once on each route chang
     // each card's toggle first (`cardButtons`).
     en('cards-expand-all'),
     en('cards-collapse-all'),
+    // 31 A.11: the Tags card's toggle, its About and its + (no chips here).
+    en('model-profile-tags'),
+    `${en('field-about')} ${en('model-profile-tags-own')}`,
+    en('instance-tag-add'),
     en('model-profile-assets'),
     ...cardButtons(),
     ...saveBarTabStops(),

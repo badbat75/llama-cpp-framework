@@ -421,7 +421,7 @@ const STATES = [
   {
     // Brief 30 N2.2 (the state `server-profile-saved-unfit`): an edit and Save
     // changes on the server profile, whose answer leaves one row for `default`
-    // (stub.py `unfit=1`): the status reads save-saved-unfit and the row is its
+    // (stub.py `unfit=1`): the status is save-saved with class saved-unfit and the row is its
     // alert. The one state that measures the bar with a row under the status at
     // 320 px and 200 % text.
     name: 'server-profile-saved-unfit',
@@ -517,6 +517,32 @@ const STATES = [
     hash: '#/instances/default',
     expect: [
       { selector: '#page-heading', text: DEFAULT_NAME },
+      { selector: '.tag-add' },
+    ],
+    open: { click: '.tag-add', then: '.tag-new input' },
+  },
+  {
+    // Brief 31 A.12 (section 3): the Tags card of a model profile, open, with
+    // the widest tags the rule allows (8 of 32 characters): the chips break
+    // inside themselves at 320 px and 200 % text, and a hover opens the full
+    // text as on the instance page.
+    name: 'model-profile-tags',
+    set: 'session=admin&key=shown&tags=long',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'li.chip', count: 8 },
+    ],
+    hover: { on: 'li.chip', then: 'li.chip .chip-full' },
+  },
+  {
+    // Brief 31 A.12: the new-tag box of the model profile's Tags card, opened
+    // on the widest tags, as the instance page's pill state.
+    name: 'model-profile-tags-pill',
+    set: 'session=admin&key=shown&tags=long',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
       { selector: '.tag-add' },
     ],
     open: { click: '.tag-add', then: '.tag-new input' },
@@ -1023,6 +1049,22 @@ const STATES = [
       },
     ],
     probe: 'model-profiles-narrow',
+  },
+  {
+    // Brief 31, slice B (31 B.6): the Models list with the tags of its rows
+    // (stub.py `tags=long`: the Qwen3-27B row carries the 8 tags of 32
+    // characters). The tags are muted text under the name at every width, so
+    // the state expects the span that holds them at 1280 and 320 px.
+    name: 'model-profiles-tags',
+    set: 'session=admin&tags=long',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main table.model-profiles .profile-tags',
+        message: 'the tags of a row',
+      },
+    ],
   },
   {
     // Brief 22, slice 22C1 (22 C.10a): the Models list's New model profile form,

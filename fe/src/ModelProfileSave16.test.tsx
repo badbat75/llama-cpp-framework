@@ -44,7 +44,8 @@ const HASH = `#/profiles/model/${ID}`
 const PUT = `/api/profiles/model/${ID}`
 /** 196: the cards in page order; the jump buttons take their titles. */
 const TITLES = cardHeadings()
-const ASSETS = TITLES[0]!
+// The Tags card leads the list (31 A.2): Assets is its second card.
+const ASSETS = en('model-profile-assets')
 const KV = en('model-profile-kv-cache')
 const SPEC = TITLES[TITLES.length - 1]!
 /** 198 as H10.5 rewords it: the label the nav, the label p and the toggle share. */
@@ -331,7 +332,8 @@ test('2h.196: the jump nav named model-profile-jump-label sits between the h2 an
 })
 
 test.each([
-  ['the first card', ASSETS, 0],
+  ['the first card', TITLES[0]!, 0],
+  ['the Assets card', ASSETS, 1],
   ['a middle card', KV, TITLES.indexOf(KV)],
   ['the last card', SPEC, TITLES.length - 1],
 ])(
@@ -381,6 +383,10 @@ test('2h.197 (22 D2.5): Tab from the top reaches the back link, then the save ba
     // 23 K.7, K.8: Expand all and Collapse all stand before the Assets toggle.
     en('cards-expand-all'),
     en('cards-collapse-all'),
+    // 31 A.11: the Tags card's toggle, its About and its + (no chips here).
+    en('model-profile-tags'),
+    `${en('field-about')} ${en('model-profile-tags-own')}`,
+    en('instance-tag-add'),
     ASSETS,
   ]
   expect(

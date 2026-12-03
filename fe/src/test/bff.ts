@@ -667,6 +667,13 @@ export const EN: Record<string, string> = {
   // Brief 15 C2 (fe/briefs/15-tag-chips.md, section 2): the name of the list the
   // "New tag" box points at with aria-controls.
   'instance-tag-suggestions': 'Used tags',
+  // Brief 31 (fe/briefs/31-model-tags.md, slice A): the tags of a model profile,
+  // a card of its page. Each English is section 2's, verbatim.
+  'model-profile-tags': 'Tags',
+  'model-profile-tags-own': 'Model profile tags',
+  'model-profile-tags-hint':
+    'Labels you give this model profile to tell it apart and to find it in the list; they change nothing in how it runs. Add one with the + button, using a-z, 0-9 and -; each change is saved at once, without Save changes.',
+  'model-profile-tag-shown': '{0} is already a tag of this model profile.',
   // Slice 1c (section 5.7, 4.8): a save that timed out.
   'save-timeout':
     'Not confirmed: the service did not answer in time, so the settings may or may not have been saved. Your changes are kept; save again to be sure.',
@@ -810,8 +817,10 @@ export const EN: Record<string, string> = {
   // Brief 22, 22 D4.33: the hint is one short line, so it stays on one line at
   // 1280 px. The English lands in strings/en_US.json with the code.
   // Brief 24 (24 A3.2, designer's R1): the filter also matches usedBy ids.
+  // Brief 31, slice B (B.3): the filter matches a tag too.
   'model-profiles-filter-hint':
-    'Name, model file or instance profile; case does not matter.',
+    'Name, tag, model file or instance profile; case does not matter.',
+  'model-profiles-tags': 'Tags:',
   'model-profiles-filter-clear': 'Clear filter',
   'model-profiles-filter-count': 'Model profiles shown: {0} of {1}.',
   'model-profiles-no-match': 'No model profiles match the filter.',
@@ -1830,6 +1839,8 @@ export type ModelProfile = {
   usedBy?: string[]
   /** The section's `model` value as the file holds it; "" when unset (2b). */
   model: string
+  /** The model profile's tags (31, MT2); absent reads as none. */
+  tags?: string[]
 }
 
 /**
@@ -2594,6 +2605,16 @@ export type BffOptions = {
     n: number,
     init?: RequestInit,
   ) => Response | Promise<Response>
+  /**
+   * PUT /api/profiles/model/{id}/tags (brief 31, A.5): the reply to the n-th
+   * write of the decoded id's tags (from 1), given the parsed body. Default 204.
+   */
+  modelProfileTags?: (
+    body: unknown,
+    id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
   /** GET /api/instances/{id}/server: the reply per id. Default serverDoc(). */
   server?: (id: string, init?: RequestInit) => Response | Promise<Response>
   /**
@@ -3273,6 +3294,22 @@ export function fakeBff(options: BffOptions = {}) {
     if (/^PUT \/api\/profiles\/model\/[^/]+\/enabled$/.test(route)) {
       return Promise.resolve(
         reply(404, { error: 'not-found', message: 'No such route' }),
+      )
+    }
+    // Brief 31 (MT2): the tags of one model profile, the whole list in the body.
+    // A write that writes no pool file answers 204, so the page keeps its form.
+    const modelProfileTags = /^PUT \/api\/profiles\/model\/([^/]+)\/tags$/.exec(
+      route,
+    )
+    if (modelProfileTags) {
+      const id = decodeURIComponent(modelProfileTags[1]!)
+      const n = calls.filter(
+        (c) => c.method === 'PUT' && c.path.endsWith('/tags'),
+      ).length
+      return Promise.resolve(
+        options.modelProfileTags
+          ? options.modelProfileTags(body, id, n, init)
+          : reply(204),
       )
     }
     // 28 V1b, V2d: a profile's rename, `{"name"}` in. A server or instance

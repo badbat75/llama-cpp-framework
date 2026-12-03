@@ -55,6 +55,15 @@ export type ModelProfile = {
    *  `removable` is this list being empty. */
   usedBy?: string[]
   model: string
+  /** The row's tags (31 MT3); a list that is not all strings reads as none. */
+  tags?: unknown
+}
+
+/** The tags a row carries: none when the list is missing or not all strings. */
+function rowTags(p: ModelProfile): string[] {
+  return Array.isArray(p.tags) && p.tags.every((tag) => typeof tag === 'string')
+    ? p.tags
+    : []
 }
 
 /**
@@ -299,7 +308,8 @@ function Body({
 }
 
 /** The GUI's rule: the whole text, lowercased, in the name or the model; and
- * (23 A3.2) in the name of an instance profile that lists the row (28 V2a.6). */
+ * (23 A3.2) in the name of an instance profile that lists the row (28 V2a.6);
+ * and (31 B.3) in one tag of the row, so `coding, fast` matches no row. */
 function matches(
   p: ModelProfile,
   filter: string,
@@ -309,6 +319,7 @@ function matches(
   return (
     (p.name ?? nameOf('model', p.id) ?? '').toLowerCase().includes(text) ||
     p.model.toLowerCase().includes(text) ||
+    rowTags(p).some((tag) => tag.toLowerCase().includes(text)) ||
     (p.usedBy ?? []).some((id) =>
       (nameOf('instance', id) ?? '').toLowerCase().includes(text),
     )
@@ -678,6 +689,14 @@ const Table = memo(function Table({
                       )}
                     </span>
                     <span className="muted">{engine}</span>
+                    {rowTags(p).length > 0 && (
+                      <span className="profile-tags">
+                        <span className="visually-hidden">
+                          {t('model-profiles-tags')}{' '}
+                        </span>
+                        {rowTags(p).join(', ')}
+                      </span>
+                    )}
                   </td>
                   <td>{engine}</td>
                   <td>

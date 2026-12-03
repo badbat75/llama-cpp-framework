@@ -166,6 +166,7 @@ const KINDS: Kind[] = [
     label: 'model profile page',
     hash: `#/profiles/model/${MODEL}`,
     ids: [
+      'tags',
       'assets',
       'embeddings',
       'kv-cache',

@@ -205,14 +205,18 @@ export const MODEL_PROFILE_CARDS: Card[] = [
   },
 ]
 
-/** The text of every card's h3, in page order (83). */
+/** 31 A.2: the Tags card, the page's first card, before Assets. It is not a
+ *  Card of the table: its controls are the tags field's (31 A.11). */
+const TAGS_CARD = 'model-profile-tags'
+
+/** The text of every card's h3, in page order (83, with the Tags card first). */
 export function cardHeadings(): string[] {
-  return MODEL_PROFILE_CARDS.map((card) => en(card.heading))
+  return [en(TAGS_CARD), ...MODEL_PROFILE_CARDS.map((card) => en(card.heading))]
 }
 
 /** The card headings as strings keys, for `cardOf`. */
 export function cardHeadingKeys(): string[] {
-  return MODEL_PROFILE_CARDS.map((card) => card.heading)
+  return [TAGS_CARD, ...MODEL_PROFILE_CARDS.map((card) => card.heading)]
 }
 
 /** The integer keys that get NO input mode (2h.158): the any-whole-number
@@ -546,9 +550,13 @@ export function pageTopTabStops(): string[] {
     en('profile-name-edit'),
     en('model-profile-jump-label'),
     ...cardHeadings(),
-    // 23 K.7, K.8: Expand all and Collapse all, then the Assets toggle.
+    // 23 K.7, K.8: Expand all and Collapse all, then the Tags card's toggle,
+    // its About and its + (31 A.11), then the Assets toggle.
     en('cards-expand-all'),
     en('cards-collapse-all'),
+    en(TAGS_CARD),
+    `${en('field-about')} ${en('model-profile-tags-own')}`,
+    en('instance-tag-add'),
     en('model-profile-assets'),
   ]
 }

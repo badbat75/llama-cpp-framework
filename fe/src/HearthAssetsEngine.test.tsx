@@ -306,10 +306,14 @@ describe('H11b.4: the tab order', () => {
       // 23 K.7, K.8: Expand all and Collapse all, then the Assets toggle.
       en('cards-expand-all'),
       en('cards-collapse-all'),
+      // 31 A.11: the Tags card's toggle, its About and its + (no chips here).
+      en('model-profile-tags'),
+      `${en('field-about')} ${en('model-profile-tags-own')}`,
+      en('instance-tag-add'),
       ASSETS,
       // 23 K.1: the next card's toggle follows (the jump titles are the cards'
-      // in page order, Assets first).
-      TITLES[1],
+      // in page order: Tags, then Assets, then the 2e cards).
+      TITLES[2],
       // 22 IP5.5: no card left on this page carries a card-level About
       // (22 D4.31's cards are the GPU and device cards, which moved), so the
       // stop right after that toggle is the first field’s About of 91.

@@ -280,8 +280,18 @@ export async function writeLabel(
  * 15 C2): its body on 2xx, null for anything else, the session's ending
  * included. The suggestion is a help, so a read that failed says nothing. */
 export async function readServerProfiles(): Promise<unknown> {
+  return readListQuietly('/api/profiles/server')
+}
+
+/** Reads the node's model profiles the same silent way (`GET /api/profiles/model`,
+ * 31 B.4): their body on 2xx, null otherwise, so a failed read brings no tag. */
+export function readModelProfilesQuietly(): Promise<unknown> {
+  return readListQuietly('/api/profiles/model')
+}
+
+async function readListQuietly(path: string): Promise<unknown> {
   try {
-    const reply = await call('/api/profiles/server')
+    const reply = await call(path)
     return reply.ok ? reply.body : null
   } catch {
     return null

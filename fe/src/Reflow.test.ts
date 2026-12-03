@@ -239,6 +239,9 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // up to 20 000 tensors in a row that is a few controls wide, so the count
       // breaks anywhere at 320 px and at 200 % text.
       '.ot-rule-row .ot-coverage = anywhere',
+      // Brief 31 B.2: the tags line of a model profile row breaks any tag that
+      // is wider than the name cell, at 320 px.
+      '.profile-tags = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))
@@ -303,24 +306,19 @@ test('30 N3.8: .not-converged-rows is one top-level rule: flex-basis 100%, min-w
   )
 })
 
-test('30 N3.8: between two lines of the rows the space is --space-2, and the rows leave no margin after the last', () => {
-  const lines = RULES.filter(
-    (r) => r.compact.includes('not-converged-rows') && r.compact.includes('+'),
+test('30 N3.8: each row of the rows is one p with margin 0, and no sibling rule spaces the lines', () => {
+  declares(
+    topBy('.not-converged-rows > p', 'a row of the rows'),
+    'a row of the rows',
+    [['margin', '0']],
+    'one p per bar: no margin of its own, the rows meet at the bar',
   )
-  expect(lines, 'a sibling rule for the lines of the rows').not.toEqual([])
-  expect(
-    lines.some((r) =>
-      /(margin-top|margin-block-start)\s*:\s*var\(--space-2\)/.test(r.body),
-    ),
-    'the line after another takes --space-2 above it',
-  ).toBe(true)
   expect(
     RULES.filter(
       (r) =>
-        r.compact.includes('not-converged-rows') &&
-        /margin-(bottom|block-end)/.test(r.body),
+        r.compact.includes('not-converged-rows') && r.compact.includes('+'),
     ),
-    'no margin after the last line',
+    'no sibling rule for the lines of the rows',
   ).toEqual([])
 })
 
@@ -535,7 +533,7 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
 // twenty-fifth: devices-control, the GPUs fieldset's radio column, and
 // devices-rows, the checkbox list of the GPUs fieldset.
 const CLASSES =
-  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card cards-controls check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open port primary run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
+  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card cards-controls check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
     /\s+/,
   )
 

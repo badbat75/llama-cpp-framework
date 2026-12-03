@@ -109,7 +109,8 @@ Files: `ModelProfiles.tsx`, `TagsField.tsx`, `Instances.tsx` (the suggestions), 
 4. **31 B.4** On both pages the pill suggests the union of the tags of the instances (`tags` and
    `instanceTags`), the server profiles and the model profiles, each once, without those shown, sorted
    and capped at 8 as today. Opening the pill reads `GET /api/profiles/server` and
-   `GET /api/profiles/model`, once each; the instances come from the app's latest list, with no read.
+   `GET /api/profiles/model`, once each; the instances come from the instance page's latest list, and
+   on the model page from one `GET /api/instances` read at the opening.
 5. **31 B.5** A suggestion read that fails, or answers no list, brings nothing and says nothing; the
    others still suggest (the two reads do not wait for each other).
 6. **31 B.6** `check.js` gains `model-profiles-tags` (`tags=long`, expects `.profile-tags`) at every
