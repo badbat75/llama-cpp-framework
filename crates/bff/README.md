@@ -17,7 +17,8 @@ read, its server profile switched, one model entry of it read, saved and removed
 switched and the address it listens on written, the instance page's two new sections (IP6f, de3f9d3f),
 and an instance created and its record removed
 ([below](#creating-and-removing-an-instance)), and the node's model files and a Hugging Face repo's
-GGUF files listed ([below](#the-hugging-face-file-listing)), and a model profile's model source
+GGUF files listed ([below](#the-hugging-face-file-listing)), the node's Hugging Face account read,
+disconnected and connected by device code ([below](#the-hugging-face-account)), and a model profile's model source
 checked at a save; the manager checks its sign-in: the password and the
 group `pai` (`PLAN.md` step 10).
 Only the web UI's page at `/`, its files under `/assets/` and the three session routes answer without
@@ -1220,9 +1221,12 @@ the device list it is gated by a session and `Sessions::current` moves that sess
 - **The runner is the bff's own** (`curl_argv`, `curl_config`), not the app's: `-q` first (no
   `~/.curlrc` of the service's account), `-sS`, the config on stdin (`-K -`) and **no `-L` anywhere**, so
   a 3xx stops here and no request reaches a host the answer names. The config is
-  `pai_core::hf::bff_curl_config` with no token: `proto =https` (curl restricts a redirect's protocol,
-  never its host), `connect-timeout` 10 s, `max-time` 20 s, `max-filesize` 16 MiB. **No token is sent at
-  all** in these slices, so a gated, a private and a missing repository answer the same.
+  `pai_core::hf::bff_curl_config`, with the account's token when there is one (below): `proto =https` (curl restricts a redirect's protocol,
+  never its host), `connect-timeout` 10 s, `max-time` 20 s, `max-filesize` 16 MiB.
+- **The token**: the listing sends the node's account access token while it is fresh (`now` before
+  `ExpiresAt`), read when the listing starts. A 401 or 403 with it is asked once more without it, so with
+  no account a gated, a private and a missing repository answer the same. The read waits 2 s
+  (`HF_TOKEN_TIMEOUT`); a manager that does not answer in time gives no token.
 - **The cache is per repository**: a 10 min window (`CACHE_WINDOW`), 64 repositories (`CACHE_REPOS`), and
   at most 2 listings running at once (`MAX_CALLS`), the third caller answered 429. The save's check of a
   `hf-file` reads through this same cache ([below](#the-source-a-save-carries)), warm when the picker
@@ -1242,6 +1246,56 @@ the device list it is gated by a session and `Sessions::current` moves that sess
 | 504 | `hf-unreachable` | Hugging Face was never reached: no host, no connect, no answer in time |
 
 **The New model profile form's Hugging Face source reads it** (`fe/src/ModelSource.tsx`).
+
+## The Hugging Face account
+
+The node has one Hugging Face account (ARCHITECTURE.md "(9) M5", accepted 2026-12-03; slices M5c and M5d
+built). The bff runs the device flow and the refresh; the manager stores the tokens
+([crates/README.md](../README.md#through-the-manager-linux-windows)). Behind a session, like the other
+routes; the writes under the `Origin` and `Host` guard. Two paths, four methods:
+
+- **`GET /api/hf/account`** answers 200 `{configured, connected, account, scopes, expiresAt, state, flow}`.
+  `state` is `none`, `ok`, `refresh-failed` (Hugging Face refused the last refresh; the access token is
+  used until `expiresAt`) or `expired`. `flow` is null, `{"state": "other"}` for another session's flow, or
+  the owner's: `state` `pending`, `denied`, `expired` or `failed`, with `key`, `userCode`,
+  `verificationUri` and `expiresIn`. Never a token or a device code. It moves no idle deadline.
+- **`POST /api/hf/account`** (empty body) starts the device flow and answers 202 with the owner's flow. A
+  press while the owner's flow is pending answers that flow. 409 `hf-client-id-missing` or
+  `hf-client-id-invalid` (nothing sent), 409 `hf-flow-running`, 502 `hf-bad-answer` or
+  `hf-client-rejected`, 503 `hf-tool-missing`, 504 `hf-unreachable`.
+- **`DELETE /api/hf/account/flow`** cancels the owner's flow: 204. 409 `hf-flow-running` while it is
+  being written, or for another session's.
+- **`DELETE /api/hf/account`** (disconnect) clears the record as the signed-in user, then revokes the
+  refresh token best-effort: 200 `{"revoked": bool}`. The local clear stands either way. A disconnect also
+  ends a flow of any owner (`hf-flow-ended`). A manager refusal answers as the other writes do
+  (`session-not-administrator` ends the session).
+
+**The client id.** `[Hf] ClientId` in `bff.ini` overrides `pai_core::hf_account::DEFAULT_CLIENT_ID`, which
+is `None` until the project registers its OAuth app. Blank or absent is unset; a value outside
+`[A-Za-z0-9-]{1,64}` is refused. It is read at each start of a flow, so no restart. A client id is public.
+
+**The flow.** One per bff process, in memory; a bff restart drops it. The device request asks
+`gated-repos` only. The poll waits the interval (5 s at least) before each request, adds 5 s on
+`slow_down`, and doubles its wait after a transport failure, 429 or 5xx, up to 300 s, never below the
+interval. It stops at the deadline (`expires_in`, at most 900 s) or when a cancel, a sign-out or a
+disconnect ends the flow. On success the scopes may only be `gated-repos`, `openid` or `profile`, else the
+tokens are revoked and the flow is `hf-scope-too-wide`; the name comes from `whoami-v2` (blank when that
+fails); then the pair is written for the signed-in user. A user who has left `pai` is refused and the pair
+revoked.
+
+**The refresh.** One task, at start and every 5 min: it refreshes when less than the smaller of 24 h and
+half the token's lifetime is left. `invalid_grant` sets `refresh-failed` and no further try is made with
+that refresh token; any other failure waits for the next tick.
+
+**Not verified.** No test runs against the real Hugging Face: each uses a fake poster or fetch. The access
+token's lifetime from the device flow is not documented; the answer's `expires_in` decides, to be measured
+at the first real connect. The engine does not yet take the token: llama.cpp's own check refuses an OAuth
+token, so a node token alone does not fetch a gated `hf-repo` (the engine patch, M5f, is planned on branch
+`m5f`, not on main).
+
+The Node info page reads the account and disconnects it (E1); the connect page is being built (E2).
+Source: `crates/bff/src/hf_account.rs` (the flow, the refresh, the routes), `crates/core/src/hf_account.rs`,
+`crates/bff/tests/hf_account.rs`.
 
 ## The instance profile pool
 
