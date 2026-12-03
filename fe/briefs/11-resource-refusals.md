@@ -13,9 +13,8 @@ Renamed from `11-over-memory.md` when `model-profile-model-missing` was folded i
 > know). The on/off switch and its route are gone (IP4f, IP5), so M1.6 to M1.9 and M1.13 are retired.
 > Context size, K-cache type and V-cache type are on the model's **entry page of the instance profile**
 > (IP5, IP6). Section 7's text ends "or change the Model file on this page" since 22E; `pai-config`,
-> the GUI and `en_US.toml` are gone. The page code that reads the 422 (M1.1 to M1.5) still stands; a
-> future "not converged" slice that shows the reason reuses the key, and its text must then say "the
-> GPUs of its server profile have {3} MiB" for "the node has {3} MiB".
+> the GUI and `en_US.toml` are gone. Brief 30 shows
+> the reason and changes the memory text (30 N1.1 replaces M1.1).
 
 The manager now refuses a write that puts a model profile into effect when its estimate does not fit
 the node's GPU memory (commit 16e6693, `PLAN.md` step 10 item 13). The bff answers it as

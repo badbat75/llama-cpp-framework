@@ -54,7 +54,8 @@ bundle with `React.lazy`, no.
 
 ## 2. Order
 
-U17a, U17c, U17b, U17h (built). Left, refreshed 2026-12-03: U17e E1, U17e E2, U17d, U17f, U17g. File
+U17a, U17c, U17b, U17h (built). Left, refreshed 2026-12-03: brief 30 (N1, N2) first,
+then U17e E1, U17e E2, U17d, U17f, U17g. File
 overlaps: E1 before E2 (E2 uses E1's `Field` and `Card` parts; both touch `ux/check.js`); U17g after E1
 (`index.css`); E1 and U17f both touch `en_US.json`, and E1, E2 and U17f `ux/check.js`; U17d
 (`App.tsx`, `PageHeading.tsx`) overlaps none. The rest of this section is the first order.
