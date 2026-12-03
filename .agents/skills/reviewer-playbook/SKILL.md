@@ -19,3 +19,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   API that accepts one may not accept another.
 - `.deb` and `.rpm` are staged in one tree: a file written for one format must not reach the other.
 - Check a ruling's named constant or helper (WRITE_TIMEOUT, WriteState) at the wiring site, not only in the handler; numbers parsed from outside need bounds and saturating arithmetic; a status that says "until X ends" needs the code that clears it.
+- When a concurrency cap is added, check what an abandoned or late request leaves running: an uncounted check leaks its answer by the queue timing. When a slice reverses a documented rule, grep the old sentence in doc comments, README and api-contract.
