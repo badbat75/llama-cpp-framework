@@ -72,6 +72,15 @@ STATE = {
     # `removable=1` says the instance's record can be removed, where the page
     # offers the remove verb.
     "removable": "0",
+    # Brief 30 N1 (fe/briefs/30-not-converged.md, the states `overview-unfit`
+    # and `instance-unfit` of check.js): `unfit=1` says the settings of the
+    # `default` instance have not applied, for the reason of a memory refusal
+    # whose model profile name is 64 characters long.
+    "unfit": "0",
+    # Brief 30 N3.11 (the states `server-profile-saved-unfit` and its `-many`
+    # of check.js): `unfitname=long` names the one listed instance with the
+    # 64-character LONG_LABEL, so the bar's notice has to break it at 320 px.
+    "unfitname": "short",
     # Brief 26, 26.3, as the IP6a review reads it (the state
     # `instance-profiles-in-use` of check.js): `instuse=race` refuses the DELETE
     # of `coder`, the profile the list says no instance runs, with the bff's 409
@@ -603,6 +612,21 @@ LONG_GPUS = [
 ]
 NODE_LONG = {**NODE, "name": LONG_TEXT[:253], "gpus": LONG_GPUS}
 
+UNFIT_MODEL = "model-" + "a" * 58
+
+
+def unfit_fields():
+    if STATE["unfit"] != "1":
+        return {"converged": True, "reason": None}
+    return {
+        "converged": False,
+        "reason": {
+            "key": "model-profile-over-memory",
+            "args": [UNFIT_MODEL, "default", "2048", "1024"],
+        },
+    }
+
+
 NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG}
 
 
@@ -676,7 +700,7 @@ class Handler(SimpleHTTPRequestHandler):
             tags, profile = OWN_TAGS[STATE["tags"]]
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": None, "removable": STATE["removable"] == "1"}])
+            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields()}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.
@@ -939,8 +963,25 @@ class Handler(SimpleHTTPRequestHandler):
         if p.startswith("/api/profiles/server/") and p.count("/") == 4:
             pid = unquote(p.split("/")[4])
             if pid == "default":
+                # Brief 30 N2 (the state `server-profile-saved-unfit` of check.js):
+                # `unfit=1` answers the save with one row, for the `default`
+                # instance, and no running instance.
+                rows = []
+                running = False
+                if STATE["unfit"] == "1":
+                    rows = [{"instance": "default", "key": "model-profile-over-memory", "args": [UNFIT_MODEL, "default", "2048", "1024"]}]
+                # Brief 30 N3.10 (the state `server-profile-saved-unfit-many`):
+                # `unfit=2` answers two rows, for `default` and for the instance
+                # labelled LONG_LABEL of `list=many`, and `default` runs, so the
+                # bar offers its Restart.
+                if STATE["unfit"] == "2":
+                    rows = [
+                        {"instance": "default", "key": "model-profile-over-memory", "args": [UNFIT_MODEL, "default", "2048", "1024"]},
+                        {"instance": MANY_ID, "key": "model-profile-over-memory", "args": [UNFIT_MODEL, MANY_ID, "2048", "1024"]},
+                    ]
+                    running = ["default"]
                 return self.json(
-                    200, {"revision": SERVER_DOC["revision"], "running": False}
+                    200, {"revision": SERVER_DOC["revision"], "running": running, "notConverged": rows}
                 )
             return self.json(404, {"key": "client-no-server-profile", "args": [pid]})
         # Brief 16 slice 17e (the state `instance-models` of check.js): the

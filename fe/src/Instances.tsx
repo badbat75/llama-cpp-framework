@@ -24,6 +24,7 @@ import Dialog from './Dialog.tsx'
 import { FieldError, Hint } from './Field.tsx'
 import { Icon } from './Icon.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
+import { reasonOf, type Reason } from './unfit.ts'
 import { instanceHref } from './route.ts'
 import SignIn from './SignIn.tsx'
 import type { Session, SignedOut } from './session.ts'
@@ -76,6 +77,11 @@ export type Instance = {
    * only when the list says `true`, so an answer that leaves the key out, or
    * spells it badly, offers nothing. */
   removable: boolean
+  /** Whether the settings the list answers for it have not applied (30 N1.2),
+   * the list's `converged` being `false`. */
+  unfit: boolean
+  /** The reason the settings did not apply, null when the list names none. */
+  reason: Reason | null
 }
 
 /**
@@ -211,6 +217,8 @@ function instanceOf(item: Item): Instance {
     hostname: hostnameIn(item),
     label: labelIn(item),
     removable: removableIn(item),
+    unfit: item.converged === false,
+    reason: reasonOf(item.reason),
   }
 }
 
@@ -376,7 +384,7 @@ export function instancesStore(): InstancesStore {
  * by the word the menu uses. `instance-unnamed` for an instance the list does
  * not have (before the read, or one the manager removed).
  */
-export type NameOf = (id: string) => string
+export type NameOf = (id: string, unknown?: string) => string
 
 export function useInstanceNames(store: InstancesStore): NameOf {
   const [names, setNames] = useState<Record<string, string>>({})
@@ -394,10 +402,9 @@ export function useInstanceNames(store: InstancesStore): NameOf {
     })
     return unwatch
   }, [store])
-  return useMemo(
-    () => (id: string) => names[id] ?? t('instance-unnamed'),
-    [names],
-  )
+  return useMemo(() => {
+    return (id: string, unknown = t('instance-unnamed')) => names[id] ?? unknown
+  }, [names])
 }
 
 /**
@@ -623,7 +630,7 @@ function Tile({
   /** The app's list: the write settles on one fresh read of it (23 A1.2). */
   store: InstancesStore
 }) {
-  const { id, engine, state, port, tags, boot } = instance
+  const { id, engine, state, port, tags, boot, unfit } = instance
   const name = instanceName(instance)
   // This tile's write (23 A1.2): one at a time, its answer under the verbs.
   const [busy, setBusy] = useState<Action | null>(null)
@@ -681,6 +688,12 @@ function Tile({
         </span>
       </div>
       {engines && <p className="tile-engine">{t('instance-engine', engine)}</p>}
+      {unfit && (
+        <p className="notice">
+          <Icon name="triangle-alert" />
+          {t('unfit-tile')}
+        </p>
+      )}
       {(port > 0 || tags.length > 0 || boot !== null) && (
         <dl className="tile-facts">
           {port > 0 && (

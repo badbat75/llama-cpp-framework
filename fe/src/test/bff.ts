@@ -237,6 +237,15 @@ export const EN: Record<string, string> = {
   'instance-address-save': 'Save address',
   'instance-address-saved': 'Saved: it listens on {0}:{1}.',
   'instance-address-saved-restart': 'Saved: restart it to listen on {0}:{1}.',
+  // Brief 30 section 1 (NC N1): the notices of an instance whose settings did
+  // not apply, and the save that answers unfit (N2 uses the last two).
+  'unfit-tile': 'Latest settings not applied',
+  'unfit-instance': 'The latest settings of this instance are not applied. {0}',
+  'unfit-row': '{0}: its latest settings are not applied. {1}',
+  'unfit-other': 'The reason is {0}.',
+  'save-saved-unfit': 'Saved, but not applied to this instance.',
+  'unfit-bar': 'Not applied to: {0}.',
+  'unfit-profile-link': 'Open its instance profile',
   'field-error-port': 'Enter a whole number from 1 to 65535.',
   'api-invalid-hostname': 'The host name {0} does not resolve to an address.',
   'api-address-in-use': 'The instance {0} already uses this address.',
@@ -527,9 +536,9 @@ export const EN: Record<string, string> = {
   'api-comment-markers':
     "{0} contains ';' or '#', which starts a comment in the INI format and cuts the value short; use a value without those characters",
   'api-load-on-startup-over-max':
-    '{0} enabled model profiles would load on startup, but the server loads at most {1} models at once (ModelsMax) and would not start. Turn Load on startup off on another one, or raise ModelsMax',
+    '{0} enabled model profiles would load on startup, but the server loads at most {1} models at once (Max models) and would not start. Turn Load on startup off on another one, or raise Max models.',
   'api-load-on-startup-unlimited':
-    '{0} enabled model profile(s) would load on startup with ModelsMax = 0, which llama-server rejects at startup (it reads 0 as a limit there, not as unlimited). Set ModelsMax to at least {0}, or turn Load on startup off',
+    '{0} enabled model profile(s) would load on startup with Max models = 0, which llama-server rejects at startup (it reads 0 as a limit there, not as unlimited). Set Max models to at least {0}, or turn Load on startup off.',
   // The manager can name the web service itself as the holder of the address,
   // so the sentence names only the holder ({0}).
   'api-client-address-in-use': '{0} already uses that address and port.',
@@ -586,7 +595,7 @@ export const EN: Record<string, string> = {
   // refusals of a model profile. Each English is section 2 and section 7's,
   // verbatim, backticks included (the GUI's sentence plus the web's next step).
   'api-model-profile-over-memory':
-    '`{0}` does not fit the GPU memory of instance `{1}`: it needs {2} MiB, the node has {3} MiB. To make it fit, lower its Context size, or pick a smaller K-cache type or V-cache type (cards Resource / context and KV cache).',
+    '{0} does not fit the GPU memory of instance {1}: it needs {2} MiB, the GPUs of its server profile have {3} MiB. Lower its Context size or pick a smaller K-cache type or V-cache type (on its page in the instance profile), or let the server profile use more GPUs.',
   'api-model-profile-model-missing':
     '`{0}` names a model file that is not there: `{2}` is missing for instance `{1}`. Put the file at that path on the server machine, or change the Model file on this page.',
   // Brief 12 (fe/briefs/12-instance-tags.md, section 2): the bff's refusal of
@@ -1250,7 +1259,7 @@ export const EN: Record<string, string> = {
   'model-profile-device-option-missing': '{0} (not detected)',
   'model-profile-device-none': 'none: not on a GPU',
   'api-model-profile-device-outside':
-    "{2} = {3} names a GPU outside the Devices of instance {1}'s server profile, so model profile {0} may not use it. Pick a GPU of those Devices, or widen the server profile's Devices first",
+    "{2} = {3} names a GPU outside the GPUs of instance {1}'s server profile, so model profile {0} may not use it. Pick one of those GPUs, or let the server profile use more first.",
   // Slice 2e.5 (fe/briefs/02e-model-profile-cards.md, criterion 116): the Speculative
   // decoding card. Every English is the en_US.toml line the criterion names
   // (367 to 397), unchanged.
@@ -1505,6 +1514,12 @@ export type Instance = {
    * sets none: the page's address field is then empty. The default fixtures
    * leave it out. */
   hostname?: string | null | number
+  /** Whether the settings the list answers for this instance have applied
+   * (brief 30 N1.2): `false` is unfit. The default fixtures leave it out. */
+  converged?: boolean | string | null | number
+  /** Why the instance has not converged (brief 30 N1.2): `{key, args}`, or
+   * `null` when the manager names no reason. The default fixtures leave it out. */
+  reason?: unknown
 }
 
 /**

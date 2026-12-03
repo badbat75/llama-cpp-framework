@@ -381,6 +381,9 @@ test('H6a.4 with H6b.5: the three table-header keys are gone, only the two boot 
 
   // the shape is a class, never a word the user reads
   for (const key of keys) {
+    // brief 30 N1.3 names `unfit-tile`: the notice of an unfit tile, a word the
+    // user reads, so only that key may carry the word.
+    if (key === 'unfit-tile') continue
     const name = key.toLowerCase()
     expect(name, key).not.toContain('tile')
     expect(name, key).not.toContain('badge')

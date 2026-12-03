@@ -85,6 +85,8 @@ import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
 import { RestartOffer } from './RestartOffer.tsx'
+import { NotConvergedBar } from './NotConverged.tsx'
+import { rowsOf, type NotConvergedRow } from './unfit.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import { useNames } from './names.ts'
 import { sendFailure } from './save.ts'
@@ -503,7 +505,12 @@ function Summary({
 
 /** What a save answered, read by this page. */
 type EntryAnswer =
-  | { kind: 'saved'; revision: string; restart: string[] }
+  | {
+      kind: 'saved'
+      revision: string
+      restart: string[]
+      unfit: NotConvergedRow[]
+    }
   | { kind: 'signed-out' }
   | { kind: 'revoked' }
   | { kind: 'stale' }
@@ -631,6 +638,7 @@ async function sendEntrySave(
       restart: body.running.filter(
         (id): id is string => typeof id === 'string',
       ),
+      unfit: rowsOf(body),
     }
   }
   const error = apiError(body)
@@ -718,10 +726,13 @@ function Content({
     numberStates(doc.values),
   )
   const [phase, setPhase] = useState<
-    'idle' | 'saving' | 'saved' | 'saved-restart-ids'
+    'idle' | 'saving' | 'saved' | 'saved-restart-ids' | 'saved-unfit'
   >('idle')
   // The instances the last save left needing a restart (26.12).
   const [restart, setRestart] = useState<string[]>([])
+  // The rows the last save left unapplied (30 N2.1): shown while the phase is a
+  // saved one, so the next edit or save takes them away (N2.4).
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   // The jump list is closed every time the form mounts (H10.2).
   const [jumpOpen, setJumpOpen] = useState(false)
   const fields = useFieldErrors<string>()
@@ -1286,7 +1297,14 @@ function Content({
       setDraft((d) => (d === sent ? next.values : d))
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setRestart(answer.restart)
-      setPhase(answer.restart.length > 0 ? 'saved-restart-ids' : 'saved')
+      setUnfit(answer.unfit)
+      setPhase(
+        answer.restart.length > 0
+          ? 'saved-restart-ids'
+          : answer.unfit.length > 0
+            ? 'saved-unfit'
+            : 'saved',
+      )
       return
     }
     setPhase('idle')
@@ -1482,6 +1500,9 @@ function Content({
         >
           {/* 26.12: the restart the save left to make, a row of the bar under
               its buttons. An edit answers it, as it answers the status line. */}
+          {phase.startsWith('saved') && (
+            <NotConvergedBar rows={unfit} nameOf={nameOf} />
+          )}
           {phase === 'saved-restart-ids' && !dirty && (
             <RestartOffer
               ids={restart}

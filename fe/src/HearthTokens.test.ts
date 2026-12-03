@@ -711,7 +711,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
   // coder writes the two selects as two rules or one comma group (the sheet's
   // style for a shared declaration, index.css 1399), and the names are
   // the same either way. Every size in the card stays min-width 0.
-  const otSizes = sizes.filter((s) => /ot-|tensor|placement/.test(s))
+  // `\.ot-` with its dot: a plain `ot-` also matches `.not-converged-rows` (30 N3.8).
+  const otSizes = sizes.filter((s) => /\.ot-|tensor|placement/.test(s))
   // Brief 21 TP1b (21 T.20, 21 T.21, 21 T.22, fe/briefs/21-tensor-placement.md):
   // the row's Remove and the Add rule under the list become icon buttons, each
   // a 40 px square under a class of the card's namespace (the coder names
@@ -762,7 +763,7 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
   const rest = sizes.filter(
     (s) =>
       !/\bblocks\b/.test(s) &&
-      !/ot-|tensor|placement/.test(s) &&
+      !/\.ot-|tensor|placement/.test(s) &&
       // 28 V2f.3 and V2f.5: the name and Used by cells of the Server profiles
       // list are pinned by the cascade at each width (NamesPagesV2fCss.test.ts).
       !/server-profiles td:(first-child|nth-child\(3\))/.test(s),
@@ -856,6 +857,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.save-messages: min-width: 0',
     // H5c.7: the row of the bar's buttons shrinks with the bar.
     '.save-actions: min-width: 0',
+    // 30 N3.8: the rows of a save take a line of the bar and a long name breaks, so
+    // their min-width is 0 (the bar's flex child shrinks, 1.4.10).
+    '.not-converged-rows: min-width: 0',
     // Brief 15 section 10 R2 and R3 (the tags as chips). R2: the global
     // `button { min-height: var(--control-h) }` makes the chip's x, the + and
     // the pill's icons 40 px high (the chip a 50 px pill, the + a 24 by 40

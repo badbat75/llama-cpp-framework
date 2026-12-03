@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
+import { rowsOf, type NotConvergedRow } from './unfit.ts'
 
 export type Pool = 'server' | 'instance' | 'model'
 
@@ -95,7 +96,7 @@ export async function writeName(
  * run it, and the instances that could not take the new name with their keys. */
 export type ModelRenamed = {
   running: string[]
-  notConverged: { instance: string; key: string; args: string[] }[]
+  notConverged: NotConvergedRow[]
 }
 
 /** Renames a model profile: the same route as writeName, answered 200 with
@@ -124,21 +125,7 @@ export async function writeModelName(
       running: Array.isArray(body.running)
         ? body.running.filter((one): one is string => typeof one === 'string')
         : [],
-      notConverged: Array.isArray(body.notConverged)
-        ? body.notConverged.flatMap((row) =>
-            isRecord(row) &&
-            typeof row.instance === 'string' &&
-            typeof row.key === 'string'
-              ? [
-                  {
-                    instance: row.instance,
-                    key: row.key,
-                    args: Array.isArray(row.args) ? row.args.map(String) : [],
-                  },
-                ]
-              : [],
-          )
-        : [],
+      notConverged: rowsOf(reply.body),
     }
   } catch {
     return 'failed'

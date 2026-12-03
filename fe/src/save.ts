@@ -8,12 +8,20 @@
 import { apiError, isRecord, sessionRevoked, type Reply } from './api.ts'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { t } from './strings.ts'
+import { rowsOf, type NotConvergedRow } from './unfit.ts'
 
 /** What the PUT answered, in the order of the brief. `restart` is the instances
  * a restart is needed for (16 17d.4): the ids the reply names, empty when it
  * names none. */
 export type SaveAnswer =
-  | { kind: 'saved'; revision: string; running: boolean; restart: string[] }
+  | {
+      kind: 'saved'
+      revision: string
+      running: boolean
+      restart: string[]
+      /** The rows the save left unapplied (30 N2.1), empty when it left none. */
+      unfit: NotConvergedRow[]
+    }
   | { kind: 'signed-out' }
   | { kind: 'revoked' }
   | { kind: 'changed-elsewhere' }
@@ -62,6 +70,7 @@ export function saveAnswer(
           kind: 'saved',
           revision: body.revision,
           running: flag ?? (ids !== null && ids.length > 0),
+          unfit: rowsOf(body),
           restart:
             ids ??
             (Array.isArray(body.restart)

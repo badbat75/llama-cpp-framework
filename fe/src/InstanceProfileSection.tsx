@@ -13,14 +13,17 @@ import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { Hint } from './Field.tsx'
 import { readInstanceProfileIds, type ProfileIds } from './Instances.tsx'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
+import { NotConvergedRows } from './NotConverged.tsx'
 import { useNames } from './names.ts'
 import { instanceProfileHref } from './route.ts'
 import { t } from './strings.ts'
+import { rowsOf, type NotConvergedRow } from './unfit.ts'
 
 /** A write's answer: the instances that run the new profile now, or the text of
  * the refusal and whether a Sign in belongs to it. */
 type Written =
-  { ok: true; running: string[] } | { ok: false; text: string; signIn: boolean }
+  | { ok: true; running: string[]; unfit: NotConvergedRow[] }
+  | { ok: false; text: string; signIn: boolean }
 
 /** The refusal's text by its key (26.13, as 26.6): the instance profile that is
  * gone, the record's own refusals, and a 422 key the fe has no text for. */
@@ -64,7 +67,11 @@ async function writeSwitch(id: string, profile: string): Promise<Written> {
               (one): one is string => typeof one === 'string',
             )
           : []
-      return { ok: true, running }
+      return {
+        ok: true,
+        running,
+        unfit: rowsOf(reply.body),
+      }
     }
     if (reply.status === 401)
       return { ok: false, text: t('session-ended-retry'), signIn: true }
@@ -88,8 +95,11 @@ export function InstanceProfileSection({
   renewals,
   onSignIn,
   onSwitched,
+  nameOf: appNameOf,
 }: {
   id: string
+  /** The name of an instance id, for the rows a switch leaves (30 N2.8). */
+  nameOf: (id: string) => string
   /** The ids of the section's controls, as the page gives them. */
   fieldId: string
   /** The instance profile the record names now, from the page's list. */
@@ -106,6 +116,8 @@ export function InstanceProfileSection({
   const [chosen, setChosen] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  // The rows the last switch left unapplied (30 N2.7): gone with the next one.
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
   )
@@ -155,13 +167,20 @@ export function InstanceProfileSection({
     setBusy(true)
     setAlert(null)
     setStatus('')
+    setUnfit([])
     const result = await writeSwitch(id, profile)
     if (result.ok) {
       setChosen('')
+      // Its own row is not shown: the status and the header's notice say it
+      // (30 N3.5). A row for this instance: its settings did not apply, which
+      // the switch's own words would hide (30 N2.8).
+      setUnfit(result.unfit.filter((row) => row.instance !== id))
       setStatus(
-        result.running.length > 0
-          ? t('instance-profile-switched-restart', shownOf(profile))
-          : t('instance-profile-switched', shownOf(profile)),
+        result.unfit.some((row) => row.instance === id)
+          ? t('save-saved-unfit')
+          : result.running.length > 0
+            ? t('instance-profile-switched-restart', shownOf(profile))
+            : t('instance-profile-switched', shownOf(profile)),
       )
       onSwitched()
       readAgain()
@@ -231,6 +250,7 @@ export function InstanceProfileSection({
           names.reading,
         )}
       </p>
+      <NotConvergedRows rows={unfit} nameOf={appNameOf} />
       {alert !== null && (
         <p role="alert" className="instance-server-switch-alert">
           {alert.text}

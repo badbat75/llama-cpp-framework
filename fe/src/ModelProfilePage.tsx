@@ -92,6 +92,8 @@ import {
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { deleteRow } from './RowDelete.tsx'
 import { RestartOffer } from './RestartOffer.tsx'
+import { NotConvergedBar } from './NotConverged.tsx'
+import type { NotConvergedRow } from './unfit.ts'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
 import {
   SaveBar,
@@ -1014,11 +1016,19 @@ function Content({
     numberStates(doc.values),
   )
   const [phase, setPhase] = useState<
-    'idle' | 'saving' | 'saved' | 'saved-restart' | 'saved-restart-ids'
+    | 'idle'
+    | 'saving'
+    | 'saved'
+    | 'saved-restart'
+    | 'saved-restart-ids'
+    | 'saved-unfit'
   >('idle')
   // The instances the last save left needing a restart (16 17d.4a): the offer
   // of the Save bar names them, and the next edit or save takes it away.
   const [restart, setRestart] = useState<string[]>([])
+  // The rows the last save left unapplied (30 N2.1): shown while the phase is
+  // saved-unfit, so the next edit or save takes them away (N2.4).
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   // H10.2 (fe/briefs/08-hearth-h10-h11.md): the jump list is closed every time
   // the form mounts, and a save keeps the state it is in: no storage, no
   // memory of a page that is gone.
@@ -1418,12 +1428,15 @@ function Content({
       setPickErrors({})
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setRestart(answer.restart)
+      setUnfit(answer.unfit)
       setPhase(
         answer.restart.length > 0
           ? 'saved-restart-ids'
           : answer.running
             ? 'saved-restart'
-            : 'saved',
+            : answer.unfit.length > 0
+              ? 'saved-unfit'
+              : 'saved',
       )
       return
     }
@@ -1924,6 +1937,9 @@ function Content({
           {/* 16 17d.4a: the restart the save left to make, a row of the bar
               under its buttons, the bar being sticky so the offer stays in
               reach. An edit answers it, as it answers the status line. */}
+          {phase.startsWith('saved') && (
+            <NotConvergedBar rows={unfit} nameOf={nameOf} />
+          )}
           {phase === 'saved-restart-ids' && !dirty && (
             <RestartOffer
               ids={restart}

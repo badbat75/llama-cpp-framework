@@ -35,6 +35,8 @@ import {
 import { Icon } from './Icon.tsx'
 import { addressOf } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
+import { instanceProfileHref } from './route.ts'
+import { unfitText } from './unfit.ts'
 import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
   errorText,
@@ -181,9 +183,10 @@ export default function InstancePage({
   // for the new session; the Model profiles section reads again on that count.
   const [signIns, setSignIns] = useState({ rereads: 0, kept: 0 })
   const clicked = useRef<Action>('start')
-  // The page's unsaved changes, which are the tags field's (12 T1.13): leaving
-  // asks for them.
+  // The page's unsaved changes: its tags' and its address's (12 T1.13, 30 N1.8),
+  // kept per part by `trackPart` below, so leaving asks for either.
   const dirty = useRef(false)
+  const parts = useRef({ tags: false, address: false })
 
   useEffect(() => {
     let live = true
@@ -260,16 +263,27 @@ export default function InstancePage({
     }
   }, [next, store, id])
 
-  /** The tags field's unsaved changes (12 T1.13): the page is dirty while it has
-   * any, and the app hears about it only when the field's own state changes. The
-   * field arms the browser's own ask for itself. */
-  const trackTags = useCallback(
-    (d: boolean) => {
-      if (dirty.current === d) return
-      dirty.current = d
-      onDirty(d)
+  /** The page is dirty while its tags (12 T1.13) or its address (30 N1.8) are,
+   * and the app hears about it only when that changes. Each field arms the
+   * browser's own ask for itself. */
+  const trackPart = useCallback(
+    (part: 'tags' | 'address', d: boolean) => {
+      if (parts.current[part] === d) return
+      parts.current[part] = d
+      const any = parts.current.tags || parts.current.address
+      if (dirty.current === any) return
+      dirty.current = any
+      onDirty(any)
     },
     [onDirty],
+  )
+  const trackTags = useCallback(
+    (d: boolean) => trackPart('tags', d),
+    [trackPart],
+  )
+  const trackAddress = useCallback(
+    (d: boolean) => trackPart('address', d),
+    [trackPart],
   )
 
   /** A save wrote the tags: the page reads the list again, so the profile
@@ -424,6 +438,13 @@ export default function InstancePage({
     )
   }
 
+  /** The name of an instance id the reasons and rows name: the list's, else
+   * name-unread (30 N2.10). */
+  const nameIn = (other: string): string => {
+    const found = answer === undefined ? undefined : findInstance(answer, other)
+    return found === undefined ? t('name-unread') : instanceName(found)
+  }
+
   return (
     <>
       {/* The way back to the Overview, before the title row (23 A7.1): the
@@ -448,6 +469,25 @@ export default function InstancePage({
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
               </p>
+              {instance.unfit && (
+                <p className="notice">
+                  <Icon name="triangle-alert" />
+                  <span>
+                    {unfitText(instance.reason, nameIn)}
+                    {instance.instanceProfile !== null &&
+                      instance.instanceProfile !== '' && (
+                        <>
+                          {' '}
+                          <a
+                            href={instanceProfileHref(instance.instanceProfile)}
+                          >
+                            {t('unfit-profile-link')}
+                          </a>
+                        </>
+                      )}
+                  </span>
+                </p>
+              )}
               <RunButtons
                 state={instance.state}
                 busy={busy}
@@ -554,6 +594,7 @@ export default function InstancePage({
                 setAsking('profile')
               }}
               onSwitched={reread}
+              nameOf={nameIn}
             />
             <InstanceAddress
               id={id}
@@ -565,6 +606,8 @@ export default function InstancePage({
                 setAsking('address')
               }}
               onSaved={reread}
+              onDirty={trackAddress}
+              nameOf={nameIn}
             />
           </>
         )}

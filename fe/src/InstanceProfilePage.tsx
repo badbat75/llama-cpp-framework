@@ -49,11 +49,13 @@ import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { instanceProfileModelHref, serverProfileHref } from './route.ts'
 import { RestartOffer } from './RestartOffer.tsx'
+import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
 import { SignInDialog } from './SignIn.tsx'
 import { LoadingText } from './Skeleton.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
+import { rowsOf, type NotConvergedRow } from './unfit.ts'
 
 /** One model entry of the profile: its id, and how many placement keys it has
  *  (26.7's Placement column). */
@@ -94,7 +96,9 @@ type Refusal = {
 
 /** The answer of one of the page's three writes: the ids the answer says run
  *  the profile (26.12's offer), or the refusal with its words. */
-type Written = { ok: true; running: string[] } | ({ ok: false } & Refusal)
+type Written =
+  | { ok: true; running: string[]; unfit: NotConvergedRow[] }
+  | ({ ok: false } & Refusal)
 
 /** A request that did not go through. */
 const FAILED: Refusal = {
@@ -197,7 +201,11 @@ async function write(
     // after api-contract.md IP4), so no answer here is a `stale-revision`: the
     // refusals that say the page is behind are the keyed ones of `keys`.
     if (!reply.ok) return { ok: false, ...refusalOf(profile, reply, keys) }
-    return { ok: true, running: runningIds(reply.body) }
+    return {
+      ok: true,
+      running: runningIds(reply.body),
+      unfit: rowsOf(reply.body),
+    }
   } catch {
     return { ok: false, ...FAILED }
   }
@@ -622,6 +630,8 @@ function ServerSection({
   )
   const [error, setError] = useState('')
   const [offer, setOffer] = useState<string[]>([])
+  // The rows the last write left unapplied (30 N2.7).
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const signIn = useSectionSignIn(onRenewed, onKept)
 
   useEffect(() => {
@@ -664,6 +674,7 @@ function ServerSection({
     setAlert(null)
     setError('')
     setOffer([])
+    setUnfit([])
     setStatus(t('instance-profile-server-switching'))
     const result = await write(
       `${profilePath(profile)}/server`,
@@ -694,6 +705,7 @@ function ServerSection({
       )
       setChosen('')
       setOffer(result.running)
+      setUnfit(result.unfit)
       if (!(await onChanged())) {
         // The write worked and the read did not: the section keeps what it
         // shows and says its read failed (section 3, the review).
@@ -804,6 +816,7 @@ function ServerSection({
           names.reading,
         )}
       </p>
+      <NotConvergedRows rows={unfit} nameOf={nameOf} />
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (
         <button
@@ -887,6 +900,8 @@ function ModelSection({
     null,
   )
   const [offer, setOffer] = useState<string[]>([])
+  // The rows the last write left unapplied (30 N2.7).
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const signIn = useSectionSignIn(onRenewed, onKept)
 
   const listed = models.map((entry) => entry.id)
@@ -935,6 +950,7 @@ function ModelSection({
     setAlert(null)
     setStatus('')
     setOffer([])
+    setUnfit([])
     const result = await write(
       modelsPath(profile),
       'POST',
@@ -960,6 +976,7 @@ function ModelSection({
       setError('')
       setStatus(t('instance-profile-model-added', nameOfModel(model)))
       setOffer(result.running)
+      setUnfit(result.unfit)
       const kept = await onChanged()
       if (kept) {
         // The read is in and rendered: the focus goes to the link of the row it
@@ -998,6 +1015,7 @@ function ModelSection({
     setAlert(null)
     setStatus('')
     setOffer([])
+    setUnfit([])
     setConfirmAlert(null)
     const result = await write(
       modelPath(profile, model),
@@ -1018,6 +1036,7 @@ function ModelSection({
       setRemoving(null)
       setStatus(t('instance-profile-model-removed', nameOfModel(model)))
       setOffer(result.running)
+      setUnfit(result.unfit)
       const kept = await onChanged()
       if (kept) {
         // The read is in and rendered: the focus goes to the row that follows
@@ -1310,6 +1329,7 @@ function ModelSection({
       <p role="status" className="save-status">
         {status}
       </p>
+      <NotConvergedRows rows={unfit} nameOf={nameOf} />
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (
         <button

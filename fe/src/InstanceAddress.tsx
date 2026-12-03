@@ -12,14 +12,17 @@ import { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { FieldError, Hint } from './Field.tsx'
+import { NotConvergedRows } from './NotConverged.tsx'
+import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { t } from './strings.ts'
+import { rowsOf, type NotConvergedRow } from './unfit.ts'
 
 type Field = 'host' | 'port'
 
 /** A write's answer: the instances that run the address now, or the text of
  * the refusal, the field it names and whether a Sign in belongs to it. */
 type Written =
-  | { ok: true; running: string[] }
+  | { ok: true; running: string[]; unfit: NotConvergedRow[] }
   | { ok: false; text: string; field: Field | null; signIn: boolean }
 
 /** The field a refusal names: the reply's own `field`, the Port for an address
@@ -57,7 +60,11 @@ async function writeAddress(
               (one): one is string => typeof one === 'string',
             )
           : []
-      return { ok: true, running }
+      return {
+        ok: true,
+        running,
+        unfit: rowsOf(reply.body),
+      }
     }
     if (reply.status === 401)
       return failed(t('session-ended-retry'), null, true)
@@ -94,6 +101,13 @@ async function writeAddress(
   }
 }
 
+/** A port as the comparison reads it: a whole number as its value, so `08080`
+ * and `8080` are the same port (30 N1.6). */
+function portKey(text: string): string {
+  const v = text.trim()
+  return /^\d+$/.test(v) ? String(Number(v)) : v
+}
+
 /** The port the page sends: a whole number from 1 to 65535 in digits. */
 function portIsValid(text: string): boolean {
   return /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 65535
@@ -106,6 +120,8 @@ export function InstanceAddress({
   port,
   onSignIn,
   onSaved,
+  onDirty,
+  nameOf,
 }: {
   id: string
   /** The ids of the section's controls, as the page gives them. */
@@ -118,9 +134,39 @@ export function InstanceAddress({
   onSignIn: (controlId: string) => void
   /** A save wrote: the page reads its instances list again. */
   onSaved: () => void
+  /** The address's unsaved changes, said to the page (30 N1.6). */
+  onDirty: (dirty: boolean) => void
+  /** The name of an instance id, for the rows a save leaves (30 N2.10). */
+  nameOf: (id: string) => string
 }) {
   const [host, setHost] = useState(hostname ?? '')
   const [portText, setPortText] = useState(port > 0 ? String(port) : '')
+  // The values the instance has: the record's until a save writes, then the
+  // values written (30 N1.7), without waiting for the list's read. The record
+  // of a later read replaces them.
+  const recordHost = hostname ?? ''
+  const recordPort = port > 0 ? String(port) : ''
+  const [known, setKnown] = useState({ host: recordHost, port: recordPort })
+  const [saved, setSaved] = useState({ host: recordHost, port: recordPort })
+  // A clean form follows a later record (30 N3.7); a dirty one keeps what was
+  // typed and is compared with the record.
+  if (known.host !== recordHost || known.port !== recordPort) {
+    const clean =
+      host.trim() === saved.host.trim() &&
+      portKey(portText) === portKey(saved.port)
+    setKnown({ host: recordHost, port: recordPort })
+    setSaved({ host: recordHost, port: recordPort })
+    if (clean) {
+      setHost(recordHost)
+      setPortText(recordPort)
+    }
+  }
+  // Dirty while the trimmed Hostname or Port differs from the saved one (30 N1.6).
+  const dirty =
+    host.trim() !== saved.host.trim() ||
+    portKey(portText) !== portKey(saved.port)
+  useWarnOnLeave(dirty)
+  useDirtyReport(dirty, onDirty)
   // The page's checks, and the refusal that names a field: the text under it.
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({})
   const [busy, setBusy] = useState(false)
@@ -128,6 +174,8 @@ export function InstanceAddress({
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
   )
+  // The rows the last save left unapplied (30 N2.7): gone with the next save.
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const hostId = `${fieldId}-host`
   const portId = `${fieldId}-port`
 
@@ -145,6 +193,7 @@ export function InstanceAddress({
     if (!portIsValid(portNumber)) found.port = t('field-error-port')
     setAlert(null)
     setStatus('')
+    setUnfit([])
     if (found.host !== undefined || found.port !== undefined) {
       // The error is in the DOM, and names the field, before the focus lands.
       flushSync(() => setErrors(found))
@@ -157,10 +206,17 @@ export function InstanceAddress({
     setBusy(true)
     const result = await writeAddress(id, hostName, portNumber)
     if (result.ok) {
+      setSaved({ host: hostName, port: portNumber })
+      // Its own row is not shown: the status and the header's notice say it
+      // (30 N3.5). A row for this instance: its settings did not apply, which
+      // the words "listens on" would hide (30 N2.8).
+      setUnfit(result.unfit.filter((row) => row.instance !== id))
       setStatus(
-        result.running.length > 0
-          ? t('instance-address-saved-restart', hostName, portNumber)
-          : t('instance-address-saved', hostName, portNumber),
+        result.unfit.some((row) => row.instance === id)
+          ? t('save-saved-unfit')
+          : result.running.length > 0
+            ? t('instance-address-saved-restart', hostName, portNumber)
+            : t('instance-address-saved', hostName, portNumber),
       )
       onSaved()
     } else if (result.field !== null) {
@@ -252,6 +308,7 @@ export function InstanceAddress({
       <p role="status" className="instance-server-switch-status">
         {status}
       </p>
+      <NotConvergedRows rows={unfit} nameOf={nameOf} />
       {alert !== null && (
         <p role="alert" className="instance-server-switch-alert">
           {alert.text}

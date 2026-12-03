@@ -151,7 +151,10 @@ const IP_ADD = `main button:has-text("${S['instance-profile-models-add']}")`
 // state that reads the nav in the narrow layout, where the nav is `display:
 // none` until it opens (at 1280 px the nav is the column, the button is not
 // there, and the markers are read as they stand), and
-// the optional hold: the stub keeps its reads open (stub.py `load=`) so the
+// the optional `wait` steps of `opens`: an element awaited, as a step of the
+// chain; `optional` on a state: its `open` and `opens` controls may be hidden
+// at a width on purpose (30 N3.9); `barMax`: the Save bar at most that share of
+// the viewport's height at 320 px (30 N3.11), the optional hold: the stub keeps its reads open (stub.py `load=`) so the
 // state is the page while it waits, where no idle network exists to wait for. A page
 // that is blank, still loading, showing an error or the wrong route has no axe
 // violation, so each state proves itself rendered before it is read.
@@ -412,6 +415,76 @@ const STATES = [
       {
         selector: `main button:has-text("${S['instance-address-save']}")`,
         message: 'the Save button, after the two fields (26.14)',
+      },
+    ],
+  },
+  {
+    // Brief 30 N2.2 (the state `server-profile-saved-unfit`): an edit and Save
+    // changes on the server profile, whose answer leaves one row for `default`
+    // (stub.py `unfit=1`): the status reads save-saved-unfit and the row is its
+    // alert. The one state that measures the bar with a row under the status at
+    // 320 px and 200 % text.
+    name: 'server-profile-saved-unfit',
+    set: 'session=admin&key=shown&unfit=1&unfitname=long',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
+    opens: [
+      // The Save bar mounts with the first edit (a clean form has none).
+      { fill: '[id$="-ThreadsBatch-control"]', value: '2', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main .save-bar .not-converged-rows .notice',
+      },
+    ],
+  },
+  {
+    // Brief 30 N3.10 (the state `server-profile-saved-unfit-many`): the same
+    // save answers two rows, for `default` and the instance labelled with the
+    // 64-character name of list=many, and `default` runs, so the bar offers its
+    // Restart. The bar is at most half the viewport at 320 px (N3.11).
+    name: 'server-profile-saved-unfit-many',
+    set: 'session=admin&key=shown&unfit=2&list=many&unfitname=long',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
+    barMax: 0.5,
+    opens: [
+      // The Save bar mounts with the first edit (a clean form has none).
+      { fill: '[id$="-ThreadsBatch-control"]', value: '2', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main .save-bar .not-converged-rows .notice',
+      },
+      { wait: 'main .save-bar .restart-offer button' },
+    ],
+  },
+  {
+    // Brief 30 N1.3 (the state `overview-unfit`): an instance whose settings did
+    // not apply has its tile's notice, after the engine line and before the
+    // facts, with the triangle icon and the words.
+    name: 'overview-unfit',
+    set: 'session=admin&unfit=1',
+    hash: '#/',
+    expect: [
+      { selector: 'li.tile p.notice', count: 1 },
+      {
+        selector: 'li.tile p.notice',
+        text: S['unfit-tile'],
+        message: 'the words of an unfit tile (30 N1.3)',
+      },
+    ],
+  },
+  {
+    // Brief 30 N1.4 (the state `instance-unfit`): the page's notice after its
+    // state line, with the reason's words and the instance's name, never its id.
+    name: 'instance-unfit',
+    set: 'session=admin&unfit=1',
+    hash: '#/instances/default',
+    expect: [
+      { selector: '#page-heading', text: DEFAULT_NAME },
+      {
+        selector: 'main p.notice',
+        count: 1,
+        message: 'the notice of an unfit instance (30 N1.4)',
       },
     ],
   },
@@ -1521,15 +1594,31 @@ async function clicked(page, state) {
   return found
 }
 
+/** Whether the control is visible within RENDER_MS (30 N3.9): it is waited for,
+ *  not asked once, so a control that comes late is not skipped. */
+async function shows(loc) {
+  try {
+    await loc.waitFor({ state: 'visible', timeout: RENDER_MS })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The state's `open`: one control is clicked and the element its click brings
  *  is awaited. The new-tag pill has no `aria-expanded`, so `click` cannot read
- *  it. A control that is not visible at this width is left alone; one that is
+ *  it. A control not visible within RENDER_MS is a finding, unless the state is
+ *  `optional` (it hides the control at this width on purpose); one that is
  *  visible and brings nothing is a finding. */
 async function opened(page, state) {
   if (state.open === undefined) return []
   const { click, then } = state.open
   const loc = page.locator(click)
-  if (!(await loc.isVisible())) return []
+  if (!(await shows(loc))) {
+    return state.optional
+      ? []
+      : [`open: "${click}" not visible within ${RENDER_MS} ms`]
+  }
   try {
     await loc.click()
     await page.locator(then).waitFor({ timeout: RENDER_MS })
@@ -1541,17 +1630,30 @@ async function opened(page, state) {
 
 /** The state's `opens`: the steps of it run in order, each `click` one control
  *  clicked and the element its click brings awaited, each `fill` one input
- *  written. It is `open` for a chain: the New model profile form's Hugging Face
- *  half needs the opener, the radio, the repo and Show quants in a row
- *  (22 C.10a, the state `model-profiles-new-hf`). A control that is not visible
- *  at this width ends the chain; one that is visible and brings nothing is a
- *  finding, and the chain stops there. */
+ *  written, each `wait` one element awaited. It is `open` for a chain: the New
+ *  model profile form's Hugging Face half needs the opener, the radio, the repo
+ *  and Show quants in a row (22 C.10a, the state `model-profiles-new-hf`). A
+ *  control not visible within RENDER_MS is a finding (30 N3.9), unless the state
+ *  is `optional`, which ends the chain there; one that is visible and brings
+ *  nothing is a finding, and the chain stops there. */
 async function openedChain(page, state) {
   const found = []
   for (const step of state.opens ?? []) {
+    if (step.wait !== undefined) {
+      try {
+        await page.locator(step.wait).first().waitFor({ timeout: RENDER_MS })
+      } catch {
+        return [`opens: "${step.wait}" never appeared`]
+      }
+      continue
+    }
     const sel = step.click ?? step.fill
     const loc = page.locator(sel).first()
-    if (!(await loc.isVisible())) return found
+    if (!(await shows(loc))) {
+      return state.optional
+        ? found
+        : [`opens: "${sel}" not visible within ${RENDER_MS} ms`]
+    }
     try {
       if (step.fill !== undefined) {
         await loc.fill(step.value)
@@ -1569,6 +1671,20 @@ async function openedChain(page, state) {
     }
   }
   return found
+}
+
+/** The state's `barMax`: the Save bar is at most that share of the viewport's
+ *  height (30 N3.11), read as the page stands; the height is reported in the
+ *  finding and in `barHeights` for the report. */
+const barHeights = []
+async function barTall(page, state) {
+  if (state.barMax === undefined) return []
+  const bar = page.locator('.save-bar').first()
+  if (!(await shows(bar))) return [`bar: not shown`]
+  const height = Math.round((await bar.boundingBox())?.height ?? 0)
+  barHeights.push(`${state.name}: ${height} px`)
+  if (height <= HEIGHT * state.barMax) return []
+  return [`bar: ${height} px, over ${state.barMax} of the ${HEIGHT} px viewport`]
 }
 
 /** The state's `hover`: the pointer enters `on` and `then` is awaited. The cut
@@ -2052,7 +2168,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short&unfitname=short',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
@@ -2250,6 +2366,7 @@ async function check(browser, name, base, lines) {
               await sleep(SETTLE_MS)
               found.push(...(await probed(page, state, width)))
               found.push(...(await problems(page, width)))
+              if (width === 320) found.push(...(await barTall(page, state)))
               if (stored) {
                 found.push(...(await chosen(page, other, otherBackground)))
               }

@@ -31,6 +31,8 @@ import {
 import { type GpuDevice, type GpuProbe, type GpuRead } from './GpuSplit.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { RestartOffer } from './RestartOffer.tsx'
+import { NotConvergedBar } from './NotConverged.tsx'
+import type { NotConvergedRow } from './unfit.ts'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
 import {
   SaveBar,
@@ -569,8 +571,16 @@ export default function ServerForm({
   }
   const { errors, set: setErrors, clear: clearError } = useFieldErrors<Key>()
   const [phase, setPhase] = useState<
-    'idle' | 'saving' | 'saved' | 'saved-restart' | 'saved-restart-ids'
+    | 'idle'
+    | 'saving'
+    | 'saved'
+    | 'saved-restart'
+    | 'saved-restart-ids'
+    | 'saved-unfit'
   >('idle')
+  // The rows the last save left unapplied (30 N2.1): shown while the phase is
+  // saved-unfit, so the next edit or save (the phase moves) takes them away (N2.4).
+  const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   // The run actions started when the last save-saved-restart answered.
   const [restartAt, setRestartAt] = useState(0)
   // The instances the last save left needing a restart (26.12).
@@ -727,12 +737,15 @@ export default function ServerForm({
       // this one (`running`): the bar offers a Restart for each, and an empty
       // list offers nothing. An answer with no ids keeps the words of today.
       setRestart(answer.restart)
+      setUnfit(answer.unfit)
       setPhase(
         answer.restart.length > 0
           ? 'saved-restart-ids'
           : answer.running
             ? 'saved-restart'
-            : 'saved',
+            : answer.unfit.length > 0
+              ? 'saved-unfit'
+              : 'saved',
       )
       setRestartAt(runs.started)
       return
@@ -1200,6 +1213,9 @@ export default function ServerForm({
         deleteReasonId={pageDelete?.reasonId}
         restartNames={restart.map((one) => nameOf(one)).join(', ')}
       >
+        {phase.startsWith('saved') && (
+          <NotConvergedBar rows={unfit} nameOf={nameOf} />
+        )}
         {/* 16 17d.3a: the restart the save left to make, a row of the bar under
             its buttons, the bar being sticky so the offer stays in reach. An
             edit answers it, as it answers the status line. */}
