@@ -4308,8 +4308,18 @@ shipping `[default]`, which the first start re-keys. Per instance, from the old 
 - A section `n` holding `RekeyFrom` resumes from step 8, with `o` its value. A `RekeyTo` that is no
   generated id, a `RekeyFrom` that is no valid instance id, or a `RekeyFrom` without both other keys
   is an error, logged, and nothing is touched (the values build paths and unit names).
-- After that, a unit link, service or render named by an id that is neither in the record nor a
-  `RekeyTo` or `RekeyFrom` value is removed.
+- No sweep of units or files named by ids outside the record (not built on Linux, and not wanted):
+  step 8 removes what the re-key left, and a sweep would turn a lost `instances.ini` into a stopped
+  server. Windows' `sync` does stop and delete such services, at every start whose record reads and
+  names at least one instance; their files stay.
+- **A lost `instances.ini`** (accepted, 2026-12-03). The engine's reinstall restores the shipped
+  `[default]` (port 9931), which is re-keyed to a new id. The old ids' pools, profiles, renders and
+  state folders stay; on Linux their units keep running and stay enabled, with no row. The new
+  instance names the profile `default`, which a re-keyed pool does not hold, so it does not converge.
+  `port_taken_by_engine` reads the record alone, so an instance given the old port is accepted and
+  fails to bind. Recovery: before the reinstall, put back `instances.ini` or a section under each old
+  id (the folders and `systemctl list-unit-files 'llama.cpp@*'` name them); `systemctl disable --now
+  llama.cpp@<id>` for one that is not wanted.
 - Only what was running is restarted, once.
 
 **The event.** It all happens in the deploy that installs the manager carrying UL0, at the
