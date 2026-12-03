@@ -3147,12 +3147,18 @@ by folder (superseded on 2026-11-21 by "One models folder for every engine": M3 
    folder of the `default` instance's server profile.
 3. **A mirror**: Hugging Face only (fixed endpoint); or an endpoint the administrator sets in `bff.ini`.
 
-**(9) M5: the Hugging Face token by authentication: accepted (user, 2026-12-03), not built.** The
+**(9) M5: the Hugging Face token by authentication: accepted (user, 2026-12-03); built.** The
 user's words (translated, 2026-11-21): "Of course the token towards Hugging Face will then be handled
 through authentication." Their answers (2026-12-03): the device code flow; the scope `gated-repos` only;
 one public OAuth app of the project, its client id the default and `bff.ini` overriding it; one account
 per node. `pai`'s own downloads keep the user's own `HF_TOKEN` and never read the node's. This text
 replaces the proposal of 2026-11-21, including its `LoadCredential=` and its bff-readable `hf.ini`.
+
+**Status (2026-12-03).** M5a to M5h are on `main` and installed on this node (framework 2.99.2, llama.cpp
+1.1.0+pai4); reviewed against this text that day. M5f was also checked on the package's binary against a
+local stub (the `hf_oauth_` string reached `/refs`; the coordinator's report). No account has been
+connected: `DEFAULT_CLIENT_ID` is `None`. Left: M5i, the user's. `protected_file.rs` is type-checked and
+has written no `hf.ini` on a Windows machine. "The flow" and its rulings are as built.
 
 **Facts, read on 2026-12-03** (huggingface.co/docs/hub/oauth, .../hub/security-tokens,
 huggingface.co/.well-known/openid-configuration, the huggingface_hub client `utils/_oauth_device.py` and
@@ -3198,7 +3204,8 @@ gives a default; the same user reads it in the end; Windows has none). `LoadCred
 internet client in the root process.
 
 **Verbs** (D-Bus and pipe, bff account only; every one else `NotAuthorized`; the log names the verb and
-`hf.ini`, never a value; in the requests the tokens are `pai_core::hf::Token`, whose `Debug` is `***`).
+`hf.ini`, never a value; in `pai-core` the tokens are `pai_core::hf::Token`, whose `Debug` is `***`; the wire requests hold the record's
+text and derive no `Debug`).
 - `SetHfTokenAs(principal, record)`: `configure`, a current `pai` member. Replaces whatever is there.
 - `ClearHfTokenAs(principal)`: same; removing what is absent is ok.
 - `HfCredentials() -> record or none`: `is_bff` with no principal, the one call that answers a secret. No
@@ -3276,7 +3283,8 @@ Rulings after M5d's review (2026-12-03; they win over the paragraph above):
   Caveat: a failed whoami leaves `Account` blank, so the tick may take the same account for another and
   revoke the old pair (documented to take only the access tokens issued with it), or take two accounts
   with a blank name for one and leave the old pair unrevoked, held by nobody. Accepted.
-  A connect over a held record does not revoke the replaced pair: the page says to disconnect first.
+  A connect over a held record does not revoke the replaced pair. The page offers it only where that pair
+  is refused or expired (an expired one's refresh token may still be live at HF: accepted).
 - **Poll answers** of `/oauth/token`. A well-formed `error` is read on any 4xx: pending, `slow_down`,
   `access_denied`, `expired_token` as in the facts, `invalid_client` ends `hf-client-rejected`, any other
   code ends `hf-flow-failed`. With none: a transport failure, 429 and 5xx double the wait up to 300 s,
@@ -3354,7 +3362,8 @@ a mirror must never be sent it). Any other case starts the server with no token 
 keyed, no value. It is environment only: not in the argv, `launch@<id>.ini`, the `applied` record, the
 shown command line, so nothing becomes `pendingRestart`. Known limit: a running router keeps its
 token; after its expiry **new** downloads, public ones included, are 401 until a restart (cached models
-still load: `get_repo_commit` catches and the cache answers). The manager restarts nothing for it.
+still load: `get_repo_commit` catches and the cache answers); the same after a disconnect, whose revoke
+kills that token, and after a refresh if HF ends the replaced access token (unknown: M5i). The manager restarts nothing for it.
 If the measured lifetime is under 24 h, stop before M5g: the patch must then read the file per request.
 
 **Threats.**
@@ -3434,7 +3443,8 @@ the user's `HF_TOKEN`.
   the drawn views, `AGENTS.md`. Red first: the script text removes exactly the two files, on purge and
   not on remove or upgrade.
 - **M5i, the real check** (the user): connect on this node, note `expires_in`, `scope`, whether
-  `whoami-v2` names the account, one gated listing and (M5f, M5g) one gated download; disconnect.
+  `whoami-v2` names the account, one gated listing and (M5f, M5g) one gated download; whether an access
+  token is still accepted after its refresh (`whoami-v2`, the next day); disconnect.
 
 **The user's**: 1. register the app (huggingface.co/settings/applications/new: no secret, scope
 `gated-repos`; a redirect URI if the form insists, `http://localhost`, never used by the device flow) and give the
