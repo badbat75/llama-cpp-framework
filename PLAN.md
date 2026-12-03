@@ -95,7 +95,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 ## Next steps
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step, in this order:
-17 (the entry save refusing a cleared key), 18 (the download refusing the engine's first state), then
+(17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
 UL0's deploy); designed 2026-12-02 in ARCHITECTURE.md "Amendment: a stop that ends after
 the save": the instance unit's `TimeoutStopSec` goes from 300 to 250 s with `SuccessExitStatus=SIGKILL` (S2), `save-slots` keeps only
@@ -104,41 +104,6 @@ do the rest (S2 built 2026-12-02, it ships in llama.cpp's package); the check is
 UL0's restart, which also installs that unit. User's choices the same day: systemd's
 windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed and dropped), no
 `MemorySwapMax=0`, the check folded into UL0).
-
-### 17. The instance entry page cannot remove a key (step 19 merged in, 2026-12-01)
-
-Built 2026-12-01 (the bff fix, its tests, the README and the contract line); open until the
-framework is deployed and the user has checked both moves in the web UI.
-
-Found 2026-11-29 while the user configured the `inkling` instance from the web UI: on
-`#/profiles/instance/inkling/models/Inkling-2-Mini-Q8_0`, turning the model's `load-on-startup` off
-answers "Not saved: The request was refused (model-profiles-malformed)" and writes nothing (the
-manager's journal records no `set_instance_profile_model` at that moment).
-
-The two sides of one contract disagree. `fe/src/ModelProfileCards.tsx` `selectSend` answers `null`
-for the state a select's `absent` names, because removing the key is how a select is turned off, and
-`fe/src/InstanceProfileModelEntry.tsx` sends `{...loaded.values, ...changes}`;
-`crates/bff/src/instance_pool.rs` `values_of` takes `value.as_str()` only, so one `null` refuses the
-whole body with 422 `model-profiles-malformed`. The model profile's own save already reads
-`Value::Null` as the key's removal (`parse_body`, `model_profiles.rs`), so the two routes differ on a
-rule `fe/briefs/api-contract.md` never states: its instance profile routes table says only that a
-body with no revision is 422 `model-profiles-malformed`.
-
-- Fix: `values_of` takes `null` as the removal, the empty value the manager's
-  `SetInstanceProfileModel` reads as "remove", and any other non-string is still 422; a bff test
-  sends `{"values": {"load-on-startup": null}, "revision": <the read's>}` and expects the key gone
-  and the new revision answered; the contract table's line says it.
-- The workaround that unblocked the user, and stays useful: `pai instance-profile placement
-  <profile> <model> key=` removes a key through the manager.
-
-Done when the entry page turns a select back to its absent state, the bff test pins the `null`, and
-the contract line names it.
-
-Seen again 2026-11-30 (opened then as step 19, the same defect): restoring a field's default
-answers the same refusal. The fe is right as it is (brief 26, 26.11 pins `null` for a cleared key and
-its tests pin the body), so the fix is in the bff alone; a body of all `null` leaves an empty entry.
-After it, deploy the framework packages and have the user check both moves (Load on startup off,
-restore a default) in the web UI; `crates/bff/README.md` reads `null` as the cleared key.
 
 ### 18. `pai model-profile download` refuses the engine's first state
 
