@@ -3,6 +3,20 @@
 Renamed from `11-over-memory.md` when `model-profile-model-missing` was folded in (coordinator,
 2026-11-20): it now covers both resource refusals of a model profile.
 
+> **State, 2026-12-03** (corrects the sections below where they differ; they are the record of M1).
+> Since IP3c the memory check refuses no write: it judges each instance's pair when the manager
+> renders it (`service.rs` `pair_fit`, `check_render_memory`). A pair that does not fit keeps its last
+> good files and the write answers 200 with the instance in `notConverged`
+> (`model-profile-over-memory` is that row's `key`, and the instances list's `reason`). The memory is
+> no longer the whole node's: it is that of the GPUs the instance's **server profile's `Devices`**
+> names (every GPU when the key is absent; nothing is measured for `none` or for ids the probe does not
+> know). The on/off switch and its route are gone (IP4f, IP5), so M1.6 to M1.9 and M1.13 are retired.
+> Context size, K-cache type and V-cache type are on the model's **entry page of the instance profile**
+> (IP5, IP6). Section 7's text ends "or change the Model file on this page" since 22E; `pai-config`,
+> the GUI and `en_US.toml` are gone. The page code that reads the 422 (M1.1 to M1.5) still stands; a
+> future "not converged" slice that shows the reason reuses the key, and its text must then say "the
+> GPUs of its server profile have {3} MiB" for "the node has {3} MiB".
+
 The manager now refuses a write that puts a model profile into effect when its estimate does not fit
 the node's GPU memory (commit 16e6693, `PLAN.md` step 10 item 13). The bff answers it as
 **422 `{"key": "model-profile-over-memory", "args": [profile, instance, needed MiB, available MiB]}`
@@ -28,7 +42,8 @@ the missing model file (section 7).
   size (card Resource / context), K-cache type and V-cache type (card KV cache). The model file is
   read-only on the web (`model-profile-assets-read-only`), so a smaller model is not suggested.
 - **The figures.** `needed` is that one profile's estimate rounded up to a whole MiB; `available`
-  is the sum of the node's usable GPU memory (`pai_core::devices::pool_usable`) rounded down. Both
+  is the usable memory of the instance's server profile's GPUs (`pai_core::devices::devices_usable`)
+  rounded down. Both
   arrive as decimal strings.
 - **The profile page today.** `ModelProfilePage.tsx` `REFUSALS.text` maps each known 422 key to its
   `api-<key>` text; an unknown 422 key falls to `api-other` (`save.ts` `saveAnswer`). A known key

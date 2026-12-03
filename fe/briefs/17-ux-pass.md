@@ -54,7 +54,11 @@ bundle with `React.lazy`, no.
 
 ## 2. Order
 
-U17a, U17c, U17b, U17h, U17e, U17d, U17f, U17g. Each stands alone. U17h follows U17b because both
+U17a, U17c, U17b, U17h (built). Left, refreshed 2026-12-03: U17e E1, U17e E2, U17d, U17f, U17g. File
+overlaps: E1 before E2 (E2 uses E1's `Field` and `Card` parts; both touch `ux/check.js`); U17g after E1
+(`index.css`); E1 and U17f both touch `en_US.json`, and E1, E2 and U17f `ux/check.js`; U17d
+(`App.tsx`, `PageHeading.tsx`) overlaps none. The rest of this section is the first order.
+Each stands alone. U17h follows U17b because both
 change the tile and its tests; U17g comes last because it fades what U17a and U17b add.
 
 ## U17a. Skeletons while loading
@@ -231,86 +235,207 @@ stop would add up to 16 stops per tile before the next tile's link, which costs 
 
 ## U17e. Mark the changed fields
 
-React: none (the form already knows each field's saved and current value).
-**Rule**: on the Server form and the model profile page, a field whose current value differs from the
-last read or save gets the class `changed` on its `.field`. It is drawn as a `--accent` bar
-`--ring-w` wide at the inline start of the label row (a shape beside the label, never colour on the
-text alone, [1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color); `--accent` on `--surface` is in
-5.1's table). The control's `aria-describedby` gains, last, a visually hidden span `Changed, not
-saved.` (key `field-changed`), so a screen reader hears it on focus. Discard and a successful save
-clear every mark. A field set back by hand to its saved value loses its mark.
+Refreshed 2026-12-03 against main (8159daec). React: none. Criteria are cited `17 U17e.n` (brief 16
+has its own 17d and 17f). Two slices: **E1** (shared parts, the server profile page, the label column)
+then **E2** (the model profile page and the model entry page).
 
-1. **17e.1** `en_US.json` has `field-changed` = `Changed, not saved.`.
-2. **17e.2** Typing in Server > Port: its `.field` gets `changed`; the input's `aria-describedby`
-   ends with an id whose element's text is `Changed, not saved.`; other fields are unmarked.
-3. **17e.3** Typing the saved value back removes `changed` and that id.
-4. **17e.4** Discard removes every mark; a 204 save removes every mark; a refused save keeps them.
-5. **17e.5** A checkbox (Server > Web UI) and a select (Log level) are marked the same way.
-6. **17e.6** The model profile page: the same rules on a card field (Context size).
-7. **17e.7** CSS: `.field.changed .field-label` draws the bar (`box-shadow: inset var(--ring-w) 0 0
-   var(--accent)` with `padding-inline-start: var(--space-2)`, or the coder's equal that is a shape);
-   a forced-colours rule draws it in `Highlight` (H1a.12's forced block count rises to 6); R1.8 gains
-   `changed`.
+**Where**: the three pages with a Save bar, `ServerForm.tsx`, `ModelProfilePage.tsx` and
+`InstanceProfileModelEntry.tsx`. **Not** the name forms (`NameEdit`), the instance page's address and
+instance profile forms, the instance profile page's forms or the create forms: each holds one or two
+fields beside its own button (designer preference).
 
-Tests that change: tests asserting a field's whole `aria-describedby` after an edit
-(`ServerSave.test.tsx`, the model profile save tests) gain the id at the end.
+**Rule**: a field is changed when it makes its form dirty, by the form's own comparison, never a
+second one: `values` against the loaded ones per key in `ServerForm`, the keys of `changed()` on the
+two others. Its `.field` gets the class `changed`, and its description ends with the hidden
+`Changed, not saved.`. A field changed and set back loses both. So do all fields at Discard and at a
+successful save; a refused or failed save keeps them, and an edit typed while a save runs stays
+marked. Nothing is announced while typing: the description is heard on focus
+([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)). Several marks on one key, or one mark
+for several keys:
 
-## U17d. Scroll kept on Back and Forward
+| Field | Keys | Where the description goes |
+|---|---|---|
+| A Field of `Field.tsx` | its own | every enabled control (box, input, slider, select, checkbox), last |
+| GPUs (server profile) | `Devices` | the `fieldset`, last |
+| GPUs (entry, `GpuFieldset`) | `device`, `tensor-split`: one field | the `fieldset` |
+| Rules (entry, `TensorPlacement`) | `override-tensor`: the Rules `fieldset` alone, not Rules as text | the `fieldset`, last |
+| Model source (Assets) | `model`, `hf-repo`, `hf-file`: the source `fieldset` alone, also while the picker is dirty with nothing picked | the `fieldset` |
 
-React: none (history and scroll are the browser's). **Rule**: before a hash change, the page's
-`scrollY` is stored in the current entry's `history.state` (`replaceState`, no new entry). On a
-Back or Forward that lands on an entry with a stored position, the page renders, then
-`scrollTo(0, y)`, and the heading takes focus with `{ preventScroll: true }`. A new navigation (a
-link) goes to the top as today. The Unsaved changes dialog's cancel restores nothing (the page did
-not change).
-
-1. **17d.1** Scroll the Overview to 600, open an instance, press Back: `window.scrollTo` is called
-   with `(0, 600)` after the Overview renders; focus is on the page heading; `focus` was called with
-   `{ preventScroll: true }`.
-2. **17d.2** Following a link to a page never visited scrolls to `(0, 0)` (as today).
-3. **17d.3** Forward to the instance page restores its stored position the same way.
-4. **17d.4** Storing adds no history entry (`history.length` unchanged by it).
-5. **17d.5** With Unsaved changes, Back opens the dialog; Stay keeps the scroll and focus where they
-   were.
-
-## U17f. Copy the versions (About)
-
-React: none. **Rule**: under the versions, a secondary button **Copy versions** (icon `copy`) writes
-to the clipboard (`navigator.clipboard.writeText`) the page as plain text, in page order: each
-section heading on its own line (the host first), then one `<label>: <value>` line per row. Its status line (`role="status"`) says `Versions copied.`; a refusal or a
-missing clipboard says `The versions could not be copied: select them instead.` The text stays
-selectable.
+**Count**: a closed card with n changed fields shows `n changed` inside its toggle, after the title and
+before the chevron, as `--muted` text at `--fs-sm`, weight 400, with a space before it (the toggle, and
+the `h3` named by it, then read "Resources 2 changed"). An open card and a card with none show
+nothing. Reason: the marks are in a hidden body, and a closed card is the one place an edit can be
+forgotten.
 
 | Key | English |
 |---|---|
-| `about-copy` | `Copy versions` |
-| `about-copied` | `Versions copied.` |
-| `about-copy-failed` | `The versions could not be copied: select them instead.` |
+| `field-changed` | `Changed, not saved.` |
+| `card-changed` | `{0} changed` |
 
-1. **17f.1** The keys exist; `Icon.tsx` gains `copy` (lucide-static 1.74.0).
-2. **17f.2** After the read, a button `Copy versions` follows the versions; none while loading or
-   on `about-failed`.
-3. **17f.3** Clicking it calls `writeText` once with exactly the lines of the stub's fixture
-   (`gpu-box`, `Private AI Framework: 2.99.1`, `llama.cpp`, `Version: 1:1.0.0+pai2`, `CUDA: …`, in
-   order, joined by `\n`);
-   status `Versions copied.`; focus stays on the button.
-4. **17f.4** `writeText` rejecting, or `navigator.clipboard` undefined: status
-   `The versions could not be copied: select them instead.`.
+**E1** (`Field.tsx`, `Card.tsx`, `ServerForm.tsx`, `index.css`, `en_US.json`, `ux/check.js`):
+
+1. **U17e.1** `en_US.json` has the two keys above.
+2. **U17e.2** Server profile page, editing Max models: its `.field` has `changed`; the text input's
+   and the box's `aria-describedby` end with an id whose visually hidden element reads
+   `Changed, not saved.`; no other `.field` has `changed`.
+3. **U17e.3** Typing the saved value back, and ticking a box back, remove both.
+4. **U17e.4** A checkbox (Web UI), a select (Log level) and the secret (API key) are marked the same
+   way; with an error too, the error's id comes before the changed id.
+5. **U17e.5** GPUs: choosing another radio marks its `fieldset.field` and puts the id last in the
+   fieldset's `aria-describedby`; choosing the saved radio back removes both.
+6. **U17e.6** Discard and a 204 (or 200) save remove every mark; a 422, a 409 and a failed save keep them.
+7. **U17e.7** Two edited fields in Resources, then Resources closed: its toggle's accessible name is
+   `Resources 2 changed`; opened, `Resources`; Collapse all shows the counts; Discard while closed
+   removes the count. The toggle keeps the focus throughout.
+8. **U17e.8** CSS: `.field.changed` is `position: relative` and `.field.changed::before` draws the bar:
+   `content: ''`, absolute, `inset-block: var(--space-3)`,
+   `inset-inline-start: calc(-1 * var(--space-3))`,
+   `border-inline-start: var(--ring-w) solid var(--accent)`. A border, so it survives forced colours
+   with no rule of its own (H1a.12's count of forced blocks stays 5), and out of the flow, so no label
+   or control moves. It sits in the card's 24 px side padding. It is a shape, not colour alone
+   ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)); `--accent` on `--bg` is over 3:1
+   ([1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast)).
+   `Reflow.test.ts` R1.8's class list gains `changed` and `card-changed`.
+9. **U17e.9** The label column: both `200px` in `index.css` (`.field` and `.assets`, from 720 px) become
+   `248px`. Measured 2026-12-03 (stub, all cards open): at 200 px About drops under its label on
+   16 fields in Chromium (5 server, 7 model, 4 entry), 15 in Firefox, 7 in WebKit, at 1280 and 720 px;
+   at 240 px on 2; at 248 px on none, in all three, with no sideways scroll. The control column loses
+   48 px (entry page at 1280: 406 to 358 px). Cheaper than shorter labels or a smaller About. At
+   320 px nothing changes (two labels still wrap About, allowed). Tests that change: `Reflow.test.ts`
+   ~716 to 753 and the wording at ~818 and ~846, `ModelProfilesNew2.test.tsx` ~276 (comment).
+10. **U17e.10** The 20x20 px Hostname checkboxes (`PLAN.md`, 2.5.8): **nothing to build.** They left
+    with 26.14: Hostname is a text input (`InstanceAddress.tsx`). Every checkbox and radio left on the
+    four form pages sits in a `label` whose smaller side is 26 px or more (measured, 1280 and 320 px,
+    Chromium), and clicking the label activates the box, so the target passes
+    [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum). `.check` keeps `min-height: 24px`
+    (H2a pins it). Close the plan's note.
+11. **U17e.11** `fe/ux/check.js` gains one state, `server-profile-changed`: the `server-profile` page,
+    Web UI toggled, Resources' Max models edited, then Resources collapsed; expects
+    `.field.changed` and the toggle text `1 changed`.
+
+**E2** (`ModelProfilePage.tsx`, `ModelProfileCards.tsx`, `InstanceProfileModelEntry.tsx`,
+`GpuSplit.tsx`, `TensorPlacement.tsx`, `ux/check.js`):
+
+12. **U17e.12** Model profile page: Temperature edited is marked as U17e.2; set back, Discard and a
+    save clear it as U17e.3 and U17e.6. A field a rule locks while changed keeps its mark.
+13. **U17e.13** Model profile page: picking another model file, or the other source with nothing picked
+    yet, marks the source `fieldset`; the Assets card closed reads `Assets 1 changed`. A saved
+    rename (NameEdit) marks nothing.
+14. **U17e.14** Entry page: a number (Context size), a select (K-cache type) and a checkbox are marked;
+    a field left blank where blank is the default is not (`blankIsDefault`).
+15. **U17e.15** Entry page: unchecking a GPU, moving one, and typing a weight each mark the GPUs
+    `fieldset` once; its card closed counts 1. Adding a rule marks the Rules `fieldset`, Rules as text
+    not; removing it again clears the mark.
+16. **U17e.16** `check.js` gains `instance-profile-entry-changed`: one GPU unchecked, Context size
+    edited, the GPU card collapsed.
+
+Tests that change: those asserting a field's whole `aria-describedby` after an edit (`ServerSave*`,
+`ModelProfileSave*`, `ServerDevices27`, `InstanceProfiles4`) gain the id at the end; those finding a
+closed card's toggle by exact name while it holds edits.
+
+## U17d. Scroll kept on Back and Forward
+
+Refreshed 2026-12-03. Files: `App.tsx`, `PageHeading.tsx`, one new test file. No strings, no CSS.
+Cited `17 U17d.n`. React: none.
+
+**Rule**: positions are kept in memory, by history entry: `window.navigation.currentEntry.key` plus the
+address. The key names the entry's slot and survives `replaceState`
+([MDN](https://developer.mozilla.org/en-US/docs/Web/API/NavigationHistoryEntry/key), Baseline January
+2026; checked in the three Playwright engines 2026-12-03). So `App` writes no `history.state`, and the
+tests that count `replaceState` calls stay. A browser without `window.navigation` behaves as today.
+
+- `history.scrollRestoration` is set to `'manual'` at start **and at every arrival** (WebKit keeps it
+  per entry): otherwise the browser scrolls before `hashchange` and the old page's position is lost.
+- In `onHash`, before `setHash`, `window.scrollY` is stored under the entry being left (a ref holds its
+  key, since `currentEntry` is already the new one).
+- A new entry has no stored position: the heading takes the focus, as today. A known one: the heading
+  takes it with `{ preventScroll: true }` and the position is restored.
+- Pages arrive as a skeleton, so one `scrollTo` would be clamped. Restoring: `scrollTo(0, y)` at once,
+  and again on each size change of `main` (`ResizeObserver`, when there is one), until the page is tall
+  enough (`scrollHeight - innerHeight >= y`), the user scrolls or presses (`wheel`, `touchstart`,
+  `pointerdown`, `keydown`), another page arrives, or 5 s pass.
+
+1. **U17d.1** Overview at 600, open an instance by its link, press Back: after the Overview renders,
+   `scrollTo(0, 600)` was called, the focus is on `#page-heading` and `focus` was called with
+   `{ preventScroll: true }`.
+2. **U17d.2** Forward to the instance page restores its own position the same way.
+3. **U17d.3** A link to an address visited before, but as a new entry, restores nothing and calls
+   `focus()` with no `preventScroll`.
+4. **U17d.4** With the page too short at arrival, `scrollTo(0, y)` is called again when `main` grows,
+   and never after it is tall enough.
+5. **U17d.5** A `wheel` or `keydown` before that ends the restoring; so does a navigation.
+6. **U17d.6** With unsaved edits, Back opens the dialog: no position is stored or restored, and Keep
+   editing calls no `scrollTo`. Discard then goes on as a new entry, from the top.
+7. **U17d.7** With `window.navigation` undefined: no `scrollTo`, `focus()` as today, no error.
+8. **U17d.8** `history.length` is unchanged by all this, no `replaceState` is added, and
+   `history.scrollRestoration` reads `manual` after start and after each arrival.
+
+A reload loses the positions (memory only), which is accepted. The positions go at Sign out.
+UX STATES: none (a state at rest); the designer drives it once in three engines.
+
+## U17f. Copy About and Node info
+
+Refreshed 2026-12-03. Files: `About.tsx`, `NodePage.tsx`, one new component file, `en_US.json`,
+`ux/check.js`. No CSS: `.secondary` and the `copy` icon (A4) exist. Cited `17 U17f.n`. React: none.
+
+**Rule**: one secondary button **Copy this page** (icon `copy`, `aria-hidden` as every icon) on both
+pages, shared by them. It writes the page's facts as plain text and says so in a `role="status"` line
+that is always in the page while the button is, empty until then
+([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages)). On About it follows the list; on Node info it
+follows Read again, before its status line. The text is read from what the page shows, in page order,
+so it cannot differ from it: the `h1`, then each `h2` and `h3` on a line of its own, each `dt`/`dd` as
+`<dt>: <dd>`, each plain paragraph (Read at, As of, a GPU's memory) on its line; buttons, meters and
+status lines are left out; white space in a line collapsed; joined by `\n`.
+
+The web UI is served over plain HTTP, and `navigator.clipboard` exists only in a secure context
+([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard)), so from another machine it is
+usually missing. Then the page **selects the facts** (`getSelection().selectAllChildren` on the element
+that holds them) and says how to go on ([3.3.3](https://www.w3.org/TR/WCAG22/#error-suggestion)).
+
+| Key | English |
+|---|---|
+| `page-copy` | `Copy this page` |
+| `page-copied` | `Copied.` |
+| `page-copy-selected` | `Not copied: the text is selected, copy it from there.` |
+
+1. **U17f.1** The three keys exist.
+2. **U17f.2** About and Node info show the button once their read answered; not while loading, nor on
+   `about-failed` or `node-failed`.
+3. **U17f.3** About: `writeText` is called once with exactly the `\n`-joined lines of the fixture, from
+   `About` through `Private AI Framework: <version>`, `License: GNU AGPL v3 or later` and
+   `Source code: github.com/badbat75/llama-cpp-framework`.
+4. **U17f.4** Node info: the same, with `Engines`, each engine's name and rows, `GPUs`, each `GPU n: …`,
+   `GPU memory`, and for each memory row its label and its free and total line. A missing fact is its
+   muted word.
+5. **U17f.5** After it: status `Copied.`, the focus on the button. Pressed again, the status empties
+   first and is set again.
+6. **U17f.6** `navigator.clipboard` undefined, or `writeText` rejecting: the selection holds the facts,
+   the status reads `page-copy-selected`, the focus stays on the button.
+7. **U17f.7** `check.js`: `about` and `node` expect the button; no new state.
+
+The host name and PCI addresses are in the copied text because they are on the page: the user sees what
+they paste.
 
 ## U17g. Short fades, only when motion is welcome
 
-React: none. **Rule** (`fe/DESIGN.md` 5.1 **Motion**, amended): opacity only, 150 ms, `ease-out`,
-declared only inside `@media (prefers-reduced-motion: no-preference)`
-([2.3.3](https://www.w3.org/TR/WCAG22/#animation-from-interactions), level AAA, followed anyway as
-the identity's calm). It applies to: the content that replaces a skeleton (U17a), a chip entering
-(brief 15), the expanded pill (brief 15 R5), the state badge's change. Nothing moves or scales.
+Refreshed 2026-12-03. Files: `index.css`, the CSS tests below. No strings, no code. Cited `17 U17g.n`.
+The least useful of the four (designer's view): it may be dropped with no loss to any task.
 
-1. **17g.1** CSS: one `@media (prefers-reduced-motion: no-preference)` block holds every
-   `transition` and `animation` of the sheet; outside it none exists.
-2. **17g.2** Inside it only `opacity` is animated, at `150ms`, on exactly the four targets above
-   (a `@keyframes` from `opacity: 0` for elements that mount).
-3. **17g.3** The UX check passes with `reducedMotion: 'reduce'` and `'no-preference'` (the designer
-   runs both).
+**Rule**: opacity only, 150 ms, `ease-out`, inside one `@media (prefers-reduced-motion: no-preference)`
+([2.3.3](https://www.w3.org/TR/WCAG22/#animation-from-interactions), AAA, followed anyway). Targets cut
+to elements that mount on their own and have a class today: `.skeleton`, `.skeleton-box`, `.chip-full`
+and `.hint-tip`. Dropped from the first version: the content replacing a skeleton (a wrapper on every
+page), a chip entering (it would fade every chip at each page load), the badge's change (nothing
+mounts).
+
+1. **U17g.1** One such block holds the sheet's only `animation`; the one `@keyframes` is
+   `from { opacity: 0 }`; no `transition` anywhere.
+2. **U17g.2** The block's selectors are exactly the four, with `150ms ease-out`, no fill mode, no
+   delay, no iteration.
+3. **U17g.3** Tests that change: `HearthTokens.test.ts` H1a.11 (exactly this block is allowed). The
+   per-rule "no transition" tests (H2a, H4, H10, HearthTilesBoot, HearthAssets) stay as they are.
+4. **U17g.4** The designer runs the UX check with `reducedMotion` at both values (its 400 ms settle is
+   longer than the fade, so axe reads final colours). No new state.
 
 ## U17h. Start and Stop on the Overview tiles
 
@@ -384,13 +509,13 @@ each tile.
 - Sort state is `aria-sort` on the header and a status text
   ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships), 4.1.3).
 - The changed mark is a shape plus a description, not colour alone
-  ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)), with a forced-colours rule
+  ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)), drawn as a border so it survives forced colours
   ([1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast)).
 - A restored position may leave the heading above the viewport while it holds focus (taken with
   `preventScroll`). That is allowed: 2.4.11 is about author content covering focus, and the heading is
   not a control the user then operates. The page is still announced through the heading.
 - Motion only under `no-preference`.
-- New targets: the sort buttons, at least 24 px high; Copy versions at `--control-h`
+- New targets: the sort buttons, at least 24 px high; Copy this page at `--control-h`
   ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
 
 ## 4. Questions answered by the user (2026-11-21)

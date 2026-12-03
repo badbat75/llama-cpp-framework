@@ -327,7 +327,7 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
 - **Wide (min-width 960px)**: nav as a fixed column of 248px on the left; main content max 880px wide.
 - **Narrow (below 960px)**: the nav collapses behind a **Menu** button in the header
   (`aria-expanded`, `aria-controls`); the menu closes on a link, on Escape (focus back to the button).
-- **Forms**: from 720px up, the label in a column of 200px and the control beside it; below, the label
+- **Forms**: from 720px up, the label in a column of 248px (brief 17 U17e.9) and the control beside it; below, the label
   above the control. Hints and errors sit under the control.
 - Works at 320 CSS px wide and at 400% zoom with no horizontal scrolling, except the content of a
   code block and a data table, which scrolls inside its own box (Table, 5.2)
@@ -428,7 +428,7 @@ colour; in dark an enabled field is darker than its card.
   grows from its Remove button of 24 px, the chips' + and the pill's Add and Cancel 32 px; the
   checkbox box is 20 px (1.25rem) inside a `.check` label of at least 24 px that activates it, with no
   other target within the 24 px circle (2.5.8's spacing exception); the switch track 44 by 24 px.
-- **Motion**: opacity fades only, 150 ms `ease-out`, all declared inside one `@media (prefers-reduced-motion: no-preference)` block: content replacing a skeleton, a chip entering, the expanded chip pill, a state badge changing (brief 17 U17g). Nothing moves or scales; skeletons never animate.
+- **Motion**: opacity fades only, 150 ms `ease-out`, all declared inside one `@media (prefers-reduced-motion: no-preference)` block: a skeleton appearing, the expanded chip pill, a hint tip (brief 17 U17g). Nothing moves or scales; nothing loops.
 
 ### 5.2 Components
 
@@ -775,8 +775,9 @@ Each is one React component, reused by every page.
   ascending, descending, original order; a status line says the new order
   ([APG sortable table](https://www.w3.org/WAI/ARIA/apg/patterns/table/examples/sortable-table/)).
 - **Changed mark** (brief 17 U17e): a field whose value differs from the last read or save has
-  `.changed`, an `--accent` bar `--ring-w` wide at its label row's start (`Highlight` in forced
-  colours) and "Changed, not saved." last in its description.
+  `.changed`, an `--accent` bar `--ring-w` wide in the card's padding beside it (a border, so it
+  survives forced colours) and "Changed, not saved." last in its description; a closed card says
+  "n changed" in its toggle.
 - **Message**: one paragraph in place of content (empty, error, not authorized); `role="alert"` only
   when it appears after a user action, otherwise a plain paragraph. A waiting text shown when the
   content first renders and replaced by the outcome (the GPUs card's "Detecting GPUs…", brief 14) is

@@ -39,8 +39,9 @@ A tester on GD2 reads sections 0, 1, 2 and the GD2 criteria.
   `[value]`, `field` `tensor-split`. Existing: `not-one-of` on `split-mode` (the manager compares
   exactly: `Layer` is refused), and `moe-cache-with-tensor-split`, `field` `moe-cache-mib`. **No
   check against the probed list**: a well-formed id the probe lacks saves (a card can vanish for a
-  while, and the GUI keeps unknown ids on purpose). The manager's memory check still counts every GPU
-  of the host, whatever `device` says (user, 2026-11-20): nothing on this card changes it.
+  while, and the GUI keeps unknown ids on purpose). The manager's memory check measures the GPUs of
+  the instance's server profile (`Devices`, brief 27; every GPU when unset), whatever this `device`
+  says: nothing on this card changes it.
 - **The page** (`fe/src/ModelProfilePage.tsx`, `fe/src/ModelProfileCards.tsx`): cards in the GUI's
   order after Assets, Hardware first; 02e criterion 83 reserved the place between Assets and Hardware
   for Model info, GPU distribution and Tensor placement. Draft device and Vision GPU are device
@@ -331,7 +332,7 @@ GPU, Tensor placement and the split mode warnings are unchanged.
   of one criterion, now that the list exists (question Q2).
 - Tensor placement (`override-tensor`, 2j); a refresh of the probe (user, 2026-11-20: none);
   `device = none` gets no special row (it reads as an id the list lacks, as in the GUI).
-- The memory check per GPU (user, 2026-11-20: it counts every GPU of the host).
+- The memory check per GPU: it sums the GPUs the instance's server profile names (brief 27, brief 11).
 
 ## 5. Accessibility (WCAG 2.2 AA)
 
