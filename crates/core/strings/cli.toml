@@ -601,3 +601,7 @@ profile-ambiguous = "more than one {1} profile is called `{0}`. Candidates, each
 # UL0 step 19): the verbs that act on it wait for the move. {0} is the
 # instance's display name.
 instance-rekeying = "{0} is being moved to its new id; try again in a few minutes"
+
+# The Hugging Face account's record (`hf.ini`, ARCHITECTURE.md "(9) M5") refused
+# on a field: {0} is the field's name, never its value.
+hf-record-invalid = "hf.ini: {0} is not valid"

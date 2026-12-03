@@ -109,6 +109,22 @@ fn engine_share_dir(_config_dir: &std::path::Path) -> Option<std::path::PathBuf>
     None
 }
 
+/// The `[Hf] ClientId` of an INI text: `None` when blank or absent, the value
+/// when it is a client id, `Err` with the value as written otherwise.
+pub fn hf_client_id(text: &str) -> Result<Option<String>, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let value = crate::ini::parse_sections(text)
+        .into_iter()
+        .filter(|s| s.id.eq_ignore_ascii_case("Hf"))
+        .find_map(|s| s.keys.get("ClientId").cloned());
+    match value {
+        None => Ok(None),
+        Some(v) if v.is_empty() => Ok(None),
+        Some(v) if crate::hf_account::is_client_id(&v) => Ok(Some(v)),
+        Some(v) => Err(v),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +204,40 @@ mod tests {
             engine_share_dir(std::path::Path::new("/tmp/redirected/engine-config")),
             None,
             "a redirected config tree is no install: the service reads no folder"
+        );
+    }
+
+    /// M5a: a blank or absent `[Hf] ClientId` is unset (no client id is sent),
+    /// not a malformed value.
+    #[test]
+    fn hf_client_id_blank_or_absent_is_unset() {
+        assert_eq!(
+            hf_client_id("[Bff]\nListen = 127.0.0.1:8590\n"),
+            Ok(None),
+            "no [Hf] section: unset"
+        );
+        assert_eq!(hf_client_id("[Hf]\nClientId =\n"), Ok(None), "blank: unset");
+    }
+
+    /// M5a: a `ClientId` outside `[A-Za-z0-9-]{1,64}` is refused, the value as
+    /// written in the error.
+    #[test]
+    fn hf_client_id_outside_its_pattern_is_refused() {
+        let long = "a".repeat(65);
+        for bad in ["abc_123", "a b", "a.b", long.as_str()] {
+            assert!(
+                hf_client_id(&format!("[Hf]\nClientId = {bad}\n")).is_err(),
+                "client id {bad:?} must be refused"
+            );
+        }
+    }
+
+    /// M5a: a well-formed `[Hf] ClientId` is read as written.
+    #[test]
+    fn hf_client_id_reads_the_value() {
+        assert_eq!(
+            hf_client_id("[Hf]\nClientId = abc-123\n"),
+            Ok(Some("abc-123".to_string()))
         );
     }
 }

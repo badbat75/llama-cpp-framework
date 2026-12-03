@@ -16,6 +16,9 @@ pub mod gguf_shape;
 // The Hugging Face repository spec, listing and curl transport (the bff lists
 // through the same code).
 pub mod hf;
+// The web service's Hugging Face account: its record, the device flow's answers
+// and their rules (ARCHITECTURE.md, "(9) M5").
+pub mod hf_account;
 // The node's own host: its total RAM and the CPUs the manager may use.
 pub mod host;
 pub mod http;

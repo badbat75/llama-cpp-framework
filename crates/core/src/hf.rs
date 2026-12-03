@@ -1131,12 +1131,7 @@ pub fn bff_endpoint() -> String {
 /// `connect-timeout` 10, `max-time` 20 (under the route's 25 s deadline) and
 /// `max-filesize` 16 MiB. The token rides a header on stdin, never the url.
 pub fn bff_curl_config(url: &str, token: Option<&Token>) -> Result<String, HfError> {
-    let mut c = format!(
-        "url = {url}\nproto = \"=https\"\nconnect-timeout = \"10\"\nmax-time = \"20\"\nmax-filesize = \"16777216\"\nheader = {accept}\nuser-agent = {agent}\nwrite-out = \"\\n%{{http_code}}\"\n",
-        url = curl_value(url)?,
-        accept = curl_value("Accept: application/json")?,
-        agent = curl_value(&format!("pai-bff/{}", env!("CARGO_PKG_VERSION")))?,
-    );
+    let mut c = bff_profile(url)?;
     if let Some(t) = token {
         c.push_str(&format!(
             "header = {}\n",
@@ -1145,3 +1140,55 @@ pub fn bff_curl_config(url: &str, token: Option<&Token>) -> Result<String, HfErr
     }
     Ok(c)
 }
+
+/// The curl config of one bff POST: the fixed-profile bounds of
+/// `bff_curl_config` (https only, no `location`), the `Content-Type` header,
+/// and the body as one `data-raw` line of form-encoded `key=value` pairs. It
+/// is piped on stdin (`-K -`), never an argv.
+pub fn bff_curl_post_config(
+    url: &str,
+    body: &[(&str, &str)],
+    content_type: &str,
+) -> Result<String, HfError> {
+    let form: Vec<String> = body
+        .iter()
+        .map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v)))
+        .collect();
+    let mut c = bff_profile(url)?;
+    c.push_str(&format!(
+        "header = {}\ndata-raw = {}\n",
+        curl_value(&format!("Content-Type: {content_type}"))?,
+        curl_value(&form.join("&"))?,
+    ));
+    Ok(c)
+}
+
+/// The fixed profile every bff request shares: the url, https only, the
+/// bounds (10 s to connect, 20 s in all, 16 MiB), the JSON `Accept`, the
+/// user agent and the status write-out. No `location` line: no redirect.
+fn bff_profile(url: &str) -> Result<String, HfError> {
+    Ok(format!(
+        "url = {url}\nproto = \"=https\"\nconnect-timeout = \"10\"\nmax-time = \"20\"\nmax-filesize = \"16777216\"\nheader = {accept}\nuser-agent = {agent}\nwrite-out = \"\\n%{{http_code}}\"\n",
+        url = curl_value(url)?,
+        accept = curl_value("Accept: application/json")?,
+        agent = curl_value(&format!("pai-bff/{}", env!("CARGO_PKG_VERSION")))?,
+    ))
+}
+
+/// One form component, percent-encoded: unreserved bytes as they are, every
+/// other byte as `%XX`.
+fn form_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "hf_tests.rs"]
+mod tests;
