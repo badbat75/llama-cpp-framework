@@ -793,6 +793,33 @@ export const EN: Record<string, string> = {
   'model-profile-hf-repo': 'Hugging Face repo',
   'model-profile-hf-repo-hint':
     'The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Only public repos can be listed for now.',
+  // Brief 33, slice E1 (section 4): the Hugging Face account section of Node info.
+  'hf-title': 'Hugging Face account',
+  'hf-account-loading': 'Reading the account…',
+  'hf-account-failed': 'The Hugging Face account could not be read.',
+  'hf-intro':
+    'With an account, this node can list public models that ask you to accept terms first (gated repos). It gets read access to the gated repos that account was granted, and to nothing private. Every administrator of this node uses the same account.',
+  'hf-limit':
+    'Instances cannot download gated repos yet: only their list of files uses the account.',
+  'hf-none': 'No account is connected. Public repos work without one.',
+  'hf-not-configured':
+    'No account can be connected yet: this node has no Hugging Face app id. Set ClientId in the [Hf] section of bff.ini on the server machine, then read again.',
+  'hf-connected': 'Connected as {0}.',
+  'hf-connected-unnamed':
+    "Connected. Hugging Face did not give the account's name.",
+  'hf-refresh-failed':
+    'Hugging Face no longer renews this connection. It works until {0}: connect again before then.',
+  'hf-refresh-failed-undated':
+    'Hugging Face no longer renews this connection. Connect again.',
+  'hf-expired':
+    'The connection has expired: gated repos are not listed. Connect again, or disconnect.',
+  'hf-disconnect': 'Disconnect',
+  'hf-disconnect-ask':
+    'Disconnect the Hugging Face account for every administrator of this node? Gated repos can no longer be listed. Hugging Face tells the account by email.',
+  'hf-disconnecting': 'Disconnecting…',
+  'hf-disconnected': 'The account is disconnected.',
+  'hf-disconnected-not-revoked':
+    "The account is disconnected from this node, but Hugging Face did not confirm it. If this app is still listed in that account's settings on Hugging Face, remove it there.",
   'hf-show-quants': 'Show quants',
   'hf-quants-loading': 'Reading the files of {0} from Hugging Face…',
   'hf-quant-legend': 'Quant',
@@ -2504,6 +2531,20 @@ function nameMap(rows: NamedRow[], refs: string[]): Record<string, string> {
   )
 }
 
+/**
+ * The body of GET /api/hf/account a test that says nothing gets (brief 33,
+ * section 2 and api-contract.md M5c): the app id unset, no record, no flow.
+ */
+export const HF_ACCOUNT: Record<string, unknown> = {
+  configured: false,
+  connected: false,
+  account: null,
+  scopes: ['gated-repos'],
+  expiresAt: null,
+  state: 'none',
+  flow: null,
+}
+
 export type BffOptions = {
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
@@ -2561,6 +2602,18 @@ export type BffOptions = {
    * split in four parts and one naming a `hf-file`.
    */
   hfFiles?: HfFileRow[] | Answer
+  /**
+   * GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the account
+   * to answer 200 with, or the reply. Default `HF_ACCOUNT`: no app id, no
+   * account, so a page that says nothing shows no Hugging Face state beyond
+   * "no account" and no button that needs the app id.
+   */
+  hfAccount?: Record<string, unknown> | Answer
+  /**
+   * DELETE /api/hf/account (api-contract.md M5c): the reply. Default 200
+   * `{"revoked": true}`.
+   */
+  hfDisconnect?: Answer
   /**
    * POST /api/profiles/model (brief 22, 22 C.5): the reply to the n-th create
    * (from 1), given the parsed body. Default 201 `{"id": <the body's id>}`.
@@ -3028,6 +3081,17 @@ export function fakeBff(options: BffOptions = {}) {
         return answer(d, init)
       return Promise.resolve(reply(200, d))
     }
+    if (route === 'GET /api/hf/account') {
+      const a = options.hfAccount ?? HF_ACCOUNT
+      if (typeof a === 'function' || a instanceof Response)
+        return answer(a, init)
+      return Promise.resolve(reply(200, a))
+    }
+    if (route === 'DELETE /api/hf/account')
+      return answer(
+        options.hfDisconnect ?? (() => reply(200, { revoked: true })),
+        init,
+      )
     if (route === 'GET /api/instances') {
       const i = instances ?? INSTANCES
       if (Array.isArray(i)) return Promise.resolve(reply(200, i))
@@ -3654,6 +3718,40 @@ export async function quiet(
     },
     { timeout: 2_000, interval: step },
   )
+}
+
+/**
+ * The deepest element under `root` whose whole text (textContent, the spaces
+ * folded) is `text`, or null. A sentence that holds a span or a time element
+ * is matched by the whole sentence, and the brief's markup stays as it is.
+ */
+export function queryText(root: Element, text: string): HTMLElement | null {
+  const hits = Array.from(root.querySelectorAll<HTMLElement>('*')).filter(
+    (el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim() === text,
+  )
+  // Ancestors come before their descendants in document order: the last hit
+  // is the deepest.
+  return hits.length > 0 ? hits[hits.length - 1]! : null
+}
+
+/** `queryText`, and the test fails when the text is not there. */
+export function getText(root: Element, text: string): HTMLElement {
+  const el = queryText(root, text)
+  expect(el, `the text "${text}" is on the page`).not.toBeNull()
+  return el!
+}
+
+/** `queryText`, waiting for the text to appear. */
+export async function findText(
+  root: Element,
+  text: string,
+): Promise<HTMLElement> {
+  let found: HTMLElement | null = null
+  await waitFor(() => {
+    found = queryText(root, text)
+    expect(found, `the text "${text}" is on the page`).not.toBeNull()
+  })
+  return found!
 }
 
 /** Puts the page on `hash` before it renders (no hashchange event). */

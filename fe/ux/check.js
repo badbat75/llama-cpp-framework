@@ -1566,6 +1566,83 @@ const STATES = [
     ],
   },
   {
+    // Brief 33, slice E1 (fe/briefs/33-hf-account.md, section 3 and 8): the
+    // Hugging Face section of Node info, one state per row of its table. The
+    // section sits after the host list; its h2 is the marker. `hf=` sets the
+    // account (stub.py `hf_account`).
+    name: 'hf-none',
+    set: 'session=admin&node=ok&hf=none',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main p', text: S['hf-none'] },
+    ],
+  },
+  {
+    name: 'hf-unconfigured',
+    set: 'session=admin&node=ok&hf=unconfigured',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main p', text: S['hf-not-configured'] },
+    ],
+  },
+  {
+    // 33 E1.3 and the 96-character name of section 8: the name breaks
+    // inside its mono span at 320 px, no sideways scroll.
+    name: 'hf-ok',
+    set: 'session=admin&node=ok&hf=ok',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main p', text: 'Connected as' },
+      { selector: 'main button', text: S['hf-disconnect'] },
+    ],
+  },
+  {
+    name: 'hf-refresh',
+    set: 'session=admin&node=ok&hf=refresh',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main time' },
+      { selector: 'main p', text: 'no longer renews' },
+    ],
+  },
+  {
+    name: 'hf-expired',
+    set: 'session=admin&node=ok&hf=expired',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main p', text: S['hf-expired'] },
+    ],
+  },
+  {
+    // 33 E1.4: the manager did not answer; the section says the client words.
+    name: 'hf-down',
+    set: 'session=admin&node=ok&hf=down',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main p', text: S['api-client-unavailable'] },
+    ],
+  },
+  {
+    // 33 E1.6: Disconnect asks in place, the confirm under the buttons.
+    name: 'hf-disconnect-ask',
+    set: 'session=admin&node=ok&hf=ok',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['hf-title'] },
+      { selector: 'main button', text: S['hf-disconnect'] },
+    ],
+    open: {
+      click: 'main button:has-text("' + S['hf-disconnect'] + '")',
+      then: '#confirm-cancel',
+    },
+  },
+  {
     name: 'loading-node',
     // 18 AN.9 (17a): the node read held, the session answering, so the page is
     // the skeleton of its first read: six lines, the loading text in the DOM
@@ -2264,7 +2341,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short&unfitname=short',
+    'list=one&tags=few&load=fast&node=ok&hf=none&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short&unfitname=short',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

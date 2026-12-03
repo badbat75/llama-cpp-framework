@@ -20,6 +20,8 @@ import strings from './strings/en_US.json'
 import {
   DEVICES,
   fakeBff,
+  findText,
+  HF_ACCOUNT,
   held,
   navigate,
   NODE,
@@ -243,6 +245,34 @@ test('17 U17f.4: Node info: one writeText with the host list, the engines, the G
   )
   expect(readAt, 'the Read at time is on the page').toBeTruthy()
   expect(asOf, 'the As of time is on the page').toBeTruthy()
+  fireEvent.click(button)
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+  expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, asOf!)])
+})
+
+// ── 33 E1.8: the Hugging Face section is left out of the copy ──────────────
+
+test("33 E1.8: Copy this page leaves the Hugging Face section out, with an account connected: the copy is the page's facts and nothing of the account", async () => {
+  const writeText = vi.fn(() => Promise.resolve())
+  stubClipboard(writeText)
+  const { main } = await openNode({
+    hfAccount: reply(200, {
+      ...HF_ACCOUNT,
+      configured: true,
+      connected: true,
+      account: 'alice',
+      expiresAt: 1800000000,
+      state: 'ok',
+    }),
+  })
+  // The section has read its account: its name is on the page, so the copy
+  // would carry it if the section were not left out.
+  await findText(main, 'Connected as alice.')
+  const button = await within(main).findByRole('button', { name: COPY })
+  const [readAt, asOf] = Array.from(
+    main.querySelectorAll('time'),
+    (el) => el.textContent ?? '',
+  )
   fireEvent.click(button)
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
   expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, asOf!)])

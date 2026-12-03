@@ -14,6 +14,7 @@ import {
   type NodeOs,
   type NodeVulkan,
 } from './node.ts'
+import HfAccount from './HfAccount.tsx'
 import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
@@ -332,6 +333,9 @@ export default function NodePage({
   const [probe, setProbe] = useState<GpuProbe | null>(null)
   const [readAt, setReadAt] = useState(() => new Date())
   const [said, setSaid] = useState('')
+  // Counts the page's Read again: the Hugging Face section reads its account
+  // again at each change (33 E1.5).
+  const [rereads, setRereads] = useState(0)
 
   // The page is there: a read that lands after it left touches nothing, and
   // raises no sign-out (the dead page's 401 is nobody's).
@@ -385,6 +389,7 @@ export default function NodePage({
     reading.current = true
     setBusy(true)
     setSaid('')
+    setRereads((n) => n + 1)
     try {
       const now = await read(true)
       if (mounted.current && now !== null)
@@ -411,6 +416,11 @@ export default function NodePage({
               await readAgain()
               focusHeading()
             }}
+          />
+          <HfAccount
+            key="hf-account"
+            onSignedOut={onSignedOut}
+            rereads={rereads}
           />
         </>
       ) : (
@@ -443,6 +453,11 @@ export default function NodePage({
             <dt>{t('app-name')}</dt>
             <Value value={node.version} />
           </dl>
+          <HfAccount
+            key="hf-account"
+            onSignedOut={onSignedOut}
+            rereads={rereads}
+          />
           <h2>{t('node-engines')}</h2>
           {node.engines.length === 0 && <p>{t('about-no-engine')}</p>}
           {node.engines.map((engine, i) => (

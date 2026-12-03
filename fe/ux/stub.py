@@ -53,6 +53,13 @@ STATE = {
     "pname": "short",
     "load": "fast",
     "node": "ok",
+    # Brief 33 (the states `hf-*` of check.js; fe/briefs/33-hf-account.md,
+    # section 8): the node's Hugging Face account, as GET /api/hf/account
+    # answers it. `none` (the app id set, no account), `unconfigured` (no app
+    # id), `ok` (a connected account whose name is 96 characters), `refresh`
+    # (Hugging Face no longer renews it), `expired` and `down` (the manager did
+    # not answer: 503). The device flow's modes come with E2.
+    "hf": "none",
     # The GPU distribution card's split mode (brief 14 GD1.2, brief 19 section 7):
     # `tensor` as the document carries it, `layer` with the key removed, the file's
     # mode where the block controls show.
@@ -638,6 +645,42 @@ def unfit_fields():
 
 NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG}
 
+# GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the body of
+# the state `hf=`, or None where the manager did not answer (the 503 route).
+HF_LONG_NAME = "a" * 96
+
+
+def hf_account():
+    mode = STATE["hf"]
+    body = {
+        "configured": True,
+        "connected": False,
+        "account": None,
+        "scopes": ["gated-repos"],
+        "expiresAt": None,
+        "state": "none",
+        "flow": None,
+    }
+    if mode == "unconfigured":
+        body["configured"] = False
+    elif mode == "ok":
+        body.update(connected=True, account=HF_LONG_NAME, state="ok")
+    elif mode == "refresh":
+        body.update(
+            connected=True, account="example-user", state="refresh-failed", expiresAt=1900000000
+        )
+    elif mode == "expired":
+        # M5c (crates/bff/src/hf_account.rs `view`): a record that has run out
+        # is still configured and named, not connected, with its expiry.
+        body.update(
+            configured=True,
+            connected=False,
+            account="example-user",
+            expiresAt=1700000000,
+            state="expired",
+        )
+    return body
+
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -691,6 +734,10 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["probe"] == "node":
                 return self.json(200, DEVICES_NODE)
             return self.json(200, DEVICES)
+        if p == "/api/hf/account":
+            if STATE["hf"] == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            return self.json(200, hf_account())
         if p == "/api/session":
             if STATE["session"] == "out":
                 return self.json(401, {"key": "session-required", "args": []})
@@ -1234,6 +1281,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 return
             return self.json(404, {"key": "client-no-instance", "args": []})
+        # Brief 33 (E1): the disconnect answers 200 with revoked true; the
+        # check opens its confirm and never presses the verb.
+        if p == "/api/hf/account":
+            return self.json(200, {"revoked": True})
         return self.send_error(404, "no DELETE of " + p)
 
 

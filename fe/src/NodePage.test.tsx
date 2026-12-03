@@ -433,13 +433,15 @@ test('18 AN.8: the engines of the brief sit under an h2 Engines, as a h3 with th
   const order = Array.from(main.querySelectorAll('h2, h3, dl')).map((el) =>
     [el.tagName, (el.textContent ?? '').trim()].join(' '),
   )
-  // The host list first (decision 4), the engines between the two `h2`, and the
-  // GPUs heading: what sits under it is AN.10's, pinned below.
+  // The host list first (decision 4), the Hugging Face account section (33 E1.1)
+  // after it, the engines between the two `h2`, and the GPUs heading: what sits
+  // under it is AN.10's, pinned below.
   expect(
-    order.slice(0, 5),
+    order.slice(0, 6),
     'the page, in the order it reads, to the GPUs',
   ).toEqual([
     `DL ${en('node-host')}${NODE.name as string}${en('system-os')}${OS.name} ${OS.version}${en('system-kernel')}${OS.kernel as string}${en('app-name')}${NODE.version as string}`,
+    'H2 ' + en('hf-title'),
     'H2 ' + en('node-engines'),
     'H3 llama.cpp',
     `DL ${en('about-version')}1:1.0.0+pai2${en('backend-cuda')}13.5.0+nccl.2.32.3${en('backend-rocm')}10.1.0${en('backend-vulkan')}1.4.363.1`,
@@ -635,10 +637,12 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   // 24 A10.1: Read again under the h1; the default fixture's probe read fails,
   // so the GPU memory section (24 A5.1) carries a second one (A9.2).
   // 17 U17f: the Copy this page button sits after the first Read again.
+  // 33 E1.1: the Hugging Face section's h2 is focusable by script, so it is the
+  // tabindex between the buttons of the top and the GPU memory section.
   expect(
     focusable.map((el) => el.tagName),
-    'no link, no input, the h1 as the only tabindex, and only buttons besides',
-  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'BUTTON'])
+    'no link, no input, the h1 and the section h2 as the tabindexes, and only buttons besides',
+  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'H2', 'BUTTON'])
   expect(
     focusable
       .filter((el) => el.tagName === 'BUTTON')
@@ -653,12 +657,22 @@ test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono
   const classes = new Set<string>()
   for (const el of Array.from(main.querySelectorAll('*')))
     for (const c of Array.from(el.classList)) classes.add(c)
+  // 33 E1.2: the Hugging Face section adds its status line, the boot-status class
+  // every status line of the app carries; the section adds no other class.
   expect(
     [...classes].sort(),
-    'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again; 17 U17f adds the icon of its Copy this page button, 17 U17f.8 the page-actions div)',
+    'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again; 17 U17f adds the icon of its Copy this page button, 17 U17f.8 the page-actions div; 33 E1.2 the status line of the account section)',
   ).toEqual(
-    ['assets', 'icon', 'mono', 'muted', 'page-actions', 'secondary']
-      .filter((c) => classes.has(c))
+    [
+      'assets',
+      'boot-status',
+      'icon',
+      'mono',
+      'muted',
+      'page-actions',
+      'secondary',
+    ]
+      .filter((c) => c === 'boot-status' || classes.has(c))
       .sort(),
   )
 })
@@ -747,9 +761,11 @@ test.each(NODE_FAILURES)(
     expect(p.getAttribute('role'), 'no role at all').toBeNull()
     expect(lists(main).length, 'no list in place of the facts').toBe(0)
     expect(
-      within(main).queryAllByRole('heading', { level: 2 }).length,
-      'no section heading',
-    ).toBe(0)
+      within(main)
+        .queryAllByRole('heading', { level: 2 })
+        .map((h) => h.textContent?.trim()),
+      'the one section heading left is the Hugging Face account (33 E1.1, after Read again)',
+    ).toEqual([en('hf-title')])
     expect(
       within(main).queryByText(en('node-loading')),
       'the loading text is gone',

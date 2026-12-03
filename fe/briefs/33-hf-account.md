@@ -152,6 +152,17 @@ Reused: `read-again`, `confirm-cancel`, `request-failed`, `write-timeout`, `api-
    ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow),
    [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)).
 
+10. **33 E1.10** (E1's review) Any read whose account cannot be disconnected (`none`) closes the confirm
+    and drops its refusal, the read after a 504 and the page's Read again included. A later read that
+    shows an account renders no confirm and moves no focus.
+11. **33 E1.11** When E1.10 closes a confirm that holds the focus, the focus goes to the section's `h2`;
+    anywhere else it stays ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)). After a 504 whose
+    re-read shows no account, the section's status says `write-timeout`.
+12. **33 E1.12** A read that shows an account (any state but `none`) after one that showed `none` empties
+    the section's status, so "Not confirmed" or "disconnected" never stands over "Connected".
+13. **33 E1.13** In the `ok` state only, the `hf-intro` and `hf-limit` paragraphs carry the existing class
+    `muted`: the state and its control read first (principle 10). No new class, no order change.
+
 ## 6. Slice E2: connect
 
 1. **33 E2.1** Connect (primary) and Connect again (primary, before Disconnect) POST an empty body. While

@@ -33,7 +33,7 @@ function pageLines(root: Element, out: string[]) {
   for (const child of Array.from(root.children)) {
     if (
       child.matches(
-        'button, [role="status"], [role="meter"], [aria-hidden="true"]',
+        'button, [role="status"], [role="meter"], [aria-hidden="true"], [data-copy="skip"]',
       )
     )
       continue

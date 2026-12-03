@@ -2701,6 +2701,15 @@ p + .ot-add {
   gap: var(--space-2);
 }
 
+/* The buttons of the Hugging Face account section (33 E1.9): a row that wraps,
+   with the room of the sentences above it. */
+.hf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
 /* Auto and Even follow the list, apart from its last row (32 L3.5). */
 .field > .check-list-actions {
   margin-top: var(--space-2);
