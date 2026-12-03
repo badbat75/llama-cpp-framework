@@ -1282,8 +1282,15 @@ async fn a_path_below_the_section_is_the_routers_own_not_found() {
             "{form}: {}",
             reply.body
         );
-        assert_eq!(reply.content_type, "", "{form}: not a JSON answer");
-        assert_eq!(reply.body, "", "{form}: the router's bare 404");
+        assert_eq!(
+            reply.content_type, "application/json",
+            "{form}: the keyed 404"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&reply.body).expect("json"),
+            serde_json::json!({"key": "unknown-route", "args": []}),
+            "{form}: the router's keyed 404"
+        );
     }
     assert_eq!(app.connects.load(Ordering::SeqCst), 0, "the read never ran");
     assert!(app.calls().is_empty(), "{:?}", app.calls());

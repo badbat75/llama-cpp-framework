@@ -2446,14 +2446,35 @@ async function problems(page, width) {
 }
 
 /** The computed background of body in one theme, on the Overview page. */
-async function bodyBackground(browser, theme, base) {
+// The bff's Content-Security-Policy (stub.py sends it on every reply). A
+// context that is not bypassing it records each violation of every document it
+// opens in window.__csp; a state's violations are read and cleared after it.
+async function watchCsp(ctx) {
+  await ctx.addInitScript(() => {
+    window.__csp = []
+    document.addEventListener('securitypolicyviolation', (e) => {
+      window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI || 'inline'}`)
+    })
+  })
+}
+
+/** The violations the page has recorded since the last read, as lines. */
+async function cspFound(page) {
+  const seen = await page.evaluate(() => (window.__csp || []).splice(0))
+  return seen.map((v) => `CSP violation: ${v}`)
+}
+
+async function bodyBackground(browser, theme, base, name, lines) {
   const ctx = await browser.newContext({
     viewport: { width: WIDTHS[0], height: HEIGHT },
     colorScheme: theme,
   })
   try {
+    await watchCsp(ctx)
     const page = await ctx.newPage()
     await page.goto(`${base}/#/`, { waitUntil: 'networkidle' })
+    const found = await cspFound(page)
+    if (found.length > 0) lines.push(`${name} ${theme} page: ${found.join('; ')}`)
     return await page.evaluate(
       () => getComputedStyle(document.body).backgroundColor,
     )
@@ -2492,9 +2513,13 @@ async function chosen(page, other, background) {
  *  mode's CSS is added after the page settles, and only its scrollWidth is
  *  read. One line per state with something to say, naming the mode. */
 async function textPass(browser, name, base, lines) {
+  // The 200 % and 1.4.12 passes inject their CSS with addStyleTag, an inline
+  // style the policy refuses: they bypass it, and the other contexts collect
+  // what the policy refuses.
   const ctx = await browser.newContext({
     viewport: { width: TEXT_WIDTH, height: HEIGHT },
     colorScheme: TEXT_THEME,
+    bypassCSP: true,
   })
   try {
     const page = await ctx.newPage()
@@ -2528,14 +2553,42 @@ async function textPass(browser, name, base, lines) {
   }
 }
 
+/** Proves once per browser that the collector fires: an inline style element
+ *  injected into a watched page is one `style-src` violation. None means the
+ *  collector is blind, and the check could not fail on CSP: a line says so. */
+async function proveCspCollector(browser, name, base, lines) {
+  const ctx = await browser.newContext({
+    viewport: { width: WIDTHS[0], height: HEIGHT },
+  })
+  try {
+    await watchCsp(ctx)
+    const page = await ctx.newPage()
+    await page.goto(`${base}/#/`, { waitUntil: 'networkidle' })
+    await page.evaluate(() => {
+      const style = document.createElement('style')
+      style.textContent = 'main { color: inherit }'
+      document.head.appendChild(style)
+    })
+    await sleep(TEXT_SETTLE_MS)
+    const found = await cspFound(page)
+    if (!found.some((line) => line.includes('style-src'))) {
+      lines.push(
+        `${name}: the CSP collector saw no style-src violation of an injected inline style: the check cannot fail on CSP`,
+      )
+    }
+  } finally {
+    await ctx.close()
+  }
+}
+
 /** Every width, theme, choice and state in one browser; one line per failing
  *  state, its theme tag `light+dark` when a choice is stored. The text pass
  *  runs last and names its mode. */
 async function check(browser, name, base, lines) {
   // The dark scheme has to reach the page: index.css sets --bg under
   // prefers-color-scheme, so body's background differs between the themes.
-  const light = await bodyBackground(browser, 'light', base)
-  const dark = await bodyBackground(browser, 'dark', base)
+  const light = await bodyBackground(browser, 'light', base, name, lines)
+  const dark = await bodyBackground(browser, 'dark', base, name, lines)
   if (light === dark) {
     lines.push(
       `${name} theme: dark did not change the page (body background ${dark}, as in light)`,
@@ -2558,6 +2611,7 @@ async function check(browser, name, base, lines) {
           colorScheme: theme,
         })
         try {
+          await watchCsp(ctx)
           // The choice is in localStorage before the page opens, so the app
           // reads it at its own start and the button shows it pressed.
           if (stored) {
@@ -2590,6 +2644,7 @@ async function check(browser, name, base, lines) {
                 found.push(...(await chosen(page, other, otherBackground)))
               }
             }
+            found.push(...(await cspFound(page)))
             if (found.length > 0) {
               lines.push(
                 `${name} ${width}px ${tag} ${state.name}: ${found.join('; ')}`,
@@ -2658,6 +2713,7 @@ async function main() {
         }
         started[i] = true
         try {
+          await proveCspCollector(browser, name, bases[i], linesByBrowser[i])
           await check(browser, name, bases[i], linesByBrowser[i])
         } catch (e) {
           // One throw in one browser must not lose what every state of every

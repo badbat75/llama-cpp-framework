@@ -113,7 +113,11 @@ neither `same-origin` nor `none`, or its `Origin` is not the `Host`'s host and p
 
 **Every reply carries `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`** (1aac8e1), the
 guard's 403, the body cap's 413 and the router's own 404 and 405 included: the layer is outside the
-guard and writes with `insert`, so each header stands once. No Content-Security-Policy yet.
+guard and writes with `insert`, so each header stands once.
+
+**The Content-Security-Policy** (LO1; `SECURITY_HEADERS` in `crates/bff/src/lib.rs`) is the same on every reply: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`. `default-src 'none'` allows nothing not named below; `script-src`, `style-src` and `font-src 'self'` allow only the bff's own files, since the web UI has no inline script or style (`fe/ux/stub.py` sends the same string, its comment says so); `img-src data:` allows inline images; `connect-src 'self'` allows its calls to this bff; `form-action`, `base-uri` and `frame-ancestors 'none'` stop form posts, `<base>` rewriting and framing; `require-trusted-types-for 'script'` with `trusted-types 'none'` makes a string written into a script sink fail. The policy has no `upgrade-insecure-requests`, and the bff serves plain HTTP, so the browser does not rewrite the page's requests to https.
+
+An unknown path under `/api/` answers 404 `{"key": "unknown-route", "args": []}` for any method, with no sign-in needed and the `Host` guard as the other routes (`origin::unknown_route`). Any other unknown path is a bare 404, and `/index.html` answers as `/` does.
 
 | Exit code | When |
 | --- | --- |
@@ -946,8 +950,8 @@ does the same id. The answer is exactly eight fields:
 | 502 | `client-other` | anything else, never the manager's detail |
 
 A read runs no content check and writes nothing. `POST` and `DELETE` on the path are 405, and a path
-below it, `/api/profiles/model/alpha/*`, is the ROUTER's own 404: no body and no content type, no key, and
-no connect to the manager.
+below it, `/api/profiles/model/alpha/*`, is the keyed 404 `unknown-route` (JSON, LO1), and no
+connect to the manager.
 
 ### The save
 
@@ -1126,7 +1130,7 @@ were green again on 2026-11-18 at 8a2dc5b, with the read, the save and `--lib` (
 `server.rs` was not rerun. The section read adds
 `tests/model_profile_read.rs`, over the same fake manager: 32 tests, green 2026-11-17 on the tree at
 36a892d, pinning the document's seven fields, the values as the parser holds them, a repeated key's last line, the
-url comment, the global `*`, the router's own 404 below the path, and the revision stable across a
+url comment, the global `*`, the `unknown-route` 404 below the path, and the revision stable across a
 neighbour section and a final line break (`cargo test -p pai-bff --test model_profile_read`). The save adds
 `tests/model_profile_save.rs`, over the same fake manager: 52 tests (3eb24b2, 26f5413, plus 16e6693's
 over-memory 422 carrying no `field`, plus 66b2bb3's four: the GPU distribution keys landing in the

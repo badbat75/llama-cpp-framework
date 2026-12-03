@@ -288,8 +288,18 @@ fn it_serves_on_a_wildcard_address() {
 /// starting).
 #[cfg(unix)]
 fn serving(root: &Path) -> Serving {
-    let addr: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().expect("addr");
-    serving_on(root, addr)
+    // The port is picked, then released, before the child binds it: another
+    // process may take it in between, and the child then exits. Retried on a
+    // fresh port, bounded.
+    let mut last = String::new();
+    for _ in 0..5 {
+        let addr: SocketAddr = format!("127.0.0.1:{}", free_port()).parse().expect("addr");
+        match try_serving_on(root, addr) {
+            Ok(child) => return child,
+            Err(err) => last = err,
+        }
+    }
+    panic!("pai-bff never started on a free port: {last}");
 }
 
 /// Sends `signal` (a `kill` name: TERM, INT) to the child and waits for it
@@ -510,8 +520,15 @@ fn sign_in_under_the_test_redirect_is_unavailable() {
 }
 
 /// `serving` on a given address.
+/// `serving` on a given address.
 #[cfg(unix)]
 fn serving_on(root: &Path, addr: SocketAddr) -> Serving {
+    try_serving_on(root, addr).unwrap_or_else(|err| panic!("{err}"))
+}
+/// `serving_on`, but a child that exits before it answers is `Err` with its
+/// stderr, so `serving` can pick another port.
+#[cfg(unix)]
+fn try_serving_on(root: &Path, addr: SocketAddr) -> Result<Serving, String> {
     write_bff_ini(root, &addr.to_string());
     let mut child = Serving(command(root, &[]).spawn().expect("spawn pai-bff"));
     let deadline = Instant::now() + DEADLINE;
@@ -521,10 +538,12 @@ fn serving_on(root: &Path, addr: SocketAddr) -> Serving {
             if let Some(mut e) = child.0.stderr.take() {
                 let _ = e.read_to_string(&mut err);
             }
-            panic!("pai-bff exited ({status}) instead of serving: {err}");
+            return Err(format!(
+                "pai-bff exited ({status}) instead of serving: {err}"
+            ));
         }
         match get(addr, "/api/version") {
-            Ok(_) => return child,
+            Ok(_) => return Ok(child),
             Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => panic!("nothing served on {addr} after {DEADLINE:?}: {e}"),
         }

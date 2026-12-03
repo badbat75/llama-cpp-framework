@@ -63,3 +63,27 @@ test('23 A4.2: no port gives no address, and a loopback host seen from another h
     local: true,
   })
 })
+
+test('LO4.1: a name with an empty label, or one that starts with a dot, gives no link', () => {
+  from('gpu-box.lan')
+  for (const host of ['a..b', '.', '..', '.lan'])
+    expect(url(host), `"${host}" has no link`).toBeUndefined()
+})
+
+test('LO4.1: an all-numeric dotted name that is no IPv4 address gives no link', () => {
+  from('gpu-box.lan')
+  for (const host of ['999.1.1.1', '256.0.0.1'])
+    expect(url(host), `"${host}" has no link`).toBeUndefined()
+})
+
+test('LO4.1: IPv6 brackets must come in pairs: an open or a shut one alone gives no link', () => {
+  from('gpu-box.lan')
+  for (const host of ['[2001:db8::1', '2001:db8::1]'])
+    expect(url(host), `"${host}" has no link`).toBeUndefined()
+})
+
+test('LO4.1: the forms the manager resolves keep their link: a trailing dot (a rooted name), a bracketed IPv6 literal', () => {
+  from('gpu-box.lan')
+  expect(url('example.com.')).toBe('http://example.com.:8580/')
+  expect(url('[2001:db8::1]')).toBe('http://[2001:db8::1]:8580/')
+})

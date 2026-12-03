@@ -1045,11 +1045,11 @@ async fn model_profiles_refuse_another_method_without_asking_the_manager() {
 }
 
 /// The routes moved to `/api/profiles/model...`, so the model profile paths are paths
-/// the router does not route: its own 404, with no body, no content type and no
-/// manager call, signed in like anywhere else. A reply of the app (`{"key",
-/// "args"}`) here would mean a model profile route is still served.
+/// the router does not route: the keyed `unknown-route` 404 (LO1), with no
+/// manager call, signed in like anywhere else. A model profile route still
+/// served would answer its own body instead.
 #[tokio::test]
-async fn the_old_model_profile_paths_are_the_routers_404_with_no_body() {
+async fn the_old_model_profile_paths_are_the_routers_keyed_404() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let cookie = app.sign_in().await;
     for (method, uri) in [
@@ -1066,8 +1066,15 @@ async fn the_old_model_profile_paths_are_the_routers_404_with_no_body() {
             .expect("request");
         let r = app.send(request).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{method} {uri}");
-        assert_eq!(r.content_type, "", "{method} {uri}: content type");
-        assert_eq!(r.body, "", "{method} {uri}: body");
+        assert_eq!(
+            r.content_type, "application/json",
+            "{method} {uri}: content type"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&r.body).expect("json"),
+            serde_json::json!({"key": "unknown-route", "args": []}),
+            "{method} {uri}: body"
+        );
     }
     assert_eq!(app.connects.load(Ordering::SeqCst), 0, "no connect");
     assert!(app.calls().is_empty(), "{:?}", app.calls());
@@ -1541,4 +1548,22 @@ async fn the_instance_list_unreadable_fails_the_list_rather_than_answer_empty_ro
         app.set_rows_failure(failure);
         app.list().await.assert_error(status, key);
     }
+}
+
+/// An unknown `/api/` path is the keyed `unknown-route` 404 signed out too (LO1):
+/// the router answers it before any session is read, and asks the manager nothing.
+#[tokio::test]
+async fn an_unknown_api_path_is_the_keyed_404_signed_out_too() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    for uri in ["/api/presets", "/api/profiles/model/alpha/no-such"] {
+        let r = app.get(uri, None).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(r.content_type, "application/json", "{uri}: content type");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&r.body).expect("json"),
+            serde_json::json!({"key": "unknown-route", "args": []}),
+            "{uri}: body"
+        );
+    }
+    assert_eq!(app.connects.load(Ordering::SeqCst), 0, "no connect");
 }

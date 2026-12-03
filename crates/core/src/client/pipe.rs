@@ -263,7 +263,9 @@ impl<S: Read + Write> PipeClient<S> {
     }
 
     /// The manager's version, None for a manager that has no `Version`
-    /// method.
+    /// method. A BadRequest ends the stream (the manager closes it after the
+    /// answer), as an unavailable stream does: this client is spent after
+    /// either, and the caller opens a new one.
     pub fn version(&self) -> Result<Option<ManagerVersion>, ClientError> {
         match self.call_value(json!({"method": "Version"})) {
             Ok(v) => {

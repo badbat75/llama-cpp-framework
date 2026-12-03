@@ -4970,3 +4970,56 @@ fn m5b_the_hf_record_round_trips_over_dbus_phase() {
     ));
     assert_eq!(none, "");
 }
+
+// ── An older manager answers no Version (LO1) ────────────────────────────
+
+#[cfg(test)]
+mod version_unknown_method {
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+    use zbus::blocking::connection::Builder;
+
+    /// A served object with no `Version`: the manager before the method.
+    struct OlderManager;
+
+    #[zbus::interface(name = "org.privateai.Manager1")]
+    impl OlderManager {
+        fn ping(&self) -> u32 {
+            1
+        }
+
+        /// The bus's own `UnknownMethod` error, as an older object answers a
+        /// method it does not have: the reply is the FDO error, not a method error.
+        fn version(&self) -> zbus::fdo::Result<(String, u32)> {
+            Err(zbus::fdo::Error::UnknownMethod("no Version".to_string()))
+        }
+    }
+
+    /// The bus answers the call with `org.freedesktop.DBus.Error.UnknownMethod`,
+    /// which the client reads as "no version": `Ok(None)`, not an error.
+    #[test]
+    fn version_of_an_older_manager_is_none_not_an_error() {
+        let (s0, s1) = UnixStream::pair().expect("socket pair");
+        let server = std::thread::spawn(move || {
+            Builder::async_io_unix_stream(s0)
+                .server(zbus::Guid::generate())
+                .expect("server guid")
+                .p2p()
+                .serve_at(pai_core::client::dbus::OBJECT_PATH, OlderManager)
+                .expect("serve_at")
+                .build()
+                .expect("server connection")
+        });
+        let conn = Builder::async_io_unix_stream(s1)
+            .p2p()
+            .method_timeout(Duration::from_secs(10))
+            .build()
+            .expect("client connection");
+        let _server = server.join().expect("server thread");
+        let client = pai_core::client::dbus::DbusClient::new(conn);
+        assert!(client
+            .version()
+            .expect("an older manager is no error")
+            .is_none());
+    }
+}

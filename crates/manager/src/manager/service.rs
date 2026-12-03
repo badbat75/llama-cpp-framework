@@ -5599,18 +5599,26 @@ fn append_record(
     extras: &[(&str, String)],
 ) -> std::io::Result<()> {
     use std::io::Write;
+    // The file's own line ending, so a CRLF file gets CRLF records; a new
+    // (empty) file gets LF.
+    let eol = if existing.is_empty() {
+        "\n"
+    } else {
+        pai_core::ini::detect_eol(existing)
+    };
     let mut record = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)?;
     if !existing.is_empty() && !existing.ends_with('\n') {
-        record.write_all(pai_core::ini::detect_eol(existing).as_bytes())?;
+        record.write_all(eol.as_bytes())?;
     }
     record.write_all(
-        format!("[{id}]\n{INSTANCE_PROFILE_KEY} = {instance_profile}\nPort = {port}\n").as_bytes(),
+        format!("[{id}]{eol}{INSTANCE_PROFILE_KEY} = {instance_profile}{eol}Port = {port}{eol}")
+            .as_bytes(),
     )?;
     for (key, value) in extras {
-        record.write_all(format!("{key} = {value}\n").as_bytes())?;
+        record.write_all(format!("{key} = {value}{eol}").as_bytes())?;
     }
     Ok(())
 }

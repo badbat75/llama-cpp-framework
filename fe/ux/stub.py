@@ -21,6 +21,14 @@ from urllib.parse import parse_qs, unquote, urlparse
 SITE = sys.argv[1]
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 
+# The policy the bff sends with every reply (the web UI has no inline script,
+# style or URL outside its own assets, so the check collects what breaks it).
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+    "img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; "
+    "frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+)
+
 # session: "admin" (a signed-in `pai` member), "reader" (signed in, no
 # configure), "out" (no session); inst: the instance's state; key: "withheld"
 # when the bff hides OpencodeApiKey from the reader; list: "one" (today's single
@@ -710,6 +718,10 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", CSP)
+        super().end_headers()
 
     def json(self, code, body):
         data = json.dumps(body).encode()

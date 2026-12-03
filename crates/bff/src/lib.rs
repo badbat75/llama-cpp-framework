@@ -206,6 +206,7 @@ pub(crate) fn router_with(
     };
     axum::Router::new()
         .route("/", get(|| async { serve("index.html", NO_CACHE) }))
+        .route("/index.html", get(|| async { serve("index.html", NO_CACHE) }))
         .route(
             "/assets/{*path}",
             get(|Path(path): Path<String>| async move {
@@ -246,7 +247,7 @@ pub(crate) fn router_with(
 /// (`origin::guard`), and every body a route reads is capped at
 /// `origin::MAX_BODY` by the one layer that stands in front of the whole
 /// router, so a route added later is capped before it reads anything. Every
-/// reply, the guard's refusal, the cap's 413 and the router's own 404 and 405
+/// reply, the guard's refusal, the cap's 413 and the router's own 405
 /// included, carries the framing and the sniffing header ([`framing`]), the
 /// layer outside the guard. `key`
 /// is this router's revision secret: the server read's `revision` is
@@ -638,6 +639,7 @@ fn router_with_policy(
         ))
         .merge(hf::routes(hf, sessions))
         .merge(account_routes)
+        .fallback(unknown_route)
         .layer(axum::extract::DefaultBodyLimit::max(origin::MAX_BODY))
         .layer(axum::middleware::from_fn_with_state(policy, origin::guard))
         .layer(axum::middleware::from_fn(framing))
@@ -705,12 +707,25 @@ pub fn router_with_session_and_host_source(
     )
 }
 
-/// The two headers every reply carries: `X-Frame-Options: DENY` keeps a page
-/// of any other site from showing this UI in a frame (clickjacking), and
+/// The answer to a path no route serves (LO1): under `/api/`, the keyed 404
+/// `unknown-route`; any other path the bare 404. The same-origin guard in front
+/// of it covers every method.
+async fn unknown_route(uri: axum::http::Uri) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if uri.path().starts_with("/api/") {
+        return session::error(axum::http::StatusCode::NOT_FOUND, "unknown-route", &[]);
+    }
+    axum::http::StatusCode::NOT_FOUND.into_response()
+}
+
+/// The headers every reply carries: `X-Frame-Options: DENY` keeps a page
+/// of any other site from showing this UI in a frame (clickjacking),
 /// `X-Content-Type-Options: nosniff` keeps a browser from reading a body as a
-/// type it is not (MIME sniffing). The bff answers plain HTTP on the address
-/// the administrator chose, so a reply says both even when no route built it.
-const SECURITY_HEADERS: [(axum::http::HeaderName, axum::http::HeaderValue); 2] = [
+/// type it is not (MIME sniffing), and the page's `Content-Security-Policy`
+/// (the policy the web UI is built to; `crates/bff/README.md`). The bff
+/// answers plain HTTP on the address the administrator chose, so a reply says
+/// these even when no route built it.
+const SECURITY_HEADERS: [(axum::http::HeaderName, axum::http::HeaderValue); 3] = [
     (
         axum::http::HeaderName::from_static("x-frame-options"),
         axum::http::HeaderValue::from_static("DENY"),
@@ -718,6 +733,12 @@ const SECURITY_HEADERS: [(axum::http::HeaderName, axum::http::HeaderValue); 2] =
     (
         axum::http::HeaderName::from_static("x-content-type-options"),
         axum::http::HeaderValue::from_static("nosniff"),
+    ),
+    (
+        axum::http::HeaderName::from_static("content-security-policy"),
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+        ),
     ),
 ];
 

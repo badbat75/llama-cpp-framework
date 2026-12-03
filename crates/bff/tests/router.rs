@@ -6,7 +6,8 @@
 //! `X-Content-Type-Options: nosniff`, each exactly once: the bff answers plain
 //! HTTP on the address the administrator chose (`listen.rs`), so a page of
 //! anywhere else must not be able to frame it, and no body may be read as a
-//! type it is not. A Content-Security-Policy is agreed with the web UI first.
+//! type it is not. The Content-Security-Policy is pinned by
+//! `every_reply_carries_the_content_security_policy_once`.
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
@@ -75,7 +76,8 @@ impl Reply {
     /// from reading a body as a type it is not, each exactly once: the bff is
     /// reachable from the LAN over plain HTTP, so a page of anywhere else must
     /// not be able to show it, and no body may be sniffed into a script. No
-    /// Content-Security-Policy here: that one is agreed with the web UI first.
+    /// Content-Security-Policy here: that one is pinned by
+    /// `every_reply_carries_the_content_security_policy_once`.
     fn assert_security_headers(&self) {
         for (name, want) in [
             ("x-frame-options", "DENY"),
@@ -254,5 +256,154 @@ async fn api_replies_carry_no_public_caching() {
                 "GET {uri} carries {value:?}"
             );
         }
+    }
+}
+
+// ── Unknown paths (LO1) ───────────────────────────────────────────────────
+
+/// Every `/api/` path the bff does not route answers the keyed 404
+/// `unknown-route`, for every method, with the JSON type and the framing
+/// headers of the other replies. Nothing is read from the session: the same
+/// signed in or not.
+#[tokio::test]
+async fn an_unknown_api_path_is_a_keyed_404_for_every_method() {
+    for method in [
+        Method::GET,
+        Method::POST,
+        Method::PUT,
+        Method::DELETE,
+        Method::PATCH,
+    ] {
+        for uri in ["/api/no-such-call", "/api/presets/alpha"] {
+            let r = send(method.clone(), uri).await;
+            assert_eq!(
+                r.status,
+                StatusCode::NOT_FOUND,
+                "{method} {uri}: {}",
+                r.body
+            );
+            assert_eq!(r.content_type, "application/json", "{method} {uri}");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&r.body).expect("json"),
+                serde_json::json!({"key": "unknown-route", "args": []}),
+                "{method} {uri}"
+            );
+            r.assert_security_headers();
+        }
+    }
+}
+
+/// `/index.html` answers as `/` does: the same status, type, caching and body.
+#[tokio::test]
+async fn index_html_answers_as_the_root_does() {
+    let root = send(Method::GET, "/").await;
+    let page = send(Method::GET, "/index.html").await;
+    assert_eq!(page.status, root.status, "{}", page.body);
+    assert_eq!(page.content_type, root.content_type);
+    assert_eq!(
+        page.values_of("cache-control"),
+        root.values_of("cache-control")
+    );
+    assert_eq!(page.body, root.body);
+}
+
+/// A cross-origin GET of an unknown `/api/` path is the keyed 404 (LO1): the
+/// guard passes a GET on every route, the fallback answers it.
+#[tokio::test]
+async fn a_cross_origin_get_of_an_unknown_path_is_the_keyed_404() {
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri("/api/no-such-call")
+        .header(header::HOST, "127.0.0.1:8590")
+        .header(header::ORIGIN, "https://elsewhere.example")
+        .body(Body::empty())
+        .expect("request");
+    let response = pai_bff::router()
+        .oneshot(request)
+        .await
+        .expect("infallible");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(
+        body,
+        serde_json::json!({"key": "unknown-route", "args": []})
+    );
+}
+
+/// A cross-origin POST of an unknown `/api/` path is the guard's 403: only a
+/// mutating method is refused before the route is looked up.
+#[tokio::test]
+async fn a_cross_origin_post_of_an_unknown_path_is_the_guards_403() {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/no-such-call")
+        .header(header::HOST, "127.0.0.1:8590")
+        .header(header::ORIGIN, "https://elsewhere.example")
+        .body(Body::empty())
+        .expect("request");
+    let response = pai_bff::router()
+        .oneshot(request)
+        .await
+        .expect("infallible");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(body["key"], "request-cross-origin");
+}
+
+/// Every reply carries the agreed `Content-Security-Policy`, exactly once: the
+/// page, an asset, a JSON answer, the router's 404, the same-origin guard's 403
+/// (cross origin and a foreign `Host`) (LO1).
+#[tokio::test]
+async fn every_reply_carries_the_content_security_policy_once() {
+    const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
+    let requests = [
+        (Method::GET, "/", None, None),
+        (Method::GET, "/assets/no-such-file.js", None, None),
+        (Method::GET, "/api/version", None, None),
+        (Method::GET, "/api/no-such-call", None, None),
+        (
+            Method::GET,
+            "/api/version",
+            Some("127.0.0.1:8590"),
+            Some("https://elsewhere.example"),
+        ),
+        (Method::GET, "/", Some("evil.example"), None),
+    ];
+    for (method, uri, host, origin) in requests {
+        let mut builder = Request::builder().method(method.clone()).uri(uri);
+        if let Some(host) = host {
+            builder = builder.header(header::HOST, host);
+        }
+        if let Some(origin) = origin {
+            builder = builder.header(header::ORIGIN, origin);
+        }
+        let response = pai_bff::router()
+            .oneshot(builder.body(Body::empty()).expect("request"))
+            .await
+            .expect("infallible");
+        let values: Vec<_> = response
+            .headers()
+            .get_all("content-security-policy")
+            .iter()
+            .map(|v| v.to_str().expect("ascii").to_string())
+            .collect();
+        assert_eq!(
+            values,
+            vec![CSP.to_string()],
+            "{method} {uri} {host:?} {origin:?}: {}",
+            response.status()
+        );
     }
 }

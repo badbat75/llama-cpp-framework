@@ -20,9 +20,12 @@ export function ReadAgain({ onRead }: { onRead: () => Promise<void> }) {
       onClick={() => {
         if (reading.current) return
         reading.current = true
-        void onRead().finally(() => {
-          reading.current = false
-        })
+        // Each reader shows its own failure, so a rejection is dropped here.
+        void onRead()
+          .catch(() => undefined)
+          .finally(() => {
+            reading.current = false
+          })
       }}
     >
       {t('read-again')}

@@ -1032,8 +1032,8 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response {
 /// A section's revision: the server read's keyed hash (`server::revision`),
 /// over the file's name, a newline, and the section's own text as the file
 /// holds it: from its header through its last non-blank line, WITHOUT that last
-/// line's own ending (`\n` or `\r\n`). The endings BETWEEN the lines are the
-/// file's.
+/// line's own ending (`\n`, `\r\n` or a lone `\r`). The endings BETWEEN the
+/// lines are the file's.
 ///
 /// The file's name is in it, so the same text in the other file, the model profile
 /// switched off, is another model profile to the page. The section's text alone is in
@@ -1055,6 +1055,7 @@ fn section_revision(file: &str, text: &str, id: &str, key: &[u8; 16]) -> String 
     let body = &section[..end];
     let body = body.strip_suffix("\r\n").unwrap_or(body);
     let body = body.strip_suffix('\n').unwrap_or(body);
+    let body = body.strip_suffix('\r').unwrap_or(body);
     revision(&format!("{file}\n{body}"), key)
 }
 
@@ -1559,3 +1560,7 @@ fn apply(edits: &Edits, file_text: &str, id: &str) -> String {
     }
     text
 }
+
+#[cfg(test)]
+#[path = "model_profiles_tests.rs"]
+mod tests;

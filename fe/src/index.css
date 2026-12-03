@@ -2159,6 +2159,11 @@ select {
   min-width: 0;
 }
 
+/* WebKit's select is taller than --control-h with the shared padding. */
+select {
+  padding-block: 2px;
+}
+
 input[type='text'],
 input[type='password'] {
   flex: 1 1 16rem;

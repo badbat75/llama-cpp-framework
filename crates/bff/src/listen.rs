@@ -49,10 +49,17 @@ pub fn parse_hosts(text: &str) -> Option<String> {
 
 /// One name as the guard's list holds it: trimmed, lowercased, and with one
 /// trailing dot removed, the root of the DNS tree a fully qualified name
-/// carries, so no entry of the list ends with a dot.
+/// carries, so no entry of the list ends with a dot. A name that still ends
+/// with a dot after that had two: it names no machine, so it is empty and the
+/// callers drop it.
 fn list_name(name: &str) -> String {
     let name = name.trim().to_ascii_lowercase();
-    name.strip_suffix('.').unwrap_or(&name).to_string()
+    let name = name.strip_suffix('.').unwrap_or(&name);
+    if name.ends_with('.') {
+        String::new()
+    } else {
+        name.to_string()
+    }
 }
 
 /// The domains of the `search` and `domain` lines of a `resolv.conf` text, in

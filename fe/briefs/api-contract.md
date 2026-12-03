@@ -64,6 +64,8 @@ exist yet. Change this file first when a shape changes.
   server profile saves among them (they answered a `running: bool` until IP4e), so a reader tests
   `running.length`: an empty array is truthy in JavaScript. The detail is in "IP4: the instance profile routes", below.
 - **404** `client-no-instance` means the instance id does not exist.
+- **404** `unknown-route` (JSON, `args: []`, LO1): any path under `/api/` no route serves, for any method, with no
+  sign-in and no manager call. Any other unknown path is a bare 404 with no body.
 - The session is an HttpOnly cookie set by the bff; the fe never reads it.
 
 ## Routes
@@ -116,9 +118,9 @@ exist yet. Change this file first when a shape changes.
 
 The four model profile routes were served at `/api/presets...` until 5d54590 (step 4b, below), with
 the keys `no-preset-named`, `preset-changed-elsewhere`, `presets-malformed`, `invalid-preset-id`,
-`preset-no-model` and `preset-name-taken`; since then the old paths are the router's own 404, with no
-body and no manager call (`crates/bff/tests/presets.rs`,
-`the_old_model_profile_paths_are_the_routers_404_with_no_body`). Bodies, fields, statuses and `args`
+`preset-no-model` and `preset-name-taken`; since then the old paths answer the keyed 404 `unknown-route` (JSON, LO1), with no
+manager call (`crates/bff/tests/presets.rs`,
+`the_old_model_profile_paths_are_the_routers_keyed_404`). Bodies, fields, statuses and `args`
 did not change. The fe moved in ec6dbd0. The files are the engine's `models.ini` and
 `models.ini.disabled` since 872553d (were `presets.ini`, `presets.ini.disabled`). The bff's `presets.rs`
 and its test file of the same name are `model_profiles.rs` and `tests/model_profiles.rs` since d7274f76:
@@ -520,7 +522,7 @@ user: `[{"id", "engine", "engineAvailable", "enabled", "model", "usedBy"}]`. Ser
 
 ### `PUT /api/profiles/model/{id}/enabled`
 
-**IP4 removed this route (IP4f, 3a378163): the router's 404, no body, no manager call ("What IP4 changes on
+**IP4 removed this route (IP4f, 3a378163): the 404 `unknown-route`, no manager call ("What IP4 changes on
 the routes that are served").** A model profile is on for an instance when an instance profile's entry
 lists it. What follows is what it answered until then. Switches a model profile on
 or off ([02-models.md](02-models.md), slice 2c), as `presets::set_enabled`
@@ -981,7 +983,7 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   key, brief 26) is 422 `model-profile-placement-key` `[key]`, with `field` that key.
 - The model profile save and the server profile save answer `running` as the affected list, the bool
   they answered until IP4e: `{"revision", "running": [<id>…], "notConverged": [...]}`. `GET`/`PUT /api/instances/{id}/server` keep the bool (`server.rs`).
-- **Removed, answering the router's 404 with no body (IP4f)**: `PUT /api/profiles/model/{id}/enabled`,
+- **Removed, answering the 404 `unknown-route` (IP4f)**: `PUT /api/profiles/model/{id}/enabled`,
   `PUT /api/instances/{id}/profiles/server`, `GET` and `PUT /api/instances/{id}/profiles/model`,
   `PUT /api/instances/{id}/profiles/model/{profile}` (IP4f's four: the pair counts once). The
   manager's `SetModelProfile(As)` and `SetServerProfile(As)` go with them on both transports, and
@@ -1069,7 +1071,7 @@ Bodies, replies, revisions, statuses and time limits unchanged. Unchanged routes
   failed status read gives that item `"state": "unknown"`; a never-started instance is `inactive`.
 - **Model profile pool**, administrator, as designed here: `GET /api/profiles/model` rows with
   `assignments` = `[{"instance", "value", "viaAll", "effective"}]`, and `PUT .../enabled`. IP4f (3a378163)
-  retired both: no row carries `assignments`, the switch route is the router's 404, and the row carries
+  retired both: no row carries `assignments`, the switch route is the 404 `unknown-route`, and the row carries
   `usedBy` ("`GET /api/profiles/model`", above). `GET`/`PUT /api/profiles/model/{id}` are served, their
   200 answering the affected shape ("`PUT /api/profiles/model/{id}`", above).
 - **Server profile pool**, administrator:

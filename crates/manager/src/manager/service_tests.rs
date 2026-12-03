@@ -22542,3 +22542,55 @@ fn hf_token_file_text_is_the_one_run_instance_reads() {
         "the file hf_token_text writes gives the token back to the launch"
     );
 }
+
+// ── append_record keeps the file's line ending (LO1) ─────────────────────
+
+/// The text `append_record` adds to `existing`, with the file as it leaves it.
+fn appended_to(existing: &str, extras: &[(&str, String)]) -> String {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("instances.ini");
+    std::fs::write(&path, existing).expect("seed");
+    super::append_record(&path, existing, "b2c3d4e5", "prof", 8080, extras).expect("append");
+    std::fs::read_to_string(&path).expect("read")
+}
+
+/// On a CRLF file the appended section is CRLF throughout: no bare LF.
+#[test]
+fn lo1_append_record_on_a_crlf_file_writes_crlf() {
+    let existing = "[a]\r\nPort = 1\r\n";
+    let text = appended_to(existing, &[("Label", "x".to_string())]);
+    let added = text.strip_prefix(existing).expect("the file's text kept");
+    assert!(added.starts_with("[b2c3d4e5]\r\n"), "{added:?}");
+    assert_eq!(
+        added.matches('\n').count(),
+        added.matches("\r\n").count(),
+        "a bare LF in {added:?}"
+    );
+}
+
+/// A CRLF file with no final break gets a CRLF before the new header.
+#[test]
+fn lo1_append_record_after_a_crlf_file_without_a_final_break_starts_with_crlf() {
+    let existing = "[a]\r\nPort = 1";
+    let text = appended_to(existing, &[]);
+    let added = text.strip_prefix(existing).expect("the file's text kept");
+    assert!(added.starts_with("\r\n[b2c3d4e5]\r\n"), "{added:?}");
+}
+
+/// On an LF file the appended section is LF: no CR at all.
+#[test]
+fn lo1_append_record_on_an_lf_file_writes_lf() {
+    let existing = "[a]\nPort = 1\n";
+    let text = appended_to(existing, &[]);
+    let added = text.strip_prefix(existing).expect("the file's text kept");
+    assert!(added.starts_with("[b2c3d4e5]\n"), "{added:?}");
+    assert!(!added.contains('\r'), "a CR in {added:?}");
+}
+
+/// An empty file gets LF.
+#[test]
+fn lo1_append_record_on_an_empty_file_writes_lf() {
+    let text = appended_to("", &[]);
+    assert!(text.starts_with("[b2c3d4e5]\n"), "{text:?}");
+    assert!(!text.contains('\r'), "a CR in {text:?}");
+}

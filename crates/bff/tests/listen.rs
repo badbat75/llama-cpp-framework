@@ -426,3 +426,42 @@ fn parse_hosts_without_a_value_is_none() {
         assert_eq!(listen::parse_hosts(text), None, "{text:?}");
     }
 }
+
+// ── Trailing dots (LO1) ───────────────────────────────────────────────────
+
+/// A host name with two trailing dots names no machine: no name at all.
+#[test]
+fn a_host_name_with_two_trailing_dots_names_no_machine() {
+    assert_eq!(listen::host_names("pc..", "", None), Vec::<String>::new());
+}
+
+/// A `[Bff] Hosts` item with two trailing dots is dropped; the others stay.
+#[test]
+fn a_hosts_item_with_two_trailing_dots_is_dropped() {
+    assert_eq!(
+        listen::host_names("pc", "", Some("good.test, bad.test.., ok.test.")),
+        vec!["good.test".to_string(), "ok.test".to_string()]
+    );
+}
+
+/// A `search` domain with two trailing dots is dropped from the names built.
+#[test]
+fn a_resolv_conf_domain_with_two_trailing_dots_is_dropped() {
+    assert_eq!(
+        listen::host_names("pc", "search example.test..\n", None),
+        vec!["pc".to_string(), "pc.local".to_string()]
+    );
+}
+
+/// One trailing dot is still stripped, as before.
+#[test]
+fn one_trailing_dot_is_still_stripped() {
+    assert_eq!(
+        listen::host_names("pc", "domain example.test.\n", None),
+        vec![
+            "pc".to_string(),
+            "pc.example.test".to_string(),
+            "pc.local".to_string()
+        ]
+    );
+}

@@ -1999,8 +1999,8 @@ async fn no_other_method_on_the_model_profile_path_is_served() {
     }
 }
 
-/// A path below the section is answered by the router, not by the app: 404 with
-/// no body and no content type, and no manager call. The save's id is one
+/// A path below the section is answered by the router, not by the app: the keyed
+/// `unknown-route` 404 (LO1), and no manager call. The save's id is one
 /// percent-decoded segment, never a path.
 #[tokio::test]
 async fn save_of_a_path_below_the_section_is_the_routers_own_answer() {
@@ -2015,8 +2015,15 @@ async fn save_of_a_path_below_the_section_is_the_routers_own_answer() {
         )
         .await;
     assert_eq!(rep.status, StatusCode::NOT_FOUND, "{}", rep.body);
-    assert_eq!(rep.content_type, "", "the router's own 404 carries no JSON");
-    assert_eq!(rep.body, "", "the router's own 404 carries no body");
+    assert_eq!(
+        rep.content_type, "application/json",
+        "the router's keyed 404"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&rep.body).expect("json"),
+        serde_json::json!({"key": "unknown-route", "args": []}),
+        "the router's keyed 404"
+    );
     assert_eq!(app.connects.load(Ordering::SeqCst), 0, "no connect");
     assert!(app.no_write_asked(), "nothing written");
 }

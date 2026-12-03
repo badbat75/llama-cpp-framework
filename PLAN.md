@@ -504,20 +504,13 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
 6. **What items 6 to 13a left open** (each claim checked against the code on 2026-12-03; the done and
    moot ones removed, their text in git). The sign-in page rule, the `Host` guard, LAN listening and the
    milestone 13a are built and installed.
-   - LO1, bugs: an unknown `/api/<path>` answers 404 with an empty body, and `/index.html` is 404; a record
-     appended to a CRLF `instances.ini` is LF (`service.rs` `append_record`); the model profile revision with a
-     last lone `\r`; `foo..` in `[Bff] Hosts` (admin only); `DbusClient::version` matches only `MethodError`.
    - LO2, the bff's errors: the `Service` message is dropped, not logged (`control.rs`); the manager-error table
      is in several modules (one helper); on Windows the bff's start error has no log file; `client-not-authorized`
      could say how to join `pai`.
    - LO3, the manager: `ADMIN_GROUP`/`is_admin` renamed for `pai`; `BAD_REQUEST` defined twice; `error_kind`
      repeats `error_reply`; U+2028 in a caller of the action log has no test; `PAM_RHOST` unset; the password is
      not zeroed; instance services have no dependency on the manager (Windows).
-   - LO4, the web UI: the host check takes `a..b`, `999.1.1.1` and unbalanced brackets (`instanceAddress.ts`);
-     `ReadAgain`'s rejection is unhandled; WebKit draws every select 42 px; a Content-Security-Policy, with
-     the designer.
-   - LO5, small: `parse_sections` through `value_of_line`; `known_sections` clones; `free_port` race in
-     `pai_bff_binary`; `PipeClient::version`'s doc; stale "no size cap" in `crates/README.md:79`.
+   - LO5, small: `parse_sections` through `value_of_line`; `known_sections` clones.
    - 9d: every instance start restores its newest snapshot under the manager (user, 2026-11-16); today only the
      client restores (`crates/cli/src/cli.rs`, `crates/app/src/slot_state.rs`). 240 s and 300 s come from a first measured save.
    - Later: `Secure` and `__Host-` cookies with step 14's TLS; `GET /api/engines` with 13c.
