@@ -199,6 +199,24 @@ impl Sessions {
         Some((id, identity))
     }
 
+    /// Whether the session `id` is still signed in, its idle deadline LEFT where
+    /// it was: a device flow checks its owner before each answer and write, and
+    /// the check moves nothing. An expired session is removed, as in
+    /// [`Sessions::peeked`].
+    pub(crate) fn alive(&self, id: &str) -> bool {
+        let now = (self.clock)();
+        let mut store = self.store();
+        let used = store.sessions.get(id).map(|(_, used)| *used);
+        match used {
+            Some(used) if now.saturating_duration_since(used) <= IDLE => true,
+            Some(_) => {
+                store.sessions.remove(id);
+                false
+            }
+            None => false,
+        }
+    }
+
     /// Ends the session `id`: sign-out's removal, which the manager's
     /// refusal of the signed-in user shares, so a session that lost its
     /// right is gone at once and the page returns to the sign-in form.

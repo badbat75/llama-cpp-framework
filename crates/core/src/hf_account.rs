@@ -245,7 +245,10 @@ pub struct Tokens {
 /// `hf-scope-too-wide`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnswerError {
-    Bad,
+    /// A bad answer. A token answer refused for its lifetime or a field carries
+    /// the token to revoke: its refresh token when well formed, else its access
+    /// token when well formed, else none. Its `Debug` is `***`.
+    Bad(Option<Token>),
     /// The token that came with the wider scope (the new refresh token, else
     /// the access token), so the caller can revoke it. Its `Debug` is `***`.
     ScopeTooWide(Token),
@@ -253,7 +256,7 @@ pub enum AnswerError {
 
 /// The answer's JSON object, `Bad` when it is not JSON.
 fn answer(body: &str) -> Result<serde_json::Value, AnswerError> {
-    serde_json::from_str(body).map_err(|_| AnswerError::Bad)
+    serde_json::from_str(body).map_err(|_| AnswerError::Bad(None))
 }
 
 /// The string under `key`, `None` when it is absent or not a string.
@@ -266,7 +269,7 @@ fn lifetime_of(v: &serde_json::Value) -> Result<u64, AnswerError> {
     v.get("expires_in")
         .and_then(serde_json::Value::as_u64)
         .filter(|n| (1..=LIFETIME_MAX).contains(n))
-        .ok_or(AnswerError::Bad)
+        .ok_or(AnswerError::Bad(None))
 }
 
 /// A user code: 1 to 64 printable ASCII characters, no space.
@@ -285,11 +288,11 @@ fn is_verification_uri(s: &str) -> bool {
 /// Parses the answer of `POST /oauth/device`.
 pub fn parse_device(body: &str) -> Result<Device, AnswerError> {
     let v = answer(body)?;
-    let device_code = text_of(&v, "device_code").ok_or(AnswerError::Bad)?;
-    let user_code = text_of(&v, "user_code").ok_or(AnswerError::Bad)?;
-    let verification_uri = text_of(&v, "verification_uri").ok_or(AnswerError::Bad)?;
+    let device_code = text_of(&v, "device_code").ok_or(AnswerError::Bad(None))?;
+    let user_code = text_of(&v, "user_code").ok_or(AnswerError::Bad(None))?;
+    let verification_uri = text_of(&v, "verification_uri").ok_or(AnswerError::Bad(None))?;
     if !is_user_code(&user_code) || !is_verification_uri(&verification_uri) {
-        return Err(AnswerError::Bad);
+        return Err(AnswerError::Bad(None));
     }
     let expires_in = lifetime_of(&v)?;
     let interval = match v.get("interval") {
@@ -297,7 +300,7 @@ pub fn parse_device(body: &str) -> Result<Device, AnswerError> {
         Some(i) => i
             .as_u64()
             .filter(|n| (1..=INTERVAL_MAX).contains(n))
-            .ok_or(AnswerError::Bad)?,
+            .ok_or(AnswerError::Bad(None))?,
     };
     Ok(Device {
         device_code: Token(device_code),
@@ -313,7 +316,7 @@ fn access_of(v: &serde_json::Value) -> Result<Token, AnswerError> {
     text_of(v, "access_token")
         .filter(|t| valid_token(t))
         .map(Token)
-        .ok_or(AnswerError::Bad)
+        .ok_or(AnswerError::Bad(None))
 }
 
 /// The refresh token of a token answer.
@@ -321,7 +324,7 @@ fn refresh_of(v: &serde_json::Value) -> Result<Token, AnswerError> {
     text_of(v, "refresh_token")
         .filter(|t| valid_token(t))
         .map(Token)
-        .ok_or(AnswerError::Bad)
+        .ok_or(AnswerError::Bad(None))
 }
 
 /// The scopes of a token answer: the requested one when `scope` is absent
@@ -331,7 +334,7 @@ fn scopes_of(v: &serde_json::Value) -> Result<Vec<String>, AnswerError> {
         None => Ok(vec![REQUESTED_SCOPE.to_string()]),
         Some(s) => Ok(s
             .as_str()
-            .ok_or(AnswerError::Bad)?
+            .ok_or(AnswerError::Bad(None))?
             .split_whitespace()
             .map(str::to_string)
             .collect()),
@@ -346,10 +349,17 @@ fn in_scope(scopes: &[String]) -> bool {
 /// Parses the answer of `POST /oauth/token` (the device flow's exchange).
 pub fn parse_tokens(body: &str) -> Result<Tokens, AnswerError> {
     let v = answer(body)?;
-    let access = access_of(&v)?;
-    let refresh = refresh_of(&v)?;
-    let expires_in = lifetime_of(&v)?;
-    let scopes = scopes_of(&v)?;
+    let (access, refresh) = (access_of(&v), refresh_of(&v));
+    let carried = match (&refresh, &access) {
+        (Ok(refresh), _) => Some(refresh.clone()),
+        (Err(_), Ok(access)) => Some(access.clone()),
+        (Err(_), Err(_)) => None,
+    };
+    let (Ok(access), Ok(refresh)) = (access, refresh) else {
+        return Err(AnswerError::Bad(carried));
+    };
+    let expires_in = lifetime_of(&v).map_err(|_| AnswerError::Bad(Some(refresh.clone())))?;
+    let scopes = scopes_of(&v).map_err(|_| AnswerError::Bad(Some(refresh.clone())))?;
     if !in_scope(&scopes) {
         return Err(AnswerError::ScopeTooWide(refresh));
     }

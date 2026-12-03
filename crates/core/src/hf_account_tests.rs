@@ -215,13 +215,13 @@ fn device_answer_without_an_interval_polls_every_five_seconds() {
 #[test]
 fn device_verification_uri_off_huggingface_is_a_bad_answer() {
     let body = r#"{"device_code":"dev-abc","user_code":"WDJB-MJHT","verification_uri":"https://huggingface.co.example.org/device","expires_in":900,"interval":5}"#;
-    assert_eq!(parse_device(body), Err(AnswerError::Bad));
+    assert!(matches!(parse_device(body), Err(AnswerError::Bad(_))));
 }
 
 #[test]
 fn device_answer_without_a_device_code_is_a_bad_answer() {
     let body = r#"{"user_code":"WDJB-MJHT","verification_uri":"https://huggingface.co/device","expires_in":900,"interval":5}"#;
-    assert_eq!(parse_device(body), Err(AnswerError::Bad));
+    assert!(matches!(parse_device(body), Err(AnswerError::Bad(_))));
 }
 
 // ── The token answer ─────────────────────────────────────────────────────
@@ -229,20 +229,20 @@ fn device_answer_without_a_device_code_is_a_bad_answer() {
 #[test]
 fn token_answer_without_a_refresh_token_is_a_bad_answer() {
     let body = r#"{"access_token":"hf_oauth_a.b","expires_in":28800,"scope":"gated-repos"}"#;
-    assert_eq!(parse_tokens(body), Err(AnswerError::Bad));
+    assert!(matches!(parse_tokens(body), Err(AnswerError::Bad(_))));
 }
 
 #[test]
 fn token_answer_without_expires_in_is_a_bad_answer() {
     let body =
         r#"{"access_token":"hf_oauth_a.b","refresh_token":"hf_oauth_r.c","scope":"gated-repos"}"#;
-    assert_eq!(parse_tokens(body), Err(AnswerError::Bad));
+    assert!(matches!(parse_tokens(body), Err(AnswerError::Bad(_))));
 }
 
 #[test]
 fn token_answer_with_a_quote_in_a_token_is_a_bad_answer() {
     let body = r#"{"access_token":"hf_oauth_a\"b","refresh_token":"hf_oauth_r.c","expires_in":28800,"scope":"gated-repos"}"#;
-    assert_eq!(parse_tokens(body), Err(AnswerError::Bad));
+    assert!(matches!(parse_tokens(body), Err(AnswerError::Bad(_))));
 }
 
 #[test]
@@ -450,7 +450,10 @@ const DEVICE_URI: &str = "https://huggingface.co/device";
 fn device_interval_outside_one_to_three_hundred_is_a_bad_answer() {
     for bad in [json!(0), json!(301), json!(u64::MAX)] {
         let body = device_json(bad.clone(), json!(900), DEVICE_URI, "WDJB-MJHT");
-        assert_eq!(parse_device(&body), Err(AnswerError::Bad), "interval {bad}");
+        assert!(
+            matches!(parse_device(&body), Err(AnswerError::Bad(_))),
+            "interval {bad}"
+        );
     }
 }
 
@@ -470,9 +473,8 @@ fn device_interval_at_the_bounds_is_accepted() {
 fn device_expires_in_outside_one_to_a_year_is_a_bad_answer() {
     for bad in [json!(0), json!(31_536_001u64), json!(u64::MAX)] {
         let body = device_json(json!(5), bad.clone(), DEVICE_URI, "WDJB-MJHT");
-        assert_eq!(
-            parse_device(&body),
-            Err(AnswerError::Bad),
+        assert!(
+            matches!(parse_device(&body), Err(AnswerError::Bad(_))),
             "expires_in {bad}"
         );
     }
@@ -495,9 +497,8 @@ fn device_verification_uri_with_a_forbidden_character_is_a_bad_answer() {
     for bad in [" ", "\t", "\n", "\u{7}", "\"", "\\", "<", ">"] {
         let uri = format!("{DEVICE_URI}{bad}x");
         let body = device_json(json!(5), json!(900), &uri, "WDJB-MJHT");
-        assert_eq!(
-            parse_device(&body),
-            Err(AnswerError::Bad),
+        assert!(
+            matches!(parse_device(&body), Err(AnswerError::Bad(_))),
             "uri with {bad:?}"
         );
     }
@@ -508,9 +509,8 @@ fn device_user_code_outside_one_to_sixty_four_printable_ascii_is_a_bad_answer() 
     let long = "A".repeat(65);
     for bad in ["", "\u{1}", "é", long.as_str()] {
         let body = device_json(json!(5), json!(900), DEVICE_URI, bad);
-        assert_eq!(
-            parse_device(&body),
-            Err(AnswerError::Bad),
+        assert!(
+            matches!(parse_device(&body), Err(AnswerError::Bad(_))),
             "user code {bad:?}"
         );
     }
@@ -544,9 +544,8 @@ fn token_json(expires_in: serde_json::Value, scope: serde_json::Value) -> String
 fn token_expires_in_outside_one_to_a_year_is_a_bad_answer() {
     for bad in [json!(0), json!(-1), json!(1.5), json!(31_536_001u64)] {
         let body = token_json(bad.clone(), json!("gated-repos"));
-        assert_eq!(
-            parse_tokens(&body),
-            Err(AnswerError::Bad),
+        assert!(
+            matches!(parse_tokens(&body), Err(AnswerError::Bad(_))),
             "expires_in {bad}"
         );
     }
@@ -568,7 +567,10 @@ fn token_expires_in_at_the_bounds_is_accepted() {
 fn token_scope_that_is_not_a_string_is_a_bad_answer() {
     for bad in [json!(5), json!(["gated-repos"])] {
         let body = token_json(json!(28_800), bad.clone());
-        assert_eq!(parse_tokens(&body), Err(AnswerError::Bad), "scope {bad}");
+        assert!(
+            matches!(parse_tokens(&body), Err(AnswerError::Bad(_))),
+            "scope {bad}"
+        );
     }
 }
 
@@ -660,5 +662,77 @@ fn refresh_answer_with_a_null_refresh_token_keeps_the_held_one() {
     assert!(
         tokens.refresh == held,
         "a null refresh token did not keep the held one"
+    );
+}
+
+// ── M5d: the token of a refused token answer (ARCHITECTURE.md, "The flow") ──
+
+#[test]
+fn a_bad_lifetime_with_a_well_formed_refresh_token_carries_the_refresh_token() {
+    let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"hf_oauth_r.c","expires_in":0,"scope":"gated-repos"}"#;
+    assert_eq!(
+        parse_tokens(body),
+        Err(AnswerError::Bad(Some(Token("hf_oauth_r.c".into()))))
+    );
+}
+
+#[test]
+fn a_malformed_refresh_token_carries_the_well_formed_access_token() {
+    let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"not a token","expires_in":28800,"scope":"gated-repos"}"#;
+    assert_eq!(
+        parse_tokens(body),
+        Err(AnswerError::Bad(Some(Token("hf_oauth_a.b".into()))))
+    );
+}
+
+#[test]
+fn a_missing_refresh_token_carries_the_well_formed_access_token() {
+    let body = r#"{"access_token":"hf_oauth_a.b","expires_in":28800,"scope":"gated-repos"}"#;
+    assert_eq!(
+        parse_tokens(body),
+        Err(AnswerError::Bad(Some(Token("hf_oauth_a.b".into()))))
+    );
+}
+
+#[test]
+fn a_refused_answer_with_no_well_formed_token_carries_none() {
+    let body = r#"{"access_token":"not a token","refresh_token":"not a token","expires_in":28800,"scope":"gated-repos"}"#;
+    assert_eq!(parse_tokens(body), Err(AnswerError::Bad(None)));
+}
+
+#[test]
+fn a_refused_token_answer_debug_hides_the_token_it_carries() {
+    let refused = AnswerError::Bad(Some(Token("hf_oauth_secret.refresh".into())));
+    let shown = format!("{refused:?}");
+    assert!(
+        !shown.contains("hf_oauth_secret"),
+        "a Debug shows the token"
+    );
+    assert!(shown.contains("***"), "a Debug hides the token with ***");
+}
+
+#[test]
+fn a_refresh_answer_with_a_bad_lifetime_carries_no_token() {
+    let held = Token("hf_oauth_held.r".into());
+    let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"hf_oauth_r.c","expires_in":0,"scope":"gated-repos"}"#;
+    assert_eq!(
+        parse_refresh_tokens(body, &held),
+        Err(AnswerError::Bad(None))
+    );
+}
+
+#[test]
+fn a_refused_device_answer_carries_no_token() {
+    let body = r#"{"device_code":"dev.code","user_code":"ABCD-EFGH","verification_uri":"https://huggingface.co/device","expires_in":900,"interval":0}"#;
+    assert_eq!(parse_device(body), Err(AnswerError::Bad(None)));
+}
+
+#[test]
+fn a_refresh_answer_with_a_malformed_refresh_token_carries_no_token() {
+    let held = Token("hf_oauth_held.r".into());
+    let body = r#"{"access_token":"hf_oauth_a.b","refresh_token":"not a token","expires_in":28800,"scope":"gated-repos"}"#;
+    assert_eq!(
+        parse_refresh_tokens(body, &held),
+        Err(AnswerError::Bad(None))
     );
 }

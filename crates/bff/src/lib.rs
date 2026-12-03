@@ -137,15 +137,18 @@ fn system_service(
     let connect: Connect = std::sync::Arc::new(system_connect);
     let clock: session::Clock = std::sync::Arc::new(std::time::Instant::now);
     let bff_cfg = pai_core::bff_cfg::config_path();
+    // A malformed `[Hf] ClientId` is set, and refused as malformed at the press.
     let client_id: hf_account::ClientIdOf = std::sync::Arc::new(move || {
         let bff_ini = std::fs::read_to_string(&bff_cfg).unwrap_or_default();
-        pai_core::hf_account::client_id_or_default(
+        match pai_core::hf_account::client_id_or_default(
             pai_core::hf_account::DEFAULT_CLIENT_ID,
             &bff_ini,
-        )
-        .ok()
-        .flatten()
+        ) {
+            Ok(id) => id,
+            Err(malformed) => Some(malformed),
+        }
     });
+    let sleep: hf_account::Sleep = std::sync::Arc::new(std::thread::sleep);
     let (hf, account) = hf_account::wire(
         connect.clone(),
         MANAGER_TIMEOUT,
@@ -155,6 +158,7 @@ fn system_service(
         client_id,
         hf::runner(),
         clock.clone(),
+        sleep,
     );
     let router = router_with_policy(
         connect.clone(),
@@ -276,6 +280,7 @@ pub fn router_with_hf_account(
     key: [u8; 16],
     fetch: std::sync::Arc<dyn pai_core::hf::Fetch + Send + Sync>,
     post: std::sync::Arc<dyn hf_account::Post>,
+    sleep: hf_account::Sleep,
     default_client_id: Option<&str>,
 ) -> (axum::Router, std::sync::Arc<hf_account::Account>) {
     let default_client_id: Option<String> = default_client_id.map(str::to_string);
@@ -289,11 +294,12 @@ pub fn router_with_hf_account(
         client_id,
         fetch,
         clock.clone(),
+        sleep,
     );
     let router = router_with_policy(
         connect,
         timeout,
-        timeout,
+        write_timeout,
         auth,
         clock,
         key,

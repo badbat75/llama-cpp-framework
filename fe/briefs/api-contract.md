@@ -833,6 +833,52 @@ cleared, with `revoked: false`. The handler waits the write bound: a clear not y
 task then clears nothing; a clear asked and not yet answered is 504; a clear that landed while the
 revoke still runs waits 25 s more, then answers 200 `{"revoked": false}`.
 
+### `POST /api/hf/account` and `DELETE /api/hf/account/flow` (M5d, the device flow)
+
+The device flow that connects the node's account (ARCHITECTURE.md "(9) M5", "The press", "The flow",
+"Poll answers"), behind a session under the same `Origin` and `Host` guard. Its `flow` is in the GET's
+answer above: the owner's flow, with `state` `pending|denied|expired|failed`, `key` (null while pending,
+else the ended flow's key), `userCode`, `verificationUri`, `expiresIn` (seconds left at that answer);
+another session's pending or written flow is `{"state": "other"}`; no flow, a flow still starting, or
+another session's ended one, is null. An ended flow stays until its owner presses again or cancels, the
+owner's session ends, or a disconnect ends it (below).
+
+- `POST /api/hf/account` (empty body): 202 with the owner's flow (the code and the page). A press while
+  the owner's flow is pending answers that flow, asking nothing. 401 `session-required`; 409
+  `hf-client-id-missing` (no client id) or `hf-client-id-invalid` (a malformed one), nothing sent; 409
+  `hf-flow-running` while a flow is starting or being written, or another session's is pending (the
+  owner's own press during its start included); 502 `hf-bad-answer` (an answer of `/oauth/device` that
+  is not one: a `verification_uri` off `https://huggingface.co/`, an interval outside 1 to 300 s, an
+  `expires_in` outside 1 s to a year); 502 `hf-client-rejected` (`invalid_client` on 400 or 401); 503
+  `hf-tool-missing`; 504 `hf-unreachable` (a transport failure, 429 or 5xx from `/oauth/device`, or the
+  press not answered within `HF_TIMEOUT`, 25 s). A press whose flow was cancelled, lapsed or ended by a
+  disconnect while it waited is 409 `hf-flow-ended`. The device request asks `gated-repos` only. The
+  press's task outlives the request: a press dropped mid-request still starts the flow.
+- The flow ends with the poll, the owner's cancel, a disconnect or the session's end. The state and key of
+  an ended flow: `denied` `hf-flow-denied` (the user refused); `expired` `hf-flow-expired` (the deadline,
+  at most 900 s after the press); `failed` with `hf-flow-failed` (an OAuth error this page does not know,
+  a 4xx with no error code other than 429, or a write that did not land), `hf-client-rejected` (`invalid_client`
+  on the poll), `hf-scope-too-wide` (Hugging Face gave a scope the app does not ask for), `hf-bad-answer`
+  (a token answer that is not one), `hf-flow-ended` (a disconnect ended the flow). A flow ended before its
+  pair was written revokes every pair it got; the revoke is made after the flow shows its end.
+- Success: the flow is claimed for the write after the name is read (`whoami-v2`, blank when it names
+  none), and the pair is written for the signed-in user (the manager's `SetHfTokenAs`, its re-read and
+  repair as ARCHITECTURE.md says). A landed write empties the listing cache and leaves `flow: null`; the
+  GET then reads `state` `ok` and `connected` true. A cancel, a sign-out or a deadline that lands before
+  the claim revokes the answer's pair unwritten; a write already claimed is not stopped by them.
+- `DELETE /api/hf/account/flow` (no body): 204 when the owner's Starting or pending flow is cancelled, when
+  there is no flow, or when the flow is ended (the owner's ended flow is cleared); 409 `hf-flow-running`
+  while a flow is being written, or for another session's Starting or pending one; 401
+  `session-required`.
+- `DELETE /api/hf/account` (disconnect, above): once its clear landed, it ends a Starting or pending flow of
+  any owner as `failed` with `hf-flow-ended`; the owner sees it, the others read null.
+
+The poll waits the interval (at least 5 s) before each request and adds 5 s on `slow_down`. A transport
+failure, 429 or 5xx doubles the wait up to 300 s, never below the interval; an answer restores it. The poll
+holds the account only while it works, not while it waits; it stops at the deadline or when the flow is no
+longer pending. Nothing in an answer or a key carries a token or the device code. Source:
+`crates/bff/src/hf_account.rs` (the flow), `crates/bff/tests/hf_account.rs` (the M5d section).
+
 ## IP4: the instance profile routes (all served)
 
 The contract `ARCHITECTURE.md` settled on 2026-11-28 (its IP4 entry, 60188bde, written from brief 26

@@ -24,7 +24,7 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use pai_bff::hf_account::{Account, Post, UnixClock};
+use pai_bff::hf_account::{Account, Post, Sleep, UnixClock};
 use pai_bff::session::{AuthError, Authenticator, Clock, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::{ClientError, InstanceState, ManagerClient, ManagerFile, ModelInfoReply};
@@ -34,7 +34,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
@@ -341,6 +341,12 @@ struct State {
     connect_user_fail: Option<Kind>,
     /// The `expected` digest of each `RefreshHfToken`, in call order.
     expected: Vec<String>,
+    /// The scripted `SetHfTokenAs` answers, in call order (an empty script writes and answers Ok).
+    sets: VecDeque<SetStep>,
+    /// The principal of each `SetHfTokenAs`, in call order.
+    principals: Vec<String>,
+    /// Parks the next `SetHfTokenAs` before it writes (one shot).
+    set_gate: Option<Arc<Gate>>,
 }
 
 #[derive(Clone)]
@@ -375,10 +381,32 @@ impl ManagerClient for FakeManager {
         }
     }
 
-    fn set_hf_token(&self, _principal: &str, record: &Record) -> Result<(), ClientError> {
+    fn set_hf_token(&self, principal: &str, record: &Record) -> Result<(), ClientError> {
         self.note("manager set");
-        self.state().record = Some(record.clone());
-        Ok(())
+        let step = {
+            let mut state = self.state();
+            state.principals.push(principal.to_string());
+            state.sets.pop_front()
+        };
+        let gate = self.state().set_gate.take();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        let step = step.unwrap_or(SetStep {
+            write: true,
+            fail: None,
+            connect_after: None,
+        });
+        if step.write {
+            self.state().record = Some(record.clone());
+        }
+        if let Some(kind) = step.connect_after {
+            self.state().connect_fail = Some(kind);
+        }
+        match step.fail {
+            Some(kind) => Err(make(kind)),
+            None => Ok(()),
+        }
     }
 
     fn clear_hf_token(&self, _principal: &str) -> Result<(), ClientError> {
@@ -490,15 +518,19 @@ struct FakeFetch {
     tokens: Arc<Mutex<Vec<Option<String>>>>,
     urls: Arc<Mutex<Vec<String>>>,
     tree_gate: Arc<Mutex<Option<Arc<Gate>>>>,
+    whoami_gate: Arc<Mutex<Option<Arc<Gate>>>>,
+    faults: Faults,
 }
 
 impl FakeFetch {
-    fn new(answers: Vec<Canned>) -> FakeFetch {
+    fn new(answers: Vec<Canned>, faults: Faults) -> FakeFetch {
         FakeFetch {
+            faults,
             answers: Arc::new(Mutex::new(answers.into())),
             tokens: Arc::new(Mutex::new(Vec::new())),
             urls: Arc::new(Mutex::new(Vec::new())),
             tree_gate: Arc::new(Mutex::new(None)),
+            whoami_gate: Arc::new(Mutex::new(None)),
         }
     }
     /// The label of the token each call carried, in call order.
@@ -516,6 +548,11 @@ impl FakeFetch {
     fn urls(&self) -> Vec<String> {
         self.urls.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+    /// Parks the whoami call at `gate`.
+    fn gate_whoami(&self, gate: Arc<Gate>) {
+        *self.whoami_gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
+    }
+
     fn gate_tree(&self, gate: Arc<Gate>) {
         *self.tree_gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
     }
@@ -539,12 +576,24 @@ impl Fetch for FakeFetch {
         if let Some(gate) = gate.filter(|_| url.contains("/tree/")) {
             gate.pass();
         }
+        let whoami = self
+            .whoami_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(gate) = whoami.filter(|_| url.contains("whoami")) {
+            gate.pass();
+        }
         let next = self
             .answers
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .pop_front();
-        match next.unwrap_or(Canned::Http(599, "no canned answer".to_string())) {
+        let next = next.unwrap_or_else(|| {
+            record_fault(&self.faults, "a listing had no canned answer".to_string());
+            Canned::Http(599, "no canned answer".to_string())
+        });
+        match next {
             Canned::Http(status, body) => Ok((status, body)),
             Canned::Fail(error) => Err(error),
         }
@@ -574,10 +623,16 @@ struct FakePost {
     log: Arc<Mutex<Vec<String>>>,
     token_gate: Arc<Mutex<Option<Arc<Gate>>>>,
     revoke_gate: Arc<Mutex<Option<Arc<Gate>>>>,
+    device_gate: Arc<Mutex<Option<Arc<Gate>>>>,
+    faults: Faults,
 }
 
 impl FakePost {
-    fn new(answers: Vec<(&'static str, u16, String)>, log: Arc<Mutex<Vec<String>>>) -> FakePost {
+    fn new(
+        answers: Vec<(&'static str, u16, String)>,
+        log: Arc<Mutex<Vec<String>>>,
+        faults: Faults,
+    ) -> FakePost {
         let mut by_kind: HashMap<&'static str, VecDeque<(u16, String)>> = HashMap::new();
         for (kind, status, body) in answers {
             by_kind.entry(kind).or_default().push_back((status, body));
@@ -588,7 +643,19 @@ impl FakePost {
             log,
             token_gate: Arc::new(Mutex::new(None)),
             revoke_gate: Arc::new(Mutex::new(None)),
+            device_gate: Arc::new(Mutex::new(None)),
+            faults,
         }
+    }
+
+    /// Queues one more answer of `kind`, after those already queued.
+    fn push_answer(&self, kind: &'static str, status: u16, body: String) {
+        self.answers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(kind)
+            .or_default()
+            .push_back((status, body));
     }
     fn count(&self, kind: &str) -> usize {
         self.posts
@@ -619,6 +686,11 @@ impl FakePost {
     fn gate_token(&self, gate: Arc<Gate>) {
         *self.token_gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
     }
+    /// Parks the next device request only (one shot).
+    fn gate_device(&self, gate: Arc<Gate>) {
+        *self.device_gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
+    }
+
     fn gate_revoke(&self, gate: Arc<Gate>) {
         *self.revoke_gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
     }
@@ -628,6 +700,8 @@ impl Post for FakePost {
     fn post(&self, url: &str, body: &str, _content_type: &str) -> Result<(u16, String), HfError> {
         let kind = if url.ends_with("oauth/token") {
             "token"
+        } else if url.ends_with("oauth/device") {
+            "device"
         } else if url.ends_with("api/credentials/revoke") {
             "revoke"
         } else {
@@ -641,6 +715,16 @@ impl Post for FakePost {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(format!("hf post {kind}"));
+        if kind == "device" {
+            let gate = self
+                .device_gate
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(gate) = gate {
+                gate.pass();
+            }
+        }
         if kind == "token" {
             let gate = self
                 .token_gate
@@ -667,7 +751,18 @@ impl Post for FakePost {
             .unwrap_or_else(|e| e.into_inner())
             .get_mut(kind)
             .and_then(|queue| queue.pop_front());
-        Ok(next.unwrap_or((599, "no canned answer".to_string())))
+        let (status, body) = next.unwrap_or_else(|| {
+            record_fault(
+                &self.faults,
+                format!("the {kind} post had no canned answer"),
+            );
+            (599, "no canned answer".to_string())
+        });
+        // Status 0 stands for a transport failure (no answer at all).
+        if status == 0 {
+            return Err(HfError::Network("the fake network is down".into()));
+        }
+        Ok((status, body))
     }
 }
 
@@ -682,6 +777,7 @@ struct App {
     fetch: FakeFetch,
     post: FakePost,
     connects: Arc<AtomicUsize>,
+    faults: Faults,
 }
 
 /// An app holding `record` (or none), a listing answering `canned`, the
@@ -706,6 +802,32 @@ fn app_split(
     canned: Vec<Canned>,
     posts: Vec<(&'static str, u16, String)>,
 ) -> App {
+    app_timed(
+        timeout,
+        write_timeout,
+        client_id,
+        record,
+        canned,
+        posts,
+        wall_clock(),
+        Arc::new(|_: Duration| {}),
+        Faults::default(),
+    )
+}
+
+/// [`app_split`] with the wall clock and the poll's sleep given.
+#[allow(clippy::too_many_arguments)]
+fn app_timed(
+    timeout: Duration,
+    write_timeout: Duration,
+    client_id: Option<&str>,
+    record: Option<Record>,
+    canned: Vec<Canned>,
+    posts: Vec<(&'static str, u16, String)>,
+    wall: UnixClock,
+    sleep: Sleep,
+    faults: Faults,
+) -> App {
     let log = Arc::new(Mutex::new(Vec::new()));
     let state = Arc::new(Mutex::new(State {
         record,
@@ -715,6 +837,9 @@ fn app_split(
         connect_fail: None,
         connect_user_fail: None,
         expected: Vec::new(),
+        sets: VecDeque::new(),
+        principals: Vec::new(),
+        set_gate: None,
     }));
     let connects = Arc::new(AtomicUsize::new(0));
     let (st, l, c) = (state.clone(), log.clone(), connects.clone());
@@ -737,22 +862,24 @@ fn app_split(
             log: l.clone(),
         }) as Client)
     });
-    let fetch = FakeFetch::new(canned);
-    let post = FakePost::new(posts, log.clone());
+    let fetch = FakeFetch::new(canned, Arc::clone(&faults));
+    let post = FakePost::new(posts, log.clone(), Arc::clone(&faults));
     let (router, account) = pai_bff::router_with_hf_account(
         connect,
         timeout,
         write_timeout,
         Arc::new(FakeAuth),
         session_clock(),
-        wall_clock(),
+        wall,
         KEY,
         Arc::new(fetch.clone()),
         Arc::new(post.clone()),
+        sleep,
         client_id,
     );
     App {
         rest: Arc::strong_count(&account),
+        faults,
         router,
         account,
         log,
@@ -797,6 +924,15 @@ impl App {
     }
     fn script_refresh(&self, steps: Vec<RefreshStep>) {
         self.state().refresh = steps.into();
+    }
+    fn gate_set(&self, gate: Arc<Gate>) {
+        self.state().set_gate = Some(gate);
+    }
+    fn script_set(&self, steps: Vec<SetStep>) {
+        self.state().sets = steps.into();
+    }
+    fn principals(&self) -> Vec<String> {
+        self.state().principals.clone()
     }
     fn connect_fails(&self, kind: Option<Kind>) {
         self.state().connect_fail = kind;
@@ -880,6 +1016,7 @@ impl Answer {
             .replace(OTHER_ACCESS, "<other access>")
             .replace(OTHER_REFRESH, "<other refresh>")
             .replace(RESERVED_REFRESH, "<reserved refresh>")
+            .replace(DEVICE_CODE, "<device code>")
     }
     fn holds_token(&self) -> bool {
         [
@@ -890,6 +1027,7 @@ impl Answer {
             OTHER_ACCESS,
             OTHER_REFRESH,
             RESERVED_REFRESH,
+            DEVICE_CODE,
         ]
         .iter()
         .any(|t| self.body.contains(t))
@@ -2580,4 +2718,2419 @@ async fn m5c_the_held_refresh_token_is_revoked_before_the_pending_one() {
         bodies[1].contains(NEW_REFRESH),
         "the pending pair was not revoked"
     );
+}
+
+// ── M5d: the device flow ──────────────────────────────────────────
+
+/// The device code the flow holds: a secret no reply, log or Debug shows.
+const DEVICE_CODE: &str = "dev_code_secret_0005";
+const USER_CODE: &str = "WDJB-MJHT";
+const VERIFY: &str = "https://huggingface.co/device";
+const FLOW_URL: &str = "/api/hf/account/flow";
+const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
+/// The flow's lifetime cap in seconds (ARCHITECTURE.md, "The flow").
+const FLOW_CAP: i64 = 900;
+/// The lifetime of the token answers ([`token_json`]), in seconds.
+const LIFETIME: i64 = 36000;
+/// A poll that sleeps this many times has never ended: the fake sleep records
+/// it in the faults, then panics to stop the poll.
+const MAX_SLEEPS: usize = 500;
+
+/// What the fakes found wrong during a test (a missing canned answer, a poll
+/// that never ended): `settle` asserts there is none.
+type Faults = Arc<Mutex<Vec<String>>>;
+
+fn record_fault(faults: &Faults, what: String) {
+    faults.lock().unwrap_or_else(|e| e.into_inner()).push(what);
+}
+
+/// One scripted `SetHfTokenAs` answer: whether the record is written, the
+/// failure answered, and the failure every later connect answers (a re-read
+/// refused, or the bff's own account).
+#[derive(Clone)]
+struct SetStep {
+    write: bool,
+    fail: Option<Kind>,
+    connect_after: Option<Kind>,
+}
+
+/// The fake wall clock and the fake sleep of the device poll. Frozen, a sleep
+/// only records its wait; running, it also advances the clock by the wait.
+#[derive(Clone)]
+struct FakeTime {
+    now: Arc<AtomicI64>,
+    running: bool,
+    slept: Arc<Mutex<Vec<Duration>>>,
+    faults: Faults,
+}
+
+impl FakeTime {
+    fn frozen() -> FakeTime {
+        FakeTime::with(false)
+    }
+
+    fn running() -> FakeTime {
+        FakeTime::with(true)
+    }
+
+    fn with(running: bool) -> FakeTime {
+        FakeTime {
+            now: Arc::new(AtomicI64::new(NOW)),
+            running,
+            slept: Arc::new(Mutex::new(Vec::new())),
+            faults: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn faults(&self) -> Faults {
+        Arc::clone(&self.faults)
+    }
+
+    fn set(&self, at: i64) {
+        self.now.store(at, Ordering::SeqCst);
+    }
+
+    fn wall(&self) -> UnixClock {
+        let now = Arc::clone(&self.now);
+        Arc::new(move || now.load(Ordering::SeqCst))
+    }
+
+    fn sleep(&self) -> Sleep {
+        let (now, slept, running) = (Arc::clone(&self.now), Arc::clone(&self.slept), self.running);
+        let faults = self.faults();
+        Arc::new(move |wait: Duration| {
+            let count = {
+                let mut slept = slept.lock().unwrap_or_else(|e| e.into_inner());
+                slept.push(wait);
+                slept.len()
+            };
+            if count > MAX_SLEEPS {
+                record_fault(
+                    &faults,
+                    format!("the poll slept {count} times: it never ends"),
+                );
+                panic!("the poll slept {count} times: it never ends");
+            }
+            if running {
+                let secs = i64::try_from(wait.as_secs()).unwrap_or(i64::MAX);
+                let at = now.load(Ordering::SeqCst);
+                now.store(at.saturating_add(secs), Ordering::SeqCst);
+            }
+        })
+    }
+
+    fn slept(&self) -> Vec<Duration> {
+        self.slept.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// The device answer, `device_body`'s fields with `changes` applied: a value
+/// replaces its field, `null` removes it.
+fn device_body(changes: &[(&str, Value)]) -> String {
+    let mut body = json!({
+        "device_code": DEVICE_CODE,
+        "user_code": USER_CODE,
+        "verification_uri": VERIFY,
+        "expires_in": 900,
+        "interval": 5,
+    });
+    for (key, value) in changes {
+        if value.is_null() {
+            body.as_object_mut().expect("an object").remove(*key);
+        } else {
+            body[*key] = value.clone();
+        }
+    }
+    body.to_string()
+}
+
+/// The device code answer of a flow that is started.
+fn device_ok() -> (&'static str, u16, String) {
+    ("device", 200, device_body(&[]))
+}
+
+/// A poll answer that is an OAuth error, as Hugging Face sends it (400).
+fn poll_error(code: &str) -> (&'static str, u16, String) {
+    ("token", 400, json!({ "error": code }).to_string())
+}
+
+/// The token exchange's answer: the new pair with the requested scope.
+fn pair() -> (&'static str, u16, String) {
+    ("token", 200, token_body())
+}
+
+fn revoke_ok() -> (&'static str, u16, String) {
+    ("revoke", 200, "{}".to_string())
+}
+
+/// The name `whoami-v2` answers with.
+fn who(name: &str) -> Canned {
+    Canned::Http(200, json!({ "name": name }).to_string())
+}
+
+/// An app whose device flow runs on `time`, with the client id `client_id`.
+fn app_flow(
+    client_id: Option<&str>,
+    time: &FakeTime,
+    record: Option<Record>,
+    canned: Vec<Canned>,
+    posts: Vec<(&'static str, u16, String)>,
+) -> App {
+    // Unless a test says otherwise, whoami names the account.
+    let canned = if canned.is_empty() {
+        vec![who(ACCOUNT_NAME)]
+    } else {
+        canned
+    };
+    app_timed(
+        TIMEOUT,
+        TIMEOUT,
+        client_id,
+        record,
+        canned,
+        posts,
+        time.wall(),
+        time.sleep(),
+        time.faults(),
+    )
+}
+
+/// Parks the poll at its first token request: the flow stays pending until
+/// the gate opens.
+fn park_poll(app: &App) -> Arc<Gate> {
+    let gate = Gate::shut();
+    app.post.gate_token(Arc::clone(&gate));
+    // The poll that reaches the gate ends on a denial: the test's own answers come first.
+    app.post.push_answer(
+        "token",
+        400,
+        json!({ "error": "access_denied" }).to_string(),
+    );
+    gate
+}
+
+/// Waits until the parked poll has asked for its token.
+async fn parked(gate: &Gate) {
+    wait_for("the poll never asked for its token", || gate.reached() > 0).await;
+}
+
+/// Waits until `holds` is true, polling every 10 ms, failing with `what` at the deadline.
+async fn wait_for(what: &str, holds: impl Fn() -> bool) {
+    let until = Instant::now() + DEADLINE;
+    while !holds() {
+        assert!(Instant::now() < until, "{what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Waits until every task that holds the account has finished.
+async fn settle(app: &App) {
+    let rest = app.rest;
+    wait_for("a task still holds the account", || {
+        Arc::strong_count(&app.account) == rest
+    })
+    .await;
+    let faults = app.faults.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(faults.is_empty(), "the fakes found faults: {faults:?}");
+}
+
+/// `POST /api/hf/account` as `cookie`'s session.
+async fn press(app: &App, cookie: &str) -> Answer {
+    send(app.router.clone(), Method::POST, ACCOUNT_URL, Some(cookie)).await
+}
+
+/// `GET /api/hf/account`, as `cookie`'s session when given.
+async fn account(app: &App, cookie: Option<&str>) -> Answer {
+    send(app.router.clone(), Method::GET, ACCOUNT_URL, cookie).await
+}
+
+/// `DELETE /api/hf/account/flow`, as `cookie`'s session when given.
+async fn delete_flow(app: &App, cookie: Option<&str>) -> Answer {
+    send(app.router.clone(), Method::DELETE, FLOW_URL, cookie).await
+}
+
+/// Reads the account as `cookie` until `holds` is true of the reply, and
+/// returns it; fails with `what` at the deadline.
+async fn reply_when(app: &App, cookie: &str, what: &str, holds: impl Fn(&Value) -> bool) -> Value {
+    let until = Instant::now() + DEADLINE;
+    loop {
+        let answer = account(app, Some(cookie)).await;
+        let reply = answer.json();
+        if holds(&reply) {
+            return reply;
+        }
+        assert!(Instant::now() < until, "{what}: {}", answer.shown());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+// ── The guards of the new routes ──────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_press_with_no_session_is_401_and_asks_hugging_face_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let answer = send(app.router.clone(), Method::POST, ACCOUNT_URL, None).await;
+    answer.assert_error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    assert_eq!(
+        app.post.count("device"),
+        0,
+        "a device code was asked with no session"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_with_no_session_is_401_and_cancels_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    delete_flow(&app, None)
+        .await
+        .assert_error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    reply_when(&app, &cookie, "the flow was cancelled", |r| {
+        r["flow"]["state"] == "pending"
+    })
+    .await;
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cross_origin_press_is_403_and_asks_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let answer = send_with(
+        app.router.clone(),
+        Method::POST,
+        ACCOUNT_URL,
+        Some(&cookie),
+        &[("origin", "https://evil.example")],
+    )
+    .await;
+    answer.assert_error(StatusCode::FORBIDDEN, "request-cross-origin", &[]);
+    assert_eq!(app.post.count("device"), 0, "a device code was asked");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cross_origin_cancel_is_403_and_cancels_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    let answer = send_with(
+        app.router.clone(),
+        Method::DELETE,
+        FLOW_URL,
+        Some(&cookie),
+        &[("origin", "https://evil.example")],
+    )
+    .await;
+    answer.assert_error(StatusCode::FORBIDDEN, "request-cross-origin", &[]);
+    reply_when(&app, &cookie, "the flow was cancelled", |r| {
+        r["flow"]["state"] == "pending"
+    })
+    .await;
+    gate.open();
+    settle(&app).await;
+}
+
+// ── The client id ─────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_an_unset_client_id_is_409_and_sends_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(None, &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_error(StatusCode::CONFLICT, "hf-client-id-missing", &[]);
+    assert_eq!(app.post.count("device"), 0, "a device code was asked");
+    assert_eq!(app.post.count("token"), 0, "a token was asked");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_malformed_client_id_is_409_and_sends_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some("bad id"), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_error(StatusCode::CONFLICT, "hf-client-id-invalid", &[]);
+    assert_eq!(app.post.count("device"), 0, "a device code was asked");
+}
+
+// ── Starting the flow ─────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_press_answers_202_with_the_pending_flow_and_its_code() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    let answer = press(&app, &cookie).await;
+    answer.assert_status(StatusCode::ACCEPTED);
+    let flow = answer.json();
+    let mut keys: Vec<&str> = flow
+        .as_object()
+        .expect("the flow is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["expiresIn", "key", "state", "userCode", "verificationUri"]
+    );
+    field_is(&flow, "state", json!("pending"));
+    field_is(&flow, "userCode", json!(USER_CODE));
+    field_is(&flow, "verificationUri", json!(VERIFY));
+    field_is(&flow, "expiresIn", json!(FLOW_CAP));
+    field_is(&flow, "key", Value::Null);
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_device_request_carries_the_client_id_and_the_gated_repos_scope() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let bodies = app.post.bodies("device");
+    assert_eq!(bodies.len(), 1, "one device code asked");
+    assert_eq!(
+        form_value(&bodies[0], "client_id").as_deref(),
+        Some(CLIENT_ID)
+    );
+    assert_eq!(
+        form_value(&bodies[0], "scope").as_deref(),
+        Some("gated-repos")
+    );
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_second_press_in_the_same_session_answers_the_same_flow_with_no_request() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    let first = press(&app, &cookie).await;
+    first.assert_status(StatusCode::ACCEPTED);
+    let second = press(&app, &cookie).await;
+    second.assert_status(StatusCode::ACCEPTED);
+    assert!(
+        first.json()["userCode"] == second.json()["userCode"],
+        "the second press began a flow of its own"
+    );
+    assert_eq!(
+        app.post.count("device"),
+        1,
+        "a second device code was asked"
+    );
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_another_session_gets_409_flow_running_and_asks_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let owner = app.sign_in().await;
+    let other = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &owner)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    press(&app, &other)
+        .await
+        .assert_error(StatusCode::CONFLICT, "hf-flow-running", &[]);
+    assert_eq!(
+        app.post.count("device"),
+        1,
+        "another session asked a device code"
+    );
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_another_session_reads_the_flow_as_other_with_no_code() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let owner = app.sign_in().await;
+    let other = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &owner)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let answer = account(&app, Some(&other)).await;
+    answer.assert_status(StatusCode::OK);
+    let flow = answer.json()["flow"].clone();
+    field_is(&flow, "state", json!("other"));
+    assert!(
+        flow["userCode"].is_null(),
+        "another session was shown the code"
+    );
+    assert!(
+        flow["verificationUri"].is_null(),
+        "another session was shown the page"
+    );
+    assert!(
+        !answer.body.contains(USER_CODE),
+        "the code is in another session's reply"
+    );
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_time_left_is_the_seconds_left_at_that_answer() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    time.set(NOW + 100);
+    let answer = account(&app, Some(&cookie)).await;
+    answer.assert_status(StatusCode::OK);
+    field_is(&answer.json()["flow"], "expiresIn", json!(FLOW_CAP - 100));
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_verification_uri_off_the_hugging_face_host_is_502_and_polls_nothing() {
+    let time = FakeTime::frozen();
+    let bad = [
+        "https://huggingface.co.evil.example/device",
+        "http://huggingface.co/device",
+        "https://evil.example/device",
+    ];
+    let posts: Vec<(&'static str, u16, String)> = bad
+        .iter()
+        .map(|uri| {
+            (
+                "device",
+                200,
+                device_body(&[("verification_uri", json!(uri))]),
+            )
+        })
+        .collect();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    for _ in bad {
+        press(&app, &cookie)
+            .await
+            .assert_error(StatusCode::BAD_GATEWAY, "hf-bad-answer", &[]);
+    }
+    assert_eq!(
+        app.post.count("token"),
+        0,
+        "a token was polled for a foreign page"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_device_interval_out_of_range_is_502_hf_bad_answer() {
+    let time = FakeTime::frozen();
+    let posts = [json!(0), json!(301), json!("5"), json!(4294967296u64)]
+        .into_iter()
+        .map(|v| ("device", 200, device_body(&[("interval", v)])))
+        .collect();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    for _ in 0..4 {
+        press(&app, &cookie)
+            .await
+            .assert_error(StatusCode::BAD_GATEWAY, "hf-bad-answer", &[]);
+    }
+    assert_eq!(app.post.count("token"), 0, "a poll began on a bad answer");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_device_expires_in_out_of_range_is_502_hf_bad_answer() {
+    let time = FakeTime::frozen();
+    let posts = [json!(0), json!(31536001u64), json!(u64::MAX)]
+        .into_iter()
+        .map(|v| ("device", 200, device_body(&[("expires_in", v)])))
+        .collect();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    for _ in 0..3 {
+        press(&app, &cookie)
+            .await
+            .assert_error(StatusCode::BAD_GATEWAY, "hf-bad-answer", &[]);
+    }
+    assert_eq!(app.post.count("token"), 0, "a poll began on a bad answer");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_device_answer_missing_a_field_is_502_hf_bad_answer() {
+    let time = FakeTime::frozen();
+    let posts = [
+        ("device", 200, device_body(&[("device_code", Value::Null)])),
+        ("device", 200, device_body(&[("user_code", Value::Null)])),
+        (
+            "device",
+            200,
+            device_body(&[("verification_uri", Value::Null)]),
+        ),
+    ]
+    .to_vec();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    for _ in 0..3 {
+        press(&app, &cookie)
+            .await
+            .assert_error(StatusCode::BAD_GATEWAY, "hf-bad-answer", &[]);
+    }
+    assert_eq!(app.post.count("token"), 0, "a poll began on a bad answer");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_an_expires_in_above_fifteen_minutes_is_capped_at_900_seconds() {
+    let time = FakeTime::frozen();
+    let posts = vec![("device", 200, device_body(&[("expires_in", json!(100000))]))];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    let answer = press(&app, &cookie).await;
+    answer.assert_status(StatusCode::ACCEPTED);
+    field_is(&answer.json(), "expiresIn", json!(FLOW_CAP));
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_clock_near_the_end_of_time_neither_panics_nor_goes_negative() {
+    let time = FakeTime::frozen();
+    time.set(i64::MAX - 100);
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    let answer = press(&app, &cookie).await;
+    answer.assert_status(StatusCode::ACCEPTED);
+    let left = answer.json()["expiresIn"]
+        .as_i64()
+        .expect("expiresIn is a number");
+    assert!((0..=100).contains(&left), "expiresIn is {left}");
+    gate.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_hugging_face_rejecting_the_client_id_is_502_hf_client_rejected() {
+    let time = FakeTime::frozen();
+    let posts = vec![(
+        "device",
+        400,
+        json!({ "error": "invalid_client" }).to_string(),
+    )];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_error(StatusCode::BAD_GATEWAY, "hf-client-rejected", &[]);
+    assert!(
+        account(&app, Some(&cookie)).await.json()["flow"].is_null(),
+        "a flow began on a refusal"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_an_unreachable_hugging_face_on_the_press_is_504_hf_unreachable() {
+    let time = FakeTime::frozen();
+    let posts = vec![("device", 0, String::new())];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_error(StatusCode::GATEWAY_TIMEOUT, "hf-unreachable", &[]);
+}
+
+// ── The poll's waits ──────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_poll_waits_the_interval_and_never_less_than_five_seconds() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok_with_interval(1), pair()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    assert_eq!(
+        time.slept().first(),
+        Some(&Duration::from_secs(5)),
+        "the first wait is below the five seconds"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_slow_down_waits_five_seconds_longer() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), poll_error("slow_down"), pair()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    assert_eq!(
+        time.slept(),
+        vec![Duration::from_secs(5), Duration::from_secs(10)],
+        "the waits before the two polls"
+    );
+}
+
+fn device_ok_with_interval(interval: u64) -> (&'static str, u16, String) {
+    ("device", 200, device_body(&[("interval", json!(interval))]))
+}
+
+// ── The poll's answers ────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_access_denied_ends_the_flow_denied_and_writes_nothing() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), poll_error("access_denied")];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow was not denied", |r| {
+        r["flow"]["state"] == "denied"
+    })
+    .await;
+    field_is(&reply["flow"], "key", json!("hf-flow-denied"));
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a denied flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_expired_token_ends_the_flow_expired_and_writes_nothing() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), poll_error("expired_token")];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow was not expired", |r| {
+        r["flow"]["state"] == "expired"
+    })
+    .await;
+    field_is(&reply["flow"], "key", json!("hf-flow-expired"));
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "an expired flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_an_unknown_poll_error_ends_the_flow_failed_and_writes_nothing() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), poll_error("invalid_request")];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow was not failed", |r| {
+        r["flow"]["state"] == "failed"
+    })
+    .await;
+    field_is(&reply["flow"], "key", json!("hf-flow-failed"));
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a failed flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_poll_answer_that_is_not_json_ends_the_flow_with_hf_bad_answer() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), ("token", 200, "<html>busy</html>".to_string())];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow was not ended", |r| {
+        r["flow"]["key"] == "hf-bad-answer"
+    })
+    .await;
+    assert!(
+        reply["flow"]["state"] != "pending",
+        "the flow is still pending"
+    );
+    settle(&app).await;
+    assert_eq!(app.count("manager set"), 0, "a bad answer wrote the record");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_server_error_on_a_poll_goes_on_until_the_answer_arrives() {
+    let time = FakeTime::frozen();
+    let posts = vec![
+        device_ok(),
+        ("token", 503, "the service is busy".to_string()),
+        pair(),
+    ];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow ended on a server error", |r| {
+        r["connected"] == true
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_scope_wider_than_gated_repos_is_too_wide_and_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let wide = token_json(NEW_ACCESS, Some(NEW_REFRESH), "gated-repos read-repos");
+    let posts = vec![device_ok(), ("token", 200, wide), revoke_ok()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow was not too wide", |r| {
+        r["flow"]["key"] == "hf-scope-too-wide"
+    })
+    .await;
+    assert!(
+        reply["flow"]["state"] != "pending",
+        "the flow is still pending"
+    );
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a too wide scope wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_token_answer_missing_its_refresh_token_or_lifetime_is_hf_bad_answer() {
+    // (answer, the token revoked): a refresh token missing revokes the access
+    // token, a lifetime missing revokes the refresh token (well formed).
+    let cases = [
+        (
+            json!({ "access_token": NEW_ACCESS, "scope": "gated-repos", "expires_in": 36000 })
+                .to_string(),
+            NEW_ACCESS,
+        ),
+        (
+            json!({ "access_token": NEW_ACCESS, "refresh_token": NEW_REFRESH, "scope": "gated-repos" })
+                .to_string(),
+            NEW_REFRESH,
+        ),
+    ];
+    for (answer, revoked) in cases {
+        let time = FakeTime::frozen();
+        let posts = vec![device_ok(), ("token", 200, answer), revoke_ok()];
+        let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+        let cookie = app.sign_in().await;
+        press(&app, &cookie)
+            .await
+            .assert_status(StatusCode::ACCEPTED);
+        reply_when(&app, &cookie, "the flow was not ended", |r| {
+            r["flow"]["key"] == "hf-bad-answer"
+        })
+        .await;
+        wait_for("the carried token was not revoked", || {
+            app.post.sent("revoke", revoked)
+        })
+        .await;
+        settle(&app).await;
+        assert_eq!(
+            app.count("manager set"),
+            0,
+            "an incomplete answer wrote the record"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_token_exchange_carries_the_device_code_grant_and_client_id() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    let bodies = app.post.bodies("token");
+    assert_eq!(bodies.len(), 1, "one token exchange asked");
+    assert_eq!(form_value(&bodies[0], "grant_type").as_deref(), Some(GRANT));
+    assert_eq!(
+        form_value(&bodies[0], "device_code").as_deref(),
+        Some(DEVICE_CODE)
+    );
+    assert_eq!(
+        form_value(&bodies[0], "client_id").as_deref(),
+        Some(CLIENT_ID)
+    );
+}
+
+// ── Success and the record ────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_success_writes_the_pair_for_the_signed_in_user_and_shows_connected() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    field_is(&reply, "state", json!("ok"));
+    assert!(reply["flow"].is_null(), "a success leaves no flow");
+    let record = app.record().expect("the record was written");
+    assert_eq!(record.access.secret(), NEW_ACCESS);
+    assert_eq!(record.refresh.secret(), NEW_REFRESH);
+    assert_eq!(record.issued_at, NOW);
+    assert_eq!(record.expires_at, NOW + LIFETIME);
+    assert_eq!(record.client_id, CLIENT_ID);
+    assert_eq!(record.scopes, vec!["gated-repos".to_string()]);
+    assert_eq!(
+        app.principals(),
+        vec!["alice".to_string()],
+        "not the signed-in user"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_account_name_comes_from_whoami() {
+    let time = FakeTime::frozen();
+    let canned = vec![who(ACCOUNT_NAME)];
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        canned,
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    field_is(&reply, "account", json!(ACCOUNT_NAME));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_failed_whoami_leaves_the_account_blank_and_still_connects() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![Canned::Http(599, "the whoami is down".to_string())],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    assert!(
+        reply["account"].is_null(),
+        "an account name with no whoami answer"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_connect_again_replaces_the_record_on_success() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new pair was not written", || {
+        app.record()
+            .is_some_and(|r| r.access.secret() == NEW_ACCESS)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_with_a_record_in_place_leaves_the_old_record() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    gate.open();
+    settle(&app).await;
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    assert_eq!(
+        app.record()
+            .map(|r| r.access.secret().to_string())
+            .as_deref(),
+        Some(OLD_ACCESS),
+        "the cancelled connect replaced the record"
+    );
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a cancelled connect wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_denied_connect_again_leaves_the_old_record() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), poll_error("access_denied")],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow was not denied", |r| {
+        r["flow"]["state"] == "denied"
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(
+        app.record()
+            .map(|r| r.access.secret().to_string())
+            .as_deref(),
+        Some(OLD_ACCESS),
+        "a refused connect replaced the record"
+    );
+    assert_eq!(
+        app.count("manager clear"),
+        0,
+        "a refused connect cleared the record"
+    );
+}
+
+// ── Cancel, sign-out and the deadline, against an answer in flight ──
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_racing_a_success_answer_writes_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    gate.open();
+    settle(&app).await;
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    assert!(app.record().is_none(), "a cancelled flow wrote the record");
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a cancelled flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_sign_out_racing_a_success_answer_writes_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        "/api/session",
+        Some(&cookie),
+    )
+    .await;
+    account(&app, Some(&cookie)).await.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-required",
+        &[],
+    );
+    gate.open();
+    settle(&app).await;
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    assert!(app.record().is_none(), "a signed-out flow wrote the record");
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a signed-out flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_deadline_passing_during_an_answer_writes_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let gate = park_poll(&app);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    parked(&gate).await;
+    time.set(NOW + 1000);
+    gate.open();
+    settle(&app).await;
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    assert!(
+        app.record().is_none(),
+        "an answer after the deadline wrote the record"
+    );
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "an answer after the deadline wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_deadline_ends_a_flow_nobody_approves_and_writes_nothing() {
+    let time = FakeTime::running();
+    // Pending until the deadline: 900 s at 5 s a poll is 180 polls.
+    let mut posts = vec![device_ok()];
+    posts.extend((0..200).map(|_| poll_error("authorization_pending")));
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow never reached its deadline", |r| {
+        r["flow"]["state"] == "expired"
+    })
+    .await;
+    field_is(&reply["flow"], "key", json!("hf-flow-expired"));
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "an unapproved flow wrote the record"
+    );
+}
+
+// ── Cancel without a pending flow ─────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_with_no_flow_is_204() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![]);
+    let cookie = app.sign_in().await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_of_an_ended_flow_is_204() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), poll_error("access_denied")],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow was not denied", |r| {
+        r["flow"]["state"] == "denied"
+    })
+    .await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+}
+
+// ── Secrets: no reply, log or Debug ───────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_no_device_code_or_token_is_in_a_reply_or_the_log() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    let pressed = press(&app, &cookie).await;
+    pressed.assert_status(StatusCode::ACCEPTED);
+    assert!(
+        !pressed.holds_token(),
+        "the press answer holds a secret: {}",
+        pressed.shown()
+    );
+    let connected = reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    assert!(
+        !connected.to_string().contains(DEVICE_CODE),
+        "a reply holds the device code"
+    );
+    let log = app.manager_log();
+    for secret in [DEVICE_CODE, NEW_ACCESS, NEW_REFRESH] {
+        assert!(
+            !log.iter().any(|event| event.contains(secret)),
+            "the manager log holds a secret"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_device_and_token_answers_debug_hide_their_secrets() {
+    let device = pai_core::hf_account::parse_device(&device_body(&[])).expect("a device answer");
+    let tokens = pai_core::hf_account::parse_tokens(&token_body()).expect("a token answer");
+    let shown = format!("{device:?} {tokens:?}");
+    for secret in [DEVICE_CODE, NEW_ACCESS, NEW_REFRESH] {
+        assert!(!shown.contains(secret), "a Debug shows a secret");
+    }
+}
+
+// ── SetHfTokenAs failing: each row ────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_set_io_not_landed_over_an_older_record_repairs_it_and_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::Io),
+        connect_after: None,
+    }]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    reply_when(&app, &cookie, "the flow did not fail", |r| {
+        r["flow"]["key"] == "hf-flow-failed"
+    })
+    .await;
+    assert_eq!(
+        app.expected(),
+        vec![sha256_hex(OLD_REFRESH)],
+        "the repair does not compare against the older record"
+    );
+    assert_eq!(
+        app.record()
+            .map(|r| r.access.secret().to_string())
+            .as_deref(),
+        Some(OLD_ACCESS),
+        "the older record was not written back"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_set_io_not_landed_with_no_record_clears_and_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::Io),
+        connect_after: None,
+    }]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    reply_when(&app, &cookie, "the flow did not fail", |r| {
+        r["flow"]["key"] == "hf-flow-failed"
+    })
+    .await;
+    assert_eq!(app.count("manager clear"), 1, "the record was not cleared");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_set_io_with_a_failed_re_read_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::Io),
+        connect_after: Some(Kind::Unavailable),
+    }]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(app.count("manager set"), 1, "the set was not asked once");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_set_io_with_a_failed_repair_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::Io),
+        connect_after: None,
+    }]);
+    app.script_refresh(vec![step(None, false, Some(Kind::Io), None)]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    reply_when(&app, &cookie, "the flow did not fail", |r| {
+        r["flow"]["key"] == "hf-flow-failed"
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager refresh"),
+        1,
+        "the repair was not asked once"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_set_io_that_landed_connects_with_no_repair_and_no_revoke() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: true,
+        fail: Some(Kind::Io),
+        connect_after: None,
+    }]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new pair was not held", || {
+        app.record()
+            .is_some_and(|r| r.access.secret() == NEW_ACCESS)
+    })
+    .await;
+    settle(&app).await;
+    assert!(app.expected().is_empty(), "a landed write was repaired");
+    assert_eq!(app.post.count("revoke"), 0, "a landed write was revoked");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_set_refused_for_the_user_revokes_the_pair_and_ends_the_session() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.state().connect_user_fail = Some(Kind::NotAuthorized);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    account(&app, Some(&cookie)).await.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-required",
+        &[],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_bffs_own_refusal_never_ends_the_session() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::Io),
+        connect_after: Some(Kind::NotAuthorized),
+    }]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    let answer = account(&app, Some(&cookie)).await;
+    assert!(
+        answer.status != StatusCode::UNAUTHORIZED,
+        "the bff's own refusal ended the user's session"
+    );
+    answer.assert_error(StatusCode::BAD_GATEWAY, "client-not-authorized", &[]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_press_under_a_foreign_host_is_403_and_asks_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(ACCOUNT_URL)
+        .header(header::HOST, "evil.example")
+        .header(header::COOKIE, cookie.as_str())
+        .body(Body::empty())
+        .expect("request");
+    let response = tokio::time::timeout(DEADLINE, app.router.clone().oneshot(request))
+        .await
+        .expect("answered in time")
+        .expect("infallible");
+    assert_eq!(
+        response.status(),
+        StatusCode::FORBIDDEN,
+        "a foreign Host is refused"
+    );
+    assert_eq!(app.post.count("device"), 0, "a device code was asked");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_authorization_pending_goes_on_until_the_answer_arrives() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), poll_error("authorization_pending"), pair()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow ended on a pending answer", |r| {
+        r["connected"] == true
+    })
+    .await;
+    assert_eq!(
+        time.slept(),
+        vec![Duration::from_secs(5), Duration::from_secs(5)],
+        "a pending answer changes the wait"
+    );
+}
+
+// ── M5d review pins: Starting, lapse, whoami, disconnect, back-off ──
+
+/// Starts a request on its own task, so a test can drop it while it waits.
+fn spawn_request(
+    app: &App,
+    method: Method,
+    uri: &'static str,
+    cookie: Option<&str>,
+) -> tokio::task::JoinHandle<Answer> {
+    let router = app.router.clone();
+    let cookie = cookie.map(str::to_string);
+    tokio::spawn(async move { send(router, method, uri, cookie.as_deref()).await })
+}
+
+/// Presses until one is accepted: a flow that is still starting answers 409.
+async fn press_until_accepted(app: &App, cookie: &str) -> Answer {
+    let until = Instant::now() + DEADLINE;
+    loop {
+        let answer = press(app, cookie).await;
+        if answer.status == StatusCode::ACCEPTED {
+            return answer;
+        }
+        assert!(
+            answer.status == StatusCode::CONFLICT && Instant::now() < until,
+            "the press never started: {}",
+            answer.shown()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_press_dropped_during_the_device_request_lets_a_new_press_work_once_it_ends() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let token = park_poll(&app);
+    let device = Gate::shut();
+    app.post.gate_device(Arc::clone(&device));
+    let pressed = spawn_request(&app, Method::POST, ACCOUNT_URL, Some(&cookie));
+    wait_for("the device request never started", || device.reached() > 0).await;
+    pressed.abort();
+    device.open();
+    let answer = press_until_accepted(&app, &cookie).await;
+    field_is(&answer.json(), "userCode", json!(USER_CODE));
+    assert_eq!(
+        app.post.count("device"),
+        1,
+        "a second device code was asked"
+    );
+    token.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_second_press_during_starting_is_409_hf_flow_running_even_in_the_same_session() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let token = park_poll(&app);
+    let device = Gate::shut();
+    app.post.gate_device(Arc::clone(&device));
+    let first = spawn_request(&app, Method::POST, ACCOUNT_URL, Some(&cookie));
+    wait_for("the device request never started", || device.reached() > 0).await;
+    press(&app, &cookie)
+        .await
+        .assert_error(StatusCode::CONFLICT, "hf-flow-running", &[]);
+    device.open();
+    first
+        .await
+        .expect("the first press")
+        .assert_status(StatusCode::ACCEPTED);
+    token.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_during_starting_drops_it_and_the_device_answer_starts_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let token = park_poll(&app);
+    let device = Gate::shut();
+    app.post.gate_device(Arc::clone(&device));
+    let first = spawn_request(&app, Method::POST, ACCOUNT_URL, Some(&cookie));
+    wait_for("the device request never started", || device.reached() > 0).await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    device.open();
+    first
+        .await
+        .expect("the press")
+        .assert_error(StatusCode::CONFLICT, "hf-flow-ended", &[]);
+    assert_eq!(app.post.count("token"), 0, "a cancelled flow polled");
+    assert!(
+        account(&app, Some(&cookie)).await.json()["flow"].is_null(),
+        "a cancelled flow is still shown"
+    );
+    token.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_sign_out_during_starting_frees_the_slot_for_another_press() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), device_ok()],
+    );
+    let owner = app.sign_in().await;
+    let token = park_poll(&app);
+    let device = Gate::shut();
+    app.post.gate_device(Arc::clone(&device));
+    let first = spawn_request(&app, Method::POST, ACCOUNT_URL, Some(&owner));
+    wait_for("the device request never started", || device.reached() > 0).await;
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        "/api/session",
+        Some(&owner),
+    )
+    .await;
+    let other = app.sign_in().await;
+    press_until_accepted(&app, &other).await;
+    assert_eq!(app.post.count("device"), 2, "the slot was not freed");
+    device.open();
+    let _ = first.await;
+    token.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_starting_flow_older_than_hf_timeout_lapses_and_a_new_press_starts() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), device_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let token = park_poll(&app);
+    let device = Gate::shut();
+    app.post.gate_device(Arc::clone(&device));
+    let first = spawn_request(&app, Method::POST, ACCOUNT_URL, Some(&cookie));
+    wait_for("the device request never started", || device.reached() > 0).await;
+    time.set(NOW + 26);
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    assert_eq!(app.post.count("device"), 2, "the lapsed flow kept the slot");
+    device.open();
+    let _ = first.await;
+    token.open();
+    settle(&app).await;
+}
+
+/// Sets up a press that parks at its whoami, then runs `then` while it is parked.
+async fn parked_at_whoami(time: &FakeTime) -> (App, String, Arc<Gate>) {
+    let app = app_flow(
+        Some(CLIENT_ID),
+        time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let whoami = Gate::shut();
+    app.fetch.gate_whoami(Arc::clone(&whoami));
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the whoami never started", || whoami.reached() > 0).await;
+    (app, cookie, whoami)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_sign_out_during_the_whoami_writes_nothing_and_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let (app, cookie, whoami) = parked_at_whoami(&time).await;
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        "/api/session",
+        Some(&cookie),
+    )
+    .await;
+    whoami.open();
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a signed-out flow wrote the record"
+    );
+    assert!(
+        app.post.sent("revoke", NEW_REFRESH),
+        "the new refresh token was not revoked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_cancel_during_the_whoami_writes_nothing_and_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let (app, cookie, whoami) = parked_at_whoami(&time).await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    whoami.open();
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a cancelled flow wrote the record"
+    );
+    assert!(
+        app.post.sent("revoke", NEW_REFRESH),
+        "the new refresh token was not revoked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_deadline_during_the_whoami_writes_nothing_and_revokes_the_new_pair() {
+    let time = FakeTime::frozen();
+    let (app, _cookie, whoami) = parked_at_whoami(&time).await;
+    time.set(NOW + 1000);
+    whoami.open();
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "an expired flow wrote the record"
+    );
+    assert!(
+        app.post.sent("revoke", NEW_REFRESH),
+        "the new refresh token was not revoked"
+    );
+}
+
+/// A flow parked at its poll's token request, with the device code shown.
+async fn pending_flow(app: &App, cookie: &str) -> Arc<Gate> {
+    let token = park_poll(app);
+    press(app, cookie).await.assert_status(StatusCode::ACCEPTED);
+    wait_for("the poll never started", || token.reached() > 0).await;
+    token
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_disconnect_by_the_owner_ends_its_pending_flow_and_its_answer_writes_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let token = pending_flow(&app, &cookie).await;
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        ACCOUNT_URL,
+        Some(&cookie),
+    )
+    .await
+    .assert_status(StatusCode::OK);
+    let reply = reply_when(&app, &cookie, "the disconnect did not end the flow", |r| {
+        r["flow"]["key"] == "hf-flow-ended"
+    })
+    .await;
+    field_is(&reply["flow"], "state", json!("failed"));
+    token.open();
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a disconnected flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_disconnect_by_another_session_ends_the_pending_flow_of_its_owner() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let owner = app.sign_in().await;
+    let other = app.sign_in().await;
+    let token = pending_flow(&app, &owner).await;
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        ACCOUNT_URL,
+        Some(&other),
+    )
+    .await
+    .assert_status(StatusCode::OK);
+    let reply = reply_when(&app, &owner, "the disconnect did not end the flow", |r| {
+        r["flow"]["key"] == "hf-flow-ended"
+    })
+    .await;
+    field_is(&reply["flow"], "state", json!("failed"));
+    token.open();
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a disconnected flow wrote the record"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_disconnect_refused_for_the_user_leaves_the_pending_flow() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let owner = app.sign_in().await;
+    let other = app.sign_in().await;
+    let token = pending_flow(&app, &owner).await;
+    app.state().connect_user_fail = Some(Kind::NotAuthorized);
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        ACCOUNT_URL,
+        Some(&other),
+    )
+    .await
+    .assert_error(StatusCode::FORBIDDEN, "session-not-administrator", &[]);
+    app.state().connect_user_fail = None;
+    let third = app.sign_in().await;
+    press(&app, &third)
+        .await
+        .assert_error(StatusCode::CONFLICT, "hf-flow-running", &[]);
+    token.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_disconnect_racing_a_writing_flow_leaves_no_record_and_revokes_it() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    let set = Gate::shut();
+    app.gate_set(Arc::clone(&set));
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the set never started", || set.reached() > 0).await;
+    let cleared = spawn_request(&app, Method::DELETE, ACCOUNT_URL, Some(&cookie));
+    set.open();
+    cleared
+        .await
+        .expect("the disconnect")
+        .assert_status(StatusCode::OK);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    assert!(
+        app.record().is_none(),
+        "a record stayed after the disconnect"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_get_answers_while_the_set_is_gated() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    let set = Gate::shut();
+    app.gate_set(Arc::clone(&set));
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the set never started", || set.reached() > 0).await;
+    let answer = account(&app, Some(&cookie)).await;
+    answer.assert_status(StatusCode::OK);
+    set.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_connect_empties_the_listing_cache() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![
+            Canned::Http(200, refs_json()),
+            Canned::Http(200, tree_json()),
+            who(ACCOUNT_NAME),
+            Canned::Http(200, refs_json()),
+            Canned::Http(200, tree_json()),
+        ],
+        vec![device_ok(), pair()],
+    );
+    let cookie = app.sign_in().await;
+    send(app.router.clone(), Method::GET, LISTING_URL, Some(&cookie))
+        .await
+        .assert_status(StatusCode::OK);
+    assert_eq!(app.fetch.calls(), 2, "the first listing");
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true && r["flow"].is_null()
+    })
+    .await;
+    send(app.router.clone(), Method::GET, LISTING_URL, Some(&cookie))
+        .await
+        .assert_status(StatusCode::OK);
+    assert_eq!(
+        app.fetch.calls(),
+        5,
+        "the listing after a connect was served from the cache"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_set_refused_by_the_manager_as_not_authorized_revokes_and_ends_the_session() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::NotAuthorized),
+        connect_after: None,
+    }]);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    account(&app, Some(&cookie)).await.assert_error(
+        StatusCode::UNAUTHORIZED,
+        "session-required",
+        &[],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_failed_landing_reads_failed_while_its_revoke_is_gated() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok(), pair(), revoke_ok()],
+    );
+    let cookie = app.sign_in().await;
+    app.script_set(vec![SetStep {
+        write: false,
+        fail: Some(Kind::Io),
+        connect_after: None,
+    }]);
+    app.script_refresh(vec![step(None, false, Some(Kind::Io), None)]);
+    let revoke = Gate::shut();
+    app.post.gate_revoke(Arc::clone(&revoke));
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the revoke never started", || revoke.reached() > 0).await;
+    let reply = reply_when(&app, &cookie, "the flow did not read failed", |r| {
+        r["flow"]["key"] == "hf-flow-failed"
+    })
+    .await;
+    field_is(&reply["flow"], "state", json!("failed"));
+    revoke.open();
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_the_back_off_doubles_each_failed_poll_and_stops_at_300_seconds() {
+    let time = FakeTime::frozen();
+    let mut posts = vec![device_ok()];
+    posts.extend((0..7).map(|_| ("token", 503, "the service is busy".to_string())));
+    posts.push(pair());
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    let secs = |s: u64| Duration::from_secs(s);
+    assert_eq!(
+        time.slept(),
+        vec![
+            secs(5),
+            secs(10),
+            secs(20),
+            secs(40),
+            secs(80),
+            secs(160),
+            secs(300),
+            secs(300)
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_transport_failure_on_a_poll_doubles_the_wait() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), ("token", 0, String::new()), pair()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow never connected", |r| {
+        r["connected"] == true
+    })
+    .await;
+    assert_eq!(
+        time.slept(),
+        vec![Duration::from_secs(5), Duration::from_secs(10)]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_poll_403_without_a_code_ends_the_flow_failed() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        None,
+        vec![],
+        vec![device_ok(), ("token", 403, "{}".to_string())],
+    );
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    let reply = reply_when(&app, &cookie, "the flow was not failed", |r| {
+        r["flow"]["key"] == "hf-flow-failed"
+    })
+    .await;
+    field_is(&reply["flow"], "state", json!("failed"));
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_poll_403_with_an_error_code_is_read_as_that_code() {
+    let time = FakeTime::frozen();
+    let posts = vec![device_ok(), poll_error("access_denied")];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow was not denied", |r| {
+        r["flow"]["key"] == "hf-flow-denied"
+    })
+    .await;
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_device_request_that_is_throttled_or_failing_is_504_hf_unreachable() {
+    let time = FakeTime::frozen();
+    for answer in [
+        ("device", 429, "{}".to_string()),
+        ("device", 503, "busy".to_string()),
+        ("device", 0, String::new()),
+    ] {
+        let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![answer]);
+        let cookie = app.sign_in().await;
+        press(&app, &cookie)
+            .await
+            .assert_error(StatusCode::GATEWAY_TIMEOUT, "hf-unreachable", &[]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_device_request_refused_as_unauthorized_is_502_hf_client_rejected() {
+    let time = FakeTime::frozen();
+    let posts = vec![(
+        "device",
+        401,
+        json!({ "error": "invalid_client" }).to_string(),
+    )];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_error(StatusCode::BAD_GATEWAY, "hf-client-rejected", &[]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_zero_lifetime_with_a_well_formed_refresh_token_revokes_it() {
+    let time = FakeTime::frozen();
+    let lifeless = json!({
+        "access_token": NEW_ACCESS,
+        "refresh_token": NEW_REFRESH,
+        "expires_in": 0,
+        "scope": "gated-repos",
+    })
+    .to_string();
+    let posts = vec![device_ok(), ("token", 200, lifeless), revoke_ok()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow was not ended", |r| {
+        r["flow"]["key"] == "hf-bad-answer"
+    })
+    .await;
+    wait_for("the new refresh token was not revoked", || {
+        app.post.sent("revoke", NEW_REFRESH)
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(app.count("manager set"), 0, "a bad answer wrote the record");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_malformed_refresh_token_with_a_well_formed_access_token_revokes_the_access_token() {
+    let time = FakeTime::frozen();
+    let malformed = json!({
+        "access_token": NEW_ACCESS,
+        "refresh_token": "not a token",
+        "expires_in": 36000,
+        "scope": "gated-repos",
+    })
+    .to_string();
+    let posts = vec![device_ok(), ("token", 200, malformed), revoke_ok()];
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], posts);
+    let cookie = app.sign_in().await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    reply_when(&app, &cookie, "the flow was not ended", |r| {
+        r["flow"]["key"] == "hf-bad-answer"
+    })
+    .await;
+    wait_for("the access token was not revoked", || {
+        app.post.sent("revoke", NEW_ACCESS)
+    })
+    .await;
+    settle(&app).await;
+    assert_eq!(app.count("manager set"), 0, "a bad answer wrote the record");
+}
+
+/// A refresh tick leaves a pending pair; a connect then writes its own record,
+/// whose account is `whoami`'s; the next tick settles the pending pair.
+async fn tick_settles_after_connect(whoami: Canned) -> App {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(due()),
+        vec![whoami],
+        vec![
+            ("token", 200, token_body()),
+            device_ok(),
+            (
+                "token",
+                200,
+                token_json(OTHER_ACCESS, Some(OTHER_REFRESH), "gated-repos"),
+            ),
+            revoke_ok(),
+        ],
+    );
+    app.script_refresh(vec![step(None, false, Some(Kind::Io), None)]);
+    let cookie = app.sign_in().await;
+    app.account.refresh_tick();
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the connect did not write its record", || {
+        app.record()
+            .is_some_and(|r| r.access.secret() == OTHER_ACCESS)
+    })
+    .await;
+    app.account.refresh_tick();
+    settle(&app).await;
+    app
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_tick_settles_a_pending_pair_of_the_same_account_by_dropping_it() {
+    let app = tick_settles_after_connect(who(ACCOUNT_NAME)).await;
+    assert!(
+        !app.post.sent("revoke", NEW_REFRESH),
+        "the pending pair was revoked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_tick_settles_a_pending_pair_against_a_blank_account_by_revoking_it() {
+    let app = tick_settles_after_connect(Canned::Http(599, "the whoami is down".to_string())).await;
+    assert!(
+        app.post.sent("revoke", NEW_REFRESH),
+        "the pending pair was not revoked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_claim_waits_for_the_record_lock_and_a_cancel_before_it_ends_the_flow() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(due()),
+        vec![],
+        vec![
+            (
+                "token",
+                200,
+                token_json(OTHER_ACCESS, Some(OTHER_REFRESH), "gated-repos"),
+            ),
+            device_ok(),
+            pair(),
+            revoke_ok(),
+        ],
+    );
+    // The tick holds record_lock while its refresh write is parked.
+    let refresh = Gate::shut();
+    app.script_refresh(vec![step(Some(Arc::clone(&refresh)), false, None, None)]);
+    let cookie = app.sign_in().await;
+    let account = Arc::clone(&app.account);
+    let tick = std::thread::spawn(move || account.refresh_tick());
+    wait_for("the refresh write never started", || refresh.reached() > 0).await;
+    press(&app, &cookie)
+        .await
+        .assert_status(StatusCode::ACCEPTED);
+    wait_for("the whoami never ran", || {
+        app.fetch.urls().iter().any(|u| u.contains("whoami"))
+    })
+    .await;
+    delete_flow(&app, Some(&cookie))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    refresh.open();
+    tick.join().expect("the tick");
+    settle(&app).await;
+    assert_eq!(
+        app.count("manager set"),
+        0,
+        "a claim wrote the record after its cancel"
+    );
+    assert!(
+        app.post.sent("revoke", NEW_REFRESH),
+        "the new refresh token was not revoked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_disconnect_during_starting_ends_it_and_the_device_answer_starts_nothing() {
+    let time = FakeTime::frozen();
+    let app = app_flow(Some(CLIENT_ID), &time, None, vec![], vec![device_ok()]);
+    let cookie = app.sign_in().await;
+    let device = Gate::shut();
+    app.post.gate_device(Arc::clone(&device));
+    let first = spawn_request(&app, Method::POST, ACCOUNT_URL, Some(&cookie));
+    wait_for("the device request never started", || device.reached() > 0).await;
+    send(
+        app.router.clone(),
+        Method::DELETE,
+        ACCOUNT_URL,
+        Some(&cookie),
+    )
+    .await
+    .assert_status(StatusCode::OK);
+    device.open();
+    first
+        .await
+        .expect("the press")
+        .assert_error(StatusCode::CONFLICT, "hf-flow-ended", &[]);
+    assert_eq!(app.post.count("token"), 0, "a disconnected flow polled");
+    settle(&app).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5d_a_disconnect_whose_clear_fails_leaves_the_pending_flow() {
+    let time = FakeTime::frozen();
+    let app = app_flow(
+        Some(CLIENT_ID),
+        &time,
+        Some(fresh()),
+        vec![],
+        vec![device_ok()],
+    );
+    let owner = app.sign_in().await;
+    let token = pending_flow(&app, &owner).await;
+    app.script_clear(ClearStep::Fail(Kind::Other));
+    let answer = send(
+        app.router.clone(),
+        Method::DELETE,
+        ACCOUNT_URL,
+        Some(&owner),
+    )
+    .await;
+    assert!(
+        answer.status != StatusCode::OK,
+        "a failed clear answered ok"
+    );
+    let third = app.sign_in().await;
+    press(&app, &third)
+        .await
+        .assert_error(StatusCode::CONFLICT, "hf-flow-running", &[]);
+    token.open();
+    settle(&app).await;
 }
