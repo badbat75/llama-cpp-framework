@@ -6457,7 +6457,9 @@ The director chose a role because it shares the manager's protocol and checks; t
 - Where the gateway's package is on a manager's machine, the manager's address check (`check_binding`, `proposed_port`) also
   judges `gateway.ini`'s `Listen`, beside the web service's, in both places: so a create, `SetInstanceAddress` and the save of a server file all meet it (`check_binding`'s three callers), refused as `AddressInUse` naming `private-ai-gateway`. No file (the package is not installed) holds nothing, 8591 included; a file with no `Listen` holds 8591;
   one that cannot be read or parsed holds nothing, as `bff_cfg::listen_at`. The unit enabled or not is not asked.
-- At a stop it stops accepting, gives open requests 5 s and drops them.
+- At a stop it stops accepting, gives open requests 5 s and drops them: "The listener".
+- **The unit**: `Restart=on-failure`, `RestartSec=5`, `StartLimitIntervalSec=120`, `StartLimitBurst=12`, `Wants=` and `After=network-online.target`. Exit 1 is therefore retried for about a minute, which a LAN address or a port that frees late needs, then the unit is `failed` with one
+  `config` line a try; a refused file takes the same road (no second exit code for it). After a fix: `systemctl reset-failed private-ai-gateway`, then start (systemd.unit(5), systemd.service(5)).
 - A `gateway.ini` it refuses or cannot read, and a `Listen` it cannot bind, are exit code 1 and one line `{"event":"config","error"}`, its text from `cli.toml`, naming the section or key (or the address that did not bind), never another value of the file. No file is the defaults.
 - The service is restarted by its own package's upgrade only, so a deploy of
   the other packages no longer cuts generations.
@@ -6624,6 +6626,17 @@ client gets nothing until its answer. Affinity entries of a stopped backend are 
   default, `hyper` 1.12.0 `server/conn/http1.rs` 260-268, `proto/h1/conn.rs` 493), which closes the upstream socket and stops the slot. A load already started goes on.
 - **Limits** (choices, not measured): 32 in flight, then 429 with `Retry-After: 1`, taken after the key check and before the body; connect 2 s; 3600 s with no byte
   from upstream (llama-server's own figure; a load and a non-streamed generation send nothing). Worst case 32 bodies of 32 MiB.
+- **The listener** (choices, not measured): `Listen` may be a LAN address, so what a host with **no key** can hold is bounded. `axum::serve` gives none of it: it sets no timer, so hyper's 30 s header timeout does not run, it
+  has no cap, and its connections are tasks of their own that nothing can end. So **a serve loop of our own**, about 80 lines in one file, the router unchanged:
+  - `axum::serve::Listener::accept` (it retries accept errors), then per connection `hyper::server::conn::http1` (HTTP/1 only, no upgrade) over `TokioIo`, `TokioTimer`, with the router in `TowerToHyperService` behind an `Extension(ConnectInfo(peer))` layer, in a `JoinSet`. New features only, no
+    new crate: `hyper` `server`, `hyper-util` `service`.
+  - **Headers and idle: 30 s, one figure.** `header_read_timeout` runs whenever the connection waits for a request head, the keep-alive wait included (`hyper` 1.12.0 `proto/h1/conn.rs` 224-272): a client that sends nothing, half a head, or no next request is closed. It does not run while a request is served,
+    so a long generation is never cut by it. `max_buf_size` 64 KiB (a longer head is 431). The body's 60 s is above.
+  - **256 connections**, a semaphore permit taken **before** the accept: past it new ones wait in the kernel's backlog, one log line `{"event":"connections","state":"full"}` when it begins. Under systemd's usual soft limit of 1024 files with the 32 upstream and the probes. No cap per address: one
+    host can fill the 256, in turns of 30 s; accepted, it blocks no answer in progress, and it goes to a later slice if a LAN needs it.
+  - **The stop**: the listener is dropped, each connection gets `graceful_shutdown` (an idle one ends at once), 5 s for the `JoinSet`; then a flag is set and the set is aborted **and awaited**, so every request's guard drops while the flag is up and logs `shutdown` (`client-closed`
+    otherwise), and its upstream connection closes with it. Last, the runtime's `shutdown_background`: a pull that hangs does not add to the 5 s.
+  - Not covered: a client that stops reading its answer, or vanishes without a FIN during a silent wait, holds its place until a write fails or the 3600 s. It needs a key.
 - **Errors**: `{"error": {"message", "type", "param": null, "code"}}`, messages in `cli.toml`, never an address, a path or a body. `code` is a string, `type` is llama-server's word where it
   has one (`tools/server/server-common.cpp` 104-133, v1.1.0); the rest are ours. A backend's own error is relayed as it is.
 
