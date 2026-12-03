@@ -141,21 +141,44 @@ the code on 2026-12-03 (`crates/bff/src/session.rs`, `manager/accounts.rs`, `win
 
 **SI1, the bound and the address cap (bff, every OS).**
 - A `tokio::sync::Semaphore` of 8 permits, in `Sessions`. The owned permit moves INTO the blocking closure, so
-  it is released when the check ends, not when the request does. Waiting for a permit and the check share one
-  `sign_in_timeout`; over it, 503 `session-unavailable`, nothing counted, as today. Every later sign-in on a
-  hung manager is 503 and starts no thread; restarting the manager breaks the calls and frees the permits.
-  Waiting, not refusing at once, because a wrong password holds its thread for PAM's failure delay.
+  it is released when the check ends, not when the request does. Waiting, not refusing at once, because a
+  wrong password holds its thread for PAM's failure delay.
+- **The check belongs to a task, not to the request** (amended 2026-12-03 after the review: an aborted guess
+  used to free its slots uncounted, and a later probe's delay told whether it was right). After the
+  reservation, a `tokio::spawn`ed task owns the pair and address slots, waits for a permit, runs the check,
+  records a 401 or 403, frees the slots and only then sends the outcome to the handler. An aborted request
+  changes none of it. The handler waits `sign_in_timeout` from the reservation, then answers 503
+  `session-unavailable`.
+  - No permit by that deadline: the task ends, the check never starts, the slots are freed uncounted (nothing
+    was asked, so nothing is learned).
+  - A STARTED check holds its slots to its end and its answer counts, whether or not anyone still waits.
+    Freeing it at the bound would be an oracle: queued so that it starts just before the deadline, a right
+    password answers in time and a wrong one is an uncounted 503. This replaces "frees its place at the
+    bound, the next request is checked". `Unavailable` or a panic frees uncounted.
+  - The handler, not the task, inserts the session and clears the pair on a success. Aborted or late: no
+    session, nothing cleared, nothing counted.
+  - A hung PAM or manager keeps its slots (429 for that pair at 5, that address at 10) and its permits (503
+    for everyone at 8) until the manager restarts: the calls then break, answer `Unavailable` and free all. No
+    other thread starts meanwhile. Fails closed; accepted, since sign-in cannot work then anyway.
 - Per address, over every user name: at most 10 in `WINDOW` (60 s) of 401s, 403s and checks in flight
   together; the next is 429 `session-too-many-attempts` with the seconds until the oldest leaves (`WINDOW`
   when only pending ones fill it), checked before a pair entry is created, so it also bounds the map. A
   success clears the pair as today and never the address (a valid account would reset a spray). A 429 and a
-  503 add nothing. The pair rule is unchanged. 10 in flight on 8 permits leaves the other addresses a wait of
-  about one check, not a lockout.
+  503 whose check never started add nothing. The pair rule is otherwise unchanged.
+- Accepted, no per-address share of the permits: they are FIFO and an address gets 10 wrong checks a minute. At
+  PAM's 1 to 3 s each (pam_unix asks for about 2 s on a failure, `pam_fail_delay(3)` varies it by up to
+  half) 8 permits serve 160 to 480 checks a minute, so keeping them all busy takes at least 16 addresses, one
+  burst of 10 delays the others by about one check, and a burst from two by about two. A share of 4 would
+  only move that number. An administrator's own right passwords are not counted; they may do worse by design.
 - Accepted: a proxy or NAT shares one count, and its signed-in sessions are not affected; an attacker with many
-  addresses (IPv6 included) is held by the 8 permits and the OS's own lockout only. An aborted request is not
-  counted: its sender never learns the answer, and its thread keeps its permit.
+  addresses (IPv6 included) is held by the 8 permits and the OS's own lockout only.
 - Tests (`tests/session.rs`): 8 blocked checks, then a ninth is 503 and the authenticator saw 8 calls, and a
-  check released lets the next through; the same after the requests were dropped; 10 names wrong from one
+  check released lets the next through; the same after the requests were dropped; 5 dropped wrong checks,
+  once ended, lock the pair, and held meanwhile they already make its next request 429; the same for 10
+  names and the address, and for dropped 403s; a check that outlives the bound answers 503, keeps its slot
+  (the old test that the next request is checked changes), and counts when it ends wrong; a request whose
+  wait for a permit times out never reaches the authenticator, even after a permit frees, and is not
+  counted; a dropped or late success leaves no session (the store's count, a unit test) and clears no failure; 10 names wrong from one
   address, the eleventh 429 with nothing asked, another address still checked; a success between does not
   reset it; 403s count; the window passing reopens it. Tests that fail more than 10 times from the one
   `CLIENT` address need a second address.
@@ -181,7 +204,8 @@ is type-checked.
 **SI4, the log's cap (manager, used on Windows).** `FileActionLog::record`, under its lock: when the file is
 10 MiB or more, it is renamed to `private-ai-manager.previous.log` (replacing it) before the append; a
 rename that fails (a reader holds it) appends as today and is tried again at the next record. A record is never
-dropped for the cap. Accepted: a flood of refused calls can rotate older records away (20 MiB kept).
+dropped for the cap. So the cap is best effort: Users may read the log, and one who keeps it open without
+delete sharing (`FILE_SHARE_DELETE`) blocks the rename and the file grows while they do (accepted). Accepted: a flood of refused calls can rotate older records away (20 MiB kept).
 Tests on Linux with a small cap passed in: under, at, two rotations keep one previous, a failed rename (the
 previous name a non-empty directory) still appends. Windows type-checked. Then the docs agent corrects
 "no size cap" in `installer/AGENTS.md` and `installer/TEST-PLAN.md`.

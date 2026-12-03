@@ -18,6 +18,10 @@ use super::service::ActionLog;
 /// two halves so the names lint finds no old name in the code.
 pub const MANAGER_LOG_FILE: &str = concat!("private-ai", "-manager.log");
 
+/// The size at which [`FileActionLog`] renames its file aside, before the
+/// record that would grow it past the cap: 10 MiB.
+const DEFAULT_CAP: u64 = 10 * 1024 * 1024;
+
 /// The [`ActionLog`] that writes each record as one line, ending in a
 /// newline, to any [`Write`], flushing after each record. Rust's stderr is
 /// unbuffered, so the journal reads its records at once on its own; the flush
@@ -59,11 +63,16 @@ impl<W: Write> ActionLog for WriterLog<W> {
 
 /// The [`ActionLog`] the Windows service installs: appends each record as one
 /// line to `path`, creating the file and its parent directory when missing
-/// and never truncating what is already there. Records rendered by calls
-/// running at once never interleave within a line: one lock is held from the
-/// open to the write, and each record goes out as one append write.
+/// and never truncating what is already there. Once the file holds the cap
+/// (10 MiB by default) it is renamed to `<name>.previous.log`, replacing the
+/// one there, before the record that would grow it is appended. Records
+/// rendered by calls running at once never interleave within a line: one lock
+/// is held from the open to the write, and each record goes out as one append
+/// write.
 pub struct FileActionLog {
     path: PathBuf,
+    /// The size, in bytes, from which the file is rotated.
+    cap: u64,
     /// Serializes the records of this process: the open and the write are one
     /// step, never a window another thread writes into. Shared, so the lock
     /// travels with the log through an `Arc` clone and every thread recording
@@ -73,8 +82,14 @@ pub struct FileActionLog {
 
 impl FileActionLog {
     pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self::with_cap(path, DEFAULT_CAP)
+    }
+
+    /// The log rotating at `cap` bytes instead of the default.
+    pub fn with_cap(path: impl Into<PathBuf>, cap: u64) -> Self {
         Self {
             path: path.into(),
+            cap,
             writing: std::sync::Arc::new(std::sync::Mutex::new(())),
         }
     }
@@ -82,6 +97,19 @@ impl FileActionLog {
     /// The file the records are appended to.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Renames the file to its `.previous.log` sibling, replacing it, once it
+    /// holds `cap` bytes or more. A rename that fails (a reader holds the
+    /// file) leaves it in place: the record is appended all the same, and the
+    /// next record tries again.
+    fn rotate_if_full(&self) {
+        let Ok(meta) = std::fs::metadata(&self.path) else {
+            return;
+        };
+        if meta.len() >= self.cap {
+            let _ = std::fs::rename(&self.path, self.path.with_extension("previous.log"));
+        }
     }
 }
 
@@ -101,6 +129,7 @@ impl ActionLog for FileActionLog {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        self.rotate_if_full();
         let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -560,3 +589,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "action_log_rotation_tests.rs"]
+mod rotation_tests;

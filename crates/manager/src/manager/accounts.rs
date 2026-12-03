@@ -19,6 +19,7 @@ const PAM_BUF_ERR: c_int = 5;
 const PAM_PERM_DENIED: c_int = 6;
 const PAM_AUTH_ERR: c_int = 7;
 const PAM_USER_UNKNOWN: c_int = 10;
+const PAM_MAXTRIES: c_int = 11;
 const PAM_NEW_AUTHTOK_REQD: c_int = 12;
 const PAM_ACCT_EXPIRED: c_int = 13;
 const PAM_CONV_ERR: c_int = 19;
@@ -31,6 +32,8 @@ const PAM_PROMPT_ECHO_OFF: c_int = 1;
 const PAM_PROMPT_ECHO_ON: c_int = 2;
 const PAM_ERROR_MSG: c_int = 3;
 const PAM_TEXT_INFO: c_int = 4;
+
+const PAM_USER: c_int = 2;
 
 #[repr(C)]
 struct PamMessage {
@@ -63,6 +66,7 @@ extern "C" {
     ) -> c_int;
     fn pam_authenticate(pamh: *mut c_void, flags: c_int) -> c_int;
     fn pam_acct_mgmt(pamh: *mut c_void, flags: c_int) -> c_int;
+    fn pam_get_item(pamh: *const c_void, item_type: c_int, item: *mut *const c_void) -> c_int;
     fn pam_end(pamh: *mut c_void, status: c_int) -> c_int;
     fn pam_strerror(pamh: *mut c_void, errnum: c_int) -> *const c_char;
 }
@@ -131,6 +135,23 @@ extern "C" fn converse(
     PAM_SUCCESS
 }
 
+/// The name PAM holds after the conversation (`PAM_USER`), copied out before
+/// `pam_end` frees it; `None` for a NULL item or a failed read.
+fn pam_user_item(pamh: *mut c_void) -> Option<Vec<u8>> {
+    let mut item: *const c_void = std::ptr::null();
+    // SAFETY: a handle `pam_start` opened; `item` is the out pointer.
+    let status = unsafe { pam_get_item(pamh, PAM_USER, &mut item) };
+    if status != PAM_SUCCESS || item.is_null() {
+        return None;
+    }
+    // SAFETY: PAM_USER is the NUL-terminated name PAM holds, alive until `pam_end`.
+    Some(
+        unsafe { CStr::from_ptr(item as *const c_char) }
+            .to_bytes()
+            .to_vec(),
+    )
+}
+
 /// PAM's text for `status` (a fixed string, never the password).
 fn pam_text(pamh: *mut c_void, status: c_int) -> String {
     // SAFETY: Linux-PAM returns a static string for any status.
@@ -145,10 +166,12 @@ fn pam_text(pamh: *mut c_void, status: c_int) -> String {
 }
 
 /// Whether `password` is `user`'s and the account may sign in now. A wrong
-/// password, an unknown user and an account PAM refuses (expired, locked,
-/// its password to be changed) are `Ok(false)`; PAM itself failing is the
+/// password, an unknown user, an account PAM refuses (expired, locked, its
+/// password to be changed) and a name PAM maps to another are `Ok(false)`
+/// (the mapped name reads as a wrong password); PAM itself failing is the
 /// error, with PAM's text.
 pub fn check_password(user: &str, password: &str) -> Result<bool, PasswordError> {
+    let typed = user;
     // A NUL inside is nobody's name or password.
     let (Ok(user), Ok(password)) = (CString::new(user), CString::new(password)) else {
         return Ok(false);
@@ -183,13 +206,28 @@ pub fn check_password(user: &str, password: &str) -> Result<bool, PasswordError>
         // SAFETY: as above.
         status = unsafe { pam_acct_mgmt(pamh, flags) };
     }
+    let pam_user = pam_user_item(pamh);
     let text = pam_text(pamh, status);
     // SAFETY: closes the handle; nothing uses it after.
     unsafe { pam_end(pamh, status) };
+    verdict(status, step, &text, typed, pam_user.as_deref())
+}
+
+/// PAM's verdict on a conversation that succeeded or failed with `status`.
+/// Success signs in only when PAM's `PAM_USER` is the typed name byte for
+/// byte: a module that maps the name is refused, as a wrong password.
+/// `PAM_MAXTRIES` is a refusal; any other failure is the error, with PAM's text.
+fn verdict(
+    status: c_int,
+    step: &str,
+    text: &str,
+    typed: &str,
+    pam_user: Option<&[u8]>,
+) -> Result<bool, PasswordError> {
     match status {
-        PAM_SUCCESS => Ok(true),
+        PAM_SUCCESS => Ok(pam_user == Some(typed.as_bytes())),
         PAM_AUTH_ERR | PAM_USER_UNKNOWN | PAM_PERM_DENIED | PAM_ACCT_EXPIRED
-        | PAM_NEW_AUTHTOK_REQD | PAM_AUTHTOK_EXPIRED => Ok(false),
+        | PAM_NEW_AUTHTOK_REQD | PAM_AUTHTOK_EXPIRED | PAM_MAXTRIES => Ok(false),
         _ => Err(PasswordError(format!("{step}: {text}"))),
     }
 }
@@ -219,3 +257,7 @@ pub fn uid_of(name: &str) -> Option<u32> {
         .flatten()
         .map(|user| user.uid.as_raw())
 }
+
+#[cfg(test)]
+#[path = "accounts_tests.rs"]
+mod tests;
