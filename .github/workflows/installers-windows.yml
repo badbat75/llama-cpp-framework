@@ -158,9 +158,8 @@ jobs:
             if ($path -ne $want) { throw "$svc PathName '$($s.PathName)', expected $want" }
             if ($s.StartName -ne $e.Account) { throw "$svc StartName '$($s.StartName)', expected $($e.Account)" }
           }
-          # The server profile of the instance default: the record names its
-          # instance profile, the profile names its server profile, and the
-          # manager's start re-keyed that to an id (server@<8 hex>.ini).
+          # The server profile of the one instance: its id is the sole 8-hex section
+          # of instances.ini (the manager's re-key, M8), never `default`.
           function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
             $in = $false
             foreach ($line in Get-Content -LiteralPath $Path) {
@@ -169,12 +168,38 @@ jobs:
             }
             throw "no $Key in [$Section] of $Path"
           }
+          function Get-InstanceId {
+            $ids = @()
+            foreach ($line in Get-Content -LiteralPath "$env:ProgramData\llama.cpp\config\instances.ini") {
+              if ($line -match '^\s*\[([0-9a-f]{8})\]\s*$') { $ids += $Matches[1] }
+            }
+            if ($ids.Count -ne 1) { throw "instances.ini has $($ids.Count) 8-hex sections, expected one" }
+            $ids[0]
+          }
           function Get-DefaultServerFile {
             $config = "$env:ProgramData\llama.cpp\config"
-            $instanceProfile = Get-IniValue "$config\instances.ini" 'default' 'InstanceProfile'
+            $id = Get-InstanceId
+            $instanceProfile = Get-IniValue "$config\instances.ini" $id 'InstanceProfile'
+            if ($instanceProfile -notmatch '^[0-9a-f]{8}$') { throw "the instance profile of $id is '$instanceProfile', not an 8-hex id" }
             $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
-            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of default is '$server', not an 8-hex id" }
+            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of $id is '$server', not an 8-hex id" }
             "$config\server@$server.ini"
+          }
+          function Write-ReKeyDiagnostics {
+            $config = "$env:ProgramData\llama.cpp\config"
+            foreach ($file in 'instances.ini', 'instance-profiles.ini') {
+              Write-Host "--- $file"
+              Get-Content -LiteralPath "$config\$file" -ErrorAction Continue
+            }
+            Write-Host "--- $config"
+            Get-ChildItem -Force -LiteralPath $config -ErrorAction Continue | Format-Table Name, Length, LastWriteTime -AutoSize
+            Write-Host '--- llama.cpp services'
+            Get-Service 'llama.cpp_*' -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType -AutoSize
+            Write-Host '--- manager logs (last 60 lines each)'
+            foreach ($log in Get-ChildItem -LiteralPath "$env:ProgramData\private-ai\logs" -File -ErrorAction SilentlyContinue) {
+              Write-Host "--- $($log.Name)"
+              Get-Content -LiteralPath $log.FullName -Tail 60
+            }
           }
           # The manager says Running before its start has re-keyed the files, so
           # the file is awaited: 15 tries, 2 s apart.
@@ -186,9 +211,42 @@ jobs:
             $server = $null
             Start-Sleep -Seconds 2
           }
-          if (-not $server) { throw "the server profile file of default did not appear in 30 s: $last" }
+          if (-not $server) { Write-ReKeyDiagnostics; throw "the server profile file of the instance did not appear in 30 s: $last" }
           foreach ($file in 'models.ini', 'instance-profiles.ini', 'instances.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "no $file in ProgramData\llama.cpp\config" }
+          }
+          # The re-key completed (M8): one section in instances.ini, the instance
+          # profile 8 hex (its server profile is checked by Get-DefaultServerFile),
+          # no service llama.cpp_default and the service llama.cpp_<id> made by the
+          # re-key (set_boot_enabled creates it).
+          $ini = "$env:ProgramData\llama.cpp\config\instances.ini"
+          $sections = @(Get-Content -LiteralPath $ini | Where-Object { $_ -match '^\s*\[' })
+          $id = Get-InstanceId
+          $instanceProfile = Get-IniValue $ini $id 'InstanceProfile'
+          if ($sections.Count -ne 1 -or $instanceProfile -notmatch '^[0-9a-f]{8}$') { Write-ReKeyDiagnostics; throw "the re-key did not complete: $($sections.Count) sections, instance profile '$instanceProfile'" }
+          if (Get-Service 'llama.cpp_default' -ErrorAction SilentlyContinue) { throw 'the re-key left the service llama.cpp_default' }
+          if (-not (Get-Service "llama.cpp_$id" -ErrorAction SilentlyContinue)) { throw "no service llama.cpp_$id after the re-key" }
+          # The models folder (ARCHITECTURE.md, the models folder, Windows): SYSTEM and
+          # Administrators full, ALL SERVICES modify, the local group pai modify, Users read.
+          $models = "$env:ProgramData\private-ai\models"
+          if (-not (Test-Path -LiteralPath $models)) { throw "no models folder at $models" }
+          icacls $models
+          if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE on $models" }
+          $wanted = @{
+            'NT AUTHORITY\SYSTEM'    = [System.Security.AccessControl.FileSystemRights]::FullControl
+            'BUILTIN\Administrators' = [System.Security.AccessControl.FileSystemRights]::FullControl
+            'NT SERVICE\ALL SERVICES' = [System.Security.AccessControl.FileSystemRights]::Modify
+            "$env:COMPUTERNAME\pai"   = [System.Security.AccessControl.FileSystemRights]::Modify
+            'BUILTIN\Users'          = [System.Security.AccessControl.FileSystemRights]::Read
+          }
+          $acl = Get-Acl -LiteralPath $models
+          foreach ($identity in $wanted.Keys) {
+            $mask = 0
+            foreach ($rule in $acl.Access) {
+              if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -eq $identity) { $mask = $mask -bor [int]$rule.FileSystemRights }
+            }
+            $want = [int]$wanted[$identity]
+            if (($mask -band $want) -ne $want) { throw "$identity lacks $($wanted[$identity]) on $models (mask $mask)" }
           }
           # The web UI's root answers without a session (the sign-in page); every
           # API route answers 401 session-required until someone signs in, and the
@@ -227,9 +285,8 @@ jobs:
           # back, a changed one keeps the change.
           $config = "$env:ProgramData\llama.cpp\config"
           $marker = '; ci-repair-marker'
-          # The server profile of the instance default: the record names its
-          # instance profile, the profile names its server profile, and the
-          # manager's start re-keyed that to an id (server@<8 hex>.ini).
+          # The server profile of the one instance: its id is the sole 8-hex section
+          # of instances.ini (the manager's re-key, M8), never `default`.
           function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
             $in = $false
             foreach ($line in Get-Content -LiteralPath $Path) {
@@ -238,11 +295,21 @@ jobs:
             }
             throw "no $Key in [$Section] of $Path"
           }
+          function Get-InstanceId {
+            $ids = @()
+            foreach ($line in Get-Content -LiteralPath "$env:ProgramData\llama.cpp\config\instances.ini") {
+              if ($line -match '^\s*\[([0-9a-f]{8})\]\s*$') { $ids += $Matches[1] }
+            }
+            if ($ids.Count -ne 1) { throw "instances.ini has $($ids.Count) 8-hex sections, expected one" }
+            $ids[0]
+          }
           function Get-DefaultServerFile {
             $config = "$env:ProgramData\llama.cpp\config"
-            $instanceProfile = Get-IniValue "$config\instances.ini" 'default' 'InstanceProfile'
+            $id = Get-InstanceId
+            $instanceProfile = Get-IniValue "$config\instances.ini" $id 'InstanceProfile'
+            if ($instanceProfile -notmatch '^[0-9a-f]{8}$') { throw "the instance profile of $id is '$instanceProfile', not an 8-hex id" }
             $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
-            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of default is '$server', not an 8-hex id" }
+            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of $id is '$server', not an 8-hex id" }
             "$config\server@$server.ini"
           }
           $serverFile = Get-DefaultServerFile
@@ -274,10 +341,10 @@ jobs:
           # A component condition counts only at the first install, so a repair
           # restores the pool beside the standing record, and that is harmless:
           # on a migrated tree the empty shipped [default] is left as it is, and
-          # on an unmigrated one the migration recomputes it. The pool is still
-          # the shipped default here (fresh install), so its hash is the default
-          # bytes the repair must bring back.
-          $poolHash = (Get-FileHash -LiteralPath "$config\instance-profiles.ini" -Algorithm SHA256).Hash
+          # on an unmigrated one the migration recomputes it. The manager has
+          # re-keyed the pool since the install, so the bytes the repair must bring
+          # back are the shipped file's (the one the MSI copies), not the pool's.
+          $poolHash = (Get-FileHash -LiteralPath 'crates\core\defaults\windows\instance-profiles.ini' -Algorithm SHA256).Hash
           $recordHash = (Get-FileHash -LiteralPath "$config\instances.ini" -Algorithm SHA256).Hash
           Remove-Item -LiteralPath "$config\instance-profiles.ini"
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp-pair.log`""
@@ -293,9 +360,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ll = (Get-ChildItem dist\llama.cpp-v*-x64.msi | Select-Object -First 1).FullName
           $fw = (Get-ChildItem dist\private-ai-framework-v*-x64.msi | Select-Object -First 1).FullName
-          # The server profile of the instance default: the record names its
-          # instance profile, the profile names its server profile, and the
-          # manager's start re-keyed that to an id (server@<8 hex>.ini).
+          # The server profile of the one instance: its id is the sole 8-hex section
+          # of instances.ini (the manager's re-key, M8), never `default`.
           function Get-IniValue([string]$Path, [string]$Section, [string]$Key) {
             $in = $false
             foreach ($line in Get-Content -LiteralPath $Path) {
@@ -304,14 +370,47 @@ jobs:
             }
             throw "no $Key in [$Section] of $Path"
           }
+          function Get-InstanceId {
+            $ids = @()
+            foreach ($line in Get-Content -LiteralPath "$env:ProgramData\llama.cpp\config\instances.ini") {
+              if ($line -match '^\s*\[([0-9a-f]{8})\]\s*$') { $ids += $Matches[1] }
+            }
+            if ($ids.Count -ne 1) { throw "instances.ini has $($ids.Count) 8-hex sections, expected one" }
+            $ids[0]
+          }
           function Get-DefaultServerFile {
             $config = "$env:ProgramData\llama.cpp\config"
-            $instanceProfile = Get-IniValue "$config\instances.ini" 'default' 'InstanceProfile'
+            $id = Get-InstanceId
+            $instanceProfile = Get-IniValue "$config\instances.ini" $id 'InstanceProfile'
+            if ($instanceProfile -notmatch '^[0-9a-f]{8}$') { throw "the instance profile of $id is '$instanceProfile', not an 8-hex id" }
             $server = Get-IniValue "$config\instance-profiles.ini" $instanceProfile 'ServerProfile'
-            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of default is '$server', not an 8-hex id" }
+            if ($server -notmatch '^[0-9a-f]{8}$') { throw "the server profile of $id is '$server', not an 8-hex id" }
             "$config\server@$server.ini"
           }
-          $serverFile = Get-DefaultServerFile
+          function Write-ReKeyDiagnostics {
+            $config = "$env:ProgramData\llama.cpp\config"
+            foreach ($file in 'instances.ini', 'instance-profiles.ini') {
+              Write-Host "--- $file"
+              Get-Content -LiteralPath "$config\$file" -ErrorAction Continue
+            }
+            Write-Host "--- $config"
+            Get-ChildItem -Force -LiteralPath $config -ErrorAction Continue | Format-Table Name, Length, LastWriteTime -AutoSize
+            Write-Host '--- llama.cpp services'
+            Get-Service 'llama.cpp_*' -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType -AutoSize
+            Write-Host '--- manager logs (last 60 lines each)'
+            foreach ($log in Get-ChildItem -LiteralPath "$env:ProgramData\private-ai\logs" -File -ErrorAction SilentlyContinue) {
+              Write-Host "--- $($log.Name)"
+              Get-Content -LiteralPath $log.FullName -Tail 60
+            }
+          }
+          # The first repair's re-key runs after its start: the file is awaited, 15 tries, 2 s apart.
+          $serverFile = $null
+          foreach ($try in 1..15) {
+            try { $serverFile = Get-DefaultServerFile } catch { $serverFile = $null }
+            if ($serverFile -and (Test-Path -LiteralPath $serverFile)) { break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not ($serverFile -and (Test-Path -LiteralPath $serverFile))) { Write-ReKeyDiagnostics; throw 'the server profile file of the instance did not appear after the repairs' }
           # Nothing writes into ProgramData\private-ai\config on the runner, and
           # Windows Installer removes an empty folder: a file of the user's
           # there must survive both uninstalls.
