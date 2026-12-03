@@ -83,7 +83,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - Check `git status` before committing: another session can be editing the same tree. Stage only this
   task's hunks: `git diff -U0 <file>`, keep the hunks that are yours,
   `git apply --cached --unidiff-zero`, then a plain `git commit` of the index.
-- The real service on 8590 is read-only for agents (user): never submit the real sign-in form; a save,
+- The real service on 23601 is read-only for agents (user): never submit the real sign-in form; a save,
   switch or run verb on it needs the user's go-ahead.
 - To check that the installed engine can load an architecture, read its libraries, never a run:
   `strings /usr/lib/private-ai/libllama.so.1 | grep -o 'inkling[a-z0-9_]*' | sort -u` (the arch key, e.g.
@@ -115,7 +115,7 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   `xtask build framework`, `xtask package framework` and `xtask install` with the framework's four
   `.deb` files as arguments (a bare `xtask install` reinstalls llama.cpp too, whose prerm stops every
   running instance: user, 2026-11-24, "the running instances should not be touched"), then check
-  `systemctl is-active private-ai-manager private-ai-bff`, `/` 200 and `/api/instances` 401 on :8590, a
+  `systemctl is-active private-ai-manager private-ai-bff`, `/` 200 and `/api/instances` 401 on :23601, a
   CSS rule or route the slice added, and that Strata on :8580 still answers. Report it in the slice's
   message.
 - When a slice starts, mark it "In progress" on its PLAN.md item and move its card to the roadmap's Now
