@@ -1328,9 +1328,10 @@ fn the_deb_postinst_creates_the_user_enables_and_starts_the_manager() {
 /// run, below), never in a chroot install (`DPKG_ROOT`) or without
 /// systemd running; postrm reloads systemd after a removal
 /// (postrm-systemd-reload-only) and forgets the enablement on purge
-/// (postrm-systemd). The configuration in /etc/private-ai and the
-/// service user's models and states in /var/lib/private-ai are kept,
-/// even on purge.
+/// (postrm-systemd). The configuration in /etc/private-ai is kept, even
+/// on purge, except the Hugging Face account's two files (M5h: the only
+/// lines that remove anything, see [`hf_removal_lines`]), and the service
+/// user's models and states in /var/lib/private-ai are kept, even on purge.
 #[test]
 fn the_deb_prerm_and_postrm_stop_on_removal_and_keep_the_users_data() {
     let scripts = deb_scripts(Component::Core);
@@ -1371,9 +1372,16 @@ fn the_deb_prerm_and_postrm_stop_on_removal_and_keep_the_users_data() {
             .filter(|l| !(*name == "postinst" && HOME_TRAVERSE.contains(&l.trim())))
             .collect::<Vec<_>>()
             .join("\n");
-        for kept in ["/etc/private-ai", "/var/lib/private-ai", "rm "] {
-            assert!(!checked.contains(kept), "{name} touches {kept}:\n{text}");
-        }
+        assert!(
+            !checked.contains("/var/lib/private-ai"),
+            "{name} touches /var/lib/private-ai:\n{text}"
+        );
+        let allowed = if *name == "postrm" {
+            hf_removal_lines(true)
+        } else {
+            Vec::new()
+        };
+        assert_no_removal_but(&allowed, &checked, name);
     }
 }
 
@@ -1498,11 +1506,13 @@ fn the_rpm_scriptlets_enable_start_and_stop_the_manager() {
             "{name} runs systemctl only with systemd running:\n{body}"
         );
         parses(name, &body);
+        let allowed = if name == "%postun" {
+            hf_removal_lines(false)
+        } else {
+            Vec::new()
+        };
+        assert_no_removal_but(&allowed, &body, name);
     }
-    assert!(
-        !text.contains("/etc/private-ai") && !text.contains("rm "),
-        "{text}"
-    );
 }
 
 // ── The bff's unit ──────────────────────────────────────────────────
@@ -1995,6 +2005,10 @@ const RECORD: &str = "/run/llama.cpp.instances";
 /// The engine's configuration directory, where the instance files live
 /// (`paths::engine_config_dir` in pai-core).
 const ENGINE_ETC: &str = "/etc/llama.cpp";
+/// The framework's configuration directory (`paths::system_config_dir`
+/// outside Windows), where the Hugging Face account's two files sit
+/// (M5h, ARCHITECTURE.md "(9) M5").
+const SYSTEM_ETC: &str = "/etc/private-ai";
 /// Where the engine's package ships the defaults, read-only.
 const ENGINE_DEFAULTS: &str = "/usr/share/private-ai/llama.cpp";
 /// The sandbox's stand-in for the shipped server file: the starting
@@ -2137,6 +2151,11 @@ exit 0
         self.dir.join("etc-engine")
     }
 
+    /// The sandbox's `/etc/private-ai`.
+    fn system_etc(&self) -> std::path::PathBuf {
+        self.dir.join("etc-private-ai")
+    }
+
     /// The sandbox's `/etc/systemd/system`.
     fn units(&self) -> std::path::PathBuf {
         self.dir.join("etc-systemd")
@@ -2190,6 +2209,7 @@ exit 0
                 &self.dir.join("share-engine").display().to_string(),
             )
             .replace(ENGINE_ETC, &self.etc().display().to_string())
+            .replace(SYSTEM_ETC, &self.system_etc().display().to_string())
             .replace(SYSTEM_UNITS, &self.units().display().to_string());
         // Nothing may reach the real system: every /run, /etc and
         // /usr/share/private-ai path is moved, and the tools are called
@@ -2225,7 +2245,7 @@ exit 0
             "a /run path the test does not move:\n{script}"
         );
         let mut rest = text.clone();
-        for path in [ENGINE_ETC, ENGINE_DEFAULTS, SYSTEM_UNITS] {
+        for path in [ENGINE_ETC, ENGINE_DEFAULTS, SYSTEM_UNITS, SYSTEM_ETC] {
             for prefix in ["${DPKG_ROOT}", "$DPKG_ROOT"] {
                 rest = rest.replace(&format!("{prefix}{path}"), "<root>");
             }
@@ -3561,4 +3581,173 @@ fn the_core_postinst_turns_a_0700_home_into_0701() {
 fn the_core_postinst_creates_no_home_and_succeeds_without_one() {
     let (after, log) = core_postinst_on_home("core-home-none", None);
     assert_eq!(after, None, "{log:?}");
+}
+
+// M5h (ARCHITECTURE.md "(9) M5", Packaging): the core package removes the
+// Hugging Face account's two files, `hf.ini` (the record) and `hf-token`
+// (the access token), on purge (.deb) and on the last erase (.rpm, `$1` 0),
+// and nothing else. An upgrade or a removal keeps both.
+
+/// The account's two files of `paths::system_config_dir`, as the manager's
+/// writer names them.
+const HF_FILES: [&str; 2] = ["hf.ini", "hf-token"];
+
+/// The names in `dir`, sorted.
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// `/etc/private-ai` with the account's two files and two framework files
+/// that no removal may touch (`bff.ini`, `manager.ini`).
+fn seed_system_etc(dir: &std::path::Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    for (name, text) in [
+        ("hf.ini", "[Hf]\nClientId = 0123abcd\n"),
+        ("hf-token", "hf_oauth_fixture\n"),
+        ("bff.ini", "[Bff]\n"),
+        ("manager.ini", "[Node]\n"),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+}
+
+/// The core's `.deb` postrm, its enablement helper's absolute path moved
+/// to the sandbox's fake (the sandbox refuses `/usr/bin/deb-systemd-*`).
+fn core_postrm(sb: &Sandbox) -> String {
+    let helper = sb.dir.join("bin").join("deb-systemd-helper");
+    deb(Component::Core, "postrm")
+        .replace("/usr/bin/deb-systemd-helper", &helper.display().to_string())
+}
+
+/// The core's `.rpm` %postun body.
+fn core_rpm_postun() -> String {
+    let text = rpm_scriptlets(Component::Core);
+    format!("#!/bin/sh\n{}\n", scriptlet(&text, "%postun"))
+}
+
+#[test]
+fn the_deb_purge_removes_the_hf_account_files() {
+    let sb = Sandbox::new("hf-deb-purge");
+    let etc = sb.system_etc();
+    seed_system_etc(&etc);
+    sb.run(&core_postrm(&sb), &["purge"], true, None);
+    for name in HF_FILES {
+        assert!(!etc.join(name).exists(), "{name} is removed on purge");
+    }
+}
+
+#[test]
+fn the_deb_purge_removes_no_other_file_of_the_framework() {
+    let sb = Sandbox::new("hf-deb-purge-others");
+    let etc = sb.system_etc();
+    seed_system_etc(&etc);
+    sb.run(&core_postrm(&sb), &["purge"], true, None);
+    assert_eq!(names_in(&etc), ["bff.ini", "manager.ini"]);
+}
+
+#[test]
+fn the_deb_remove_and_upgrade_keep_the_hf_account_files() {
+    for action in ["remove", "upgrade"] {
+        let sb = Sandbox::new(&format!("hf-deb-{action}"));
+        let etc = sb.system_etc();
+        seed_system_etc(&etc);
+        sb.run(&core_postrm(&sb), &[action], true, None);
+        assert_eq!(
+            names_in(&etc),
+            ["bff.ini", "hf-token", "hf.ini", "manager.ini"],
+            "{action} keeps every file"
+        );
+    }
+}
+
+#[test]
+fn the_deb_purge_without_the_hf_account_files_is_no_error() {
+    let sb = Sandbox::new("hf-deb-purge-absent");
+    let etc = sb.system_etc();
+    std::fs::create_dir_all(&etc).unwrap();
+    std::fs::write(etc.join("bff.ini"), "[Bff]\n").unwrap();
+    sb.run(&core_postrm(&sb), &["purge"], true, None);
+    assert_eq!(names_in(&etc), ["bff.ini"]);
+}
+
+#[test]
+fn the_deb_purge_in_a_chroot_removes_the_hf_account_files_under_dpkg_root() {
+    let sb = Sandbox::new("hf-deb-purge-chroot");
+    let root = sb.dir.join("chroot");
+    let etc = root.join("etc").join("private-ai");
+    seed_system_etc(&etc);
+    sb.run_chroot(&core_postrm(&sb), &["purge"], &root);
+    for name in HF_FILES {
+        assert!(
+            !etc.join(name).exists(),
+            "{name} under DPKG_ROOT is removed"
+        );
+    }
+}
+
+#[test]
+fn the_rpm_erase_removes_the_hf_account_files_and_no_other() {
+    let sb = Sandbox::new("hf-rpm-erase");
+    let etc = sb.system_etc();
+    seed_system_etc(&etc);
+    sb.run(&core_rpm_postun(), &["0"], true, None);
+    assert_eq!(names_in(&etc), ["bff.ini", "manager.ini"]);
+}
+
+#[test]
+fn the_rpm_upgrade_keeps_the_hf_account_files() {
+    let sb = Sandbox::new("hf-rpm-upgrade");
+    let etc = sb.system_etc();
+    seed_system_etc(&etc);
+    sb.run(&core_rpm_postun(), &["1"], true, None);
+    assert_eq!(
+        names_in(&etc),
+        ["bff.ini", "hf-token", "hf.ini", "manager.ini"],
+        "an upgrade keeps every file"
+    );
+}
+
+#[test]
+fn the_rpm_erase_without_the_hf_account_files_is_no_error() {
+    let sb = Sandbox::new("hf-rpm-erase-absent");
+    let etc = sb.system_etc();
+    std::fs::create_dir_all(&etc).unwrap();
+    std::fs::write(etc.join("bff.ini"), "[Bff]\n").unwrap();
+    sb.run(&core_rpm_postun(), &["0"], true, None);
+    assert_eq!(names_in(&etc), ["bff.ini"]);
+}
+
+/// The only lines a core script may carry that name `/etc/private-ai` or
+/// remove a file (M5h): one `rm -f` per account file, its path plain or in
+/// double quotes; with `dpkg_root` (the .deb's postrm, a chroot install)
+/// also the same path behind `$DPKG_ROOT`. Trimmed, one file per line.
+fn hf_removal_lines(dpkg_root: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in HF_FILES {
+        let path = format!("/etc/private-ai/{name}");
+        out.push(format!("rm -f {path}"));
+        out.push(format!("rm -f \"{path}\""));
+        if dpkg_root {
+            out.push(format!("rm -f \"$DPKG_ROOT{path}\""));
+        }
+    }
+    out
+}
+
+/// Fails on a trimmed line of `text` that names `/etc/private-ai` or
+/// contains `rm `, unless it is one of `allowed`.
+fn assert_no_removal_but(allowed: &[String], text: &str, label: &str) {
+    for line in text.lines().map(str::trim) {
+        if line.contains("/etc/private-ai") || line.contains("rm ") {
+            assert!(
+                allowed.iter().any(|a| a == line),
+                "{label} touches the configuration or removes a file: {line}\n{text}"
+            );
+        }
+    }
 }
