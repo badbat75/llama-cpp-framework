@@ -1166,3 +1166,13 @@ fn the_report_names_what_the_mode_cannot_measure() {
     assert!(md.contains("cache_prompt"));
     assert!(md.contains("## Prompt"));
 }
+
+// 13.5: the error `run` returns when bench.db cannot be opened is printed to
+// the user, so its text is a strings key with the reason filled in.
+#[test]
+fn s13_5a_bench_db_unwritable_text_is_a_strings_key() {
+    assert_eq!(
+        strings::fill("bench-db-unwritable", &[&"disk full"]),
+        "bench.db: disk full"
+    );
+}

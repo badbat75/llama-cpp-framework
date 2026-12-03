@@ -546,55 +546,6 @@ files and the engine's homepage are llama.cpp's); **2** (done, Linux) the packag
   1:1.0.0)` and the engine package at `1:1.0.0+pai1`; the engine or the framework can be rebuilt alone;
   the two Windows installers and the `.pkg` follow the same split; the docs describe it.
 
-### 13. One set of checks for the GUI, `pai`, the manager and the bff
-
-Found by the web UI session's read-only inventory of the configurator (2026-11-14, section 3 of its
-`configurator-inventory.md`, kept in `fe/briefs/`): some checks live only in the Slint layer, so `pai`,
-macOS (no manager) and a future bff write what the GUI would refuse. The bff's server and preset writes
-(step 10, slices 7 and later) need these checks in `pai-app` or `pai-core`, not copied into `fe/`.
-
-Slices, each test first, in order:
-
-1. **Left from slice 1**: `slot_state::save_all` (the snapshot save before a stop) still creates and
-   prunes the user's own state folder under the manager, where the instance's account owns the state
-   folder: decide whether the configurator saves there at all. (Done: under the Linux manager, as on
-   Windows, an unset ModelsDir or StateDir is not written and means the instance folders; the shared
-   `/var/lib/llama.cpp/models` decided with the user on 2026-11-15, created by the engine's tmpfiles.d
-   entry; `pai server show` and the restore read the instance folders.)
-2. (Done: Port, ModelsMax not negative, ModelsMemoryMargin, LogVerbosity 0..5 and the bind list
-   (`bind-all-with-others`) in `pai-core` `checks.rs`, which the manager runs on a write; threads at most
-   the CPU count in `pai-core` `server_cfg::check` (moved from `pai-app` in step 10 slice 8.2), run by every save; the base URL normalised in one
-   helper shared by the GUI and the save. Left, small: a hand-edited file with `ModelsMax = -1` makes
-   every unrelated `pai server set` fail, and `pai` has no way back to unset; a negative
-   `--models-max` could clear it, as `--models-memory-margin` does; its `--help` still says "Stored
-   as-is".)
-3. (Done: `validate_for_save` requires a model, holds integer keys to their range, refuses non-finite
-   floats, values outside the enums, `spec-type` lists llama.cpp would not split, non-object
-   `chat-template-kwargs` and min > max pairs, and the MoE cache floor from the model's header; the
-   manager's file check runs the same `checks::preset_values` (not the floor, which needs the GGUF);
-   a bench sweep runs the save's check on every probe before any GPU time. Optional: the GUI's floor
-   hint and the save measure tensor bytes differently, which can differ by 1 MiB only for a made-up
-   GGUF.)
-4. (Done, user 2026-11-15: the manager blanks `OpencodeApiKey` for a caller without `configure`,
-   asked without a prompt, and says so (`ManagerFile.withheld`); a write with `keep_api_key` puts the
-   stored key back, which pai-app asks for once a read in the process was withheld and the text has no
-   key; `pai server show` prints `(set, withheld)`, the GUI a note; the Integrations tab leaves
-   opencode.json's `apiKey` as it is. Accepted: a process that saw the key withheld cannot clear it; an
-   administrator sees it only while polkit keeps an authorization (no read prompts). The bff reads as
-   itself until step 10 slice 6b, so a web administrator gets the withheld document too.)
-5. **Docs and strings**: the "Adding a per-model preset field" checklist (doc comment atop
-   `crates/app/src/presets.rs`) to name `checks::PRESET_FLOAT_KEYS`, `PRESET_ENUM_KEYS` and
-   `PRESET_MIN_MAX_KEYS`, or a new key goes unchecked; the README's stale draft pin, Model info and `DefaultSpinBox` mentions; the
-   literals that break "no text in code" (`model_scan.rs`, `gpu_split.rs`, `bench/exec.rs`,
-   `bench.rs`); GUI keys a non-GUI client needs copied to `cli.toml` when that client shows them.
-
-Accepted as is unless the user says otherwise: greyed-out preset values still written (only the draft,
-ngram and MoE keys are pruned); GUI and CLI defaults of the benchmark differ; delete with shared files
-(GUI keeps them, CLI refuses without `--even-if-shared`): the web UI picks the GUI's side.
-
-- Done when: each check above is enforced below the GUI, with a test through `pai-app` (and the
-  manager where it applies), and the docs say what is checked where.
-
 ### 14. The director governing several managers
 
 Covers: R13. Asked by the user on 2026-11-15: a component above the managers, on a different server,

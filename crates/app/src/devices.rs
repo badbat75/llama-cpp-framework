@@ -2,9 +2,7 @@
 //! so a run can offer the *actually available* backends (CUDA0, Vulkan0, …)
 //! instead of a free-text field.
 //!
-//! Two consumers, two shapes. `build_options` builds the `(labels, values, index)`
-//! triple behind the draft-device ComboBox; it only needs `id` + `label`. The GPU
-//! distribution table (`gpu_split`) needs the parts *separately* (name in one
+//! The GPU distribution table (`gpu_split`) needs the parts *separately* (name in one
 //! column, VRAM in another, free bytes to explain llama.cpp's auto split), so
 //! `parse` also breaks the trailing `(12281 MiB, 10844 MiB free)` out into
 //! `total_mib` / `free_mib` rather than leaving them baked into the label.
@@ -251,34 +249,6 @@ fn run(exe: &std::path::Path) -> Option<String> {
     Some(crate::proc::combined_output(&output))
 }
 
-/// Build the `(labels, values, selected_index)` triple for a device combobox.
-/// Index 0 is always an empty-valued "default" entry (`empty_label`); a current
-/// value that isn't among the detected devices is preserved as a `(custom)` row
-/// so a stale or hand-edited id never silently disappears.
-pub fn build_options(
-    devices: &[DeviceOption],
-    current: &str,
-    empty_label: &str,
-) -> (Vec<String>, Vec<String>, i32) {
-    let mut labels = vec![empty_label.to_string()];
-    let mut values = vec![String::new()];
-    for d in devices {
-        labels.push(d.label.clone());
-        values.push(d.id.clone());
-    }
-
-    let cur = current.trim();
-    if cur.is_empty() {
-        return (labels, values, 0);
-    }
-    if let Some(i) = values.iter().position(|v| v.eq_ignore_ascii_case(cur)) {
-        return (labels, values, i as i32);
-    }
-    labels.insert(1, strings::fill("custom-entry", &[&cur]));
-    values.insert(1, cur.to_string());
-    (labels, values, 1)
-}
-
 // ── ROCm availability ────────────────────────────────────────────────────
 //
 // The HIP backend is the one that goes missing SILENTLY. ggml loads its
@@ -497,38 +467,5 @@ mod tests {
         ] {
             assert_eq!(pci_address(bad), None, "{bad:?}");
         }
-    }
-
-    #[test]
-    fn build_options_default_when_empty() {
-        let devs = parse(SAMPLE);
-        let (labels, values, idx) = build_options(&devs, "", "(default)");
-        assert_eq!(idx, 0);
-        assert_eq!(values[0], "");
-        assert_eq!(labels[0], "(default)");
-        assert_eq!(values.len(), 4); // default + 3 devices
-    }
-
-    #[test]
-    fn build_options_selects_matching_device() {
-        let devs = parse(SAMPLE);
-        let (_labels, values, idx) = build_options(&devs, "Vulkan0", "(default)");
-        assert_eq!(values[idx as usize], "Vulkan0");
-    }
-
-    #[test]
-    fn build_options_matches_case_insensitively() {
-        let devs = parse(SAMPLE);
-        let (_labels, values, idx) = build_options(&devs, "cuda0", "(default)");
-        assert_eq!(values[idx as usize], "CUDA0");
-    }
-
-    #[test]
-    fn build_options_preserves_stale_value_as_custom() {
-        let devs = parse(SAMPLE);
-        let (labels, values, idx) = build_options(&devs, "SYCL3", "(default)");
-        assert_eq!(idx, 1);
-        assert_eq!(values[1], "SYCL3");
-        assert!(labels[1].starts_with("(custom)"));
     }
 }

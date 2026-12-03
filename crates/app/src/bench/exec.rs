@@ -416,7 +416,7 @@ fn run(plan: &Plan, cancel: &Arc<AtomicBool>, emit: &impl Fn(Event)) -> Result<S
     // Opened BEFORE anything is measured: a database that cannot be written is
     // a run whose results would have nowhere to go.
     let rec = Recorder::begin(&super::db::work_path(), as_pinned, &stamp)
-        .map_err(|e| format!("bench.db: {e}"))?;
+        .map_err(|e| strings::fill("bench-db-unwritable", &[&e]))?;
 
     // What each model profile's device ids point at RIGHT NOW. Recorded because the ids
     // move with driver state, so "ROCm0" in a six-week-old report is not
