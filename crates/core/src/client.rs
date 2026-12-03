@@ -1085,7 +1085,8 @@ pub trait ManagerClient {
     /// The node's models folder as the setting of `[Node] ModelsDir` in
     /// `manager.ini` gives it (F2b of the F1 amendment (7)): the plain read,
     /// no principal and no polkit question, answering the folder's text, or
-    /// the empty text when the setting is absent.
+    /// the default folder (`paths::default_models_dir`) when the setting is
+    /// absent.
     ///
     /// The default body is for a transport that speaks to a manager of an
     /// older protocol: the call is one it cannot make, said as

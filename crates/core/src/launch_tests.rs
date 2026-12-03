@@ -505,10 +505,10 @@ fn windows_instances_treat_a_blank_dir_as_unset() {
     assert_eq!(cfg.state_dir_or_default(), state.to_string_lossy());
 }
 
-/// What the file names wins: the defaults fill only what is missing, and
-/// nothing else of the file changes.
+/// The state the file names wins: the defaults fill only what is missing.
+/// The models folder is the caller's under the manager (F5, see below).
 #[test]
-fn windows_instances_keep_a_configured_dir() {
+fn windows_instances_keep_a_configured_state_dir() {
     let (models, state) = engine_dirs();
     let mine = ServerConfig {
         models_dir: Some(r"E:\models".into()),
@@ -516,17 +516,25 @@ fn windows_instances_keep_a_configured_dir() {
         port: Some(8082),
         ..ServerConfig::default()
     };
-    assert_eq!(
-        with_instance_defaults(mine.clone(), true, &models, &state),
-        mine
-    );
-    let only_models = ServerConfig {
-        models_dir: Some(r"E:\models".into()),
+    let want = ServerConfig {
+        models_dir: Some(models.to_string_lossy().into_owned()),
+        ..mine.clone()
+    };
+    assert_eq!(with_instance_defaults(mine, true, &models, &state), want);
+}
+
+/// F5: under the manager the profile's ModelsDir is not used. The folder the
+/// caller hands in (the node setting, else the default) is the instance's,
+/// whatever the profile names.
+#[test]
+fn f5_under_the_manager_the_node_folder_replaces_the_profiles() {
+    let (models, state) = engine_dirs();
+    let profile = ServerConfig {
+        models_dir: Some(r"E:\profile".into()),
         ..ServerConfig::default()
     };
-    let cfg = with_instance_defaults(only_models, true, &models, &state);
-    assert_eq!(cfg.models_dir.as_deref(), Some(r"E:\models"));
-    assert_eq!(cfg.state_dir_or_default(), state.to_string_lossy());
+    let cfg = with_instance_defaults(profile, true, &models, &state);
+    assert_eq!(cfg.models_dir_or_default(), models.to_string_lossy());
 }
 
 /// The state directory the caller hands in is the instance's own: the
@@ -559,7 +567,7 @@ fn a_state_dir_the_profile_names_never_gains_the_id() {
         ..ServerConfig::default()
     };
     let resolved = with_instance_defaults(named.clone(), true, &models, &root.join("gpu-1"));
-    assert_eq!(resolved, named);
+    assert_eq!(resolved.models_dir_or_default(), models.to_string_lossy());
     assert_eq!(resolved.state_dir_or_default(), r"E:\llama-state");
 }
 
@@ -646,7 +654,7 @@ fn the_service_launch_applies_the_instance_defaults() {
     let body = instance_command_body();
     for want in [
         "with_instance_defaults(",
-        "paths::instance_models_dir()",
+        "paths::default_models_dir()",
         "paths::instance_state_dir()",
     ] {
         assert!(

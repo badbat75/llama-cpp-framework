@@ -554,8 +554,9 @@ where
     }
 
     /// `ModelsDir`: the node's models folder as the setting of `manager.ini`
-    /// gives it, the empty text when the setting is absent (F2b). A plain read:
-    /// no header, no principal and no polkit question, as `Version` is.
+    /// gives it, the default folder when the setting is absent (F2b, F5). A
+    /// plain read: no header, no principal and no polkit question, as
+    /// `Version` is.
     async fn models_dir(&self) -> String {
         self.core(|m| m.models_dir()).await
     }

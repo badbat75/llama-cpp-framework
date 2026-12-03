@@ -671,9 +671,14 @@ fn m3_1_default_instance_folder_is_written() {
     let folder = dir.path().join("models-a");
     default_runs(dir.path(), "srv1", &folder);
     let node = dir.path().join("manager.ini");
-    let fill = fill_models_dir(dir.path(), &node, &filled_folder(dir.path()))
-        .expect("fill")
-        .expect("a folder to fill");
+    let fill = fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     assert_eq!(fill.dir, folder);
     assert!(fill.conflicts.is_empty());
     let got = models_dir_setting(&read(&node)).expect("[Node] ModelsDir");
@@ -693,9 +698,14 @@ fn m3_2_other_folders_are_listed_as_conflicts() {
         "server@srv2.ini",
         &format!("[Server]\nModelsDir = {}\n", b.display()),
     );
-    let fill = fill_models_dir(dir.path(), &dir.path().join("manager.ini"), &a)
-        .expect("fill")
-        .expect("a folder to fill");
+    let fill = fill_models_dir(
+        dir.path(),
+        &dir.path().join("manager.ini"),
+        &a,
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     assert_eq!(fill.dir, a);
     assert_eq!(fill.conflicts, vec![("srv2".to_string(), b)]);
 }
@@ -709,7 +719,7 @@ fn m3_3_blank_folder_is_no_line() {
     put(dir.path(), "server@srv1.ini", "[Server]\nModelsDir =\n");
     let old = filled_folder(dir.path());
     let node = dir.path().join("manager.ini");
-    let fill = fill_models_dir(dir.path(), &node, &old)
+    let fill = fill_models_dir(dir.path(), &node, &old, &dir.path().join("default"))
         .expect("fill")
         .expect("the old folder");
     assert_eq!(fill.dir, old);
@@ -723,7 +733,7 @@ fn m3_4_no_line_writes_the_old_folder_when_not_empty() {
     put(dir.path(), "server@srv1.ini", "[Server]\nName = Old\n");
     let old = filled_folder(dir.path());
     let node = dir.path().join("manager.ini");
-    let fill = fill_models_dir(dir.path(), &node, &old)
+    let fill = fill_models_dir(dir.path(), &node, &old, &dir.path().join("default"))
         .expect("fill")
         .expect("the old folder");
     assert_eq!(fill.dir, old);
@@ -737,9 +747,11 @@ fn m3_5_no_line_and_no_old_folder_writes_nothing() {
     put(dir.path(), "server@srv1.ini", "[Server]\nName = Old\n");
     let node = dir.path().join("manager.ini");
     let missing = dir.path().join("engine-models");
-    assert!(fill_models_dir(dir.path(), &node, &missing)
-        .expect("fill")
-        .is_none());
+    assert!(
+        fill_models_dir(dir.path(), &node, &missing, &dir.path().join("default"))
+            .expect("fill")
+            .is_none()
+    );
     assert!(!node.exists());
 }
 
@@ -751,9 +763,11 @@ fn m3_6_no_line_and_empty_old_folder_writes_nothing() {
     let old = dir.path().join("engine-models");
     fs::create_dir(&old).expect("mkdir");
     let node = dir.path().join("manager.ini");
-    assert!(fill_models_dir(dir.path(), &node, &old)
-        .expect("fill")
-        .is_none());
+    assert!(
+        fill_models_dir(dir.path(), &node, &old, &dir.path().join("default"))
+            .expect("fill")
+            .is_none()
+    );
     assert!(!node.exists());
 }
 
@@ -769,9 +783,14 @@ fn m3_7_default_file_is_not_the_default_profile() {
         &format!("[Server]\nModelsDir = {}\n", d.display()),
     );
     default_runs(dir.path(), "embedding", &e);
-    let fill = fill_models_dir(dir.path(), &dir.path().join("manager.ini"), &d)
-        .expect("fill")
-        .expect("a folder to fill");
+    let fill = fill_models_dir(
+        dir.path(),
+        &dir.path().join("manager.ini"),
+        &d,
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     assert_eq!(fill.dir, e);
     assert_eq!(fill.conflicts, vec![("default".to_string(), d)]);
 }
@@ -801,6 +820,7 @@ fn m3_8_first_resolving_instance_is_the_fallback() {
         dir.path(),
         &dir.path().join("manager.ini"),
         &dir.path().join("x"),
+        &dir.path().join("default"),
     )
     .expect("fill")
     .expect("a folder to fill");
@@ -826,6 +846,7 @@ fn m3_9_first_server_profile_by_id_is_the_last_fallback() {
         dir.path(),
         &dir.path().join("manager.ini"),
         &dir.path().join("x"),
+        &dir.path().join("default"),
     )
     .expect("fill")
     .expect("a folder to fill");
@@ -844,11 +865,14 @@ fn m3_10_node_file_with_the_key_is_not_written() {
         dir.path().join("kept").display()
     );
     put(dir.path(), "manager.ini", &text);
-    assert!(
-        fill_models_dir(dir.path(), &node, &filled_folder(dir.path()))
-            .expect("fill")
-            .is_none()
-    );
+    assert!(fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default")
+    )
+    .expect("fill")
+    .is_none());
     assert_eq!(read(&node), text);
 }
 
@@ -860,9 +884,14 @@ fn m3_11_other_sections_of_the_node_file_are_kept() {
     default_runs(dir.path(), "srv1", &folder);
     let node = dir.path().join("manager.ini");
     put(dir.path(), "manager.ini", "[Other]\nKey = 1\n");
-    fill_models_dir(dir.path(), &node, &filled_folder(dir.path()))
-        .expect("fill")
-        .expect("a folder to fill");
+    fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     let text = read(&node);
     assert_eq!(
         ini::section_keys(&text, "Other"),
@@ -879,7 +908,13 @@ fn m3_12_failed_write_stops_with_an_error() {
     // A directory where the node file should be: the rename cannot replace it.
     let node = dir.path().join("manager.ini");
     fs::create_dir(&node).expect("mkdir");
-    assert!(fill_models_dir(dir.path(), &node, &filled_folder(dir.path())).is_err());
+    assert!(fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default")
+    )
+    .is_err());
     assert_eq!(
         entries(dir.path()),
         BTreeSet::from([
@@ -899,13 +934,15 @@ fn m3_13_resume_after_the_write_writes_nothing() {
     default_runs(dir.path(), "srv1", &dir.path().join("models-a"));
     let node = dir.path().join("manager.ini");
     let old = filled_folder(dir.path());
-    fill_models_dir(dir.path(), &node, &old)
+    fill_models_dir(dir.path(), &node, &old, &dir.path().join("default"))
         .expect("first fill")
         .expect("a folder to fill");
     let text = read(&node);
-    assert!(fill_models_dir(dir.path(), &node, &old)
-        .expect("resume")
-        .is_none());
+    assert!(
+        fill_models_dir(dir.path(), &node, &old, &dir.path().join("default"))
+            .expect("resume")
+            .is_none()
+    );
     assert_eq!(read(&node), text);
 }
 
@@ -923,9 +960,14 @@ fn m3_14_fill_keeps_the_node_file_mode() {
     let node = dir.path().join("manager.ini");
     put(dir.path(), "manager.ini", "[Other]\nKey = 1\n");
     fs::set_permissions(&node, fs::Permissions::from_mode(0o640)).expect("chmod");
-    fill_models_dir(dir.path(), &node, &filled_folder(dir.path()))
-        .expect("fill")
-        .expect("a folder to fill");
+    fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     let mode = fs::metadata(&node).expect("node").permissions().mode();
     assert_eq!(mode & 0o777, 0o640);
 }
@@ -938,7 +980,13 @@ fn m3_15_bom_in_the_node_file_refuses_and_is_left_alone() {
     let node = dir.path().join("manager.ini");
     let text = "\u{feff}[Other]\nKey = 1\n";
     put(dir.path(), "manager.ini", text);
-    assert!(fill_models_dir(dir.path(), &node, &filled_folder(dir.path())).is_err());
+    assert!(fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default")
+    )
+    .is_err());
     assert_eq!(read(&node), text);
 }
 
@@ -953,7 +1001,13 @@ fn m3_16_bom_in_instances_ini_refuses_and_writes_nothing() {
         "\u{feff}[default]\nInstanceProfile = pd\n",
     );
     let node = dir.path().join("manager.ini");
-    assert!(fill_models_dir(dir.path(), &node, &filled_folder(dir.path())).is_err());
+    assert!(fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default")
+    )
+    .is_err());
     assert!(!node.exists());
 }
 
@@ -964,9 +1018,14 @@ fn m3_17_crlf_node_file_keeps_every_other_byte() {
     default_runs(dir.path(), "srv1", &dir.path().join("models-a"));
     let node = dir.path().join("manager.ini");
     put(dir.path(), "manager.ini", "[Other]\r\nKey = 1\r\n");
-    fill_models_dir(dir.path(), &node, &filled_folder(dir.path()))
-        .expect("fill")
-        .expect("a folder to fill");
+    fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     let text = read(&node);
     assert!(text.starts_with("[Other]\r\nKey = 1\r\n"), "{text:?}");
     assert!(
@@ -982,9 +1041,14 @@ fn m3_18_stale_temp_file_does_not_stop_the_fill() {
     default_runs(dir.path(), "srv1", &dir.path().join("models-a"));
     put(dir.path(), "manager.ini.tmp", "junk");
     let node = dir.path().join("manager.ini");
-    fill_models_dir(dir.path(), &node, &filled_folder(dir.path()))
-        .expect("fill")
-        .expect("a folder to fill");
+    fill_models_dir(
+        dir.path(),
+        &node,
+        &filled_folder(dir.path()),
+        &dir.path().join("default"),
+    )
+    .expect("fill")
+    .expect("a folder to fill");
     assert!(models_dir_setting(&read(&node)).is_some());
     assert!(entries(dir.path()).iter().all(|n| !n.ends_with(".tmp")));
 }

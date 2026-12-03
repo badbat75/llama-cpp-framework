@@ -15930,7 +15930,7 @@ pub(crate) fn manager_model_files_e2e() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
-    let models = crate::paths::instance_models_dir();
+    let models = crate::paths::default_models_dir();
     std::fs::create_dir_all(&models).expect("models dir");
 
     let bff = Caller(":1.9".into());
@@ -16267,7 +16267,7 @@ pub(crate) fn manager_model_files_walk_bound_e2e() {
     let fresh = || -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         crate::paths::redirect_for_tests(dir.path());
-        let models = crate::paths::instance_models_dir();
+        let models = crate::paths::default_models_dir();
         std::fs::create_dir_all(&models).expect("models dir");
         (dir, models)
     };
@@ -20120,15 +20120,15 @@ pub(crate) fn manager_model_files_default_folder_e2e() {
         .with_notes(notes)
     };
 
-    // 2 (guard): no manager.ini, and a manager.ini without the key, both list
-    // the instance folder as before.
+    // 2: no manager.ini, and a manager.ini without the key, both list the
+    // default folder (F5: the instance folder is no longer the no-setting one).
     {
         let m = build(FakeActionLog::new());
         let got = m.model_files(&member).expect("the member is served");
         assert_eq!(
             got.dir,
-            instance.to_string_lossy(),
-            "no manager.ini: the instance folder"
+            default.to_string_lossy(),
+            "no manager.ini: the default folder"
         );
         std::fs::write(
             crate::paths::manager_ini(),
@@ -20139,8 +20139,8 @@ pub(crate) fn manager_model_files_default_folder_e2e() {
         let got = m.model_files(&member).expect("the member is served");
         assert_eq!(
             got.dir,
-            instance.to_string_lossy(),
-            "manager.ini without [Node] ModelsDir: the instance folder"
+            default.to_string_lossy(),
+            "manager.ini without [Node] ModelsDir: the default folder"
         );
     }
 
@@ -20242,14 +20242,14 @@ pub(crate) fn manager_models_dir_e2e() {
         assert_eq!(*log_seen.lock().unwrap(), Vec::<String>::new());
     }
 
-    // No manager.ini: the empty text.
+    // No manager.ini: the default folder (F5: the node answers its folder).
     {
         std::fs::remove_file(crate::paths::manager_ini()).expect("remove manager.ini");
         let m = build(FakeActionLog::new(), FakeActionLog::new());
         assert_eq!(
             m.models_dir(),
-            String::new(),
-            "no manager.ini: the empty text"
+            default.display().to_string(),
+            "no manager.ini: the default folder"
         );
     }
 }

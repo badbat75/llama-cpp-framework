@@ -3150,7 +3150,7 @@ pub(crate) fn manager_pipe_client_model_files_e2e() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
-    let models = crate::paths::instance_models_dir();
+    let models = crate::paths::default_models_dir();
     std::fs::create_dir_all(&models).expect("models dir");
     let file = |rel: &str, bytes: usize| {
         let p = models.join(rel);
@@ -4354,15 +4354,15 @@ pub(crate) fn manager_pipe_client_models_dir_e2e() {
     std::fs::remove_file(&ini).expect("remove manager.ini");
     assert_eq!(
         client.models_dir(),
-        Ok(String::new()),
-        "no manager.ini: the empty text"
+        Ok(crate::paths::default_models_dir().display().to_string()),
+        "no manager.ini: the default folder"
     );
 
     std::fs::write(&ini, "[Other]\nModelsDir = /x\n").expect("manager.ini");
     assert_eq!(
         client.models_dir(),
-        Ok(String::new()),
-        "no [Node] ModelsDir key: the empty text"
+        Ok(crate::paths::default_models_dir().display().to_string()),
+        "no [Node] ModelsDir key: the default folder"
     );
 
     assert_eq!(

@@ -148,7 +148,7 @@ pub fn pending(dir: &Path) -> io::Result<bool> {
 /// Whether the fill of `manager.ini`'s `ModelsDir` is due in `dir`: the node file
 /// has no such key and a server profile of `dir` names a folder. A tree that
 /// has no profile with a folder gets no fill.
-pub fn fill_due(dir: &Path, node_file: &Path) -> io::Result<bool> {
+pub fn fill_due(dir: &Path, node_file: &Path, old: &Path, default: &Path) -> io::Result<bool> {
     if models_dir_setting(&read_text(node_file)?).is_some() {
         return Ok(false);
     }
@@ -158,7 +158,13 @@ pub fn fill_due(dir: &Path, node_file: &Path) -> io::Result<bool> {
             return Ok(true);
         }
     }
-    Ok(false)
+    old_folder_fills(old, default)
+}
+
+/// Whether the old folder is the fill when no profile names one (M3): it holds
+/// something and the default folder holds nothing (empty or missing).
+fn old_folder_fills(old: &Path, default: &Path) -> io::Result<bool> {
+    Ok(folder_has_entries(old)? && !folder_has_entries(default)?)
 }
 
 /// Whether the map `rekey-map.ini` is on disk in `dir`: the re-key is unfinished.
@@ -249,12 +255,14 @@ pub fn back_up(dir: &Path, node_file: &Path) -> Result<(), RekeyError> {
 /// server profile by id. Nothing is written when the node file has the key
 /// already, or when no profile has a folder and the old folder is missing or
 /// empty; with no profile line, the old folder `old_folder` is written when it
-/// holds something. The other sections of the node file are kept. One log line
-/// names the folder chosen and its conflicts.
+/// holds something and the default folder is empty or missing. The other
+/// sections of the node file are kept. One log line names the folder chosen
+/// and its conflicts.
 pub fn fill_models_dir(
     dir: &Path,
     node_file: &Path,
     old_folder: &Path,
+    default: &Path,
 ) -> Result<Option<Fill>, RekeyError> {
     let node_text = read_text(node_file).map_err(io_at(node_file))?;
     if models_dir_setting(&node_text).is_some() {
@@ -276,7 +284,7 @@ pub fn fill_models_dir(
     };
     let fill = match fill_folder(&profiles, &chosen, old_folder) {
         Some(fill) => fill,
-        None if folder_has_entries(old_folder).map_err(io_at(old_folder))? => Fill {
+        None if old_folder_fills(old_folder, default).map_err(io_at(old_folder))? => Fill {
             dir: old_folder.to_path_buf(),
             conflicts: Vec::new(),
         },

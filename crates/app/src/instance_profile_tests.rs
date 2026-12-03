@@ -141,35 +141,35 @@ fn an_absent_default_is_no_instance() {
 // through the instance's record, and a failed read is an error, never the
 // defaults (`server_cfg::load` swallows every refusal today).
 
-/// IP7a 1 (day-one guard): the ModelsDir of the server profile the instance's
-/// record names is what pai-app's resolver answers, the target the download
-/// and the file delete follow (the CLI resolves both through it, pinned in
-/// cli_tests' `the_cli_resolves_models_dir_for_the_backend_and_os`).
+/// IP7a 1 (F5): the ModelsDir of the server profile the instance's record
+/// names is NOT the target under the manager: the node's folder (the default
+/// when the node names none) is, and the download and the file delete follow
+/// it through `models_dir_from` (the CLI pins are in cli_tests).
 #[test]
-fn ip7a1_the_models_dir_of_the_instance_server_file_is_the_target() {
+fn ip7a1_the_profiles_models_dir_is_not_the_target() {
     let (_log, c) = manager_with_big();
     let c = c.with_file("server@big.ini", "[Server]\nModelsDir = /x\n");
     let got = fake::scoped(fake::backend(c), crate::server_cfg::models_dir);
     assert_eq!(
-        got, "/x",
-        "the ModelsDir set in the profile the record names is the target"
+        got,
+        crate::paths::default_models_dir().to_string_lossy(),
+        "the profile's ModelsDir is not the target under the manager (F5)"
     );
 }
 
-/// IP7a 3 (day-one guard): an unset ModelsDir under the manager answers the
-/// instance default, unchanged from today. `models_dir()` and
-/// `paths::instance_models_dir()` are read in the same process (no redirect:
-/// the phase children redirect in their own processes), so the pair is
+/// IP7a 3 (F5): an unset ModelsDir under the manager answers the default
+/// folder (`paths::default_models_dir`), the folder the node setting replaces.
+/// `models_dir()` and the default are read in the same process, so the pair is
 /// machine free.
 #[test]
-fn ip7a3_an_unset_models_dir_answers_the_instance_folder() {
+fn ip7a3_an_unset_models_dir_answers_the_default_folder() {
     let (_log, c) = manager_with_big(); // server@big.ini sets no ModelsDir
-    let want = crate::paths::instance_models_dir();
+    let want = crate::paths::default_models_dir();
     let got = fake::scoped(fake::backend(c), crate::server_cfg::models_dir);
     assert_eq!(
         got,
         want.to_string_lossy(),
-        "an unset ModelsDir is the instance's folder, not the user's"
+        "an unset ModelsDir is the default folder, not the user's"
     );
 }
 

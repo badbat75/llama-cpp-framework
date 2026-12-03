@@ -2330,7 +2330,10 @@ pub(crate) fn config_seam_e2e() {
         log.lock().unwrap().clear();
         server_cfg::save(&cfg).expect("server save");
         assert_eq!(fake::writes(&log), ["write_file server@default.ini"]);
-        assert_eq!(file("server@default.ini"), server_cfg::render(&cfg));
+        assert_eq!(
+            file("server@default.ini"),
+            pai_core::server_cfg::render_for(&cfg, dirs_left_unset(Kind::Manager, Os::current()))
+        );
         nothing_per_user("server_cfg::save");
 
         log.lock().unwrap().clear();

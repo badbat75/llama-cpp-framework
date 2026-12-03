@@ -1017,7 +1017,7 @@ fn run_bench_query(q: BenchQuery) -> Result<()> {
 /// For the backend `kind` on `os` (pure): an unset ModelsDir or
 /// StateDir prints the folder the instance really uses with "(default)":
 /// under the manager on Linux and Windows the instance's defaults
-/// `instance_models` and `instance_state` (`paths::instance_models_dir`,
+/// `default_models` and `instance_state` (`paths::default_models_dir`,
 /// `paths::instance_state_dir` with the instance's id joined), not the
 /// user's own. A key the manager withheld (`api_key_withheld`) prints as
 /// "(set, withheld)".
@@ -1025,7 +1025,7 @@ fn show_lines_for(
     cfg: &server_cfg::ServerConfig,
     kind: server_control::Kind,
     os: server_control::Os,
-    instance_models: &std::path::Path,
+    default_models: &std::path::Path,
     instance_state: &std::path::Path,
     api_key_withheld: bool,
 ) -> String {
@@ -1066,7 +1066,7 @@ fn show_lines_for(
     row(
         "ModelsDir:",
         if server_control::dirs_left_unset(kind, os) && !configured(&cfg.models_dir) {
-            format!("{} (default)", instance_models.display())
+            format!("{} (default)", default_models.display())
         } else {
             cfg.models_dir.clone().unwrap_or_else(|| "-".into())
         },
@@ -1216,13 +1216,13 @@ fn run_server(c: ServerCmd) -> Result<()> {
             let instance_state = crate::paths::instance_state_dir().join(b.instance_id());
             // Under the manager the ModelsDir row is the node's folder, the
             // `ModelsDir()` answer (F3b): a failed call prints its refusal in
-            // the row, a blank answer leaves the profile's key to the rule in
-            // `show_lines_for`. Direct never asks.
+            // the row, a blank answer shows the default folder (F5: the
+            // profile's own key is not used there). Direct never asks.
             let mut shown = cfg.clone();
             if let server_control::Backend::Manager(m) = b {
                 match m.models_dir() {
                     Ok(d) if !d.trim().is_empty() => shown.models_dir = Some(d),
-                    Ok(_) => {}
+                    Ok(_) => shown.models_dir = None,
                     Err(e) => shown.models_dir = Some(e.text()),
                 }
             }
@@ -1232,7 +1232,7 @@ fn run_server(c: ServerCmd) -> Result<()> {
                     &shown,
                     b.kind(),
                     server_control::Os::current(),
-                    &crate::paths::instance_models_dir(),
+                    &crate::paths::default_models_dir(),
                     &instance_state,
                     b.api_key_withheld(),
                 )
@@ -1428,7 +1428,7 @@ fn run_model_profile_delete(id: &str, which: &[FileKind], even_if_shared: bool) 
                 &cfg,
                 server_control::backend(),
                 server_control::Os::current(),
-                &crate::paths::instance_models_dir(),
+                &crate::paths::default_models_dir(),
             )
             .map_err(|e| anyhow::anyhow!(e.text()))?,
         )
@@ -1523,7 +1523,7 @@ fn run_model_profile_download(a: ModelProfileDownload) -> Result<()> {
             &cfg,
             server_control::backend(),
             server_control::Os::current(),
-            &crate::paths::instance_models_dir(),
+            &crate::paths::default_models_dir(),
         )
         .map_err(|e| anyhow::anyhow!(e.text()))?,
     );

@@ -1234,7 +1234,7 @@ fn server_show_resolves_the_dirs_for_the_backend_and_os() {
         "show_lines_for(",
         ".kind()",
         "Os::current()",
-        "instance_models_dir()",
+        "default_models_dir()",
         "instance_state_dir()",
         "api_key_withheld()",
     ] {
@@ -1619,10 +1619,10 @@ fn ip7a2_download_refused_phase() {
         "the download wrote no file under the profile's ModelsDir"
     );
     let mut landed: Vec<std::path::PathBuf> = Vec::new();
-    ip7a2_ggufs(&crate::paths::instance_models_dir(), &mut landed);
+    ip7a2_ggufs(&crate::paths::default_models_dir(), &mut landed);
     assert!(
         landed.is_empty(),
-        "the download wrote nothing under the instance default: {landed:?}"
+        "the download wrote nothing under the default folder: {landed:?}"
     );
 }
 
@@ -1706,9 +1706,20 @@ fn ip7a_run_download(files: Ip7aFiles, spec: &str) -> anyhow::Result<()> {
 /// refused.
 #[test]
 fn ip7a2_c_the_delete_resolves_the_folder_from_the_read_it_already_made() {
+    pai_core::isolated::isolated(
+        "cli::tests::ip7a2_c_the_delete_resolves_the_folder_from_the_read_it_already_made",
+        ip7a2_c_delete_phase,
+    );
+}
+
+/// The body of the test above, isolated: the node's default folder is the
+/// redirect's, so the delete never touches the machine's own folders (F5: the
+/// profile's ModelsDir, a decoy here, is not the folder acted on).
+fn ip7a2_c_delete_phase() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let dir = tempfile::tempdir().expect("tempdir");
-    let models = dir.path().join("models");
+    pai_core::paths::redirect_for_tests(dir.path());
+    let models = crate::paths::default_models_dir();
     let repo = models.join("models").join("org").join("Ip7a-GGUF");
     let model = repo.join("ip7a.gguf");
     std::fs::create_dir_all(&repo).expect("folder");
@@ -1716,7 +1727,10 @@ fn ip7a2_c_the_delete_resolves_the_folder_from_the_read_it_already_made() {
     let files = std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new()));
     files.lock().unwrap().insert(
         "server@big.ini".to_string(),
-        format!("[Server]\nModelsDir = {}\n", models.display()),
+        format!(
+            "[Server]\nModelsDir = {}\n",
+            dir.path().join("decoy").display()
+        ),
     );
     files.lock().unwrap().insert(
         "models.ini".to_string(),
@@ -1785,10 +1799,10 @@ fn ip7a2_download_once_phase() {
         "the download reads the instance's server profile once, the read it checks"
     );
     let mut landed: Vec<std::path::PathBuf> = Vec::new();
-    ip7a2_ggufs(&crate::paths::instance_models_dir(), &mut landed);
+    ip7a2_ggufs(&crate::paths::default_models_dir(), &mut landed);
     assert!(
         landed.is_empty(),
-        "the download wrote nothing under the instance default: {landed:?}"
+        "the download wrote nothing under the default folder: {landed:?}"
     );
     assert!(model.exists(), "the download wrote nothing in the fixture");
 }
@@ -4426,18 +4440,21 @@ fn f3b_show_with_a_failed_node_call_says_so_and_prints_the_rest() {
     assert!(!value.contains("/srv/profile"), "{value}");
 }
 
-/// F3b (day-one guard): an empty `ModelsDir()` answer is no answer; `server
-/// show` then prints the folder the F3a rule gives: the profile's own key.
+/// F5: under the manager the profile's own ModelsDir is not used, so an empty
+/// `ModelsDir()` answer (no node setting) shows the default folder, not the
+/// profile's key. (Was F3b's pin of the profile's key.)
 #[test]
-fn f3b_show_with_an_empty_node_answer_prints_the_profiles_folder() {
+fn f5_show_with_an_empty_node_answer_prints_the_default_folder() {
     let Some(out) = f3b_out(
-        "cli::tests::f3b_show_with_an_empty_node_answer_prints_the_profiles_folder",
+        "cli::tests::f5_show_with_an_empty_node_answer_prints_the_default_folder",
         || f3b_manager("[Server]\nModelsDir = /srv/profile\n", Ok(String::new())),
         &["server", "show"],
     ) else {
         return;
     };
-    assert_eq!(row(&out, "ModelsDir:"), "/srv/profile", "{out}");
+    let value = row(&out, "ModelsDir:");
+    assert!(value.ends_with("(default)"), "{out}");
+    assert!(!value.contains("/srv/profile"), "{out}");
 }
 
 /// F3b (day-one guard): an empty answer with no key in the profile prints the
@@ -4451,9 +4468,10 @@ fn f3b_show_with_an_empty_node_answer_and_no_key_prints_the_default() {
     ) else {
         return;
     };
-    assert!(
-        row(&out, "ModelsDir:").ends_with("(default)"),
-        "the instance's default folder, marked: {out}"
+    assert_eq!(
+        row(&out, "ModelsDir:"),
+        format!("{} (default)", crate::paths::default_models_dir().display()),
+        "the default folder, marked: {out}"
     );
 }
 

@@ -119,8 +119,9 @@ pub(crate) fn instance_setting_refused_e2e() {
 }
 
 /// F1b items 4, 5 and 7, the rule's fallbacks and `launch_command`:
-/// - 4: no `manager.ini`, or one without the key, gives the profile's `/y`;
-/// - 5: neither the file nor the profile's key gives `instance_models_dir()`;
+/// - 4: no `manager.ini`, or one without the key, gives the default folder
+///   (F5: the profile's `/y` is not used under the manager);
+/// - 5: neither the file nor the profile's key gives the default folder;
 /// - 7: `launch_command` (what macOS's Direct uses) never reads `manager.ini`:
 ///   the setting `/x` present and the profile's `/y` give `/y`.
 pub(crate) fn instance_without_setting_e2e() {
@@ -134,16 +135,16 @@ pub(crate) fn instance_without_setting_e2e() {
     set_manager_ini(None);
     assert_eq!(
         launch_cache(dir.path()),
-        Some(y.clone().into_os_string()),
-        "no manager.ini: the profile's folder"
+        Some(paths::default_models_dir().into_os_string()),
+        "no manager.ini: the default folder"
     );
 
     // 4b: a manager.ini with no ModelsDir key.
     set_manager_ini(Some("[Node]\nNodeName = edge\n"));
     assert_eq!(
         launch_cache(dir.path()),
-        Some(y.clone().into_os_string()),
-        "manager.ini without the key: the profile's folder"
+        Some(paths::default_models_dir().into_os_string()),
+        "manager.ini without the key: the default folder"
     );
 
     // 5: no manager.ini and a profile with no ModelsDir line.
@@ -151,8 +152,8 @@ pub(crate) fn instance_without_setting_e2e() {
     set_manager_ini(None);
     assert_eq!(
         launch_cache(dir.path()),
-        Some(paths::instance_models_dir().into_os_string()),
-        "neither the setting nor the profile's key: the engine's folder"
+        Some(paths::default_models_dir().into_os_string()),
+        "neither the setting nor the profile's key: the default folder"
     );
 
     // 7: launch_command reads no manager.ini.

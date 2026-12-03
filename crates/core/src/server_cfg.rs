@@ -630,12 +630,12 @@ pub fn render(cfg: &ServerConfig) -> String {
     render_for(cfg, false)
 }
 
-/// `render`, except that with `leave_dirs_unset` an unset or blank ModelsDir
-/// or StateDir is written as its commented hint line, so it reloads unset,
-/// instead of resolved through `paths::`. For the manager's
-/// `server@<id>.ini` (Windows and Linux): an instance whose file leaves them
-/// unset uses the engine's folders (`launch::with_instance_defaults`), which
-/// the saving user's `~/.llama.cpp` would override. Without it, exactly
+/// `render`, except that with `leave_dirs_unset` ModelsDir is not written at
+/// all, and an unset or blank StateDir is written as its commented hint line,
+/// so it reloads unset, instead of resolved through `paths::`. For the
+/// manager's `server@<id>.ini` (Windows and Linux): an instance's folders come
+/// from the node and the instance (`launch::with_instance_defaults`), which the
+/// saving user's `~/.llama.cpp` would override. Without it, exactly
 /// `render(cfg)`. Rendered for the OS this runs on: `render_for_os` with
 /// `cfg!(windows)`.
 pub fn render_for(cfg: &ServerConfig, leave_dirs_unset: bool) -> String {
@@ -643,21 +643,22 @@ pub fn render_for(cfg: &ServerConfig, leave_dirs_unset: bool) -> String {
 }
 
 /// `render_for` for the OS the file is rendered for (`windows`): the
-/// commented hint of an unset ModelsDir or StateDir gives a path example of
-/// that OS (`D:\llm` on Windows, `/srv/llm` elsewhere).
+/// commented hint of an unset StateDir gives a path example of that OS
+/// (`D:\llama-state` on Windows, `/srv/llama-state` elsewhere).
 pub fn render_for_os(cfg: &ServerConfig, leave_dirs_unset: bool, windows: bool) -> String {
     // Canonical `a,b` (a hand-edited `a , b` is tidied, not rejected: llama.cpp
     // trims each entry the same way).
     let hostname =
         crate::net_ifaces::join_hosts(&crate::net_ifaces::parse_hosts(&cfg.hostname_or_default()));
 
-    // Written resolved, unless the caller leaves an unset one unset.
+    // Written resolved, unless the caller leaves the folders unset. Left unset
+    // (the manager), ModelsDir is not written at all, not even as a hint: the
+    // node's folder is the instance's (F5, `launch::with_instance_defaults`).
     let unset = |v: &Option<String>| v.as_deref().is_none_or(|s| s.trim().is_empty());
-    let models_dir_line = if leave_dirs_unset && unset(&cfg.models_dir) {
-        let example = if windows { "D:\\llm" } else { "/srv/llm" };
-        format!("; ModelsDir = {example}  ; commented = the engine's models folder")
+    let models_dir_line = if leave_dirs_unset {
+        String::new()
     } else {
-        format!("ModelsDir = {}", cfg.models_dir_or_default())
+        format!("ModelsDir = {}\n", cfg.models_dir_or_default())
     };
 
     // Tags: metadata for the web UI, never a flag. A list with nothing in it
@@ -906,8 +907,7 @@ SaveStateOnShutdown = {save_state_lit}
 ; ModelsDir: root directory. Models are scanned from ModelsDir/models/, mmproj
 ; projection files from ModelsDir/mmprojs/, MTP/draft heads from ModelsDir/mtps/,
 ; DFlash drafters from ModelsDir/dflashs/.
-{models_dir_line}
-"
+{models_dir_line}"
     )
 }
 

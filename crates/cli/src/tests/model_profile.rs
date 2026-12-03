@@ -70,10 +70,9 @@ pub(crate) fn model_profile_delete_files_e2e() {
     use pai_app::model_profiles::{self, ModelProfile};
     let dir = tempfile::tempdir().expect("tempdir");
     paths::redirect_for_tests(dir.path());
-    let models_dir = dir.path().join("models-root");
-    let mut cfg = pai_app::server_cfg::load().expect("read server.ini");
-    cfg.models_dir = Some(models_dir.to_string_lossy().into_owned());
-    pai_app::server_cfg::save(&cfg).expect("save server.ini");
+    // F5: under the manager the folder the prune acts on is the node's, the
+    // default under this redirect; a profile's own ModelsDir is not used.
+    let models_dir = paths::default_models_dir();
 
     let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
     let touch = |p: &std::path::Path, n: usize| {

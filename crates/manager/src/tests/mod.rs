@@ -924,6 +924,38 @@ fn rekey_wire_fill_ids_e2e() {
 }
 
 #[test]
+fn rekey_wire_fill_old_folder_e2e() {
+    isolated(
+        "tests::rekey_wire_fill_old_folder_e2e",
+        rekey_wire_e2e::rekey_wire_fill_old_folder_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_fill_old_folder_default_guard_e2e() {
+    isolated(
+        "tests::rekey_wire_fill_old_folder_default_guard_e2e",
+        rekey_wire_e2e::rekey_wire_fill_old_folder_default_guard_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_fill_old_folder_empty_guard_e2e() {
+    isolated(
+        "tests::rekey_wire_fill_old_folder_empty_guard_e2e",
+        rekey_wire_e2e::rekey_wire_fill_old_folder_empty_guard_e2e,
+    );
+}
+
+#[test]
+fn rekey_wire_fill_old_folder_second_start_e2e() {
+    isolated(
+        "tests::rekey_wire_fill_old_folder_second_start_e2e",
+        rekey_wire_e2e::rekey_wire_fill_old_folder_second_start_e2e,
+    );
+}
+
+#[test]
 fn rekey_wire_ids_second_start_e2e() {
     isolated(
         "tests::rekey_wire_ids_second_start_e2e",

@@ -231,11 +231,9 @@ fn the_hints_of_dirs_left_unset_fit_the_os() {
     };
 
     let linux = render_for_os(&cfg, true, false);
-    for key in ["ModelsDir", "StateDir"] {
-        let line = hint(&linux, key);
-        let example = line.trim_start()[format!("; {key} = ").len()..].to_string();
-        assert!(example.starts_with('/'), "not a Linux path: {line}");
-    }
+    let line = hint(&linux, "StateDir");
+    let example = line.trim_start()["; StateDir = ".len()..].to_string();
+    assert!(example.starts_with('/'), "not a Linux path: {line}");
     assert!(
         !linux.contains("D:\\"),
         "a Windows path in a Linux file:\n{linux}"
@@ -245,8 +243,11 @@ fn the_hints_of_dirs_left_unset_fit_the_os() {
 
     let windows = render_for_os(&cfg, true, true);
     assert!(
-        hint(&windows, "ModelsDir").starts_with("; ModelsDir = D:\\llm"),
-        "{windows}"
+        !windows
+            .lines()
+            .any(|l| l.trim_start().starts_with("ModelsDir =")
+                || l.trim_start().starts_with("; ModelsDir =")),
+        "F5: the manager's file names no ModelsDir: {windows}"
     );
     assert!(
         hint(&windows, "StateDir").starts_with("; StateDir = D:\\llama-state"),
@@ -262,7 +263,7 @@ fn the_hints_of_dirs_left_unset_fit_the_os() {
 /// The same template either way: each directory still has its line,
 /// a commented hint, and nothing else of the file changes.
 #[test]
-fn leaving_dirs_unset_changes_only_their_two_lines() {
+fn leaving_dirs_unset_drops_models_dir_and_hints_state_dir() {
     let set = ServerConfig {
         models_dir: Some(r"E:\llm".into()),
         state_dir: Some(r"E:\llama-state".into()),
@@ -275,33 +276,47 @@ fn leaving_dirs_unset_changes_only_their_two_lines() {
     };
     let resolved = render(&set);
     let left = render_for(&unset, true);
-    assert_eq!(left.lines().count(), resolved.lines().count(), "{left}");
-    let differing: Vec<(&str, &str)> = resolved
+    // F5: the manager's file names no ModelsDir, not even a hint; the
+    // StateDir line becomes its hint and nothing else changes.
+    assert_eq!(left.lines().count() + 1, resolved.lines().count(), "{left}");
+    assert!(
+        !left
+            .lines()
+            .any(|l| l.trim_start().starts_with("ModelsDir =")
+                || l.trim_start().starts_with("; ModelsDir =")),
+        "{left}"
+    );
+    let state: Vec<&str> = left
         .lines()
-        .zip(left.lines())
-        .filter(|(a, b)| a != b)
+        .filter(|l| l.trim_start().starts_with("; StateDir =") || l.starts_with("StateDir ="))
         .collect();
-    assert_eq!(differing.len(), 2, "{differing:#?}");
-    for (was, now) in differing {
-        assert!(
-            was.starts_with("ModelsDir = ") || was.starts_with("StateDir = "),
-            "{was}"
-        );
-        assert!(now.trim_start().starts_with(';'), "not a hint: {now}");
-    }
+    assert_eq!(state.len(), 1, "{left}");
+    assert!(
+        state[0].trim_start().starts_with(';'),
+        "not a hint: {}",
+        state[0]
+    );
 }
 
-/// What the file names is written as it is: leaving unset only touches
-/// what is unset, so a configured directory round-trips.
+/// F5: under the manager a configured ModelsDir is not written (the node's
+/// folder replaces it); a configured StateDir still round-trips.
 #[test]
-fn configured_dirs_are_written_when_left_unset() {
+fn configured_models_dir_is_not_written_when_left_unset() {
     let cfg = ServerConfig {
         models_dir: Some(r"E:\llm".into()),
         state_dir: Some(r"E:\llama-state".into()),
         port: Some(8100),
         ..ServerConfig::default()
     };
-    assert_eq!(render_for(&cfg, true), render(&cfg));
+    let left = render_for(&cfg, true);
+    assert!(
+        !left
+            .lines()
+            .any(|l| l.trim_start().starts_with("ModelsDir =")
+                || l.trim_start().starts_with("; ModelsDir =")),
+        "{left}"
+    );
+    assert!(left.contains("StateDir = E:\\llama-state"), "{left}");
 }
 
 /// Without it, nothing changes: Linux and macOS keep writing both

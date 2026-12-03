@@ -304,14 +304,15 @@ pub fn instance_command(
         with_instance_defaults(
             crate::server_cfg::load_from(&ini),
             cfg!(any(windows, target_os = "linux")),
-            &crate::paths::instance_models_dir(),
+            &crate::paths::default_models_dir(),
             &crate::paths::instance_state_dir().join(instance),
         ),
         instance,
     );
     // The node's `[Node] ModelsDir` in `manager.ini`, when it has the key, over
-    // the profile's folder (`ARCHITECTURE.md`, "The rule until UL0"). A refused
-    // value answers the default folder; an unreadable file is no setting.
+    // the default folder (`ARCHITECTURE.md`, "The rule until UL0"; the profile's
+    // ModelsDir is not used under the manager, F5). A refused value answers the
+    // default folder; an unreadable file is no setting.
     if let Some(setting) = std::fs::read_to_string(crate::paths::manager_ini())
         .ok()
         .and_then(|text| crate::node_config::models_dir_setting(&text))
@@ -335,12 +336,12 @@ pub fn instance_command(
 
 /// The defaults of an instance the manager launches, filled into `cfg`
 /// where `server@<id>.ini` leaves ModelsDir or StateDir unset or blank:
-/// under the manager (`under_manager`: Windows and Linux) the engine's
-/// folders `models` and `state` (`paths::instance_models_dir`,
-/// `paths::instance_state_dir`: under `%ProgramData%\llama.cpp` on Windows,
-/// the service user's on Linux), the ones the configurator names as the
-/// instance's defaults, not the launching account's own; otherwise `cfg`
-/// unchanged.
+/// under the manager (`under_manager`: Windows and Linux) the folder `models`
+/// (`paths::default_models_dir`, whatever the profile names: F5) and the
+/// state folder `state` (`paths::instance_state_dir`: under
+/// `%ProgramData%\llama.cpp` on Windows, the service user's on Linux), the
+/// ones the configurator names as the instance's defaults, not the launching
+/// account's own; otherwise `cfg` unchanged.
 pub fn with_instance_defaults(
     cfg: crate::server_cfg::ServerConfig,
     under_manager: bool,
@@ -352,9 +353,7 @@ pub fn with_instance_defaults(
     }
     let unset = |v: &Option<String>| v.as_deref().is_none_or(|s| s.trim().is_empty());
     let mut cfg = cfg;
-    if unset(&cfg.models_dir) {
-        cfg.models_dir = Some(models.to_string_lossy().into_owned());
-    }
+    cfg.models_dir = Some(models.to_string_lossy().into_owned());
     if unset(&cfg.state_dir) {
         cfg.state_dir = Some(state.to_string_lossy().into_owned());
     }
@@ -887,19 +886,18 @@ pub(crate) fn instance_launch_e2e() {
         "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n",
     )
     .expect("instances.ini");
-    // Under the manager (Linux and Windows) a ModelsDir left unset or blank
-    // in server@<id>.ini is the engine's `paths::instance_models_dir()`: the
-    // folder the configurator scans and names in its hint when a save leaves
-    // it unset, not the launching account's home.
+    // Under the manager (Linux and Windows) a ModelsDir the node setting does
+    // not give is `paths::default_models_dir()` (F5): the folder the node's
+    // models are read from, not the launching account's home.
     let user_models = crate::server_cfg::default_models_dir();
-    let instance_models = crate::paths::instance_models_dir();
+    let node_models = crate::paths::default_models_dir();
     assert_ne!(
-        instance_models.to_string_lossy(),
+        node_models.to_string_lossy(),
         user_models,
         "fixture sanity: the two defaults differ"
     );
     let expected_models = if cfg!(any(windows, target_os = "linux")) {
-        instance_models.into_os_string()
+        node_models.into_os_string()
     } else {
         OsString::from(user_models)
     };

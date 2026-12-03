@@ -471,6 +471,91 @@ pub(crate) fn rekey_wire_ids_second_start_e2e() {
     assert_eq!(stamps(&config), settled, "the second start writes nothing");
 }
 
+/// S1 (reviewer): a tree of ids whose profiles name no folder, and no
+/// `[Node] ModelsDir`: the start fills the node file from the old engine
+/// folder, the one that holds files, when the default folder holds none.
+fn seed_ids_without_folder() -> std::path::PathBuf {
+    let config = seed_ids();
+    for name in ["server@1a2b3c4d.ini", "server@2b3c4d5e.ini"] {
+        fs::write(config.join(name), "[Server]\nPort = 8080\n").expect("server without a folder");
+    }
+    config
+}
+
+/// The old engine folder, with one model in it.
+fn old_folder_with_a_model() -> std::path::PathBuf {
+    let old = crate::paths::instance_models_dir();
+    fs::create_dir_all(&old).expect("old folder");
+    fs::write(old.join("old.gguf"), b"g").expect("old model");
+    old
+}
+
+pub(crate) fn rekey_wire_fill_old_folder_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let _config = seed_ids_without_folder();
+    let old = old_folder_with_a_model();
+    let _ = manager(AcceptAll, &Log::default(), &[]).start_up();
+    let node = fs::read_to_string(crate::paths::manager_ini()).expect("node file");
+    assert_eq!(
+        models_dir_setting(&node).map(|setting| setting.dir),
+        Some(old),
+        "the start writes the old folder as the node's ModelsDir: {node}"
+    );
+}
+
+/// S1 guard (reviewer): the default folder holds files, so the old folder is
+/// not the fill and the node file is left as it is.
+pub(crate) fn rekey_wire_fill_old_folder_default_guard_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let _config = seed_ids_without_folder();
+    let _old = old_folder_with_a_model();
+    let default = crate::paths::default_models_dir();
+    fs::create_dir_all(&default).expect("default folder");
+    fs::write(default.join("d.gguf"), b"g").expect("default model");
+    let before = fs::read_to_string(crate::paths::manager_ini()).expect("node file");
+    let _ = manager(AcceptAll, &Log::default(), &[]).start_up();
+    assert_eq!(
+        fs::read_to_string(crate::paths::manager_ini()).expect("node file"),
+        before,
+        "a non-empty default folder: nothing is written"
+    );
+}
+
+/// S1 guard (reviewer): the old folder exists but is empty, so nothing is
+/// written.
+pub(crate) fn rekey_wire_fill_old_folder_empty_guard_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let _config = seed_ids_without_folder();
+    fs::create_dir_all(crate::paths::instance_models_dir()).expect("empty old folder");
+    let before = fs::read_to_string(crate::paths::manager_ini()).expect("node file");
+    let _ = manager(AcceptAll, &Log::default(), &[]).start_up();
+    assert_eq!(
+        fs::read_to_string(crate::paths::manager_ini()).expect("node file"),
+        before,
+        "an empty old folder: nothing is written"
+    );
+}
+
+/// S1 guard (reviewer): a second start over the filled tree writes nothing.
+pub(crate) fn rekey_wire_fill_old_folder_second_start_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let _config = seed_ids_without_folder();
+    let _old = old_folder_with_a_model();
+    let log = Log::default();
+    let _ = manager(AcceptAll, &log, &[]).start_up();
+    let settled = fs::read_to_string(crate::paths::manager_ini()).expect("node file");
+    let _ = manager(AcceptAll, &log, &[]).start_up();
+    assert_eq!(
+        fs::read_to_string(crate::paths::manager_ini()).expect("node file"),
+        settled,
+        "the second start writes nothing"
+    );
+}
+
 /// S2: after a failed apply the map stays, and the next start does not render
 /// (every `models@` file keeps its bytes and mtime); the retry ends in the ids
 /// with the same renders as before.
