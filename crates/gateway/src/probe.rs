@@ -3,7 +3,7 @@
 //! up at its first good answer, down at two failed probes or at once on a refused
 //! connection. Its names are the rows its answer lists with source `preset`.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -20,6 +20,26 @@ pub const MAX_PROBE_BYTES: usize = 1024 * 1024;
 /// Failed probes in a row that take an up backend down.
 const FAILURES_TO_DOWN: u8 = 2;
 
+/// How ready a model is at a backend, by the status word of its probe row: the
+/// lower is chosen first (ARCHITECTURE.md, "Balancing").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rank {
+    /// `loaded` or `sleeping`.
+    Ready,
+    Loading,
+    Other,
+}
+
+impl Rank {
+    fn of_row(row: &Value) -> Rank {
+        match row["status"]["value"].as_str() {
+            Some("loaded" | "sleeping") => Rank::Ready,
+            Some("loading") => Rank::Loading,
+            _ => Rank::Other,
+        }
+    }
+}
+
 /// What a backend's health says at present, as the log names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
@@ -34,7 +54,7 @@ enum Verdict {
     /// Not probed yet, or probed and not answered: not routed to.
     Unknown,
     /// Up, with the names its last good answer listed.
-    Up(BTreeSet<String>),
+    Up(BTreeMap<String, Rank>),
     Down,
 }
 
@@ -54,7 +74,7 @@ pub struct Health {
 /// One probe's result.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Listed(BTreeSet<String>),
+    Listed(BTreeMap<String, Rank>),
     Failed,
     Refused,
 }
@@ -95,7 +115,7 @@ impl Health {
     }
 
     /// The names the backend lists, when it is up.
-    pub fn listed(&self) -> Option<&BTreeSet<String>> {
+    pub fn listed(&self) -> Option<&BTreeMap<String, Rank>> {
         match &self.verdict {
             Verdict::Up(names) => Some(names),
             _ => None,
@@ -145,13 +165,13 @@ pub async fn probe_once(address: SocketAddr, bound: Duration) -> Outcome {
 
 /// The names of a listing's rows whose source is `preset`: a row with another
 /// source, or none, is not listed. `None` when the body is no listing.
-fn listing(body: &[u8]) -> Option<BTreeSet<String>> {
+fn listing(body: &[u8]) -> Option<BTreeMap<String, Rank>> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let rows = value.get("data")?.as_array()?;
     Some(
         rows.iter()
             .filter(|row| row["source"] == "preset")
-            .filter_map(|row| row["id"].as_str().map(str::to_string))
+            .filter_map(|row| Some((row["id"].as_str()?.to_string(), Rank::of_row(row))))
             .collect(),
     )
 }

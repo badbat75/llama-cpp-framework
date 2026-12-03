@@ -14,7 +14,7 @@ use axum::{Json, Router};
 use http_body_util::BodyExt;
 use pai_core::api_keys;
 use pai_core::client::{ClientError, GatewayBackend, GatewayConfig, GatewayKey, GatewayModel};
-use pai_gateway::{Gateway, LogSink, Source};
+use pai_gateway::{Gateway, Limits, LogSink, Source};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -126,6 +126,14 @@ pub fn new_gateway() -> (Gateway, Arc<Memory>) {
     let log = Arc::new(Memory::default());
     (Gateway::new(log.clone()), log)
 }
+
+/// A gateway with no answer yet, `limits`, and the log it writes.
+pub fn new_gateway_with(limits: Limits) -> (Gateway, Arc<Memory>) {
+    let log = Arc::new(Memory::default());
+    (Gateway::new(log.clone()).with_limits(limits), log)
+}
+
+pub mod relay;
 
 /// One request through the router, with no socket: the status and the body text.
 pub async fn call(router: &Router, path: &str, headers: &[(&str, &str)]) -> (StatusCode, String) {

@@ -3,26 +3,65 @@
 //! backends and `GET /v1/models`.
 
 mod auth;
+mod balance;
 mod client;
+mod line;
+pub mod listener;
 mod log;
 pub mod manager;
 mod probe;
+mod relay;
 mod router;
 pub mod run;
 mod state;
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::SocketAddr;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use pai_core::client::{ClientError, GatewayConfig};
 
+use balance::Load;
 use probe::{Health, Outcome};
 use state::{Answer, Backend, BackendState};
 
 /// The bound one probe of a backend may take, as the design gives it.
 const DEFAULT_PROBE_BOUND: Duration = Duration::from_secs(2);
+
+/// The bounds of the relay and of the listener (ARCHITECTURE.md, "The relay" and
+/// "The listener"). `Limits::DESIGN` holds the design's figures; a test injects
+/// smaller ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub body_bytes: usize,
+    pub body_time: Duration,
+    pub in_flight: usize,
+    pub connect: Duration,
+    pub first_byte: Duration,
+    pub header_timeout: Duration,
+    pub max_head: usize,
+    pub connections: usize,
+    pub stop_grace: Duration,
+    /// How long a write to a client may make no progress before its connection ends.
+    pub stall: Duration,
+}
+
+impl Limits {
+    pub const DESIGN: Limits = Limits {
+        body_bytes: 32 * 1024 * 1024,
+        body_time: Duration::from_secs(60),
+        in_flight: 32,
+        connect: Duration::from_secs(2),
+        first_byte: Duration::from_secs(3600),
+        header_timeout: Duration::from_secs(30),
+        max_head: 64 * 1024,
+        connections: 256,
+        stop_grace: Duration::from_secs(5),
+        stall: Duration::from_secs(30),
+    };
+}
 
 /// Where the gateway reads its configuration: the manager's `GatewayConfig`
 /// (GW3b wires the real client).
@@ -45,6 +84,12 @@ pub struct Gateway {
 /// The state every request and probe reads and writes.
 pub(crate) struct Shared {
     log: Arc<dyn LogSink>,
+    limits: Limits,
+    /// The places of in-flight relayed requests, one permit each.
+    places: Arc<tokio::sync::Semaphore>,
+    /// Set by the listener once the grace of a stop has passed: a request that ends
+    /// while it is up is logged as `shutdown`.
+    shutting_down: AtomicBool,
     table: Mutex<Table>,
     /// The note of the last failed pull, logged when it changes.
     source_note: Mutex<Option<&'static str>>,
@@ -57,6 +102,10 @@ struct Table {
     answer: Option<Arc<Answer>>,
     health: HashMap<String, Health>,
     next_generation: u64,
+    /// What this gateway has in flight at each backend, by name (balance.rs).
+    load: HashMap<String, Load>,
+    /// Counts the choices made: the order in which backends were served.
+    served: u64,
 }
 
 impl Gateway {
@@ -66,10 +115,29 @@ impl Gateway {
             probe_bound: DEFAULT_PROBE_BOUND,
             shared: Arc::new(Shared {
                 log,
+                limits: Limits::DESIGN,
+                places: Arc::new(tokio::sync::Semaphore::new(Limits::DESIGN.in_flight)),
+                shutting_down: AtomicBool::new(false),
                 table: Mutex::new(Table::default()),
                 source_note: Mutex::new(None),
             }),
         }
+    }
+
+    /// The relay's bounds. It is called right after `new`, before the gateway is shared.
+    pub fn with_limits(mut self, limits: Limits) -> Gateway {
+        let shared = Arc::get_mut(&mut self.shared).expect("the limits are set before sharing");
+        shared.limits = limits;
+        shared.places = Arc::new(tokio::sync::Semaphore::new(limits.in_flight));
+        self
+    }
+
+    /// The listener's stop has passed its grace: the requests it cuts are logged as
+    /// `shutdown`.
+    pub(crate) fn begin_shutdown(&self) {
+        self.shared
+            .shutting_down
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// The bound one probe of a backend may take.
@@ -150,7 +218,7 @@ impl Gateway {
         while probes.join_next().await.is_some() {}
     }
 
-    /// The HTTP router: the key check and `GET /v1/models`.
+    /// The HTTP router: the key check, `GET /v1/models` and the relay.
     pub fn router(&self) -> axum::Router {
         router::router(self.shared.clone())
     }
@@ -278,7 +346,7 @@ impl Table {
         backend
             .models
             .iter()
-            .filter(|model| listed.contains(&model.name))
+            .filter(|model| listed.contains_key(&model.name))
             .map(|model| model.name.clone())
             .collect()
     }

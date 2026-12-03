@@ -51,8 +51,6 @@ impl std::fmt::Debug for Key {
 #[derive(Debug, Clone)]
 pub struct Model {
     pub name: String,
-    /// Read by the balancing of a later slice (profiles are compared for equality).
-    #[allow(dead_code)]
     pub profile: String,
 }
 

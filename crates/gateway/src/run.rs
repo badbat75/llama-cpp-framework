@@ -5,7 +5,6 @@
 //! it lands. Nothing the driver waits for can hold up a request or a probe.
 
 use std::future::Future;
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -16,7 +15,7 @@ use tokio::time::MissedTickBehavior;
 use pai_core::client::{ClientError, GatewayConfig};
 use pai_core::gateway_cfg::{self, Config};
 
-use crate::{log, Gateway, LogSink, Source};
+use crate::{listener, log, Gateway, Limits, LogSink, Source};
 
 /// How often the driver pulls the source, probes the backends and waits for a
 /// stop, with the bound one pull may take.
@@ -155,7 +154,12 @@ pub async fn serve_at(
             return Err((1, text));
         }
     };
-    let gateway = Arc::new(Gateway::new(log.clone()));
+    let limits = Limits {
+        stop_grace: cadence.stop_grace,
+        ..Limits::DESIGN
+    };
+    let gateway = Arc::new(Gateway::new(log.clone()).with_limits(limits));
+    let serving = gateway.clone();
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let mut driver = tokio::spawn(drive(
         gateway.clone(),
@@ -163,14 +167,13 @@ pub async fn serve_at(
         cadence,
         wait_for(stop_rx.clone()),
     ));
-    let app = gateway
-        .router()
-        .into_make_service_with_connect_info::<SocketAddr>();
-    let mut server = tokio::spawn(async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(wait_for(stop_rx))
-            .await
-    });
+    let mut server = tokio::spawn(listener::serve(
+        listener,
+        serving,
+        limits,
+        log.clone(),
+        wait_for(stop_rx),
+    ));
     // The end of the server or the driver before a stop is a failure: the service
     // exits non-zero, with its line.
     let ended = tokio::select! {
@@ -181,16 +184,14 @@ pub async fn serve_at(
     let _ = stop_tx.send(true);
     match ended {
         None => {
-            if tokio::time::timeout(cadence.stop_grace, &mut server)
-                .await
-                .is_err()
-            {
-                server.abort();
-            }
+            // The listener gives the open requests the grace and cuts the rest.
+            let _ = (&mut server).await;
             driver.abort();
             Ok(())
         }
         Some(ended) => {
+            // The requests the abort cuts are logged as a shutdown.
+            gateway.begin_shutdown();
             server.abort();
             driver.abort();
             let text = match ended {

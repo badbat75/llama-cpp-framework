@@ -75,35 +75,75 @@ fn line(fields: Map<String, Value>) -> String {
     Value::Object(fields).to_string()
 }
 
+/// What the line of one request holds. A field the request never reached is `None`
+/// and absent from the line.
+pub struct Request<'a> {
+    pub route: &'a str,
+    pub status: Option<u16>,
+    pub outcome: &'a str,
+    pub ms: u128,
+    pub user_agent: Option<&'a str>,
+    pub key: Option<&'a str>,
+    pub client: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub backend: Option<&'a str>,
+    pub retried: Option<bool>,
+    pub stream: Option<bool>,
+    pub first_byte_ms: Option<u128>,
+    pub prompt_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+}
+
 /// The line of one request, written when it ends: its route (the path only), its
-/// status, its outcome, its time, and the user agent, the key id and the peer when
-/// the request had them. A key's text is never in it.
-pub fn request(
-    route: &str,
-    status: Option<u16>,
-    outcome: &str,
-    ms: u128,
-    user_agent: Option<&str>,
-    key: Option<&str>,
-    client: Option<&str>,
-) -> String {
+/// status, its outcome, its time, and what the request had of the rest. A key's
+/// text, a prompt and a reply are never in it.
+pub fn request(fields: &Request) -> String {
+    let mut out = Map::new();
+    out.insert("event".into(), json!("request"));
+    out.insert("route".into(), json!(value(fields.route)));
+    if let Some(status) = fields.status {
+        out.insert("status".into(), json!(status));
+    }
+    out.insert("outcome".into(), json!(fields.outcome));
+    out.insert("ms".into(), json!(fields.ms));
+    if let Some(agent) = fields.user_agent {
+        out.insert("user_agent".into(), json!(value(agent)));
+    }
+    if let Some(id) = fields.key {
+        out.insert("key".into(), json!(id));
+    }
+    if let Some(peer) = fields.client {
+        out.insert("client".into(), json!(peer));
+    }
+    if let Some(model) = fields.model {
+        out.insert("model".into(), json!(value(model)));
+    }
+    if let Some(backend) = fields.backend {
+        out.insert("backend".into(), json!(value(backend)));
+    }
+    if let Some(retried) = fields.retried {
+        out.insert("retried".into(), json!(retried));
+    }
+    if let Some(stream) = fields.stream {
+        out.insert("stream".into(), json!(stream));
+    }
+    if let Some(ms) = fields.first_byte_ms {
+        out.insert("first_byte_ms".into(), json!(ms));
+    }
+    if let Some(tokens) = fields.prompt_tokens {
+        out.insert("prompt_tokens".into(), json!(tokens));
+    }
+    if let Some(tokens) = fields.completion_tokens {
+        out.insert("completion_tokens".into(), json!(tokens));
+    }
+    line(out)
+}
+
+/// The line written once when the listener's connections are all taken.
+pub fn connections_full() -> String {
     let mut fields = Map::new();
-    fields.insert("event".into(), json!("request"));
-    fields.insert("route".into(), json!(value(route)));
-    if let Some(status) = status {
-        fields.insert("status".into(), json!(status));
-    }
-    fields.insert("outcome".into(), json!(outcome));
-    fields.insert("ms".into(), json!(ms));
-    if let Some(agent) = user_agent {
-        fields.insert("user_agent".into(), json!(value(agent)));
-    }
-    if let Some(id) = key {
-        fields.insert("key".into(), json!(id));
-    }
-    if let Some(peer) = client {
-        fields.insert("client".into(), json!(peer));
-    }
+    fields.insert("event".into(), json!("connections"));
+    fields.insert("state".into(), json!("full"));
     line(fields)
 }
 

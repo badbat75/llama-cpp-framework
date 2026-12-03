@@ -6,16 +6,16 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use http_body_util::{BodyExt, Empty, Limited};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
 use hyper::client::conn::http1;
 use hyper::header::{CONNECTION, HOST};
-use hyper::{Request, Response};
+use hyper::{HeaderMap, Request, Response};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 
-/// The time a connection may take to open. The whole request is bounded by the
-/// caller.
+/// The time a probe's connection may take to open. The whole request is bounded
+/// by the caller.
 const CONNECT_BOUND: Duration = Duration::from_secs(2);
 
 /// Why a request failed, by the stage it failed at.
@@ -44,15 +44,20 @@ impl Drop for Connection {
 /// answer closes it.
 pub struct Reply {
     pub status: u16,
+    pub headers: HeaderMap,
     pub body: Incoming,
     _connection: Connection,
 }
 
-/// Sends `request` to `address` on a new connection, and answers its head. The
-/// request's `Host` is the address, and it asks the connection to close after the
-/// answer.
-pub async fn open(address: SocketAddr, mut request: Request<Empty<Bytes>>) -> Result<Reply, Error> {
-    let stream = match tokio::time::timeout(CONNECT_BOUND, TcpStream::connect(address)).await {
+/// Sends `request` to `address` on a new connection (opened within `connect`),
+/// and answers its head. The request's `Host` is the address, and it asks the
+/// connection to close after the answer.
+pub async fn open(
+    address: SocketAddr,
+    mut request: Request<Full<Bytes>>,
+    connect: Duration,
+) -> Result<Reply, Error> {
+    let stream = match tokio::time::timeout(connect, TcpStream::connect(address)).await {
         Err(_) => return Err(Error::ConnectFailed),
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
             return Err(Error::ConnectRefused)
@@ -60,6 +65,7 @@ pub async fn open(address: SocketAddr, mut request: Request<Empty<Bytes>>) -> Re
         Ok(Err(_)) => return Err(Error::ConnectFailed),
         Ok(Ok(stream)) => stream,
     };
+    let _ = stream.set_nodelay(true);
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|_| Error::ConnectFailed)?;
@@ -82,6 +88,7 @@ pub async fn open(address: SocketAddr, mut request: Request<Empty<Bytes>>) -> Re
     let (parts, body) = response.into_parts();
     Ok(Reply {
         status: parts.status.as_u16(),
+        headers: parts.headers,
         body,
         _connection: connection,
     })
@@ -95,13 +102,14 @@ pub async fn get(
     max_bytes: usize,
 ) -> Result<(u16, Vec<u8>), Error> {
     let request = Request::get(path)
-        .body(Empty::<Bytes>::new())
+        .body(Full::new(Bytes::new()))
         .map_err(|_| Error::ConnectFailed)?;
     let Reply {
         status,
         body,
         _connection,
-    } = open(address, request).await?;
+        ..
+    } = open(address, request, CONNECT_BOUND).await?;
     let bytes = Limited::new(body, max_bytes)
         .collect()
         .await

@@ -1,0 +1,114 @@
+//! One request's log line (ARCHITECTURE.md, "The request log"), written when the
+//! guard drops: at the end of the answer, or when the request is cut, which no
+//! other path can miss.
+
+use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::extract::ConnectInfo;
+use axum::http::header::USER_AGENT;
+use axum::http::request::Parts;
+use axum::response::Response;
+
+use crate::{log, Shared};
+
+/// The status a line names when the client left before any status was sent.
+const CLIENT_GONE_STATUS: u16 = 499;
+
+pub(crate) struct RequestLine {
+    shared: Arc<Shared>,
+    pub started: Instant,
+    route: String,
+    user_agent: Option<String>,
+    client: Option<String>,
+    pub key: Option<String>,
+    pub model: Option<String>,
+    pub backend: Option<String>,
+    pub retried: Option<bool>,
+    pub stream: Option<bool>,
+    pub first_byte_ms: Option<u128>,
+    pub prompt_tokens: Option<u64>,
+    pub completion_tokens: Option<u64>,
+    pub status: Option<u16>,
+    /// Set when the answer reached its end; a line dropped before is a cut request.
+    pub finished: bool,
+    /// An outcome the answer's own status does not tell.
+    pub outcome: Option<&'static str>,
+}
+
+impl RequestLine {
+    pub fn new(shared: &Arc<Shared>, parts: &Parts) -> RequestLine {
+        // The peer, when the listener recorded it; a request built in process has none.
+        let client = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(peer)| peer.to_string());
+        RequestLine {
+            shared: shared.clone(),
+            started: Instant::now(),
+            route: parts.uri.path().to_string(),
+            user_agent: parts
+                .headers
+                .get(USER_AGENT)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string),
+            client,
+            key: None,
+            model: None,
+            backend: None,
+            retried: None,
+            stream: None,
+            first_byte_ms: None,
+            prompt_tokens: None,
+            completion_tokens: None,
+            status: None,
+            finished: false,
+            outcome: None,
+        }
+    }
+
+    /// Ends the line with `response`, whole: its status is the line's.
+    pub fn send(mut self, response: Response) -> Response {
+        self.status = Some(response.status().as_u16());
+        self.finished = true;
+        response
+    }
+}
+
+impl Drop for RequestLine {
+    fn drop(&mut self) {
+        let outcome = match (self.outcome, self.finished) {
+            (Some(outcome), _) => outcome,
+            (None, false) if self.shared.shutting_down.load(Ordering::SeqCst) => "shutdown",
+            (None, false) => "client-closed",
+            (None, true) => match self.status {
+                Some(status) if (200..300).contains(&status) => "done",
+                Some(502 | 504) => "upstream-error",
+                _ => "refused",
+            },
+        };
+        let status = match outcome {
+            "client-closed" => self.status.or(Some(CLIENT_GONE_STATUS)),
+            _ => self.status,
+        };
+        let line = log::request(&log::Request {
+            route: &self.route,
+            status,
+            outcome,
+            ms: self.started.elapsed().as_millis(),
+            user_agent: self.user_agent.as_deref(),
+            key: self.key.as_deref(),
+            client: self.client.as_deref(),
+            model: self.model.as_deref(),
+            backend: self.backend.as_deref(),
+            retried: self.retried,
+            stream: self.stream,
+            first_byte_ms: self.first_byte_ms,
+            prompt_tokens: self.prompt_tokens,
+            completion_tokens: self.completion_tokens,
+        });
+        self.shared.log.line(&line);
+    }
+}

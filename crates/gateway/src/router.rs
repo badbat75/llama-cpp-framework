@@ -1,113 +1,68 @@
 //! The HTTP routes (ARCHITECTURE.md, "Errors" and "Order of the checks"): one
-//! handler for every request, the checks in the design's order, and
-//! `GET /v1/models`. Each request is written to the log when its handler ends,
-//! from a guard's drop, so a request that never answers is written too.
+//! handler for every request, the checks in the design's order, `GET /v1/models`
+//! and the hand-over to the relay. Each request is written to the log when it
+//! ends, from the line guard's drop (line.rs), so a request that never answers is
+//! written too.
 
 use std::collections::BTreeSet;
-use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
 
-use axum::extract::{ConnectInfo, Request, State};
-use axum::http::header::{ALLOW, USER_AGENT, WWW_AUTHENTICATE};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::extract::{Request, State};
+use axum::http::header::{ALLOW, RETRY_AFTER, WWW_AUTHENTICATE};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use crate::{auth, log, Shared};
+use crate::line::RequestLine;
+use crate::{auth, relay, Shared};
 
-/// The routes the gateway serves: the rest are 404.
-const ALLOWED_ROUTES: &[&str] = &["/v1/models"];
+/// The route `GET /v1/models` answers itself; the relay routes are below. The
+/// rest are 404.
+const MODELS_ROUTE: &str = "/v1/models";
+
+/// The routes a backend answers, `POST` with a JSON body.
+const RELAY_ROUTES: &[&str] = &[
+    "/v1/chat/completions",
+    "/v1/completions",
+    "/v1/responses",
+    "/v1/embeddings",
+    "/v1/rerank",
+];
 
 /// The header a relayed request carries: a gateway reached by one is refused.
-const LOOP_HEADER: &str = "x-private-ai-gateway";
+pub(crate) const LOOP_HEADER: &str = "x-private-ai-gateway";
 
 pub fn router(shared: Arc<Shared>) -> Router {
     Router::new().fallback(handle).with_state(shared)
 }
 
-/// One request's line, written when the guard drops.
-struct RequestLine {
-    shared: Arc<Shared>,
-    started: Instant,
-    route: String,
-    user_agent: Option<String>,
-    client: Option<String>,
-    key: Option<String>,
-    status: Option<u16>,
-}
-
-impl Drop for RequestLine {
-    fn drop(&mut self) {
-        let (outcome, status) = match self.status {
-            Some(status) if (200..300).contains(&status) => ("done", Some(status)),
-            Some(status) => ("refused", Some(status)),
-            None => ("client-closed", None),
-        };
-        let line = log::request(
-            &self.route,
-            status,
-            outcome,
-            self.started.elapsed().as_millis(),
-            self.user_agent.as_deref(),
-            self.key.as_deref(),
-            self.client.as_deref(),
-        );
-        self.shared.log.line(&line);
-    }
-}
-
 async fn handle(State(shared): State<Arc<Shared>>, request: Request) -> Response {
-    // The peer, when the server recorded it (`into_make_service_with_connect_info`);
-    // a request built in process has none, and its line omits it.
-    let client = request
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ConnectInfo(peer)| peer.to_string());
-    let (parts, _body) = request.into_parts();
-    let mut line = RequestLine {
-        shared: shared.clone(),
-        started: Instant::now(),
-        route: parts.uri.path().to_string(),
-        user_agent: parts
-            .headers
-            .get(USER_AGENT)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_string),
-        client,
-        key: None,
-        status: None,
-    };
-    let (response, key) = answer(&shared, &parts.method, &parts.uri, &parts.headers);
-    line.status = Some(response.status().as_u16());
-    line.key = key;
-    response
-}
-
-/// The answer to a request and the id of its key, once it is authenticated.
-fn answer(
-    shared: &Shared,
-    method: &Method,
-    uri: &Uri,
-    headers: &HeaderMap,
-) -> (Response, Option<String>) {
-    if method == Method::GET && uri.path() == "/health" {
-        return (Json(json!({"status": "ok"})).into_response(), None);
+    let (parts, body) = request.into_parts();
+    let mut line = RequestLine::new(&shared, &parts);
+    if head_len(&parts) > shared.limits.max_head {
+        let message = pai_core::strings::t("gateway-header-too-large");
+        return line.send(refusal(
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+            "invalid_request_error",
+            "header_too_large",
+            message,
+        ));
+    }
+    if parts.method == Method::GET && parts.uri.path() == "/health" {
+        return line.send(Json(json!({"status": "ok"})).into_response());
     }
     let Some(answer) = shared.current() else {
         let message = pai_core::strings::t("gateway-not-ready");
-        return (
-            refusal(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "unavailable_error",
-                "not_ready",
-                message,
-            ),
-            None,
-        );
+        return line.send(refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable_error",
+            "not_ready",
+            message,
+        ));
     };
-    let Some(key) = auth::authenticate(&answer, headers) else {
+    let Some(key) = auth::authenticate(&answer, &parts.headers) else {
         let message = pai_core::strings::t("gateway-key-invalid");
         let mut response = refusal(
             StatusCode::UNAUTHORIZED,
@@ -118,33 +73,33 @@ fn answer(
         response
             .headers_mut()
             .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-        return (response, None);
+        return line.send(response);
     };
-    if headers.contains_key(LOOP_HEADER) {
+    line.key = Some(key);
+    if parts.headers.contains_key(LOOP_HEADER) {
         let message = pai_core::strings::t("gateway-loop");
-        return (
-            refusal(
-                StatusCode::LOOP_DETECTED,
-                "server_error",
-                "gateway_loop",
-                message,
-            ),
-            Some(key),
-        );
+        return line.send(refusal(
+            StatusCode::LOOP_DETECTED,
+            "server_error",
+            "gateway_loop",
+            message,
+        ));
     }
-    if !ALLOWED_ROUTES.contains(&uri.path()) {
+    let path = parts.uri.path();
+    let (allowed, method) = if path == MODELS_ROUTE {
+        ("GET", Method::GET)
+    } else if RELAY_ROUTES.contains(&path) {
+        ("POST", Method::POST)
+    } else {
         let message = pai_core::strings::t("gateway-route-not-found");
-        return (
-            refusal(
-                StatusCode::NOT_FOUND,
-                "not_found_error",
-                "route_not_found",
-                message,
-            ),
-            Some(key),
-        );
-    }
-    if method != Method::GET {
+        return line.send(refusal(
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "route_not_found",
+            message,
+        ));
+    };
+    if parts.method != method {
         let message = pai_core::strings::t("gateway-method-not-allowed");
         let mut response = refusal(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -154,10 +109,41 @@ fn answer(
         );
         response
             .headers_mut()
-            .insert(ALLOW, HeaderValue::from_static("GET"));
-        return (response, Some(key));
+            .insert(ALLOW, HeaderValue::from_static(allowed));
+        return line.send(response);
     }
-    (models(shared), Some(key))
+    if method == Method::GET {
+        return line.send(models(&shared));
+    }
+    let Ok(permit) = shared.places.clone().try_acquire_owned() else {
+        let message = pai_core::strings::t("gateway-too-many-requests");
+        let mut response = refusal(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limit_error",
+            "too_many_requests",
+            message,
+        );
+        response
+            .headers_mut()
+            .insert(RETRY_AFTER, HeaderValue::from_static("1"));
+        return line.send(response);
+    };
+    relay::forward(&shared, line, permit, &parts, body).await
+}
+
+/// The size of a request's head as parsed: the method, the target and each header
+/// with its separators. hyper's own buffer bound is not an exact cap (a head read
+/// in one burst passes it), so this is the cap the design names; a head beyond
+/// hyper's buffer still gets hyper's own bare 431.
+fn head_len(parts: &Parts) -> usize {
+    let line = parts.method.as_str().len()
+        + parts
+            .uri
+            .path_and_query()
+            .map_or(0, |target| target.as_str().len());
+    parts.headers.iter().fold(line, |sum, (name, value)| {
+        sum + name.as_str().len() + value.len() + 4
+    })
 }
 
 /// `GET /v1/models`: each listed name once, sorted, in the design's fields.
@@ -171,7 +157,7 @@ fn models(shared: &Shared) -> Response {
 }
 
 /// A refusal in the design's error shape; `message` is a text of `cli.toml`.
-fn refusal(status: StatusCode, kind: &str, code: &str, message: String) -> Response {
+pub(crate) fn refusal(status: StatusCode, kind: &str, code: &str, message: String) -> Response {
     let body = json!({"error": {
         "message": message,
         "type": kind,

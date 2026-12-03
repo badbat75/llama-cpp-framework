@@ -659,6 +659,18 @@ gateway-loop = "this request came through a gateway already: a gateway does not 
 gateway-route-not-found = "there is no such route on this gateway"
 gateway-method-not-allowed = "this route does not take this method"
 
+# The relay's refusals (GW4a, ARCHITECTURE.md "The relay", "Errors"): the message of
+# each error body. No address, path, key or body text is in one.
+gateway-header-too-large = "the request head is larger than the gateway takes"
+gateway-too-many-requests = "the gateway has too many requests in flight: try again in a moment"
+gateway-invalid-body = "the request body is not a JSON object with one string model"
+gateway-request-timeout = "the request body took too long to arrive"
+gateway-request-too-large = "the request body is larger than the gateway takes"
+gateway-model-not-found = "no instance of this node serves this model"
+gateway-model-unavailable = "the model is served here, but no instance of it is up now: try again shortly"
+gateway-upstream-failed = "no answer came back from an instance: nothing was sent"
+gateway-upstream-timeout = "the instance sent nothing in time"
+
 # The gateway's bootstrap file and its service (GW3b, ARCHITECTURE.md "The gateway
 # (R11", "Bootstrap"): a refused file names its section or key, never its value.
 gateway-config-section = "gateway.ini: section [{0}] is not valid"

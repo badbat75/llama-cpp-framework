@@ -1,0 +1,611 @@
+//! The relay (ARCHITECTURE.md, "The relay"): the body read whole under its bounds,
+//! the model named in it, the backend chosen, one retry before any byte reached the
+//! client, and the answer streamed back as it arrives. The body goes up byte for
+//! byte; only the headers the design lists go either way.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::header::{
+    ACCEPT, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER, TRANSFER_ENCODING,
+};
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, Request, Response, StatusCode};
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Body as HttpBody, Bytes, Frame, SizeHint};
+use pai_core::strings::t;
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::Value;
+use tokio::sync::OwnedSemaphorePermit;
+use tokio::time::{Instant, Sleep};
+
+use crate::balance::{Choice, Slot};
+use crate::client::{self, Reply};
+use crate::line::RequestLine;
+use crate::probe::Outcome;
+use crate::router::{refusal, LOOP_HEADER};
+use crate::Shared;
+
+/// The most bytes of an answer kept to read its token counts from.
+const SNIFF_BYTES: usize = 1024 * 1024;
+
+/// What the relay reads of a request's body: the model it names and whether it
+/// asks for a stream.
+struct Head {
+    model: String,
+    stream: bool,
+}
+
+/// The value of `stream`: true only for the JSON `true`; any other value is read
+/// past without being kept.
+struct Flag(bool);
+
+impl<'de> Deserialize<'de> for Flag {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Flag, D::Error> {
+        struct FlagVisitor;
+        impl<'de> Visitor<'de> for FlagVisitor {
+            type Value = Flag;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+
+            fn visit_bool<E>(self, value: bool) -> Result<Flag, E> {
+                Ok(Flag(value))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+
+            fn visit_unit<E>(self) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Flag, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Flag(false))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Flag, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Flag(false))
+            }
+        }
+        deserializer.deserialize_any(FlagVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for Head {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Head, D::Error> {
+        struct HeadVisitor;
+        impl<'de> Visitor<'de> for HeadVisitor {
+            type Value = Head;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object with a string model")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Head, A::Error> {
+                let mut model: Option<String> = None;
+                let mut stream = false;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "model" if model.is_some() => {
+                            return Err(serde::de::Error::duplicate_field("model"))
+                        }
+                        "model" => model = Some(map.next_value()?),
+                        "stream" => stream = map.next_value::<Flag>()?.0,
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                let model = model.ok_or_else(|| serde::de::Error::missing_field("model"))?;
+                Ok(Head { model, stream })
+            }
+        }
+        deserializer.deserialize_map(HeadVisitor)
+    }
+}
+
+/// Why a request's body did not read.
+enum ReadError {
+    TooLarge,
+    Failed,
+}
+
+/// The body read into one growing buffer, up to `limit` bytes, reserved from the
+/// exact size the client declared (never more than the limit).
+async fn read_body(mut body: Body, limit: usize) -> Result<Bytes, ReadError> {
+    let declared = body.size_hint().exact().unwrap_or(0);
+    let mut bytes: Vec<u8> =
+        Vec::with_capacity(usize::try_from(declared).map_or(limit, |n| n.min(limit)));
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|_| ReadError::Failed)?;
+        if let Some(data) = frame.data_ref() {
+            if bytes.len() + data.len() > limit {
+                return Err(ReadError::TooLarge);
+            }
+            bytes.extend_from_slice(data);
+        }
+    }
+    Ok(Bytes::from(bytes.into_boxed_slice()))
+}
+
+/// Why no answer came from a backend.
+enum Refused {
+    NotListed,
+    NoneUp,
+    /// No connection gave an answer.
+    Failed,
+    Timeout,
+}
+
+/// Reads and relays one request that passed the checks before the body: answers
+/// with the backend's answer, or with the design's refusal.
+pub(crate) async fn forward(
+    shared: &Arc<Shared>,
+    mut line: RequestLine,
+    permit: OwnedSemaphorePermit,
+    parts: &Parts,
+    body: Body,
+) -> Response<Body> {
+    let limits = shared.limits;
+    let read = tokio::time::timeout(limits.body_time, read_body(body, limits.body_bytes)).await;
+    let bytes = match read {
+        Err(_) => {
+            return line.send(refusal(
+                StatusCode::REQUEST_TIMEOUT,
+                "invalid_request_error",
+                "request_timeout",
+                t("gateway-request-timeout"),
+            ))
+        }
+        Ok(Err(ReadError::TooLarge)) => {
+            return line.send(refusal(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "invalid_request_error",
+                "request_too_large",
+                t("gateway-request-too-large"),
+            ))
+        }
+        Ok(Err(ReadError::Failed)) => {
+            // The client's body ended with its connection: nobody reads this answer.
+            line.outcome = Some("client-closed");
+            return invalid_body();
+        }
+        Ok(Ok(bytes)) => bytes,
+    };
+    let Ok(head) = serde_json::from_slice::<Head>(&bytes) else {
+        return line.send(invalid_body());
+    };
+    line.stream = Some(head.stream);
+    line.model = Some(head.model.clone());
+    match connect(shared, &mut line, &head.model, parts, &bytes).await {
+        Ok((reply, slot)) => answer(line, reply, slot, permit, limits.first_byte),
+        Err(Refused::NotListed) => line.send(refusal(
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "model_not_found",
+            t("gateway-model-not-found"),
+        )),
+        Err(Refused::NoneUp) => line.send(refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable_error",
+            "model_unavailable",
+            t("gateway-model-unavailable"),
+        )),
+        Err(Refused::Failed) => upstream_failed(line),
+        Err(Refused::Timeout) => {
+            line.outcome = Some("upstream-error");
+            line.send(refusal(
+                StatusCode::GATEWAY_TIMEOUT,
+                "server_error",
+                "upstream_timeout",
+                t("gateway-upstream-timeout"),
+            ))
+        }
+    }
+}
+
+/// The backend's answer head, with the slot that counts it, after at most one
+/// failover (before any byte reached the client): on a failed connect, a
+/// connection lost before the head, or a 502 or 503 answer. The first try's 502 or
+/// 503 is kept (its slot released) and is the answer whenever the second try gives
+/// none of its own; a second 502 or 503 is relayed as it is. A timeout of the first
+/// try is not retried.
+async fn connect(
+    shared: &Arc<Shared>,
+    line: &mut RequestLine,
+    model: &str,
+    parts: &Parts,
+    body: &Bytes,
+) -> Result<(Reply, Slot), Refused> {
+    let limits = shared.limits;
+    let mut tried: Vec<String> = Vec::new();
+    let mut profile: Option<String> = None;
+    let mut held: Option<(Reply, String)> = None;
+    loop {
+        let chosen = match shared.choose(model, &tried, profile.as_deref()) {
+            Choice::Chosen(chosen) => chosen,
+            Choice::NotListed if tried.is_empty() => return Err(Refused::NotListed),
+            Choice::NoneUp if tried.is_empty() => return Err(Refused::NoneUp),
+            _ => return give_up(shared, line, held),
+        };
+        line.backend = Some(chosen.name.clone());
+        line.retried = Some(!tried.is_empty());
+        let request = upstream_request(parts, body).ok_or(Refused::Failed)?;
+        let opened = tokio::time::timeout(
+            limits.first_byte,
+            client::open(chosen.address, request, limits.connect),
+        )
+        .await;
+        let second = !tried.is_empty();
+        match opened {
+            Err(_) if held.is_some() => return give_up(shared, line, held),
+            Err(_) => return Err(Refused::Timeout),
+            Ok(Ok(reply)) if reply.status < 200 || framing_conflict(&reply) => {
+                if second {
+                    return give_up(shared, line, held);
+                }
+                return Err(Refused::Failed);
+            }
+            Ok(Ok(reply)) if second || !matches!(reply.status, 502 | 503) => {
+                return Ok((reply, chosen.slot))
+            }
+            Ok(Ok(reply)) => held = Some((reply, chosen.name.clone())),
+            Ok(Err(error)) => {
+                if error == client::Error::ConnectRefused {
+                    // The backend is down at once, as a refused probe says.
+                    shared.finish_probe(
+                        &chosen.name,
+                        chosen.address,
+                        chosen.generation,
+                        Outcome::Refused,
+                    );
+                }
+                if second {
+                    return give_up(shared, line, held);
+                }
+            }
+        }
+        tried.push(chosen.name);
+        profile = Some(chosen.profile);
+    }
+}
+
+/// The first try's 502 or 503 answer, if it had one, counted in flight again; else
+/// nothing came back.
+fn give_up(
+    shared: &Arc<Shared>,
+    line: &mut RequestLine,
+    held: Option<(Reply, String)>,
+) -> Result<(Reply, Slot), Refused> {
+    let (reply, name) = held.ok_or(Refused::Failed)?;
+    let slot = shared.occupy(&name);
+    line.backend = Some(name);
+    line.retried = Some(true);
+    Ok((reply, slot))
+}
+
+/// An answer that carries both a length and a transfer encoding: its end cannot be
+/// told (RFC 9112, 6.3), so it is no answer.
+fn framing_conflict(reply: &Reply) -> bool {
+    reply.headers.contains_key(CONTENT_LENGTH) && reply.headers.contains_key(TRANSFER_ENCODING)
+}
+
+fn invalid_body() -> Response<Body> {
+    refusal(
+        StatusCode::BAD_REQUEST,
+        "invalid_request_error",
+        "invalid_body",
+        t("gateway-invalid-body"),
+    )
+}
+
+/// The 502 for a request no backend answered: nothing was sent to the client.
+fn upstream_failed(mut line: RequestLine) -> Response<Body> {
+    line.outcome = Some("upstream-error");
+    line.send(refusal(
+        StatusCode::BAD_GATEWAY,
+        "server_error",
+        "upstream_failed",
+        t("gateway-upstream-failed"),
+    ))
+}
+
+/// The request a backend gets: the same body, and of the client's headers only
+/// `Content-Type` and `Accept`, with the loop guard. `client::open` sets `Host` to
+/// the backend's address and hyper sets the length.
+fn upstream_request(parts: &Parts, body: &Bytes) -> Option<Request<Full<Bytes>>> {
+    let mut request = Request::post(parts.uri.path())
+        .header(LOOP_HEADER, "1")
+        .body(Full::new(body.clone()))
+        .ok()?;
+    for name in [CONTENT_TYPE, ACCEPT] {
+        if let Some(value) = parts.headers.get(&name) {
+            request.headers_mut().insert(name, value.clone());
+        }
+    }
+    Some(request)
+}
+
+/// The client's answer: the backend's status, `Content-Type` and `Retry-After`,
+/// `Cache-Control: no-store`, and the body as it arrives, each frame due within
+/// `idle` of the last.
+fn answer(
+    mut line: RequestLine,
+    reply: Reply,
+    slot: Slot,
+    permit: OwnedSemaphorePermit,
+    idle: Duration,
+) -> Response<Body> {
+    let Ok(status) = StatusCode::from_u16(reply.status) else {
+        return upstream_failed(line);
+    };
+    line.status = Some(reply.status);
+    if reply.status >= 500 {
+        line.outcome = Some("upstream-error");
+    }
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = status;
+    for name in [CONTENT_TYPE, RETRY_AFTER] {
+        if let Some(value) = reply.headers.get(&name) {
+            response.headers_mut().insert(name, value.clone());
+        }
+    }
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let events = reply
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|text| text.starts_with("text/event-stream"));
+    *response.body_mut() = Body::new(Relayed {
+        reply,
+        line,
+        ended: false,
+        idle: Box::pin(tokio::time::sleep(idle)),
+        bound: idle,
+        sniff: Sniff::new(events),
+        _slot: slot,
+        _permit: permit,
+    });
+    response
+}
+
+/// The answer's body: the backend's, frame by frame. It owns what the request
+/// holds (the connection, the place, the slot, the log line), so each is released
+/// when the body ends or is dropped.
+struct Relayed {
+    reply: Reply,
+    line: RequestLine,
+    /// The backend's body ended: a body with no length never says so by itself.
+    ended: bool,
+    /// Runs out when no frame has come for `bound`.
+    idle: Pin<Box<Sleep>>,
+    bound: Duration,
+    sniff: Sniff,
+    _slot: Slot,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl HttpBody for Relayed {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, std::io::Error>>> {
+        let this = &mut *self;
+        match Pin::new(&mut this.reply.body).poll_frame(cx) {
+            Poll::Ready(Some(Ok(frame))) => {
+                this.idle.as_mut().reset(Instant::now() + this.bound);
+                if let Some(data) = frame.data_ref() {
+                    this.sniff.push(data);
+                    if this.line.first_byte_ms.is_none() && this.sniff.content {
+                        this.line.first_byte_ms = Some(this.line.started.elapsed().as_millis());
+                    }
+                }
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Ready(Some(Err(error))) => {
+                this.line.outcome = Some("upstream-error");
+                Poll::Ready(Some(Err(std::io::Error::other(error))))
+            }
+            Poll::Ready(None) => {
+                this.ended = true;
+                Poll::Ready(None)
+            }
+            Poll::Pending => {
+                if this.idle.as_mut().poll(cx).is_ready() {
+                    this.line.outcome = Some("upstream-error");
+                    let timed_out = std::io::ErrorKind::TimedOut;
+                    return Poll::Ready(Some(Err(timed_out.into())));
+                }
+                Poll::Pending
+            }
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.reply.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.reply.body.size_hint()
+    }
+}
+
+impl Drop for Relayed {
+    /// A body that reached its end finishes the line with the tokens it carried;
+    /// one dropped before is a client that left (or a stop).
+    fn drop(&mut self) {
+        if self.ended || self.reply.body.is_end_stream() {
+            self.line.finished = true;
+            let counts = self.sniff.counts();
+            self.line.prompt_tokens = counts.prompt;
+            self.line.completion_tokens = counts.completion;
+        }
+    }
+}
+
+/// The token counts an answer names: each is known on its own.
+#[derive(Default, Clone, Copy)]
+struct Counts {
+    prompt: Option<u64>,
+    completion: Option<u64>,
+}
+
+impl Counts {
+    /// Takes the counts `newer` names over the ones held.
+    fn take(&mut self, newer: Counts) {
+        self.prompt = newer.prompt.or(self.prompt);
+        self.completion = newer.completion.or(self.completion);
+    }
+}
+
+/// What is kept of an answer to read its token counts and to tell its first byte:
+/// the whole of a JSON answer (up to a bound), the events of a stream one line at a
+/// time.
+struct Sniff {
+    events: bool,
+    /// A JSON answer so far, or the stream's line in progress.
+    kept: Vec<u8>,
+    /// The JSON answer passed its bound, or the stream's line is being skipped.
+    over: bool,
+    counts: Counts,
+    /// A byte that is not part of an SSE comment has come.
+    content: bool,
+    /// The next byte starts a line, or the line in progress is a comment.
+    at_start: bool,
+    in_comment: bool,
+}
+
+impl Sniff {
+    fn new(events: bool) -> Sniff {
+        Sniff {
+            events,
+            kept: Vec::new(),
+            over: false,
+            counts: Counts::default(),
+            content: false,
+            at_start: true,
+            in_comment: false,
+        }
+    }
+
+    fn push(&mut self, data: &[u8]) {
+        if !self.events {
+            self.content |= !data.is_empty();
+            if !self.over {
+                self.kept.extend_from_slice(data);
+                if self.kept.len() > SNIFF_BYTES {
+                    self.over = true;
+                    self.kept = Vec::new();
+                }
+            }
+            return;
+        }
+        for &byte in data {
+            if byte == b'\n' {
+                self.end_line();
+                continue;
+            }
+            if self.at_start {
+                self.at_start = false;
+                self.in_comment = byte == b':';
+            }
+            if !self.in_comment && byte != b'\r' {
+                self.content = true;
+            }
+            if self.over {
+                continue;
+            }
+            if self.kept.len() >= SNIFF_BYTES {
+                self.over = true;
+                self.kept = Vec::new();
+            } else {
+                self.kept.push(byte);
+            }
+        }
+    }
+
+    /// A stream's line is complete: an event that may hold counts is read.
+    fn end_line(&mut self) {
+        let line = std::mem::take(&mut self.kept);
+        if !self.over {
+            if let Some(data) = line.strip_prefix(b"data:") {
+                let holds = |word: &[u8]| data.windows(word.len()).any(|w| w == word);
+                if holds(b"usage") || holds(b"timings") {
+                    self.counts.take(counts_of(data));
+                }
+            }
+        }
+        self.over = false;
+        self.at_start = true;
+        self.in_comment = false;
+    }
+
+    /// The counts the answer named: a JSON answer's, or the stream's latest.
+    fn counts(&self) -> Counts {
+        if self.events {
+            self.counts
+        } else if self.over {
+            Counts::default()
+        } else {
+            counts_of(&self.kept)
+        }
+    }
+}
+
+/// The token counts of one JSON value: its `usage` (or the `usage` of its
+/// `response`, in the events of `/v1/responses`), in either spelling, else
+/// llama-server's `timings`.
+fn counts_of(json: &[u8]) -> Counts {
+    let Ok(value) = serde_json::from_slice::<Value>(json) else {
+        return Counts::default();
+    };
+    let number =
+        |object: &Value, keys: &[&str]| keys.iter().find_map(|key| object.get(*key)?.as_u64());
+    let usage = [
+        value.get("usage"),
+        value.get("response").and_then(|r| r.get("usage")),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|usage| usage.is_object());
+    let mut counts = Counts::default();
+    if let Some(usage) = usage {
+        counts.prompt = number(usage, &["prompt_tokens", "input_tokens"]);
+        counts.completion = number(usage, &["completion_tokens", "output_tokens"]);
+    }
+    if let Some(timings) = value.get("timings") {
+        counts.prompt = counts.prompt.or_else(|| {
+            number(timings, &["prompt_n"])?.checked_add(number(timings, &["cache_n"]).unwrap_or(0))
+        });
+        counts.completion = counts
+            .completion
+            .or_else(|| number(timings, &["predicted_n"]));
+    }
+    counts
+}

@@ -24,10 +24,13 @@ axum = "0.8.9"
 tokio = { version = "1.54", features = ["rt-multi-thread", "net", "macros", "time", "sync", "io-util", "signal"] }
 # The `/v1/models` body and the request log line.
 serde_json = "1"
-# The probes' and the relay's HTTP client: hyper's http1 client over a tokio
-# TcpStream, its body read through http-body-util (ARCHITECTURE.md, "The relay").
-hyper = { version = "1", features = ["client", "http1"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
+# The request head's visitor (relay.rs): the one `model`, read without parsing the body.
+serde = "1"
+# The probes' and the relay's HTTP client (hyper's http1 client over a tokio
+# TcpStream) and the listener's own serve loop (hyper's http1 server): ARCHITECTURE.md,
+# "The relay" and "The listener".
+hyper = { version = "1", features = ["client", "server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 http-body-util = "0.1.5"
 
 [dev-dependencies]
