@@ -138,7 +138,10 @@ function tableOf(main: HTMLElement): Promise<HTMLElement> {
  *  of what the row reads. */
 function rowsOf(t: HTMLElement): string[][] {
   return [...t.querySelectorAll('tbody tr')].map((row) =>
-    [...row.querySelectorAll('td')].map((c) => {
+    [...row.querySelectorAll('td')].map((c, i) => {
+      // The first cell is the id's link: its text, not the tags folded under it.
+      const link = i === 0 ? c.querySelector('a') : null
+      if (link) return (link.textContent ?? '').trim()
       const clone = c.cloneNode(true) as HTMLElement
       for (const b of clone.querySelectorAll('button')) b.remove()
       return (clone.textContent ?? '').trim()

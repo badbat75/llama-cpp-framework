@@ -173,8 +173,7 @@ export const EN: Record<string, string> = {
   'instance-profiles-new': 'New instance profile',
   'instance-profiles-new-title': 'New instance profile',
   'instance-profile-name': 'Name',
-  'instance-profile-name-hint':
-    'Letters, digits, ., _ and -. It cannot be changed later.',
+  'instance-profile-name-hint': '1 to 64 characters, without ; or #.',
   'instance-profile-server-choose': 'Choose a server profile',
   'instance-profile-no-server': 'Create a server profile first.',
   'api-instance-profile-name-taken':
@@ -301,12 +300,15 @@ export const EN: Record<string, string> = {
   'server-profiles-new': 'New server profile',
   'server-profiles-new-title': 'New server profile',
   'server-profile-name': 'Name',
-  'server-profile-name-hint':
-    '1 to 32 characters: a-z, 0-9 and -, starting with a letter or a digit. It names the file server@<name>.ini and cannot be changed later.',
+  'server-profile-name-hint': '1 to 64 characters, without ; or #.',
   'create-button': 'Create',
   'create-cancel': 'Cancel',
   'create-creating': 'Creating…',
   'field-error-required': 'Enter a value.',
+  'api-profile-bad-name':
+    'A name has 1 to 64 characters and no control character.',
+  'api-profile-name-taken':
+    'There is already a profile named {0} (names are compared without letter case). Pick another name.',
   'create-unknown':
     'The manager did not answer in time, so it may or may not have been created. The list shows it if it was.',
   'server-profile-delete': 'Delete server profile',
@@ -712,10 +714,10 @@ export const EN: Record<string, string> = {
   'model-profiles-new': 'New model profile',
   'model-profiles-new-title': 'New model profile',
   'model-profiles-new-note':
-    'A new model profile starts switched off and given to no instance.',
+    'A new model profile is listed by no instance profile until you add it to one.',
   'model-profile-name': 'Name',
   'model-profile-name-hint':
-    "Letters, digits, '.', '-' and '_'. It is the model's name for clients such as OpenCode, and cannot be changed here later.",
+    "Letters, digits, '.', '-' and '_'. Clients such as OpenCode ask for the model by this name.",
   'model-profile-start-from': 'Start from',
   'model-source-file': 'A model file',
   'model-source-copy': 'A copy of another model profile',
@@ -740,7 +742,7 @@ export const EN: Record<string, string> = {
   'instance-profile-copy-choose': 'Choose an instance profile',
   'model-profile-copy-from': 'Model profile to copy',
   'model-profile-copy-hint':
-    'Every setting of that profile is copied, comments included. Its instances are not: the copy is given to no instance and starts switched off.',
+    'Every setting of that profile is copied, comments included. No instance profile lists the copy until you add it to one.',
   'model-profile-copy-choose': 'Choose a model profile',
   'field-error-choose': 'Choose one.',
   // 22P: the picker's file half. `model-files-truncated` is the 2026-11-25
@@ -1388,6 +1390,12 @@ export function en(key: string, ...args: string[]): string {
 
 /** The reply's `user`, no role: the words the banner must stop showing (criterion 4). */
 export const ROLE_WORDS = ['Administrator', 'User']
+
+/** The id a create answers by default (28 V2e): the body's `id`, else its `name`. */
+function createdId(body: unknown): string {
+  const b = (body ?? {}) as { id?: string; name?: string }
+  return b.id ?? b.name ?? ''
+}
 
 export function reply(status: number, body?: unknown): Response {
   if (status === 204) return new Response(null, { status })
@@ -3040,7 +3048,7 @@ export function fakeBff(options: BffOptions = {}) {
       return Promise.resolve(
         options.modelProfileCreate
           ? options.modelProfileCreate(body, n, init)
-          : reply(201, { id: (body as { id?: string })?.id ?? '' }),
+          : reply(201, { id: createdId(body) }),
       )
     }
     // 28 V1e: the names of the three pools in one answer. The answer follows
@@ -3093,7 +3101,7 @@ export function fakeBff(options: BffOptions = {}) {
       return Promise.resolve(
         options.serverProfileCreate
           ? options.serverProfileCreate(body, n, init)
-          : reply(201, { id: (body as { id?: string })?.id ?? '' }),
+          : reply(201, { id: createdId(body) }),
       )
     }
     if (route === 'POST /api/profiles/instance') {
@@ -3103,7 +3111,7 @@ export function fakeBff(options: BffOptions = {}) {
       return Promise.resolve(
         options.instanceProfileCreate
           ? options.instanceProfileCreate(body, n, init)
-          : reply(201, { id: (body as { id?: string })?.id ?? '' }),
+          : reply(201, { id: createdId(body) }),
       )
     }
     // The writes of the profile's page (brief 26, 26.6 and 26.8;

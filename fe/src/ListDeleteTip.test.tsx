@@ -709,15 +709,15 @@ test('22 D4.21: the row delete of both lists is the trash can in a button carryi
   }
 })
 
-test('22 D4.21: the sheet makes every .ot-add a 40 px round outlined button (border-radius: var(--radius-pill)) and gives the hover, only while the button can act, a --surface fill on every .ot-add and --danger for the icon and the edge of .ot-add.ot-delete', () => {
+test('22 D4.21: the sheet makes every .ot-add a 2.5rem round outlined button (border-radius: var(--radius-pill)) and gives the hover, only while the button can act, a --surface fill on every .ot-add and --danger for the icon and the edge of .ot-add.ot-delete', () => {
   const add = declsOf('.ot-add')
   expect(
     add.length,
     'the shared icon button has rules in the sheet',
   ).toBeGreaterThan(0)
-  expect(values(add, 'width'), 'the 40 px box').toEqual(['40px'])
+  expect(values(add, 'width'), 'the 2.5rem box').toEqual(['2.5rem'])
   expect(values(add, 'min-height'), 'and never shorter (2.5.8)').toEqual([
-    '40px',
+    '2.5rem',
   ])
   expect(
     values(add, 'border-radius'),

@@ -566,7 +566,7 @@ test('22 P.9, C.5: checking a quant sets the field text to its value["hf-repo"] 
   type(boxIn(form, en('model-profile-name')), 'New-Model')
   press(buttonIn(form, 'create-button'))
   expect(posts(bff)[0]!.body, 'the pick is the pair of the contract').toEqual({
-    id: 'New-Model',
+    name: 'New-Model',
     values: {
       'hf-repo': SHARED_ROW.value['hf-repo'],
       'hf-file': SHARED_ROW.value['hf-file'],
@@ -576,7 +576,7 @@ test('22 P.9, C.5: checking a quant sets the field text to its value["hf-repo"] 
   await flushTasks()
 })
 
-test('22 C.5: the Hugging Face pick sends POST /api/profiles/model with the trimmed id and values hf-repo of the pick, and the 201 goes to the new profile page with its h1 focused', async () => {
+test('22 C.5: the Hugging Face pick sends POST /api/profiles/model with the trimmed name and values hf-repo of the pick, and the 201 goes to the new profile page with its h1 focused', async () => {
   const gate = deferred()
   const { bff, main } = await loaded({ modelProfileCreate: () => gate.promise })
   const form = await openHf(main)
@@ -587,7 +587,7 @@ test('22 C.5: the Hugging Face pick sends POST /api/profiles/model with the trim
   type(boxIn(form, en('model-profile-name')), '  New-Model  ')
   press(buttonIn(form, 'create-button'))
   expect(posts(bff)[0]!.body, 'the body of the contract').toEqual({
-    id: 'New-Model',
+    name: 'New-Model',
     values: { 'hf-repo': DEFAULT_ROW.value['hf-repo'] },
   })
   gate.resolve(reply(201, { id: 'New-Model' }))

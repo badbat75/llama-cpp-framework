@@ -20,6 +20,7 @@ import { flushSync } from 'react-dom'
 import {
   apiError,
   call,
+  isRecord,
   sessionEnded,
   sessionRevoked,
   type Reply,
@@ -31,7 +32,7 @@ import { useNames } from './names.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
-import { refusalOf, type RefusalTable } from './refusal.ts'
+import { isNameRefusal, refusalOf, type RefusalTable } from './refusal.ts'
 import {
   CopyField,
   copyOptions,
@@ -344,6 +345,9 @@ function Body({
                         <a href={serverProfileHref(p.id)}>
                           {name ?? t('name-unread')}
                         </a>
+                        {p.tags.length > 0 && (
+                          <span className="muted">{p.tags.join(', ')}</span>
+                        )}
                       </td>
                       <td>{p.tags.join(', ')}</td>
                       <td>
@@ -461,6 +465,12 @@ const CREATE_REFUSALS: RefusalTable = {
     switch (key) {
       case 'server-profile-bad-id':
         return t('api-server-profile-bad-id', ...args)
+      case 'profile-bad-name':
+        return t('api-profile-bad-name', ...args)
+      case 'profile-name-taken':
+        return t('api-profile-name-taken', ...args)
+      case 'comment-markers':
+        return t('api-comment-markers', ...args)
       case 'not-whole-number-in-range':
         return t('api-not-whole-number-in-range', ...args)
       case 'unknown-engine':
@@ -565,6 +575,15 @@ function CreateForm({
   // The sign-in in the form's dialog (17b.5: a 401 answers in the form).
   const [asking, setAsking] = useState(false)
   const [sent, setSent] = useState(false)
+  // Gone before the names read answered: the page does not move (28 V2e.3).
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  const names = useNames()
 
   // The focus moves to Name when the form opens (17b.1).
   useEffect(() => {
@@ -593,6 +612,7 @@ function CreateForm({
 
   async function send(id: string, copyOf: string | null) {
     sendingRef.current = true
+    const hashAtSend = window.location.hash
     setSent(true)
     setAlert(null)
     setStatus(t('create-creating'))
@@ -603,24 +623,40 @@ function CreateForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           copyOf === null
-            ? { engine: 'llama.cpp', id }
-            : { engine: 'llama.cpp', id, from: copyOf },
+            ? { engine: 'llama.cpp', name: id }
+            : { engine: 'llama.cpp', name: id, from: copyOf },
         ),
       })
     } catch {
       answer = undefined
     }
+    const reply = answer
+    const made =
+      reply?.status === 201 && isRecord(reply.body) ? reply.body.id : undefined
+    if (typeof made === 'string' && made !== '') {
+      // The names are read before the page moves (28 V2e.3): a failed read still
+      // goes on, and the form stays in its sending state until then.
+      await names.read().catch(() => false)
+      // A hash moved while the names were read is a page change the unmount has
+      // not reached yet (the hashchange event comes after this read answers).
+      if (!alive.current || window.location.hash !== hashAtSend) {
+        sendingRef.current = false
+        return
+      }
+      window.location.hash = serverProfileHref(made)
+      return
+    }
     sendingRef.current = false
     setSent(false)
     setStatus('')
-    const reply = answer
     if (reply === undefined) {
       setAlert({ text: t('request-failed'), signIn: false })
       return
     }
     if (reply.status === 201) {
-      // The new profile's page, whose h1 takes the focus (17b.4).
-      window.location.hash = serverProfileHref(id)
+      // A reply with no id is unknown, as a timeout is (28 V2e.3).
+      setAlert({ text: t('create-unknown'), signIn: false })
+      onReload()
       return
     }
     if (sessionEnded(reply)) {
@@ -640,7 +676,11 @@ function CreateForm({
       return
     }
     const refusal = refusalOf(reply.body, CREATE_REFUSALS)
-    if (refusal !== undefined && refusal.field === 'id') {
+    if (
+      refusal !== undefined &&
+      (refusal.key === 'comment-markers' ||
+        isNameRefusal(refusal.key, refusal.field))
+    ) {
       // The text is in the DOM, and names the field, before the focus lands (17b review D1).
       flushSync(() => setErrors({ id: refusal.text }))
       document.getElementById(nameId)?.focus()
@@ -821,9 +861,7 @@ function CreateField({
         <input
           id={id}
           type="text"
-          className="mono"
           spellCheck={false}
-          autoCapitalize="off"
           autoCorrect="off"
           autoComplete="off"
           inputMode={inputMode}

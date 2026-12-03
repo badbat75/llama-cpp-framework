@@ -16,6 +16,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -176,7 +177,8 @@ test('16 17a.5: a link server-profile-back to #/profiles/server sits before the 
   expect(before(back, h1), 'the link is before the h1').toBe(true)
   expect(document.activeElement, 'the h1 takes the focus').toBe(h1)
   expect(h1.getAttribute('tabindex'), 'so it is focusable').toBe('-1')
-  expect(document.title).toBe(en('page-title', 'default'))
+  // The title follows the h1 after the read, so it is awaited, not read at once.
+  await waitFor(() => expect(document.title).toBe(en('page-title', 'default')))
 })
 
 test('16 17a.5 (as 22 D4.9 amends it): after the h1, with the status row of 22 D2.8 gone, a dl.assets row server-profiles-column-used-by holds the document’s instance profiles as links to their pages (26.16), before the h2', async () => {

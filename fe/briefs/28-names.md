@@ -254,8 +254,10 @@ The states of V2d.9, and what the stub needs:
 - `check.js`: a `PROFILE_NAME_EDIT` selector as `NAME_EDIT`, on `profile-name-edit`; the reset query of
   `load` gains `pname=short`; and the two states:
   - `model-profile-rename`: `set: 'session=admin&pname=long'`, `hash: '#/profiles/model/' +` the stub's
-    model id; `expect`: `#page-heading` with `LONG_POOL_NAME`, and `PROFILE_NAME_EDIT`; `open`: click
-    `PROFILE_NAME_EDIT`, then `main .instance-name-form p.field-hint[id$="-warning"]`.
+    model id; `expect`: `#page-heading` with `LONG_POOL_NAME`, and `PROFILE_NAME_EDIT`; `opens`: click
+    `PROFILE_NAME_EDIT`, then `main .instance-name-form input`; fill `main .instance-name-form input` with
+    a valid changed name of 64 characters, then
+    `main .instance-name-form p.field-hint[id$="-warning"]`.
   - `server-profile-rename-taken`: `set: 'session=admin&pname=long'`,
     `hash: '#/profiles/server/default'`; `expect`: the same two; `opens`: click `PROFILE_NAME_EDIT`, then
     `main .instance-name-form input`; fill `main .instance-name-form input` with `fast`; click

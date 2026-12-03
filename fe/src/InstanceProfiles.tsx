@@ -32,7 +32,7 @@ import { useNames } from './names.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
-import { refusalOf, type RefusalTable } from './refusal.ts'
+import { isNameRefusal, refusalOf, type RefusalTable } from './refusal.ts'
 import {
   CopyField,
   copyOptions,
@@ -534,10 +534,6 @@ function Body({
   )
 }
 
-/** The id an instance profile name accepts: the shape `api-invalid-instance-
- *  profile-id` describes, the check of 26.4. */
-const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
-
 /** The create answers with the words of its own keys; each key is one literal
  *  t() call, as every page's table is (17b.5). The field a refusal marks is the
  *  one the reply names, so the table names none. */
@@ -546,10 +542,18 @@ const CREATE_REFUSALS: RefusalTable = {
     switch (key) {
       case 'invalid-instance-profile-id':
         return t('api-invalid-instance-profile-id', ...args)
+      case 'profile-bad-name':
+        return t('api-profile-bad-name', ...args)
+      case 'profile-name-taken':
+        return t('api-profile-name-taken', ...args)
+      case 'comment-markers':
+        return t('api-comment-markers', ...args)
       case 'instance-profile-name-taken':
         return t('api-instance-profile-name-taken', ...args)
       case 'no-instance-profile-named':
         return t('api-no-instance-profile-named', ...args)
+      case 'no-server-profile-named':
+        return t('api-no-server-profile-named', ...args)
       default:
         return undefined
     }
@@ -633,7 +637,7 @@ function CreateForm({
 }: {
   nameId: string
   serverId: string
-  /** The pool's rows: a Name the pool has letter case aside is taken (26.4). */
+  /** The pool's rows: the copy choice shows only when there is one (26.4). */
   rows: InstanceProfile[]
   /** The server profiles to choose from. */
   servers: string[]
@@ -666,6 +670,14 @@ function CreateForm({
   // The sign-in in the form's dialog (17b.5: a 401 answers in the form).
   const [asking, setAsking] = useState(false)
   const [sent, setSent] = useState(false)
+  // Gone before the names read answered: the page does not move (28 V2e.3).
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   // The note of a pool with nothing to choose (26.4): the create moves the focus
   // to its link, the control that answers the choose check (IP6a review R3).
   const noteRef = useRef<HTMLParagraphElement>(null)
@@ -678,9 +690,9 @@ function CreateForm({
   /** The create, the client checks first (26.4, in the CP.3 order the IP6a
    *  review R3 reads): an empty Name first, also when the pool has nothing to
    *  choose; then no server profile chosen, when there is a pool to choose
-   *  from; then a Name that is no id; then a Name the pool has letter case
-   *  aside; then no server profile chosen from that pool. Each answers in the
-   *  status line and under its field, and the focus goes to the control that
+   *  from; then no server profile chosen from that pool. The Name is sent as
+   *  typed; the manager answers its refusals (28 V2e.2). Each answers under its
+   *  field, and the focus goes to the control that
    *  answers the check, after its words rendered (17b review D1): the name
    *  input, the select, and for a pool with nothing to choose the note's link
    *  to the server profiles, the control that does answer it. */
@@ -695,10 +707,6 @@ function CreateForm({
       // The pool has nothing to choose (26.4): Create answers the choose check,
       // the server profile being the one thing the profile cannot do without.
       next.server = t('field-error-choose')
-    else if (!ID_SHAPE.test(id))
-      next.id = t('api-invalid-instance-profile-id', id)
-    else if (rows.some((row) => row.id.toLowerCase() === id.toLowerCase()))
-      next.id = t('api-instance-profile-name-taken', id)
     else if (copying && from === '') next.from = t('field-error-choose')
     else if (!copying && chosen === '') next.server = t('field-error-choose')
     if (
@@ -713,10 +721,7 @@ function CreateForm({
     }
     // The words are in the DOM, and name the field, before the focus lands
     // (17b review D1).
-    flushSync(() => {
-      setErrors(next)
-      setStatus(next.id ?? next.server ?? '')
-    })
+    flushSync(() => setErrors(next))
     const note =
       next.server !== undefined && servers.length === 0
         ? noteRef.current?.querySelector('a')
@@ -738,6 +743,7 @@ function CreateForm({
     id: string,
     start: { server: string } | { from: string },
   ) {
+    const hashAtSend = window.location.hash
     sendingRef.current = true
     setSent(true)
     setAlert(null)
@@ -747,22 +753,38 @@ function CreateForm({
       answer = await call('/api/profiles/instance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, ...start }),
+        body: JSON.stringify({ name: id, ...start }),
       })
     } catch {
       answer = undefined
     }
+    const reply = answer
+    const made =
+      reply?.status === 201 && isRecord(reply.body) ? reply.body.id : undefined
+    if (typeof made === 'string' && made !== '') {
+      // The names are read before the page moves (28 V2e.3): a failed read still
+      // goes on, and the form stays in its sending state until then.
+      await poolNames.read().catch(() => false)
+      // A hash moved while the names were read is a page change the unmount has
+      // not reached yet (the hashchange event comes after this read answers).
+      if (!alive.current || window.location.hash !== hashAtSend) {
+        sendingRef.current = false
+        return
+      }
+      window.location.hash = instanceProfileHref(made)
+      return
+    }
     sendingRef.current = false
     setSent(false)
     setStatus('')
-    const reply = answer
     if (reply === undefined) {
       setAlert({ text: t('request-failed'), signIn: false })
       return
     }
     if (reply.status === 201) {
-      // The new profile's page, whose h1 takes the focus (26.4).
-      window.location.hash = instanceProfileHref(id)
+      // A reply with no id is unknown, as a timeout is (28 V2e.3).
+      setAlert({ text: t('create-unknown'), signIn: false })
+      onReload()
       return
     }
     if (sessionEnded(reply)) {
@@ -782,19 +804,17 @@ function CreateForm({
       return
     }
     const refusal = refusalOf(reply.body, CREATE_REFUSALS)
-    if (refusal !== undefined && refusal.field === 'id') {
-      flushSync(() => {
-        setErrors({ id: refusal.text })
-        setStatus(refusal.text)
-      })
+    if (
+      refusal !== undefined &&
+      (refusal.key === 'comment-markers' ||
+        isNameRefusal(refusal.key, refusal.field))
+    ) {
+      flushSync(() => setErrors({ id: refusal.text }))
       document.getElementById(nameId)?.focus()
       return
     }
     if (refusal !== undefined && refusal.field === 'server') {
-      flushSync(() => {
-        setErrors({ server: refusal.text })
-        setStatus(refusal.text)
-      })
+      flushSync(() => setErrors({ server: refusal.text }))
       document.getElementById(serverId)?.focus()
       return
     }
@@ -1020,9 +1040,7 @@ function NameField({
         <input
           id={id}
           type="text"
-          className="mono"
           spellCheck={false}
-          autoCapitalize="off"
           autoCorrect="off"
           autoComplete="off"
           {...(error === undefined

@@ -197,10 +197,10 @@ test('22 C.3: Cancel closes the form, clears every field, error and alert, sets 
   const opener = newButton(main)
   let form = await openForm(main)
   const name = boxIn(form, en('model-profile-name'))
-  type(name, 'Qwen3-27B')
+  type(name, '')
   // A page check leaves an error to clear.
   press(buttonIn(form, 'create-button'))
-  await within(form).findByText(en('api-model-profile-name-taken', 'Qwen3-27B'))
+  await within(form).findByText(en('field-error-required'))
   press(buttonIn(form, 'create-cancel'))
   expect(within(main).queryByRole('form'), 'the form is gone').toBeNull()
   expect(opener.getAttribute('aria-expanded'), 'the + is closed').toBe('false')
@@ -210,7 +210,7 @@ test('22 C.3: Cancel closes the form, clears every field, error and alert, sets 
   form = await openForm(main)
   expect(boxIn(form, en('model-profile-name')).value, 'Name is empty').toBe('')
   expect(
-    within(form).queryByText(en('api-model-profile-name-taken', 'Qwen3-27B')),
+    within(form).queryByText(en('field-error-required')),
     'the error is gone',
   ).toBeNull()
   expect(alertTexts(form), 'the alert is gone').toEqual([])
@@ -317,8 +317,11 @@ test('22 P.1: the picker is a fieldset named model-profile-start-from whose radi
 
 // ── 22 C.2: the copy choice ─────────────────────────────────────────────
 
-test('22 C.2: the copy choice shows the model-profile-copy-from field with its hint, a native select whose first option is model-profile-copy-choose with value "" selected on opening, then every id of the list the page last read in the list file order, each option text the id alone', async () => {
-  const { main } = await loaded()
+test('22 C.2: the copy choice shows the model-profile-copy-from field with its hint, a native select whose first option is model-profile-copy-choose with value "" selected on opening, then every id of the list the page last read in the list file order, each option text the profile’s name (28 V2e.2)', async () => {
+  const names = Object.fromEntries(LIST.map((p) => [p.id, `Name of ${p.id}`]))
+  const { main } = await loaded({
+    profileNames: { server: {}, instance: {}, model: names },
+  })
   const form = await openForm(main)
   press(radioIn(form, 'model-source-copy'))
   const label = within(form).getByText(en('model-profile-copy-from'))
@@ -340,8 +343,8 @@ test('22 C.2: the copy choice shows the model-profile-copy-from field with its h
   expect(select.value, 'selected on opening').toBe('')
   expect(
     [...select.options].slice(1).map((o) => o.textContent?.trim()),
-    'each option text is the id alone',
-  ).toEqual(LIST.map((p) => p.id))
+    'each option text is the profile name',
+  ).toEqual(LIST.map((p) => `Name of ${p.id}`))
   expect(
     [...select.options].slice(1).map((o) => o.value),
     'each option value is the id',

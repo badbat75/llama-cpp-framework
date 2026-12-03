@@ -394,7 +394,7 @@ test('16 17f2.1: the title row is the h1 and, right after it, the pencil: an ari
   ).toMatch(/\|\s*'pencil'/)
 })
 
-test('16 17f2.1 (the sheet): the pencil is drawn by the icon-button rule the list’s + uses: a 40 px square with the --control outline, never shrinking, sharing that rule, and --space-2 from the heading’s text', async () => {
+test('16 17f2.1 (the sheet): the pencil is drawn by the icon-button rule the list’s + uses: a 2.5rem square with the --control outline, never shrinking, sharing that rule, and --space-2 from the heading’s text', async () => {
   // "Share the class or the rule, not a copy" (17b2.2, fe/DESIGN.md "Icon
   // buttons of a list"): the declarations that reach the pencil are the list
   // +’s look, and the rule that gives them styles `.ot-add` too. The 40 by 40
@@ -402,23 +402,26 @@ test('16 17f2.1 (the sheet): the pencil is drawn by the icon-button rule the lis
   const { main } = await openPage()
   const button = pencil(main)
   const at = merged(stylesFor(button))
-  expect(norm(at['width'] ?? ''), 'the pencil is 40 px wide').toBe('40px')
-  expect(norm(at['min-height'] ?? ''), 'and at least 40 px high').toBe('40px')
+  expect(norm(at['width'] ?? ''), 'the pencil is 2.5rem wide').toBe('2.5rem')
+  expect(norm(at['min-height'] ?? ''), 'and at least 2.5rem high').toBe(
+    '2.5rem',
+  )
   expect(
     norm(at['border'] ?? ''),
     'with the --control outline of the list’s icon button',
   ).toBe('var(--border-w) solid var(--control)')
   expect(
-    norm(at['flex'] ?? '') === 'none' || norm(at['min-width'] ?? '') === '40px',
-    'it never shrinks below 40 px (17f2.9): flex: none, or a 40 px min-width',
+    norm(at['flex'] ?? '') === 'none' ||
+      norm(at['min-width'] ?? '') === '2.5rem',
+    'it never shrinks below 2.5rem (17f2.9): flex: none, or a 2.5rem min-width',
   ).toBe(true)
   // The one rule, not a copy of it: the rule that declares the 40 px styles
   // `.ot-add` as well, or the pencil carries `.ot-add` itself.
   const classes = [...button.classList]
   const wide = stylesFor(button).filter(
-    (r) => norm(prop(r.body, 'width')) === '40px',
+    (r) => norm(prop(r.body, 'width')) === '2.5rem',
   )
-  expect(wide.length, 'one rule gives the pencil its 40 px square').toBe(1)
+  expect(wide.length, 'one rule gives the pencil its 2.5rem square').toBe(1)
   const group = wide[0]!.sel.split(',').map((p) => p.replace(/\s+/g, ''))
   expect(
     group.includes('.ot-add') || classes.includes('ot-add'),

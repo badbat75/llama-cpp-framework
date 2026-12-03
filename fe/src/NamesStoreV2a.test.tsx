@@ -20,6 +20,7 @@ import {
   fakeBff,
   isHidden,
   navigate,
+  quiet,
   reply,
   startAt,
   type BffOptions,
@@ -285,8 +286,14 @@ test('28 V2a.1: a delete reads the names again', async () => {
   await waitFor(() => expect(namesReads(bff)).toHaveLength(2))
 })
 
-test('28 V2a.1: a create reads the names again', async () => {
-  const { bff, main } = open('#/profiles/server')
+test('28 V2a.1: a create reads the names again, before the page moves to the new profile', async () => {
+  const reads: string[] = []
+  const { bff, main } = open('#/profiles/server', {
+    profileNames: () => {
+      reads.push(window.location.hash)
+      return reply(200, NAMES)
+    },
+  })
   await within(main).findByRole('link', { name: 'Edge rig' })
   fireEvent.click(
     within(main).getByRole('button', { name: en('server-profiles-new') }),
@@ -295,7 +302,7 @@ test('28 V2a.1: a create reads the names again', async () => {
     name: en('server-profiles-new-title'),
   })
   fireEvent.change(within(form).getAllByRole('textbox')[0]!, {
-    target: { value: 'b2c3d4e5' },
+    target: { value: NEW_ID },
   })
   fireEvent.click(
     within(form).getByRole('button', { name: en('create-button') }),
@@ -303,7 +310,12 @@ test('28 V2a.1: a create reads the names again', async () => {
   await waitFor(() =>
     expect(bff.to('POST', '/api/profiles/server')).toHaveLength(1),
   )
-  await waitFor(() => expect(namesReads(bff)).toHaveLength(2))
+  await waitFor(() => expect(reads).toHaveLength(3))
+  expect(reads, 'the open, the create, then the new page').toEqual([
+    '#/profiles/server',
+    '#/profiles/server',
+    `#/profiles/server/${NEW_ID}`,
+  ])
 })
 
 // ── 28 V2a.2: link text is the name, href the id ──────────────────────
@@ -526,30 +538,33 @@ test('28 V2a.1 (round 3): a names read asked while one is in flight runs once mo
   await waitFor(() =>
     expect(bff.to('POST', '/api/profiles/server')).toHaveLength(1),
   )
-  // The create opens the new profile's page (17b.4); the list is back by a hash
-  // change, while the read of the page change is still held.
+  // The create waits for its names read before it moves (28 V2e.3): the list
+  // stays while the read of the page change is held, and the queued read runs
+  // after it, so the names it answers are the ones the new page shows.
   await waitFor(() =>
-    expect(window.location.hash).toBe(`#/profiles/server/${NEW_ID}`),
+    expect(bff.to('POST', '/api/profiles/server')).toHaveLength(1),
   )
-  navigate('#/profiles/server')
-  // The read asked while one is held waits for it: no request yet.
+  expect(window.location.hash, 'the create waits for the names').toBe(
+    '#/profiles/server',
+  )
   expect(
     namesReads(bff),
     'the read asked while one is held is queued',
   ).toHaveLength(2)
   gate.resolve(reply(200, NAMES))
   await waitFor(() =>
-    expect(namesReads(bff).length, 'then it runs').toBeGreaterThanOrEqual(3),
+    expect(window.location.hash).toBe(`#/profiles/server/${NEW_ID}`),
   )
+  expect(
+    namesReads(bff).length,
+    'the queued read ran after the held one',
+  ).toBeGreaterThanOrEqual(3)
+  navigate('#/profiles/server')
   // The new row has no name of its own: the store's name is its only witness.
   expect(
     await within(main).findByRole('link', { name: 'New rig' }),
     'the profile created during the read is named',
   ).toBeTruthy()
-  expect(
-    namesReads(bff).length,
-    'the queued read ran after the held one',
-  ).toBeGreaterThanOrEqual(4)
 })
 
 test('28 V2a.1 (round 3): a read answered for the previous session is dropped: after signing in as another user, the old names are not shown', async () => {
@@ -862,4 +877,38 @@ test('28 V2a.4 (round 5, B2): the names Read again has a class of its own, with 
     ).test(css),
   )
   expect(margined, 'its rule sets margin-bottom to a spacing token').toBe(true)
+})
+
+test('28 V2a.1 (round 6): a form left by a page change while its create reads the names does not navigate once that read answers', async () => {
+  const gate = deferred()
+  let created = false
+  const { bff, main } = open('#/profiles/server', {
+    serverProfileCreate: () => {
+      created = true
+      return reply(201, { id: NEW_ID })
+    },
+    profileNames: () => (created ? gate.promise : reply(200, NAMES)),
+  })
+  await within(main).findByRole('link', { name: 'Edge rig' })
+  fireEvent.click(
+    within(main).getByRole('button', { name: en('server-profiles-new') }),
+  )
+  const form = await within(main).findByRole('form', {
+    name: en('server-profiles-new-title'),
+  })
+  fireEvent.change(within(form).getAllByRole('textbox')[0]!, {
+    target: { value: NEW_ID },
+  })
+  fireEvent.click(
+    within(form).getByRole('button', { name: en('create-button') }),
+  )
+  await waitFor(() =>
+    expect(namesReads(bff), 'the create reads the names').toHaveLength(2),
+  )
+  navigate('#/profiles/model')
+  gate.resolve(reply(200, NAMES))
+  await quiet(bff)
+  expect(window.location.hash, 'the form left does not navigate').toBe(
+    '#/profiles/model',
+  )
 })

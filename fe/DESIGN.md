@@ -68,11 +68,11 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 
 | Nav entry | Route | What it holds | Who | Slice |
 |---|---|---|---|---|
-| Overview | `#/` | Framework version; the instances as tiles under the host name (id as a link, state badge, engine when two or more; Port, Tags, Start at boot); New instance (create form in place, 17c) | administrator (since S1a) | 1a (moves today's page); H6a, H6b (`fe/briefs/08-hearth-h6-overview.md`); S1 (`fe/briefs/09-signin-only.md`); T1 (`fe/briefs/12-instance-tags.md`); 13 (`fe/briefs/13-node-about.md`) |
-| Nodes > *host* > *instance* (shown by its name, label or `engine :port`, the id small: brief 16 17f; before it `<id> · <server profile>`, brief 20) | `#/instances/<id>` | Header: the display name (label, else engine and port) with a pencil button after it that edits it in place, "ID <id>, does not change" small under it (17f2), engine, port, state badge, Start / Stop / Restart, start at boot, Instance tags. Then **Instance profile** (the one it runs, a link, and the picker) and **Address** (host and port: brief 26, IP6, replacing 17d's Server profile and 17e's Model profiles), **Remove instance** (not for `default`, only when stopped). The Server form is no longer here (slice 17a). **Logs** later | administrator | 1a, 1b, 1c; T1 (port, tags); 17a to 17e (`fe/briefs/16-server-profiles-and-instances.md`); Logs later |
-| Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: id, server profile, model count, used by; New instance profile (create form in place). A profile's page: its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
-| Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: id, tags, used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: Used by, Delete while unused, the whole Server form and save | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
-| Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its engine and the instance profiles that use it (IP5: no on/off any more); the model profile editor, hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
+| Overview | `#/` | Framework version; the instances as tiles under the host name (name as a link, state badge, engine when two or more; Port, Tags, Start at boot); New instance (create form in place, 17c) | administrator (since S1a) | 1a (moves today's page); H6a, H6b (`fe/briefs/08-hearth-h6-overview.md`); S1 (`fe/briefs/09-signin-only.md`); T1 (`fe/briefs/12-instance-tags.md`); 13 (`fe/briefs/13-node-about.md`) |
+| Nodes > *host* > *instance* (shown by its name, label or `engine :port`, never the id: briefs 16 17f and 28) | `#/instances/<id>` | Header: the display name (label, else engine and port) with a pencil button after it that edits it in place (17f2; brief 28 took the id line away), engine, port, state badge, Start / Stop / Restart, start at boot, Instance tags. Then **Instance profile** (the one it runs, a link, and the picker) and **Address** (host and port: brief 26, IP6, replacing 17d's Server profile and 17e's Model profiles), **Remove instance** (not for `default`, only when stopped). The Server form is no longer here (slice 17a). **Logs** later | administrator | 1a, 1b, 1c; T1 (port, tags); 17a to 17e (`fe/briefs/16-server-profiles-and-instances.md`); Logs later |
+| Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: name, server profile, model count, used by; New instance profile (create form in place). A profile's page: the name with its pencil (brief 28), its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
+| Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: name, tags (under the name below 480 px, brief 28 V2f), used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: the name with its pencil (brief 28), Used by, Delete while unused, the whole Server form and save | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
+| Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its name, engine and the instance profiles that use it (IP5: no on/off any more); the model profile editor (the name with its pencil, brief 28), hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
 | Nodes > *host* > Node info (after the host's instances, brief 20) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node: host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`) | administrator | AN5 (`fe/briefs/18-about-node-info.md`) |
 | About (last entry, alone in its list) | `#/about` | The web service's machine: the framework's version and the operating system with its version (`GET /api/version`) | administrator | 13; AN5 (`fe/briefs/18-about-node-info.md`) |
 | Downloads | `#/downloads` | Hugging Face search, candidates, running downloads | administrator | later, **open** (below) |
@@ -105,10 +105,20 @@ out of the nav. Integrations can ship earlier as read-only snippets (copy, no wr
 Decided with the user on 2026-11-14.
 
 - **Instances** belong to an engine (the service `llama.cpp@<id>`). The route uses the bff's instance
-  id (`#/instances/default`, as `/api/instances/{id}/...`). The page shows the id as the heading and
-  "`<engine>` instance" under it: the engine is a fact about the instance, not a control.
+  id (`#/instances/default`, as `/api/instances/{id}/...`). The page shows the name as the heading
+  and "`<engine>` instance" under it: the engine is a fact about the instance, not a control.
 - The Overview's tiles show an engine line ("`<engine>` instance") only when the instances span two or
   more engines.
+- **Names, never ids** (user's UR4 and UL3, `fe/briefs/28-names.md`): an id is in a URL, a request path or a
+  DOM id, and never text, accessible name or message. A reference shows the name the app's one names
+  store holds (`GET /api/profiles/names`, `fe/src/names.ts`); a row's own name wins. A profile name that
+  cannot be read shows "Name not read" (`name-unread`): its link stays, its rename and delete are not
+  offered, and the page says so once with Read again. Uniqueness is the manager's word: no form
+  pre-checks it. A profile that is gone has its kind as the heading and a `-gone` sentence.
+- **Rename in place** (`fe/src/NameEdit.tsx`; 16 17f2, 28 V2d): the pencil after the `h1` of an instance or
+  profile page opens the name form; Escape or Cancel returns the focus to it, and unsaved edits of the
+  page are untouched. A model profile's form warns that clients must be changed, as the box's
+  description, not a live region.
 - **Tags** (T1, `fe/briefs/12-instance-tags.md`) are labels only (the router routes by model name).
   A server profile has tags and an instance has its own; the instance shows the union, the
   profile's first. The tile shows the union unlabelled; the instance page edits only the instance's
@@ -156,11 +166,9 @@ Decided with the user on 2026-11-14.
   button (`aria-expanded`, controlling its host's list) and changes nothing else (principle 4).
   The host group is always shown, so Node info never vanishes; its instance links appear once a list
   read gave instances and keep the last success through a failed read. An instance link is the
-  instance's **name** (user, 2026-11-23; brief 16 17f, replacing brief 20 decision 5's
-  `id · server profile` once 17f is built): its free label, else its engine and its server profile's
-  port (`llama.cpp :9931`), else the id; the menu entry is the name only, with no server profile
-  and no id (user, 2026-11-23). The same name, with "ID <id>" small under it (`.instance-id`; the
-  id never changes), heads the Overview tile and the instance page. The name and id sit in `span.nav-instance`, which
+  instance's **name** (user, 2026-11-23; briefs 16 17f and 28): its free label, else its engine and
+  port (`llama.cpp :9931`), else "Unnamed instance" (`instance-unnamed`); the menu entry is the name
+  only. The same name heads the Overview tile and the instance page. It sits in `span.nav-instance`, which
   keeps `overflow-wrap: anywhere` beside the icon. Then the **Profiles** group: a `p.nav-label` and a `ul` labelled by it, with "Server
   profiles" (`server` icon, from slice 17a, which builds its page) then "Model profiles" (`layers`).
   Last, in a `ul` of its own with no label, **About** (`info` icon), one for the framework. Each
@@ -668,7 +676,7 @@ Each is one React component, reused by every page.
   - The focus ring is the shared one. Under forced colours the icon is `ButtonText` and the outline
     `ButtonBorder`.
   - Icon buttons (`.ot-add`: a list's add, a row's delete, the tensor rule add, the name pencil)
-    are round (`--radius-pill`), 40 px, outlined `--control` on `--bg`, `--surface` on hover
+    are round (`--radius-pill`), 2.5rem (40 px, so the icon stays inside at 200 % text, brief 28 V2f.6), outlined `--control` on `--bg`, `--surface` on hover
     (brief 22, 22 D4.21).
   - Delete of a real thing (a model or server profile) is, on its list, a `trash-2` icon button on
     each row in the status cell, named with the row ("Delete model profile x"), outlined like Add,
@@ -726,9 +734,9 @@ Each is one React component, reused by every page.
 - **Tile** (the Overview's instances, H6a and H6b): a `ul.tiles` (`role="list"`: WebKit drops the
   list role of a `ul` with `list-style: none`, [WebKit bug 170179](https://bugs.webkit.org/show_bug.cgi?id=170179)) of `li.tile` cards in a grid
   (three across at 1280, two at 960, one at 480 and below; tiles of a row the same height), in the
-  manager's order. Each tile: a head with the id as the link to the instance page (at least 24 px
+  manager's order. Each tile: a head with the name as the link to the instance page (at least 24 px
   each way, [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)) and its State badge, which
-  wraps under the id when the row is narrow; the engine line when it tells instances apart; and for
+  wraps under the name when the row is narrow; the engine line when it tells instances apart; and for
   a signed-in visitor a `dl.tile-facts` as the last child, one `div` per fact (`dt` in `--muted`,
   `dd` at weight 600 with no margin and `overflow-wrap: anywhere` (a flex item: a 32-character tag
   would otherwise push the tile out at 320 px, T1 review), label and value at the two ends, wrapping
@@ -819,14 +827,17 @@ Each is one React component, reused by every page.
   is the Models list, whose region and restart offer stay above its long table, the focus never moving
   (user, 2026-11-26, brief 16 17d.5b); one write at a time, every row's control `aria-disabled` while it runs.
 
-- **Create form in place** (New server profile, New instance: brief 16; New model profile: brief 22):
+- **Create form in place** (New server profile, New instance: brief 16; New model profile: brief 22;
+  New instance profile: brief 26; all by name: brief 28 V2e):
   the list's Add icon button ("Icon buttons of a list": a `plus`, its words visually hidden) at the
   end of the list, `margin-top: var(--space-3)` (user, 2026-11-23, brief 16 17b2; kept on every list
   by the user's L2.A1 ruling, 2026-11-26), with `aria-expanded`
   ([APG Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)) reveals right after it a
   `form` named by its heading: the fields, Create (primary) and Cancel, a status line and the alert
   place. Opening moves the focus to the first field; Cancel or the opener closes it, clears it and puts
-  the focus on the opener. A create that succeeds goes to the new thing's page. No unsaved-changes
+  the focus on the opener. A create that succeeds reads the names, then goes to the new thing's page
+  (the id the reply gives); a 201 with no id, a 503 or a 504 says `create-unknown` and reads the list again.
+  A refusal of the name is the server's and marks Name, with the focus there. No unsaved-changes
   question for it **(preference)**.
 - **Confirm in place** (a destructive action: delete, remove): the action's button reveals right after
   it a `div role="group"` named (`aria-labelledby`) by its question paragraph, which says what is lost,
@@ -854,7 +865,7 @@ Each is one React component, reused by every page.
   is kept, with a line saying so, and saved unchanged until a pick replaces it; a list that fails
   says why and offers to read again.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
-  right after the status line that names the instances, one secondary button "Restart `<id>`"
+  right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
   moving the focus, is gone at the next edit or write it belongs to, and restarts nothing by itself.
 

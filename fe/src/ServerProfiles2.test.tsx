@@ -287,8 +287,8 @@ test('16 17b.1 (IP6f ruling 2026-11-29, 26.16): the create form’s only text fi
   await waitFor(() => expect(posts(bff)).toHaveLength(1))
   expect(
     Object.keys(posts(bff)[0]!.body as Record<string, unknown>).sort(),
-    'the body is the engine and the id',
-  ).toEqual(['engine', 'id'])
+    'the body is the engine and the name (28 V2e.2)',
+  ).toEqual(['engine', 'name'])
 })
 
 test('16 17b.1 (as 17b2.1 moves its place): the opener is there when the list is empty, after the empty text, and is not there while the list is loading or after a failed read', async () => {
@@ -449,7 +449,7 @@ test('16 17b.4: a valid form sends POST /api/profiles/server with the engine and
   expect(posts(bff), 'a second Create sends nothing').toHaveLength(1)
   expect(posts(bff)[0]!.body, 'the body of the contract').toEqual({
     engine: 'llama.cpp',
-    id: 'edge-box',
+    name: 'edge-box',
   })
   gate.resolve(reply(201, { id: 'edge-box' }))
   await flushTasks()
@@ -529,19 +529,18 @@ async function refused(
   return { bff, main, form }
 }
 
-test('16 17b.5: a 422 with field id puts api-server-profile-bad-id under Name, marks it and focuses it', async () => {
-  // field id.
+test('16 17b.5 (28 V2e.4): a profile-bad-name refusal with no field puts api-profile-bad-name under Name, marks it and focuses it', async () => {
+  // no field (28 V2e.4).
   {
     const { bff, form } = await refused(
       () =>
         reply(422, {
-          key: 'server-profile-bad-id',
-          args: ['Edge Box'],
-          field: 'id',
+          key: 'profile-bad-name',
+          args: [],
         }),
       'Edge Box',
     )
-    const text = en('api-server-profile-bad-id', 'Edge Box')
+    const text = en('api-profile-bad-name')
     const name = boxIn(form, en('server-profile-name'))
     const error = await within(form).findByText(text)
     expect(before(name, error), 'the text is under Name').toBe(true)
@@ -562,21 +561,20 @@ test('16 17b.5: a 422 with field id puts api-server-profile-bad-id under Name, m
   }
 })
 
-test('16 17b.5: a refusal with a field moves the focus there after its text rendered: the text is in the DOM, and named by the field, at the moment the focus lands on it (17b review D1)', async () => {
-  // field id: the focus goes to Name.
+test('16 17b.5: a refusal with no field moves the focus to Name (28 V2e.4) after its text rendered: the text is in the DOM, and named by the field, at the moment the focus lands on it (17b review D1)', async () => {
+  // no field: the focus goes to Name (28 V2e.4).
   {
     const { main } = await loaded({
       serverProfiles: ROWS,
       serverProfileCreate: () =>
         reply(422, {
-          key: 'server-profile-bad-id',
-          args: ['Edge Box'],
-          field: 'id',
+          key: 'profile-bad-name',
+          args: [],
         }),
     })
     const form = await openForm(main)
     const name = boxIn(form, en('server-profile-name'))
-    const text = en('api-server-profile-bad-id', 'Edge Box')
+    const text = en('api-profile-bad-name')
     const at = watchFocus(name, form, text)
     type(name, 'Edge Box')
     press(buttonIn(form, 'create-button'))

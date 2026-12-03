@@ -76,12 +76,9 @@ const LONG_POOL_ID = 'abcdefghijklmnopqrstuvwxyz01234x'
 const LONG_POOL_NAME = 'Ab'.repeat(32)
 // The host's name (stub.py `VERSION`), which the nav's host label reads (20 N.4).
 const HOST = 'gpu-box'
-// The instances of stub.py `list=many`, as the stub spells them (brief 20
-// section 6, and brief 16 17f.12): the 40-character id with no break point, and
-// the id of the instance the stub answers by default.
-const MANY_ID = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567890123'
+// The id of the instance the stub answers by default.
 const DEFAULT_ID = 'default'
-// The label stub.py `list=many` gives the `MANY_ID` row (16 17f.12): the longest
+// The label stub.py `list=many` gives its 40-character row (16 17f.12): the longest
 // the rule allows, 64 characters with no break point, so the nav pill and the
 // tile have to break the name inside them.
 const LONG_LABEL =
@@ -101,21 +98,16 @@ const DEFAULT_NAME = 'llama.cpp :9931'
 const ENTRY_PROFILE = 'default'
 const ENTRY_SERVER = 'default'
 const ENTRY = `#/profiles/instance/${ENTRY_PROFILE}/models/${MODEL_PROFILE_ID}`
-// The id line of 16 17f.3 and 17f.4, as the strings file spells it. Absent
-// from the strings file until 17f.11 adds the key, where the marker's text is
-// the key's own placeholder, so the state fails, as it asks.
-const ID_LINE = (id) => (S['instance-id-shown'] ?? '{0}').replace('{0}', id)
-// The instance page's own id line, which 16 17f2.2 reads `instance-id-fixed`
-// ("ID {0}, does not change"): the tiles and the Used by link keep the short
-// key above. Absent from the strings file until 17f2 lands, where the state
-// fails, as it asks.
-const ID_FIXED = (id) => (S['instance-id-fixed'] ?? '{0}').replace('{0}', id)
 // The host's list, where the nav's instance links live (20 N.3).
 const NAV_HOST = '#nav ul[aria-labelledby="nav-host"]'
 // The display name pencil of 16 17f2.1, named by the key 17f2.10 adds: absent
 // from the strings file it names a button of the text "undefined", so the state
 // fails until the slice lands, as it asks.
 const NAME_EDIT = `main button:has-text("${S['instance-name-edit']}")`
+// The display name pencil of the three profile pages (brief 28 V2d.1), named
+// by its own key: absent from the strings file it names a button of the text
+// "undefined", so the states that open it fail until V2d lands, as they ask.
+const PROFILE_NAME_EDIT = `main button:has-text("${S['profile-name-edit']}")`
 // The start of the GPU card's as-of line (brief 14 GD1.7): the sentence of
 // `model-profile-gpu-probed-at` up to its `{0}`, which the page fills with the
 // probe's moment in the browser's own locale, so no state can name the whole
@@ -269,18 +261,6 @@ const STATES = [
         message: 'the label of `default`, with its spaces',
       },
       {
-        // 16 17f.3: the id rides under the name, and is absent from the tile
-        // whose name IS the id (`embed`, port 0, no label): 4 tiles, 3 lines.
-        selector: '.tile .instance-id',
-        count: 3,
-        message: 'the id line of every tile whose name is not the id',
-      },
-      {
-        selector: '.tile .instance-id',
-        text: ID_LINE(MANY_ID),
-        message: 'the 40-character id, unbroken, under its label',
-      },
-      {
         // 24 A1.1: every tile ends with the instance page's three run verbs,
         // in the row that wraps inside the tile: 4 tiles, 12 verbs of 40 px,
         // the targets this check reads at 320 px and at 200 % text.
@@ -338,8 +318,8 @@ const STATES = [
       },
       {
         selector: `${NAV_HOST} .nav-instance`,
-        text: 'embed',
-        message: '`embed`, unlabelled and with no port, named by its id',
+        text: S['instance-unnamed'],
+        message: 'an instance with no name reads Unnamed instance, not its id',
       },
       // The entry holds the name and nothing else (17f.2: no server profile, no
       // id, no run only a reader says). A marker proves a thing is there, so the
@@ -407,9 +387,6 @@ const STATES = [
     hash: '#/instances/default',
     expect: [
       { selector: '#page-heading', text: DEFAULT_NAME },
-      // 16 17f.4, as 17f2.2 rewrites it: the id rides right after the name and
-      // the page says it does not change.
-      { selector: 'p.instance-id', text: ID_FIXED(DEFAULT_ID) },
       { selector: 'h2', text: S['instance-profile-title'] },
     ],
   },
@@ -534,12 +511,63 @@ const STATES = [
     },
   },
   {
+    // Brief 28 V2f.7 (V2d.9): the model profile's name is 64 characters, so the
+    // form the pencil opens shows the warning of a rename below the box once a
+    // valid change is typed; the state types one, then waits for `-warning`.
+    name: 'model-profile-rename',
+    set: 'session=admin&pname=long',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: LONG_POOL_NAME },
+      { selector: PROFILE_NAME_EDIT, message: 'the pencil, after the name' },
+    ],
+    opens: [
+      {
+        click: PROFILE_NAME_EDIT,
+        then: 'main .instance-name-form input',
+      },
+      {
+        fill: 'main .instance-name-form input',
+        value: 'Cd'.repeat(32),
+        then: 'main .instance-name-form p.field-hint[id$="-warning"]',
+      },
+    ],
+  },
+  {
+    // Brief 28 V2f.7 (V2d.9): the server profile's name is 64 characters, and
+    // the name `fast` is taken, so the save is refused 409 and the box is
+    // marked aria-invalid.
+    name: 'server-profile-rename-taken',
+    set: 'session=admin&pname=long',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: LONG_POOL_NAME },
+      { selector: PROFILE_NAME_EDIT, message: 'the pencil, after the name' },
+    ],
+    opens: [
+      {
+        click: PROFILE_NAME_EDIT,
+        then: 'main .instance-name-form input',
+      },
+      {
+        fill: 'main .instance-name-form input',
+        value: 'fast',
+      },
+      {
+        click: 'main .instance-name-form button.primary',
+        then: 'main .instance-name-form input[aria-invalid="true"]',
+      },
+    ],
+  },
+  {
     // Brief 16, slice 17a (17a.11): the pool list at its widest row, so the
     // check reads the table box and the tags cell with a 32-character id and
-    // 8 tags of 32 characters in it.
+    // 8 tags of 32 characters in it. Brief 28 V2f.4: the box is read at 320 px
+    // by `serverListNarrow`.
     name: 'server-profiles',
     set: 'session=admin&pool=long',
     hash: '#/profiles/server',
+    probe: 'server-profiles-narrow',
     expect: [
       { selector: '#page-heading', text: S['server-profiles-title'] },
       {
@@ -547,6 +575,15 @@ const STATES = [
         text: LONG_POOL_NAME,
       },
     ],
+  },
+  {
+    // Brief 28 V2f.4: the pool with its two rows as the stub has them, at 320
+    // px, where the table box must not scroll (the other pool is `server-profiles`).
+    name: 'server-profiles-short',
+    set: 'session=admin&pool=short',
+    hash: '#/profiles/server',
+    probe: 'server-profiles-narrow',
+    expect: [{ selector: '#page-heading', text: S['server-profiles-title'] }],
   },
   {
     // Brief 28 V2a.8: the names store has no name (the names read answers
@@ -845,7 +882,7 @@ const STATES = [
     set: 'session=admin&pool=long',
     hash: `#/profiles/server/${LONG_POOL_ID}`,
     expect: [
-      { selector: '#page-heading', text: LONG_POOL_ID },
+      { selector: '#page-heading', text: LONG_POOL_NAME },
       {
         selector: '#server-profile-delete',
         message:
@@ -1168,11 +1205,8 @@ const STATES = [
     set: 'session=admin',
     hash: `#/profiles/model/${MISSING_ID}`,
     expect: [
-      { selector: '#page-heading', text: MISSING_ID },
-      {
-        selector: 'p',
-        text: S['model-profile-not-found'].replace('{0}', MISSING_ID),
-      },
+      { selector: '#page-heading', text: S['model-profile-heading'] },
+      { selector: 'p', text: S['model-profile-gone'] },
     ],
   },
   {
@@ -1519,7 +1553,11 @@ async function openedChain(page, state) {
     const loc = page.locator(sel).first()
     if (!(await loc.isVisible())) return found
     try {
-      if (step.fill !== undefined) await loc.fill(step.value)
+      if (step.fill !== undefined) {
+        await loc.fill(step.value)
+        if (step.then !== undefined)
+          await page.locator(step.then).first().waitFor({ timeout: RENDER_MS })
+      }
       else {
         await loc.click()
         await page.locator(step.then).first().waitFor({ timeout: RENDER_MS })
@@ -1947,12 +1985,47 @@ async function instanceProfileModelsNarrow(page, width) {
   }, S['instance-profile-models-title'])
 }
 
+// Brief 28 V2f.4 and V2f.3: the Server profiles table at 320 px fits its box
+// (no sideways scroll of the box, 1.4.10), and the row's minus is inside the
+// box's right edge, so it is in view without a scroll. Measured without the
+// text pass: the probes run at the widths of the width pass only.
+async function serverListNarrow(page, width) {
+  if (width > NARROW_MAX) return []
+  return page.evaluate(() => {
+    const found = []
+    const table = document.querySelector('table.server-profiles')
+    if (table === null) {
+      return ['server profiles: no table.server-profiles']
+    }
+    const box = table.parentElement
+    if (box === null) {
+      found.push('width: the table has no scroll box')
+      return found
+    }
+    if (table.scrollWidth > box.clientWidth) {
+      found.push(
+        `width: the table is ${table.scrollWidth} px, its scroll box ${box.clientWidth} px (V2f.4)`,
+      )
+    }
+    const edge = box.getBoundingClientRect().right
+    for (const button of table.querySelectorAll('tbody td:last-child button')) {
+      const r = button.getBoundingClientRect()
+      if (r.width > 0 && r.right > edge + 0.5)
+        found.push(
+          'the row minus: its right edge is past the box, out of view (V2f.3)',
+        )
+    }
+    return found
+  })
+}
+
 /** The probes, by the name a state's `probe` gives. */
 const PROBES = {
   'model-profiles-narrow': modelsListNarrow,
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
+  'server-profiles-narrow': serverListNarrow,
 }
 
 /** What the state's `probe` measures, on the page at rest, at this width. Each
@@ -1979,7 +2052,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok',
+    'list=one&tags=few&load=fast&node=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

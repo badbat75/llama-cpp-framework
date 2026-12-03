@@ -731,8 +731,8 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
   }
   expect(
     otSizes.flatMap(iconSize).sort(),
-    '21 T.20 and 21 T.21: the two icon buttons of the Tensor placement list carry min-height 40px and nothing else, each under its own class (a comma group counts for both)',
-  ).toEqual(['.ot-add: min-height: 40px', '.ot-remove: min-height: 40px'])
+    '21 T.20 and 21 T.21: the two icon buttons of the Tensor placement list carry their min-height and nothing else, each under its own class (a comma group counts for both); 28 V2f.6 gives .ot-add 2.5rem, so it follows every round icon button at 200 % text',
+  ).toEqual(['.ot-add: min-height: 2.5rem', '.ot-remove: min-height: 40px'])
   for (const s of otSizes.filter((s) => iconSize(s).length === 0))
     expect(
       s,
@@ -760,7 +760,12 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     ].sort(),
   )
   const rest = sizes.filter(
-    (s) => !/\bblocks\b/.test(s) && !/ot-|tensor|placement/.test(s),
+    (s) =>
+      !/\bblocks\b/.test(s) &&
+      !/ot-|tensor|placement/.test(s) &&
+      // 28 V2f.3 and V2f.5: the name and Used by cells of the Server profiles
+      // list are pinned by the cascade at each width (NamesPagesV2fCss.test.ts).
+      !/server-profiles td:(first-child|nth-child\(3\))/.test(s),
   )
   expect(
     rest,
@@ -789,12 +794,6 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // 17c.9: the sortable header's text is a button, so it names its own 24 px
     // floor (2.5.8); it has no class of its own.
     '.model-profiles th button: min-height: 24px',
-    // 28 V2d leftovers: the name column of the Server profiles list keeps a minimum
-    // width, so the names wrap in a column that is never squeezed to a letter.
-    '.server-profiles td:first-child: min-width: 8rem',
-    // 28 V2d C: the Used by cell of the same list keeps the same floor, so its
-    // names wrap in a column that is never squeezed.
-    '.server-profiles td:nth-child(3): min-width: 8rem',
     '.model-profiles-switch: min-height: 24px',
     '.model-profiles-switch: min-width: 24px',
     '.model-profiles-filter-row input: min-height: var(--control-h)',

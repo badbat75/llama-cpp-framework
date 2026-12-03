@@ -37,6 +37,23 @@ export function refusalOf(
   }
 }
 
+/** The keys a create form's Name answers whatever field the reply names (28 V2e.4).
+ * `comment-markers` is decided by its caller: a server or instance form's Name
+ * takes it, a model form's is the alert (a picked file's markers name Model file). */
+const NAME_KEYS = [
+  'profile-bad-name',
+  'profile-name-taken',
+  'invalid-model-profile-id',
+  'model-profile-name-taken',
+]
+
+/** Whether a create refusal marks Name: by its key (28 V2e.4), or by the field
+ * `id` the reply names, which stays for the older replies that still name the
+ * Name box as `id` (their keys are not in NAME_KEYS). */
+export function isNameRefusal(key: string, field: string | undefined): boolean {
+  return NAME_KEYS.includes(key) || field === 'id'
+}
+
 /** The fields a save marked, by the key of the field, and the clearing of one
  * when it is edited: the edit answers the refusal that named that field, the
  * bar's alert stays for the others to read. */

@@ -11,6 +11,7 @@
 #
 # The answers follow the bff's contract (fe/briefs/api-contract.md). The states
 # are set with GET /__set?name=value, and read back as JSON.
+import hashlib
 import json
 import sys
 import time
@@ -45,6 +46,11 @@ STATE = {
     # Brief 16 17a: `pool=long` adds the widest row to the server profile pool,
     # for the pool list's state.
     "pool": "short",
+    # Brief 28 V2f.7 (the states `model-profile-rename` and
+    # `server-profile-rename-taken` of check.js): `long` makes the own reads of
+    # the server profile `default` and of the model profile page answer the
+    # 64-character name, `short` answers the id as the name.
+    "pname": "short",
     "load": "fast",
     "node": "ok",
     # The GPU distribution card's split mode (brief 14 GD1.2, brief 19 section 7):
@@ -755,6 +761,7 @@ class Handler(SimpleHTTPRequestHandler):
                 200,
                 {
                     "id": row["id"],
+                    "name": row["id"],
                     "server": row["server"],
                     "models": [
                         {"id": m, "keys": keys.get(m, 0)} for m in row["models"]
@@ -817,6 +824,7 @@ class Handler(SimpleHTTPRequestHandler):
                     doc["values"] = dict(SERVER_DOC["values"], Devices="ROCm0,Gone0")
                 doc["instance"] = "default"
                 doc["usedBy"] = server_used_by("default")
+                doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid
                 if STATE["key"] == "withheld":
                     doc["withheld"] = ["OpencodeApiKey"]
                 return self.json(200, doc)
@@ -828,6 +836,7 @@ class Handler(SimpleHTTPRequestHandler):
                 doc = dict(SERVER_DOC)
                 doc["instance"] = None
                 doc["usedBy"] = []
+                doc["name"] = LONG_POOL_NAME
                 return self.json(200, doc)
             return self.json(404, {"key": "client-no-server-profile", "args": [pid]})
         if p == "/api/profiles/model":
@@ -861,6 +870,7 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             if pid == MODEL_PROFILE_DOC["id"]:
                 doc = dict(MODEL_PROFILE_DOC)
+                doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid
                 if STATE["split"] == "layer":
                     # The file's mode: `split-mode` absent, and a ratio of 40 and
                     # 25 the facts read projects to block counts (19 G.4).
@@ -888,6 +898,18 @@ class Handler(SimpleHTTPRequestHandler):
         # never sits in a socket nobody reads.
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        # Brief 28 V2f.7 (the state `server-profile-rename-taken` of check.js):
+        # the server profile's name is refused 409 for the name `fast` and saved
+        # (204) otherwise; the model profile's name is saved with nothing
+        # running (200), as the manager answers it.
+        if p.startswith("/api/profiles/server/") and p.endswith("/name") and p.count("/") == 5:
+            if json.loads(body or b"{}").get("name") == "fast":
+                return self.json(409, {"key": "profile-name-taken", "args": ["fast"], "field": "name"})
+            self.send_response(204)
+            self.end_headers()
+            return
+        if p.startswith("/api/profiles/model/") and p.endswith("/name") and p.count("/") == 5:
+            return self.json(200, {"running": [], "notConverged": []})
         # Brief 16 slice 17f, as its 17f2 moves the form to the heading (17f2.10,
         # the state `instance-name-edit` of check.js): the display name form
         # saves the label here, and the bff's reply is 204. The check opens the
@@ -986,8 +1008,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/server":
             try:
                 sent = json.loads(body)
-                new_id = sent["id"]
-            except (ValueError, KeyError):
+                new_id = hashlib.sha256(sent["name"].encode("utf-8")).hexdigest()[:8]
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self.json(400, {"key": "server-profile-malformed", "args": []})
             # Brief 26 CP.0: `from` copies a profile of the pool; a source the
             # pool lacks is the 422 with `field` from.
@@ -1004,8 +1026,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/api/profiles/instance":
             try:
                 sent = json.loads(body)
-                new_id = sent["id"]
-            except (ValueError, KeyError):
+                new_id = hashlib.sha256(sent["name"].encode("utf-8")).hexdigest()[:8]
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self.json(400, {"key": "invalid-instance-profile-id", "args": []})
             # Brief 26 CP.0: `{id, from}` copies an instance profile; `server`
             # and `from` together are refused, a missing source is the 422 with
@@ -1039,8 +1061,8 @@ class Handler(SimpleHTTPRequestHandler):
         # never presses Create, so the answer is a plain 201.
         if p == "/api/profiles/model":
             try:
-                new_id = json.loads(body)["id"]
-            except (ValueError, KeyError):
+                new_id = hashlib.sha256(json.loads(body)["name"].encode("utf-8")).hexdigest()[:8]
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self.json(400, {"key": "model-profiles-malformed", "args": []})
             return self.json(201, {"id": new_id})
         # Brief 26 slice IP6b (26.8, fe/briefs/api-contract.md IP4, the state

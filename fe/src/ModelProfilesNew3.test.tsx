@@ -229,20 +229,32 @@ test('22 C.4: Create with Name empty shows field-error-required under Name, mark
   expect(main).toBeTruthy()
 })
 
-test('22 C.4: a Name with a character outside A-Z a-z 0-9 . - _ shows api-invalid-model-profile-id with the name under Name, and a Name equal to a list id with letter case aside shows api-model-profile-name-taken under Name; each marks and focuses Name and sends nothing', async () => {
-  const cases: [string, string][] = [
-    ['a space', 'Qwen 27B'],
-    ['a slash', 'qwen/27B'],
-    ['a semicolon', 'a;b'],
-    ['a letter outside A-Z a-z', 'Ünïcode'],
+test('22 C.4 (28 V2e.2): a Name is sent as typed, whatever its characters or the list holds; the manager refusal puts its text under Name, marks and focuses it, and the alert stays empty', async () => {
+  const cases: [string, string, number, string][] = [
+    ['a space', 'Qwen 27B', 422, 'invalid-model-profile-id'],
+    ['a slash', 'qwen/27B', 422, 'invalid-model-profile-id'],
+    ['a semicolon', 'a;b', 422, 'invalid-model-profile-id'],
+    ['a letter outside A-Z a-z', 'Ünïcode', 422, 'invalid-model-profile-id'],
+    [
+      'a name the list holds, letter case aside',
+      'qwen3-27b',
+      409,
+      'model-profile-name-taken',
+    ],
   ]
-  for (const [what, value] of cases) {
-    const { bff, main } = await loaded()
+  for (const [what, value, status, key] of cases) {
+    const { bff, main } = await loaded({
+      modelProfileCreate: () => reply(status, { key, args: [value] }),
+    })
     const form = await openForm(main)
     const name = boxIn(form, en('model-profile-name'))
     type(name, value)
+    await pickFirst(form)
     press(buttonIn(form, 'create-button'))
-    const text = en('api-invalid-model-profile-id', value)
+    const text =
+      key === 'invalid-model-profile-id'
+        ? en('api-invalid-model-profile-id', value)
+        : en('api-model-profile-name-taken', value)
     const error = await within(form).findByText(text)
     expect(before(name, error), `${what}: the error is under Name`).toBe(true)
     expect(name.getAttribute('aria-invalid'), `${what}: Name is marked`).toBe(
@@ -251,35 +263,17 @@ test('22 C.4: a Name with a character outside A-Z a-z 0-9 . - _ shows api-invali
     expect(described(name), `${what}: Name is described by it`).toContain(text)
     expect(document.activeElement, `${what}: the focus is on Name`).toBe(name)
     expect(
-      fileBox(form).getAttribute('aria-invalid'),
-      `${what}: Model file is not marked`,
-    ).toBeNull()
-    expect(
       within(form).queryAllByRole('alert'),
       `${what}: no alert`,
     ).toHaveLength(0)
-    expect(posts(bff), `${what}: nothing is sent`).toHaveLength(0)
+    expect(posts(bff), `${what}: one request is sent`).toHaveLength(1)
+    expect(posts(bff)[0]!.body, `${what}: the name is sent as typed`).toEqual({
+      name: value,
+      values: { model: QWEN },
+    })
     cleanup()
     vi.unstubAllGlobals()
   }
-  // The name taken, letter case aside, is said under Name (decision 9), not in
-  // the alert.
-  const { bff, main } = await loaded()
-  const form = await openForm(main)
-  const name = boxIn(form, en('model-profile-name'))
-  type(name, 'qwen3-27b')
-  press(buttonIn(form, 'create-button'))
-  const text = en('api-model-profile-name-taken', 'qwen3-27b')
-  const error = await within(form).findByText(text)
-  expect(before(name, error), 'the error is under Name').toBe(true)
-  expect(name.getAttribute('aria-invalid'), 'Name is marked').toBe('true')
-  expect(described(name), 'Name is described by it').toContain(text)
-  expect(document.activeElement, 'the focus is on Name').toBe(name)
-  expect(
-    within(form).queryAllByRole('alert'),
-    '22 C.4: the taken name is not the alert',
-  ).toHaveLength(0)
-  expect(posts(bff), 'nothing is sent').toHaveLength(0)
 })
 
 test('22 C.4: a file choice with no pick shows field-error-pick-file under Model file, marks and focuses it and sends nothing, whatever is typed and also when the folder is empty, unreadable or failed; a copy with the choose option shows field-error-choose under the select', async () => {
@@ -359,15 +353,15 @@ test('22 C.4: a file choice with no pick shows field-error-pick-file under Model
   expect(posts(bff), 'nothing is sent').toHaveLength(0)
 })
 
-test('22 C.4: the checks run in their order, so a Name that fails and no pick mark both fields and the focus goes to Name, the first of them', async () => {
+test('22 C.4: the checks run in their order, so an empty Name and no pick mark both fields (28 V2e.2) and the focus goes to Name, the first of them', async () => {
   const { bff, main } = await loaded()
   const form = await openForm(main)
   const name = boxIn(form, en('model-profile-name'))
   const box = fileBox(form)
-  type(name, 'qwen3-27b')
+  type(name, '')
   type(box, 'qwen')
   press(buttonIn(form, 'create-button'))
-  await within(form).findByText(en('api-model-profile-name-taken', 'qwen3-27b'))
+  await within(form).findByText(en('field-error-required'))
   expect(
     within(form).getByText(en('field-error-pick-file')),
     'Model file speaks too',
@@ -417,7 +411,7 @@ test('22 C.4 (the reviewer, 22C1 G1): a picked file path holding ; or # shows fi
 
 // ── 22 C.5, C.5a, C.5b: the request ─────────────────────────────────────
 
-test('22 C.5: a valid file form sends POST /api/profiles/model with the trimmed id and values model of the picked path; the status reads create-creating with Create and Cancel aria-disabled and a second Create sends nothing; 22 C.5a: the 201 goes to the new profile page with its h1 focused and no restart offer; 22 C.5b: Create is plain primary', async () => {
+test('22 C.5: a valid file form sends POST /api/profiles/model with the trimmed name and values model of the picked path; the status reads create-creating with Create and Cancel aria-disabled and a second Create sends nothing; 22 C.5a: the 201 goes to the new profile page with its h1 focused and no restart offer; 22 C.5b: Create is plain primary', async () => {
   const gate = deferred()
   const { bff, main } = await loaded({ modelProfileCreate: () => gate.promise })
   const form = await openForm(main)
@@ -451,7 +445,7 @@ test('22 C.5: a valid file form sends POST /api/profiles/model with the trimmed 
   press(cancel)
   expect(posts(bff), 'a second Create sends nothing').toHaveLength(1)
   expect(posts(bff)[0]!.body, 'the body of the contract').toEqual({
-    id: 'New-Model',
+    name: 'New-Model',
     values: { model: QWEN },
   })
   gate.resolve(reply(201, { id: 'New-Model' }))
@@ -478,7 +472,7 @@ test('22 C.5: a valid file form sends POST /api/profiles/model with the trimmed 
   ).toBeNull()
 })
 
-test('22 C.5: a valid copy form sends POST /api/profiles/model with the trimmed id and from of the selected id, and no values', async () => {
+test('22 C.5: a valid copy form sends POST /api/profiles/model with the trimmed name and from of the selected id, and no values', async () => {
   const gate = deferred()
   const { bff, main } = await loaded({ modelProfileCreate: () => gate.promise })
   const form = await openForm(main)
@@ -490,7 +484,7 @@ test('22 C.5: a valid copy form sends POST /api/profiles/model with the trimmed 
   await within(form).findByText(en('create-creating'))
   expect(posts(bff), 'one request').toHaveLength(1)
   expect(posts(bff)[0]!.body, 'the body of the contract').toEqual({
-    id: 'Copy-Of-Coder',
+    name: 'Copy-Of-Coder',
     from: 'Old-Coder',
   })
   gate.resolve(reply(201, { id: 'Copy-Of-Coder' }))
@@ -627,7 +621,7 @@ test('22 C.6: a 422 with field id, field from, field model and a 409 model-profi
 
 // ── 22 C.7, C.7a: the refusals in the alert ─────────────────────────────
 
-test('22 C.7, C.7a: field values, a 422 with no field, a 400, a 413, a 503, a 403 and a network failure each say their text in the form alert, keep the form open with what was typed and picked, and mark no field', async () => {
+test('22 C.7, C.7a: field values, a 422 with no field, a 400, a 413, a 403 and a network failure each say their text in the form alert, keep the form open with what was typed and picked, and mark no field', async () => {
   const cases: [string, () => Response | Promise<Response>, string][] = [
     [
       '422 model-profile-no-model with field values',
@@ -663,11 +657,6 @@ test('22 C.7, C.7a: field values, a 422 with no field, a 400, a 413, a 503, a 40
       '413 payload-too-large',
       () => reply(413, { key: 'payload-too-large', args: [] }),
       en('request-failed'),
-    ],
-    [
-      '503 client-unavailable',
-      () => reply(503, { key: 'client-unavailable', args: [] }),
-      en('api-client-unavailable'),
     ],
     [
       '403 session-not-administrator',
@@ -708,6 +697,23 @@ test('22 C.7, C.7a: field values, a 422 with no field, a 400, a 413, a 503, a 40
     cleanup()
     vi.unstubAllGlobals()
   }
+})
+
+test('22 C.7 (28 V2e.3): a 503 client-unavailable says create-unknown in the alert and reads the list again', async () => {
+  const { bff, main, form } = await sentFile(() =>
+    reply(503, { key: 'client-unavailable', args: [] }),
+  )
+  await within(form).findByText(en('create-unknown'))
+  expect(
+    within(form).getByText(en('create-unknown')).closest('[role="alert"]'),
+    'the alert of the form',
+  ).not.toBeNull()
+  await within(main).findByRole('table', { name: en('model-profiles-title') })
+  expect(listReads(bff), 'the list is read again').toHaveLength(2)
+  expect(
+    boxIn(form, en('model-profile-name')).value,
+    'the typed name stays',
+  ).toBe('New-Model')
 })
 
 test('22 C.7: a 504 client-timeout says create-unknown in the alert and reads the list again, and never request-failed', async () => {
@@ -875,7 +881,7 @@ test('22 C.8: the Tab path is the opener, Name and its About toggle, the radios,
   fireEvent.submit(form)
   expect(posts(bff), 'the submit sends the create').toHaveLength(1)
   expect(posts(bff)[0]!.body, 'with the body of the contract').toEqual({
-    id: 'New-Model',
+    name: 'New-Model',
     values: { model: QWEN },
   })
 })

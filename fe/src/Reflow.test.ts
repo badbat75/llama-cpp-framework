@@ -184,6 +184,11 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // cell keep the break between words, only the actions cell is nowrap.
       '.server-profiles td:nth-child(2), .server-profiles td:nth-child(3) = normal',
       '.server-profiles td:nth-child(4) = normal',
+      // Brief 28 V2f.2: the muted line the name cell shows below 480 px breaks
+      // inside a tag wider than the cell, on the line alone (the Tags cell keeps
+      // whole words). The selector is the one this pin names; NamesPagesV2fCss
+      // reads the cascade of the same line.
+      '.server-profiles td:first-child .muted = anywhere',
       // Brief 26, slice IP6a (the IP6a review R3, 2026-11-28): the same break
       // for the Instance profiles table: its two heads that show at 320 px are
       // one phrase each, and its Used by cell is a name and a port.

@@ -269,7 +269,7 @@ function cascade(el: HTMLElement): {
 
 // ── 22 D4.1: the − on every row ─────────────────────────────────────────
 
-test('22 D4.1 (as 22 D4.21 changes its icon, as 22 D4.23 moves it to its own cell): every row has a − in the Actions cell after the Used-by cell, in the shared 40 px .ot-add square with flex: none and the ot-delete class, the aria-hidden trash-2 icon and a visually hidden model-profiles-delete-row naming it with the row id, in a cell that is a plain table cell (22 D4.25)', async () => {
+test('22 D4.1 (as 22 D4.21 changes its icon, as 22 D4.23 moves it to its own cell): every row has a − in the Actions cell after the Used-by cell, in the shared 2.5rem .ot-add square with flex: none and the ot-delete class, the aria-hidden trash-2 icon and a visually hidden model-profiles-delete-row naming it with the row id, in a cell that is a plain table cell (22 D4.25)', async () => {
   const { main } = await open()
   const rs = dataRows(main)
   expect(rs, 'one row per profile').toHaveLength(LIST.length)
@@ -324,8 +324,8 @@ test('22 D4.1 (as 22 D4.21 changes its icon, as 22 D4.23 moves it to its own cel
     expect(minus.getAttribute('aria-label'), 'named by the span').toBeNull()
     expect(shownText(minus), '2.5.3: nothing is written on the button').toBe('')
     const box = cascade(minus).decls
-    expect(norm(box['width'] ?? ''), 'the shared 40 px square').toBe('40px')
-    expect(norm(box['min-height'] ?? ''), 'and never shorter').toBe('40px')
+    expect(norm(box['width'] ?? ''), 'the shared 2.5rem square').toBe('2.5rem')
+    expect(norm(box['min-height'] ?? ''), 'and never shorter').toBe('2.5rem')
     expect(
       norm(box['flex'] ?? ''),
       'kept at its box, so the cell never shrinks it',

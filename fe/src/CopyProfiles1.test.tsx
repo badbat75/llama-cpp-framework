@@ -60,7 +60,7 @@ type Kind = {
   other: { label: string; value: string } | null
   route: string
   createOption: 'serverProfileCreate' | 'instanceProfileCreate'
-  /** The create body of the first radio, with `id` named. */
+  /** The create body of the first radio, with `name` named (28 V2e.2). */
   firstBody: (id: string) => Record<string, unknown>
   /** What picks the first radio's value, if it needs one. */
   firstPick: () => void
@@ -95,9 +95,9 @@ const KINDS: Kind[] = [
     other: null,
     route: '/api/profiles/server',
     createOption: 'serverProfileCreate',
-    firstBody: (id) => ({ engine: 'llama.cpp', id }),
+    firstBody: (id) => ({ engine: 'llama.cpp', name: id }),
     firstPick: () => {},
-    copyBody: (id, from) => ({ engine: 'llama.cpp', id, from }),
+    copyBody: (id, from) => ({ engine: 'llama.cpp', name: id, from }),
     refusalKey: 'no-server-profile-named',
     refusalText: 'api-no-server-profile-named',
     pageHash: (id) => `#/profiles/server/${id}`,
@@ -119,7 +119,7 @@ const KINDS: Kind[] = [
     other: { label: 'instance-profiles-column-server', value: 'svc' },
     route: '/api/profiles/instance',
     createOption: 'instanceProfileCreate',
-    firstBody: (id) => ({ id, server: 'svc' }),
+    firstBody: (id) => ({ name: id, server: 'svc' }),
     firstPick: () => {
       fireEvent.change(
         screen.getByRole('combobox', {
@@ -128,7 +128,7 @@ const KINDS: Kind[] = [
         { target: { value: 'svc' } },
       )
     },
-    copyBody: (id, from) => ({ id, from }),
+    copyBody: (id, from) => ({ name: id, from }),
     refusalKey: 'no-instance-profile-named',
     refusalText: 'api-no-instance-profile-named',
     pageHash: (id) => `#/profiles/instance/${id}`,

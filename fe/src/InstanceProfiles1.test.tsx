@@ -847,7 +847,7 @@ test('26.4: the + after the table opens a form in place named by its h2, with th
   ).toBe(0)
 })
 
-test('26.4: the checks answer in the brief order, each in the form status with the field aria-invalid, described by it, and the focus moved there after the words: an empty Name, a Name that is not a valid id, a Name the pool has letter case aside, and no server profile, and a page check sends nothing', async () => {
+test('26.4: the checks answer in the brief order, each in the form status with the field aria-invalid, described by it, and the focus moved there after the words: an empty Name and no server profile (28 V2e.2: a Name is the manager’s to check), and a page check sends nothing', async () => {
   const { bff, main } = await loaded({ serverProfiles: SERVERS })
   const form = await openForm(main)
   const status = formStatus(form)
@@ -855,8 +855,6 @@ test('26.4: the checks answer in the brief order, each in the form status with t
   const select = selectIn(form, en('instance-profiles-column-server'))
   const steps: [string, string, HTMLElement][] = [
     ['', en('field-error-required'), name],
-    ['not a name!', en('api-invalid-instance-profile-id', 'not a name!'), name],
-    ['SVC', en('api-instance-profile-name-taken', 'SVC'), name],
     ['solo2', en('field-error-choose'), select],
   ]
   for (const [value, wanted, field] of steps) {
@@ -864,7 +862,14 @@ test('26.4: the checks answer in the brief order, each in the form status with t
     const at = watchFocus(field, form, wanted)
     press(buttonIn(form, 'create-button'))
     await flushTasks()
-    expect(text(status), `the check says: ${wanted}`).toContain(wanted)
+    expect(
+      text(status),
+      'the status line does not repeat the check',
+    ).not.toContain(wanted)
+    expect(
+      (form.textContent ?? '').split(wanted).length - 1,
+      'the check shows once, under the field',
+    ).toBe(1)
     expect(
       field.getAttribute('aria-invalid'),
       'the field is aria-invalid',
@@ -900,8 +905,8 @@ test('26.4: Create says create-creating while it runs, a 201 sends one POST of t
   await waitForHash('#/profiles/instance/solo2')
   const posts = bff.to('POST', LIST)
   expect(posts.length, 'one create').toBe(1)
-  expect(posts[0]!.body, 'the id and the server profile').toEqual({
-    id: 'solo2',
+  expect(posts[0]!.body, 'the name and the server profile (28 V2e.2)').toEqual({
+    name: 'solo2',
     server: 'svc',
   })
   // 28 V2b.1: the page opens on its kind's heading (the read finds no profile).
@@ -987,8 +992,12 @@ test('26.4 (the IP6a review CP.3 order): with an empty server profile pool the s
   await flushTasks()
   expect(
     text(formStatus(form)),
-    'the empty Name is what Create answers, not the empty pool',
-  ).toContain(en('field-error-required'))
+    'the status line does not repeat the check',
+  ).not.toContain(en('field-error-required'))
+  expect(
+    (form.textContent ?? '').split(en('field-error-required')).length - 1,
+    'the check shows once, under the field',
+  ).toBe(1)
   expect(name.getAttribute('aria-invalid'), 'Name is the field at fault').toBe(
     'true',
   )
@@ -1007,9 +1016,14 @@ test('26.4 (the IP6a review CP.3 order): with the pool empty and a Name that is 
   const at = watchFocus(link, form, en('field-error-choose'))
   press(buttonIn(form, 'create-button'))
   await flushTasks()
-  expect(text(formStatus(form)), 'Create fails the choose check').toContain(
-    en('field-error-choose'),
-  )
+  expect(
+    text(formStatus(form)),
+    'the status line does not repeat the check',
+  ).not.toContain(en('field-error-choose'))
+  expect(
+    (form.textContent ?? '').split(en('field-error-choose')).length - 1,
+    'the check shows once, under the field',
+  ).toBe(1)
   expect(
     at.focused,
     'there is no select to focus: the focus goes to the link the note offers',
@@ -1115,3 +1129,23 @@ test('26.2: a bad escape in the id of the route (#/profiles/instance/%zz) is the
 async function waitForHash(hash: string) {
   await waitFor(() => expect(window.location.hash).toBe(hash))
 }
+
+test('26.4 (designer 3): while the create runs the status line says only create-creating', async () => {
+  let release: (r: Response) => void = () => {}
+  const pending = new Promise<Response>((r) => {
+    release = r
+  })
+  const { bff, main } = await loaded({
+    serverProfiles: SERVERS,
+    instanceProfileCreate: () => pending,
+  })
+  const form = await openForm(main)
+  type(boxIn(form, en('instance-profile-name')), 'night')
+  fireEvent.change(selectIn(form, en('instance-profiles-column-server')), {
+    target: { value: 'svc' },
+  })
+  press(buttonIn(form, 'create-button'))
+  await waitFor(() => expect(posts(bff)).toHaveLength(1))
+  expect(text(formStatus(form)), 'the status line').toBe(en('create-creating'))
+  release(reply(201, { id: '7f6e5d4c' }))
+})

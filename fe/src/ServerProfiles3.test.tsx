@@ -411,7 +411,7 @@ test('16 17b2.2: the opener is the list Add icon button: only the aria-hidden pl
   ).toBeNull()
 })
 
-test('16 17b2.2 (the sheet): the opener is drawn by the same rule as .ot-add: a 40 px square with the --control outline, margin-top: var(--space-3), left-aligned', async () => {
+test('16 17b2.2 (the sheet): the opener is drawn by the same rule as .ot-add: a 2.5rem square with the --control outline, margin-top: var(--space-3), left-aligned', async () => {
   // "Share the class or the rule, not a copy": the cascade for the classes the
   // opener carries is the tensor list +'s look, and the rule that gives it is
   // the one that styles `.ot-add`. The room above it is 21 T.24's.
@@ -419,9 +419,9 @@ test('16 17b2.2 (the sheet): the opener is drawn by the same rule as .ot-add: a 
   const opener = newButton(main)
   const classes = [...opener.classList]
   const at = cascade(classes)
-  expect(norm(at['width'] ?? ''), '17b2.2: the + is 40 px wide').toBe('40px')
-  expect(norm(at['min-height'] ?? ''), '17b2.2: and at least 40 px high').toBe(
-    '40px',
+  expect(norm(at['width'] ?? ''), '17b2.2: the + is 2.5rem wide').toBe('2.5rem')
+  expect(norm(at['min-height'] ?? ''), '17b2.2: and at least 2.5rem high').toBe(
+    '2.5rem',
   )
   expect(
     norm(at['border'] ?? ''),
@@ -435,8 +435,8 @@ test('16 17b2.2 (the sheet): the opener is drawn by the same rule as .ot-add: a 
   const addRule = topStyling('.ot-add', 'the tensor list add (21 T.21)')
   expect(
     norm(prop(addRule.body, 'width')),
-    '17b2.2: the rule that styles .ot-add is the one with the 40 px square',
-  ).toBe('40px')
+    '17b2.2: the rule that styles .ot-add is the one with the 2.5rem square',
+  ).toBe('2.5rem')
   const shared = addRule.sel
     .split(',')
     .map((p) => p.replace(/\s+/g, ''))

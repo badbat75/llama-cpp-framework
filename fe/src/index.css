@@ -820,6 +820,39 @@ main > * {
     clip-path: inset(50%);
   }
 
+  /* The Server profiles list folds its Tags column below 480 px (brief 28,
+     V2f.1): the tags are the name cell's muted second line, so the Tags cell
+     and its head keep an emptied box, as the Instance profiles list's folded
+     columns do above. The line itself is shown here and hidden at 480 px and
+     wider by the rule of the name cell. */
+  .server-profiles tbody td:nth-child(2) {
+    display: table-cell;
+    visibility: hidden;
+    width: 0;
+    max-width: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    line-height: 0;
+  }
+
+  .server-profiles th:nth-child(2) {
+    visibility: hidden;
+    width: 0;
+    max-width: 0;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    line-height: 0;
+    clip-path: inset(50%);
+  }
+
+  .server-profiles tbody td:first-child .muted {
+    display: block;
+  }
+
   /* The Model profiles table of one instance profile: the narrow padding of the
      Model profiles list above, for the same reason (the note there). An
      auto-layout table is clamped to its scroll box in Chromium and WebKit and
@@ -1032,10 +1065,13 @@ tr:last-child td {
   min-width: 8rem;
 }
 
-/* The Used by cell keeps 8 rem too, so its instance names wrap in the cell
-   (28 V2d). */
-.server-profiles td:nth-child(3) {
-  min-width: 8rem;
+/* The Used by cell keeps 8 rem too from 480 px, so its instance names wrap in
+   the cell (28 V2d). Below 480 px it has no floor, so its words break between
+   the names and the table does not scroll at 320 px (28 V2f.3). */
+@media (min-width: 480px) {
+  .server-profiles td:nth-child(3) {
+    min-width: 8rem;
+  }
 }
 
 /* The tags and the Used by cells wrap (28 V2a.8): their words break between
@@ -1048,6 +1084,15 @@ tr:last-child td {
 .server-profiles td:nth-child(4) {
   white-space: nowrap;
   overflow-wrap: normal;
+}
+
+/* The muted line the name cell shows the tags on (28 V2f.1): hidden at 480 px
+   and wider, where the Tags column shows them; the narrow block shows it. Its
+   `anywhere` breaks a tag wider than the cell inside itself, on this line alone
+   (28 V2f.2), so the Tags cell keeps whole words. */
+.server-profiles td:first-child .muted {
+  display: none;
+  overflow-wrap: anywhere;
 }
 
 /* The Instance profiles table (brief 26, as the IP6a review R3 and its R5 read
@@ -2515,8 +2560,8 @@ ul.check-list {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  min-height: 40px;
+  width: 2.5rem;
+  min-height: 2.5rem;
   margin-top: var(--space-3);
   padding: 0;
   border: var(--border-w) solid var(--control);

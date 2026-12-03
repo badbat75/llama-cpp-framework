@@ -10,6 +10,7 @@ import { flushSync } from 'react-dom'
 import {
   apiError,
   call,
+  isRecord,
   sessionEnded,
   sessionRevoked,
   type Reply,
@@ -23,7 +24,7 @@ import {
 } from './ModelSource.tsx'
 import type { ModelProfile } from './ModelProfiles.tsx'
 import { useNames } from './names.ts'
-import { refusalOf, type RefusalTable } from './refusal.ts'
+import { isNameRefusal, refusalOf, type RefusalTable } from './refusal.ts'
 import { modelProfileHref } from './route.ts'
 import type { Session } from './session.ts'
 import { copyOptions } from './StartFrom.tsx'
@@ -31,10 +32,6 @@ import SignIn from './SignIn.tsx'
 import { t } from './strings.ts'
 
 /* ── The New model profile form (brief 22, slice 22C1) ─────────────────── */
-
-/** The name a model profile accepts (22 C.4), the rule the manager answers with
- * in `invalid-model-profile-id`. */
-const NAME_ALLOWED = /^[A-Za-z0-9._-]+$/
 
 /** The create answers with the words of its own keys; each key is one literal
  * t() call, as every page's table is. The field a refusal marks is the one the
@@ -161,6 +158,14 @@ function NewProfileForm({
     from?: string
   }>({})
   const [sent, setSent] = useState(false)
+  // Gone before the names read answered: the page does not move (28 V2e.3).
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
@@ -197,7 +202,8 @@ function NewProfileForm({
   }, [nameId])
 
   /** Create: the page's checks in their order, the focus on the first field
-   * that fails, nothing sent while any fails (22 C.4). */
+   * that fails, nothing sent while any fails (22 C.4). The Name is sent as
+   * typed; the manager answers its refusals (28 V2e.2). */
   function create() {
     if (sendingRef.current) return
     const id = name.trim()
@@ -208,10 +214,6 @@ function NewProfileForm({
       from?: string
     } = {}
     if (id === '') next.id = t('field-error-required')
-    else if (!NAME_ALLOWED.test(id))
-      next.id = t('api-invalid-model-profile-id', id)
-    else if (rows.some((r) => r.id.toLowerCase() === id.toLowerCase()))
-      next.id = t('api-model-profile-name-taken', id)
     // A file choice with no pick sends nothing, whatever the box holds. The
     // words go under the box only when it has text in them to point at (22 C.4).
     let needsPick = false
@@ -256,16 +258,17 @@ function NewProfileForm({
 
   async function send(id: string) {
     sendingRef.current = true
+    const hashAtSend = window.location.hash
     setSent(true)
     setAlert(null)
     setStatus(t('create-creating'))
     const body =
       source === 'copy'
-        ? { id, from }
+        ? { name: id, from }
         : source === 'hf'
           ? // The create checked the pick (22 C.4), so it is there.
-            { id, values: hfPick! }
-          : { id, values: { model: picked } }
+            { name: id, values: hfPick! }
+          : { name: id, values: { model: picked } }
     let answer: Reply | undefined
     try {
       answer = await call('/api/profiles/model', {
@@ -276,17 +279,33 @@ function NewProfileForm({
     } catch {
       answer = undefined
     }
+    const reply = answer
+    const made =
+      reply?.status === 201 && isRecord(reply.body) ? reply.body.id : undefined
+    if (typeof made === 'string' && made !== '') {
+      // The names are read before the page moves (28 V2e.3): a failed read still
+      // goes on, and the form stays in its sending state until then.
+      await names.read().catch(() => false)
+      // A hash moved while the names were read is a page change the unmount has
+      // not reached yet (the hashchange event comes after this read answers).
+      if (!alive.current || window.location.hash !== hashAtSend) {
+        sendingRef.current = false
+        return
+      }
+      window.location.hash = modelProfileHref(made)
+      return
+    }
     sendingRef.current = false
     setSent(false)
     setStatus('')
-    const reply = answer
     if (reply === undefined) {
       setAlert({ text: t('request-failed'), signIn: false })
       return
     }
     if (reply.status === 201) {
-      // The new profile's page, whose h1 takes the focus (22 C.5a).
-      window.location.hash = modelProfileHref(id)
+      // A reply with no id is unknown, as a timeout is (28 V2e.3).
+      setAlert({ text: t('create-unknown'), signIn: false })
+      onRefresh()
       return
     }
     if (sessionEnded(reply)) {
@@ -301,14 +320,11 @@ function NewProfileForm({
       return
     }
     const key = apiError(reply.body)?.key
-    if (key === 'client-timeout') {
-      // It may or may not have been created: the list read again says (22 C.7).
+    if (key === 'client-timeout' || key === 'client-unavailable') {
+      // The manager did not answer, or did not answer in time: it may or may not
+      // have been created, so the list read again says (22 C.7, 28 V2e.3).
       setAlert({ text: t('create-unknown'), signIn: false })
       onRefresh()
-      return
-    }
-    if (key === 'client-unavailable') {
-      setAlert({ text: t('api-client-unavailable'), signIn: false })
       return
     }
     const refusal = refusalOf(reply.body, CREATE_REFUSALS)
@@ -317,7 +333,7 @@ function NewProfileForm({
     // The field the reply names, as this form's own key: the two Hugging Face
     // spellings are the one repo field (22 C.6).
     const at =
-      field === 'id'
+      refusal !== undefined && isNameRefusal(key ?? '', field)
         ? 'id'
         : field === 'from'
           ? 'from'
