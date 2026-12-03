@@ -239,8 +239,9 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
   by a writable config key: a file would let one write move the CA into the root process.
 - Hugging Face OAuth (the full findings, with sources, in ARCHITECTURE.md, read 2026-11-21): the device
   code flow needs no redirect URI, so it fits a bff on any `[Bff] Listen` address; the authorization
-  code flow's redirect URI must match exactly, except `http` loopback (any port). No revocation
-  endpoint, so a token cannot be dropped server side.
+  code flow's redirect URI must match exactly, except `http` loopback (any port). OAuth tokens
+  are revoked by `POST /api/credentials/revoke`; llama.cpp's `is_valid_hf_token` drops `hf_oauth_` tokens; a bad token
+  is 401 even on public repos.
 - `hf.rs`'s curl runs with `-L` and takes the endpoint from `MODEL_ENDPOINT`/`HF_ENDPOINT`: fine for a
   desktop user, an SSRF lever in a service, where a fixed endpoint and no redirects are needed (curl
   limits a redirect's protocol, never its host). `--max-filesize` aborts an unknown-length answer only
