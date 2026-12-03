@@ -16,6 +16,7 @@ import {
   type ModelInfoRead,
 } from './api.ts'
 import { blockCounts, blockRanges, layout, type Layout } from './gpuBlocks.ts'
+import { ChangedText, fieldClass } from './Field.tsx'
 
 /** One GPU of the engine's probe. `name` is null when the answer carries none
  * the page can show; the memory figures when it carries them. */
@@ -543,6 +544,8 @@ export type GpuFieldProps = GpuCardProps & {
   /** The ids the split error marks; absent for a refusal, which marks every
    * weight field that shows (GD2.6, GD2.7). */
   splitErrorIds?: string[]
+  /** Changed and not saved (17 U17e): the fieldset is marked. */
+  changed?: boolean
 }
 
 /** The GPUs fieldset of the GPU distribution card, holding the card's one
@@ -572,6 +575,7 @@ export function GpuFieldset({
   onAuto,
   onEven,
   moved,
+  changed,
 }: GpuFieldProps) {
   const checked = gpuFileIds(device)
   // The read's own lines: while it runs, that it is running; when it answered
@@ -637,8 +641,14 @@ export function GpuFieldset({
   // settled read outside blocks mode leaves brief 14's weight fields.
   const weightFields = fields && lay === null && modelInfo !== undefined
   return (
-    <fieldset className="field" id="model-profile-gpu-devices">
-      <legend>{t('model-profile-gpus')}</legend>
+    <fieldset
+      className={fieldClass(changed)}
+      id="model-profile-gpu-devices"
+      aria-describedby={
+        changed ? 'model-profile-gpu-devices-changed' : undefined
+      }
+    >
+      <legend className="field-label">{t('model-profile-gpus')}</legend>
       {probe === undefined ? (
         <p className="muted">{t('model-profile-gpu-detecting')}</p>
       ) : null}
@@ -768,6 +778,7 @@ export function GpuFieldset({
           {splitError}
         </p>
       ) : null}
+      {changed && <ChangedText id="model-profile-gpu-devices" />}
     </fieldset>
   )
 }

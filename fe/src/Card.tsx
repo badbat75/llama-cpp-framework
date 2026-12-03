@@ -4,6 +4,18 @@
 // and fields in a body that is `hidden` while the card is closed.
 import type { ReactNode } from 'react'
 import { Icon } from './Icon.tsx'
+import { t } from './strings.ts'
+
+/** A closed card's count of its changed fields, after its title (17 U17e.7). */
+export function ChangedCount({ count }: { count: number }) {
+  if (count <= 0) return null
+  return (
+    <>
+      {' '}
+      <span className="card-changed">{t('card-changed', `${count}`)}</span>
+    </>
+  )
+}
 
 export default function Card({
   title,
@@ -12,6 +24,7 @@ export default function Card({
   headingExtra,
   open,
   onToggle,
+  changes,
   bodyId,
   children,
 }: {
@@ -33,11 +46,15 @@ export default function Card({
    * id. A card with no `onToggle` renders as it always has. */
   open?: boolean
   onToggle?: () => void
+  /** The fields of a closed card that hold an edit not saved (17 U17e.7): its
+   * toggle then reads the count after the title. An open card shows none. */
+  changes?: number
   bodyId?: string
   children: ReactNode
 }) {
   if (onToggle !== undefined) {
     const expanded = open === true
+    const count = expanded ? 0 : (changes ?? 0)
     return (
       <section className="card">
         {/* The heading is named by the toggle alone: the card's About inside it
@@ -55,6 +72,7 @@ export default function Card({
             onClick={onToggle}
           >
             <span>{title}</span>
+            <ChangedCount count={count} />
             <Icon name="chevron-down" />
           </button>
           {headingExtra}

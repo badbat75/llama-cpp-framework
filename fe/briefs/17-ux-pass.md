@@ -284,7 +284,7 @@ forgotten.
    way; with an error too, the error's id comes before the changed id.
 5. **U17e.5** GPUs: choosing another radio marks its `fieldset.field` and puts the id last in the
    fieldset's `aria-describedby`; choosing the saved radio back removes both.
-6. **U17e.6** Discard and a 204 (or 200) save remove every mark; a 422, a 409 and a failed save keep them.
+6. **U17e.6** Discard and a 200 save remove every mark; a 422, a 409 and a failed save keep them.
 7. **U17e.7** Two edited fields in Resources, then Resources closed: its toggle's accessible name is
    `Resources 2 changed`; opened, `Resources`; Collapse all shows the counts; Discard while closed
    removes the count. The toggle keeps the focus throughout.
@@ -329,6 +329,10 @@ forgotten.
     not; removing it again clears the mark.
 16. **U17e.16** `check.js` gains `instance-profile-entry-changed`: one GPU unchecked, Context size
     edited, the GPU card collapsed.
+17. **U17e.17** (design review, 2026-12-03) The count takes one line and leaves the title its width:
+    `.card-changed { white-space: nowrap; }` and `h3 button:has(> .card-changed) { flex-wrap: wrap; }`,
+    after the toggle's base rule; the Assets toggle matches too. The entry page's GPUs `legend` has
+    the class `field-label`, as its Rules neighbour.
 
 Tests that change: those asserting a field's whole `aria-describedby` after an edit (`ServerSave*`,
 `ModelProfileSave*`, `ServerDevices27`, `InstanceProfiles4`) gain the id at the end; those finding a
@@ -421,6 +425,12 @@ that holds them) and says how to go on ([3.3.3](https://www.w3.org/TR/WCAG22/#er
 
 The host name and PCI addresses are in the copied text because they are on the page: the user sees what
 they paste.
+8. **U17f.8** (design review, 2026-12-03; it replaces "No CSS" above) Read again (Node info) and Copy
+   sit in one `div.page-actions` (About: Copy alone), each status line right after it, outside.
+   `.page-actions` is `display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-3)`,
+   its `button`s `display: inline-flex; align-items: center; gap: var(--space-2)`, and
+   `.page-actions, .page-actions ~ [role='status']` have `user-select: none` (with the `-webkit-` form),
+   so the fallback selection holds only the facts. R1.8's class list gains `page-actions`.
 
 ## U17g. Short fades, only when motion is welcome
 

@@ -40,7 +40,8 @@ import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
-import Card from './Card.tsx'
+import Card, { ChangedCount } from './Card.tsx'
+import { ChangedText, fieldClass } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import { ModelSourceFields, useModelSource } from './ModelSource.tsx'
@@ -1928,6 +1929,9 @@ function Content({
               }}
             >
               <span>{t('model-profile-assets')}</span>
+              <ChangedCount
+                count={pickerDirty && !memory.isOpen('assets') ? 1 : 0}
+              />
               {/* Section 0 of the brief: the chevron follows the text, and the
                   stylesheet turns it with the state. */}
               <Icon name="chevron-down" />
@@ -1942,7 +1946,10 @@ function Content({
             </dl>
             {/* 22 E.1: the Model file row is the source picker, right after the
                 Engine row; the other rows stay read-only. */}
-            <fieldset className="field">
+            <fieldset
+              className={fieldClass(pickerDirty)}
+              aria-describedby={pickerDirty ? `${pickId}-changed` : undefined}
+            >
               <legend className="field-label">
                 {t('model-source-legend')}
               </legend>
@@ -1977,6 +1984,7 @@ function Content({
                   {t('model-source-hf')}
                 </label>
               </div>
+              {pickerDirty && <ChangedText id={pickId} />}
             </fieldset>
             <ModelSourceFields
               ctl={ctl}
@@ -2022,6 +2030,7 @@ function Content({
           onBoxText={textBoxed}
           errors={fields.errors}
           cards={memory}
+          changes={changes}
         />
         {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
             D2.6): the Save bar is the settings section's last child, after

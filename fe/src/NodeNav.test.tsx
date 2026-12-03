@@ -620,6 +620,8 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     // Source code rows, after the shell.
     en('about-license-name'),
     en('about-source-link'),
+    // 17 U17f: the Copy this page button follows the list.
+    en('page-copy'),
   ])
   expect(
     tabbable().filter((el) => nameOf(el) === en('nav-about')).length,

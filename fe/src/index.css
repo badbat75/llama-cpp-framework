@@ -1781,6 +1781,30 @@ fieldset {
   padding: var(--space-3) 0;
 }
 
+/* A field the user changed and has not saved (17 U17e.8): a bar in the card's
+   side padding. A border, so it survives forced colours, and out of the flow,
+   so no label or control moves. */
+.field.changed {
+  position: relative;
+}
+
+.field.changed::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-3);
+  inset-inline-start: calc(-1 * var(--space-3));
+  border-inline-start: var(--ring-w) solid var(--accent);
+}
+
+/* The count of a closed card's changed fields (17 U17e.7). */
+/* The count takes one line (17 U17e.17). */
+.card-changed {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 /* A floated legend lays out like the other fields' label column. */
 legend.field-label {
   float: left;
@@ -1887,7 +1911,7 @@ legend.field-label {
 
 @media (min-width: 720px) {
   .field {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 248px minmax(0, 1fr);
   }
 
   .field-label {
@@ -1969,6 +1993,12 @@ legend.field-label {
   font: inherit;
   color: var(--text);
   text-align: left;
+}
+
+/* A title with a count wraps, so the count keeps its one line and the title
+   its width (17 U17e.17). The Assets toggle matches too. */
+h3 button:has(> .card-changed) {
+  flex-wrap: wrap;
 }
 
 /* The title may shrink and break anywhere (23 K.10, the UX check's R1): at 320
@@ -2123,7 +2153,7 @@ input[type='radio'] {
 
 @media (min-width: 720px) {
   .assets {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: 248px minmax(0, 1fr);
   }
 }
 
@@ -3657,4 +3687,43 @@ html:has(.save-bar) {
    line does not touch the card (the U17a review, minor). */
 .skeleton + .card {
   margin-top: var(--space-2);
+}
+
+/* The short fades, only when motion is welcome (17 U17g): opacity alone, 150
+   ms, ease-out, on the four placeholders that mount on their own. */
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton,
+  .skeleton-box,
+  .chip-full,
+  .hint-tip {
+    animation: fade-in 150ms ease-out;
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* The page's actions: the buttons in one row, and their status lines outside
+   it. A status line and the actions take no selection, so the fallback
+   selection of the copy holds only the facts (17 U17f.8). */
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.page-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.page-actions,
+.page-actions ~ [role='status'] {
+  -webkit-user-select: none;
+  user-select: none;
 }

@@ -382,6 +382,8 @@ export const EN: Record<string, string> = {
   'field-no-key': 'No key',
   'field-about': 'About',
   'field-show': 'Show',
+  'field-changed': 'Changed, not saved.',
+  'card-changed': '{0} changed',
   'option-default': 'default',
   'option-on': 'on',
   'option-off': 'off',
@@ -1392,6 +1394,11 @@ export const EN: Record<string, string> = {
   'vendor-amd': 'AMD',
   'vendor-nvidia': 'NVIDIA',
   'vendor-intel': 'Intel',
+  // Slice 17 U17f (fe/briefs/17-ux-pass.md, section U17f): the one Copy for
+  // About and Node info.
+  'page-copy': 'Copy this page',
+  'page-copied': 'Copied.',
+  'page-copy-selected': 'Not copied: the text is selected, copy it from there.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */

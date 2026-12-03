@@ -21,8 +21,10 @@ import Card from './Card.tsx'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
+  ChangedText,
   CheckboxField,
   DefaultBoxField,
+  fieldClass,
   FieldError,
   SecretField,
   SelectField,
@@ -605,7 +607,7 @@ export default function ServerForm({
         : null
   const probeIds = probe ? probe.devices.map((one) => one.id) : []
   const savedDevices = devicesDraft(loaded.values.Devices)
-  const merged = (d: Draft) => ({
+  const merged = (d: Draft): Keys => ({
     ...loaded.values,
     ...toValues(d),
     Devices: devicesValue(
@@ -616,9 +618,16 @@ export default function ServerForm({
     ),
   })
   const values = merged(draft)
-  const dirty =
-    JSON.stringify(values) !==
-    JSON.stringify(merged(fromValues(loaded.values, doc.defaults)))
+  const saved = merged(fromValues(loaded.values, doc.defaults))
+  const dirty = JSON.stringify(values) !== JSON.stringify(saved)
+  // A field is changed when its value differs from the loaded one (17 U17e); a
+  // card counts its changed fields, shown on its toggle while it is closed.
+  const isChanged = (key: Key) =>
+    JSON.stringify(values[key]) !== JSON.stringify(saved[key])
+  const changedIn = (card: string) =>
+    Object.keys(CARD_OF).filter(
+      (key) => CARD_OF[key as Key] === card && isChanged(key as Key),
+    ).length
 
   useDirtyReport(dirty, onDirty)
   useWarnOnLeave(dirty)
@@ -644,6 +653,7 @@ export default function ServerForm({
   const folding = (id: string) => ({
     open: memory.isOpen(id),
     onToggle: () => memory.toggle(id),
+    changes: changedIn(id),
     bodyId: `${fid}-${id}-card`,
   })
 
@@ -817,7 +827,7 @@ export default function ServerForm({
       : null
   // The pick error marks every GPU row (27 R5.8b), as GpuSplit's rows do.
   const devicesPick = errors.Devices === t('field-error-devices-pick')
-  const describedDevices = `${fid}-Devices-hint ${fid}-Devices-status${errors.Devices !== undefined ? ` ${fid}-Devices-error` : ''}`
+  const describedDevices = `${fid}-Devices-hint ${fid}-Devices-status${errors.Devices !== undefined ? ` ${fid}-Devices-error` : ''}${isChanged('Devices') ? ` ${fid}-Devices-changed` : ''}`
   // The rows: the probe's GPUs, then the saved ids it does not list. While the
   // first read runs a saved id is its id alone (27 R5.4).
   const rows = [
@@ -902,6 +912,7 @@ export default function ServerForm({
       <Card title={t('server-network')} {...folding('network')}>
         <DefaultBoxField
           id={`${fid}-OpencodeBaseUrl`}
+          changed={isChanged('OpencodeBaseUrl')}
           label={t('server-base-url')}
           hint={t('server-base-url-hint')}
           error={errors.OpencodeBaseUrl}
@@ -913,6 +924,7 @@ export default function ServerForm({
         />
         <SecretField
           id={`${fid}-OpencodeApiKey`}
+          changed={isChanged('OpencodeApiKey')}
           label={t('server-api-key')}
           hint={t('server-api-key-hint')}
           error={errors.OpencodeApiKey}
@@ -924,7 +936,10 @@ export default function ServerForm({
         />
       </Card>
       <Card title={t('server-resources')} {...folding('resources')}>
-        <fieldset className="field" aria-describedby={describedDevices}>
+        <fieldset
+          className={fieldClass(isChanged('Devices'))}
+          aria-describedby={describedDevices}
+        >
           <legend className="field-label">{t('server-devices')}</legend>
           <div className="field-control devices-control">
             <p id={`${fid}-Devices-hint`} className="field-hint">
@@ -993,9 +1008,11 @@ export default function ServerForm({
               <FieldError id={`${fid}-Devices-error`} text={errors.Devices} />
             ) : null}
           </div>
+          {isChanged('Devices') && <ChangedText id={`${fid}-Devices`} />}
         </fieldset>
         <DefaultBoxField
           id={`${fid}-Threads`}
+          changed={isChanged('Threads')}
           label={t('server-cpu-threads')}
           hint={t('server-cpu-threads-hint')}
           error={errors.Threads}
@@ -1008,6 +1025,7 @@ export default function ServerForm({
         />
         <DefaultBoxField
           id={`${fid}-ThreadsBatch`}
+          changed={isChanged('ThreadsBatch')}
           label={t('server-batch-threads')}
           hint={t('server-batch-threads-hint')}
           error={errors.ThreadsBatch}
@@ -1020,6 +1038,7 @@ export default function ServerForm({
         />
         <DefaultBoxField
           id={`${fid}-ModelsMax`}
+          changed={isChanged('ModelsMax')}
           label={t('server-max-models')}
           hint={t('server-max-models-hint')}
           error={errors.ModelsMax}
@@ -1032,6 +1051,7 @@ export default function ServerForm({
         />
         <DefaultBoxField
           id={`${fid}-ModelsMemoryMargin`}
+          changed={isChanged('ModelsMemoryMargin')}
           label={t('server-memory-margin')}
           hint={t('server-memory-margin-hint')}
           error={errors.ModelsMemoryMargin}
@@ -1047,6 +1067,7 @@ export default function ServerForm({
       <Card title={t('server-advanced')} {...folding('advanced')}>
         <CheckboxField
           id={`${fid}-Webui`}
+          changed={isChanged('Webui')}
           label={t('server-web-ui')}
           hint={t('server-web-ui-hint')}
           error={errors.Webui}
@@ -1056,6 +1077,7 @@ export default function ServerForm({
         />
         <CheckboxField
           id={`${fid}-WebuiMcpProxy`}
+          changed={isChanged('WebuiMcpProxy')}
           label={t('server-mcp-proxy')}
           hint={t('server-mcp-proxy-hint')}
           error={errors.WebuiMcpProxy}
@@ -1066,6 +1088,7 @@ export default function ServerForm({
         />
         <SelectField
           id={`${fid}-LogVerbosity`}
+          changed={isChanged('LogVerbosity')}
           error={errors.LogVerbosity}
           label={t('server-log-level')}
           hint={t('server-log-level-hint')}
@@ -1081,6 +1104,7 @@ export default function ServerForm({
       >
         <CheckboxField
           id={`${fid}-SaveStateOnShutdown`}
+          changed={isChanged('SaveStateOnShutdown')}
           label={t('server-save-on-shutdown')}
           hint={t('server-save-on-shutdown-hint')}
           error={errors.SaveStateOnShutdown}
@@ -1090,6 +1114,7 @@ export default function ServerForm({
         />
         <TextField
           id={`${fid}-StateDir`}
+          changed={isChanged('StateDir')}
           label={t('server-snapshot-folder')}
           hint={t('server-snapshot-folder-hint')}
           error={errors.StateDir}
@@ -1112,6 +1137,7 @@ export default function ServerForm({
           <h4>{'ROCm'}</h4>
           <SelectField
             id={`${fid}-RocblasUseHipblaslt`}
+            changed={isChanged('RocblasUseHipblaslt')}
             error={errors.RocblasUseHipblaslt}
             label="hipBLASLt"
             hint={t('server-hipblaslt-hint')}
@@ -1125,6 +1151,7 @@ export default function ServerForm({
           />
           <CheckboxField
             id={`${fid}-RocmHostMemoryGtt`}
+            changed={isChanged('RocmHostMemoryGtt')}
             label={t('server-rocm-gtt')}
             hint={t('server-rocm-gtt-hint')}
             error={errors.RocmHostMemoryGtt}
@@ -1134,6 +1161,7 @@ export default function ServerForm({
           />
           <CheckboxField
             id={`${fid}-RocprofAttach`}
+            changed={isChanged('RocprofAttach')}
             label={t('server-profiler-attach')}
             hint={t('server-profiler-attach-hint')}
             error={errors.RocprofAttach}
@@ -1146,6 +1174,7 @@ export default function ServerForm({
           <h4>{t('server-cuda-and-rocm')}</h4>
           <SelectField
             id={`${fid}-CudaAllreduce`}
+            changed={isChanged('CudaAllreduce')}
             error={errors.CudaAllreduce}
             label={t('server-allreduce')}
             hint={t('server-allreduce-hint')}
@@ -1160,6 +1189,7 @@ export default function ServerForm({
           />
           <CheckboxField
             id={`${fid}-CudaDisableGraphs`}
+            changed={isChanged('CudaDisableGraphs')}
             label={t('server-gpu-graphs')}
             hint={t('server-gpu-graphs-hint')}
             error={errors.CudaDisableGraphs}
@@ -1172,6 +1202,7 @@ export default function ServerForm({
           <h4>{'llama.cpp'}</h4>
           <CheckboxField
             id={`${fid}-AttnRotDisable`}
+            changed={isChanged('AttnRotDisable')}
             label={t('server-kv-rotation')}
             hint={t('server-kv-rotation-hint')}
             error={errors.AttnRotDisable}

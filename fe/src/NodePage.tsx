@@ -14,6 +14,7 @@ import {
   type NodeOs,
   type NodeVulkan,
 } from './node.ts'
+import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
@@ -421,14 +422,16 @@ export default function NodePage({
               at={shown(readAt)}
             />
           </p>
-          <button
-            type="button"
-            className="secondary"
-            aria-disabled={busy ? true : undefined}
-            onClick={() => void readAgain()}
-          >
-            {t('read-again')}
-          </button>
+          <PageCopy>
+            <button
+              type="button"
+              className="secondary"
+              aria-disabled={busy ? true : undefined}
+              onClick={() => void readAgain()}
+            >
+              {t('read-again')}
+            </button>
+          </PageCopy>
           <p role="status">{said}</p>
           <dl className="assets">
             <dt>{t('node-host')}</dt>

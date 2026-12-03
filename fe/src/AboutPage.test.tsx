@@ -300,10 +300,11 @@ test('18 AN.2 (as 24 LIC2 amends it): the page is text: its focusable elements a
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   )
+  // 17 U17f: the Copy this page button follows the list, after the two links.
   expect(
     focusable.map((el) => el.tagName),
-    'the h1 as the only tabindex, the two LIC2 links and no control',
-  ).toEqual(['H1', 'A', 'A'])
+    'the h1 as the only tabindex, the two LIC2 links, then the Copy this page button',
+  ).toEqual(['H1', 'A', 'A', 'BUTTON'])
 })
 
 // ── 18 AN.4: the failures ───────────────────────────────────────────────────
@@ -393,8 +394,12 @@ test('13 N.12: the About page uses no class beside the ones of the lists: assets
     for (const c of Array.from(el.classList)) classes.add(c)
   expect(
     [...classes].sort(),
-    'the classes of the page (the h1 of a page carries none; R1.8 freezes the sheet)',
-  ).toEqual(['assets', 'mono', 'muted'].filter((c) => classes.has(c)).sort())
+    'the classes of the page (the h1 of a page carries none; R1.8 freezes the sheet; 17 U17f adds the icon and the secondary of its Copy this page button, 17 U17f.8 the page-actions div)',
+  ).toEqual(
+    ['assets', 'icon', 'mono', 'muted', 'page-actions', 'secondary']
+      .filter((c) => classes.has(c))
+      .sort(),
+  )
 })
 
 //

@@ -778,8 +778,16 @@ Each is one React component, reused by every page.
   ([APG sortable table](https://www.w3.org/WAI/ARIA/apg/patterns/table/examples/sortable-table/)).
 - **Changed mark** (brief 17 U17e): a field whose value differs from the last read or save has
   `.changed`, an `--accent` bar `--ring-w` wide in the card's padding beside it (a border, so it
-  survives forced colours) and "Changed, not saved." last in its description; a closed card says
-  "n changed" in its toggle.
+  survives forced colours) and "Changed, not saved." last in the description of its enabled controls,
+  or of its `fieldset` where several controls write one value (GPUs, Rules, Model source). Nothing is
+  announced while typing. A closed card says "n changed" in its toggle, before the chevron, as
+  `.card-changed` (`--muted`, `--fs-sm`, never broken: the toggle wraps instead, 17 U17e.17); an open
+  card says nothing. Only the three pages with a Save bar mark their fields.
+- **Copy this page** (brief 17 U17f, About and Node info): one secondary button with the `copy` icon
+  writes the facts the page shows as plain text, one per line, and says "Copied." in a `role="status"`
+  that is in the page as long as the button. The web UI is served over plain HTTP, where
+  `navigator.clipboard` is usually missing: the page then selects the facts and says so, the focus
+  staying on the button. What is copied or selected is the facts, not the buttons or status lines.
 - **Message**: one paragraph in place of content (empty, error, not authorized); `role="alert"` only
   when it appears after a user action, otherwise a plain paragraph. A waiting text shown when the
   content first renders and replaced by the outcome (the GPUs card's "Detecting GPUs…", brief 14) is

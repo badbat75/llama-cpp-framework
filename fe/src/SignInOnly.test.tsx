@@ -722,7 +722,11 @@ test('09 S1a.10: at #/sign-in signed in, the nav reads the alias as the Overview
     level: 1,
     name: en('overview-title'),
   })
-  expect(window.location.hash, 'the alias effect moved the bar').toBe('#/')
+  // The alias effect runs after the Overview renders, so the bar is read once it
+  // has moved (bounded), not at the render.
+  await waitFor(() =>
+    expect(window.location.hash, 'the alias effect moved the bar').toBe('#/'),
+  )
   expect(
     within(main).queryByRole('textbox', { name: en('signin-username') }),
     'no sign-in form',

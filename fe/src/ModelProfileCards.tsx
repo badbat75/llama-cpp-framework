@@ -2072,6 +2072,7 @@ function ModelProfileField({
   errors,
   gpu,
   tensor,
+  changes,
 }: {
   row: FieldRow
   values: Record<string, string>
@@ -2083,6 +2084,7 @@ function ModelProfileField({
   errors: Partial<Record<string, string>>
   gpu?: GpuCardProps
   tensor?: TensorCardProps
+  changes?: Changes
 }) {
   if (row.kind === 'note') {
     // 177: a note that speaks for a rule sits only while the rule is not met.
@@ -2141,6 +2143,7 @@ function ModelProfileField({
         onAuto={gpu.onAuto}
         onEven={gpu.onEven}
         moved={gpu.moved}
+        changed={fieldChanged(row, changes)}
       />
     )
   }
@@ -2150,7 +2153,9 @@ function ModelProfileField({
     // and the fieldset composes the key from the rows, so it writes no `onEdit`.
     // Brief 22, IP5.5 moved the key to the instance profile: the renderer stays
     // for the entry page of brief 26 that draws the card.
-    return tensor === undefined ? null : <TensorPlacement {...tensor} />
+    return tensor === undefined ? null : (
+      <TensorPlacement {...tensor} changed={fieldChanged(row, changes)} />
+    )
   }
   // What every control of a read-only card shares: its id, the texts of its
   // field, and the native disabled of criterion 85. Each control's own
@@ -2170,6 +2175,7 @@ function ModelProfileField({
     hintSingle: row.hintSingle === true,
     disabled: true,
     error: errors[row.key],
+    changed: fieldChanged(row, changes),
   }
   const value = heldFor(row, values)
   // A row whose key is a boolean: the reading gives the state the engine acts as
@@ -2400,6 +2406,7 @@ function ModelProfileRow({
   errors,
   gpu,
   tensor,
+  changes,
 }: {
   row: Row
   values: Record<string, string>
@@ -2411,6 +2418,7 @@ function ModelProfileRow({
   errors: Partial<Record<string, string>>
   gpu?: GpuCardProps
   tensor?: TensorCardProps
+  changes?: Changes
 }) {
   if (row.kind === 'group') {
     const heading = `model-profile-group-${row.key}`
@@ -2440,6 +2448,7 @@ function ModelProfileRow({
               errors={errors}
               gpu={gpu}
               tensor={tensor}
+              changes={changes}
             />
           ))}
         </div>
@@ -2458,6 +2467,7 @@ function ModelProfileRow({
       errors={errors}
       gpu={gpu}
       tensor={tensor}
+      changes={changes}
     />
   )
 }
@@ -2665,6 +2675,35 @@ export type CardsProps = {
   /** Which cards are open (fe/briefs/23-collapsible-cards.md): a page that
    * folds its cards passes its memory; without it the cards stay as they are. */
   cards?: CardMemory
+  /** The page's changed keys (17 U17e): the form's own `changed()`, a key of
+   * which marks its field. Absent: nothing is marked. */
+  changes?: Changes
+}
+
+/** The page's changed keys, as its save body spells them. */
+export type Changes = Record<string, string | null>
+
+/** Whether a row's field is changed and not saved (17 U17e). The GPUs and the
+ * Rules are one field each over several keys. */
+export function fieldChanged(row: Row, changes?: Changes): boolean {
+  if (changes === undefined) return false
+  if (row.kind === 'gpu')
+    return 'device' in changes || 'tensor-split' in changes
+  if (row.kind === 'tensor') return 'override-tensor' in changes
+  if (row.kind === 'group' || row.kind === 'note' || row.kind === 'facts')
+    return false
+  return row.key in changes
+}
+
+/** The changed fields of a card's rows, a group's rows counted within it. */
+export function changedIn(rows: Row[], changes?: Changes): number {
+  return rows.reduce(
+    (count, row) =>
+      row.kind === 'group'
+        ? count + changedIn(row.rows, changes)
+        : count + (fieldChanged(row, changes) ? 1 : 0),
+    0,
+  )
 }
 
 /** One card of the list, with its own About open state: the toggle sits in the
@@ -2691,6 +2730,7 @@ export function ProfileCard({
     gpu,
     tensor,
     cards,
+    changes,
   } = page
   return (
     <Card
@@ -2698,6 +2738,7 @@ export function ProfileCard({
       // 23 K.1: a page that folds its cards gives each its toggle and body.
       open={cards?.isOpen(card.id)}
       onToggle={cards === undefined ? undefined : () => cards.toggle(card.id)}
+      changes={changedIn(card.rows, changes)}
       bodyId={`${headingId}-body`}
       // 196: the heading is this card's jump target, so it carries the id
       // and the tabindex -1 of the rule.
@@ -2747,6 +2788,7 @@ export function ProfileCard({
           errors={errors}
           gpu={gpu}
           tensor={tensor}
+          changes={changes}
         />
       ))}
     </Card>

@@ -420,6 +420,8 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     // Source code rows, after the shell.
     en('about-license-name'),
     en('about-source-link'),
+    // 17 U17f: the Copy this page button follows the list.
+    en('page-copy'),
   ])
   expect(
     tabbable().filter((el) => el.closest('.nav-label') !== null).length,

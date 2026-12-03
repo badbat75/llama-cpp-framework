@@ -533,11 +533,11 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
 // twenty-fifth: devices-control, the GPUs fieldset's radio column, and
 // devices-rows, the checkbox list of the GPUs fieldset.
 const CLASSES =
-  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card cards-controls check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
+  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
     /\s+/,
   )
 
-test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17a, brief 19 LS1 and its LS1 review, brief 20 N.11, brief 16 17a review D1, brief 16 17f.8, brief 21 TP1 review D1, brief 22 22D4 and brief 16 17d review D1 and brief 22 CD and brief 26 IP6b review R7 amend its section 3 list): the classes the sheet gains are table-scroll, the six of brief 12, the three of brief 14, the six of brief 15 with its R5 pill and its C2 list, the two of brief 17 U17a, the block slider of brief 19 LS1 and its gpu-blocks-line, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the Tensor placement classes of brief 21 in their own namespace, and the ids a selector names are the mount point #root, the GPU fieldset the LS1 review places in the grid and the Tensor placement card its D1 places there, and the confirm-row, hint-tip and status-cell of brief 22 22D4 (22 D4.4, 22 D4.3, 22 D4.1) with the hint-box and inactive its 22D4 review adds (D1, D2), page-status gone with the status row (22 D4.9), the create form’s field wrapper of brief 22 22C1 review D1, the quants field of brief 22 22C2 review A1, and the danger of brief 22 CD, and brief 22 IP5.1 takes the off note’s class and the off row’s out of the sheet, and the status cell and the row switch out of the Models list, their two classes staying for the instance page’s Served here cell until brief 26 removes it, and brief 26 IP6a (26.2) adds its list’s instance-profiles and its IP6b review R7 (26.7) adds the model table’s instance-profile-models, and brief 30 N3.3 and N3.8 add saved-restart-ids, saved-unfit and not-converged-rows', () => {
+test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17a, brief 19 LS1 and its LS1 review, brief 20 N.11, brief 16 17a review D1, brief 16 17f.8, brief 21 TP1 review D1, brief 22 22D4 and brief 16 17d review D1 and brief 22 CD and brief 26 IP6b review R7 amend its section 3 list): the classes the sheet gains are table-scroll, the six of brief 12, the three of brief 14, the six of brief 15 with its R5 pill and its C2 list, the two of brief 17 U17a, the block slider of brief 19 LS1 and its gpu-blocks-line, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the Tensor placement classes of brief 21 in their own namespace, and the ids a selector names are the mount point #root, the GPU fieldset the LS1 review places in the grid and the Tensor placement card its D1 places there, and the confirm-row, hint-tip and status-cell of brief 22 22D4 (22 D4.4, 22 D4.3, 22 D4.1) with the hint-box and inactive its 22D4 review adds (D1, D2), page-status gone with the status row (22 D4.9), the create form’s field wrapper of brief 22 22C1 review D1, the quants field of brief 22 22C2 review A1, and the danger of brief 22 CD, and brief 22 IP5.1 takes the off note’s class and the off row’s out of the sheet, and the status cell and the row switch out of the Models list, their two classes staying for the instance page’s Served here cell until brief 26 removes it, and brief 26 IP6a (26.2) adds its list’s instance-profiles and its IP6b review R7 (26.7) adds the model table’s instance-profile-models, and brief 30 N3.3 and N3.8 add saved-restart-ids, saved-unfit and not-converged-rows, and brief 17 U17f.8 adds page-actions', () => {
   const used = new Set<string>()
   const ids = new Set<string>()
   for (const r of RULES)
@@ -798,8 +798,8 @@ test('19 LS1 review D1: in the 720 px media rule that makes .field a 200px + 1fr
         'grid-template-columns',
       ),
     ),
-    'the grid D1 is about: a 200px label column and a control column',
-  ).toBe('200px minmax(0, 1fr)')
+    'the grid D1 is about: a 248px label column and a control column (17 U17e.9 widens 200px)',
+  ).toBe('248px minmax(0, 1fr)')
   // A rule of that block, by one of its selectors: the two may be written as
   // one comma group or as two rules, the sheet's own style for a shared
   // declaration (index.css 1399).
@@ -823,7 +823,7 @@ test('19 LS1 review D1: in the 720 px media rule that makes .field a 200px + 1fr
     const rule = inGrid(sel)
     expect(
       norm(prop(rule.body, 'grid-column')),
-      `D1: ${sel}: the column beside the 200px label, where the field's control is`,
+      `D1: ${sel}: the column beside the 248px label, where the field's control is`,
     ).toBe('2')
     // The three paragraphs come and go with the state (blocks, Auto,
     // malformed), so the rows are placed by the flow, never by hand.
@@ -860,11 +860,11 @@ test('20 N1 review D1: .nav-instance declares flex: 1 1 4rem, so "default · qwe
 
 // ── 21 TP1 review (the designer, 2026-11-23): D1, the Tensor placement rows ──
 
-test("21 TP1 review D1 (the sheet): in the 720 px block that styles .field, one rule puts the Tensor placement card's wrapper div in grid-column: 2, so from 720 px the format line, the rules and Add rule sit in the control column beside the Rules legend, and not in its 200 px label column", () => {
+test("21 TP1 review D1 (the sheet): in the 720 px block that styles .field, one rule puts the Tensor placement card's wrapper div in grid-column: 2, so from 720 px the format line, the rules and Add rule sit in the control column beside the Rules legend, and not in its 248 px label column", () => {
   // `index.css` gained no rule for the card, so at 720 px and wider its
   // wrapper div (21 T.2: everything after the Rules legend is in one div) is
   // the second grid cell of a field with an empty label cell: it lands in the
-  // 200 px column, every rule's `.field` grid is `200px 0px`, its control
+  // label column, every rule's `.field` grid is `200px 0px`, its control
   // column is 0 px wide, the selects are 18 px and "Remove" stands one letter
   // per line (build/ux-review/tp1/card-1280.png). The review's fix is the LS1
   // D1 one: this block places the div in the control column.
@@ -892,7 +892,7 @@ test("21 TP1 review D1 (the sheet): in the 720 px block that styles .field, one 
   )
   expect(
     norm(prop(rule.body, 'grid-column')),
-    "D1: grid-column: the control column, the one beside the 200px label where the field's control is",
+    "D1: grid-column: the control column, the one beside the 248px label where the field's control is",
   ).toBe('2')
   expect(
     norm(prop(rule.body, 'grid-row')),
@@ -1630,4 +1630,136 @@ test('22 L2 D4.32 and D4.33 (the sheet): the page switch and its word are --spac
       spaced(subject, token),
       `22 L2: a top-level rule of ${subject} spaces it by var(${token}) (${what})`,
     ).not.toEqual([])
+})
+
+// ── 17 U17e (the designer's brief, E1): the changed marks and the label column ──
+
+test('17 U17e.8: .field.changed is position: relative, the anchor of its bar', () => {
+  // A border, not a colour alone (1.4.1), out of the flow so no label or
+  // control moves; it sits in the card's 24 px side padding (space-3 out).
+  declares(
+    topBy('.field.changed', 'the marked field (17 U17e.8)'),
+    'the marked field',
+    [['position', 'relative']],
+    '17 U17e.8: the bar is positioned against its field',
+  )
+})
+
+test('17 U17e.8: .field.changed::before draws the bar: a border in --accent, out of the flow, in the card padding', () => {
+  declares(
+    topBy('.field.changed::before', 'the bar of a marked field (17 U17e.8)'),
+    'the bar',
+    [
+      ['content', "''"],
+      ['position', 'absolute'],
+      ['inset-block', 'var(--space-3)'],
+      ['inset-inline-start', 'calc(-1 * var(--space-3))'],
+      ['border-inline-start', 'var(--ring-w) solid var(--accent)'],
+    ],
+    '17 U17e.8: the bar is the border the brief names, nothing else',
+  )
+})
+
+test('17 U17e.8: .card-changed is the count in --muted at --fs-sm, weight 400, and does not wrap (17 U17e.17)', () => {
+  declares(
+    topBy('.card-changed', 'the count of a closed card (17 U17e)'),
+    'the count',
+    [
+      ['color', 'var(--muted)'],
+      ['font-size', 'var(--fs-sm)'],
+      ['font-weight', '400'],
+      ['white-space', 'nowrap'],
+    ],
+    '17 U17e: the count reads as the muted note the brief names',
+  )
+})
+
+test('17 U17e.9: from 720 px the .assets label column is 248px, as the .field one is (the label column widens by 48 px)', () => {
+  const rules = atRanges('@media (min-width: 720px)').flatMap(([open, end]) =>
+    RULES.filter(
+      (r) =>
+        r.depth > 0 && r.at > open && r.at < end && r.compact === '.assets',
+    ),
+  )
+  expect(
+    norm(
+      prop(
+        single(rules, 'the 720 px .assets rule').body,
+        'grid-template-columns',
+      ),
+    ),
+    '17 U17e.9: the label column of the assets list',
+  ).toBe('248px minmax(0, 1fr)')
+})
+
+test('17 U17e.17: the count takes one line: one top-level .card-changed rule declares white-space: nowrap', () => {
+  const rules = TOP.filter(
+    (r) => r.compact === '.card-changed' && prop(r.body, 'white-space') !== '',
+  )
+  expect(
+    rules.map((r) => norm(prop(r.body, 'white-space'))),
+    '17 U17e.17: the count does not wrap',
+  ).toEqual(['nowrap'])
+})
+
+test('17 U17e.17: h3 button:has(> .card-changed) lets the title wrap, and comes after the toggle base rule .card h3 button:not(.about)', () => {
+  const base = topBy('.card h3 button:not(.about)', 'the toggle base rule')
+  const rule = single(
+    TOP.filter((r) => r.flat === 'h3 button:has(> .card-changed)'),
+    'the rule for a title with a count',
+  )
+  expect(
+    norm(prop(rule.body, 'flex-wrap')),
+    '17 U17e.17: the title takes the width it needs',
+  ).toBe('wrap')
+  expect(
+    rule.at > base.at,
+    '17 U17e.17: it comes after the toggle base rule, so it wins over it',
+  ).toBe(true)
+})
+
+test('17 U17f.8: .page-actions is one top-level rule: a wrapping flex row with --space-2 between its items and --space-3 above and below', () => {
+  declares(
+    topBy('.page-actions', 'the row of the page actions (17 U17f.8)'),
+    'the page actions',
+    [
+      ['display', 'flex'],
+      ['flex-wrap', 'wrap'],
+      ['gap', 'var(--space-2)'],
+      ['margin-block', 'var(--space-3)'],
+    ],
+    '17 U17f.8: the brief names these four and no other',
+  )
+})
+
+test('17 U17f.8: .page-actions button: inline-flex, centred on its line, --space-2 between the icon and the text', () => {
+  declares(
+    topBy(
+      '.page-actions button',
+      'the buttons of the page actions (17 U17f.8)',
+    ),
+    'the page action buttons',
+    [
+      ['display', 'inline-flex'],
+      ['align-items', 'center'],
+      ['gap', 'var(--space-2)'],
+    ],
+    '17 U17f.8: the brief names these three and no other',
+  )
+})
+
+test("17 U17f.8: .page-actions and .page-actions ~ [role='status'] are not selectable, in the -webkit- form too, so a fallback selection holds only the facts", () => {
+  const rule = topBy(
+    ".page-actions, .page-actions ~ [role='status']",
+    'the no-selection rule of the page actions and their status line (17 U17f.8)',
+  )
+  expect(norm(prop(rule.body, 'user-select')), 'user-select').toBe('none')
+  expect(
+    norm(prop(rule.body, '-webkit-user-select')),
+    '-webkit-user-select',
+  ).toBe('none')
+  expect(
+    declared(rule.body).sort(),
+    '17 U17f.8: exactly the two properties',
+  ).toEqual(['-webkit-user-select', 'user-select'])
 })

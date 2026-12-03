@@ -216,7 +216,7 @@ test('H4.10: the top-level :root keeps color-scheme: light dark, so with no attr
   ).toBe('light dark')
 })
 
-test('H4.10: the theme change adds no motion, so the switch paints at once (H1a.11 pins this for the whole sheet)', () => {
+test('H4.10: the theme change adds no motion, so the switch paints at once (the U17g fades are on four placeholders, not the switch)', () => {
   const moving: string[] = []
   for (const r of RULES) {
     if (!r.compact.includes('.theme-switch')) continue

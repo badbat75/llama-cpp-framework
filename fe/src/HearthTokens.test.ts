@@ -570,7 +570,8 @@ test('H1a.8: cards and the save bar sit on --bg, enabled fields and the unchecke
   ).toBe('1px solid var(--line)')
 })
 
-test('H1a.11: no transition, transition-*, animation or animation-* declaration, so nothing moves and prefers-reduced-motion needs no rule', () => {
+test('H1a.11: the only motion is the U17g fade of four placeholders, inside the one no-preference block', () => {
+  const FOUR = ['.chip-full', '.hint-tip', '.skeleton', '.skeleton-box']
   const moving: string[] = []
   for (const r of RULES)
     for (const d of r.body.split(';')) {
@@ -578,16 +579,16 @@ test('H1a.11: no transition, transition-*, animation or animation-* declaration,
       if (i < 0) continue
       const name = d.slice(0, i).trim()
       if (/^(transition|animation)(-|$)/.test(name))
-        moving.push(`${r.sel.replace(/\s+/g, ' ')}: ${name}`)
+        for (const s of r.sel.split(',')) moving.push(`${s.trim()}: ${name}`)
     }
   expect(
-    moving,
-    'Hearth adds no motion: a transition here would need a reduced-motion rule',
-  ).toEqual([])
+    moving.sort(),
+    'Hearth adds motion only as the U17g fade, of four placeholders',
+  ).toEqual(FOUR.map((s) => `${s}: animation`).sort())
   expect(
-    CSS,
-    'no prefers-reduced-motion block: nothing moves, none is needed',
-  ).not.toMatch(/prefers-reduced-motion/)
+    CSS.match(/prefers-reduced-motion/g)?.length ?? 0,
+    'the fade sits in the one no-preference query (U17g.1)',
+  ).toBe(1)
 })
 
 test('H1a.12 guard: the focus rings keep today declarations, the accent ring whose contrast P11 to P15 pin', () => {

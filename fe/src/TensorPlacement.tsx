@@ -46,7 +46,7 @@ import {
   splitPattern,
 } from './tensorRules.ts'
 import type { Layers, TensorRule } from './tensorRules.ts'
-import { FieldError, TextField } from './Field.tsx'
+import { ChangedText, FieldError, fieldClass, TextField } from './Field.tsx'
 import { t } from './strings.ts'
 
 /** One row of the card. `id` is the page's, so a removal renumbers the rows
@@ -313,7 +313,8 @@ export function TensorPlacement({
   onText,
   onApply,
   errors,
-}: TensorCardProps) {
+  changed,
+}: TensorCardProps & { changed?: boolean }) {
   // The facts the page reads for the GPU card carry the model's tensors
   // (21 T.14a): that list is what every rule is counted over, and no list at all
   // is no line (21 T.16).
@@ -336,9 +337,11 @@ export function TensorPlacement({
   return (
     <>
       <fieldset
-        className="field"
+        className={fieldClass(changed)}
         id="model-profile-ot-rules"
-        aria-describedby={FORMAT_ID}
+        aria-describedby={
+          changed ? `${FORMAT_ID} model-profile-ot-rules-changed` : FORMAT_ID
+        }
       >
         <legend className="field-label">{t('model-profile-ot-rules')}</legend>
         <div>
@@ -377,6 +380,7 @@ export function TensorPlacement({
             <span className="visually-hidden">{t('model-profile-ot-add')}</span>
           </button>
         </div>
+        {changed && <ChangedText id="model-profile-ot-rules" />}
       </fieldset>
       <TextField
         id={`model-profile-${OT_TEXT}`}

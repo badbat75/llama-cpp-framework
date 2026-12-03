@@ -488,7 +488,18 @@ const RULES = [...CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
   // The selector with its whitespace dropped, to match one written over lines.
   compact: m[1]!.replace(/\s+/g, ''),
   body: m[2]!,
+  at: m.index ?? 0,
 }))
+
+/** The index of the close brace that matches the one at `open`. */
+function closeOf(text: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '{') depth++
+    else if (text[i] === '}' && --depth === 0) return i
+  }
+  return -1
+}
 
 /** True when `cls` is one whole selector of the rule's list. */
 const selects = (rule: { compact: string }, cls: string) =>
@@ -562,15 +573,20 @@ test('17a.7 (as the U17a review re-ruled the fill): .skeleton and .skeleton-box 
     'two lines in a row are one --space-2 apart',
   ).toBe('var(--space-2)')
 
-  // The blocks do not animate, and no rule that selects them starts a motion
-  // (U17g fades the content that replaces them, not them).
+  // The blocks do not animate, and no rule that selects them starts a motion,
+  // except the one U17g fade of .skeleton and .skeleton-box, whose animation
+  // sits in its prefers-reduced-motion block; anything else stays forbidden.
+  const fadeAt = CSS.indexOf('@media (prefers-reduced-motion: no-preference)')
+  const fadeEnd = fadeAt < 0 ? -1 : closeOf(CSS, CSS.indexOf('{', fadeAt))
   for (const rule of RULES.filter((r) => r.compact.includes('.skeleton'))) {
+    const inFade = rule.at > fadeAt && rule.at < fadeEnd
     for (const name of [
       'animation',
       'animation-name',
       'transition',
       'transition-property',
     ]) {
+      if (inFade && name === 'animation') continue
       expect(
         declared(rule, name),
         `${rule.sel} declares no ${name}: a skeleton does not animate (17a.7)`,

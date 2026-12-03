@@ -1425,6 +1425,34 @@ const STATES = [
     ],
   },
   {
+    // Brief 17 U17e.11: the server profile page with Web UI unticked and Max
+    // models edited, then Resources collapsed: the edited field is marked
+    // (`.field.changed`), and the closed card's toggle reads its count.
+    name: 'server-profile-changed',
+    set: 'session=admin&key=shown',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
+    opens: [
+      {
+        click: `main label:has-text("${S['server-web-ui-toggle']}")`,
+        then: 'main .field.changed',
+      },
+      {
+        click: 'main fieldset:has([id$="-ModelsMax-control"]) label.check',
+        then: 'main [id$="-ModelsMax-control"]:not([disabled])',
+      },
+      {
+        fill: '[id$="-ModelsMax-control"]',
+        value: '2',
+        then: 'main fieldset.field.changed:has([id$="-ModelsMax-control"])',
+      },
+      {
+        click: 'main [id$="-resources-card-toggle"]',
+        then: `main [id$="-resources-card-toggle"]:has-text("${S['card-changed'].replace('{0}', '1')}")`,
+      },
+    ],
+  },
+  {
     // Brief 23 (23 K.18, K1's state): the entry page, the same markers.
     name: 'instance-profile-entry-collapsed',
     set: 'session=admin',
@@ -1438,6 +1466,30 @@ const STATES = [
     ],
   },
   {
+    // Brief 17 (17 U17e.16): the entry page, one GPU unchecked, Context size
+    // edited, and the GPU card collapsed: its GPUs and Context size are marked,
+    // and the closed card's toggle reads its count.
+    name: 'instance-profile-entry-changed',
+    set: 'session=admin',
+    hash: ENTRY,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-gpu-box-CUDA0',
+        then: 'main #model-profile-gpu-devices.field.changed',
+      },
+      {
+        fill: '#model-profile-ctx-size-control',
+        value: '2048',
+        then: 'main .field.changed:has(#model-profile-ctx-size-control)',
+      },
+      {
+        click: `main h3 button:has-text("${S['model-profile-gpu-distribution']}")`,
+        then: `main h3 button:has-text("${S['model-profile-gpu-distribution']} ${S['card-changed'].replace('{0}', '1')}")`,
+      },
+    ],
+  },
+  {
     name: 'about',
     // 18 AN.2 and AN.3: the framework's version and the operating system, read
     // again at every arrival, in one list of two rows. The host's engines and
@@ -1447,6 +1499,7 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: S['about-title'] },
       { selector: 'dl.assets', count: 1 },
+      { selector: 'button', text: S['page-copy'] },
     ],
   },
   {
@@ -1461,6 +1514,7 @@ const STATES = [
       { selector: 'h2', text: S['node-engines'] },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'dl.assets', count: 5 },
+      { selector: 'button', text: S['page-copy'] },
     ],
   },
   {

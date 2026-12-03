@@ -23,6 +23,9 @@ type Common = {
    * only do: unlike the full-value line it stays in the accessibility tree,
    * being the only place that spelling is read. */
   written?: { id: string; text: string }
+  /** Changed and not saved (17 U17e): the field is marked, and each enabled
+   * control names the changed text last in its description. */
+  changed?: boolean
 }
 
 /** What a control's accessibility tree names: in `aria-describedby` the unit
@@ -34,22 +37,51 @@ type Common = {
  * never named by `aria-hidden`. */
 function describes(
   id: string,
-  error: string | undefined,
-  unitId?: string,
-  writtenId?: string,
-  noteId?: string,
+  parts: {
+    error?: string
+    unit?: string
+    written?: string
+    note?: string
+    changed?: string
+  } = {},
 ) {
   const ids: string[] = []
-  if (unitId !== undefined) ids.push(unitId)
-  if (noteId !== undefined) ids.push(noteId)
-  if (error !== undefined) ids.push(`${id}-error`)
-  if (writtenId !== undefined) ids.push(writtenId)
+  if (parts.unit !== undefined) ids.push(parts.unit)
+  if (parts.note !== undefined) ids.push(parts.note)
+  if (parts.error !== undefined) ids.push(`${id}-error`)
+  if (parts.written !== undefined) ids.push(parts.written)
+  if (parts.changed !== undefined) ids.push(parts.changed)
   return ids.length === 0
     ? {}
     : {
-        ...(error === undefined ? {} : { 'aria-invalid': true }),
+        ...(parts.error === undefined ? {} : { 'aria-invalid': true }),
         'aria-describedby': ids.join(' '),
       }
+}
+
+/** The class of a field: `changed` while it holds an edit not saved (17 U17e). */
+export function fieldClass(changed?: boolean): string {
+  return changed === true ? 'field changed' : 'field'
+}
+
+/** The hidden text a changed field's controls describe themselves with, last
+ * (17 U17e.2): read on focus, never announced while typing. */
+export function ChangedText({ id }: { id: string }) {
+  return (
+    <span id={`${id}-changed`} className="visually-hidden">
+      {t('field-changed')}
+    </span>
+  )
+}
+
+/** The id a control names last while its field is changed: none on a disabled
+ * control, which takes no focus (17 U17e). */
+function changedOf(
+  id: string,
+  changed?: boolean,
+  disabled?: boolean,
+): string | undefined {
+  return changed === true && disabled !== true ? `${id}-changed` : undefined
 }
 
 /** The About button after the label; its name carries the label. */
@@ -140,12 +172,13 @@ function LabelField({
   error,
   full,
   written,
+  changed,
   note,
   children,
 }: Common & { children: ReactNode; note?: { id: string; text: string } }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="field">
+    <div className={fieldClass(changed)}>
       <div className="field-label">
         <label htmlFor={`${id}-control`}>{label}</label>
         <HintToggle
@@ -163,6 +196,7 @@ function LabelField({
       )}
       <Hint id={`${id}-hint`} text={hint} open={open} />
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
+      {changed === true && <ChangedText id={id} />}
     </div>
   )
 }
@@ -178,11 +212,12 @@ export function GroupField({
   error,
   full,
   written,
+  changed,
   children,
 }: Common & { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
-    <fieldset className="field" aria-labelledby={`${id}-label`}>
+    <fieldset className={fieldClass(changed)} aria-labelledby={`${id}-label`}>
       <legend className="field-label">
         <span id={`${id}-label`}>{label}</span>
         <HintToggle
@@ -199,6 +234,7 @@ export function GroupField({
       )}
       <Hint id={`${id}-hint`} text={hint} open={open} />
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
+      {changed === true && <ChangedText id={id} />}
     </fieldset>
   )
 }
@@ -286,6 +322,7 @@ export function DefaultBoxField({
   hint,
   error,
   full,
+  changed,
   box,
   ticked,
   text,
@@ -316,13 +353,21 @@ export function DefaultBoxField({
   const value = range === undefined ? 0 : rangeValue(text, ticked, range, last)
   if (range !== undefined && value !== last) setLast(value)
   return (
-    <GroupField id={id} label={label} hint={hint} error={error} full={full}>
+    <GroupField
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      full={full}
+      changed={changed}
+    >
       <Check
         id={`${id}-box`}
         text={box}
         checked={ticked}
         disabled={disabled}
         onChange={onTick}
+        aria={describes(id, { changed: changedOf(id, changed, disabled) })}
       />
       <input
         id={`${id}-control`}
@@ -333,7 +378,11 @@ export function DefaultBoxField({
         value={text}
         disabled={disabled || ticked}
         onChange={(e) => onText(e.target.value)}
-        {...describes(id, error, unitId)}
+        {...describes(id, {
+          error,
+          unit: unitId,
+          changed: changedOf(id, changed, disabled || ticked),
+        })}
       />
       {range === undefined ? null : (
         <input
@@ -350,6 +399,7 @@ export function DefaultBoxField({
             `${value}`,
             `${range.max}`,
           )}
+          aria-describedby={changedOf(id, changed, disabled || ticked)}
           onChange={(e) => onText(e.target.value)}
         />
       )}
@@ -371,6 +421,7 @@ export function SecretField({
   label,
   hint,
   error,
+  changed,
   box,
   ticked,
   value,
@@ -385,8 +436,20 @@ export function SecretField({
 }) {
   const [shown, setShown] = useState(false)
   return (
-    <GroupField id={id} label={label} hint={hint} error={error}>
-      <Check id={`${id}-box`} text={box} checked={ticked} onChange={onTick} />
+    <GroupField
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      changed={changed}
+    >
+      <Check
+        id={`${id}-box`}
+        text={box}
+        checked={ticked}
+        onChange={onTick}
+        aria={describes(id, { changed: changedOf(id, changed) })}
+      />
       <input
         id={`${id}-control`}
         type={shown ? 'text' : 'password'}
@@ -396,7 +459,10 @@ export function SecretField({
         value={value}
         disabled={ticked}
         onChange={(e) => onText(e.target.value)}
-        {...describes(id, error)}
+        {...describes(id, {
+          error,
+          changed: changedOf(id, changed, ticked),
+        })}
       />
       <button
         type="button"
@@ -418,6 +484,7 @@ export function CheckboxField({
   hint,
   error,
   written,
+  changed,
   toggle,
   checked,
   disabled,
@@ -440,6 +507,7 @@ export function CheckboxField({
       hint={hint}
       error={error}
       written={written}
+      changed={changed}
     >
       <Check
         id={`${id}-control`}
@@ -448,7 +516,11 @@ export function CheckboxField({
         disabled={disabled}
         inactive={inactive}
         onChange={onChange}
-        aria={describes(id, error, undefined, written?.id)}
+        aria={describes(id, {
+          error,
+          written: written?.id,
+          changed: changedOf(id, changed, disabled),
+        })}
       />
       {children}
     </GroupField>
@@ -465,6 +537,7 @@ export function TextField({
   hint,
   error,
   full,
+  changed,
   value,
   placeholder,
   unit,
@@ -486,7 +559,14 @@ export function TextField({
 }) {
   const unitId = unit === undefined ? undefined : `${id}-unit`
   return (
-    <LabelField id={id} label={label} hint={hint} error={error} full={full}>
+    <LabelField
+      id={id}
+      label={label}
+      hint={hint}
+      error={error}
+      full={full}
+      changed={changed}
+    >
       <input
         id={`${id}-control`}
         type="text"
@@ -503,7 +583,11 @@ export function TextField({
           if (e.key === 'Enter' && onApply !== undefined) onApply()
         }}
         onBlur={onApply}
-        {...describes(id, error, unitId)}
+        {...describes(id, {
+          error,
+          unit: unitId,
+          changed: changedOf(id, changed, disabled),
+        })}
       />
       {unit !== undefined && (
         <span id={unitId} className="unit">
@@ -524,6 +608,7 @@ export function SelectField({
   error,
   full,
   written,
+  changed,
   note,
   options,
   value,
@@ -549,6 +634,7 @@ export function SelectField({
       error={error}
       full={full}
       written={written}
+      changed={changed}
       note={note}
     >
       <select
@@ -556,7 +642,12 @@ export function SelectField({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value, e.target.selectedIndex >= 0)}
-        {...describes(id, error, undefined, written?.id, note?.id)}
+        {...describes(id, {
+          error,
+          written: written?.id,
+          note: note?.id,
+          changed: changedOf(id, changed, disabled),
+        })}
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>

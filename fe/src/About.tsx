@@ -4,6 +4,7 @@
 // upgrade does not restart the web service. The engines and the GPUs are the
 // Node info page's now (NodePage.tsx).
 import { useEffect, useState } from 'react'
+import PageCopy from './PageCopy.tsx'
 import PageHeading from './PageHeading.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import type { SignedOut } from './session.ts'
@@ -46,39 +47,42 @@ export default function About({
         // Nobody acted to bring the failure about, so it is no alert (13 N.10).
         <p>{t('about-failed')}</p>
       ) : (
-        <dl className="assets">
-          <dt>{t('app-name')}</dt>
-          <Value value={info.version} />
-          <dt>{t('system-os')}</dt>
-          <Value
-            value={joined([
-              info.os === null ? null : info.os.name,
-              info.os === null ? null : info.os.version,
-            ])}
-          />
-          {/* LIC2 (24 section 6): the licence and where the source is, as links
+        <>
+          <dl className="assets">
+            <dt>{t('app-name')}</dt>
+            <Value value={info.version} />
+            <dt>{t('system-os')}</dt>
+            <Value
+              value={joined([
+                info.os === null ? null : info.os.name,
+                info.os === null ? null : info.os.version,
+              ])}
+            />
+            {/* LIC2 (24 section 6): the licence and where the source is, as links
               in a new tab. The addresses are data, not language. */}
-          <dt>{t('about-license')}</dt>
-          <dd>
-            <a
-              href="https://www.gnu.org/licenses/agpl-3.0.html"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t('about-license-name')}
-            </a>
-          </dd>
-          <dt>{t('about-source')}</dt>
-          <dd>
-            <a
-              href="https://github.com/badbat75/llama-cpp-framework"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t('about-source-link')}
-            </a>
-          </dd>
-        </dl>
+            <dt>{t('about-license')}</dt>
+            <dd>
+              <a
+                href="https://www.gnu.org/licenses/agpl-3.0.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('about-license-name')}
+              </a>
+            </dd>
+            <dt>{t('about-source')}</dt>
+            <dd>
+              <a
+                href="https://github.com/badbat75/llama-cpp-framework"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('about-source-link')}
+              </a>
+            </dd>
+          </dl>
+          <PageCopy />
+        </>
       )}
     </>
   )

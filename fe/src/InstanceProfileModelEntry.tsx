@@ -1468,6 +1468,7 @@ function Content({
         <CardControls memory={memory} />
         <EntryCards
           cards={memory}
+          changes={changes}
           values={shownValues}
           loaded={loadedValues}
           onEdit={edit}

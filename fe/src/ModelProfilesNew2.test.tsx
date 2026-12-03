@@ -273,7 +273,7 @@ const atRanges = (header: string): Array<[number, number]> => {
   }
 }
 
-/** The 720 px block that makes `.field` the 200px + 1fr grid (the one the
+/** The 720 px block that makes `.field` the 248px + 1fr grid (the one the
  *  19 LS1 review D1 and 21 TP1 review D1 pins sit in). */
 function fieldGrid(): [number, number] {
   const blocks = atRanges('@media (min-width: 720px)').filter(([open, end]) =>

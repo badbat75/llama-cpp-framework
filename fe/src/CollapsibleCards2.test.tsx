@@ -69,9 +69,11 @@ async function openPage(
 type Card = { h3: HTMLElement; toggle: HTMLButtonElement; body: HTMLElement }
 
 function cardOf(titleKey: string): Card {
-  const h3 = screen
-    .getAllByRole('heading', { level: 3 })
-    .find((h) => h.textContent?.trim() === en(titleKey))
+  const h3 = screen.getAllByRole('heading', { level: 3 }).find((h) => {
+    // The title, then the count of changed fields after it (17 U17e.7).
+    const text = h.textContent?.trim() ?? ''
+    return text === en(titleKey) || text.startsWith(`${en(titleKey)} `)
+  })
   expect(h3, `the h3 of ${titleKey}`).toBeDefined()
   const toggle = h3!.querySelector<HTMLButtonElement>('button[aria-expanded]')
   expect(toggle, `${titleKey}: the h3 holds the toggle`).not.toBeNull()

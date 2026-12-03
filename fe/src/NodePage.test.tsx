@@ -634,16 +634,17 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   )
   // 24 A10.1: Read again under the h1; the default fixture's probe read fails,
   // so the GPU memory section (24 A5.1) carries a second one (A9.2).
+  // 17 U17f: the Copy this page button sits after the first Read again.
   expect(
     focusable.map((el) => el.tagName),
     'no link, no input, the h1 as the only tabindex, and only buttons besides',
-  ).toEqual(['H1', 'BUTTON', 'BUTTON'])
+  ).toEqual(['H1', 'BUTTON', 'BUTTON', 'BUTTON'])
   expect(
     focusable
       .filter((el) => el.tagName === 'BUTTON')
       .map((el) => el.textContent?.trim()),
-    'the buttons are Read again',
-  ).toEqual(['Read again', 'Read again'])
+    'the buttons are Read again, the Copy this page one between them (17 U17f)',
+  ).toEqual(['Read again', 'Copy this page', 'Read again'])
 })
 
 test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono and muted', async () => {
@@ -654,9 +655,9 @@ test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono
     for (const c of Array.from(el.classList)) classes.add(c)
   expect(
     [...classes].sort(),
-    'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again)',
+    'the classes of the page (13 N.12 held, no new class for brief 18; 24 A10.1 adds the secondary of Read again; 17 U17f adds the icon of its Copy this page button, 17 U17f.8 the page-actions div)',
   ).toEqual(
-    ['assets', 'mono', 'muted', 'secondary']
+    ['assets', 'icon', 'mono', 'muted', 'page-actions', 'secondary']
       .filter((c) => classes.has(c))
       .sort(),
   )
