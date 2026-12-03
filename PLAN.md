@@ -817,7 +817,11 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     from the manager or the director, whatever machine it is on; one model name on two servers is balanced only when both use the
     same model profile; local instances come from the manager (user, 2026-12-03). One address
     serves instances of different kinds on different ports, e.g. an LLM and an embedding one, each request going to the
-    instance that serves the model asked for (user, 2026-12-03; GW4's done-when: chat and embeddings through one address). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2 started.
+    instance that serves the model asked for (user, 2026-12-03; GW4's done-when: chat and embeddings through one address). It lists every model of the node's
+    instances through their instance profiles, whatever their engine, stopped ones included; a request for a stopped
+    instance's model makes the server stop an engine and start the one assigned to it: an instance keeps one engine, only
+    instances of one declared exclusive group exclude each other (the embedding never stops), the running answers end first
+    within a limit, beyond it 503 (user, 2026-12-03; supersedes the design's "starts nothing"). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2 started.
 
 Later slices (not yet written): the benchmark portal.
 
