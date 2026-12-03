@@ -82,6 +82,7 @@ import {
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
 import { RestartOffer } from './RestartOffer.tsx'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
@@ -347,12 +348,21 @@ export default function InstanceProfileModelEntry({
   // Whether the form on screen has edits to lose (152).
   const dirty = useRef(false)
 
+  // Read again after a failed read (23 A3): the focus goes to the h1 once it answers.
+  const focusOnRead = useRef(false)
+
   useEffect(() => {
     let live = true
     void readAll(id, model).then((a) => {
       if (!live) return
       if (a === 'signed-out' || a === 'revoked') {
         onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+        return
+      }
+      if (focusOnRead.current) {
+        focusOnRead.current = false
+        flushSync(() => setAnswer(a))
+        focusHeading()
         return
       }
       setAnswer(a)
@@ -402,7 +412,7 @@ export default function InstanceProfileModelEntry({
         </a>
       </p>
       <PageHeading text={modelShown} />
-      <p role="status">{statusWithNames('', entryUnread)}</p>
+      <p role="status">{statusWithNames('', entryUnread, names.reading)}</p>
       <NamesFailed unread={entryUnread} />
       {answer === undefined ||
       answer === 'signed-out' ||
@@ -425,7 +435,15 @@ export default function InstanceProfileModelEntry({
           )}
         </p>
       ) : answer === 'failed' ? (
-        <p>{t('request-failed')}</p>
+        <>
+          <p>{t('request-failed')}</p>
+          <ReadAgain
+            onRead={async () => {
+              focusOnRead.current = true
+              reload()
+            }}
+          />
+        </>
       ) : (
         <Content
           key={signIns.rereads}

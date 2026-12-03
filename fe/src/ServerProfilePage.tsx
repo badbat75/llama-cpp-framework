@@ -19,8 +19,10 @@ import Dialog from './Dialog.tsx'
 import { readGpuRead, type GpuRead } from './GpuSplit.tsx'
 import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
+import { ReadAgain } from './ReadAgain.tsx'
 import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
-import { useNames } from './names.ts'
+import { useNames, writeName } from './names.ts'
+import { profileNameFailure, useNameEdit } from './NameEdit.tsx'
 import { instanceProfileHref, modelProfileIdUnreadable } from './route.ts'
 import { deleteRow } from './RowDelete.tsx'
 import SignIn from './SignIn.tsx'
@@ -143,6 +145,10 @@ export default function ServerProfilePage({
     dropped: false,
     kept: 0,
   })
+  // The rename's answers (28 V2d): `renames` counts the reads a rename took, so
+  // the form adopts a revision only from one of them; the sign-in its 401 asks for.
+  const [renames, setRenames] = useState(0)
+  const [renameAsking, setRenameAsking] = useState(false)
   // Whether the form on screen has edits to lose.
   const dirty = useRef(false)
   // The Confirm in place of the delete (16 17b.7 to 17b.9), and the delete's
@@ -259,17 +265,47 @@ export default function ServerProfilePage({
 
   /** The name read again beside the form (28 V2b.2, round 3): the form keeps its
    *  edits, so only the name of the answer changes. true when the read answered. */
-  async function readName(): Promise<boolean> {
+  async function readName(adopt = false, sent?: string): Promise<boolean> {
     const mine = newest.current
     const a = await readProfile(id)
     if (a === 'signed-out' || a === 'revoked') {
       onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
       return false
     }
-    if (typeof a !== 'object' || !('doc' in a)) return false
+    // After an accepted rename (28 V2d N1, N3): a document is adopted whole, the
+    // form taking its revision (ServerForm); a gone profile shows the gone state
+    // with the focus on the h1; any other failure keeps the form and shows the
+    // name the write sent.
+    if (adopt && mine === newest.current) {
+      if (typeof a === 'object' && 'doc' in a) {
+        flushSync(() => {
+          setAnswer(a)
+          setRenames((n) => n + 1)
+        })
+        return true
+      }
+      if (
+        typeof a === 'object' &&
+        'error' in a &&
+        a.error === 'client-no-server-profile'
+      ) {
+        flushSync(() => setAnswer(a))
+        document.getElementById('page-heading')?.focus()
+        return false
+      }
+    }
+    if (typeof a !== 'object' || !('doc' in a)) {
+      if (adopt && sent !== undefined && mine === newest.current) showName(sent)
+      return false
+    }
     // A newer read of the file has answered the name since: its name stands.
     if (mine !== newest.current) return true
-    const name = a.doc.name
+    showName(a.doc.name)
+    return true
+  }
+
+  /** The name the answer shows: its document keeps its values and its form. */
+  function showName(name: ServerDoc['name']) {
     flushSync(() =>
       setAnswer((now) =>
         typeof now === 'object' && now !== null && 'doc' in now
@@ -277,7 +313,6 @@ export default function ServerProfilePage({
           : now,
       ),
     )
-    return true
   }
 
   /** The file read again beside what is on screen, the page keeping its form
@@ -398,6 +433,19 @@ export default function ServerProfilePage({
     document.getElementById('confirm-delete')?.focus()
   }
 
+  /** A sign-in of a rename's 401 (28 V2d.5): the page keeps what it holds, and
+   *  the focus goes back to the pencil. */
+  function renameSignedIn(session: Session) {
+    const kept = renewed(session)
+    flushSync(() => setRenameAsking(false))
+    if (kept) document.getElementById('server-profile-name')?.focus()
+  }
+
+  function closeRenameAsking() {
+    flushSync(() => setRenameAsking(false))
+    document.getElementById('server-profile-name')?.focus()
+  }
+
   // The heading is the profile's own name (28 V2b.1): the kind's heading while
   // the read has not answered, and null (the names-failed line) when the file
   // could not be named.
@@ -417,6 +465,31 @@ export default function ServerProfilePage({
       'doc' in answer &&
       answer.usedBy.some((one) => names.nameOf('instance', one) === null))
   const again = useReadAgainFocus(nameUnread, namesUnread)
+  // The pencil after the heading (28 V2d.1): the name the page shows, and none
+  // while the name is not read or the page is not found.
+  const edit = useNameEdit({
+    fieldId: 'server-profile-name',
+    current: typeof docName === 'string' ? docName : undefined,
+    words: {
+      edit: t('profile-name-edit'),
+      label: t('profile-name-label'),
+      hint: t('profile-name-hint'),
+      save: t('profile-name-save'),
+      cancel: t('profile-name-cancel'),
+      saving: t('profile-name-saving'),
+    },
+    empty: t('field-error-required'),
+    outcomeOf: (trimmed, sent) =>
+      sent ? t('profile-name-saved', trimmed) : '',
+    write: (trimmed) => writeName('server', id, trimmed),
+    failure: (result) => profileNameFailure('server', result),
+    renewals: signIns.kept,
+    onSignIn: () => setRenameAsking(true),
+    onSaved: (sent) => {
+      void readName(true, sent)
+      void names.read()
+    },
+  })
   if (deleted) {
     // The file is gone: the page is the one paragraph that says so, focused,
     // and the link back to the list (16 17b.8). The form went with the profile,
@@ -515,11 +588,12 @@ export default function ServerProfilePage({
   return (
     <>
       <Back />
-      <PageHeading text={shown} />
+      <PageHeading text={shown} actions={edit.pencil} />
+      {edit.block}
       {/* The names-failed line is always in the page, so its words land in a
           node that was already there (28 V2b.2). */}
       <p role="status" id="server-profile-names-status">
-        {statusWithNames('', namesUnread)}
+        {statusWithNames('', namesUnread, names.reading)}
       </p>
       {namesUnread && (
         <button
@@ -588,6 +662,7 @@ export default function ServerProfilePage({
               id={id}
               answer={answer}
               renewals={signIns.kept}
+              renames={renames}
               pageDelete={pageDelete}
               onDirty={trackDirty}
               onReload={reload}
@@ -600,6 +675,16 @@ export default function ServerProfilePage({
             />
           </section>
         </>
+      )}
+      {renameAsking && (
+        <Dialog title={t('signin-title')} onClose={closeRenameAsking}>
+          <SignIn
+            required={false}
+            inDialog
+            onSignedIn={renameSignedIn}
+            onCancel={closeRenameAsking}
+          />
+        </Dialog>
       )}
       {/* The sign-in the confirm's alert offers (16 17b.9): the page and its
           group stay behind it. */}
@@ -713,6 +798,7 @@ function Body({
   id,
   answer,
   renewals,
+  renames,
   pageDelete,
   onDirty,
   onReload,
@@ -727,6 +813,8 @@ function Body({
   answer: Answer | undefined
   /** Raised by every sign-in that kept the page: a session-ended alert goes. */
   renewals: number
+  /** The rename reads the form has seen (28 V2d.6). */
+  renames: number
   /** The page's Delete, in the bar's group (22 D4.10). */
   pageDelete?: PageDelete
   onDirty: (dirty: boolean) => void
@@ -772,6 +860,7 @@ function Body({
         id={id}
         doc={answer.doc}
         renewals={renewals}
+        renames={renames}
         runs={NO_RUNS}
         pageDelete={pageDelete}
         onDirty={onDirty}
@@ -785,7 +874,12 @@ function Body({
       />
     )
   }
-  return <p>{errorText(answer.error)}</p>
+  return (
+    <>
+      <p>{errorText(answer.error)}</p>
+      <ReadAgain onRead={async () => onReload()} />
+    </>
+  )
 }
 
 /** The message of a read error, by its key. */

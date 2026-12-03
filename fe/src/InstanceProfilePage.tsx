@@ -32,7 +32,13 @@ import {
   statusWithNames,
   useReadAgainFocus,
 } from './NamesFailed.tsx'
-import { useNames, type NamesView, type Pool as NamePool } from './names.ts'
+import {
+  useNames,
+  writeName,
+  type NamesView,
+  type Pool as NamePool,
+} from './names.ts'
+import { profileNameFailure, useNameEdit } from './NameEdit.tsx'
 import {
   InstanceLink,
   readPool,
@@ -40,6 +46,7 @@ import {
   type PoolRow,
 } from './Instances.tsx'
 import PageHeading from './PageHeading.tsx'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { instanceProfileModelHref, serverProfileHref } from './route.ts'
 import { RestartOffer } from './RestartOffer.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
@@ -219,7 +226,13 @@ async function readProfile(id: string): Promise<Answer> {
         : 'failed'
     }
     const body = reply.body
-    if (!isRecord(body)) return 'failed'
+    // The record names its server and lists its models: any other body is no profile.
+    if (
+      !isRecord(body) ||
+      typeof body.server !== 'string' ||
+      !Array.isArray(body.models)
+    )
+      return 'failed'
     const usedBy = Array.isArray(body.usedBy)
       ? body.usedBy.filter((id): id is string => typeof id === 'string')
       : []
@@ -344,6 +357,28 @@ export default function InstanceProfilePage({
     return true
   }, [id, onSignedOut])
 
+  /** The file read again after an accepted rename (28 V2d N1, N3): a record or
+   *  the gone state replaces the answer (the gone state takes the focus on the
+   *  h1); any other failure keeps the record and shows the name the write sent. */
+  async function readAfterRename(sent?: string): Promise<void> {
+    const a = await readProfile(id)
+    if (a === 'signed-out' || a === 'revoked') {
+      onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
+      return
+    }
+    if (a !== 'failed') {
+      flushSync(() => setAnswer(a))
+      if (a === 'missing') focusHeading()
+      return
+    }
+    if (sent !== undefined)
+      flushSync(() =>
+        setAnswer((now) =>
+          typeof now === 'object' ? { ...now, name: sent } : now,
+        ),
+      )
+  }
+
   const docName = typeof answer === 'object' ? answer.name : undefined
   const shown =
     typeof docName === 'string' ? docName : t('instance-profile-heading')
@@ -361,6 +396,45 @@ export default function InstanceProfilePage({
   // on the button. A failed read says so in the status.
   const [readFailed, setReadFailed] = useState(false)
   const again = useReadAgainFocus(nameUnread, namesUnread)
+  // The sign-in of a rename's 401 (28 V2d.5): the page's own dialog.
+  const [renameAsking, setRenameAsking] = useState(false)
+  // The pencil after the heading (28 V2d.1): the name the page shows, and none
+  // while the name is not read or the page is not found.
+  const edit = useNameEdit({
+    fieldId: 'instance-profile-name',
+    current: typeof docName === 'string' ? docName : undefined,
+    words: {
+      edit: t('profile-name-edit'),
+      label: t('profile-name-label'),
+      hint: t('profile-name-hint'),
+      save: t('profile-name-save'),
+      cancel: t('profile-name-cancel'),
+      saving: t('profile-name-saving'),
+    },
+    empty: t('field-error-required'),
+    outcomeOf: (trimmed, sent) =>
+      sent ? t('profile-name-saved', trimmed) : '',
+    write: (trimmed) => writeName('instance', id, trimmed),
+    failure: (result) => profileNameFailure('instance', result),
+    renewals,
+    onSignIn: () => setRenameAsking(true),
+    onSaved: (sent) => {
+      void readAfterRename(sent)
+      void names.read()
+    },
+  })
+  function renameSignedIn(session: Session) {
+    const kept = onRenewed(session)
+    flushSync(() => {
+      setRenameAsking(false)
+      if (kept) setRenewed((n) => n + 1)
+    })
+    if (kept) document.getElementById('instance-profile-name')?.focus()
+  }
+  function closeRenameAsking() {
+    flushSync(() => setRenameAsking(false))
+    document.getElementById('instance-profile-name')?.focus()
+  }
 
   return (
     <>
@@ -374,12 +448,13 @@ export default function InstanceProfilePage({
       </p>
       {/* The h1 is the profile's name (28 V2b.1): the kind's heading while the
           read has not answered, and the names-failed line when it is unnamed. */}
-      <PageHeading text={shown} />
+      <PageHeading text={shown} actions={edit.pencil} />
+      {edit.block}
       {/* A failed Read again says its failure alone, in the status (28 V2b.2). */}
       <p role="status">
         {readFailed
           ? t('instance-profiles-failed')
-          : statusWithNames('', namesUnread)}
+          : statusWithNames('', namesUnread, names.reading)}
       </p>
       {namesUnread && (
         <button
@@ -442,9 +517,20 @@ export default function InstanceProfilePage({
         // and the id, and says so (26.5).
         <p>{t('instance-profile-gone')}</p>
       ) : answer === 'failed' ? (
-        <p>{t('instance-profiles-failed')}</p>
+        <>
+          <p>{t('instance-profile-failed')}</p>
+          {/* Read again (23 A3): the page's read, the focus on the h1 once it answers. */}
+          <ReadAgain
+            onRead={async () => {
+              if (await reread()) focusHeading()
+            }}
+          />
+        </>
       ) : (
         <LoadingText text={t('instance-profiles-loading')} />
+      )}
+      {renameAsking && (
+        <SignInDialog onSignedIn={renameSignedIn} onClose={closeRenameAsking} />
       )}
     </>
   )
@@ -640,7 +726,6 @@ function ServerSection({
       )}
       {/* Always mounted, so its effect moves the focus once the names are read
           (28 V2b.1), and its words land in a live region (round 4 F6). */}
-      {free.length === 0 && pickerUnread && <p>{t('names-failed')}</p>}
       <NamesFailed unread={free.length === 0 && pickerUnread} />
       {failed !== null ? (
         <>
@@ -713,7 +798,11 @@ function ServerSection({
       {/* The section's one status line, and its alert, with the Sign in the
           session's end asks for after it (26.6). */}
       <p role="status" className="save-status">
-        {status}
+        {statusWithNames(
+          status,
+          free.length === 0 && pickerUnread,
+          names.reading,
+        )}
       </p>
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (

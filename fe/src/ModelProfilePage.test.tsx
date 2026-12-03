@@ -1040,6 +1040,8 @@ test('2d.67: the model profile is read once on open and once on each route chang
       .map((b) => accName(b)),
     'main holds the jump disclosure of H10.10, one jump button per card, the Assets disclosure, every card button, and the bar of 22 L2.B1 at the end',
   ).toEqual([
+    // 28 V2d: the h1's Edit name pencil comes first among the buttons.
+    en('profile-name-edit'),
     en('model-profile-jump-label'),
     ...cardHeadings(),
     // 23 K.7: the two controls of the cards, then every card's own buttons,

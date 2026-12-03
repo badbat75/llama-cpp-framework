@@ -42,6 +42,7 @@ import {
 } from './SaveBar.tsx'
 import type { Session } from './session.ts'
 import { SignInDialog, useSignInDialog } from './SignIn.tsx'
+import { sameFileValues } from './NameEdit.tsx'
 import { t } from './strings.ts'
 
 /** Values by INI key name, typed JSON. */
@@ -517,6 +518,7 @@ export default function ServerForm({
   id,
   doc,
   renewals,
+  renames,
   runs,
   pageDelete,
   onDirty,
@@ -532,6 +534,9 @@ export default function ServerForm({
   doc: ServerDoc
   /** Raised by every sign-in that kept the page: a session-ended alert goes. */
   renewals: number
+  /** The rename reads the page has taken (28 V2d.6): a new one adopts its
+   *  revision when its values are the loaded ones. */
+  renames: number
   /** A settled action started after a save-saved-restart ends it (44a). */
   runs: Runs
   /** The page's Delete, in the bar's group (22 D4.10). */
@@ -559,6 +564,14 @@ export default function ServerForm({
     values: doc.values,
   })
   const [draft, setDraft] = useState(() => fromValues(doc.values, doc.defaults))
+  // A rename's fresh read (28 V2d.6): its revision is adopted only when its
+  // values are the ones the form loaded, else the next save keeps today's 409.
+  const [renamed, setRenamed] = useState(renames)
+  if (renamed !== renames) {
+    setRenamed(renames)
+    if (sameFileValues(doc.values, loaded.values))
+      setLoaded({ revision: doc.revision, values: loaded.values })
+  }
   const { errors, set: setErrors, clear: clearError } = useFieldErrors<Key>()
   const [phase, setPhase] = useState<
     'idle' | 'saving' | 'saved' | 'saved-restart' | 'saved-restart-ids'

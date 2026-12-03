@@ -650,6 +650,9 @@ test('09 S1a.10: signed in, a typed #/sign-in is an alias of #/: the address bec
   const push = vi.spyOn(window.history, 'pushState')
   const replace = vi.spyOn(window.history, 'replaceState')
   await typeHash('#/sign-in')
+  // The alias is applied in the hashchange handler, which a fixed tick does not
+  // wait for under load: wait for its replaceState (bounded), then read the bar.
+  await waitFor(() => expect(replace).toHaveBeenCalled())
   expect(window.location.hash, 'the address is #/').toBe('#/')
   // "the alias adds no entry": the app writes the bar by replaceState only,
   // never by pushState. history.length is not asserted here: jsdom's entry

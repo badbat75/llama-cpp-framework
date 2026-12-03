@@ -201,10 +201,14 @@ test('H9b.4: the disclosure and the entries are the stops right after the save b
     within(main).getByRole('button', { name: en('save-button') }),
     within(main).getByRole('button', { name: en('model-profile-delete') }),
   ]
+  // 28 V2d: the h1's Edit name pencil stands right after the back link.
+  const pencil = within(main).getByRole('button', {
+    name: en('profile-name-edit'),
+  })
   expect(
-    stops.slice(1, buttons.length + 2),
-    'H10.10 with 22 L2.B1 and 22 IP5.1: the disclosure then the entries are the stops right after the back link',
-  ).toEqual([toggle, ...buttons])
+    stops.slice(1, buttons.length + 3),
+    'H10.10 with 22 L2.B1 and 22 IP5.1: the pencil, then the disclosure and the entries, are the stops right after the back link',
+  ).toEqual([pencil, toggle, ...buttons])
   expect(
     stops.slice(-barStops.length),
     '22 L2.B1, 22 D4.10, 22 D4.30: the bar’s Discard, Save and Delete are the page’s last stops',

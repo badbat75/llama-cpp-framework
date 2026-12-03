@@ -43,6 +43,7 @@ export const EN: Record<string, string> = {
   'instance-name-hint':
     'Shown in the menu, on the overview and on this page. Leave it empty to show {0}.',
   'profile-name-label': 'Name',
+  'profile-name-edit': 'Edit name',
   'instance-new-name-hint':
     'Optional, 1 to 64 characters. Left empty, it is shown by its engine and port.',
   'instance-gone':
@@ -455,6 +456,10 @@ export const EN: Record<string, string> = {
   'name-unread': 'Name not read',
   'names-failed':
     'Some names could not be read. Profiles with no name shown cannot be renamed or deleted now.',
+  // Brief 28, V2d leftovers (new keys, not yet in en_US.json): the status while Read again
+  // reads the names, and the instance profile page's failed read (one profile, not the pool).
+  'names-reading': 'Reading the names…',
+  'instance-profile-failed': 'The instance profile could not be read.',
   // Brief 28, V2b (section 2): the headings and the gone texts of the profile pages.
   'server-profile-heading': 'Server profile',
   'instance-profile-heading': 'Instance profile',
@@ -2662,6 +2667,19 @@ export type BffOptions = {
     init?: RequestInit,
   ) => Response | Promise<Response>
   /**
+   * PUT /api/profiles/{server,instance,model}/{id}/name (28 V1b, V2d): the reply
+   * to the n-th rename of the profile (from 1), given the kind, the parsed body
+   * `{"name"}` and the decoded id. Default 204 for a server or instance
+   * profile, 200 `{"running": [], "notConverged": []}` for a model profile.
+   */
+  profileRename?: (
+    kind: 'server' | 'instance' | 'model',
+    body: unknown,
+    id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
    * PUT /api/instances/{id}/label: the reply to the n-th save of the instance's
    * label (from 1), given the parsed body and the decoded id. Brief 16, 16
    * 17f.6: the body is `{"label": <the text trimmed>}`, the answer 204 with no
@@ -3236,6 +3254,26 @@ export function fakeBff(options: BffOptions = {}) {
     if (/^PUT \/api\/profiles\/model\/[^/]+\/enabled$/.test(route)) {
       return Promise.resolve(
         reply(404, { error: 'not-found', message: 'No such route' }),
+      )
+    }
+    // 28 V1b, V2d: a profile's rename, `{"name"}` in. A server or instance
+    // profile answers 204, a model profile the affected answer.
+    const profileRename =
+      /^PUT \/api\/profiles\/(server|instance|model)\/([^/]+)\/name$/.exec(
+        route,
+      )
+    if (profileRename) {
+      const kind = profileRename[1] as 'server' | 'instance' | 'model'
+      const id = decodeURIComponent(profileRename[2]!)
+      const n = calls.filter(
+        (c) => c.method === 'PUT' && c.path === path,
+      ).length
+      return Promise.resolve(
+        options.profileRename
+          ? options.profileRename(kind, body, id, n, init)
+          : kind === 'model'
+            ? reply(200, { running: [], notConverged: [] })
+            : reply(204),
       )
     }
     const modelProfileSave = /^PUT \/api\/profiles\/model\/([^/]+)$/.exec(route)

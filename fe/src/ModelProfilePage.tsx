@@ -53,7 +53,9 @@ import {
 } from './formFocus.ts'
 import { Icon } from './Icon.tsx'
 import { statusWithNames, useReadAgainFocus } from './NamesFailed.tsx'
-import { useNames } from './names.ts'
+import { useNames, writeModelName, type ModelRenamed } from './names.ts'
+import { profileNameFailure, sameFileValues, useNameEdit } from './NameEdit.tsx'
+import { ReadAgain } from './ReadAgain.tsx'
 import PageHeading from './PageHeading.tsx'
 import ModelProfileCards, {
   cardHeadingId,
@@ -255,6 +257,10 @@ async function readModelProfile(id: string): Promise<Answer> {
   }
 }
 
+/** A model profile's name: letters, digits, '.', '-' and '_' (the model id rule,
+ *  28 V2d.7 for the warning). */
+const MODEL_NAME_RULE = /^[A-Za-z0-9._-]+$/
+
 export default function ModelProfilePage({
   id,
   onSignedOut,
@@ -298,6 +304,17 @@ export default function ModelProfilePage({
   // saying there is no such model profile (22 D.6, 17b review D2).
   const [deleted, setDeleted] = useState(false)
   const [focusMissing, setFocusMissing] = useState(false)
+  // The rename's reads (28 V2d.6): `renames` counts them, `renamedDoc` is the
+  // latest, and the form adopts its revision only when its values are the loaded ones.
+  const [renames, setRenames] = useState(0)
+  const [renamedDoc, setRenamedDoc] = useState<ModelProfileDoc | null>(null)
+  // What the last rename answered (28 V2d.8): the restart offer and the unfit
+  // line. The write keeps it in a ref too, for the outcome line that reads it.
+  const [renamed, setRenamed] = useState<ModelRenamed | null>(null)
+  const renamedNow = useRef<ModelRenamed | null>(null)
+  // The sign-in of a rename's 401 or of its restart offer (28 V2d.5, 17d review D1).
+  const [renameAsking, setRenameAsking] = useState(false)
+  const renameOffer = useRef('model-profile-name')
 
   useEffect(() => {
     // `.` and `..` are sent to no read at all (59a): the page says there is no
@@ -357,17 +374,49 @@ export default function ModelProfilePage({
 
   /** The name read again beside the form (28 V2b.2, round 3): the form keeps its
    *  edits, so only the name of the answer changes. true when the read answered. */
-  async function readName(): Promise<boolean> {
+  async function readName(adopt = false, sent?: string): Promise<boolean> {
     const mine = newest.current
     const a = await readModelProfile(id)
     if (a === 'signed-out' || a === 'revoked') {
       onSignedOut(a === 'revoked' ? 'revoked' : 'ended')
       return false
     }
-    if (typeof a !== 'object' || !('doc' in a)) return false
+    // A rename's read (28 V2d.5, 28 V2d.6, N1, N3): a document is adopted, its
+    // name and its revision for the form's rule; a gone profile shows its page
+    // with the focus on the h1; any other failure keeps the form and shows the
+    // name the write sent.
+    if (adopt && mine === newest.current) {
+      if (typeof a === 'object' && 'doc' in a) {
+        const fresh = a.doc
+        flushSync(() => {
+          setAnswer((now) =>
+            typeof now === 'object' && now !== null && 'doc' in now
+              ? { ...now, doc: { ...now.doc, name: fresh.name } }
+              : now,
+          )
+          setRenamedDoc(fresh)
+          setRenames((n) => n + 1)
+        })
+        return true
+      }
+      if (typeof a === 'object' && 'error' in a && a.error === 'not-found') {
+        flushSync(() => setAnswer(a))
+        document.getElementById('page-heading')?.focus()
+        return false
+      }
+    }
+    if (typeof a !== 'object' || !('doc' in a)) {
+      if (adopt && sent !== undefined && mine === newest.current) showName(sent)
+      return false
+    }
     // A newer read of the file has answered the name since: its name stands.
     if (mine !== newest.current) return true
-    const name = a.doc.name
+    showName(a.doc.name)
+    return true
+  }
+
+  /** The name the answer shows: its document keeps its values and its form. */
+  function showName(name: ModelProfileDoc['name']) {
     flushSync(() =>
       setAnswer((now) =>
         typeof now === 'object' && now !== null && 'doc' in now
@@ -375,7 +424,6 @@ export default function ModelProfilePage({
           : now,
       ),
     )
-    return true
   }
 
   /** Reads the model profile again beside what is on screen, the form and the
@@ -427,6 +475,74 @@ export default function ModelProfilePage({
         (one) => names.nameOf('instance', one) === null,
       ))
   const again = useReadAgainFocus(nameUnread, namesUnread)
+  // The pencil after the heading (28 V2d.1): the name the page shows, and none
+  // while the name is not read or the page is not found.
+  const edit = useNameEdit({
+    fieldId: 'model-profile-name',
+    current: typeof docName === 'string' ? docName : undefined,
+    words: {
+      edit: t('profile-name-edit'),
+      label: t('profile-name-label'),
+      hint: t('model-profile-name-edit-hint'),
+      save: t('profile-name-save'),
+      cancel: t('profile-name-cancel'),
+      saving: t('profile-name-saving'),
+    },
+    empty: t('field-error-required'),
+    // The warning inside the form (28 V2d.7): an empty or unchanged box says
+    // the old name's clients must change, a valid new name says old and new.
+    warn: (typed) => {
+      if (typeof docName !== 'string') return undefined
+      const next = typed.replace(/^[ \t]+|[ \t]+$/g, '')
+      if (next === '' || next === docName)
+        return t('model-profile-name-warning-empty', docName)
+      if (!MODEL_NAME_RULE.test(next)) return undefined
+      return t('model-profile-name-warning', docName, next)
+    },
+    outcomeOf: (trimmed, sent) => {
+      if (!sent) return ''
+      const answer = renamedNow.current
+      return answer !== null && answer.running.length > 0
+        ? t(
+            'model-profile-name-saved-restart',
+            trimmed,
+            answer.running.map((one) => nameOf(one)).join(', '),
+          )
+        : t('profile-name-saved', trimmed)
+    },
+    write: async (trimmed) => {
+      // The previous rename's answer goes at once, so a timed-out attempt
+      // shows no restart offer of it (28 V2d S2).
+      setRenamed(null)
+      renamedNow.current = null
+      const answer = await writeModelName(id, trimmed)
+      if (typeof answer !== 'object' || !('running' in answer)) return answer
+      renamedNow.current = answer
+      return 'saved'
+    },
+    failure: (result) => profileNameFailure('model', result),
+    renewals: signIns.kept,
+    onSignIn: () => {
+      renameOffer.current = 'model-profile-name'
+      setRenameAsking(true)
+    },
+    onSaved: (sent) => {
+      setRenamed(renamedNow.current)
+      void readName(true, sent)
+      void names.read()
+    },
+  })
+  /** A sign-in of a rename's 401 or of the restart offer (28 V2d.5): the page
+   *  keeps what it holds, and the focus goes back to the control that asked. */
+  function renameSignedIn(session: Session) {
+    const kept = renewed(session)
+    flushSync(() => setRenameAsking(false))
+    if (kept) document.getElementById(renameOffer.current)?.focus()
+  }
+  function closeRenameAsking() {
+    flushSync(() => setRenameAsking(false))
+    document.getElementById(renameOffer.current)?.focus()
+  }
   if (deleted) {
     // The model profile is gone: the page is the one paragraph that says so,
     // focused, and the link back to the list (22 D.3, as 16 17b.8). The form
@@ -451,11 +567,34 @@ export default function ModelProfilePage({
           {t('model-profile-back')}
         </a>
       </p>
-      <PageHeading text={shown} />
+      <PageHeading text={shown} actions={edit.pencil} />
+      {edit.block}
+      {/* What a rename left to make (28 V2d.8): the instances that could not
+          take the new name, by name, then the restart offer. */}
+      {renamed !== null && renamed.notConverged.length > 0 && (
+        <p role="status">
+          {t(
+            'model-profile-name-saved-unfit',
+            renamed.notConverged.map((row) => nameOf(row.instance)).join(', '),
+          )}
+        </p>
+      )}
+      {renamed !== null && renamed.running.length > 0 && (
+        <RestartOffer
+          ids={renamed.running}
+          nameOf={nameOf}
+          renewals={signIns.kept}
+          onChanged={onInstances}
+          onSignIn={(control) => {
+            renameOffer.current = control
+            setRenameAsking(true)
+          }}
+        />
+      )}
       {/* The names-failed line is always in the page, so its words land in a
           node that was already there (28 V2b.2). */}
       <p role="status" id="model-profile-names-status">
-        {statusWithNames('', namesUnread)}
+        {statusWithNames('', namesUnread, names.reading)}
       </p>
       {namesUnread && (
         <button
@@ -487,7 +626,12 @@ export default function ModelProfilePage({
         onReread={reread}
         nameOf={nameOf}
         onInstances={onInstances}
+        renames={renames}
+        renamedDoc={renamedDoc}
       />
+      {renameAsking && (
+        <SignInDialog onSignedIn={renameSignedIn} onClose={closeRenameAsking} />
+      )}
     </>
   )
 }
@@ -498,6 +642,8 @@ function Body({
   answer,
   dropped,
   renewals,
+  renames,
+  renamedDoc,
   onDirty,
   onReload,
   onRenewed,
@@ -511,6 +657,9 @@ function Body({
   answer: Answer | undefined
   /** The edits were dropped by a sign-in as another session (152). */
   dropped: boolean
+  /** The rename reads the form has seen, and the latest one (28 V2d.6). */
+  renames: number
+  renamedDoc: ModelProfileDoc | null
   /** Raised by every sign-in that kept the page: a session-ended alert goes. */
   renewals: number
   onDirty: (dirty: boolean) => void
@@ -554,6 +703,8 @@ function Body({
         doc={answer.doc}
         dropped={dropped}
         renewals={renewals}
+        renames={renames}
+        renamedDoc={renamedDoc}
         onDirty={onDirty}
         onReload={onReload}
         onRenewed={onRenewed}
@@ -568,7 +719,12 @@ function Body({
     return <p>{t('api-client-not-authorized')}</p>
   }
   if (answer.error === 'client-unavailable') {
-    return <p>{t('api-client-unavailable')}</p>
+    return (
+      <>
+        <p>{t('api-client-unavailable')}</p>
+        <ReadAgain onRead={async () => onReload()} />
+      </>
+    )
   }
   if (answer.error === 'not-found') {
     // The paragraph is a place the focus can take: the read again after a
@@ -580,7 +736,12 @@ function Body({
       </p>
     )
   }
-  return <p>{t('model-profile-load-failed')}</p>
+  return (
+    <>
+      <p>{t('model-profile-load-failed')}</p>
+      <ReadAgain onRead={async () => onReload()} />
+    </>
+  )
 }
 
 /** What a save answered: the values and the revision the form is dirty
@@ -782,6 +943,8 @@ function Content({
   doc,
   dropped,
   renewals,
+  renames,
+  renamedDoc,
   onDirty,
   onReload,
   onRenewed,
@@ -794,6 +957,9 @@ function Content({
   doc: ModelProfileDoc
   /** The edits were dropped by a sign-in as another session (152). */
   dropped: boolean
+  /** The rename reads the form has seen, and the latest one (28 V2d.6). */
+  renames: number
+  renamedDoc: ModelProfileDoc | null
   /** Raised by every sign-in that kept the page: a session-ended alert goes. */
   renewals: number
   onDirty: (dirty: boolean) => void
@@ -832,6 +998,14 @@ function Content({
   if (read.id !== doc.id || read.revision !== doc.revision) {
     setRead({ id: doc.id, revision: doc.revision })
     setLoaded((l) => ({ ...l, revision: doc.revision }))
+  }
+  // A rename's fresh read (28 V2d.6): its revision is adopted only when its
+  // values are the ones the form loaded, else the next save keeps today's 409.
+  const [seenRenames, setSeenRenames] = useState(renames)
+  if (seenRenames !== renames) {
+    setSeenRenames(renames)
+    if (renamedDoc !== null && sameFileValues(renamedDoc.values, loaded.values))
+      setLoaded({ ...loaded, revision: renamedDoc.revision })
   }
   const [draft, setDraft] = useState<Record<string, string>>(doc.values)
   // The box state of the number fields the form edits (156): the text a field

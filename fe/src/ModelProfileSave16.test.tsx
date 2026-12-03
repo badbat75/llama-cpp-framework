@@ -375,6 +375,7 @@ test('2h.197 (22 D2.5): Tab from the top reaches the back link, then the save ba
   // back link and the disclosure, and the jumps are the eight cards of 22 IP5.5.
   const start = [
     en('model-profile-back'),
+    en('profile-name-edit'),
     en('model-profile-jump-label'),
     ...TITLES,
     // 23 K.7, K.8: Expand all and Collapse all stand before the Assets toggle.

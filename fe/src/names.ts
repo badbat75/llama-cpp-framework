@@ -14,9 +14,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { call } from './api.ts'
+import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 
 export type Pool = 'server' | 'instance' | 'model'
+
+/** A refusal of a rename: its key, its args and the status that answered it. */
+export type NameRefusal = { key: string; args: string[]; status: number }
 
 /** The three maps of the reply: each profile's id and its name. */
 export type ProfileNames = Record<Pool, Record<string, string>>
@@ -25,6 +28,8 @@ export type ProfileNames = Record<Pool, Record<string, string>>
  * name of one profile (null when the map has none) and the read again. */
 export type NamesView = {
   names: ProfileNames | null
+  /** True while a read of the names is in flight (28 V2d: the status says so). */
+  reading: boolean
   nameOf: (pool: Pool, id: string) => string | null
   /** Resolves true when the read answered (false: the names kept their last). */
   read: () => Promise<boolean>
@@ -59,6 +64,87 @@ async function readNames(): Promise<ProfileNames | null> {
   }
 }
 
+/** Renames a profile (28 V2d): `PUT /api/profiles/<pool>/<id>/name`, 'saved'
+ * on 2xx, 'signed-out' on 401, 'revoked' on a 403 `session-not-administrator`,
+ * a refusal as its key and args, else 'failed'. */
+export async function writeName(
+  pool: Pool,
+  id: string,
+  name: string,
+): Promise<'saved' | 'signed-out' | 'revoked' | NameRefusal | string> {
+  try {
+    const reply = await call(
+      `/api/profiles/${pool}/${encodeURIComponent(id)}/name`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      },
+    )
+    if (reply.ok) return 'saved'
+    if (reply.status === 401) return 'signed-out'
+    if (sessionRevoked(reply)) return 'revoked'
+    const refusal = apiError(reply.body)
+    return refusal === null ? 'failed' : { ...refusal, status: reply.status }
+  } catch {
+    return 'failed'
+  }
+}
+
+/** A model profile's rename answer (28 V2d.8): the ids of the instances that
+ * run it, and the instances that could not take the new name with their keys. */
+export type ModelRenamed = {
+  running: string[]
+  notConverged: { instance: string; key: string; args: string[] }[]
+}
+
+/** Renames a model profile: the same route as writeName, answered 200 with
+ * `{running, notConverged}` (28 V2d.8). The other answers are writeName's. */
+export async function writeModelName(
+  id: string,
+  name: string,
+): Promise<ModelRenamed | 'signed-out' | 'revoked' | NameRefusal | string> {
+  try {
+    const reply = await call(
+      `/api/profiles/model/${encodeURIComponent(id)}/name`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      },
+    )
+    if (reply.status === 401) return 'signed-out'
+    if (sessionRevoked(reply)) return 'revoked'
+    if (!reply.ok) {
+      const refusal = apiError(reply.body)
+      return refusal === null ? 'failed' : { ...refusal, status: reply.status }
+    }
+    const body = isRecord(reply.body) ? reply.body : {}
+    return {
+      running: Array.isArray(body.running)
+        ? body.running.filter((one): one is string => typeof one === 'string')
+        : [],
+      notConverged: Array.isArray(body.notConverged)
+        ? body.notConverged.flatMap((row) =>
+            isRecord(row) &&
+            typeof row.instance === 'string' &&
+            typeof row.key === 'string'
+              ? [
+                  {
+                    instance: row.instance,
+                    key: row.key,
+                    args: Array.isArray(row.args) ? row.args.map(String) : [],
+                  },
+                ]
+              : [],
+          )
+        : [],
+    }
+  } catch {
+    return 'failed'
+  }
+}
+
 /** The app's names: read while signed in, again when the page (the hash) moves
  * and whenever `read` is called. A read asked while one is in flight is queued:
  * one more read runs after it, and the caller's promise settles after that one,
@@ -66,6 +152,7 @@ async function readNames(): Promise<ProfileNames | null> {
  * answer that comes back for the session before is dropped. */
 export function useNamesStore(signedIn: boolean, page: string): NamesView {
   const [names, setNames] = useState<ProfileNames | null>(null)
+  const [reading, setReading] = useState(signedIn)
   const flight = useRef<Promise<boolean> | null>(null)
   const again = useRef(false)
   const session = useRef(0)
@@ -84,9 +171,11 @@ export function useNamesStore(signedIn: boolean, page: string): NamesView {
           return go()
         }
         flight.current = null
+        setReading(false)
         return next !== null
       })
     }
+    setReading(true)
     flight.current = go()
     return flight.current
   }, [])
@@ -94,7 +183,10 @@ export function useNamesStore(signedIn: boolean, page: string): NamesView {
   const [wasSignedIn, setWasSignedIn] = useState(signedIn)
   if (wasSignedIn !== signedIn) {
     setWasSignedIn(signedIn)
-    if (!signedIn) setNames(null)
+    if (!signedIn) {
+      setNames(null)
+      setReading(false)
+    }
   }
   useEffect(() => {
     if (!signedIn) {
@@ -108,15 +200,17 @@ export function useNamesStore(signedIn: boolean, page: string): NamesView {
   return useMemo(
     () => ({
       names,
+      reading,
       nameOf: (pool, id) => names?.[pool][id] ?? null,
       read,
     }),
-    [names, read],
+    [names, reading, read],
   )
 }
 
 export const NamesContext = createContext<NamesView>({
   names: null,
+  reading: false,
   nameOf: () => null,
   read: () => Promise.resolve(false),
 })

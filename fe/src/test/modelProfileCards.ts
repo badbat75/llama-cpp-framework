@@ -542,6 +542,8 @@ export function fieldTabStops(values: Record<string, string>): string[] {
 export function pageTopTabStops(): string[] {
   return [
     en('model-profile-back'),
+    // 28 V2d: the h1's Edit name pencil stands right after the back link.
+    en('profile-name-edit'),
     en('model-profile-jump-label'),
     ...cardHeadings(),
     // 23 K.7, K.8: Expand all and Collapse all, then the Assets toggle.

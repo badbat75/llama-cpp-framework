@@ -180,8 +180,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 16 slice 17a, its 17a review (D1, 2026-11-23): the same break the
       // Model profiles columns keep, for the Server profiles table.
       '.server-profiles th = normal',
-      '.server-profiles td:nth-child(2), .server-profiles td:nth-child(4) = normal',
-      '.server-profiles td:nth-child(3) = normal',
+      // 28 V2a.8 regroups the Server profiles cells: the tags and the Used by
+      // cell keep the break between words, only the actions cell is nowrap.
+      '.server-profiles td:nth-child(2), .server-profiles td:nth-child(3) = normal',
+      '.server-profiles td:nth-child(4) = normal',
       // Brief 26, slice IP6a (the IP6a review R3, 2026-11-28): the same break
       // for the Instance profiles table: its two heads that show at 320 px are
       // one phrase each, and its Used by cell is a name and a port.
@@ -960,24 +962,33 @@ test('16 17a.11 as its 17a review D1 amends it: the sheet styles .server-profile
     ],
     'the two of .model-profiles th (H2b.3): "Server profile", "Port", "Tags" and "Used by" stay one line each',
   )
-  declares(
-    topBy(
-      '.server-profiles td:nth-child(2), .server-profiles td:nth-child(4)',
-      'the Port and Used by cells',
-    ),
-    'the Port and Used by cells (16 17a review D1)',
+  // The columns are name, tags, used by and actions (22 D4.23): the Tags and the
+  // Used by cells wrap, so no rule holds them to one line; only the Actions cell
+  // keeps one line, its trash can alone.
+  const nowrapOf = (cell: string): string[] =>
+    RULES.filter((r) =>
+      r.flat
+        .split(',')
+        .map((part) => part.trim())
+        .includes(cell),
+    )
+      .map((r) => norm(prop(r.body, 'white-space')))
+      .filter((v) => v === 'nowrap')
+  for (const cell of [
+    '.server-profiles td:nth-child(2)',
+    '.server-profiles td:nth-child(3)',
+  ])
+    expect(
+      nowrapOf(cell),
+      `${cell}: the Tags and Used by cells wrap, no rule holds them to one line (16 17a review D1, 22 D4.23)`,
+    ).toEqual([])
+  expect(
     [
-      ['white-space', 'nowrap'],
-      ['overflow-wrap', 'normal'],
-    ],
-    "a port and an instance id are one word: broken they stand one letter per line, which is what squeezed the table. The review writes the two cells as one comma group, the sheet's style for a shared declaration; the id cell (nth-child(1)) and the tags cell (nth-child(3)) are not in it",
-  )
-  declares(
-    topBy('.server-profiles td:nth-child(3)', 'the Tags cell'),
-    'the Tags cell (16 17a review D1)',
-    [['overflow-wrap', 'normal']],
-    'the break at the ", " spaces is what wraps the tags between tags (17a.3: "text wraps and hides nothing"); no white-space, so the cell keeps wrapping and is never one long line, and no `anywhere`, so a 32-character tag is not split letter by letter',
-  )
+      ...nowrapOf('.server-profiles td:last-child'),
+      ...nowrapOf('.server-profiles td:nth-child(4)'),
+    ].length,
+    'the Actions cell of the Server profiles list keeps one line (22 D4.23)',
+  ).toBeGreaterThan(0)
   for (const r of RULES)
     for (const part of r.flat.split(','))
       expect(

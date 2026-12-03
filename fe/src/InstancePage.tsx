@@ -50,6 +50,7 @@ import {
   type InstancesStore,
   type TagsRefusal,
 } from './Instances.tsx'
+import { useNameEdit } from './NameEdit.tsx'
 import PageHeading from './PageHeading.tsx'
 import {
   failureText,
@@ -374,10 +375,30 @@ export default function InstancePage({
     document.getElementById(control)?.focus()
   }
 
+  // The name the instance shows with no display name: the engine and the port,
+  // or the id when there is no port (17f.1). The hint and the cleared line name it.
+  const auto =
+    instance === undefined || instance.port === 0
+      ? t('instance-unnamed')
+      : t('instance-name-auto', instance.engine, String(instance.port))
   const edit = useNameEdit({
-    id,
     fieldId: `${uid}-name`,
-    instance,
+    current: instance === undefined ? undefined : (instance.label ?? ''),
+    words: {
+      edit: t('instance-name-edit'),
+      label: t('instance-name-label'),
+      hint: t('instance-name-hint', auto),
+      save: t('instance-name-save'),
+      cancel: t('instance-label-cancel'),
+      saving: t('instance-name-saving'),
+    },
+    empty: undefined,
+    outcomeOf: (trimmed) =>
+      trimmed !== ''
+        ? t('instance-name-saved', trimmed)
+        : t('instance-name-cleared', auto),
+    write: (trimmed) => writeLabel(id, trimmed),
+    failure: labelFailure,
     renewals: signIns.rereads + signIns.kept,
     onSignIn: () => setAsking('label'),
     onSaved: reread,
@@ -1025,282 +1046,6 @@ function Removed({ name }: { name: string }) {
       </p>
     </>
   )
-}
-
-/**
- * The instance's display name (fe/briefs/16-server-profiles-and-instances.md,
- * 16 17f2.1 to 17f2.8): the `pencil` icon button that opens the form, and the
- * form with the Display name box, Save and Cancel, its status line and its
- * alert place. The pencil sits in the page's title row, right after the heading
- * it changes, and the form opens right under the id line, so the two are handed
- * to the page apart and share one state here: the heading stays a plain
- * heading (17f2.1), and typing in the form arms the unsaved-changes question of
- * nothing.
- *
- * The outcome of a write is committed to the form's status while the form is
- * open, and the form closes one commit later, where the line right after the
- * title row carries it: the page shows the outcome once, whether the form is
- * open or closed (17f2.6).
- */
-function useNameEdit({
-  id,
-  fieldId,
-  instance,
-  renewals,
-  onSignIn,
-  onSaved,
-}: {
-  id: string
-  fieldId: string
-  /** The instance as the page last read it: its display name, engine and port.
-   *  Undefined while the page's first read is on its way: nothing shows. */
-  instance: Instance | undefined
-  /** Raised by every sign-in that kept the page: a session alert goes. */
-  renewals: number
-  /** The Sign in of the 401 and the 403: the page opens its dialog. */
-  onSignIn: () => void
-  /** Raised when the name shown must follow the manager's: the page reads the
-   * list again. */
-  onSaved: () => void
-}): { pencil: ReactNode; block: ReactNode } {
-  const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
-  const [saving, setSaving] = useState(false)
-  // The outcome of the last write, in the form's status while it is open and in
-  // the line after the title row once it is closed (17f2.6).
-  const [outcome, setOutcome] = useState('')
-  // The 422 and the 409, under the box (17f2.7); one keystroke clears it.
-  const [error, setError] = useState<string | undefined>(undefined)
-  const [stored, setAlert] = useState<{
-    text: string
-    signIn: boolean
-    at: number
-  } | null>(null)
-  const alert = stored?.signIn && stored.at !== renewals ? null : stored
-  // The write in flight, guarded by a ref: Enter in the box and the form's
-  // submit are the same save, and a press while it runs sends nothing (17f2.6).
-  const sent = useRef(false)
-  const mounted = useRef(true)
-  const renewalsNow = useRef(renewals)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-  useEffect(() => {
-    renewalsNow.current = renewals
-  }, [renewals])
-
-  /** The name the instance shows with no display name: the engine and the
-   *  port, or the id when there is no port (17f.1). The hint and the cleared
-   *  line name it (17f2.4, 17f2.6). */
-  const auto =
-    instance === undefined || instance.port === 0
-      ? t('instance-unnamed')
-      : t('instance-name-auto', instance.engine, String(instance.port))
-
-  /** The line a write leaves: `instance-name-saved` with the name the display
-   *  name gives, or `instance-name-cleared` with the name the instance is back
-   *  to for the empty display name (17f2.6). */
-  function outcomeOf(trimmed: string): string {
-    if (trimmed !== '') return t('instance-name-saved', trimmed)
-    return t('instance-name-cleared', auto)
-  }
-
-  /** Opens the form with the current display name, its text selected and the
-   *  focus in the box, so typing replaces it (17f2.3). */
-  function openForm() {
-    flushSync(() => {
-      setOutcome('')
-      setError(undefined)
-      setAlert(null)
-      setText(instance?.label ?? '')
-      setOpen(true)
-    })
-    const box = document.getElementById(`${fieldId}-box`)
-    if (box instanceof HTMLInputElement) {
-      box.focus()
-      box.setSelectionRange(0, box.value.length)
-    }
-  }
-
-  /** Closes the form at once: the typing goes, and the outcome stays in the
-   *  line after the title row (17f2.6). A write on its way is not cancelled:
-   *  the three ways of closing are refused while it runs, so the answer lands
-   *  in the form the reader is looking at, with the typing they made. */
-  function closeForm() {
-    if (saving || sent.current) return
-    leaveForm()
-  }
-
-  /** The closing of every path, the write's own included: the form goes, the
-   *  typing goes, and the pencil takes the focus so it never drops. */
-  function leaveForm() {
-    setOpen(false)
-    setText('')
-    setError(undefined)
-    setAlert(null)
-    setSaving(false)
-    sent.current = false
-    document.getElementById(fieldId)?.focus()
-  }
-
-  /** Leaves a write's outcome and closes the form. The open form's status is
-   *  committed first (flushSync), so the line the reader hears is the outcome
-   *  and not the text of the closing form; the line after the title row carries
-   *  it from there (17f2.6). */
-  function showOutcome(line: string) {
-    flushSync(() => setOutcome(line))
-    leaveForm()
-  }
-
-  /** Saves what is in the box: the text trimmed, `""` for the clear (17f2.6). A
-   *  text that trims to the display name the instance has sends nothing. The
-   *  trim is the manager's, spaces and tabs only (17f review R2, `checks.rs`
-   *  `instance_label`): `String.prototype.trim` also strips a no-break space,
-   *  which the manager keeps, so the form would send a name the manager never
-   *  received and take such a name for the one the instance has. */
-  async function save() {
-    if (saving || sent.current) return
-    const trimmed = text.replace(/^[ \t]+|[ \t]+$/g, '')
-    if (trimmed === (instance?.label ?? '').replace(/^[ \t]+|[ \t]+$/g, '')) {
-      showOutcome(outcomeOf(trimmed))
-      return
-    }
-    sent.current = true
-    setSaving(true)
-    setError(undefined)
-    setAlert(null)
-    setOutcome(t('instance-name-saving'))
-    const result = await writeLabel(id, trimmed)
-    if (!mounted.current) return
-    setSaving(false)
-    sent.current = false
-    if (result === 'saved') {
-      showOutcome(outcomeOf(trimmed))
-      onSaved()
-      return
-    }
-    setOutcome('')
-    const failure = labelFailure(result)
-    if (failure.at === 'field') {
-      setError(failure.text)
-      document.getElementById(`${fieldId}-box`)?.focus()
-      return
-    }
-    setAlert({
-      text: failure.text,
-      signIn: failure.signIn,
-      at: renewalsNow.current,
-    })
-    // A 504 is not confirmed: the name shown is the manager's, so the list is
-    // read again (17f2.7, 17f.10).
-    if (failure.again) onSaved()
-  }
-
-  if (instance === undefined) return { pencil: null, block: null }
-
-  const describedBy = [
-    `${fieldId}-hint`,
-    ...(error === undefined ? [] : [`${fieldId}-error`]),
-  ].join(' ')
-
-  return {
-    pencil: (
-      <button
-        id={fieldId}
-        type="button"
-        className="ot-add instance-name-edit"
-        aria-expanded={open}
-        aria-controls={`${fieldId}-form`}
-        onClick={() => (open ? closeForm() : openForm())}
-      >
-        <Icon name="pencil" />
-        <span className="visually-hidden">{t('instance-name-edit')}</span>
-      </button>
-    ),
-    block: (
-      <>
-        {/* The line the write leaves, kept once the form is closed (17f2.6). */}
-        {!open && outcome !== '' && <p role="status">{outcome}</p>}
-        {open && (
-          <form
-            id={`${fieldId}-form`}
-            className="instance-name-form"
-            aria-label={t('instance-name-label')}
-            onSubmit={(e) => {
-              e.preventDefault()
-              void save()
-            }}
-          >
-            <label htmlFor={`${fieldId}-box`}>{t('instance-name-label')}</label>
-            <input
-              id={`${fieldId}-box`}
-              type="text"
-              autoComplete="off"
-              spellCheck={false}
-              value={text}
-              aria-describedby={describedBy}
-              {...(error === undefined ? {} : { 'aria-invalid': true })}
-              onChange={(e) => {
-                setText(e.target.value)
-                setError(undefined)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  // The key is stopped (17f review D2): the save closes the form
-                  // and focuses the pencil, and the same Enter would press it.
-                  e.preventDefault()
-                  void save()
-                } else if (e.key === 'Escape') closeForm()
-              }}
-            />
-            <Hint
-              id={`${fieldId}-hint`}
-              text={t('instance-name-hint', auto)}
-              open
-            />
-            {error !== undefined && (
-              <FieldError id={`${fieldId}-error`} text={error} />
-            )}
-            <div>
-              <button
-                id={`${fieldId}-save`}
-                type="button"
-                className="primary"
-                aria-disabled={saving || undefined}
-                onClick={() => void save()}
-              >
-                {t('instance-name-save')}
-              </button>
-              <button
-                id={`${fieldId}-cancel`}
-                type="button"
-                className="secondary"
-                aria-disabled={saving || undefined}
-                onClick={closeForm}
-              >
-                {t('instance-label-cancel')}
-              </button>
-            </div>
-            <p role="status">{outcome}</p>
-          </form>
-        )}
-        {alert !== null && <p role="alert">{alert.text}</p>}
-        {alert?.signIn && (
-          <button
-            id={`${fieldId}-sign-in`}
-            type="button"
-            className="secondary"
-            onClick={onSignIn}
-          >
-            {t('session-sign-in')}
-          </button>
-        )}
-      </>
-    ),
-  }
 }
 
 /**

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { Hint } from './Field.tsx'
 import { readInstanceProfileIds, type ProfileIds } from './Instances.tsx'
-import { NamesFailed } from './NamesFailed.tsx'
+import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import { useNames } from './names.ts'
 import { instanceProfileHref } from './route.ts'
 import { t } from './strings.ts'
@@ -179,9 +179,6 @@ export function InstanceProfileSection({
           <a href={instanceProfileHref(current)}>{shownOf(current)}</a>
         </p>
       )}
-      {(currentUnread || (others.length === 0 && unnamedOthers)) && (
-        <p>{t('names-failed')}</p>
-      )}
       <NamesFailed
         unread={currentUnread || (others.length === 0 && unnamedOthers)}
       />
@@ -228,7 +225,11 @@ export function InstanceProfileSection({
         </div>
       )}
       <p role="status" className="instance-server-switch-status">
-        {status}
+        {statusWithNames(
+          status,
+          currentUnread || (others.length === 0 && unnamedOthers),
+          names.reading,
+        )}
       </p>
       {alert !== null && (
         <p role="alert" className="instance-server-switch-alert">

@@ -501,7 +501,7 @@ function Filtered({
           go with the row switch. The row delete's words (22 D4.7) keep a line
           above the table, as on the Server profiles list. */}
       <p role="status" className="save-status">
-        {statusWithNames(status, unread)}
+        {statusWithNames(status, unread, names.reading)}
       </p>
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (

@@ -491,6 +491,7 @@ test('H10.10 (22 D2.5 as 22 L2.B1 amends it): in jsdom, with no CSS, Tab from th
   const names = tabNames(main)
   const head = [
     en('model-profile-back'),
+    en('profile-name-edit'),
     en('model-profile-jump-label'),
     ...TITLES,
   ]

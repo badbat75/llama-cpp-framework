@@ -300,7 +300,7 @@ function Body({
   return (
     <>
       <p role="status" className="save-status" aria-live="polite">
-        {statusWithNames(status, unread)}
+        {statusWithNames(status, unread, names.reading)}
       </p>
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (

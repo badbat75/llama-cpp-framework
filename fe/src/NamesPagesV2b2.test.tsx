@@ -783,7 +783,8 @@ test('28 V2b.1 (round 3 R2): a successful Read again on the entry page moves the
     level: 1,
     name: MODEL_NAME,
   })
-  expect(document.activeElement).toBe(h1)
+  // The focus moves after the name is painted: wait for it, not a tick.
+  await waitFor(() => expect(document.activeElement).toBe(h1))
   expect(document.activeElement).not.toBe(document.body)
 })
 
@@ -806,11 +807,11 @@ test('28 V2b.1 (round 3 R2): a successful Read again in the instance profile sec
     name: en('read-again'),
   })
   fireEvent.click(again)
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 0))
-  })
-  expect(document.activeElement, 'the focus is not on body').not.toBe(
-    document.body,
+  // The focus moves once the read answers: wait for that, not a tick.
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is not on body').not.toBe(
+      document.body,
+    ),
   )
 })
 

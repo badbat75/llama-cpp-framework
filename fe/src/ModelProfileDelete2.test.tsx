@@ -487,7 +487,10 @@ test('22 D2.7 (as 22 D4.11, 22 L2.B1 and 22 IP5.1 amend it): Tab reaches the bac
   expect(stops.slice(0, 1), '22 D4.10: the back link leads the page').toEqual([
     en('model-profile-back'),
   ])
-  expect(stops[1], '22 IP5.1: the jump disclosure is the second stop').toBe(
+  expect(stops[1], '28 V2d: the h1’s pencil follows the back link').toBe(
+    en('profile-name-edit'),
+  )
+  expect(stops[2], '22 IP5.1: the jump disclosure is the third stop').toBe(
     en('model-profile-jump-label'),
   )
   expect(

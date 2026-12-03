@@ -1181,6 +1181,8 @@ const TAB_PATH_INSTANCE = [
 const TAB_PATH_FORM = [
   ...SHELL,
   en('server-profile-back'),
+  // 28 V2d: the h1's Edit name pencil stands right after the back link.
+  en('profile-name-edit'),
   // 17a.5: the one Value row, the instance that runs this profile, by its name
   // (28 V2b.3).
   'Main profile',

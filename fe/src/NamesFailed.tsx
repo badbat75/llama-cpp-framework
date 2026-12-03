@@ -70,9 +70,13 @@ export function useReadAgainFocus(
   }
 }
 
-/** The list's status line text: its own words, then the names-failed words when a name is unread. */
-export function statusWithNames(status: string, unread: boolean): string {
-  return [status, unread ? t('names-failed') : '']
-    .filter((s) => s !== '')
-    .join(' ')
+/** The status line text: its own words, then the names' words: names-reading while a read runs and this line has a name unread, else names-failed when one is unread. */
+export function statusWithNames(
+  status: string,
+  unread: boolean,
+  reading = false,
+): string {
+  const names =
+    unread && reading ? t('names-reading') : unread ? t('names-failed') : ''
+  return [status, names].filter((s) => s !== '').join(' ')
 }

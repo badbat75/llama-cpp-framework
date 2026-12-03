@@ -789,6 +789,12 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // 17c.9: the sortable header's text is a button, so it names its own 24 px
     // floor (2.5.8); it has no class of its own.
     '.model-profiles th button: min-height: 24px',
+    // 28 V2d leftovers: the name column of the Server profiles list keeps a minimum
+    // width, so the names wrap in a column that is never squeezed to a letter.
+    '.server-profiles td:first-child: min-width: 8rem',
+    // 28 V2d C: the Used by cell of the same list keeps the same floor, so its
+    // names wrap in a column that is never squeezed.
+    '.server-profiles td:nth-child(3): min-width: 8rem',
     '.model-profiles-switch: min-height: 24px',
     '.model-profiles-switch: min-width: 24px',
     '.model-profiles-filter-row input: min-height: var(--control-h)',

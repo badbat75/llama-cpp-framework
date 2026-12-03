@@ -2370,6 +2370,11 @@ test('1b 6 (22 D2.5 as 22 L2.B1 amends it, 22 D4.10, 22 D4.30): Tab reaches the 
       'All server profiles',
       within(main).getByRole('link', { name: en('server-profile-back') }),
     ],
+    // 28 V2d: the h1's Edit name pencil stands right after the back link.
+    [
+      'Edit name',
+      within(main).getByRole('button', { name: en('profile-name-edit') }),
+    ],
     ['Used by link', within(main).getByRole('link', { name: 'Main profile' })],
     // 26.16: no Port and no Bind to, the address is the instance's.
     ['Expand all', controls(main).expand],

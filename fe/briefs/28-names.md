@@ -104,7 +104,7 @@ route answers them; the tester checks the contract).
 
 ## 3. Slices
 
-Order: **V2c** can go first (its defect is live). Then V2a, V2b, V2d, V2e. Each is installable alone,
+Order: **V2c** can go first (its defect is live). Then V2a, V2b, V2d, V2f, V2e. Each is installable alone,
 because an old name is still a valid id. V2a needs V1e; V2d needs V1b; V2e needs V1c; V2c needs the bff
 to read `POST /api/instances` `{engine, instanceProfile, label?}` (UL2; today `id` is required and the
 label is not passed on).
@@ -214,6 +214,52 @@ tests green unchanged), the three profile pages. Strings: `profile-name-*`,
   `notConverged` rows, also `model-profile-name-saved-unfit` with the instance names.
 - **28 V2d.9** `STATES` gains `model-profile-rename` (the form open, a 64 character name) and
   `server-profile-rename-taken`; 320 px, 200 % text, axe.
+
+### V2f: the server profiles list at 320 px, and the name pencil at 200 % text
+
+Files: `ServerProfiles.tsx`, `index.css`. Strings: none. No new component: the fold of the Instance
+profiles list (26.2) used a third time.
+
+- **28 V2f.1** Below 480 px the Tags column folds: its cell and its head keep an emptied box, as the
+  Instance profiles list's folded columns do, and the name cell shows the tags as its second line
+  (`span.muted` after the link, the words of the Tags cell, joined with ", "). A row with no tags has no
+  line. The DOM holds both copies; at 480 px and wider the line is `display: none`, below it the cell is
+  `visibility: hidden`, so a screen reader meets the tags once at any width
+  ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships)).
+- **28 V2f.2** The line breaks between tags first and anywhere inside a tag when one is wider than the
+  cell (a 32 character tag at 320 px): `overflow-wrap: anywhere` on the line alone. The Tags cell at
+  480 px and wider keeps whole words.
+- **28 V2f.3** Below 480 px the Used by cell has no minimum width, so the words "No instance profile"
+  and an instance profile's name wrap between words; the name cell keeps its 8rem or less, whichever
+  lets the row fit. The minus stays in view.
+- **28 V2f.4** At 320 px with the stub's pool (`pool=short` and `pool=long`) the table box does not
+  scroll: `.table-scroll` `scrollWidth` equals `clientWidth`
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)). At 320 px with 200 % text the box may scroll, the
+  page may not.
+- **28 V2f.5** At 480 px and wider nothing changes.
+- **28 V2f.6** The icon of `.ot-add` stays inside its circle at 200 % text: the button's `width` and
+  `min-height` are 2.5rem (40 px at 16 px text, so nothing moves at 100 %), in the one `.ot-add` rule, so
+  every round icon button follows ([1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)). Checked on the
+  pencil, the list's + and the row's minus at 320 px with 200 % text: no sideways scroll of the page.
+- **28 V2f.7** V2d.9's two states land with this slice (below).
+
+The states of V2d.9, and what the stub needs:
+
+- `stub.py`: a new `/__set` key `pname`, `short` by default: `long` makes the own read of the server
+  profile `default` and of the model profile page answer `name` as 64 characters (`LONG_POOL_NAME`);
+  `short` answers the id as `name`. Today neither read has a `name`, so no pencil shows.
+  `PUT /api/profiles/server/{id}/name` answers 409
+  `{"key": "profile-name-taken", "args": ["fast"], "field": "name"}` for the name `fast`, and 204
+  otherwise; `PUT /api/profiles/model/{id}/name` answers 200 `{"running": [], "notConverged": []}`.
+- `check.js`: a `PROFILE_NAME_EDIT` selector as `NAME_EDIT`, on `profile-name-edit`; the reset query of
+  `load` gains `pname=short`; and the two states:
+  - `model-profile-rename`: `set: 'session=admin&pname=long'`, `hash: '#/profiles/model/' +` the stub's
+    model id; `expect`: `#page-heading` with `LONG_POOL_NAME`, and `PROFILE_NAME_EDIT`; `open`: click
+    `PROFILE_NAME_EDIT`, then `main .instance-name-form p.field-hint[id$="-warning"]`.
+  - `server-profile-rename-taken`: `set: 'session=admin&pname=long'`,
+    `hash: '#/profiles/server/default'`; `expect`: the same two; `opens`: click `PROFILE_NAME_EDIT`, then
+    `main .instance-name-form input`; fill `main .instance-name-form input` with `fast`; click
+    `main .instance-name-form button.primary`, then `main .instance-name-form input[aria-invalid="true"]`.
 
 ### V2e: create forms by name
 
