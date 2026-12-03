@@ -810,7 +810,10 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     the prompt or the reply text, nor a key. No time field where the record goes to the journal, which stamps it
     (user, 2026-11-18); a log file (Windows has no journal) carries the time. The design decides the
     format, where the log goes and its rotation.
-    Designed 2026-12-03 (ARCHITECTURE.md "The gateway (R11 ...)"), slices GW1 to GW8; four decisions with the user.
+    Designed 2026-12-03 (ARCHITECTURE.md "The gateway (R11 ...)"), slices GW1 to GW8, to be revised. **Requirement change (user, 2026-12-03): the
+    gateway is a separate service that can balance several services on several servers**, not a part of the bff. Also the
+    user's: the instances' own ports stay without a key, said on the page; a request may autoload a model, as today; plain HTTP
+    on the LAN as the admin UI. GW1's red tests wait, uncommitted, for the revision.
 
 Later slices (not yet written): the benchmark portal.
 
