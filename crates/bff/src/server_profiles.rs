@@ -722,13 +722,7 @@ fn write_failure(
             sessions.end(session);
             error(StatusCode::FORBIDDEN, "session-not-administrator", &[])
         }
-        ClientError::Unavailable if write_asked => {
-            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
-        }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 
@@ -766,10 +760,7 @@ fn read_failure(sessions: &Arc<Sessions>, session: &str, failure: ClientError) -
             "client-no-server-profile",
             &[profile.as_str()],
         ),
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, false),
     }
 }
 

@@ -30,6 +30,9 @@ enum Step {
     /// client closes the connection. The engine wrote nothing: the reply
     /// only ever reaches a client that reads it under one deadline.
     Trickle,
+    /// Writes an empty partial and answers a save of zero tokens: the slot
+    /// held no conversation.
+    SavesEmpty,
 }
 
 /// One request the client sent.
@@ -63,15 +66,29 @@ impl FakeServer {
 
     /// `models` is `(id, status)` pairs: only a `loaded` one is resident.
     fn start_with_status(dir: &Path, models: &[(&str, &str)], script: Vec<Step>) -> FakeServer {
+        let with_preset: Vec<(&str, &str, &str)> =
+            models.iter().map(|(id, s)| (*id, *s, "")).collect();
+        FakeServer::start_with_presets(dir, &with_preset, script)
+    }
+
+    /// `models` is `(id, status, preset)` triples: the preset is the INI text
+    /// `/models` answers as `status.preset` (llama-server's `common_preset::to_ini`:
+    /// a `[name]` section and `key = value` lines), which the sidecar reads.
+    /// An empty text is a model with no preset keys.
+    fn start_with_presets(
+        dir: &Path,
+        models: &[(&str, &str, &str)],
+        script: Vec<Step>,
+    ) -> FakeServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
         let port = listener.local_addr().expect("the port").port();
         let asks = Arc::new(Mutex::new(Vec::new()));
         let shutdown = Arc::new(Mutex::new(false));
         let script = Arc::new(Mutex::new(VecDeque::from(script)));
         let dir = dir.to_path_buf();
-        let models: Vec<(String, String)> = models
+        let models: Vec<(String, String, String)> = models
             .iter()
-            .map(|(id, s)| (id.to_string(), s.to_string()))
+            .map(|(id, s, p)| (id.to_string(), s.to_string(), p.to_string()))
             .collect();
         let asks_t = Arc::clone(&asks);
         let shutdown_t = Arc::clone(&shutdown);
@@ -119,6 +136,17 @@ impl FakeServer {
                                 }
                                 std::thread::sleep(TRICKLE_GAP);
                             }
+                        }
+                        Step::SavesEmpty => {
+                            let filename = json_field(&ask.body, "filename");
+                            let _ = std::fs::write(dir.join(&filename), "");
+                            reply(
+                                &mut stream,
+                                200,
+                                &format!(
+                                    r#"{{"saved_slot":0,"n_saved":0,"filename":"{filename}","n_written":0}}"#
+                                ),
+                            );
                         }
                         Step::Saves => {
                             // The engine names the file the request asked
@@ -183,10 +211,14 @@ impl FakeServer {
     }
 }
 
-fn model_list(models: &[(String, String)]) -> String {
+fn model_list(models: &[(String, String, String)]) -> String {
     let entries: Vec<String> = models
         .iter()
-        .map(|(id, status)| format!(r#"{{"id":"{id}","status":{{"value":"{status}"}}}}"#))
+        .map(|(id, status, preset)| {
+            // The preset is a JSON string holding the INI text.
+            let preset = serde_json::Value::String(preset.clone());
+            format!(r#"{{"id":"{id}","status":{{"value":"{status}","preset":{preset}}}}}"#)
+        })
         .collect();
     format!(r#"{{"data":[{}]}}"#, entries.join(","))
 }
@@ -276,9 +308,8 @@ fn args(pairs: &[(&str, &str)]) -> Vec<String> {
     out
 }
 
-/// The files in `dir`, sorted by name. A dump left at its `-partial` name
-/// is the point of the tests that read this.
-fn dumps(dir: &Path) -> Vec<String> {
+/// Every file in `dir`, sorted by name, sidecars included.
+fn files(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .expect("read the state dir")
         .flatten()
@@ -286,6 +317,43 @@ fn dumps(dir: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// The files in `dir` except the sidecars, sorted by name. A dump left at its
+/// `-partial` name is the point of the tests that read this.
+fn dumps(dir: &Path) -> Vec<String> {
+    files(dir)
+        .into_iter()
+        .filter(|n| !n.ends_with("-from"))
+        .collect()
+}
+
+/// The sidecar beside a dump: the dump's full name and `-from`.
+fn sidecar_of(dump: &str) -> String {
+    format!("{dump}-from")
+}
+
+/// A weights file of `bytes` bytes, the `model` key of a preset.
+fn weights(dir: &Path, bytes: usize) -> PathBuf {
+    let path = dir.join("Qwen3.8-27B-Q4_K_M.gguf");
+    std::fs::write(&path, vec![b'w'; bytes]).expect("write the weights");
+    path
+}
+
+/// The `status.preset` of a model whose weights are `gguf`, in the INI form
+/// llama-server answers: the file the sidecar sizes, a rope and a yarn value
+/// it keeps, and a context size and a temperature it leaves out. The values
+/// are distinctive, so a substring check cannot match them by chance.
+fn preset(gguf: &Path) -> String {
+    format!(
+        "[Qwen3.8-27B]\nmodel = {}\nrope-freq-base = 31415\nyarn-ext-factor = 0.5\nctx-size = 98765\ntemp = 0.77731\n",
+        gguf.display()
+    )
+}
+
+/// The `status.preset` of a model the router loads at startup.
+fn startup_preset(id: &str) -> String {
+    format!("[{id}]\nload-on-startup = true\n")
 }
 
 fn tempdir() -> tempfile::TempDir {
@@ -1165,5 +1233,641 @@ fn the_save_dials_the_endpoint_host() {
     assert!(
         calls.iter().any(|l| l == "GET /models HTTP/1.1"),
         "the save did not dial 127.0.0.2: {calls:?}"
+    );
+}
+
+// ---- 9d-1: the 0-token rule, the prune's `loading` rule, the sidecar ----
+
+#[test]
+fn a_preset_naming_a_missing_file_still_saves() {
+    // Failure path: the sidecar sizes the files a preset names, and a file
+    // that is not there must not fail the save or the stop. (A day-one green
+    // guard: the preset is not read yet.)
+    let dir = tempdir();
+    let gone = tempdir().path().join("gone.gguf");
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset(&gone))],
+        vec![Step::Saves],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(
+        errors,
+        Vec::<String>::new(),
+        "a missing file is not an error"
+    );
+    assert_eq!(done.len(), 1, "the model still saves, got: {done:?}");
+    assert_eq!(
+        dumps(dir.path()),
+        vec!["Qwen3.8-27B.llamastate".to_string()]
+    );
+}
+
+#[test]
+fn a_save_of_zero_tokens_keeps_the_dump_it_would_have_replaced() {
+    // The 0-token rule: an empty save is neither saved nor failed, its partial
+    // is removed, and the dump of the last stop that had a conversation keeps
+    // its bytes.
+    let dir = tempdir();
+    let name = "Qwen3.8-27B.llamastate";
+    std::fs::write(dir.path().join(name), "old").expect("write the older dump");
+    let server = FakeServer::start(dir.path(), &["Qwen3.8-27B"], vec![Step::SavesEmpty]);
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert!(
+        done.is_empty(),
+        "a save of 0 tokens is not a saved model: {done:?}"
+    );
+    assert_eq!(
+        errors,
+        Vec::<String>::new(),
+        "a save of 0 tokens is not a failure"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(name)).expect("the older dump"),
+        "old",
+        "the zero-token save must not replace the dump"
+    );
+    assert_eq!(
+        dumps(dir.path()),
+        vec![name.to_string()],
+        "the zero-token partial is removed"
+    );
+}
+
+#[test]
+fn the_dump_of_a_model_still_loading_survives_the_prune() {
+    // A model `loading` has no slot yet, so it is not asked, but its dump is
+    // the conversation the next start can load again: a stop during a restore
+    // must not delete it. The loaded model saves, so the prune runs.
+    let dir = tempdir();
+    std::fs::write(dir.path().join("Qwen3.6-27B.llamastate"), "old").expect("write the dump");
+    let server = FakeServer::start_with_status(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded"), ("Qwen3.6-27B", "loading")],
+        vec![Step::Saves],
+    );
+    let (done, _errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(done.len(), 1, "the loaded model saves, got: {done:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Qwen3.6-27B.llamastate"))
+            .expect("the loading model's dump must still be there"),
+        "old",
+        "a model still loading keeps its dump through the prune"
+    );
+}
+
+#[test]
+fn a_saved_dump_lands_with_its_sidecar_and_no_other_file() {
+    // The name is `<dump>-from`, and the atomic write leaves no temp file.
+    let dir = tempdir();
+    let weights_dir = tempdir();
+    let gguf = weights(weights_dir.path(), 4321);
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset(&gguf))],
+        vec![Step::Saves],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(done.len(), 1);
+    assert_eq!(
+        files(dir.path()),
+        vec![
+            "Qwen3.8-27B.llamastate".to_string(),
+            sidecar_of("Qwen3.8-27B.llamastate"),
+        ],
+        "the dump and its sidecar, and nothing left from writing the sidecar"
+    );
+}
+
+#[test]
+fn the_sidecar_holds_the_weights_and_the_rope_and_yarn_keys_and_not_the_sampling() {
+    // What a restore compares: the preset's rope and yarn values and the
+    // weights' size. The context size and the temperature are left out, so a
+    // change to them does not make the dump stale.
+    let dir = tempdir();
+    let weights_dir = tempdir();
+    let gguf = weights(weights_dir.path(), 4321);
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset(&gguf))],
+        vec![Step::Saves],
+    );
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    let text = std::fs::read_to_string(dir.path().join(sidecar_of("Qwen3.8-27B.llamastate")))
+        .expect("the sidecar");
+    assert!(
+        text.contains(&gguf.to_string_lossy().to_string()),
+        "the weights path: {text}"
+    );
+    assert!(
+        text.contains("rope-freq-base") && text.contains("31415"),
+        "a rope- key: {text}"
+    );
+    assert!(text.contains("yarn-ext-factor"), "a yarn- key: {text}");
+    assert!(text.contains("4321"), "the size of the weights: {text}");
+    assert!(
+        !text.contains("98765"),
+        "ctx-size is not in the sidecar: {text}"
+    );
+    assert!(
+        !text.contains("0.77731"),
+        "temp is not in the sidecar: {text}"
+    );
+}
+
+#[test]
+fn the_sidecar_changes_when_the_weights_change_size() {
+    let dir = tempdir();
+    let weights_dir = tempdir();
+    let gguf = weights(weights_dir.path(), 4321);
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset(&gguf))],
+        vec![Step::Saves, Step::Saves],
+    );
+    let sidecar = dir.path().join(sidecar_of("Qwen3.8-27B.llamastate"));
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let first = std::fs::read_to_string(&sidecar).expect("the first sidecar");
+
+    let mut grown = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&gguf)
+        .expect("open the weights");
+    grown.write_all(b"x").expect("grow the weights");
+    drop(grown);
+
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let second = std::fs::read_to_string(&sidecar).expect("the second sidecar");
+    server.stop();
+
+    assert_ne!(
+        first, second,
+        "a weights file of another size is another sidecar"
+    );
+}
+
+#[test]
+fn the_sidecar_changes_when_the_weights_change_mtime() {
+    let dir = tempdir();
+    let weights_dir = tempdir();
+    let gguf = weights(weights_dir.path(), 4321);
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset(&gguf))],
+        vec![Step::Saves, Step::Saves],
+    );
+    let sidecar = dir.path().join(sidecar_of("Qwen3.8-27B.llamastate"));
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let first = std::fs::read_to_string(&sidecar).expect("the first sidecar");
+
+    let touched = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&gguf)
+        .expect("open the weights");
+    touched
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+        .expect("set the weights' mtime");
+    drop(touched);
+
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let second = std::fs::read_to_string(&sidecar).expect("the second sidecar");
+    server.stop();
+
+    assert_ne!(
+        first, second,
+        "a weights file with another mtime is another sidecar"
+    );
+}
+
+#[test]
+fn a_failed_rename_leaves_no_sidecar_beside_it() {
+    // The old sidecar goes before the dump's rename, so a rename that fails
+    // leaves no sidecar: a dump with none is not restored, and a sidecar with
+    // no dump behind it is nothing the restore can use.
+    let dir = tempdir();
+    let model = "Qwen3.8-27B";
+    let name = dump_file_name(model);
+    let blocked = dir.path().join(&name);
+    std::fs::create_dir(&blocked).expect("the blocked final name");
+    std::fs::write(blocked.join("not-a-snapshot"), b"occupied").expect("the occupant");
+    std::fs::write(dir.path().join(sidecar_of(&name)), "old-sidecar").expect("the old sidecar");
+    let server = FakeServer::start(dir.path(), &[model], vec![Step::Saves]);
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert!(done.is_empty(), "the rename failed: {done:?}");
+    assert_eq!(
+        errors.len(),
+        1,
+        "the failed rename is reported, got: {errors:?}"
+    );
+    assert!(
+        !dir.path().join(sidecar_of(&name)).exists(),
+        "the old sidecar is gone when the new dump did not land"
+    );
+}
+
+#[test]
+fn a_refused_save_keeps_the_sidecar_of_the_dump_it_keeps() {
+    // The sidecar goes only on the rename path: a refused save leaves the
+    // dump and its sidecar as they were, so the pair still restores.
+    let dir = tempdir();
+    let name = "Qwen3.8-27B.llamastate";
+    std::fs::write(dir.path().join(name), "old").expect("write the older dump");
+    std::fs::write(dir.path().join(sidecar_of(name)), "old-sidecar").expect("the old sidecar");
+    let server = FakeServer::start(
+        dir.path(),
+        &["Qwen3.8-27B"],
+        vec![Step::Reply {
+            status: 400,
+            body: r#"{"error":{"type":"invalid_request","message":"no slots to save"}}"#
+                .to_string(),
+        }],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert!(done.is_empty());
+    assert_eq!(errors.len(), 1, "the refusal is reported, got: {errors:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(sidecar_of(name))).expect("the sidecar"),
+        "old-sidecar",
+        "the sidecar of the kept dump keeps its bytes"
+    );
+}
+
+#[test]
+fn the_prune_drops_the_sidecar_of_the_dump_it_drops() {
+    // A dropped model takes its sidecar with its dump; the live model's pair
+    // is the fresh one written by this run.
+    let dir = tempdir();
+    let name = "Qwen3.8-Flash-Next.llamastate";
+    std::fs::write(dir.path().join(name), "old").expect("write a stale dump");
+    std::fs::write(dir.path().join(sidecar_of(name)), "old").expect("write a stale sidecar");
+    let server =
+        FakeServer::start_with_status(dir.path(), &[("Qwen3.8-27B", "loaded")], vec![Step::Saves]);
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(done.len(), 1);
+    assert_eq!(
+        files(dir.path()),
+        vec![
+            "Qwen3.8-27B.llamastate".to_string(),
+            sidecar_of("Qwen3.8-27B.llamastate"),
+        ],
+        "the stale dump and its sidecar are both pruned, the live pair stays"
+    );
+}
+
+#[test]
+fn the_dump_of_an_unloaded_startup_model_survives_the_prune() {
+    // The router loads this model at startup, so it is loaded or not at a
+    // stop: its dump is the one the next start restores, and the prune keeps
+    // it even while the router has it unloaded (one evicted before the stop).
+    let dir = tempdir();
+    std::fs::write(dir.path().join("Qwen3.6-27B.llamastate"), "old").expect("write the dump");
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[
+            ("Qwen3.8-27B", "loaded", ""),
+            ("Qwen3.6-27B", "unloaded", &startup_preset("Qwen3.6-27B")),
+        ],
+        vec![Step::Saves],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(
+        done.len(),
+        1,
+        "only the loaded model is asked, got: {done:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Qwen3.6-27B.llamastate"))
+            .expect("the startup model's dump must still be there"),
+        "old",
+        "an unloaded startup model keeps its dump through the prune"
+    );
+}
+
+#[test]
+fn an_unloaded_model_without_load_on_startup_is_pruned_with_its_sidecar() {
+    // The same listing without the flag: the router would not load it at a
+    // start, so nothing the next start restores is lost by pruning it.
+    let dir = tempdir();
+    std::fs::write(dir.path().join("Qwen3.6-27B.llamastate"), "old").expect("write the dump");
+    std::fs::write(dir.path().join(sidecar_of("Qwen3.6-27B.llamastate")), "old")
+        .expect("write the sidecar");
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[
+            ("Qwen3.8-27B", "loaded", ""),
+            (
+                "Qwen3.6-27B",
+                "unloaded",
+                "[Qwen3.6-27B]\nctx-size = 4096\n",
+            ),
+        ],
+        vec![Step::Saves],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(done.len(), 1);
+    assert_eq!(
+        files(dir.path()),
+        vec![
+            "Qwen3.8-27B.llamastate".to_string(),
+            sidecar_of("Qwen3.8-27B.llamastate"),
+        ],
+        "an unloaded model without load-on-startup loses its dump and sidecar"
+    );
+}
+
+#[test]
+fn a_startup_model_listed_second_is_saved_first() {
+    // The budget goes to the dumps a start will read: the startup model is
+    // asked before the other loaded one, whatever order the router lists them.
+    let dir = tempdir();
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[
+            ("Qwen3.8-27B", "loaded", ""),
+            ("Qwen3.6-27B", "loaded", &startup_preset("Qwen3.6-27B")),
+        ],
+        vec![Step::Saves, Step::Saves],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let asked = server.filenames();
+    server.stop();
+
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(done.len(), 2, "both loaded models save, got: {done:?}");
+    assert_eq!(
+        asked,
+        vec![
+            "Qwen3.6-27B.llamastate-partial".to_string(),
+            "Qwen3.8-27B.llamastate-partial".to_string(),
+        ],
+        "the startup model is asked first, the other after"
+    );
+}
+
+#[test]
+fn a_split_model_sidecar_follows_its_first_shard_only() {
+    // The sidecar sizes the file the preset names: a split model's first
+    // shard. Growing the second shard leaves the sidecar as it was.
+    let dir = tempdir();
+    let weights_dir = tempdir();
+    let first = weights_dir.path().join("Qwen3.8-27B-00001-of-00002.gguf");
+    let second = weights_dir.path().join("Qwen3.8-27B-00002-of-00002.gguf");
+    std::fs::write(&first, vec![b'w'; 4321]).expect("the first shard");
+    std::fs::write(&second, vec![b'w'; 9876]).expect("the second shard");
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset(&first))],
+        vec![Step::Saves, Step::Saves],
+    );
+    let sidecar = dir.path().join(sidecar_of("Qwen3.8-27B.llamastate"));
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let before = std::fs::read_to_string(&sidecar).expect("the sidecar");
+
+    let mut grown = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&second)
+        .expect("open the second shard");
+    grown.write_all(b"x").expect("grow the second shard");
+    drop(grown);
+
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let after = std::fs::read_to_string(&sidecar).expect("the sidecar again");
+    server.stop();
+
+    assert_eq!(before, after, "only the first shard is in the sidecar");
+}
+
+#[test]
+fn an_hf_repo_preset_gets_a_sidecar_naming_the_repo() {
+    // A preset that names a repository and no local file: the save writes its
+    // sidecar with the repo value, and no file size or mtime is needed.
+    let dir = tempdir();
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[(
+            "Qwen3.8-27B",
+            "loaded",
+            "[Qwen3.8-27B]\nhf-repo = o/r:Q4_K_M\n",
+        )],
+        vec![Step::Saves],
+    );
+    let (done, errors) = save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(done.len(), 1, "the model saves, got: {done:?}");
+    let text = std::fs::read_to_string(dir.path().join(sidecar_of("Qwen3.8-27B.llamastate")))
+        .expect("the sidecar of an hf-repo preset");
+    assert!(
+        text.contains("o/r:Q4_K_M"),
+        "the repo is in the sidecar: {text}"
+    );
+}
+
+/// Appends one byte to `path`: a weights file of another size.
+fn grow_by_one(path: &Path) {
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .expect("open the file");
+    file.write_all(b"x").expect("grow the file");
+}
+
+/// The sidecar of a save of `preset`, before and after `second` grows between
+/// two saves of the same preset: `(before, after)`.
+fn sidecars_around_growth(preset: &str, second: &Path) -> (String, String) {
+    let dir = tempdir();
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", preset)],
+        vec![Step::Saves, Step::Saves],
+    );
+    let sidecar = dir.path().join(sidecar_of("Qwen3.8-27B.llamastate"));
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let before = std::fs::read_to_string(&sidecar).expect("the first sidecar");
+    grow_by_one(second);
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    let after = std::fs::read_to_string(&sidecar).expect("the second sidecar");
+    server.stop();
+    (before, after)
+}
+
+#[test]
+fn a_comma_list_of_lora_files_stamps_every_file_it_names() {
+    // llama.cpp reads `lora` as a comma-separated list of files: changing the
+    // second one is a different adapter set, so the sidecar must change.
+    let weights_dir = tempdir();
+    let first = weights_dir.path().join("first.gguf");
+    let second = weights_dir.path().join("second.gguf");
+    std::fs::write(&first, vec![b'a'; 1111]).expect("the first adapter");
+    std::fs::write(&second, vec![b'b'; 2222]).expect("the second adapter");
+    let preset = format!(
+        "[Qwen3.8-27B]\nlora = {},{}\n",
+        first.display(),
+        second.display()
+    );
+    let (before, after) = sidecars_around_growth(&preset, &second);
+    assert_ne!(
+        before, after,
+        "the second file of a comma list is in the sidecar"
+    );
+}
+
+#[test]
+fn a_scaled_list_stamps_the_file_of_its_second_entry() {
+    // `lora-scaled` is `FNAME:SCALE,...`: each entry's file is sized, the
+    // second as well as the first.
+    let weights_dir = tempdir();
+    let first = weights_dir.path().join("first.gguf");
+    let second = weights_dir.path().join("second.gguf");
+    std::fs::write(&first, vec![b'a'; 1111]).expect("the first adapter");
+    std::fs::write(&second, vec![b'b'; 2222]).expect("the second adapter");
+    let preset = format!(
+        "[Qwen3.8-27B]\nlora-scaled = {}:0.5,{}:1.5\n",
+        first.display(),
+        second.display()
+    );
+    let (before, after) = sidecars_around_growth(&preset, &second);
+    assert_ne!(
+        before, after,
+        "the file of the second scaled entry is in the sidecar"
+    );
+}
+
+#[test]
+fn a_scaled_entry_path_is_cut_at_its_last_colon() {
+    // The scale follows the LAST colon, so a folder with a colon in its name
+    // still names its adapter: the adapter after it is sized, not "missing".
+    let weights_dir = tempdir();
+    let folder = weights_dir.path().join("run:01");
+    std::fs::create_dir(&folder).expect("the folder with a colon");
+    let adapter = folder.join("adapter.gguf");
+    std::fs::write(&adapter, vec![b'w'; 4321]).expect("the adapter");
+    let dir = tempdir();
+    let preset = format!("[Qwen3.8-27B]\nlora-scaled = {}:0.5\n", adapter.display());
+    let server = FakeServer::start_with_presets(
+        dir.path(),
+        &[("Qwen3.8-27B", "loaded", &preset)],
+        vec![Step::Saves],
+    );
+    save_all(
+        Endpoint::loopback(server.port()),
+        dir.path(),
+        Duration::from_secs(30),
+    );
+    server.stop();
+    let text = std::fs::read_to_string(dir.path().join(sidecar_of("Qwen3.8-27B.llamastate")))
+        .expect("the sidecar");
+    assert!(
+        text.contains("4321"),
+        "the adapter after the last colon is sized: {text}"
+    );
+    assert!(
+        !text.contains("missing"),
+        "no file of the entry is missing: {text}"
     );
 }

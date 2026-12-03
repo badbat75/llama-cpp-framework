@@ -280,7 +280,7 @@
     </Component>
     <!--
       The local group pai: the members the manager lets write the server and
-      preset files (its ADMIN_GROUP), as the Linux packages' sysusers.d entry
+      preset files (its PAI_GROUP), as the Linux packages' sysusers.d entry
       creates it and polkit's configure rule asks for it. Created empty, and
       an existing pai (the administrator's own, or an earlier install's) is
       taken as it is: no FailIfExists, no UpdateIfExists. Never removed:

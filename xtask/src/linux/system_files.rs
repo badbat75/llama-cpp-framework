@@ -55,7 +55,7 @@ pub const TARGET_LINK: &str = "usr/lib/systemd/system/multi-user.target.wants/ll
 /// Where the engine's package ships its defaults, read-only.
 const ENGINE_DEFAULTS: &str = "/usr/share/private-ai/llama.cpp";
 /// The group of the administrators, who may change the configuration
-/// (`ADMIN_GROUP` in the manager).
+/// (`PAI_GROUP` in the manager).
 const ADMIN_GROUP: &str = "pai";
 /// Asks the system bus to read its policies again.
 const RELOAD_BUS: &str =

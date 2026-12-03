@@ -514,14 +514,10 @@ pub(crate) fn action_failure(
         ClientError::NoInstance | ClientError::InvalidId => {
             error(StatusCode::NOT_FOUND, "client-no-instance", &[])
         }
-        ClientError::Unavailable if write_asked => {
-            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
+        ClientError::Service(message) => {
+            crate::manager_errors::service_failed("instance action", &message)
         }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        ClientError::Service(_) => error(StatusCode::BAD_GATEWAY, "client-service-failed", &[]),
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 
@@ -535,10 +531,7 @@ pub(crate) fn read_failure(failure: ClientError) -> Response {
         ClientError::NoInstance | ClientError::InvalidId => {
             error(StatusCode::NOT_FOUND, "client-no-instance", &[])
         }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
         ClientError::NotAuthorized => error(StatusCode::BAD_GATEWAY, "client-not-authorized", &[]),
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, false),
     }
 }

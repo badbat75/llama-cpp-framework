@@ -1242,13 +1242,13 @@ fn the_framework_wxs_declares_the_util_namespace() {
 }
 
 /// The group whose members may configure, as the manager names it
-/// (`ADMIN_GROUP` in the manager's service module).
+/// (`PAI_GROUP` in the manager's service module).
 fn configure_group() -> String {
     let src = read("crates/manager/src/manager/service.rs");
     let line = src
         .lines()
-        .find(|l| l.contains("const ADMIN_GROUP: &str = "))
-        .expect("ADMIN_GROUP in the manager's service module");
+        .find(|l| l.contains("const PAI_GROUP: &str = "))
+        .expect("PAI_GROUP in the manager's service module");
     line.split('"').nth(1).expect("a quoted name").to_string()
 }
 

@@ -2445,7 +2445,6 @@ async function problems(page, width) {
   return found
 }
 
-/** The computed background of body in one theme, on the Overview page. */
 // The bff's Content-Security-Policy (stub.py sends it on every reply). A
 // context that is not bypassing it records each violation of every document it
 // opens in window.__csp; a state's violations are read and cleared after it.
@@ -2464,6 +2463,7 @@ async function cspFound(page) {
   return seen.map((v) => `CSP violation: ${v}`)
 }
 
+/** The computed background of body in one theme, on the Overview page. */
 async function bodyBackground(browser, theme, base, name, lines) {
   const ctx = await browser.newContext({
     viewport: { width: WIDTHS[0], height: HEIGHT },

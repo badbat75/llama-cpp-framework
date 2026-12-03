@@ -16,10 +16,9 @@ use pai_core::client::pipe::{read_frame, write_frame, FrameError};
 use serde_json::{json, Value};
 use std::io::{Error, ErrorKind, Read, Write};
 
-/// The error name of the reply to a frame that is no request (not JSON, an
-/// unknown method, a missing argument, over `MAX_FRAME`); the connection
-/// ends after it.
-pub const BAD_REQUEST: &str = "org.privateai.Manager1.Error.BadRequest";
+/// The error name of the reply to a frame that is no request: pai-core's, the
+/// name the client reads as the same answer.
+pub use pai_core::client::pipe::BAD_REQUEST;
 
 /// The protocol version this manager answers with, the number `Version`
 /// reports beside the framework version. 2 is the `As` methods; 3 adds

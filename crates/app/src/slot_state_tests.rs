@@ -287,9 +287,12 @@ fn requested_filename(body: &str) -> Option<String> {
 
 /// The names in `dir`, sorted (a `read_dir` listing is unordered).
 fn names_in(dir: &Path) -> Vec<String> {
+    // The dumps only: each dump's `-from` sidecar is pinned by pai-core's
+    // slot_save tests, so this listing leaves them out.
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .expect("read the state dir")
         .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.ends_with("-from"))
         .collect();
     names.sort();
     names

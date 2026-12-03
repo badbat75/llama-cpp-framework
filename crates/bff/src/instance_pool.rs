@@ -1029,8 +1029,7 @@ fn read_failure(sessions: &Arc<Sessions>, session: &str, failure: ClientError) -
         Invalid(refusal) if refusal.key == "no-instance-profile-model" => {
             refused_of(StatusCode::NOT_FOUND, &refusal)
         }
-        Unavailable => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, false),
     }
 }
 
@@ -1081,9 +1080,7 @@ fn write_failure(
         Changed => reply(StatusCode::CONFLICT, "stale-revision", &[], None),
         Invalid(refusal) => refused_of(status_of(refusal.key), &refusal),
         NotAuthorized => not_administrator(sessions, session),
-        Unavailable if write_asked => error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]),
-        Unavailable => error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 

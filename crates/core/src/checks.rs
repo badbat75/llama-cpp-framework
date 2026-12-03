@@ -1236,10 +1236,8 @@ fn unchanged_in(s: &RawSection, sections: &[RawSection]) -> bool {
 
 /// `a` and `b` end to end: the sections of the two model profile files as they are
 /// now, the text a key line can already be known from.
-fn known_sections(a: &[RawSection], b: &[RawSection]) -> Vec<RawSection> {
-    let mut out = a.to_vec();
-    out.extend_from_slice(b);
-    out
+fn known_sections<'a>(a: &'a [RawSection], b: &'a [RawSection]) -> Vec<&'a RawSection> {
+    a.iter().chain(b).collect()
 }
 
 /// True when a section of `sections` with the id `id` holds the key line `key`
@@ -1247,7 +1245,7 @@ fn known_sections(a: &[RawSection], b: &[RawSection]) -> Vec<RawSection> {
 /// `raw_sections` stores them): a line no write of this text introduced, the
 /// inline comment a byte-for-byte save moves whole ("Saving a model profile from the
 /// web", decision c1).
-fn known_key_line(sections: &[RawSection], id: &str, key: &str, raw: &str) -> bool {
+fn known_key_line(sections: &[&RawSection], id: &str, key: &str, raw: &str) -> bool {
     sections
         .iter()
         .any(|o| o.id == id && o.keys.iter().any(|(k, v)| k == key && v == raw))
@@ -1258,7 +1256,7 @@ fn known_key_line(sections: &[RawSection], id: &str, key: &str, raw: &str) -> bo
 /// section of the same id takes no `comment_markers`, and the same exemption
 /// keeps `override_tensor`'s two web rules off a rule line the write did not
 /// touch; every other rule runs on the whole section.
-fn model_profile_section(s: &RawSection, known: &[RawSection]) -> Result<(), Refusal> {
+fn model_profile_section(s: &RawSection, known: &[&RawSection]) -> Result<(), Refusal> {
     model_profile_id(&s.id)?;
     if !model_profile_has_model(s) {
         return Err(Refusal::new("model-profile-no-model", &[&s.id]));
@@ -1299,7 +1297,7 @@ fn model_profile_section(s: &RawSection, known: &[RawSection]) -> Result<(), Ref
 /// can be known from. Returns whether a changed section loads on startup.
 fn model_profile_sections(
     new: &[RawSection],
-    known: &[RawSection],
+    known: &[&RawSection],
     changed: impl Fn(&RawSection) -> bool,
 ) -> Result<bool, Refusal> {
     let mut flagged = false;
@@ -1384,7 +1382,8 @@ pub fn models_file(
 ) -> Result<(), Refusal> {
     let new = raw_sections(new);
     let old = raw_sections(old);
-    let known = known_sections(&old, &raw_sections(other));
+    let other = raw_sections(other);
+    let known = known_sections(&old, &other);
     if model_profile_sections(&new, &known, |s| !unchanged_in(s, &old))? {
         startup_count(startup_flagged(&new), models_max)?;
     }

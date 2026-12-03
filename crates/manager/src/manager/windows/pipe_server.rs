@@ -5,7 +5,7 @@
 use super::scm::ScmService;
 use super::{local_alias_sid, TokenAuthority, TokenFacts, TokenGroup, PIPE_MODE, PIPE_SDDL};
 use crate::manager::pipe::serve_stream;
-use crate::manager::service::{Manager, SystemResolver, ADMIN_GROUP};
+use crate::manager::service::{Manager, SystemResolver, PAI_GROUP};
 use pai_core::client::pipe::PIPE_NAME;
 use std::ffi::{c_void, OsStr};
 use std::fs::File;
@@ -178,7 +178,7 @@ fn client_facts(pipe: HANDLE) -> Option<TokenFacts> {
     // The group's SID read from its name for this connection, never cached:
     // a `pai` created after the manager's start, or created again with a new
     // SID, counts at once. None when the machine has no such group.
-    let pai = group_sid(ADMIN_GROUP);
+    let pai = group_sid(PAI_GROUP);
     Some(TokenFacts::from_groups(&sid, &groups, pai.as_deref()))
 }
 

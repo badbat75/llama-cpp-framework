@@ -141,10 +141,7 @@ pub(crate) fn key_of_line(line: &str) -> Option<(String, String)> {
         return None;
     }
     let eq = t.find('=')?;
-    Some((
-        t[..eq].trim().to_string(),
-        strip_inline_comment(t[eq + 1..].trim()).to_string(),
-    ))
+    Some((t[..eq].trim().to_string(), value_of_line(t)?.to_string()))
 }
 
 /// The value of a key line exactly as `parse_sections` reads it, so a writer

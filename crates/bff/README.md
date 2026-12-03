@@ -86,6 +86,8 @@ Listen = 127.0.0.1:8590
   The web UI says so on the sign-in page and dialog when the connection is not encrypted (fe,
   b6710c7).
 
+**A manager `Service` failure is logged** (LO2, `manager_errors.rs`): the bff writes the manager's message to its stderr as one line, the verb then the message quoted (`<verb>: "<message>"`), so a message cannot forge a second line; the client gets 502 `client-service-failed` and no detail. Under systemd that stderr is the `private-ai-bff` unit's journal (`journalctl -u private-ai-bff`; systemd's own behaviour for a service's stderr, not run here). The service's stderr on Windows is not checked.
+
 **The name a request is addressed at is checked on every request**, the reads and the sign-in
 included (`origin.rs` `guard`), and a `Host` line that is absent is answered (HTTP/1.0 sends none).
 It names this bff when it is one of the machine's names (1aac8e1, c919ccd): its host name

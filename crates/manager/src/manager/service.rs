@@ -118,17 +118,17 @@ pub trait PasswordChecker {
     /// packages create (Linux: [`in_pai_group`] over the user's group names;
     /// Windows: the local group `pai`, looked up by name since its SID
     /// differs per machine).
-    fn is_admin(&self, user: &str) -> bool;
+    fn is_member(&self, user: &str) -> bool;
 }
 
 /// Whether a user in `groups` (their group names) may configure on Linux:
 /// a member of `pai`.
 pub fn in_pai_group(groups: &[String]) -> bool {
-    groups.iter().any(|g| g == ADMIN_GROUP)
+    groups.iter().any(|g| g == PAI_GROUP)
 }
 
 /// The group whose members may configure, on Linux and Windows.
-pub(crate) const ADMIN_GROUP: &str = "pai";
+pub(crate) const PAI_GROUP: &str = "pai";
 
 /// The system's accounts: PAM and the user's groups on Linux
 /// (`accounts.rs`), `LogonUserW` and the local groups on Windows
@@ -141,7 +141,7 @@ impl PasswordChecker for SystemPasswords {
         super::accounts::check_password(user, password)
     }
     #[cfg(target_os = "linux")]
-    fn is_admin(&self, user: &str) -> bool {
+    fn is_member(&self, user: &str) -> bool {
         in_pai_group(&super::accounts::group_names(user))
     }
 
@@ -150,8 +150,8 @@ impl PasswordChecker for SystemPasswords {
         super::windows::logon::check_password(user, password)
     }
     #[cfg(windows)]
-    fn is_admin(&self, user: &str) -> bool {
-        super::windows::logon::in_local_group(user, ADMIN_GROUP)
+    fn is_member(&self, user: &str) -> bool {
+        super::windows::logon::in_local_group(user, PAI_GROUP)
     }
 
     /// No sign-in where the manager does not run (macOS).
@@ -160,7 +160,7 @@ impl PasswordChecker for SystemPasswords {
         Err(PasswordError("no password check on this OS".to_string()))
     }
     #[cfg(not(any(target_os = "linux", windows)))]
-    fn is_admin(&self, _user: &str) -> bool {
+    fn is_member(&self, _user: &str) -> bool {
         false
     }
 }
@@ -248,33 +248,29 @@ pub enum ManagerError {
 /// service manager's own message, the I/O error kind, a refusal's key and
 /// values), else the kind's own name. The client shows its own text.
 pub fn error_reply(e: &ManagerError) -> (String, String) {
-    let (kind, message) = match e {
-        ManagerError::NotAuthorized => ("NotAuthorized", "NotAuthorized".to_string()),
-        ManagerError::InvalidId => ("InvalidId", "InvalidId".to_string()),
-        ManagerError::NoInstance => ("NoInstance", "NoInstance".to_string()),
-        ManagerError::BadFileName => ("BadFileName", "BadFileName".to_string()),
-        ManagerError::AddressInUse(id) => ("AddressInUse", id.clone()),
-        ManagerError::NoServerProfile(name) => ("NoServerProfile", name.clone()),
-        ManagerError::NoInstanceProfile(name) => ("NoInstanceProfile", name.clone()),
+    let kind = error_kind(e);
+    let message = match e {
+        ManagerError::AddressInUse(id) => id.clone(),
+        ManagerError::NoServerProfile(name)
+        | ManagerError::NoInstanceProfile(name)
+        | ManagerError::ServerProfileExists(name)
+        | ManagerError::InstanceProfileExists(name)
+        | ManagerError::UnresolvableHost(name) => name.clone(),
         // The profile and the instance, split by the client at the separator
         // `Refusal::encode` uses.
-        ManagerError::ServerProfileInUse(name, id) => {
-            ("ServerProfileInUse", format!("{name}\u{1f}{id}"))
+        ManagerError::ServerProfileInUse(name, id)
+        | ManagerError::InstanceProfileInUse(name, id) => {
+            format!("{name}\u{1f}{id}")
         }
-        ManagerError::ServerProfileExists(name) => ("ServerProfileExists", name.clone()),
-        // The instance profile refusals: the in-use one carries the profile
-        // and the instance split at the separator, as the server profile's
-        // does.
-        ManagerError::InstanceProfileExists(name) => ("InstanceProfileExists", name.clone()),
-        ManagerError::InstanceProfileInUse(name, id) => {
-            ("InstanceProfileInUse", format!("{name}\u{1f}{id}"))
-        }
-        ManagerError::UnresolvableHost(host) => ("UnresolvableHost", host.clone()),
-        ManagerError::Service(e) => ("Service", e.0.clone()),
-        ManagerError::Io(kind) => ("Io", kind.to_string()),
+        ManagerError::Service(e) => e.0.clone(),
+        ManagerError::Io(io) => io.to_string(),
         // `Refusal::encode`'s string: the client decodes it.
-        ManagerError::Invalid(refusal) => ("Invalid", refusal.encode()),
-        ManagerError::Changed => ("Changed", "Changed".to_string()),
+        ManagerError::Invalid(refusal) => refusal.encode(),
+        ManagerError::NotAuthorized
+        | ManagerError::InvalidId
+        | ManagerError::NoInstance
+        | ManagerError::BadFileName
+        | ManagerError::Changed => kind.to_string(),
     };
     (format!("org.privateai.Manager1.Error.{kind}"), message)
 }
@@ -5070,7 +5066,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             return Ok((false, false));
         }
         match self.passwords.check(user, password) {
-            Ok(true) => Ok((true, self.passwords.is_admin(user))),
+            Ok(true) => Ok((true, self.passwords.is_member(user))),
             Ok(false) => Ok((false, false)),
             Err(PasswordError(message)) => Err(ManagerError::Service(ServiceError(message))),
         }
@@ -5272,7 +5268,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     ///    the caller's own,
     /// 2. the name is well formed ([`principal_name_is_well_formed`]),
     /// 3. the account behind the name is a member of `pai` at this call
-    ///    ([`PasswordChecker::is_admin`], the same lookup `authenticate`
+    ///    ([`PasswordChecker::is_member`], the same lookup `authenticate`
     ///    uses): asked every call, never cached here, never taken from the
     ///    caller, so a member removed between two calls is refused at the
     ///    next one.
@@ -5283,7 +5279,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         if !principal_name_is_well_formed(&principal.0) {
             return Err(ManagerError::NotAuthorized);
         }
-        if !self.passwords.is_admin(&principal.0) {
+        if !self.passwords.is_member(&principal.0) {
             return Err(ManagerError::NotAuthorized);
         }
         Ok(())

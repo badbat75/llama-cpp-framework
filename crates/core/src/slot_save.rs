@@ -26,14 +26,24 @@
 //! THE PRUNE. Snapshots of models that are no longer loaded are deleted at the
 //! end of a run that saved something, so the state directory stays a picture of
 //! the last shutdown rather than an accumulating pile. The dump of a model whose
-//! save failed is left as it is: it is the snapshot the next start restores.
+//! save failed is left as it is: it is the snapshot the next start restores. So
+//! is the dump of a model that is loading, and of every model the router loads
+//! at startup, loaded or not.
+//!
+//! THE SIDECAR. Beside each dump, `<dump>-from` holds [`sidecar_text`]: what the
+//! restore at the next start compares before it posts the dump back. It is
+//! written after the rename and removed before it, so a dump with no sidecar is
+//! never restored.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
 
+use crate::flags;
 use crate::http::{dial_host, Endpoint};
+use crate::ini;
 use crate::strings;
 
 /// Extension every dump carries: a file in the state folder with any other
@@ -53,6 +63,14 @@ pub const SAVE_BUDGET: Duration = Duration::from_secs(240);
 /// whole state has hit the disk, so the name without the suffix is the promise
 /// that the bytes behind it are complete.
 const PARTIAL_SUFFIX: &str = "-partial";
+
+/// The suffix of a dump's sidecar: the dump's full name, then this.
+const SIDECAR_SUFFIX: &str = "-from";
+
+/// The sidecar of the dump named `dump`.
+pub fn sidecar_name(dump: &str) -> String {
+    format!("{dump}{SIDECAR_SUFFIX}")
+}
 
 /// The slot to snapshot. The framework runs `parallel = 1`, so slot 0 is the
 /// only one a child has, and it is the one holding the conversation.
@@ -104,40 +122,69 @@ pub fn save_all(ep: Endpoint, dir: &Path, budget: Duration) -> (Vec<Transfer>, V
         errors.push(out_of_budget(ep.port, budget));
         return (Vec::new(), errors);
     };
-    let models = match loaded_models(&ep, left) {
-        Ok(models) => models,
+    let listed = match listed_models(&ep, left) {
+        Ok(listed) => listed,
         Err(e) => {
             errors.push(e);
             return (Vec::new(), errors);
         }
     };
-    if models.is_empty() {
+    if listed.is_empty() {
         return (Vec::new(), errors);
     }
 
-    // Every model the server reports as loaded, saved or not: a live model keeps
-    // its dump, because it is the conversation of a model the next start can
-    // load again.
-    let keep: Vec<String> = models.iter().map(|m| dump_file_name(m)).collect();
+    // The dumps a run keeps: a live model (loaded, or loading: a stop during its
+    // restore must not lose the dump), and every model the router loads at
+    // startup, loaded or not, since its dump is the one the next start reads.
+    let keep: Vec<String> = listed
+        .iter()
+        .filter(|m| m.status == "loaded" || m.status == "loading" || m.startup())
+        .map(|m| dump_file_name(&m.id))
+        .collect();
+    // The models asked are the loaded ones, the dumps a start reads first: the
+    // sort is stable, so the router's order holds within each group.
+    let mut asked: Vec<&Listed> = listed.iter().filter(|m| m.status == "loaded").collect();
+    asked.sort_by_key(|m| !m.startup());
     let mut done = Vec::new();
-    for (model, name) in models.iter().zip(&keep) {
+    for entry in asked {
         // A model behind the deadline is never asked: asking it would spend the
         // budget a second time, and a stop that waits twice is a stop that
         // never happens.
         let Some(left) = remaining(deadline) else {
             break;
         };
+        let model = &entry.id;
+        let name = dump_file_name(model);
         let partial = format!("{name}{PARTIAL_SUFFIX}");
         match save_one(&ep, model, &partial, left, budget, deadline) {
-            Ok(transfer) => match std::fs::rename(dir.join(&partial), dir.join(name)) {
-                Ok(()) => done.push(transfer),
-                // The engine wrote, so a rename that failed is the framework's
-                // own failure to report, and the file it left is not a snapshot.
-                Err(e) => {
-                    let _ = std::fs::remove_file(dir.join(&partial));
-                    errors.push(strings::fill("snapshot-rename-failed", &[model, name, &e]));
+            // A save of 0 tokens: the slot held no conversation. The partial is
+            // removed, the dump of an earlier stop stays, and it is neither a
+            // saved model nor a failure.
+            Ok(transfer) if transfer.tokens == 0 => {
+                let _ = std::fs::remove_file(dir.join(&partial));
+            }
+            Ok(transfer) => {
+                // The old sidecar goes before the dump's rename, so a crash or a
+                // failed rename leaves a dump with no sidecar, which is not restored.
+                let _ = std::fs::remove_file(dir.join(sidecar_name(&name)));
+                match std::fs::rename(dir.join(&partial), dir.join(&name)) {
+                    Ok(()) => {
+                        done.push(transfer);
+                        // A sidecar that cannot be written costs the restore check,
+                        // never the save: the dump is saved and reported as such.
+                        let text = sidecar_text(&entry.preset);
+                        if let Err(e) = ini::atomic_write(&dir.join(sidecar_name(&name)), &text) {
+                            errors.push(strings::fill("snapshot-sidecar-failed", &[model, &e]));
+                        }
+                    }
+                    // The engine wrote, so a rename that failed is the framework's
+                    // own failure to report, and the file it left is not a snapshot.
+                    Err(e) => {
+                        let _ = std::fs::remove_file(dir.join(&partial));
+                        errors.push(strings::fill("snapshot-rename-failed", &[model, &name, &e]));
+                    }
                 }
-            },
+            }
             Err(e) => {
                 // The dump of an earlier stop stays exactly as it is; a save
                 // that did not complete leaves no half-written file for the
@@ -212,12 +259,30 @@ fn out_of_budget(port: u16, budget: Duration) -> String {
     strings::fill("no-answer-within", &[&port, &budget.as_secs()])
 }
 
-/// The models the server has resident, in the order it lists them, read from
-/// its `GET /models`, whose per-model `status.value` is one of the strings in
-/// `server_model_status_to_string`. Only `loaded` qualifies: `loading` has no
-/// slot to snapshot yet and `sleeping` has released its KV cache, so asking
-/// either to save answers an error, not a dump.
-fn loaded_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<String>, String> {
+/// One model as the server lists it in `GET /models`: its id, its
+/// `status.value` (one of the strings in `server_model_status_to_string`) and
+/// its `status.preset`, the INI text of its section.
+struct Listed {
+    id: String,
+    status: String,
+    preset: String,
+}
+
+impl Listed {
+    /// The router loads this model at a start: its `load-on-startup`, read as
+    /// llama-server reads it ([`flags::load_on_startup_on`]).
+    fn startup(&self) -> bool {
+        preset_keys(&self.preset)
+            .get("load-on-startup")
+            .is_some_and(|v| flags::load_on_startup_on(v))
+    }
+}
+
+/// The models the server lists, in the order it lists them. Only `loaded`
+/// models are asked to save: `loading` has no slot to snapshot yet and
+/// `sleeping` has released its KV cache, so asking either answers an error,
+/// not a dump.
+fn listed_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<Listed>, String> {
     let res = ep.request("GET", "/models", None, timeout)?;
     if res.status != 200 {
         return Err(strings::fill("models-status", &[&res.status]));
@@ -229,15 +294,104 @@ fn loaded_models(ep: &Endpoint, timeout: Duration) -> Result<Vec<String>, String
     };
     Ok(items
         .iter()
-        .filter(|m| {
-            m.get("status")
-                .and_then(|s| s.get("value"))
-                .and_then(|v| v.as_str())
-                == Some("loaded")
+        .filter_map(|m| {
+            let id = m.get("id")?.as_str()?;
+            let status = m.get("status");
+            let text = |key: &str| {
+                status
+                    .and_then(|s| s.get(key))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            Some(Listed {
+                id: id.to_string(),
+                status: text("value"),
+                preset: text("preset"),
+            })
         })
-        .filter_map(|m| m.get("id").and_then(|v| v.as_str()))
-        .map(str::to_string)
         .collect())
+}
+
+/// The keys of a `status.preset` INI text, every section merged: the router
+/// answers one model's section, so this reads that one.
+fn preset_keys(preset: &str) -> BTreeMap<String, String> {
+    ini::parse_sections(preset)
+        .into_iter()
+        .flat_map(|s| s.keys)
+        .collect()
+}
+
+/// The keys of a preset that a restore compares: the weights, the repository,
+/// the adapters and control vectors, and the `rope-` and `yarn-` keys. Sampling,
+/// context, cache types and placement are not among them: changing those and
+/// restarting is the normal use, and llama-server itself refuses what no longer
+/// fits.
+const WEIGHT_KEYS: [&str; 8] = [
+    "model",
+    "hf-repo",
+    "hf-file",
+    "model-url",
+    "lora",
+    "lora-scaled",
+    "control-vector",
+    "control-vector-scaled",
+];
+
+/// The local files a preset value names, in the order the value lists them: a
+/// plain path (`model`), a comma list of paths (`lora`, `control-vector`), or a
+/// comma list of `FNAME:SCALE` entries (`lora-scaled`, `control-vector-scaled`),
+/// whose path is cut at the LAST colon, so a folder with a colon in its name
+/// still names its file. The manager renders absolute paths, so each one is
+/// read as it stands. Any other key names no file.
+fn named_files(key: &str, value: &str) -> Vec<PathBuf> {
+    let entries = || value.split(',').map(str::trim).filter(|e| !e.is_empty());
+    match key {
+        "model" => vec![PathBuf::from(value)],
+        "lora" | "control-vector" => entries().map(PathBuf::from).collect(),
+        "lora-scaled" | "control-vector-scaled" => entries()
+            .map(|e| PathBuf::from(e.rsplit_once(':').map_or(e, |(path, _)| path)))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The sidecar of a model's dump, from its `status.preset` text: the weight and
+/// rope/yarn keys as `key = value` lines, and for each local file those keys
+/// name, its `<key>.<index>.size` and `<key>.<index>.mtime` (nanoseconds since
+/// the epoch; the index is the file's place in the value), sorted by key. A file
+/// that cannot be read is `missing` in both. The restore computes this same text
+/// from the router's preset and compares the two byte for byte.
+pub fn sidecar_text(preset: &str) -> String {
+    let mut lines: BTreeMap<String, String> = BTreeMap::new();
+    for (key, value) in preset_keys(preset) {
+        if WEIGHT_KEYS.contains(&key.as_str())
+            || key.starts_with("rope-")
+            || key.starts_with("yarn-")
+        {
+            for (index, file) in named_files(&key, &value).iter().enumerate() {
+                let (size, mtime) = file_stamp(file);
+                lines.insert(format!("{key}.{index}.size"), size);
+                lines.insert(format!("{key}.{index}.mtime"), mtime);
+            }
+            lines.insert(key, value);
+        }
+    }
+    lines.iter().map(|(k, v)| format!("{k} = {v}\n")).collect()
+}
+
+/// The size and mtime of a local file, as sidecar text: `missing` for either
+/// that cannot be read.
+fn file_stamp(path: &Path) -> (String, String) {
+    let Ok(meta) = path.metadata() else {
+        return ("missing".to_string(), "missing".to_string());
+    };
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or_else(|| "missing".to_string(), |d| d.as_nanos().to_string());
+    (meta.len().to_string(), mtime)
 }
 
 /// Ask one model to write `partial`: `POST /slots/{SLOT_ID}?action=save`,
@@ -338,7 +492,9 @@ fn prune(dir: &Path, keep: &[String]) {
             continue;
         };
         if !keep.iter().any(|k| k == name) {
-            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(&path);
+            // A dropped dump takes its sidecar with it.
+            let _ = std::fs::remove_file(dir.join(sidecar_name(name)));
         }
     }
 }

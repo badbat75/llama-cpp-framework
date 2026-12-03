@@ -138,7 +138,7 @@ pub const MAX_FRAME: u32 = 1 << 20;
 
 /// The name a manager of this protocol answers a frame it cannot read with
 /// (a method it does not know among them), and the stream ends after it.
-const BAD_REQUEST: &str = "org.privateai.Manager1.Error.BadRequest";
+pub const BAD_REQUEST: &str = "org.privateai.Manager1.Error.BadRequest";
 
 /// The manager's client over one stream. A stream that breaks (closed,
 /// timed out, any I/O error) is [`ClientError::Unavailable`]; a reply that is

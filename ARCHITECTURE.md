@@ -115,7 +115,7 @@ The exact paths and modes are in `AGENTS.md` "Key conventions" and "Through the 
 Shipped: `Authenticate(user, password) -> (ok, can_configure)` in the manager, answered only to the
 bff's account (`Authority::is_bff`: the bus name's uid on Linux, the service SID on Windows), the
 password checked through PAM service `private-ai` (`crates/manager/src/manager/accounts.rs`) or
-`LogonUser` (`windows/logon.rs`), `can_configure` from membership of `pai` (`PasswordChecker::is_admin`
+`LogonUser` (`windows/logon.rs`), `can_configure` from membership of `pai` (`PasswordChecker::is_member`
 in `service.rs`); the packaging (part 2b) and the bff's call (part 2c, de07ddf: `SystemAuthenticator`,
 every session a `pai` member, `session::Identity { user }`); and, below, every route behind a session
 calling the manager for the session's user, so `GET /api/instances/{id}/server` answers a member.
@@ -283,7 +283,7 @@ nothing done and the later checks not asked:
 1. the caller is the bff (above);
 2. the name is well formed: 1 to 256 bytes (the bff's own `MAX_USER_BYTES`), no control character
    (so no NUL, no newline in a log line);
-3. the principal is a member of `pai` **now**: `PasswordChecker::is_admin(principal)`, the same
+3. the principal is a member of `pai` **now**: `PasswordChecker::is_member(principal)`, the same
    lookup `Authenticate` uses, at every call, never cached by the manager, never taken from the bff.
    Linux: `getgrouplist(3)` over NSS (`accounts::group_names`); Windows: `NetUserGetLocalGroups` with
    `LG_INCLUDE_INDIRECT` (`windows/logon.rs`). A failed lookup or an unknown account is false.
@@ -363,8 +363,8 @@ anyone else and never beyond `control`/`configure`; a local user who is not the 
 
 1. **The core (step 14 slice 0).** `Requester`, `Principal`, the three checks, `read_file` unwithheld
    for a principal. Done when unit tests in `service.rs` with `FakeAuthority` and `FakePasswords` pin:
-   the bff with member `alice` starts an instance, `is_admin("alice")` asked, `is_authorized` (polkit)
-   never; a non-bff caller with a principal is refused, `is_admin` not asked, the service not called;
+   the bff with member `alice` starts an instance, `is_member("alice")` asked, `is_authorized` (polkit)
+   never; a non-bff caller with a principal is refused, `is_member` not asked, the service not called;
    the bff with a non-member is refused; a member removed between two calls is refused on the second;
    an empty, NUL-, newline-bearing or 257-byte name is refused with nothing asked; calls without a
    principal ask `is_authorized` as today (the existing tests unchanged).
@@ -404,8 +404,7 @@ the manager" carry the built shapes; `fe/briefs/api-contract.md` keeps two lines
 checks named there are `pai-core` `server_cfg::check`, and a done write with a failed status read is
 a 200 `running: true`.
 Later, not needed now: the manager returning the canonical account name at `Authenticate` (PAM may
-fold case: a mismatch is refused by SI2); renaming `is_admin` and `ADMIN_GROUP` (`PLAN.md` step 10
-leftovers). The Windows log file's cap is SI4.
+fold case: a mismatch is refused by SI2). The Windows log file's cap is SI4.
 
 ### Slot snapshots at a stop (step 10 slice 9b)
 

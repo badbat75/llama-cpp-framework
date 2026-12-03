@@ -245,7 +245,7 @@ pub(crate) mod fakes {
 
     pub struct FakePasswords {
         pub accounts: Vec<(&'static str, &'static str, bool)>,
-        /// The accounts [`is_admin`](PasswordChecker::is_admin) answers true
+        /// The accounts [`is_member`](PasswordChecker::is_member) answers true
         /// for, seeded from `accounts` and shared so a test can remove a
         /// member between two calls of one manager (the manager must not
         /// cache membership).
@@ -295,7 +295,7 @@ pub(crate) mod fakes {
                 .iter()
                 .any(|(u, p, _)| *u == user && *p == password))
         }
-        fn is_admin(&self, user: &str) -> bool {
+        fn is_member(&self, user: &str) -> bool {
             self.asked_admin.lock().unwrap().push(user.to_string());
             self.admins.lock().unwrap().contains(user)
         }
@@ -10818,6 +10818,13 @@ pub(crate) fn manager_action_log_e2e() {
             (Caller(":1.9\"x".into()), None, "ok"),
             (Caller(":1.9\nx".into()), None, "ok"),
             (Caller(":1.9\u{0}x".into()), None, "ok"),
+            (Caller(":1.9\u{2028}x".into()), None, "ok"),
+            (Caller(":1.9\u{2029}x".into()), None, "ok"),
+            (
+                bff.clone(),
+                Some(Principal("ali\u{2028}ce".into())),
+                "refused",
+            ),
         ];
         for (caller, principal, outcome) in cases {
             let who = Requester {
@@ -10846,6 +10853,10 @@ pub(crate) fn manager_action_log_e2e() {
             let line = &recs[0];
             assert!(!line.contains('\n'), "{who:?}: one line: {line:?}");
             assert!(!line.contains('\0'), "{who:?}: no raw NUL: {line:?}");
+            assert!(
+                !line.contains('\u{2028}') && !line.contains('\u{2029}'),
+                "{who:?}: no raw line separator: {line:?}"
+            );
             assert!(
                 line.contains(&format!("caller={:?}", caller.0)),
                 "the caller written {{:?}}-quoted in: {line}"

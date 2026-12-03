@@ -858,12 +858,12 @@ fn the_core_rpm_creates_the_models_folder_after_its_users() {
 /// administrators (sysusers.d(5) `g`: a system group, created if it does
 /// not exist yet, `-` an automatic id), created empty: no `m` line adds
 /// anyone to it. It goes in the manager's file, since the manager is
-/// what checks the membership (`ADMIN_GROUP`) and the core's postinst
+/// what checks the membership (`PAI_GROUP`) and the core's postinst
 /// already runs `systemd-sysusers private-ai.conf`.
 #[test]
 fn sysusers_creates_the_service_user_in_the_gpu_groups_and_the_empty_group_pai() {
     assert!(
-        SERVICE_RS.contains(r#"const ADMIN_GROUP: &str = "pai";"#),
+        SERVICE_RS.contains(r#"const PAI_GROUP: &str = "pai";"#),
         "the manager's administrators' group changed"
     );
     let text = sysusers();

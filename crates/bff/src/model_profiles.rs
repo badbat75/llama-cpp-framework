@@ -144,10 +144,7 @@ pub(crate) fn read_failed(
 ) -> Response {
     match failure {
         ClientError::NotAuthorized => not_administrator(sessions, session),
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, false),
     }
 }
 
@@ -299,13 +296,7 @@ fn switch_failure(
             sessions.end(session);
             error(StatusCode::FORBIDDEN, "session-not-administrator", &[])
         }
-        ClientError::Unavailable if write_asked => {
-            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
-        }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 
@@ -740,13 +731,7 @@ fn create_failure(
             Some(&create_field(refusal.key, &refusal.values)),
         ),
         ClientError::NotAuthorized => not_administrator(sessions, session),
-        ClientError::Unavailable if write_asked => {
-            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
-        }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 
@@ -786,13 +771,7 @@ fn delete_failure(
             )
         }
         ClientError::NotAuthorized => not_administrator(sessions, session),
-        ClientError::Unavailable if write_asked => {
-            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
-        }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 

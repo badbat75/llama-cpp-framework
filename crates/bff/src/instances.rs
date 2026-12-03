@@ -497,18 +497,14 @@ fn write_failure(
         ClientError::NoInstance | ClientError::InvalidId => {
             error(StatusCode::NOT_FOUND, "client-no-instance", &[])
         }
-        ClientError::Service(_) => error(StatusCode::BAD_GATEWAY, "client-service-failed", &[]),
+        ClientError::Service(message) => {
+            crate::manager_errors::service_failed("instance write", &message)
+        }
         ClientError::NotAuthorized => {
             sessions.end(session);
             error(StatusCode::FORBIDDEN, "session-not-administrator", &[])
         }
-        ClientError::Unavailable if write_asked => {
-            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
-        }
-        ClientError::Unavailable => {
-            error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[])
-        }
-        _ => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 

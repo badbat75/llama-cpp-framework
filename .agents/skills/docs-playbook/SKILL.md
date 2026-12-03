@@ -21,7 +21,7 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". Guid
 
 - Read the code that decides a rule, not its doc comment or the prose, which lag:
   - who may control/configure: `allowed` and `TokenFacts` in `crates/manager/src/manager/windows.rs`,
-    `ADMIN_GROUP` and the per-call authorization in `manager/service.rs`, the polkit rule in
+    `PAI_GROUP` and the per-call authorization in `manager/service.rs`, the polkit rule in
     `xtask/src/linux/system_files.rs`;
   - content checks: `check_contents` in `manager/service.rs` (which checks, in order), `pai-core`
     `checks.rs`, `server_cfg::check`; the model-file and memory checks are the manager's

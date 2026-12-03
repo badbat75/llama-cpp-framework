@@ -8,6 +8,7 @@ pub mod hf_account;
 mod instance_pool;
 mod instances;
 pub mod listen;
+mod manager_errors;
 mod model_profiles;
 mod names;
 pub mod node;

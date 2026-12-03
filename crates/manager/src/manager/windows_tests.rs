@@ -532,7 +532,7 @@ fn a_domain_account_named_pai_makes_nobody_a_member() {
 /// The group's SID is looked up from its name (`LookupAccountNameW`) for
 /// each connection, not cached at the manager's start: a group created
 /// after the start, or deleted and created again (a new SID), counts at
-/// once. The name is the manager's one (`ADMIN_GROUP`, `pai`), the same
+/// once. The name is the manager's one (`PAI_GROUP`, `pai`), the same
 /// `Authenticate` checks. The answer counts only through
 /// [`local_alias_sid`]: a local alias of this computer.
 #[test]
@@ -550,8 +550,8 @@ fn the_pipe_looks_the_pai_group_up_by_name_for_each_connection() {
         "pipe_server.rs never calls LookupAccountNameW"
     );
     assert!(
-        body.contains("ADMIN_GROUP"),
-        "client_facts does not name the group by ADMIN_GROUP:\n{body}"
+        body.contains("PAI_GROUP"),
+        "client_facts does not name the group by PAI_GROUP:\n{body}"
     );
     assert!(
         !body.contains("from_groups(&sid, &groups, None)"),

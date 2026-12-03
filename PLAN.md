@@ -507,13 +507,8 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
 6. **What items 6 to 13a left open** (each claim checked against the code on 2026-12-03; the done and
    moot ones removed, their text in git). The sign-in page rule, the `Host` guard, LAN listening and the
    milestone 13a are built and installed.
-   - LO2, the bff's errors: the `Service` message is dropped, not logged (`control.rs`); the manager-error table
-     is in several modules (one helper); on Windows the bff's start error has no log file; `client-not-authorized`
-     could say how to join `pai`.
-   - LO3, the manager: `ADMIN_GROUP`/`is_admin` renamed for `pai`; `BAD_REQUEST` defined twice; `error_kind`
-     repeats `error_reply`; U+2028 in a caller of the action log has no test; `PAM_RHOST` unset; the password is
-     not zeroed; instance services have no dependency on the manager (Windows).
-   - LO5, small: `parse_sections` through `value_of_line`; `known_sections` clones.
+   - LO, closed 2026-12-03 but for: `client-not-authorized` could say how to join `pai`; not planned: `PAM_RHOST`, zeroing the
+     password. With step 9 (Windows): the bff's start error has no log file, instance services have no dependency on the manager.
    - 9d, the restore at an instance's start (user, 2026-12-03, a requirement change: not the newest dump but, for every model
      the instance profile loads at startup, its own dump; the restore loads nothing; ARCHITECTURE.md "The restore at the
      instance's start"): 9d-1 to 9d-5. 9d-5's CPU llama-server is approved if it takes little memory (2 GB cap). The 240 s and
