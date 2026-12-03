@@ -4775,3 +4775,57 @@ pub(crate) fn manager_pipe_client_n5t_named_creates_e2e() {
         "the principals outside pai created nothing"
     );
 }
+
+/// MT1b (pipe client): `SetModelProfileTags` and its `As` form through
+/// pai-core's pipe client and the real pipe server: the same answers as the
+/// D-Bus client, a refused list and an unknown id writing nothing.
+pub(crate) fn mt1_tags_pipe_client_e2e() {
+    const BFF_SID: &str = ":1.9";
+    const OTHER_SID: &str = ":1.42";
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(sys.join("models.ini"), "[Qwen]\nmodel = /m/qwen.gguf\n").expect("pool");
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(BFF_SID.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let record = || std::fs::read_to_string(sys.join("model-tags.ini")).ok();
+
+    let (_server, client) = connect(&c, &Caller(OTHER_SID.into()));
+    client
+        .set_model_profile_tags("Qwen", &["gpu".to_string()])
+        .expect("a plain caller's tags of a model profile");
+    assert_eq!(
+        record().as_deref(),
+        Some("[Qwen]\nTags = gpu\n"),
+        "MT1b pipe client: the record holds the section under the pool's spelling"
+    );
+    assert_eq!(
+        client.set_model_profile_tags("gone", &["x".to_string()]),
+        Err(ClientError::Invalid(Refusal {
+            key: "no-model-profile-named",
+            values: vec!["gone".to_string()],
+        })),
+        "MT1b pipe client: an id in neither pool file"
+    );
+
+    let (_bff_server, bff) = connect(&c, &Caller(BFF_SID.into()));
+    let bound = bff.acting_for("alice");
+    bound
+        .set_model_profile_tags("Qwen", &["cpu".to_string()])
+        .expect("the bff acting for a member writes the tags");
+    assert_eq!(
+        record().as_deref(),
+        Some("[Qwen]\nTags = cpu\n"),
+        "MT1b pipe client: the acting form writes the same record"
+    );
+    drop(bound);
+}

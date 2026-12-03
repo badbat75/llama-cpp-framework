@@ -5462,3 +5462,73 @@ pub(crate) fn manager_dbus_client_n5t_named_creates_e2e() {
         "the principals outside pai created nothing"
     );
 }
+
+/// MT1b (D-Bus client): `SetModelProfileTags` and its `As` form through
+/// pai-core's D-Bus client and the real interface: a plain caller writes a
+/// profile's tags, the bff acting for a member writes them too, and a refused
+/// list or an id in neither pool file writes nothing.
+pub(crate) fn mt1_tags_dbus_client_e2e() {
+    const BFF: &str = ":1.9";
+    const OTHER: &str = ":1.42";
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(sys.join("models.ini"), "[Qwen]\nmodel = /m/qwen.gguf\n").expect("pool");
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).bff(&Caller(BFF.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let record = || std::fs::read_to_string(sys.join("model-tags.ini")).ok();
+
+    let (_server, client) = connect(&c, Some(OTHER));
+    client
+        .set_model_profile_tags("Qwen", &["gpu".to_string()])
+        .expect("a plain caller's tags of a model profile");
+    assert_eq!(
+        record().as_deref(),
+        Some("[Qwen]\nTags = gpu\n"),
+        "MT1b D-Bus client: the record holds the section under the pool's spelling"
+    );
+    assert_eq!(
+        client.set_model_profile_tags("Qwen", &["Bad Tag".to_string()]),
+        Err(ClientError::Invalid(Refusal {
+            key: "server-bad-tags",
+            values: ["bad characters", "Bad Tag", "8", "1", "32"]
+                .map(String::from)
+                .to_vec(),
+        })),
+        "MT1b D-Bus client: a tag the rule refuses"
+    );
+    assert_eq!(
+        client.set_model_profile_tags("gone", &["x".to_string()]),
+        Err(ClientError::Invalid(Refusal {
+            key: "no-model-profile-named",
+            values: vec!["gone".to_string()],
+        })),
+        "MT1b D-Bus client: an id in neither pool file"
+    );
+    assert_eq!(
+        record().as_deref(),
+        Some("[Qwen]\nTags = gpu\n"),
+        "MT1b D-Bus client: the refusals wrote nothing"
+    );
+
+    let (_bff_server, bff) = connect(&c, Some(BFF));
+    let bound = bff.acting_for("alice");
+    bound
+        .set_model_profile_tags("Qwen", &["cpu".to_string()])
+        .expect("the bff acting for a member writes the tags");
+    assert_eq!(
+        record().as_deref(),
+        Some("[Qwen]\nTags = cpu\n"),
+        "MT1b D-Bus client: the acting form writes the same record"
+    );
+    drop(bound);
+}

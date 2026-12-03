@@ -36,6 +36,9 @@ pub mod migrate;
 // The model data model's migration: today's pool, assignment and record texts
 // in, the new ones out (pure, IP1).
 pub mod migrate_model;
+// The model profiles' tags record: `model-tags.ini`, one section per profile id
+// (pure, MT1; ARCHITECTURE.md "Tags on model profiles").
+pub mod model_tags;
 pub mod net_ifaces;
 // The node's models folder: `manager.ini`'s `[Node]` setting, its per-OS
 // default and the fill UL0's migration writes (ARCHITECTURE.md, amendment (6)).

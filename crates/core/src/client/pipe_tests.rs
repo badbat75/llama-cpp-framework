@@ -1380,7 +1380,7 @@ fn error_replies_map_like_dbus() {
 #[test]
 fn every_method_sends_its_request() {
     let contents = "[Qwen 3 (v2) é]\nmodel = /models/q.gguf\n";
-    let cases: [(Call, Value); 17] = [
+    let cases: [(Call, Value); 18] = [
         (
             |c| c.boot_enabled("lan-2").err(),
             json!({"method": "BootEnabled", "id": "lan-2"}),
@@ -1470,6 +1470,10 @@ fn every_method_sends_its_request() {
         (
             |c| c.set_instance_label("lan-2", "Coding box").err(),
             json!({"method": "SetInstanceLabel", "instance": "lan-2", "label": "Coding box"}),
+        ),
+        (
+            |c| c.set_model_profile_tags("qwen", &tags()).err(),
+            json!({"method": "SetModelProfileTags", "profile": "qwen", "tags": ["edge", "v2"]}),
         ),
     ];
     for (f, request) in cases {
@@ -1771,7 +1775,7 @@ type Case<'a> = (
 #[test]
 fn an_acting_client_sends_the_as_forms() {
     let refused = error_reply("InvalidId", "InvalidId");
-    let cases: [Case; 11] = [
+    let cases: [Case; 12] = [
         (
             "start",
             |c| c.start("default").err(),
@@ -1841,6 +1845,11 @@ fn an_acting_client_sends_the_as_forms() {
             "set_instance_label",
             |c| c.set_instance_label("lan-2", "Coding box").err(),
             json!({"method": "SetInstanceLabelAs", "principal": "alice", "instance": "lan-2", "label": "Coding box"}),
+        ),
+        (
+            "set_model_profile_tags",
+            |c| c.set_model_profile_tags("qwen", &tags()).err(),
+            json!({"method": "SetModelProfileTagsAs", "principal": "alice", "profile": "qwen", "tags": ["edge", "v2"]}),
         ),
     ];
     for (method, act, request) in cases {

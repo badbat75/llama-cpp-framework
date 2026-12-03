@@ -400,6 +400,12 @@ pub const MODELS_DISABLED_FILE: &str = "models.ini.disabled";
 /// owns it, so a client reads it and never writes it.
 pub const INSTANCES_FILE: &str = "instances.ini";
 
+/// `model-tags.ini`: the tags of the model profiles, one section per profile id
+/// with its `Tags` key (`ARCHITECTURE.md`, "Tags on model profiles"). The
+/// manager owns it, so a client reads it and never writes it; llama-server
+/// never reads it.
+pub const MODEL_TAGS_FILE: &str = "model-tags.ini";
+
 /// `instance-profiles.ini`: the pool of instance profiles, one `[<p>]` section
 /// each naming the server profile it runs, and one `[<p>/<m>]` section per
 /// model profile the profile is given (`ARCHITECTURE.md`, "Instance profiles",
@@ -1484,7 +1490,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // landed, that instance kept its last good pair, and the rows report it
         // (IP3c). The pass's rows go to the caller: the save that ran this write
         // answers them, and renders nothing a second time.
-        self.render_pass()
+        // A pool write drops the tags of the profiles it dropped, in this call;
+        // a failed prune is the write's answer after the pool write landed.
+        let pruned = match file {
+            ConfigFile::Models => self.prune_model_tags(contents).map_err(io),
+            _ => Ok(()),
+        };
+        let pass = self.render_pass();
+        pruned.and(pass)
     }
 
     /// Whether instance `id` starts when the system starts. No authorization,
@@ -1683,7 +1696,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             &*self.group,
         )
         .map_err(&io)?;
-        Ok(())
+        // The tags (`ARCHITECTURE.md`, "Tags on model profiles", (8)): a clone
+        // takes its source's, a new profile none, and the prune follows the
+        // write in the same call.
+        let record = read_model_tags()?;
+        let tags = if from.is_empty() {
+            Vec::new()
+        } else {
+            pai_core::model_tags::tags_of(&record, from)
+        };
+        let tagged = self
+            .write_model_tags(&record, &pai_core::model_tags::set(&record, profile, &tags))
+            .map_err(&io);
+        let pruned = self.prune_model_tags(&after).map_err(&io);
+        tagged.and(pruned)
     }
 
     /// The id of a new model profile (N5): drawn as [`Self::generated_id`] draws
@@ -1822,6 +1848,78 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let answer = run();
         self.record_action("set_instance_tags", instance, Some(&who), &answer);
         answer
+    }
+
+    /// Replaces the tags of model profile `profile` in `model-tags.ini`: the
+    /// record of MT1, guarded as `set_instance_tags` is (`ARCHITECTURE.md`
+    /// "Tags on model profiles", (3)). The `As` form is the same method with a
+    /// `Requester` that carries a principal. The rule runs on the list before
+    /// the record is read; the id must be a section of `models.ini`, in any
+    /// letter case, and the record's section is spelled as the pool spells it.
+    /// No pool file and no render changes.
+    pub fn set_model_profile_tags<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+        tags: &[String],
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            // A poisoned lock is taken over: it guards no data of its own.
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            pai_core::checks::tags_rule(tags).map_err(ManagerError::Invalid)?;
+            // `*` is the pool's global section, never a profile; an empty id is
+            // valid to the rule, so it is refused here.
+            if profile.is_empty()
+                || profile == "*"
+                || !pai_core::checks::valid_model_profile_id(profile)
+            {
+                return Err(one_value_refusal("no-model-profile-named", profile));
+            }
+            let pool = read_models_pool()?;
+            let Some(spelled) = pai_core::ini::parse_sections(&pool)
+                .into_iter()
+                .map(|section| section.id)
+                .find(|id| id.eq_ignore_ascii_case(profile))
+            else {
+                return Err(one_value_refusal("no-model-profile-named", profile));
+            };
+            let record = read_model_tags()?;
+            let next = pai_core::model_tags::set(&record, &spelled, tags);
+            self.write_model_tags(&record, &next)
+                .map_err(|e| ManagerError::Io(e.kind()))
+        };
+        let answer = run();
+        self.record_action("set_model_profile_tags", profile, Some(&who), &answer);
+        answer
+    }
+
+    /// Writes `model-tags.ini` as `text` when `text` differs from `before`, the
+    /// record as it stands (a record that is not there is empty). The file is
+    /// written as the other served records are ([`write_served_file`]). The
+    /// caller holds the `writing` lock.
+    fn write_model_tags(&self, before: &str, text: &str) -> std::io::Result<()> {
+        if text == before {
+            return Ok(());
+        }
+        let dir = crate::paths::engine_config_dir();
+        std::fs::create_dir_all(&dir)?;
+        write_served_file(
+            &dir.join(MODEL_TAGS_FILE),
+            &ConfigFile::Models,
+            text,
+            &*self.group,
+        )
+    }
+
+    /// Drops from `model-tags.ini` the sections of the model profiles `pool`
+    /// (the text of `models.ini`) no longer holds: every pool write runs it in
+    /// the same call (`ARCHITECTURE.md`, "Tags on model profiles", (1)). A
+    /// record with no orphan is not written. The caller holds the `writing` lock.
+    fn prune_model_tags(&self, pool: &str) -> std::io::Result<()> {
+        let record = read_record(&crate::paths::engine_config_dir().join(MODEL_TAGS_FILE))?;
+        self.write_model_tags(&record, &pai_core::model_tags::prune(&record, pool))
     }
 
     /// Replaces the `Label` key of the instance's own section of the record:
@@ -3221,7 +3319,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let dir = crate::paths::engine_config_dir();
         std::fs::create_dir_all(&dir).map_err(io)?;
         write_served_file(&dir.join(name), &ConfigFile::Models, text, &*self.group).map_err(io)?;
-        self.render_pass()
+        let pruned = match name {
+            "models.ini" => self.prune_model_tags(text).map_err(io),
+            _ => Ok(()),
+        };
+        let pass = self.render_pass();
+        pruned.and(pass)
     }
 
     /// Creates the instance `id` of the engine `engine`, running the server
@@ -4129,6 +4232,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 &*self.group,
                 &mut failures,
             );
+            let failed_before = failures.len();
             write_migrated(
                 &dir,
                 &ConfigFile::Models,
@@ -4137,6 +4241,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 &*self.group,
                 &mut failures,
             );
+            // The pool the migration wrote drops the tags of the profiles it
+            // dropped, as every pool write does, and only a pool that landed
+            // is pruned (no record exists before MT1's tree, so this finds
+            // nothing to drop on a first start).
+            if failures.len() == failed_before {
+                if let Err(e) = self.prune_model_tags(&new.models) {
+                    failures.push(MigrationFailure {
+                        name: MODEL_TAGS_FILE.to_string(),
+                        error: e.kind(),
+                    });
+                }
+            }
             for (name, text) in &new.server_profiles {
                 write_migrated(
                     &dir,
@@ -5169,6 +5285,12 @@ fn profile_holder(name: &str) -> Option<String> {
     crate::paths::instance_ids()
         .into_iter()
         .find(|id| crate::paths::instance_server_profile(id).as_deref() == Some(name))
+}
+
+/// `model-tags.ini` as it stands, empty when there is none.
+fn read_model_tags() -> Result<String, ManagerError> {
+    read_record(&crate::paths::engine_config_dir().join(MODEL_TAGS_FILE))
+        .map_err(|e| ManagerError::Io(e.kind()))
 }
 
 /// The text of the record file `path`: `instances.ini`, read whole so a write
@@ -7001,7 +7123,7 @@ fn principal_name_is_well_formed(name: &str) -> bool {
 /// afterwards. A client reads either; a write of one is refused as a bad
 /// name.
 fn read_only_file(name: &str) -> bool {
-    name == ASSIGNMENTS_FILE || name == INSTANCES_FILE
+    name == ASSIGNMENTS_FILE || name == INSTANCES_FILE || name == MODEL_TAGS_FILE
 }
 
 /// `contents` with the name key of `file`'s kind set as the file `name` on disk

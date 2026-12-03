@@ -801,6 +801,35 @@ where
             .await?)
     }
 
+    /// `SetModelProfileTags`: the tags of one model profile in `model-tags.ini`,
+    /// `(as)`: the profile, then the list that replaces the tags of it.
+    async fn set_model_profile_tags(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        tags: Vec<String>,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_model_profile_tags(&who, &profile, &tags))
+            .await?)
+    }
+
+    /// `SetModelProfileTags` for `principal`, the principal first as every `As`
+    /// method has it (`sas`).
+    async fn set_model_profile_tags_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        tags: Vec<String>,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_model_profile_tags(&who, &profile, &tags))
+            .await?)
+    }
+
     /// `SetServerProfileName`: the name of one server profile, `(ss)`.
     async fn set_server_profile_name(
         &self,

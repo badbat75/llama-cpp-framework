@@ -1025,7 +1025,7 @@ pub const TAG_MAX: usize = 32;
 /// The `Tags` key as the list every reader reads: split on `,`, each entry
 /// trimmed, an empty entry (an empty key, a doubled comma, a trailing one)
 /// dropped, so the rule judges the list the file carries.
-fn tags_list(raw: &str) -> Vec<String> {
+pub fn tags_list(raw: &str) -> Vec<String> {
     raw.split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())

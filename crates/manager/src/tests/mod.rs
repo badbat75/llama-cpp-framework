@@ -51,6 +51,8 @@ mod assignments_lint;
 // record. Every phase redirects the data root, so each runs as an isolated
 // test below.
 mod instance_profile_entries;
+// MT1 (ARCHITECTURE.md "Tags on model profiles"): the record's verbs, reads and prune.
+mod model_tags;
 // IP3c (ARCHITECTURE.md "Convergence: idempotent apply, drift and the last good
 // render"): the fit split judged per instance, the rendered pair as the last good
 // state, the drift of a running instance, and the rows that report both. The rows
@@ -803,6 +805,16 @@ fn manager_dbus_client_model_profiles_as_e2e() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn mt1_tags_dbus_client_e2e() {
+    // ── pai-core's D-Bus client: the model profile tags (MT1b) ──────────
+    isolated(
+        "tests::mt1_tags_dbus_client_e2e",
+        dbus_client::mt1_tags_dbus_client_e2e,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn manager_dbus_client_instance_profiles_e2e() {
     // ── pai-core's client: the instance profile verbs (IP3a) ────────────
     isolated(
@@ -1064,6 +1076,16 @@ fn manager_pipe_client_model_profiles_e2e() {
     isolated(
         "tests::manager_pipe_client_model_profiles_e2e",
         pipe_client::manager_pipe_client_model_profiles_e2e,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn mt1_tags_pipe_client_e2e() {
+    // ── pai-core's client over a stream: the model profile tags (MT1b) ──
+    isolated(
+        "tests::mt1_tags_pipe_client_e2e",
+        pipe_client::mt1_tags_pipe_client_e2e,
     );
 }
 
@@ -1490,5 +1512,109 @@ fn m8_start_holds_writing_e2e() {
     isolated(
         "tests::m8_start_holds_writing_e2e",
         crate::manager::service::m8_start_holds_writing_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_read_e2e() {
+    isolated(
+        "tests::mt1_tags_read_e2e",
+        crate::tests::model_tags::mt1_tags_read_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_write_e2e() {
+    isolated(
+        "tests::mt1_tags_write_e2e",
+        crate::tests::model_tags::mt1_tags_write_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_refusals_e2e() {
+    isolated(
+        "tests::mt1_tags_refusals_e2e",
+        crate::tests::model_tags::mt1_tags_refusals_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_as_e2e() {
+    isolated(
+        "tests::mt1_tags_as_e2e",
+        crate::tests::model_tags::mt1_tags_as_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_prune_on_delete_e2e() {
+    isolated(
+        "tests::mt1_tags_prune_on_delete_e2e",
+        crate::tests::model_tags::mt1_tags_prune_on_delete_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_prune_keeps_record_e2e() {
+    isolated(
+        "tests::mt1_tags_prune_keeps_record_e2e",
+        crate::tests::model_tags::mt1_tags_prune_keeps_record_e2e,
+    );
+}
+
+#[test]
+fn mt1_pool_write_prunes_e2e() {
+    isolated(
+        "tests::mt1_pool_write_prunes_e2e",
+        crate::tests::model_tags::mt1_pool_write_prunes_e2e,
+    );
+}
+
+#[test]
+fn mt1_pool_rename_drops_old_tags_e2e() {
+    isolated(
+        "tests::mt1_pool_rename_drops_old_tags_e2e",
+        crate::tests::model_tags::mt1_pool_rename_drops_old_tags_e2e,
+    );
+}
+
+#[test]
+fn mt1_pool_write_prune_failure_e2e() {
+    isolated(
+        "tests::mt1_pool_write_prune_failure_e2e",
+        crate::tests::model_tags::mt1_pool_write_prune_failure_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_case_takes_pool_spelling_e2e() {
+    isolated(
+        "tests::mt1_tags_case_takes_pool_spelling_e2e",
+        crate::tests::model_tags::mt1_tags_case_takes_pool_spelling_e2e,
+    );
+}
+
+#[test]
+fn mt1_tags_prune_keeps_crlf_e2e() {
+    isolated(
+        "tests::mt1_tags_prune_keeps_crlf_e2e",
+        crate::tests::model_tags::mt1_tags_prune_keeps_crlf_e2e,
+    );
+}
+
+#[test]
+fn mt1_create_tags_e2e() {
+    isolated(
+        "tests::mt1_create_tags_e2e",
+        crate::tests::model_tags::mt1_create_tags_e2e,
+    );
+}
+
+#[test]
+fn mt1_write_file_refuses_tag_record_e2e() {
+    isolated(
+        "tests::mt1_write_file_refuses_tag_record_e2e",
+        crate::tests::model_tags::mt1_write_file_refuses_tag_record_e2e,
     );
 }

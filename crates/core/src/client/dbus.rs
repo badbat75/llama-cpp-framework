@@ -6,7 +6,8 @@
 //! `SetBootEnabled`,
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile` and
-//! `SetInstanceTags` and `SetInstanceLabel` and `ModelInfo` and `NodeInfo` and
+//! `SetInstanceTags` and `SetInstanceLabel` and `SetModelProfileTags` and
+//! `ModelInfo` and `NodeInfo` and
 //! `ModelFiles` go as the `As` form of the same method, with the user's name as
 //! its first argument
 //! (the manager answers a principal for the bff's account alone) and answers
@@ -26,6 +27,8 @@
 //! SetInstanceTagsAs(s principal, s instance, as tags)
 //! SetInstanceLabel(s instance, s label)
 //! SetInstanceLabelAs(s principal, s instance, s label)
+//! SetModelProfileTags(s profile, as tags)
+//! SetModelProfileTagsAs(s principal, s profile, as tags)
 //! ModelInfo(s profile) -> (s model, (b has_info, t block_count, b moe,
 //!                                    t expert_count, t expert_used),
 //!                          (s key, as args))
@@ -809,6 +812,13 @@ impl ManagerClient for DbusClient {
         match self.acting() {
             Some(principal) => self.call("SetInstanceLabelAs", &(principal, instance, label)),
             None => self.call("SetInstanceLabel", &(instance, label)),
+        }
+        .map(|_| ())
+    }
+    fn set_model_profile_tags(&self, profile: &str, tags: &[String]) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("SetModelProfileTagsAs", &(principal, profile, tags)),
+            None => self.call("SetModelProfileTags", &(profile, tags)),
         }
         .map(|_| ())
     }

@@ -914,6 +914,17 @@ pub trait ManagerClient {
             "this transport of the manager has no SetInstanceTags".into(),
         ))
     }
+    /// Replaces the tags of model profile `profile` in `model-tags.ini`, the
+    /// record of `Manager::set_model_profile_tags`: guarded as
+    /// [`Self::set_instance_tags`] is, and a list the rule refuses is
+    /// [`ClientError::Invalid`] with nothing written. The default body is for a
+    /// transport that speaks to a manager of an older protocol.
+    fn set_model_profile_tags(&self, profile: &str, tags: &[String]) -> Result<(), ClientError> {
+        let _ = (profile, tags);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetModelProfileTags".into(),
+        ))
+    }
     /// Writes the label of the instance `instance` (IL1): the text the web UI
     /// shows beside the id, with the spaces and tabs of its ends trimmed; the
     /// empty text removes the key, leaving no label. Guarded as a write of a

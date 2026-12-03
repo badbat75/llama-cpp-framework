@@ -16,6 +16,7 @@
 //! {"method":"SetBootEnabled","id":"default","enabled":true}
 //! {"method":"Instances"}
 //! {"method":"SetInstanceTags","instance":"default","tags":["edge","v2"]}
+//! {"method":"SetModelProfileTags","profile":"qwen3","tags":["edge","v2"]}
 //! {"method":"CreateServerProfile","engine":"llama.cpp","profile":"big","port":8123}
 //! {"method":"DeleteServerProfile","engine":"llama.cpp","profile":"big"}
 //! {"method":"CopyServerProfile","engine":"llama.cpp","from":"lab","profile":"team"}
@@ -38,7 +39,8 @@
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile`, `CreateModelProfile`,
 //! `DeleteModelProfile`,
-//! `SetInstanceTags`, `Devices` and `ModelInfo` and `ModelFiles` go as the
+//! `SetInstanceTags`, `SetModelProfileTags`, `Devices` and `ModelInfo` and
+//! `ModelFiles` go as the
 //! `As` form of the same request, with the user's name in a `principal` field
 //! (the manager answers a principal for the bff's account alone). The methods
 //! that need no right are unchanged, `Instances` and `ServerProfiles` among
@@ -54,6 +56,8 @@
 //!                               "contents":"...","expected":"..."}
 //! {"method":"SetInstanceTagsAs","principal":"alice","instance":"default",
 //!                                      "tags":["edge","v2"]}
+//! {"method":"SetModelProfileTagsAs","principal":"alice","profile":"qwen3",
+//!                                          "tags":["edge","v2"]}
 //! {"method":"CreateServerProfileAs","principal":"alice","engine":"llama.cpp",
 //!                                         "profile":"big","port":8123}
 //! {"method":"DeleteServerProfileAs","principal":"alice","engine":"llama.cpp",
@@ -893,6 +897,12 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         self.call_unit(self.guarded(
             "SetInstanceLabel",
             &[("instance", json!(instance)), ("label", json!(label))],
+        ))
+    }
+    fn set_model_profile_tags(&self, profile: &str, tags: &[String]) -> Result<(), ClientError> {
+        self.call_unit(self.guarded(
+            "SetModelProfileTags",
+            &[("profile", json!(profile)), ("tags", json!(tags))],
         ))
     }
     fn set_server_profile_name(&self, profile: &str, name: &str) -> Result<(), ClientError> {

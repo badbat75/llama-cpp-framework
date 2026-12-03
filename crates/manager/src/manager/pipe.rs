@@ -71,6 +71,8 @@ enum Request {
     /// `instance`, `label`: the label of an instance, the text the web UI shows
     /// beside its id (IL1). The empty text removes the key.
     SetInstanceLabel(String, String, Option<Principal>),
+    /// `profile`, `tags`: the tags of a model profile in `model-tags.ini`.
+    SetModelProfileTags(String, Vec<String>, Option<Principal>),
     /// `profile`, `name`: the name of a server profile (N4).
     SetServerProfileName(String, String, Option<Principal>),
     /// `model`, `name`: the name of a model profile, answering the save's rows
@@ -286,6 +288,12 @@ impl Request {
             "SetInstanceLabel" => Request::SetInstanceLabel(arg("instance")?, arg("label")?, None),
             "SetInstanceLabelAs" => {
                 Request::SetInstanceLabel(arg("instance")?, arg("label")?, principal().map(Some)?)
+            }
+            // The tags of a model profile: the profile and the list that
+            // replaces its tags in `model-tags.ini`.
+            "SetModelProfileTags" => Request::SetModelProfileTags(arg("profile")?, tags()?, None),
+            "SetModelProfileTagsAs" => {
+                Request::SetModelProfileTags(arg("profile")?, tags()?, principal().map(Some)?)
             }
             // The name verbs (N4): the profile and the name, the model's id
             // in `model`. The name is required, and `""` is a text.
@@ -695,6 +703,10 @@ where
         // The label of one instance, the text the web UI shows beside its id.
         Request::SetInstanceLabel(instance, label, principal) => requester(caller, principal)
             .and_then(|who| manager.set_instance_label(&who, &instance, &label))
+            .map(|()| Value::Null),
+        // The tags of one model profile, in `model-tags.ini`.
+        Request::SetModelProfileTags(profile, tags, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_model_profile_tags(&who, &profile, &tags))
             .map(|()| Value::Null),
         // The name verbs (N4): the server and instance profiles answer nothing,
         // the model's save answers the apply's rows.
