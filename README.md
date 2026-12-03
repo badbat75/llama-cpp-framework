@@ -21,7 +21,7 @@ Beside llama.cpp it ships **`pai`**, the command line that writes `llama-server`
 
 **Command line and web UI** ([crates/README.md](crates/README.md))
 
-- `pai server|model-profile|instance-profile|instance|control|bench|config ...` reads and writes `server.ini` and the model profiles, starts, stops and restarts the server, and runs benchmarks; `pai web` opens the web UI at the address the web service listens at (the framework's `bff.ini` `[Bff] Listen`, a wildcard host mapped to loopback).
+- `pai server|model-profile|instance-profile|instance|control|bench|config ...` reads and writes `server.ini` and the model profiles, starts, stops and restarts the server, and runs benchmarks; `--instance <id or name>` picks the instance they act on (refused on macOS); `pai web` opens the web UI at the address the web service listens at (the framework's `bff.ini` `[Bff] Listen`, a wildcard host mapped to loopback).
 - Model profiles are plain `[<model-id>]` sections of `models.ini`, read and written by `pai model-profile show|set ...`; a Hugging Face download (`pai model-profile download`) takes llama.cpp's own downloader, lists the repo's quantizations first and creates the model profile for the file it fetches.
 - The same content checks guard every write: `pai server set` refuses a mistyped value (a port outside 1..=65535, a negative `ModelsMax`, a log level past 5) and writes nothing, as does the manager on a write through the web UI.
 - Conversation snapshots: each model's KV cache is saved on stop and pushed back after the next start, when `settings.ini` `SaveStateOnShutdown` is on (off by default); under the manager the instance's service saves at its own stop.

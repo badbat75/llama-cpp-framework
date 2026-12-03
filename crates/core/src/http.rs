@@ -1,19 +1,13 @@
 //! Minimal loopback HTTP client for the running llama-server.
 //!
 //! Hand-rolled rather than pulled from a crate on purpose: the whole surface is
-//! a handful of calls to 127.0.0.1 with JSON bodies, and the alternative
-//! (`reqwest`) drags an async runtime into a crate that has none.
-//! `Connection: close` is what lets the body be read to EOF, so no
-//! `Content-Length` bookkeeping is needed on the way back; chunked responses are
-//! decoded anyway because cpp-httplib may pick that framing regardless.
+//! a handful of calls with JSON bodies, and the alternative (`reqwest`) drags an
+//! async runtime into a crate that has none. `Connection: close` is what lets
+//! the body be read to EOF; chunked responses are decoded anyway.
 //!
-//! `request` always dials 127.0.0.1, never the configured `Hostname`: that
-//! value is the address llama-server BINDS (`0.0.0.0` is a common one and not
-//! connectable as a destination on every stack), while loopback reaches it
-//! under every binding the framework can produce. `request_host` dials the
-//! address the caller names, for a caller that asks the engine where it is
-//! bound: the readiness check polls the `--host` of the launch, and maps the
-//! bound-everywhere values to loopback itself.
+//! `request` dials loopback. A caller that dials an instance's host holds an
+//! `Endpoint` (its host from `dial_host`, the record's or the launch's `--host`)
+//! and sends through `Endpoint::request`.
 //!
 //! Two callers, with very different deadlines, which is why the timeout is
 //! the caller's argument and not a constant here: `slot_save` waits out a
@@ -52,8 +46,7 @@ pub fn dial_host(hostname: &str) -> String {
     entries[0].to_string()
 }
 
-/// Where a client dials one llama-server: the host of the instance's record
-/// (`dial_host`) and its port. A bare port is the loopback endpoint.
+/// Where a client dials one llama-server: a host from `dial_host` and a port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub host: String,
