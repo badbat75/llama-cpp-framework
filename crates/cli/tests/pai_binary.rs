@@ -82,6 +82,7 @@ fn help_lists_the_commands_and_no_gui() {
             "control",
             "bench",
             "config",
+            "key",
             "help"
         ],
         "{}",

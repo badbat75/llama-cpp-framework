@@ -4609,3 +4609,496 @@ fn f3b_models_dir_help_names_the_manager_file() {
     let help = arg.get_help().map(|h| h.to_string()).unwrap_or_default();
     assert!(help.contains("manager.ini"), "help: {help:?}");
 }
+
+// ── GW2c: `pai key create | list | delete`. The keys are the manager's: the
+// verbs go through the client (`create_api_key`, `list_api_keys`,
+// `delete_api_key`). The key text is printed once, by create, on stdout; the
+// list never prints a secret. Parse pins first.
+
+/// A well-formed key text: `pai_<8 hex>_<64 hex>`. Its secret is not real.
+const GW2C_KEY: &str = concat!(
+    "pai_0a1b2c3d_",
+    "00112233445566778899aabbccddeeff",
+    "00112233445566778899aabbccddeeff"
+);
+
+/// The manager's key verbs as a fake keeps them: the rows it lists, the text
+/// `create` answers, one refusal every verb answers when set, and the calls
+/// it took (`create <name>`, `list`, `delete <id>`).
+struct GatewayKeys {
+    calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    rows: Vec<pai_core::client::ApiKeyInfo>,
+    created: String,
+    refuse: Option<pai_core::client::ClientError>,
+}
+
+impl GatewayKeys {
+    fn new(rows: Vec<pai_core::client::ApiKeyInfo>) -> Self {
+        Self {
+            calls: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            rows,
+            created: GW2C_KEY.to_string(),
+            refuse: None,
+        }
+    }
+}
+
+impl pai_core::client::ManagerClient for GatewayKeys {
+    fn create_api_key(
+        &self,
+        name: &str,
+    ) -> Result<pai_core::api_keys::Key, pai_core::client::ClientError> {
+        self.calls.lock().unwrap().push(format!("create {name}"));
+        if let Some(e) = &self.refuse {
+            return Err(e.clone());
+        }
+        Ok(pai_core::api_keys::parse(&self.created).expect("a well-formed key text"))
+    }
+    fn list_api_keys(
+        &self,
+    ) -> Result<Vec<pai_core::client::ApiKeyInfo>, pai_core::client::ClientError> {
+        self.calls.lock().unwrap().push("list".into());
+        match &self.refuse {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.rows.clone()),
+        }
+    }
+    fn delete_api_key(&self, id: &str) -> Result<(), pai_core::client::ClientError> {
+        self.calls.lock().unwrap().push(format!("delete {id}"));
+        if let Some(e) = &self.refuse {
+            return Err(e.clone());
+        }
+        // The manager's own answer to an id no key holds (`DeleteApiKey`).
+        if self.rows.iter().any(|row| row.id == id) {
+            Ok(())
+        } else {
+            Err(gw2c_unknown_key())
+        }
+    }
+    // The rest of the trait is not the keys' business: unreachable here.
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn read_file(
+        &self,
+        _name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Ok(None)
+    }
+    fn write_file(
+        &self,
+        _name: &str,
+        _contents: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+}
+
+/// The refusal the manager gives for an id no key holds.
+fn gw2c_unknown_key() -> pai_core::client::ClientError {
+    pai_core::client::ClientError::Invalid(pai_core::checks::Refusal {
+        key: "api-key-unknown",
+        values: Vec::new(),
+    })
+}
+
+/// One key row: id `0a1b2c3d`, name `laptop`, created 2026-12-03 10:00 UTC, by `admin`.
+fn gw2c_row() -> pai_core::client::ApiKeyInfo {
+    pai_core::client::ApiKeyInfo {
+        id: "0a1b2c3d".into(),
+        name: "laptop".into(),
+        created: 1_796_292_000,
+        created_by: "admin".into(),
+    }
+}
+
+/// `args` run on `backend`, on this thread; the parsed command must parse.
+fn gw2c_run_on(backend: crate::server_control::Backend, args: &[&str]) -> anyhow::Result<()> {
+    crate::server_control::fake::scoped(backend, || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        crate::cli::run(Cli::try_parse_from(argv).expect("GW2c: the command parses"))
+    })
+}
+
+/// `args` run on `client`'s manager, on this thread.
+fn gw2c_run(client: GatewayKeys, args: &[&str]) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let client = std::sync::Mutex::new(Some(client));
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        let c = client.lock().unwrap().take().expect("connected twice");
+        Ok(Box::new(c) as Client)
+    })));
+    gw2c_run_on(b, args)
+}
+
+/// The stdout and stderr of `args` run on `client`'s manager, in a child
+/// process of this test binary (the CLI prints to the process's streams; see
+/// `f3b_out`). `None` in the child, which runs the body and asserts nothing.
+fn gw2c_out(
+    test_path: &str,
+    client: impl Send + FnOnce() -> GatewayKeys,
+    args: &[&str],
+) -> Option<(String, String)> {
+    const MARKER: &str = "PAI_GW2C_CHILD";
+    if std::env::var(MARKER).is_ok_and(|m| m == test_path) {
+        gw2c_run(client(), args).expect("the child runs the verb");
+        return None;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", test_path, "--nocapture"])
+        .env(MARKER, test_path)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child for {test_path} did not run exactly one passing test (exit {:?}):\n{stdout}{stderr}",
+        run.status.code()
+    );
+    // The harness's own lines out: what the command printed is what is left.
+    let harness = |l: &str| {
+        l.trim().is_empty()
+            || l.starts_with("running 1 test")
+            || l.starts_with("test cli::")
+            || l.starts_with("test result:")
+    };
+    let printed = |text: &str| {
+        text.lines()
+            .filter(|l| !harness(l))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Some((printed(&stdout), printed(&stderr)))
+}
+
+/// GW2c parse: `pai key create <name>` takes one name, and the parsed command
+/// carries it.
+#[test]
+fn gw2c_parse_create_takes_one_name() {
+    let cli = Cli::try_parse_from(["pai", "key", "create", "laptop"]).expect("one name parses");
+    assert!(
+        matches!(&cli.command, Command::Key(KeyCmd::Create { name }) if name == "laptop"),
+        "{:?}",
+        cli.command
+    );
+}
+
+/// GW2c parse: `create` with no name, or with two, is clap's usage error.
+#[test]
+fn gw2c_parse_create_refuses_a_missing_or_extra_name() {
+    assert!(Cli::try_parse_from(["pai", "key", "create"]).is_err());
+    assert!(Cli::try_parse_from(["pai", "key", "create", "laptop", "phone"]).is_err());
+}
+
+/// GW2c parse: `pai key list` takes no argument.
+#[test]
+fn gw2c_parse_list_takes_no_argument() {
+    let cli = Cli::try_parse_from(["pai", "key", "list"]).expect("list parses");
+    assert!(matches!(cli.command, Command::Key(KeyCmd::List)));
+    assert!(Cli::try_parse_from(["pai", "key", "list", "laptop"]).is_err());
+}
+
+/// GW2c parse: `pai key delete <id>` takes one id, and no more.
+#[test]
+fn gw2c_parse_delete_takes_one_id() {
+    let cli = Cli::try_parse_from(["pai", "key", "delete", "0a1b2c3d"]).expect("one id parses");
+    assert!(
+        matches!(&cli.command, Command::Key(KeyCmd::Delete { id }) if id == "0a1b2c3d"),
+        "{:?}",
+        cli.command
+    );
+    assert!(Cli::try_parse_from(["pai", "key", "delete"]).is_err());
+    assert!(Cli::try_parse_from(["pai", "key", "delete", "0a1b2c3d", "0a1b2c3e"]).is_err());
+}
+
+/// GW2c parse: `pai key` alone names no verb: clap's usage error.
+#[test]
+fn gw2c_parse_key_alone_is_a_usage_error() {
+    assert!(Cli::try_parse_from(["pai", "key"]).is_err());
+}
+
+/// GW2c: `create` sends the name as the user gave it, to the manager's
+/// `CreateApiKey`, and nothing else.
+#[test]
+fn gw2c_create_sends_the_name_as_given() {
+    let client = GatewayKeys::new(vec![]);
+    let calls = client.calls.clone();
+    gw2c_run(client, &["key", "create", "laptop"]).expect("create succeeds");
+    assert_eq!(*calls.lock().unwrap(), ["create laptop"]);
+}
+
+/// GW2c: `create` prints the key text once, on stdout.
+#[test]
+fn gw2c_create_prints_the_key_text_once_on_stdout() {
+    let Some((stdout, _)) = gw2c_out(
+        "cli::tests::gw2c_create_prints_the_key_text_once_on_stdout",
+        || GatewayKeys::new(vec![]),
+        &["key", "create", "laptop"],
+    ) else {
+        return;
+    };
+    assert_eq!(stdout, GW2C_KEY, "stdout is the key text and nothing else");
+}
+
+/// GW2c: `create` says on stderr that the key is not shown again, and the
+/// key text is not on stderr.
+#[test]
+fn gw2c_create_notes_on_stderr_that_the_key_is_not_shown_again() {
+    let Some((_, stderr)) = gw2c_out(
+        "cli::tests::gw2c_create_notes_on_stderr_that_the_key_is_not_shown_again",
+        || GatewayKeys::new(vec![]),
+        &["key", "create", "laptop"],
+    ) else {
+        return;
+    };
+    assert!(stderr.contains("again"), "stderr: {stderr}");
+    assert!(!stderr.contains(GW2C_KEY), "stderr: {stderr}");
+    assert!(
+        stderr.contains("0a1b2c3d"),
+        "the note names the id: {stderr}"
+    );
+    assert!(
+        !stderr.contains("00112233"),
+        "the note has no secret: {stderr}"
+    );
+}
+
+/// GW2c: `delete` prints a text that names the id it removed.
+#[test]
+fn gw2c_delete_prints_a_text_naming_the_id() {
+    let Some((stdout, _)) = gw2c_out(
+        "cli::tests::gw2c_delete_prints_a_text_naming_the_id",
+        || GatewayKeys::new(vec![gw2c_row()]),
+        &["key", "delete", "0a1b2c3d"],
+    ) else {
+        return;
+    };
+    assert!(stdout.contains("0a1b2c3d"), "stdout: {stdout}");
+}
+
+/// GW2c: `list` prints each key's id, name, creation time (UTC date) and
+/// creator, and never a key text.
+#[test]
+fn gw2c_list_prints_id_name_time_and_creator_and_no_secret() {
+    let Some((stdout, _)) = gw2c_out(
+        "cli::tests::gw2c_list_prints_id_name_time_and_creator_and_no_secret",
+        || GatewayKeys::new(vec![gw2c_row()]),
+        &["key", "list"],
+    ) else {
+        return;
+    };
+    for part in ["0a1b2c3d", "laptop", "2026-12-03", "admin"] {
+        assert!(stdout.contains(part), "{part} missing: {stdout}");
+    }
+    assert!(!stdout.contains("pai_"), "a key text in the list: {stdout}");
+    assert!(
+        !stdout.contains("00112233"),
+        "a secret in the list: {stdout}"
+    );
+}
+
+/// GW2c: `list` with no keys prints a text, not nothing.
+#[test]
+fn gw2c_list_with_no_keys_prints_a_text() {
+    let Some((stdout, _)) = gw2c_out(
+        "cli::tests::gw2c_list_with_no_keys_prints_a_text",
+        || GatewayKeys::new(vec![]),
+        &["key", "list"],
+    ) else {
+        return;
+    };
+    assert!(!stdout.trim().is_empty(), "an empty list: {stdout:?}");
+}
+
+/// GW2c: `delete` sends the id as given, to the manager's `DeleteApiKey`.
+#[test]
+fn gw2c_delete_sends_the_id_as_given() {
+    let client = GatewayKeys::new(vec![gw2c_row()]);
+    let calls = client.calls.clone();
+    gw2c_run(client, &["key", "delete", "0a1b2c3d"]).expect("delete succeeds");
+    assert_eq!(*calls.lock().unwrap(), ["delete 0a1b2c3d"]);
+}
+
+/// GW2c: `delete` of an id no key holds shows the manager's refusal, through
+/// the strings file's text.
+#[test]
+fn gw2c_delete_of_an_unknown_id_names_the_refusal() {
+    let e = gw2c_run(
+        GatewayKeys::new(vec![gw2c_row()]),
+        &["key", "delete", "ffffffff"],
+    )
+    .expect_err("an unknown id is refused");
+    assert!(
+        format!("{e:#}").contains("no API key has this id"),
+        "the error must name the refusal: {e:#}"
+    );
+}
+
+/// GW2c: a pasted key text given to `delete` is refused as an unknown id,
+/// and the error never echoes the text or its secret.
+#[test]
+fn gw2c_delete_with_a_pasted_key_text_is_refused_without_echo() {
+    let e = gw2c_run(
+        GatewayKeys::new(vec![gw2c_row()]),
+        &["key", "delete", GW2C_KEY],
+    )
+    .expect_err("a key text is no id");
+    let text = format!("{e:#}");
+    assert!(text.contains("no API key has this id"), "{text}");
+    assert!(!text.contains("pai_"), "the key text was echoed: {text}");
+    assert!(!text.contains("00112233"), "the secret was echoed: {text}");
+}
+
+/// GW2c: the manager's refusal that a name is not valid reaches the user as
+/// the strings file's text.
+#[test]
+fn gw2c_create_with_an_invalid_name_names_the_refusal() {
+    let mut client = GatewayKeys::new(vec![]);
+    client.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "api-key-name-invalid",
+            values: Vec::new(),
+        },
+    ));
+    let e = gw2c_run(client, &["key", "create", "a;b"]).expect_err("an invalid name is refused");
+    assert!(
+        format!("{e:#}").contains("the key name is not valid"),
+        "the error must name the refusal: {e:#}"
+    );
+}
+
+/// GW2c: a caller outside `pai` is refused by every key verb, with the
+/// refusal the other commands show.
+#[test]
+fn gw2c_not_in_pai_is_refused_by_every_key_verb() {
+    use pai_core::client::ClientError;
+    let refusal = ClientError::NotAuthorized.text();
+    for args in [
+        &["key", "create", "laptop"][..],
+        &["key", "list"],
+        &["key", "delete", "0a1b2c3d"],
+    ] {
+        let mut client = GatewayKeys::new(vec![gw2c_row()]);
+        client.refuse = Some(ClientError::NotAuthorized);
+        let e = gw2c_run(client, args).expect_err("a non-member is refused");
+        assert!(
+            format!("{e:#}").contains(&refusal),
+            "pai {}: {e:#}",
+            args.join(" ")
+        );
+    }
+}
+
+/// GW2c: with no manager (macOS, or a connect that fails) every key verb is
+/// refused with the text the other commands give.
+#[test]
+fn gw2c_no_manager_is_refused_as_the_other_commands_are() {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    use pai_core::client::ClientError;
+    let unavailable = ClientError::Unavailable.text();
+    for args in [
+        &["key", "create", "laptop"][..],
+        &["key", "list"],
+        &["key", "delete", "0a1b2c3d"],
+    ] {
+        let direct = gw2c_run_on(Backend::Direct, args).expect_err("no manager");
+        assert!(
+            format!("{direct:#}").contains(&unavailable),
+            "pai {}: {direct:#}",
+            args.join(" ")
+        );
+        let unreachable = Backend::Manager(ManagerBackend::new(Box::new(|| {
+            Err::<Client, _>(ClientError::Unavailable)
+        })));
+        let e = gw2c_run_on(unreachable, args).expect_err("unreachable manager");
+        assert!(
+            format!("{e:#}").contains(&unavailable),
+            "pai {}: {e:#}",
+            args.join(" ")
+        );
+    }
+}
+
+/// GW2c: `create` whose stdout cannot take the key (`/dev/full`, a full disk)
+/// ends with an error that names the key's id and never its secret. The child
+/// writes the error to a file: libtest's own output fails on a full stdout, so
+/// the child first lets libtest write its header to a null stdout, then moves
+/// fd 1 onto `/dev/full` inside the body.
+#[cfg(target_os = "linux")]
+#[test]
+fn gw2c_create_with_a_failed_stdout_names_the_id_and_not_the_secret() {
+    const MARKER: &str = "PAI_GW2C_FULL_CHILD";
+    const ERR_FILE: &str = "PAI_GW2C_FULL_ERR";
+    let test_path = "cli::tests::gw2c_create_with_a_failed_stdout_names_the_id_and_not_the_secret";
+    if std::env::var(MARKER).is_ok_and(|m| m == test_path) {
+        extern "C" {
+            fn dup2(old: i32, new: i32) -> i32;
+        }
+        use std::os::unix::io::AsRawFd;
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("/dev/full");
+        // SAFETY: both descriptors are open; fd 1 is this process's stdout.
+        assert!(unsafe { dup2(full.as_raw_fd(), 1) } >= 0, "dup2 failed");
+        let e = gw2c_run(GatewayKeys::new(vec![]), &["key", "create", "laptop"])
+            .expect_err("a failed write of the key is an error");
+        let file = std::env::var(ERR_FILE).expect("the error file");
+        std::fs::write(file, format!("{e:#}")).expect("the error file is written");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("err.txt");
+    std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", test_path])
+        .env(MARKER, test_path)
+        .env(ERR_FILE, &file)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("spawn the child");
+    let text = std::fs::read_to_string(&file).expect("the child wrote its error");
+    assert!(
+        text.contains("0a1b2c3d"),
+        "the error must name the id: {text}"
+    );
+    assert!(
+        !text.contains(GW2C_KEY) && !text.contains("00112233"),
+        "the error must not carry the secret: {text}"
+    );
+}

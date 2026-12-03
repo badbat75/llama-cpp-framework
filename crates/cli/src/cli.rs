@@ -48,6 +48,20 @@ pub enum Command {
     /// The configuration files as a whole.
     #[command(subcommand)]
     Config(ConfigCmd),
+    /// The gateway's API keys: create, list and delete them.
+    #[command(subcommand)]
+    Key(KeyCmd),
+}
+
+/// The gateway's API keys (GW2c): the manager keeps them.
+#[derive(Subcommand, Debug)]
+pub enum KeyCmd {
+    /// Make a key named `name`: its text goes to stdout once, the note about it to stderr.
+    Create { name: String },
+    /// List the keys: id, name, creation time (UTC) and creator. Never a text.
+    List,
+    /// Delete the key of `id`.
+    Delete { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -786,7 +800,44 @@ fn run_command(command: Command) -> Result<()> {
         Command::Control(c) => run_control(c),
         Command::Bench(c) => run_bench(c),
         Command::Config(c) => run_config(c),
+        Command::Key(c) => run_key(c),
         Command::Web => crate::web::run_web(),
+    }
+}
+
+/// The `key` verbs (GW2c): the manager makes, lists and deletes the keys.
+fn run_key(c: KeyCmd) -> Result<()> {
+    use std::io::Write as _;
+    let b = server_control::backend();
+    match c {
+        KeyCmd::Create { name } => {
+            let key = b.create_api_key(&name).map_err(refused)?;
+            // The text alone on its line; a failed write loses the key, and the
+            // error says so, naming the id to delete.
+            let text = key.as_str();
+            let id = pai_core::api_keys::key_id(text).unwrap_or_default();
+            if let Err(e) = writeln!(std::io::stdout(), "{text}") {
+                anyhow::bail!(strings::fill("key-print-failed", &[&e, &id]));
+            }
+            eprintln!("{}", strings::fill("key-created-note", &[&id]));
+            Ok(())
+        }
+        KeyCmd::List => {
+            let rows = b.list_api_keys().map_err(refused)?;
+            if rows.is_empty() {
+                println!("{}", strings::t("key-list-empty"));
+            }
+            for row in rows {
+                let when = bench::stamp_human(row.created.max(0) as u64);
+                println!("{}  {}  {}  {}", row.id, row.name, when, row.created_by);
+            }
+            Ok(())
+        }
+        KeyCmd::Delete { id } => {
+            b.delete_api_key(&id).map_err(refused)?;
+            println!("{}", strings::fill("key-deleted", &[&id]));
+            Ok(())
+        }
     }
 }
 

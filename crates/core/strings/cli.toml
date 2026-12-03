@@ -636,3 +636,11 @@ api-key-unknown = "no API key has this id"
 api-key-no-random = "the OS random source gave no bytes: no key was made and nothing was written"
 api-key-name-invalid = "the key name is not valid: 1 to 64 characters, no control character, `;` or `#`, no space at either end. Nothing was written"
 api-key-no-account = "the caller has no account name the manager can read: no key was made and nothing was written"
+
+# The `key` verbs (GW2c): the note after a create ({0} the key's id), the list with
+# no key, a delete, and a create whose text could not be written ({0} the write's
+# error, {1} the id to delete). The key text itself is never a string here.
+key-created-note = "API key {0} made: its text is shown once, now, and not shown again"
+key-list-empty = "no API keys yet: `pai key create <name>` makes one"
+key-deleted = "API key {0} deleted"
+key-print-failed = "the key {1} was made but its text could not be written ({0}): it is lost, not shown again. Delete it with `pai key delete {1}`"

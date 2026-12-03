@@ -449,6 +449,31 @@ impl Backend {
 }
 
 impl Backend {
+    /// The gateway keys (GW2c): the manager makes, lists and removes them. `Direct`
+    /// has no manager, so each verb answers that none is there.
+    pub fn create_api_key(&self, name: &str) -> Result<pai_core::api_keys::Key, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.create_api_key(name),
+        }
+    }
+
+    /// The gateway keys' rows, without their text or hash (GW2c).
+    pub fn list_api_keys(&self) -> Result<Vec<pai_core::client::ApiKeyInfo>, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.list_api_keys(),
+        }
+    }
+
+    /// Remove the gateway key of `id` (GW2c).
+    pub fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.delete_api_key(id),
+        }
+    }
+
     /// The model profile verbs a caller asks of the manager (ARCHITECTURE.md
     /// "Instance profiles", IP7c). `Direct` has no manager and no instance
     /// profile pool, only the per-user files `model_profiles::save` writes, so
