@@ -403,6 +403,9 @@ async fn sign_in(
     let Some((user, password)) = credentials(&headers, &body) else {
         return error(StatusCode::BAD_REQUEST, "session-malformed", &[]);
     };
+    // The folded name keys the pair, is checked and names the session.
+    #[cfg(windows)]
+    let user = account_name(&user, std::env::var("COMPUTERNAME").ok().as_deref());
     let ip = client.ip();
     let key = (user.to_lowercase(), ip);
     let now = (s.clock)();
@@ -644,6 +647,25 @@ pub(crate) fn error(status: StatusCode, key: &str, args: &[u64]) -> Response {
         axum::Json(serde_json::json!({ "key": key, "args": args })),
     )
         .into_response()
+}
+
+/// The account name a sign-in checks, keys and names (SI3): `.\x` and
+/// `<computer>\x` (ASCII case aside for the host) become `x`; anything else is
+/// unchanged, as is a rest that holds a backslash or an `@` of its own. `computer` is
+/// `COMPUTERNAME`, `None` when unset: then only `.\` folds. Compiled where the
+/// Windows call site is, and in the tests.
+#[cfg(any(windows, test))]
+pub(crate) fn account_name(typed: &str, computer: Option<&str>) -> String {
+    let Some((host, rest)) = typed.split_once('\\') else {
+        return typed.to_string();
+    };
+    let own =
+        host == "." || (!host.is_empty() && computer.is_some_and(|c| host.eq_ignore_ascii_case(c)));
+    if own && !rest.is_empty() && !rest.contains(['\\', '@']) {
+        rest.to_string()
+    } else {
+        typed.to_string()
+    }
 }
 
 /// The system's authenticator: asks `private-ai-manager`'s

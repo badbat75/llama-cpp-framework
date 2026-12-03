@@ -120,3 +120,74 @@ async fn a_late_success_inserts_no_session() {
     wait_until_free(&s).await;
     assert_eq!(s.store().sessions.len(), 0, "a late success signed in");
 }
+
+// SI3: the account name a sign-in checks, keys and names. The pure function
+// is compiled on every OS; only its Windows call site is type-checked.
+
+#[test]
+fn si3_dot_host_folds_to_the_name() {
+    assert_eq!(account_name(r".\alice", None), "alice");
+    assert_eq!(account_name(r".\alice", Some("PC")), "alice");
+}
+
+#[test]
+fn si3_computer_host_folds_ignoring_ascii_case() {
+    assert_eq!(account_name(r"PC\alice", Some("PC")), "alice");
+    assert_eq!(account_name(r"pc\alice", Some("PC")), "alice");
+    assert_eq!(account_name(r"PC\alice", Some("pc")), "alice");
+}
+
+#[test]
+fn si3_the_user_name_keeps_its_case() {
+    assert_eq!(account_name(r".\Alice", None), "Alice");
+    assert_eq!(account_name(r"PC\Alice", Some("PC")), "Alice");
+}
+
+#[test]
+fn si3_another_host_is_untouched() {
+    assert_eq!(account_name(r"PC\alice", None), r"PC\alice");
+    assert_eq!(account_name(r"PC\alice", Some("OTHER")), r"PC\alice");
+}
+
+#[test]
+fn si3_a_name_with_a_backslash_of_another_host_is_untouched() {
+    assert_eq!(
+        account_name(r"OTHER\PC\alice", Some("PC")),
+        r"OTHER\PC\alice"
+    );
+}
+
+#[test]
+fn si3_a_rest_with_a_backslash_is_untouched() {
+    assert_eq!(account_name(r".\a\b", None), r".\a\b");
+    assert_eq!(account_name(r"PC\a\b\c", Some("PC")), r"PC\a\b\c");
+    assert_eq!(account_name(r".\.\alice", Some("PC")), r".\.\alice");
+    assert_eq!(account_name(r"PC\.\alice", Some("PC")), r"PC\.\alice");
+    assert_eq!(account_name(r"PC\PC\alice", Some("PC")), r"PC\PC\alice");
+}
+
+#[test]
+fn si3_a_rest_with_an_at_sign_is_untouched() {
+    assert_eq!(account_name(r".\a@b", Some("PC")), r".\a@b");
+    assert_eq!(account_name(r"PC\a@b", Some("PC")), r"PC\a@b");
+}
+
+#[test]
+fn si3_empty_halves_are_untouched() {
+    assert_eq!(account_name(r".\", Some("PC")), r".\");
+    assert_eq!(account_name(r"PC\", Some("PC")), r"PC\");
+    assert_eq!(account_name(r"\alice", None), r"\alice");
+    assert_eq!(account_name(r"\alice", Some("")), r"\alice");
+    assert_eq!(account_name("", Some("PC")), "");
+}
+
+#[test]
+fn si3_upn_and_domain_names_are_untouched() {
+    assert_eq!(
+        account_name("alice@corp.example", Some("PC")),
+        "alice@corp.example"
+    );
+    assert_eq!(account_name("alice@PC", Some("PC")), "alice@PC");
+    assert_eq!(account_name(r"CORP\alice", Some("PC")), r"CORP\alice");
+    assert_eq!(account_name("alice", Some("PC")), "alice");
+}

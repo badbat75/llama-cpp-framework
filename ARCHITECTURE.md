@@ -120,7 +120,10 @@ in `service.rs`); the packaging (part 2b) and the bff's call (part 2c, de07ddf: 
 every session a `pai` member, `session::Identity { user }`); and, below, every route behind a session
 calling the manager for the session's user, so `GET /api/instances/{id}/server` answers a member.
 
-### Sign-in hardening (SI, PLAN.md step 10 item 6's leftovers): designed 2026-12-03, not built
+### Sign-in hardening (SI, PLAN.md step 10 item 6's leftovers): built 2026-12-03 (SI2, SI4 12c0dd75; SI1 d51935f2; SI3 after them)
+
+Not seen running: SI2's PAM read in a real sign-in, SI3's call site and SI4 on Windows. The table's "At HEAD" is the
+code before the slices.
 
 The boundary: anyone who can reach `[Bff] Listen` (the LAN on this node) may `POST /api/session`; the bff is
 the only account `Authenticate` answers; the manager checks the password as root or LocalSystem. Checked in
@@ -194,7 +197,9 @@ folded, other name, null, MAXTRIES, an unknown status still the error. The FFI c
 after the deploy (the user's), since no test calls PAM.
 
 **SI3, one name per local account (bff, Windows).** `account_name(typed, computer)`: `.\x` and `<computer>\x`
-(ASCII case aside) become `x`; everything else is unchanged. `computer` is `COMPUTERNAME`; unset, only `.\` is
+(ASCII case aside) become `x`, only when `x` is not empty and holds neither a backslash (else `.\.\x` would fold to
+`.\x`, a second spelling the manager accepts) nor an `@` (the manager reads a bare `a@b` as a UPN, so the
+fold would change which account is checked); everything else is unchanged. `computer` is `COMPUTERNAME`; unset, only `.\` is
 folded. The result is what keys the pair, is sent to `Authenticate` and names the `Identity`, so the manager's
 `As` lookups get a spelling the API documents. Applied under `cfg(windows)` only (`\` is an ordinary
 character elsewhere). A spelling not folded (UPN, an unusual case) gets its own pair counters but shares

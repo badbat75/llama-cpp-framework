@@ -479,6 +479,8 @@ a right password of a non-member is 403 `session-not-administrator`, the contrac
 confirms the password, so it is no credential failure and joins only the refusals' own lockout
 counter. Under `PRIVATE_AI_DATA_ROOT` `connect` dials nothing, so a test never asks the real system.
 
+**The Windows name is folded first** (SI3, `session::account_name`, compiled for Windows and tests only): `.\x` and `<COMPUTERNAME>\x` (ASCII case aside) are sent, checked, keyed and named as `x` when the rest is non-empty and holds no backslash and no `@`; anything else is kept as typed, so a UPN or `DOMAIN\x` keeps its own pair counters. Linux folds nothing.
+
 | Status | Body | When |
 | --- | --- | --- |
 | 200 | `{"user"}`, the typed name: the authenticator's second answer (the group `pai`) gates the sign-in, it is not in the reply | Signed in; `Set-Cookie: pai_session=<id>; HttpOnly; SameSite=Strict; Path=/` |

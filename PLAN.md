@@ -610,8 +610,8 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
    snapshot save (none measured yet), under the fe's 120 s for non-GET calls (fe 19d9594: 15 s for
    a GET, 120 s otherwise, an estimate until this value exists). Optional: answer start and restart after systemd's
    `JobRemoved`, so the first read after a restart is not stale.
-9e. **SI, sign-in hardening** (ARCHITECTURE.md "Sign-in hardening (SI)"): SI1, SI2 and SI4 closed 2026-12-03; left: one
-   real sign-in by the user after the deploy (SI2's call to PAM), and SI3, account spellings on Windows.
+9e. **SI, sign-in hardening** (ARCHITECTURE.md "Sign-in hardening (SI)"): SI1 to SI4 closed 2026-12-03; left: one real
+   sign-in by the user after the deploy (SI2's call to PAM). SI3's call site and SI4 are Windows only: step 9.
 9c. **Left from the same-origin guard** (built with 9a's review; the bff refuses a foreign `Origin` or
    `Sec-Fetch-Site` on every method but GET, HEAD and OPTIONS, and any request whose `Host` is not a
    loopback name, which stops DNS rebinding; one 64 KiB body cap): the `Service` message the contract
