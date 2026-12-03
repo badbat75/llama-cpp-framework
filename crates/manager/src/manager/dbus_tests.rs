@@ -2316,7 +2316,10 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
              a string and a uint16"
         );
         let (id, port) = body::<(String, u16)>(&r);
-        assert_eq!(port, 8581, "the first free port at or above 8581");
+        assert_eq!(
+            port, 23620,
+            "the first free port of the range, from 23620 on"
+        );
         assert_eq!(
             record(),
             format!(
@@ -2325,7 +2328,7 @@ pub(crate) fn manager_dbus_instance_crud_e2e() {
             ),
             "the record gained the section naming the instance profile the create was \
              given (IP4b), the port the create proposed (IP3A: the first free one at or \
-             above 8581, this node's instances sitting on 8080 and 8081 and the web \
+             above 23620, this node's instances sitting on 8080 and 8081 and the web \
              service on 8590), and the engine the drawn id runs (UL1b)"
         );
         assert!(
@@ -2573,12 +2576,12 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("engine config dir");
     let pool_seed = "[default]\nServerProfile = default\n\n[default/alpha]\ndevice = cuda0\n\n[lab]\nServerProfile = lab\n\n[lab/alpha]\n\n[unassigned]\nServerProfile = default\n";
-    let record_seed = "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 8581\n\n[lab]\nInstanceProfile = lab\nHostname = 0.0.0.0\nPort = 8681\n";
+    let record_seed = "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 23620\n\n[lab]\nInstanceProfile = lab\nHostname = 0.0.0.0\nPort = 8681\n";
     std::fs::write(sys.join("instance-profiles.ini"), pool_seed).expect("pool");
     std::fs::write(sys.join("instances.ini"), record_seed).expect("record");
     std::fs::write(
         sys.join("server@default.ini"),
-        "[Server]\nPort = 8581\nHostname = 127.0.0.1\nModelsMax = 3\n",
+        "[Server]\nPort = 23620\nHostname = 127.0.0.1\nModelsMax = 3\n",
     )
     .expect("server@default.ini");
     std::fs::write(
@@ -3052,8 +3055,8 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         );
 
         // `CreateInstance` proposes the port: `default` sits on 8595 (moved
-        // above) and `lab` on 8681, so the first free port at or above 8581 is
-        // 8581, and the next create takes the next free one.
+        // above) and `lab` on 8681, so the first free port of the range, from 23620 on is
+        // 23620, and the next create takes the next free one.
         let r = call(
             &client,
             "CreateInstance",
@@ -3063,7 +3066,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         drawn.push(body::<(String, u16)>(&r));
         assert_eq!(
             key_of(&record(), &drawn[0].0, "Port").as_deref(),
-            Some("8581"),
+            Some("23620"),
             "the record's section carries the proposed port"
         );
         assert_eq!(
@@ -3080,8 +3083,8 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         drawn.push(body::<(String, u16)>(&r));
         assert_eq!(
             key_of(&record(), &drawn[1].0, "Port").as_deref(),
-            Some("8582"),
-            "the second create is given the next free port, not 8581 again"
+            Some("23621"),
+            "the second create is given the next free port, not 23620 again"
         );
     }
 
@@ -3158,7 +3161,7 @@ pub(crate) fn manager_dbus_ip3a_instance_profiles_e2e() {
         );
         assert_eq!(
             key_of(&record(), &drawn[0].0, "Port").as_deref(),
-            Some("8581"),
+            Some("23620"),
             "and leaves every other section alone"
         );
         for e in [

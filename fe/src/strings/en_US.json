@@ -150,7 +150,7 @@
   "instance-new-instance-profile-choose": "Choose an instance profile",
   "instance-new-profiles-link": "Instance profiles",
   "instance-new-no-instance-profile": "Create an instance profile first.",
-  "instance-new-note": "The new instance gets the first free port from 8581, which its page can change. It does not start at boot until you set it there.",
+  "instance-new-note": "The new instance gets the first free port of the node's engine range, which its page can change. It does not start at boot until you set it there.",
   "instance-remove": "Remove instance",
   "instance-remove-question": "Remove the instance {0}? Its service, name, address and instance tags are removed; its instance profile stays in the list of instance profiles. This cannot be undone.",
   "instance-remove-stop-first": "To remove this instance, stop it first.",

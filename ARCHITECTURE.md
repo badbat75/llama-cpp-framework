@@ -6814,11 +6814,11 @@ No package ships `bff.ini`, so changing `DEFAULT_LISTEN` would move every instal
 |---|---|
 | A. Change the code default, say so in the notes | Breaks bookmarks, proxies and firewalls: against the user's word |
 | B. Change the code default, and on upgrade write `Listen = 127.0.0.1:8590` where it is missing | Scripts that judge an INI and the old version, three times (deb, rpm, MSI custom action); one that fails moves the service |
-| **C. Keep the code default 8590 for a file with no `Listen`; a first install writes `bff.ini` (recommended)** | The default lives in what is installed; a file deleted by hand is 8590 again. One that fails keeps the old port |
+| **C. Keep the code default 8590 for a file with no `Listen`; a first install writes `bff.ini` (recommended)** | The default lives in what is installed; a file deleted by hand is 8590 again (on Windows, until a repair restores it with 23601). One that fails keeps the old port |
 
 C. `DEFAULT_LISTEN` keeps 8590, its comment saying why; a second constant, `INSTALL_LISTEN` 127.0.0.1:23601, is what the packages write, `[Bff]` and `Listen` alone, only when there is no `bff.ini`:
-- **deb**: postinst, `configure` with an empty `$2`, before the start. **rpm**: `%post` with `$1 -eq 1`. A `bff.ini` already there (a removal keeps it) is not touched.
-- **MSI**: a file component, `NeverOverwrite`, `Permanent`, `Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED"` (an upgrade and a repair write nothing), with a DACL of its own: SYSTEM and Administrators full, `ALL SERVICES` **and Users read**. Users have no ACE on `config\`, so without it the file's mere existence breaks `pai web` and the
+- **deb**: postinst, `configure` with an empty `$2`, before the start. **rpm**: `%post` with `$1 -eq 1`. A `bff.ini` already there (a removal keeps it) is not touched. The deb purge removes it (a config file its script made); rpm has no purge and keeps it.
+- **MSI**: a file component, `NeverOverwrite`, `Permanent`, `Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED"` (an upgrade writes nothing; the component is not Transitive, so once installed a repair restores a deleted file with 23601, and `NeverOverwrite` alone protects an existing one), with a DACL of its own: SYSTEM and Administrators full, `ALL SERVICES` **and Users read**. Users have no ACE on `config\`, so without it the file's mere existence breaks `pai web` and the
   Start Menu for everyone (`web-unreadable-bff`); the file holds an address and a public client id, no secret. A path known is opened without list rights (bypass traverse). To be confirmed in CI, as a user.
 - **The gateway** was never released: `gateway_cfg::DEFAULT_LISTEN` and the shipped `gateway.ini` become 23600 together. An unedited conffile is replaced by dpkg's and rpm's own rule: the one thing that moves, on a machine that installed an unreleased build.
 

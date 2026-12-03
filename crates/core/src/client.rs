@@ -752,8 +752,8 @@ pub trait ManagerClient {
     }
     /// Creates an instance of the engine `engine`, pointing it at the instance
     /// profile `instance_profile` and naming it `label` and `hostname`, on
-    /// `port` (`0` for none, the manager then proposes the lowest free one at or
-    /// above 8581): a name the pool has no section for is
+    /// `port` (`0` for none, the manager then proposes the lowest free one of
+    /// the engines' range, `EnginePorts`): a name the pool has no section for is
     /// [`ClientError::NoInstanceProfile`]. The manager DRAWS the instance's id,
     /// writes the record's section and answers the drawn id beside the port
     /// (UL1b, `ARCHITECTURE.md`, "Amendment: generated ids", "The API").

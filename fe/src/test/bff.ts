@@ -354,7 +354,7 @@ export const EN: Record<string, string> = {
   'instance-new-profiles-link': 'Instance profiles',
   'instance-new-no-instance-profile': 'Create an instance profile first.',
   'instance-new-note':
-    'The new instance gets the first free port from 8581, which its page can change. It does not start at boot until you set it there.',
+    "The new instance gets the first free port of the node's engine range, which its page can change. It does not start at boot until you set it there.",
   'instance-remove': 'Remove instance',
   'instance-remove-stop-first': 'To remove this instance, stop it first.',
   'instance-remove-question':

@@ -94,17 +94,13 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 ## Next steps
 
-### 13e. Default TCP ports (first, user, 2026-12-03)
+### 13e. Default TCP ports, what is left (user, 2026-12-03)
 
-**Nothing else is worked on until it is closed, then work stops (user, 2026-12-03).** It also moves the ports of this node
-(web UI 8590, gateway 8591, instance 39740683 on 8581; not Strata's 8580). One block, 23600 to 23699 (proposed: unassigned in the IANA registry,
-read 2026-12-03, and below Linux's ephemeral ports): 23600 the gateway, 23601 the web UI, 23602 the director,
-23603 the node channel (step 14), 23604 monitoring (13d) if it needs one, up to 23619 kept for pai; **one range for the
-engines' instances, whatever the engine, 23620 to 23699** (the user's choice, not one range per engine). All configurable:
-each component in its own file, the engines' range in `manager.ini`. `CreateInstance` proposes the range's lowest free
-port, refuses a component's port and says when the range is full (today it counts up from 8581, into the web UI's 8590).
-An explicit port outside the range stays allowed. Other existing installs keep their ports; only new installs and instances take the defaults. The architect first (the key, the web UI's and gateway's upgrade,
-the engine default port, Windows' reserved ports). Done when: a new install listens on them, an upgrade moves nothing.
+Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
+the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: this node's ports moved and checked (8590, 8591, 8581, and the stopped
+`e3c2f44b` from 8580 to 23621; the user's word, 2026-12-03); the Windows CI run of P4 (the MSI compiles, `bff.ini` read as a plain
+user); the web UI's texts for `engine-ports-invalid`, `no-free-port` and `api-address-in-use` (a component is not an
+instance; designer first); a test that fails under load only, `fe/src/InstanceAddressDirty30.test.tsx` "30 N1.7".
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step, in this order:
 (17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
@@ -837,7 +833,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     metrics, such as the t/s of prefill and generation, and others to be found later (user, 2026-12-03). Only an
     instance marked `GatewayStart` (off until set) is started by a request; the drain limit (300 s) and the least stay (120 s)
     are fixed for now (user, 2026-12-03). The manager always decides, and restarts the engine or blocks the
-    request; the gateway only asks (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2a (the manager's key record and verbs) closed 2026-12-03; GW2b1 (the keys' wire, protocol 5) closed 2026-12-03; GW2c (`pai key`) and GW2b2 (`GatewayConfig`) closed 2026-12-03; GW3a (the gateway library: keys, probes, `GET /v1/models`) , GW3b (main, the driver, the manager as source) and GW4a (the relay, the balancing, the failover, the listener) and GW4b (the Linux package, shipped disabled) closed 2026-12-03; GW4's done-when (chat and embeddings through one address) waits for a real run on the node. Next: GW4m. Leftover: the core's purge removes `gateway-keys.ini`.
+    request; the gateway only asks (user, 2026-12-03). GW1 (the keys, their record, gateway.ini: pai-core) closed 2026-12-03; GW2a (the manager's key record and verbs) closed 2026-12-03; GW2b1 (the keys' wire, protocol 5) closed 2026-12-03; GW2c (`pai key`) and GW2b2 (`GatewayConfig`) closed 2026-12-03; GW3a (the gateway library: keys, probes, `GET /v1/models`) , GW3b (main, the driver, the manager as source) and GW4a (the relay, the balancing, the failover, the listener) and GW4b (the Linux package, shipped disabled) closed 2026-12-03; GW4's done-when (chat and embeddings through one address) waits for a real run on the node. Next: GW4m (after 13e). Leftover: the core's purge removes `gateway-keys.ini`.
 
 Later slices (not yet written): the benchmark portal.
 

@@ -67,7 +67,7 @@ open requests finish and exits 0. Under the Windows service manager the stop con
 **The address is `[Bff] Listen` in `bff.ini`, in the system config directory**
 (`paths::system_config_dir`: `/etc/private-ai/bff.ini` on Linux and macOS,
 `%ProgramData%\private-ai\config\bff.ini` on Windows, `<root>/system-config/bff.ini` under
-`PRIVATE_AI_DATA_ROOT`). A missing file or key means `127.0.0.1:8590`.
+`PRIVATE_AI_DATA_ROOT`). A missing file or key means `127.0.0.1:8590` (the code default); a first install writes `127.0.0.1:23601` ([the ports](../README.md#default-tcp-ports)).
 
 ```ini
 [Bff]

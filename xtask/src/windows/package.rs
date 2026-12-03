@@ -664,6 +664,14 @@ pub fn run(product: Option<Product>, keep_staging: bool, wix_arg: Option<PathBuf
                 std::fs::copy(&built, stage_bin.join(exe))?;
                 ui::dim(format!("Staged {exe}"));
             }
+            // The first install's bff.ini, a file of its own component
+            // (installer\private-ai-framework.wxs): staged outside bin\ and share\.
+            let config = stage.join("config");
+            std::fs::create_dir_all(&config)?;
+            std::fs::write(
+                config.join("bff.ini"),
+                format!("[Bff]\r\nListen = {}\r\n", crate::common::INSTALL_LISTEN),
+            )?;
             defines.extend([
                 ("Version", framework_version.clone()),
                 ("LlamaCppMin", llama_version.clone()),

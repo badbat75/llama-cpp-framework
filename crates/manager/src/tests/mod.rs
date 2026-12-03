@@ -2162,18 +2162,18 @@ fn gw2d_the_gateway_listen_port_is_not_proposed_to_an_instance() {
 }
 
 #[test]
-fn gw2d_no_gateway_ini_leaves_8591_free() {
+fn gw2d_no_gateway_ini_leaves_23600_free() {
     isolated(
-        "tests::gw2d_no_gateway_ini_leaves_8591_free",
-        crate::tests::gw2d_gateway_config::gw2d_no_gateway_ini_leaves_8591_free_phase,
+        "tests::gw2d_no_gateway_ini_leaves_23600_free",
+        crate::tests::gw2d_gateway_config::gw2d_no_gateway_ini_leaves_23600_free_phase,
     );
 }
 
 #[test]
-fn gw2d_a_gateway_ini_without_listen_holds_8591() {
+fn gw2d_a_gateway_ini_without_listen_holds_23600() {
     isolated(
-        "tests::gw2d_a_gateway_ini_without_listen_holds_8591",
-        crate::tests::gw2d_gateway_config::gw2d_a_gateway_ini_without_listen_holds_8591_phase,
+        "tests::gw2d_a_gateway_ini_without_listen_holds_23600",
+        crate::tests::gw2d_gateway_config::gw2d_a_gateway_ini_without_listen_holds_23600_phase,
     );
 }
 
@@ -2310,5 +2310,173 @@ fn gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_question() {
     isolated(
         "tests::gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_question",
         crate::tests::gw2d_gateway_config::gw2d_the_gateway_account_is_refused_a_quiet_verb_before_the_question_phase,
+    );
+}
+
+#[test]
+fn p2_first_create_proposes_23620() {
+    isolated(
+        "tests::p2_first_create_proposes_23620",
+        crate::manager::service::p2_first_create_proposes_23620_e2e,
+    );
+}
+
+#[test]
+fn p2_second_create_proposes_23621() {
+    isolated(
+        "tests::p2_second_create_proposes_23621",
+        crate::manager::service::p2_second_create_proposes_23621_e2e,
+    );
+}
+
+#[test]
+fn p2_proposal_skips_a_port_an_instance_holds() {
+    isolated(
+        "tests::p2_proposal_skips_a_port_an_instance_holds",
+        crate::manager::service::p2_proposal_skips_a_port_an_instance_holds_e2e,
+    );
+}
+
+#[test]
+fn p2_proposal_skips_the_web_service_port() {
+    isolated(
+        "tests::p2_proposal_skips_the_web_service_port",
+        crate::manager::service::p2_proposal_skips_the_web_service_port_e2e,
+    );
+}
+
+#[test]
+fn p2_proposal_skips_the_gateway_port() {
+    isolated(
+        "tests::p2_proposal_skips_the_gateway_port",
+        crate::manager::service::p2_proposal_skips_the_gateway_port_e2e,
+    );
+}
+
+#[test]
+fn p2_a_full_range_refuses_no_free_port() {
+    isolated(
+        "tests::p2_a_full_range_refuses_no_free_port",
+        crate::manager::service::p2_a_full_range_refuses_no_free_port_e2e,
+    );
+}
+
+#[test]
+fn p2_a_bad_engine_ports_refuses_the_proposal_with_its_value() {
+    isolated(
+        "tests::p2_a_bad_engine_ports_refuses_the_proposal_with_its_value",
+        crate::manager::service::p2_a_bad_engine_ports_refuses_the_proposal_with_its_value_e2e,
+    );
+}
+
+#[test]
+fn p2_a_bad_engine_ports_leaves_an_explicit_port_working() {
+    isolated(
+        "tests::p2_a_bad_engine_ports_leaves_an_explicit_port_working",
+        crate::manager::service::p2_a_bad_engine_ports_leaves_an_explicit_port_working_e2e,
+    );
+}
+
+#[test]
+fn p2_an_unreadable_manager_ini_refuses_the_proposal_as_io() {
+    isolated(
+        "tests::p2_an_unreadable_manager_ini_refuses_the_proposal_as_io",
+        crate::manager::service::p2_an_unreadable_manager_ini_refuses_the_proposal_as_io_e2e,
+    );
+}
+
+#[test]
+fn p2_an_explicit_port_outside_the_range_is_created() {
+    isolated(
+        "tests::p2_an_explicit_port_outside_the_range_is_created",
+        crate::manager::service::p2_an_explicit_port_outside_the_range_is_created_e2e,
+    );
+}
+
+#[test]
+fn p2_a_component_port_on_another_address_is_refused_on_create() {
+    isolated(
+        "tests::p2_a_component_port_on_another_address_is_refused_on_create",
+        crate::manager::service::p2_a_component_port_on_another_address_is_refused_on_create_e2e,
+    );
+}
+
+#[test]
+fn p2_the_gateways_port_on_another_address_is_refused_on_create() {
+    isolated(
+        "tests::p2_the_gateways_port_on_another_address_is_refused_on_create",
+        crate::manager::service::p2_the_gateways_port_on_another_address_is_refused_on_create_e2e,
+    );
+}
+
+#[test]
+fn p2_a_component_port_on_another_address_is_refused_on_set_address() {
+    isolated(
+        "tests::p2_a_component_port_on_another_address_is_refused_on_set_address",
+        crate::manager::service::p2_a_component_port_on_another_address_is_refused_on_set_address_e2e,
+    );
+}
+
+#[test]
+fn p2_a_server_file_save_on_another_address_keeps_the_rule() {
+    isolated(
+        "tests::p2_a_server_file_save_on_another_address_keeps_the_rule",
+        crate::manager::service::p2_a_server_file_save_on_another_address_keeps_the_rule_e2e,
+    );
+}
+
+#[test]
+fn p2_an_instance_already_on_a_component_port_is_left_as_it_is() {
+    isolated(
+        "tests::p2_an_instance_already_on_a_component_port_is_left_as_it_is",
+        crate::manager::service::p2_an_instance_already_on_a_component_port_is_left_as_it_is_e2e,
+    );
+}
+
+#[test]
+fn p2_the_gateways_port_on_another_address_is_refused_on_set_address() {
+    isolated(
+        "tests::p2_the_gateways_port_on_another_address_is_refused_on_set_address",
+        crate::manager::service::p2_the_gateways_port_on_another_address_is_refused_on_set_address_e2e,
+    );
+}
+
+#[test]
+fn p2_a_hostname_only_set_address_on_a_component_port_is_refused() {
+    isolated(
+        "tests::p2_a_hostname_only_set_address_on_a_component_port_is_refused",
+        crate::manager::service::p2_a_hostname_only_set_address_on_a_component_port_is_refused_e2e,
+    );
+}
+
+#[test]
+fn p2_a_wildcard_v4_bff_listen_refuses_its_port_on_create() {
+    isolated(
+        "tests::p2_a_wildcard_v4_bff_listen_refuses_its_port_on_create",
+        crate::manager::service::p2_a_wildcard_v4_bff_listen_refuses_its_port_on_create_e2e,
+    );
+}
+
+#[test]
+fn p2_a_wildcard_v6_bff_listen_refuses_its_port_on_create() {
+    isolated(
+        "tests::p2_a_wildcard_v6_bff_listen_refuses_its_port_on_create",
+        crate::manager::service::p2_a_wildcard_v6_bff_listen_refuses_its_port_on_create_e2e,
+    );
+}
+
+#[test]
+fn p2_an_unreadable_bff_ini_holds_nothing() {
+    isolated(
+        "tests::p2_an_unreadable_bff_ini_holds_nothing",
+        crate::manager::service::p2_an_unreadable_bff_ini_holds_nothing_e2e,
+    );
+}
+
+#[test]
+fn p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held() {
+    isolated(
+        "tests::p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held",
+        crate::manager::service::p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held_e2e,
     );
 }

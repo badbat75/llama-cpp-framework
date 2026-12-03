@@ -426,13 +426,6 @@ const BACKUP_SUFFIX: &str = ".2.99.0";
 /// accept.
 const ENGINE: &str = "llama.cpp";
 
-/// The port a new instance starts looking for: the node's first instance port,
-/// the one a node holding nothing from here up is given. Every port of the
-/// node's bindings belongs to an instance it runs or to the web service, so a
-/// create walks up from here until it finds one nothing holds
-/// ([`proposed_port`]).
-const FIRST_PROPOSED_PORT: u16 = 8581;
-
 /// The most draws one create of the id source of production answers: the same
 /// bound the bff puts on its session-id source, so a source that cannot answer
 /// stops instead of running on. The bound is per create, not per manager: a
@@ -460,10 +453,6 @@ pub(crate) fn os_key_random() -> impl Fn() -> Option<[u8; 32]> + Send + Sync {
         getrandom::fill(&mut bytes).ok().map(|()| bytes)
     }
 }
-
-/// The last port a new instance is looked for at: the highest a socket carries.
-/// The walk of [`proposed_port`] runs from [`FIRST_PROPOSED_PORT`] to here.
-const LAST_PROPOSED_PORT: u16 = u16::MAX;
 
 /// The `models_max` of the pool checks: the `load-on-startup` count is judged
 /// per instance, against that instance's own `ModelsMax` and its own render,
@@ -1239,10 +1228,6 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// answers `truncated` ([`MODELS_WALK_MAX_ENTRIES`], lowered by
     /// [`Self::with_walk_max_entries`]).
     walk_max_entries: usize,
-    /// The bounds of the port walk of [`Manager::create_instance`]:
-    /// [`FIRST_PROPOSED_PORT`] ..= [`LAST_PROPOSED_PORT`], narrowed by
-    /// [`Self::with_port_search`].
-    port_search: (u16, u16),
     /// The 4 random bytes of one id draw (UL1b, "Amendment: generated ids,
     /// instances named by label or engine:port"): `None` is the source running
     /// out, which refuses the create with no byte written. The default is the
@@ -1286,7 +1271,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             action_log: Box::new(NoActionLog),
             notes: Box::new(StderrNotes),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
-            port_search: (FIRST_PROPOSED_PORT, LAST_PROPOSED_PORT),
             // The id source of `CreateInstance`: the OS source, so a
             // built manager draws ids. A test injects a scripted one with
             // [`Self::with_id_random`].
@@ -1349,14 +1333,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// visited, in place of [`MODELS_WALK_MAX_ENTRIES`].
     pub fn with_walk_max_entries(mut self, entries: usize) -> Self {
         self.walk_max_entries = entries;
-        self
-    }
-
-    /// This manager proposing the port of a new instance only inside
-    /// `first ..= last`, in place of [`FIRST_PROPOSED_PORT`] ..=
-    /// [`LAST_PROPOSED_PORT`].
-    pub fn with_port_search(mut self, first: u16, last: u16) -> Self {
-        self.port_search = (first, last);
         self
     }
 
@@ -3298,7 +3274,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// a record no longer holding `revision` is [`ManagerError::Changed`], a
     /// port outside [`pai_core::checks::PORT`] is the keyed
     /// `not-whole-number-in-range`, a host carrying a control character is
-    /// [`ManagerError::UnresolvableHost`], and an address another instance or
+    /// [`ManagerError::UnresolvableHost`], a port the web service or the gateway
+    /// holds is [`ManagerError::AddressInUse`] naming the service whatever the
+    /// address ([`component_port_taken`]), and an address another instance or
     /// the web service holds is [`ManagerError::AddressInUse`] naming who holds it
     /// ([`Self::check_binding`], the instance itself out of the walk: it moves
     /// its own address). The instance's render is written from what is on disk.
@@ -3358,6 +3336,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             cfg.port = Some(port);
             let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+            component_port_taken(u16::try_from(port).ok())?;
             self.check_binding(&mine, |id| id == instance)?;
             // The port of an engine belongs to one instance of the node,
             // whatever the host (UL1b, "Amendment: generated ids",
@@ -3539,8 +3518,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// `Hostname` or a `Port` in its section is out too, because it binds an
     /// address of its own: that is why any number of instances may run one
     /// instance profile, each on a port of its own), and the port the node
-    /// proposes ([`proposed_port`]), a node holding every port of its range
-    /// refused `no-free-port`. Then, in this order: its render
+    /// proposes ([`proposed_port`]) from the range of `[Node] EnginePorts` in
+    /// `manager.ini` (a value that is no range, `engine-ports-invalid`; a file
+    /// that cannot be read, `Io`; both only when no port is named), a node
+    /// holding every port of its range refused `no-free-port`; a port named
+    /// that the web service or the gateway holds is `AddressInUse`, whatever
+    /// the address, and one outside the range is made. Then, in this order: its render
     /// `models@<id>.ini`, of the pool as it is on
     /// disk; and the record last, naming the instance profile and
     /// carrying the `Port` proposed and no `Hostname`, so the profile's bind
@@ -3701,6 +3684,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 ));
             }
             let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+            component_port_taken(given)?;
             // The profile's address is judged against the instances that bind
             // it, the ones taking their address from a server profile. An
             // instance with a `Hostname` or a `Port` in its record section binds
@@ -3714,7 +3698,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // named, the create proposes the node's lowest free one.
             let port = match given {
                 Some(given) => given,
-                None => proposed_port(&record, self.port_search.0, self.port_search.1)?,
+                None => {
+                    let node = match std::fs::read_to_string(crate::paths::manager_ini()) {
+                        Ok(text) => text,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                        Err(e) => return Err(io(e)),
+                    };
+                    let range = pai_core::node_config::engine_ports(&node)
+                        .map_err(ManagerError::Invalid)?;
+                    proposed_port(&record, range)?
+                }
             };
             self.port_taken_by_engine(&record, id, engine, port)?;
             // UL1b: the id, drawn after every check that can refuse, so a
@@ -3743,7 +3736,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // of the other sections included, stays as it was. The new instance
             // is given an address of the node's own, never the address of the
             // server profile it runs, which several instances share: the first
-            // port from [`FIRST_PROPOSED_PORT`] up that no section of the record
+            // port of the engines' range that no section of the record
             // holds, or the port the new verb named. `SetInstanceAddress` is the
             // verb that moves it later.
             //
@@ -5677,21 +5670,26 @@ fn append_record(
 }
 
 /// The port [`create_instance`](Manager::create_instance) gives a new instance:
-/// the first port of `first ..= last` the node holds nothing on. The ports the
-/// node holds are read from the record text `record` itself: every section's
+/// the first port of `range` (the engines' range, `[Node] EnginePorts`) the
+/// node holds nothing on. The ports the node holds are read from the record text `record` itself: every section's
 /// `Port` key, and beside it the address of every instance the record names
 /// with an id the manager accepts ([`crate::paths::instance_ids`]), read as its
 /// launch reads it ([`instance_cfg`]: the server profile's, with the record's
 /// `Hostname` and `Port` over it), so an instance whose section names no `Port`
 /// holds its server profile's port, and the web service's own `Listen` port
-/// ([`pai_core::bff_cfg::listen`]). The record's own sections are walked
+/// ([`pai_core::bff_cfg::listen`]) and the gateway's
+/// ([`pai_core::gateway_cfg::listen`]). The record's own sections are walked
 /// because a port a section carries is held whatever the section can read as: a
 /// section whose profile names no file has no config to read, and its `Port`
 /// says the port it holds (`ARCHITECTURE.md`, "Amendment: generated ids",
 /// "Uniqueness"). A port outside the range is no answer, so a node holding
 /// every port of it is refused `no-free-port`, naming the two ends of the range
-/// it walked; the walk is bounded by `last`, it never runs past it.
-fn proposed_port(record: &str, first: u16, last: u16) -> Result<u16, ManagerError> {
+/// it walked; the walk never leaves `range`.
+fn proposed_port(
+    record: &str,
+    mut range: std::ops::RangeInclusive<u16>,
+) -> Result<u16, ManagerError> {
+    let (first, last) = (*range.start(), *range.end());
     let mut held: Vec<u16> = Vec::new();
     for section in pai_core::ini::parse_sections(record) {
         if let Some(held_port) = record_key(record, &section.id, "Port") {
@@ -5716,14 +5714,29 @@ fn proposed_port(record: &str, first: u16, last: u16) -> Result<u16, ManagerErro
     if let Some(addr) = pai_core::gateway_cfg::listen() {
         held.push(addr.port());
     }
-    (first..=last)
-        .find(|port| !held.contains(port))
-        .ok_or_else(|| {
-            ManagerError::Invalid(pai_core::checks::Refusal {
-                key: "no-free-port",
-                values: vec![first.to_string(), last.to_string()],
-            })
+    range.find(|port| !held.contains(port)).ok_or_else(|| {
+        ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "no-free-port",
+            values: vec![first.to_string(), last.to_string()],
         })
+    })
+}
+
+/// A port a component of the framework holds, the web service's or the
+/// gateway's, is refused whatever the address (ARCHITECTURE.md "Default TCP
+/// ports"): [`ManagerError::AddressInUse`] naming the service. `None`, a port
+/// that is no socket's, holds nothing.
+fn component_port_taken(port: Option<u16>) -> Result<(), ManagerError> {
+    let Some(port) = port else {
+        return Ok(());
+    };
+    if pai_core::bff_cfg::listen().is_some_and(|addr| addr.port() == port) {
+        return Err(ManagerError::AddressInUse(BFF_NAME.to_string()));
+    }
+    if pai_core::gateway_cfg::listen().is_some_and(|addr| addr.port() == port) {
+        return Err(ManagerError::AddressInUse(GATEWAY_NAME.to_string()));
+    }
+    Ok(())
 }
 
 /// `engine` if this manager serves it ([`ENGINE`], the one engine of a node),

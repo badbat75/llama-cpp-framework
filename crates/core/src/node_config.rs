@@ -45,6 +45,31 @@ pub struct ModelsDirReason {
     pub value: String,
 }
 
+/// The trimmed value of `key` in `manager.ini`'s `[Node]` section, the first
+/// such line, or `None` when the section or the key is missing.
+fn node_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let mut in_node = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            in_node = name.trim().eq_ignore_ascii_case("Node");
+            continue;
+        }
+        if !in_node || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, rest)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case(key) {
+                return Some(rest.trim());
+            }
+        }
+    }
+    None
+}
+
 /// Resolve `manager.ini`'s text: the `[Node] ModelsDir` value when it is an
 /// absolute path, refused (and the default answered) when it is relative, empty
 /// or holds a `;`, and the default with no reason when the section or key is
@@ -60,29 +85,7 @@ pub fn parse_models_dir(text: &str) -> NodeModelsDir {
 /// `[Node] ModelsDir` key (a missing section or key), and the resolved value
 /// otherwise, a refused one included.
 pub fn models_dir_setting(text: &str) -> Option<NodeModelsDir> {
-    let mut in_node = false;
-    let mut value = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(name) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            in_node = name.trim().eq_ignore_ascii_case("Node");
-            continue;
-        }
-        if !in_node || line.starts_with(';') || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, rest)) = line.split_once('=') else {
-            continue;
-        };
-        if key.trim().eq_ignore_ascii_case("ModelsDir") {
-            value = Some(rest.trim().to_string());
-            break;
-        }
-    }
-    let value = value?;
+    let value = node_key(text, "ModelsDir")?.to_string();
     if value.is_empty() || value.contains(';') || !PathBuf::from(&value).is_absolute() {
         return Some(NodeModelsDir {
             dir: crate::paths::default_models_dir(),
@@ -96,6 +99,39 @@ pub fn models_dir_setting(text: &str) -> Option<NodeModelsDir> {
         dir: PathBuf::from(value),
         reason: None,
     })
+}
+
+/// The range of the engines' instances when `manager.ini` names none.
+pub const DEFAULT_ENGINE_PORTS: std::ops::RangeInclusive<u16> = 23620..=23699;
+
+/// `[Node] EnginePorts` of `manager.ini`: the range the engines' instances take
+/// their ports from (ARCHITECTURE.md "Default TCP ports"). No key, the default
+/// range; a value that is not two ports from 1024 up joined by `-`, the first
+/// not above the last, is refused with `engine-ports-invalid` and the value.
+pub fn engine_ports(text: &str) -> Result<std::ops::RangeInclusive<u16>, crate::checks::Refusal> {
+    let value = node_key(text, "EnginePorts");
+    let Some(value) = value else {
+        return Ok(DEFAULT_ENGINE_PORTS);
+    };
+    let port = |part: &str| {
+        let part = part.trim();
+        let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        part.parse::<u16>().ok().filter(|p| digits && *p >= 1024)
+    };
+    match value.split_once('-') {
+        Some((first, last)) => match (port(first), port(last)) {
+            (Some(first), Some(last)) if first <= last => Ok(first..=last),
+            _ => Err(engine_ports_invalid(value)),
+        },
+        None => Err(engine_ports_invalid(value)),
+    }
+}
+
+fn engine_ports_invalid(value: &str) -> crate::checks::Refusal {
+    crate::checks::Refusal {
+        key: "engine-ports-invalid",
+        values: vec![value.to_string()],
+    }
 }
 
 /// The fill of UL0's migration, over the server profiles' folders and the id of

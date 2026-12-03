@@ -14,7 +14,7 @@ mod tests;
 /// The address the gateway listens at when its file says nothing.
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::new(
     std::net::Ipv4Addr::LOCALHOST,
-    8591,
+    23600,
 ));
 
 /// The one section the file may hold.

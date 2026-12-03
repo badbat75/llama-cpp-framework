@@ -2743,3 +2743,50 @@ fn model_profile_checks_accept_every_value_llama_server_takes_for_a_flag() {
     );
     assert_eq!(models_file(&text, "", "", Some(1)), Ok(()));
 }
+
+// ── P2: the engines' port range refusals (ARCHITECTURE.md "Default TCP ports") ──
+
+/// P2: `engine-ports-invalid` is a key of [`KEYS`], in `cli.toml` with one
+/// placeholder, and its text shows the value refused and the key to fix
+/// (`EnginePorts`, the name the user writes in `manager.ini`).
+#[test]
+fn p2_engine_ports_invalid_is_a_keyed_refusal_whose_text_shows_the_value() {
+    assert!(
+        KEYS.contains(&"engine-ports-invalid"),
+        "engine-ports-invalid missing from checks::KEYS"
+    );
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    let text = cli
+        .get("engine-ports-invalid")
+        .expect("engine-ports-invalid missing from cli.toml");
+    assert_eq!(placeholders(text), 1, "cli.toml: {text:?}");
+    let refusal = Refusal {
+        key: "engine-ports-invalid",
+        values: vec!["9-8".to_string()],
+    };
+    let shown = refusal.text();
+    assert!(shown.contains("9-8"), "the text shows the value: {shown:?}");
+    assert!(
+        shown.contains("EnginePorts"),
+        "the text names the key to fix: {shown:?}"
+    );
+}
+
+/// P2: the `no-free-port` text of a full range names the range's two ends and
+/// the key that sets it, `EnginePorts` (it named "at or above" the old walk).
+#[test]
+fn p2_no_free_port_text_names_the_range_and_the_key() {
+    let refusal = Refusal {
+        key: "no-free-port",
+        values: vec!["23620".to_string(), "23699".to_string()],
+    };
+    let shown = refusal.text();
+    assert!(
+        shown.contains("23620") && shown.contains("23699"),
+        "the text names both ends: {shown:?}"
+    );
+    assert!(
+        shown.contains("EnginePorts"),
+        "the text names the key that sets the range: {shown:?}"
+    );
+}

@@ -27,7 +27,7 @@ fn gw3b_an_absent_gateway_ini_gives_the_default_listen_and_the_manager() {
     assert_eq!(config.listen, DEFAULT_LISTEN);
     assert_eq!(
         config.listen,
-        "127.0.0.1:8591".parse::<SocketAddr>().unwrap()
+        "127.0.0.1:23600".parse::<SocketAddr>().unwrap()
     );
     assert_eq!(config.source, ConfigSource::Manager);
 }

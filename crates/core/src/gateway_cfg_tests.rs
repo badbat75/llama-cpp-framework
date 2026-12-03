@@ -3,7 +3,7 @@ use super::*;
 /// The shipped default address, written out (not the constant, which a test
 /// of the constant would not pin).
 fn default_listen() -> SocketAddr {
-    "127.0.0.1:8591".parse().expect("address")
+    "127.0.0.1:23600".parse().expect("address")
 }
 
 /// A `ConfigError` naming `[section]` and `key`.
@@ -14,7 +14,7 @@ fn refused(section: &str, key: &str) -> ConfigError {
     }
 }
 
-/// GW1: a `gateway.ini` with no `[Gateway]` section listens at 127.0.0.1:8591.
+/// GW1: a `gateway.ini` with no `[Gateway]` section listens at 127.0.0.1:23600.
 #[test]
 fn gw1_gateway_listen_defaults_without_a_section() {
     let config = parse("").expect("an empty file parses");
@@ -199,4 +199,21 @@ fn gw1_a_line_without_an_equals_sign_does_not_reach_the_error() {
             "the line's text is in the error: {shown}"
         );
     }
+}
+
+/// P1 (ARCHITECTURE.md "Default TCP ports"): the gateway's code default is 23600,
+/// the port the engines' range (23620 and up) never reaches. The constant and the
+/// parse of an empty file both answer it.
+#[test]
+fn p1_the_gateway_listens_at_23600_when_its_file_says_nothing() {
+    assert_eq!(
+        DEFAULT_LISTEN,
+        default_listen(),
+        "the constant is 127.0.0.1:23600"
+    );
+    assert_eq!(
+        parse("").expect("an empty file parses").listen,
+        "127.0.0.1:23600".parse::<SocketAddr>().expect("address"),
+        "no gateway.ini text: the default address"
+    );
 }

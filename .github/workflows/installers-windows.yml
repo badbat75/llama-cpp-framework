@@ -248,13 +248,57 @@ jobs:
             $want = [int]$wanted[$identity]
             if (($mask -band $want) -ne $want) { throw "$identity lacks $($wanted[$identity]) on $models (mask $mask)" }
           }
+          $bffIni = "$env:ProgramData\private-ai\config\bff.ini"
+          function Assert-BffIniAcl {
+            if (-not (Test-Path -LiteralPath $bffIni)) { throw "no bff.ini at $bffIni" }
+            icacls $bffIni
+            if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE on $bffIni" }
+            $acl = Get-Acl -LiteralPath $bffIni
+            if (-not $acl.AreAccessRulesProtected) { throw 'bff.ini inherits from config\' }
+            $fr = [System.Security.AccessControl.FileSystemRights]
+            $writeBits = [int]($fr::WriteData -bor $fr::AppendData -bor $fr::WriteExtendedAttributes -bor $fr::WriteAttributes -bor $fr::Delete -bor $fr::ChangePermissions -bor $fr::TakeOwnership)
+            $wanted = @{
+              'NT AUTHORITY\SYSTEM'     = $fr::FullControl
+              'BUILTIN\Administrators'  = $fr::FullControl
+              'NT SERVICE\ALL SERVICES' = $fr::Read
+              'BUILTIN\Users'           = $fr::Read
+            }
+            foreach ($identity in $wanted.Keys) {
+              $mask = 0
+              foreach ($rule in $acl.Access) {
+                if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -eq $identity) { $mask = $mask -bor [int]$rule.FileSystemRights }
+              }
+              $want = [int]$wanted[$identity]
+              if (($mask -band $want) -ne $want) { throw "$identity lacks $($wanted[$identity]) on bff.ini (mask $mask)" }
+              if ($identity -in 'NT SERVICE\ALL SERVICES', 'BUILTIN\Users' -and ($mask -band $writeBits) -ne 0) { throw "$identity can write bff.ini (mask $mask)" }
+            }
+            foreach ($rule in $acl.Access) {
+              if ($rule.AccessControlType -eq 'Allow' -and ([int]$rule.FileSystemRights -band $writeBits) -ne 0 -and $rule.IdentityReference.Value -notin 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators') { throw "$($rule.IdentityReference.Value) can write bff.ini" }
+            }
+          }
+          Assert-BffIniAcl
+          if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Listen = 127.0.0.1:23601' -Quiet)) { throw 'the first install did not write Listen = 127.0.0.1:23601 into bff.ini' }
+          # A plain local user, not an administrator, reads it (config\ gives users
+          # no ACE of its own: the file's does it, and `pai web` reads it as the
+          # signed-in user).
+          $plain = 'ci-plain-user'
+          $secret = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          New-LocalUser -Name $plain -Password (ConvertTo-SecureString $secret -AsPlainText -Force) | Out-Null
+          try {
+            $cred = New-Object System.Management.Automation.PSCredential($plain, (ConvertTo-SecureString $secret -AsPlainText -Force))
+            $read = "try { [void][System.IO.File]::ReadAllText('$bffIni'); exit 0 } catch { exit 3 }"
+            $u = Start-Process powershell.exe -Credential $cred -WorkingDirectory "$env:SystemRoot\System32" -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $read
+            if ($u.ExitCode -ne 0) { throw "the plain local user $plain cannot read bff.ini (exit $($u.ExitCode))" }
+          } finally {
+            Remove-LocalUser -Name $plain -ErrorAction SilentlyContinue
+          }
           # The web UI's root answers without a session (the sign-in page); every
           # API route answers 401 session-required until someone signs in, and the
           # runner has no password of a pai member.
           $root = $null
           foreach ($try in 1..15) {
             try {
-              $root = Invoke-WebRequest 'http://127.0.0.1:8590/' -UseBasicParsing -SkipHttpErrorCheck
+              $root = Invoke-WebRequest 'http://127.0.0.1:23601/' -UseBasicParsing -SkipHttpErrorCheck
               if ($root.StatusCode -eq 200) { break }
             } catch { }
             Start-Sleep -Seconds 2
@@ -264,9 +308,9 @@ jobs:
           $toml = Get-Content Cargo.toml -Raw
           if ($toml -notmatch '(?ms)^\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"') { throw 'no [workspace.package] version in Cargo.toml' }
           if (($paiVersion -split '\s+')[-1] -ne $Matches[1]) { throw "pai.exe --version says '$paiVersion', Cargo.toml '$($Matches[1])'" }
-          $versionRoute = Invoke-WebRequest 'http://127.0.0.1:8590/api/version' -UseBasicParsing -SkipHttpErrorCheck
+          $versionRoute = Invoke-WebRequest 'http://127.0.0.1:23601/api/version' -UseBasicParsing -SkipHttpErrorCheck
           if ($versionRoute.StatusCode -ne 401 -or $versionRoute.Content -notmatch 'session-required') { throw "the version route answered $($versionRoute.StatusCode) with no session: $($versionRoute.Content)" }
-          $instancesRoute = Invoke-WebRequest 'http://127.0.0.1:8590/api/instances' -UseBasicParsing -SkipHttpErrorCheck
+          $instancesRoute = Invoke-WebRequest 'http://127.0.0.1:23601/api/instances' -UseBasicParsing -SkipHttpErrorCheck
           if ($instancesRoute.StatusCode -ne 401 -or $instancesRoute.Content -notmatch 'session-required') { throw "the instances route answered $($instancesRoute.StatusCode) with no session: $($instancesRoute.Content)" }
           # The framework's MSI creates the local group pai (its util:Group),
           # whose members the manager lets write the server and preset files.
@@ -317,6 +361,10 @@ jobs:
           Remove-Item -LiteralPath "$config\instance-profiles.ini"
           Remove-Item -LiteralPath "$config\instances.ini"
           Add-Content -LiteralPath $serverFile -Value $marker
+          # A bff.ini the administrator changed is never touched by a repair.
+          $bffIni = "$env:ProgramData\private-ai\config\bff.ini"
+          $bffChanged = "[Bff]`r`nListen = 127.0.0.1:23611`r`n"
+          Set-Content -LiteralPath $bffIni -Value $bffChanged -NoNewline
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$ll`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-llama.cpp.log`""
           if ($p.ExitCode -ne 0) { throw "the repair of llama.cpp exited $($p.ExitCode)" }
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/fecmus `"$fw`" /qn /norestart /l*v `"$PWD\build\windows\ci-repair-framework.log`""
@@ -329,6 +377,61 @@ jobs:
           if (-not (Test-Path "$config\instances.ini")) { throw 'the repair did not restore the deleted instances.ini' }
           if (-not (Select-String -LiteralPath $serverFile -SimpleMatch $marker -Quiet)) { throw 'the repair overwrote the changed server profile file' }
           if (Test-Path "$env:ProgramData\llama.cpp\instances.running") { throw 'the repair left ProgramData\llama.cpp\instances.running' }
+          # The repair is a reinstall of a standing product: it restores a deleted
+          # bff.ini but never overwrites one (NeverOverwrite), so the changed
+          # address stays and the restarted web service listens on it.
+          if ((Get-Content -LiteralPath $bffIni -Raw) -ne $bffChanged) { throw 'the repair changed bff.ini' }
+          $root = $null
+          foreach ($try in 1..15) {
+            try {
+              $root = Invoke-WebRequest 'http://127.0.0.1:23611/' -UseBasicParsing -SkipHttpErrorCheck
+              if ($root.StatusCode -eq 200) { break }
+            } catch { }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $root -or $root.StatusCode -ne 200) { throw "after the repair the web UI root does not answer 200 on the changed 23611 (status '$($root.StatusCode)')" }
+          # Back to the installed address; the web service follows it.
+          Set-Content -LiteralPath $bffIni -Value "[Bff]`r`nListen = 127.0.0.1:23601`r`n" -NoNewline
+          Restart-Service private-ai-bff
+          (Get-Service private-ai-bff).WaitForStatus('Running', '00:00:30')
+          $root = $null
+          foreach ($try in 1..15) {
+            try {
+              $root = Invoke-WebRequest 'http://127.0.0.1:23601/' -UseBasicParsing -SkipHttpErrorCheck
+              if ($root.StatusCode -eq 200) { break }
+            } catch { }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $root -or $root.StatusCode -ne 200) { throw "the web UI root does not answer 200 on 23601 again (status '$($root.StatusCode)')" }
+          # The file's own ACL survives the repair.
+          function Assert-BffIniAcl {
+            if (-not (Test-Path -LiteralPath $bffIni)) { throw "no bff.ini at $bffIni" }
+            icacls $bffIni
+            if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE on $bffIni" }
+            $acl = Get-Acl -LiteralPath $bffIni
+            if (-not $acl.AreAccessRulesProtected) { throw 'bff.ini inherits from config\' }
+            $fr = [System.Security.AccessControl.FileSystemRights]
+            $writeBits = [int]($fr::WriteData -bor $fr::AppendData -bor $fr::WriteExtendedAttributes -bor $fr::WriteAttributes -bor $fr::Delete -bor $fr::ChangePermissions -bor $fr::TakeOwnership)
+            $wanted = @{
+              'NT AUTHORITY\SYSTEM'     = $fr::FullControl
+              'BUILTIN\Administrators'  = $fr::FullControl
+              'NT SERVICE\ALL SERVICES' = $fr::Read
+              'BUILTIN\Users'           = $fr::Read
+            }
+            foreach ($identity in $wanted.Keys) {
+              $mask = 0
+              foreach ($rule in $acl.Access) {
+                if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -eq $identity) { $mask = $mask -bor [int]$rule.FileSystemRights }
+              }
+              $want = [int]$wanted[$identity]
+              if (($mask -band $want) -ne $want) { throw "$identity lacks $($wanted[$identity]) on bff.ini (mask $mask)" }
+              if ($identity -in 'NT SERVICE\ALL SERVICES', 'BUILTIN\Users' -and ($mask -band $writeBits) -ne 0) { throw "$identity can write bff.ini (mask $mask)" }
+            }
+            foreach ($rule in $acl.Access) {
+              if ($rule.AccessControlType -eq 'Allow' -and ([int]$rule.FileSystemRights -band $writeBits) -ne 0 -and $rule.IdentityReference.Value -notin 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators') { throw "$($rule.IdentityReference.Value) can write bff.ini" }
+            }
+          }
+          Assert-BffIniAcl
           # The repairs leave the local group pai and the runner's membership in it.
           Get-LocalGroupMember -Group pai -Member $env:USERNAME
 
@@ -367,10 +470,10 @@ jobs:
           $marked = @(Get-ChildItem -LiteralPath "$env:ProgramData\llama.cpp\config" -Filter 'server@*.ini' | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch '; ci-repair-marker' -Quiet })
           if ($marked.Count -lt 1) { throw 'no server profile file holds the repair marker' }
           $serverFile = $marked[0].FullName
-          # Nothing writes into ProgramData\private-ai\config on the runner, and
-          # Windows Installer removes an empty folder: a file of the user's
-          # there must survive both uninstalls.
-          Set-Content -LiteralPath "$env:ProgramData\private-ai\config\bff.ini" -Value '[Bff]'
+          # The first install wrote bff.ini (Permanent): it must survive both
+          # uninstalls with its content.
+          $bffIni = "$env:ProgramData\private-ai\config\bff.ini"
+          $bffBefore = Get-Content -LiteralPath $bffIni -Raw
           $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/x `"$fw`" /qn /norestart /l*v `"$PWD\build\windows\ci-uninstall-framework.log`""
           if ($p.ExitCode -ne 0) { throw "the uninstall of the framework exited $($p.ExitCode)" }
           # The framework's uninstall removes what it installed, before the engine's runs.
@@ -399,7 +502,9 @@ jobs:
             if (Test-Path $key) { throw "$key is still there" }
           }
           # A silent uninstall keeps the machine data trees.
-          if (-not (Test-Path -LiteralPath "$env:ProgramData\private-ai\config\bff.ini")) { throw 'ProgramData\private-ai\config\bff.ini is gone' }
+          if (-not (Test-Path -LiteralPath $bffIni)) { throw 'ProgramData\private-ai\config\bff.ini is gone' }
+          if ((Get-Content -LiteralPath $bffIni -Raw) -ne $bffBefore) { throw 'the uninstalls changed bff.ini' }
+          if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Listen = 127.0.0.1:23601' -Quiet)) { throw 'bff.ini lost its Listen line' }
           foreach ($file in (Split-Path -Leaf $serverFile), 'models.ini') {
             if (-not (Test-Path "$env:ProgramData\llama.cpp\config\$file")) { throw "ProgramData\llama.cpp\config\$file is gone" }
           }

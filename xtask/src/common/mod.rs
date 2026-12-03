@@ -26,3 +26,9 @@ pub mod ui;
 pub mod util;
 pub mod version;
 pub mod versions_share;
+
+/// The web UI's address a first install writes into `bff.ini` (the code's own
+/// default for a file with no `Listen` stays what it was, so an upgrade moves
+/// nothing: ARCHITECTURE.md "Default TCP ports").
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub const INSTALL_LISTEN: &str = "127.0.0.1:23601";

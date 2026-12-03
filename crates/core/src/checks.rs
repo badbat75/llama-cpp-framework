@@ -67,6 +67,7 @@ pub const KEYS: &[&str] = &[
     "instance-profile-model-listed",
     "no-instance-profile-model",
     "no-free-port",
+    "engine-ports-invalid",
     "profile-bad-name",
     "profile-name-taken",
     "hf-token-invalid",
@@ -185,6 +186,7 @@ impl Refusal {
                 strings::fill("no-instance-profile-model", &[&v(0), &v(1)])
             }
             "no-free-port" => strings::fill("no-free-port", &[&v(0), &v(1)]),
+            "engine-ports-invalid" => strings::fill("engine-ports-invalid", &[&v(0)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
             "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
             "hf-token-invalid" => strings::t("hf-token-invalid"),
@@ -1105,7 +1107,7 @@ pub const LABEL_MAX: usize = 64;
 /// cuts a value at one of those). The key lives on one line of
 /// `instances.ini`, so a control character is a second line. The trimmed
 /// text must also not have the display fallback form `<engine> :<digits>`,
-/// so a label never reads as another instance's `llama.cpp :8581` display
+/// so a label never reads as another instance's `llama.cpp :23620` display
 /// (ARCHITECTURE.md, "Amendment: generated ids, instances named by label or
 /// engine:port", the uniqueness of the fallback name). Each refusal carries
 /// the trimmed text, the one the file would have held.

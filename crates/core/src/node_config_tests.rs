@@ -1,4 +1,4 @@
-use super::{fill_folder, models_dir_setting, parse_models_dir, ServerProfileFolder};
+use super::{engine_ports, fill_folder, models_dir_setting, parse_models_dir, ServerProfileFolder};
 use crate::paths::{self, default_models_dir};
 use crate::strings;
 use std::path::PathBuf;
@@ -287,4 +287,110 @@ fn fill_uses_the_given_old_folder_not_the_engine_default() {
     let fill = fill_folder(&profiles, "edge", &old).expect("something to fill");
     assert_eq!(fill.dir, old);
     assert_ne!(fill.dir, paths::instance_models_dir());
+}
+
+// ── P1: `[Node] EnginePorts`, the engines' port range (ARCHITECTURE.md "Default TCP ports") ──
+
+/// The range a `[Node] EnginePorts` value gives, or its refusal.
+fn ports_of(value: &str) -> Result<std::ops::RangeInclusive<u16>, crate::checks::Refusal> {
+    engine_ports(&format!("[Node]\nEnginePorts = {value}\n"))
+}
+
+#[test]
+fn p1_an_absent_engine_ports_key_is_the_default_range() {
+    assert_eq!(
+        engine_ports(""),
+        Ok(23620..=23699),
+        "no manager.ini text: the default range"
+    );
+    assert_eq!(
+        engine_ports("[Node]\nModelsDir = /srv/models\n"),
+        Ok(23620..=23699),
+        "a [Node] section with no EnginePorts key: the default range"
+    );
+}
+
+#[test]
+fn p1_engine_ports_is_two_ports_joined_by_a_dash() {
+    assert_eq!(ports_of("23620-23699"), Ok(23620..=23699));
+}
+
+#[test]
+fn p1_spaces_around_the_engine_ports_are_allowed() {
+    assert_eq!(ports_of(" 23620 - 23699 "), Ok(23620..=23699));
+}
+
+#[test]
+fn p1_the_bounds_1024_and_65535_are_accepted_and_a_one_port_range_is_a_range() {
+    assert_eq!(ports_of("1024-1024"), Ok(1024..=1024));
+    assert_eq!(ports_of("65535-65535"), Ok(65535..=65535));
+}
+
+#[test]
+fn p1_a_value_that_is_no_valid_range_is_refused_with_its_value() {
+    for value in [
+        "0-5",
+        "1023-2000",
+        "9-8",
+        "a-b",
+        "23620",
+        "",
+        "23620-70000",
+        "70000",
+    ] {
+        let refusal = ports_of(value).expect_err(value);
+        assert_eq!(refusal.key, "engine-ports-invalid", "{value:?}");
+        assert_eq!(
+            refusal.values,
+            vec![value.to_string()],
+            "{value:?}: the refusal carries the value as written"
+        );
+    }
+}
+
+#[test]
+fn p1_an_engine_ports_key_outside_the_node_section_is_ignored() {
+    assert_eq!(
+        engine_ports("[Other]\nEnginePorts = 1-2\n"),
+        Ok(23620..=23699),
+        "a key of another section is no range of the node"
+    );
+}
+
+/// P1 (review): a `+` in front of a port is no port: a range of digits only.
+#[test]
+fn p1_a_plus_sign_in_front_of_a_port_is_refused() {
+    let refusal = ports_of("+23620-23699").expect_err("a sign is not a digit");
+    assert_eq!(refusal.key, "engine-ports-invalid");
+    assert_eq!(refusal.values, vec!["+23620-23699".to_string()]);
+}
+
+/// P1 (review): the first `EnginePorts` line of the section is the one read.
+#[test]
+fn p1_the_first_engine_ports_key_of_the_section_wins() {
+    assert_eq!(
+        engine_ports("[Node]\nEnginePorts = 23620-23630\nEnginePorts = 23640-23650\n"),
+        Ok(23620..=23630),
+        "a second line of the same key is not read"
+    );
+}
+
+/// P1 (review): a commented-out line is no key, with `;` or `#`.
+#[test]
+fn p1_a_commented_engine_ports_line_is_ignored() {
+    assert_eq!(
+        engine_ports("[Node]\n; EnginePorts = 1-2\n# EnginePorts = 3-4\n"),
+        Ok(23620..=23699),
+        "a commented line sets nothing: the default range"
+    );
+}
+
+/// P1 (review): the key's name is read whatever its case, as `ModelsDir` is.
+#[test]
+fn p1_the_engine_ports_key_name_is_case_insensitive() {
+    assert_eq!(
+        engine_ports("[Node]\nenginePorts = 23620-23630\n"),
+        Ok(23620..=23630),
+        "a lower-case key name is the same key"
+    );
 }

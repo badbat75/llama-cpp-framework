@@ -1817,3 +1817,123 @@ fn windows_package_reads_the_wix_list_through_the_tested_function() {
         "xtask/src/windows/package.rs still checks WIX7015 itself"
     );
 }
+
+/// P3: the shipped instance record of the Windows engine listens on 23620,
+/// the same text as the Linux one (ARCHITECTURE.md "Default TCP ports").
+#[test]
+fn p3_the_windows_instance_record_listens_on_23620() {
+    let text = read("crates/core/defaults/windows/instances.ini");
+    assert!(text.lines().any(|l| l.trim() == "Port = 23620"), "{text}");
+    assert!(!text.contains("9931"), "{text}");
+}
+
+/// P4: the framework's `bff.ini` is a File of the main feature, in the
+/// config folder `%ProgramData%\private-ai\config`.
+#[test]
+fn p4_msi_bff_ini_is_a_file_of_the_main_feature_in_the_config_folder() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let component = component_of(bff_ini(&doc));
+    let ids = data_dirs(&doc);
+    assert_eq!(
+        component.attribute("Directory"),
+        Some(ids["config"].as_str()),
+        "bff.ini is not in config\\"
+    );
+    let id = component.attribute("Id").expect("component Id");
+    assert!(in_main_feature(&doc, id), "component {id} is not in Main");
+}
+
+/// P4: the framework's `bff.ini` is installed on a first install only:
+/// neither an upgrade (`WIX_UPGRADE_DETECTED`) nor a repair (`Installed`)
+/// writes it.
+#[test]
+fn p4_msi_bff_ini_is_written_on_a_first_install_only() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let component = component_of(bff_ini(&doc));
+    assert_eq!(
+        component.attribute("Condition"),
+        Some("NOT Installed AND NOT WIX_UPGRADE_DETECTED"),
+        "bff.ini's component condition"
+    );
+}
+
+/// P4: `bff.ini` is never overwritten (`NeverOverwrite` on its component)
+/// and is permanent (`Permanent` on the same component, so an uninstall
+/// leaves it). Only NeverOverwrite protects a changed file on a repair.
+#[test]
+fn p4_msi_bff_ini_is_never_overwritten_and_survives_the_uninstall() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let component = component_of(bff_ini(&doc));
+    assert_eq!(component.attribute("NeverOverwrite"), Some("yes"), "{text}");
+    assert_eq!(
+        component.attribute("Permanent"),
+        Some("yes"),
+        "bff.ini's component is not permanent"
+    );
+}
+
+/// P4: the file's ACE carries no container or object inheritance flags
+/// (OI, CI): a file takes no inheritance, and an OICI on a file is a
+/// meaningless flag the MSI should not write.
+#[test]
+fn p4_msi_bff_ini_dacl_carries_no_inheritance_flags() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let file = bff_ini(&doc);
+    let sddl = children(file, "PermissionEx")
+        .into_iter()
+        .find(|p| p.tag_name().namespace() != Some(UTIL_NS))
+        .and_then(|p| p.attribute("Sddl"))
+        .expect("the File's own PermissionEx Sddl");
+    assert!(
+        !sddl.contains("OI") && !sddl.contains("CI"),
+        "bff.ini's DACL has inheritance flags: {sddl}"
+    );
+}
+
+/// P4: `bff.ini` carries a DACL of its own (a PermissionEx on the File,
+/// not the folder's): SYSTEM and Administrators in full, the web service's
+/// virtual account and users read, nobody else writes. Users have no ACE
+/// on config\, so this is what lets `pai web` read the file.
+#[test]
+fn p4_msi_bff_ini_has_its_own_dacl_with_users_read() {
+    let text = read(WXS);
+    let doc = Document::parse(&text).expect("the .wxs is XML");
+    let file = bff_ini(&doc);
+    let perms: Vec<_> = children(file, "PermissionEx")
+        .into_iter()
+        .filter(|p| p.tag_name().namespace() != Some(UTIL_NS))
+        .collect();
+    assert_eq!(perms.len(), 1, "one PermissionEx on bff.ini");
+    let d = dacl(perms[0].attribute("Sddl").expect("Sddl"));
+    assert!(d.protected, "bff.ini's DACL inherits from config\\");
+    // A file's ACEs carry no inheritance flags, so every allow ACE of the
+    // trustee counts (granted() is the folder's rule: OI and CI only).
+    let file_granted = |sid: &str| {
+        d.aces
+            .iter()
+            .filter(|a| a.kind == "A" && a.sid == sid)
+            .fold(0, |m, a| m | a.mask)
+    };
+    assert_eq!(file_granted(SYSTEM) & FULL, FULL);
+    assert_eq!(file_granted(ADMINISTRATORS) & FULL, FULL);
+    assert_eq!(file_granted(ALL_SERVICES) & READ, READ);
+    assert_eq!(file_granted(USERS) & READ, READ);
+    assert_eq!(
+        d.writers(),
+        vec![SYSTEM.to_string(), ADMINISTRATORS.to_string()]
+    );
+}
+
+/// The File named `bff.ini` of the framework's `.wxs`, which must exist once.
+fn bff_ini<'a, 'i>(doc: &'a Document<'i>) -> Node<'a, 'i> {
+    let files: Vec<_> = elements(doc, "File")
+        .into_iter()
+        .filter(|f| f.attribute("Name") == Some("bff.ini"))
+        .collect();
+    assert_eq!(files.len(), 1, "one File named bff.ini");
+    files[0]
+}

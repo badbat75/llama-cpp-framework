@@ -428,15 +428,15 @@ machine, its own.</p>
 <h2>Ports and transports</h2>
 <table>
 <tr><th>What</th><th>Where</th><th>Who may reach it</th><th>Built today</th></tr>
-<tr><td>Web UI and API, plain HTTP</td><td><code>[Bff] Listen</code>, <code>127.0.0.1:8590</code> by default; any ip:port the administrator sets, under a <code>Host</code> guard</td><td>anyone who reaches the address; everything but <code>/</code>, <code>/assets/*</code> and the session routes needs a session of a <code>pai</code> member</td><td>yes</td></tr>
+<tr><td>Web UI and API, plain HTTP</td><td><code>[Bff] Listen</code>, <code>127.0.0.1:8590</code> for a file with no <code>Listen</code> (23601 on a first install); any ip:port the administrator sets, under a <code>Host</code> guard</td><td>anyone who reaches the address; everything but <code>/</code>, <code>/assets/*</code> and the session routes needs a session of a <code>pai</code> member</td><td>yes</td></tr>
 <tr><td>Manager, Linux</td><td>D-Bus system bus, <code>org.privateai.Manager1</code></td><td>any local process may send; polkit and the manager decide per call</td><td>yes</td></tr>
 <tr><td>Manager, Windows</td><td><code>\\.\pipe\private-ai-manager</code></td><td>SYSTEM, Administrators, interactive users, the bff's service SID; no remote client</td><td>yes</td></tr>
 <tr><td>Helper, Linux</td><td><code>/run/private-ai-helper.sock</code>, socket-activated per connection</td><td>the manager's account only (<code>SO_PEERCRED</code>)</td><td>no</td></tr>
 <tr><td>Helper, Windows</td><td>the helper service's pipe</td><td>the manager's service SID only</td><td>no</td></tr>
 <tr><td>Director, local</td><td><code>/run/private-ai-director/director.sock</code></td><td>the bff and the manager (<code>SO_PEERCRED</code>)</td><td>no</td></tr>
 <tr><td>llama-server</td><td>each instance's <code>Port</code> (default profile 9931)</td><td>its server profile's address and API key</td><td>yes</td></tr>
-<tr><td>Node listener</td><td>8592, off by default</td><td>the director only (its CA, its name; no fallback)</td><td>no</td></tr>
-<tr><td>Model store and renewal</td><td>8593 on the director</td><td>joined nodes (CA certificate, not denied)</td><td>no</td></tr>
+<tr><td>Node listener</td><td>23603 (planned, step 14), off by default</td><td>the director only (its CA, its name; no fallback)</td><td>no</td></tr>
+<tr><td>Model store and renewal</td><td>23602 on the director (planned, step 14)</td><td>joined nodes (CA certificate, not denied)</td><td>no</td></tr>
 <tr><td>Outbound to huggingface.co</td><td>443, HTTPS, from the bff (and the director's store)</td><td>a signed-in <code>pai</code> member's request (a repo id, or the device flow); the account's refresh in the background</td><td>no</td></tr>
 <tr><td class="planned">Router (step 10 item 14, proposed)</td><td>one OpenAI-compatible endpoint in the bff</td><td>authenticated clients</td><td>no</td></tr>
 </table>

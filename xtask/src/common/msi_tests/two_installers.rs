@@ -275,9 +275,9 @@ fn the_engine_ships_the_instance_profile_pool_on_windows() {
 
 /// The engine's Windows defaults carry the instance record as well:
 /// `instances.ini`, one section for the instance `default` with the keys
-/// `InstanceProfile = default`, `Hostname = localhost` and `Port = 9931`,
+/// `InstanceProfile = default`, `Hostname = localhost` and `Port = 23620`,
 /// so a fresh install and an upgrade have an instance `default` running
-/// the instance profile `default` and listening on localhost:9931, with
+/// the instance profile `default` and listening on localhost:23620, with
 /// nothing to write by hand (IP8: the address stands in the record, not
 /// in the server file). Checked in as
 /// `crates/core/defaults/windows/instances.ini`, beside the other Windows
@@ -310,7 +310,7 @@ fn the_engine_ships_the_default_instance_record_on_windows() {
         [
             "Hostname = localhost",
             "InstanceProfile = default",
-            "Port = 9931",
+            "Port = 23620",
             "[default]"
         ],
         "{text}"

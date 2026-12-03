@@ -279,6 +279,25 @@
       </CreateFolder>
     </Component>
     <!--
+      The web UI's address, written by a first install only: the component's
+      condition is false on an upgrade (WIX_UPGRADE_DETECTED) and on a repair
+      or reinstall (Installed). It is not Transitive, so a repair does not
+      re-evaluate it; what protects a file already there is NeverOverwrite on
+      the component (a repair restores a deleted file and keeps an edited one),
+      and Permanent leaves it at an uninstall, so the administrator's edit of
+      the address survives all of them. pai-bff keeps its own default for a
+      file with no Listen. The DACL is the file's own: config\ gives users no
+      ACE, and without a read for them the file's mere existence would break
+      `pai web` and the Start Menu shortcut for everyone; it holds an address,
+      no secret. P: nothing inherited; BU Users and S-1-5-80-0 the services
+      read; only SYSTEM and Administrators write. The key path is the file.
+    -->
+    <Component Id="BffConfigFile" Directory="MACHINECONFIGFOLDER" Guid="3B7D0C52-6E41-4F8A-9C1D-5A2E7F90B1C4" Permanent="yes" NeverOverwrite="yes" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED">
+      <File Id="BffIni" Name="bff.ini" Source="$(var.StagingDir)\config\bff.ini" KeyPath="yes">
+        <PermissionEx Sddl="D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x1200a9;;;S-1-5-80-0)" />
+      </File>
+    </Component>
+    <!--
       The local group pai: the members the manager lets write the server and
       preset files (its PAI_GROUP), as the Linux packages' sysusers.d entry
       creates it and polkit's configure rule asks for it. Created empty, and
@@ -356,6 +375,7 @@
       <ComponentRef Id="MachineDataRoot" />
       <ComponentRef Id="MachineDataConfig" />
       <ComponentRef Id="MachineDataModels" />
+      <ComponentRef Id="BffConfigFile" />
       <ComponentRef Id="PaiGroup" />
     </Feature>
     <Feature Id="SystemPathFeature" Title="Add to system PATH"

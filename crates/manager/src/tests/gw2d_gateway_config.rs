@@ -33,7 +33,7 @@ const MODEL: &str = "20000001";
 const RUNNING: &str = "0a1b2c3d";
 const STOPPED: &str = "5e6f7a8b";
 /// The port `gateway.ini` names by default (the package's `DEFAULT_LISTEN`).
-const GATEWAY_DEFAULT_PORT: u16 = 8591;
+const GATEWAY_DEFAULT_PORT: u16 = 23600;
 
 fn gateway() -> Caller {
     Caller(GATEWAY.into())
@@ -509,7 +509,7 @@ pub(crate) fn gw2d_the_gateway_account_is_refused_before_the_authority_is_asked_
 // ── gateway.ini's Listen: the ports the manager proposes and accepts ─
 
 /// The port the manager proposes for a new instance skips the port `gateway.ini`
-/// listens on: the first free port from 8581 is 8582 when the gateway holds 8581.
+/// listens on: the first free port from 23620 is 23621 when the gateway holds 23620.
 pub(crate) fn gw2d_the_gateway_listen_port_is_not_proposed_to_an_instance_phase() {
     let _root = fresh_root();
     write(
@@ -524,12 +524,12 @@ pub(crate) fn gw2d_the_gateway_listen_port_is_not_proposed_to_an_instance_phase(
         &format!("server@{SERVER}.ini"),
         "[Server]\nHostname = 127.0.0.1\n",
     );
-    write_system("gateway.ini", "[Gateway]\nListen = 127.0.0.1:8581\n");
+    write_system("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23620\n");
     let m = mgr(FakeAuthority::new(true));
     assert_eq!(
         m.create_instance(&requester(DESKTOP), "llama.cpp", "9c8d7e6f", PROFILE),
-        Ok(8582),
-        "GW2b2: the port 8581 is the gateway's, so it is not proposed"
+        Ok(23621),
+        "GW2b2: the port 23620 is the gateway's, so it is not proposed"
     );
 }
 
@@ -549,27 +549,27 @@ fn seed_profile_only() {
     );
 }
 
-/// No `gateway.ini` holds nothing: 8591 is proposed to a new instance.
+/// No `gateway.ini` holds nothing: 23600 is proposed to a new instance (P2: the engines' range is named in `manager.ini`).
 /// (A green guard: the code today holds nothing for it, and it must stay so.)
-pub(crate) fn gw2d_no_gateway_ini_leaves_8591_free_phase() {
+pub(crate) fn gw2d_no_gateway_ini_leaves_23600_free_phase() {
     let _root = fresh_root();
     seed_profile_only();
-    let m =
-        mgr(FakeAuthority::new(true)).with_port_search(GATEWAY_DEFAULT_PORT, GATEWAY_DEFAULT_PORT);
+    write_system("manager.ini", "[Node]\nEnginePorts = 23600-23600\n");
+    let m = mgr(FakeAuthority::new(true));
     assert_eq!(
         m.create_instance(&requester(DESKTOP), "llama.cpp", "9c8d7e6f", PROFILE),
         Ok(GATEWAY_DEFAULT_PORT),
-        "GW2b2: with no gateway.ini, 8591 is free"
+        "GW2b2: with no gateway.ini, 23600 is free"
     );
 }
 
-/// A `gateway.ini` with no `Listen` holds the default 8591: nothing is proposed there.
-pub(crate) fn gw2d_a_gateway_ini_without_listen_holds_8591_phase() {
+/// A `gateway.ini` with no `Listen` holds the default 23600: nothing is proposed there.
+pub(crate) fn gw2d_a_gateway_ini_without_listen_holds_23600_phase() {
     let _root = fresh_root();
     seed_profile_only();
     write_system("gateway.ini", "[Gateway]\nSource = manager\n");
-    let m =
-        mgr(FakeAuthority::new(true)).with_port_search(GATEWAY_DEFAULT_PORT, GATEWAY_DEFAULT_PORT);
+    write_system("manager.ini", "[Node]\nEnginePorts = 23600-23600\n");
+    let m = mgr(FakeAuthority::new(true));
     assert_eq!(
         m.create_instance(&requester(DESKTOP), "llama.cpp", "9c8d7e6f", PROFILE),
         Err(ManagerError::Invalid(Refusal {
@@ -579,18 +579,18 @@ pub(crate) fn gw2d_a_gateway_ini_without_listen_holds_8591_phase() {
                 GATEWAY_DEFAULT_PORT.to_string()
             ],
         })),
-        "GW2b2: a gateway.ini with no Listen holds 8591"
+        "GW2b2: a gateway.ini with no Listen holds 23600"
     );
 }
 
-/// A `gateway.ini` that does not parse holds nothing: 8591 is proposed.
+/// A `gateway.ini` that does not parse holds nothing: 23600 is proposed.
 /// (A green guard, as the no-file case.)
 pub(crate) fn gw2d_an_unparsable_gateway_ini_holds_nothing_phase() {
     let _root = fresh_root();
     seed_profile_only();
     write_system("gateway.ini", "[Gateway]\nListen = not-an-address\n");
-    let m =
-        mgr(FakeAuthority::new(true)).with_port_search(GATEWAY_DEFAULT_PORT, GATEWAY_DEFAULT_PORT);
+    write_system("manager.ini", "[Node]\nEnginePorts = 23600-23600\n");
+    let m = mgr(FakeAuthority::new(true));
     assert_eq!(
         m.create_instance(&requester(DESKTOP), "llama.cpp", "9c8d7e6f", PROFILE),
         Ok(GATEWAY_DEFAULT_PORT),

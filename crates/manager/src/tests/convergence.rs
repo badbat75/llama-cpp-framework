@@ -1252,7 +1252,7 @@ pub(crate) fn ip3c_removal_takes_the_pair_e2e() {
     // the removed instance bound (127.0.0.1:8681) binds nothing now, so the
     // create's address check passes. The record's port is the first port of the
     // node's range no instance holds, which is the standing rule of `create`
-    // (desk holds 8581, so the create proposes 8582), and the launch the
+    // (desk holds 8581, outside the range, so the create proposes 23620, the range's first port), and the launch the
     // recreation renders carries the record's port. With no `applied` record of
     // the old install left, the recreation starts clean.
     // The pool gains the instance profile the recreation runs (IP4b: the
@@ -1270,14 +1270,14 @@ pub(crate) fn ip3c_removal_takes_the_pair_e2e() {
         .expect("IP3c review 1: the recreation of the id on `free` lands");
     let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).unwrap();
     assert!(
-        record.contains("[lab]\nInstanceProfile = 8a5b6c73\nPort = 8582"),
+        record.contains("[lab]\nInstanceProfile = 8a5b6c73\nPort = 23620"),
         "IP3c review 1: the record names the recreated `lab` on the instance profile it \
          was created with, on the first port of the range no instance holds: {record}"
     );
     let launch = std::fs::read_to_string(sys.join("launch@lab.ini"))
         .expect("IP3c review 1: the recreation rendered a launch pair file");
     assert!(
-        launch.contains("8582"),
+        launch.contains("23620"),
         "IP3c review 1: the new launch carries the record's port: {launch}"
     );
     assert!(

@@ -34,7 +34,7 @@ pub fn is_generated_id(id: &str) -> bool {
 /// The name an instance is shown by, in the record `record` (the text of
 /// `instances.ini`): its section's `Label` when set (a blank value is no
 /// label, as the manager reads it), else `<engine> :<port>`, spelled with one
-/// space (`llama.cpp :8581`), with the engine the section's `Engine` key
+/// space (`llama.cpp :23620`), with the engine the section's `Engine` key
 /// names, `llama.cpp` when it names none, and the port its `Port` key holds;
 /// a section naming no port has no address to show, so it is shown by `id`.
 pub fn instance_display(record: &str, id: &str) -> String {

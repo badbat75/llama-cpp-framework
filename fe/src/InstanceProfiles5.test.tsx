@@ -73,7 +73,7 @@ function words(key: string, ...args: string[]): string {
  *  the copy in `EN` of fe/test/bff.ts that `1a strings` pins. */
 const REWRITTEN: Record<string, string> = {
   'instance-new-note':
-    'The new instance gets the first free port from 8581, which its page can change. It does not start at boot until you set it there.',
+    "The new instance gets the first free port of the node's engine range, which its page can change. It does not start at boot until you set it there.",
   'instance-new-profiles-link': 'Instance profiles',
   'server-profiles-intro':
     'Each server profile holds the llama-server settings an instance profile runs with: its devices, its tags and the rest. Several instance profiles may use the same one.',
@@ -843,7 +843,7 @@ test('26.15: the create form names its select instance-new-instance-profile, ope
   ).toHaveLength(0)
 })
 
-test('26.15: the form says the new note: the first free port from 8581, which its page can change', async () => {
+test("26.15: the form says the new note: the first free port of the node's engine range, which its page can change", async () => {
   const { main } = await overview()
   const form = await openForm(main)
   expect(
@@ -868,7 +868,7 @@ test('26.15 (28 V2c.3: the Name for the id): Create sends POST /api/instances wi
           removable: true,
         },
       ])
-      return reply(201, { id: 'lab', port: 8581 })
+      return reply(201, { id: 'lab', port: 23620 })
     },
   })
   const posts = () =>
@@ -891,12 +891,12 @@ test('26.15 (28 V2c.3: the Name for the id): Create sends POST /api/instances wi
   expect(
     await within(page).findByRole('heading', {
       level: 1,
-      name: en('instance-name-auto', 'llama.cpp', '8581'),
+      name: en('instance-name-auto', 'llama.cpp', '23620'),
     }),
     'the page names the instance by the port the answer gave',
   ).toBeTruthy()
   const s = await addressSection(page)
-  expect(portField(s).value, 'the Port field holds that port').toBe('8581')
+  expect(portField(s).value, 'the Port field holds that port').toBe('23620')
 })
 
 test('26.15: a create refused 422 no-instance-profile-named says its words in the form alert, and sends nothing more', async () => {

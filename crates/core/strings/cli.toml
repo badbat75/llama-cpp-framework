@@ -441,7 +441,7 @@ instance-profile-created = "The instance profile {0} reads the server profile {1
 instance-profile-copied = "The instance profile {0} is a copy of {1}."
 instance-profile-deleted = "The instance profile {0} is gone."
 placement-needs-equals = "{0}: a placement change is key=value"
-no-free-port = "No free port at or above {0}: the node holds every port up to {1}."
+no-free-port = "No free port from {0} to {1}: the node holds every port of the range (EnginePorts in manager.ini sets it)."
 no-id-space = "The id source answered {0} times without drawing a free id: every id of the record clashes."
 
 # What the instance verbs print and refuse (slice IP7e, ARCHITECTURE.md
@@ -680,3 +680,7 @@ gateway-listen-bind = "the gateway cannot listen on {0}: the address is busy or 
 # The gateway's tasks that end before a stop (GW3b): the service exits non-zero.
 gateway-server-stopped = "the gateway's server stopped before a stop was asked"
 gateway-driver-stopped = "the gateway's pulls and probes stopped before a stop was asked"
+
+# The engines' port range (ARCHITECTURE.md "Default TCP ports"): the value of
+# `[Node] EnginePorts` in manager.ini that is not two ports joined by a dash.
+engine-ports-invalid = "EnginePorts in manager.ini is not a port range: {0} (write two ports from 1024 to 65535, as 23620-23699)."

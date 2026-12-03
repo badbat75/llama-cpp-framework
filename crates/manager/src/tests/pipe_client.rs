@@ -1144,7 +1144,7 @@ pub(crate) fn manager_pipe_client_e2e() {
             .create_instance("llama.cpp", "pipe-i", "", "", 0)
             .expect("a create of an instance profile the pool has");
         assert_eq!(
-            port, 8581,
+            port, 23620,
             "the create answers the port it proposed, beside the id it drew"
         );
         assert_eq!(
@@ -1165,9 +1165,9 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             &text_of("instances.ini")[seed.len()..],
-            format!("[{id}]\nInstanceProfile = pipe-i\nPort = 8581\nEngine = llama.cpp\n"),
+            format!("[{id}]\nInstanceProfile = pipe-i\nPort = 23620\nEngine = llama.cpp\n"),
             "the section is appended, naming the instance profile and carrying the port the \
-             create proposed (the first free one at or above 8581: no section of this \
+             create proposed (the first free one of the range, from 23620 on: no section of this \
              seed's record holds a `Port`), every byte before it the seed's"
         );
         assert_eq!(
@@ -1192,7 +1192,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         let new = rows.iter().find(|r| r.id == id).expect("listed");
         assert_eq!(
             (new.engine.as_str(), new.server_profile.as_deref(), new.port),
-            ("llama.cpp", Some("pipe-i"), 8581),
+            ("llama.cpp", Some("pipe-i"), 23620),
             "the new instance is listed with the profile and the record's port, the \
              one the create proposed, not the 8123 of the profile it names"
         );
@@ -1374,7 +1374,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         let (new_id, port) = client
             .create_instance("llama.cpp", "pipe-n", "", "", 0)
             .expect("a create over a record with no final newline");
-        assert_eq!(port, 8581, "{style}: the port the create proposed");
+        assert_eq!(port, 23620, "{style}: the port the create proposed");
         let text = std::fs::read_to_string(sys.join("instances.ini")).expect("record");
         assert!(
             text.starts_with(record),
@@ -2528,10 +2528,10 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
     let sys = crate::paths::engine_config_dir();
     std::fs::create_dir_all(&sys).expect("system config dir");
     let pool_seed = "[default]\nServerProfile = default\n\n[default/alpha]\ndevice = cuda0\n\n[lab]\nServerProfile = lab\n\n[lab/alpha]\n\n[unassigned]\nServerProfile = default\n";
-    let record_seed = "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 8581\n\n[lab]\nInstanceProfile = lab\nHostname = 0.0.0.0\nPort = 8681\n";
+    let record_seed = "[default]\nInstanceProfile = default\nHostname = 127.0.0.1\nPort = 23620\n\n[lab]\nInstanceProfile = lab\nHostname = 0.0.0.0\nPort = 8681\n";
     std::fs::write(sys.join("instance-profiles.ini"), pool_seed).expect("pool");
     std::fs::write(sys.join("instances.ini"), record_seed).expect("record");
-    for (name, port) in [("default", 8581), ("lab", 8681), ("edge", 8700)] {
+    for (name, port) in [("default", 23620), ("lab", 8681), ("edge", 8700)] {
         std::fs::write(
             sys.join(format!("server@{name}.ini")),
             format!("[Server]\nHostname = 127.0.0.1\nPort = {port}\n"),
@@ -2915,14 +2915,14 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
     // ── `CreateInstance` proposes the port ────────────────────────────────
     // The node's instances sit on 8595 (`default`, moved above) and 8692
     // (`lab`, moved above) and the web service on 8590, so the first free port
-    // at or above 8581 is 8581, and the next create takes the next free one.
+    // of the range, from 23620 on is 23620, and the next create takes the next free one.
     let (new_one, port) = client
         .create_instance("llama.cpp", "edge", "", "", 0)
         .expect("the create lands");
-    assert_eq!(port, 8581, "the create answers the first free port");
+    assert_eq!(port, 23620, "the create answers the first free port");
     assert_eq!(
         key_of(&record(), &new_one, "Port").as_deref(),
-        Some("8581"),
+        Some("23620"),
         "the record's section carries the proposed port"
     );
     assert_eq!(
@@ -2933,11 +2933,11 @@ pub(crate) fn manager_pipe_client_instance_profiles_e2e() {
     let (new_two, port) = client
         .create_instance("llama.cpp", "edge", "", "", 0)
         .expect("the second create lands");
-    assert_eq!(port, 8582, "the second create is given the next free port");
+    assert_eq!(port, 23621, "the second create is given the next free port");
     assert_eq!(
         key_of(&record(), &new_two, "Port").as_deref(),
-        Some("8582"),
-        "the second create is given the next free port, not 8581 again"
+        Some("23621"),
+        "the second create is given the next free port, not 23620 again"
     );
 
     assert_eq!(
@@ -4017,8 +4017,8 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
         .create_instance("llama.cpp", "1a5c0005", "", "", 0)
         .expect("IP4b 2: a create on an empty record");
     assert_eq!(
-        port, 8581,
-        "IP4b 2: a create on an empty record answers 8581"
+        port, 23620,
+        "IP4b 2: a create on an empty record answers 23620"
     );
     assert_eq!(
         (
@@ -4027,7 +4027,7 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
             key_of(&record(), &first, "ServerProfile"),
             key_of(&record(), &first, "Hostname"),
         ),
-        (Some("1a5c0005"), Some("8581"), None, None),
+        (Some("1a5c0005"), Some("23620"), None, None),
         "IP4b 2: the section names the instance profile the create was given and carries \
          the port it answered: no server profile, no host"
     );
@@ -4035,8 +4035,8 @@ pub(crate) fn manager_pipe_client_ip4b_e2e() {
         .create_instance("llama.cpp", "1a5c0005", "", "", 0)
         .expect("IP4b 2: the second create");
     assert_eq!(
-        port, 8582,
-        "IP4b 2: with 8581 taken, the create answers the next free one, and two instances \
+        port, 23621,
+        "IP4b 2: with 23620 taken, the create answers the next free one, and two instances \
          of one instance profile is no refusal"
     );
     assert_eq!(

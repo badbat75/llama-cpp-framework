@@ -25,7 +25,7 @@
 //!   "notConverged": [{instance, key, args}]}`, as does every re-rendering
 //!   write.
 //! - `POST /api/instances` `{"engine", "id", "instanceProfile"}` answers 201
-//!   `{"id", "port"}`, the port the manager picked from 8581. It supersedes the
+//!   `{"id", "port"}`, the port the manager picked from 23620. It supersedes the
 //!   served create, whose body named a server profile and whose 201 carried the
 //!   id alone.
 //! - Refusals: 404 `client-no-instance` for an id the record does not name; 422
@@ -215,7 +215,7 @@ impl Default for Fixture {
             rows_fail: None,
             set_profile: Ok(affected()),
             set_address: Ok(affected()),
-            create: Ok(("two".to_string(), 8581)),
+            create: Ok(("two".to_string(), 23620)),
             write_delay: Duration::ZERO,
             last_set_profile: LastSetProfile::default(),
             last_set_address: LastSetAddress::default(),
@@ -1515,7 +1515,7 @@ async fn the_address_write_answers_its_refusals() {
 /// `POST /api/instances` `{"engine", "id", "instanceProfile"}` calls the
 /// manager's `CreateInstance` once, as the signed-in user, with the three words
 /// of the body, and answers 201 `{"id", "port"}`: the port the manager picked
-/// from 8581, so the page shows it with no second read.
+/// from 23620, so the page shows it with no second read.
 #[tokio::test]
 async fn the_create_answers_the_id_and_the_port_it_picked() {
     let app = app_for(
@@ -1526,7 +1526,7 @@ async fn the_create_answers_the_id_and_the_port_it_picked() {
     let (reply, _) = app
         .create(r#"{"engine": "llama.cpp", "id": "two", "instanceProfile": "alpha"}"#)
         .await;
-    reply.assert_json(StatusCode::CREATED, &json!({ "id": "two", "port": 8581 }));
+    reply.assert_json(StatusCode::CREATED, &json!({ "id": "two", "port": 23620 }));
     assert_eq!(
         app.actor_of("create llama.cpp two alpha"),
         Some("alice".to_string()),
@@ -1630,10 +1630,10 @@ async fn the_create_answers_its_refusals() {
             &["alpha"][..],
         ),
         (
-            refusal("no-free-port", &["8581", "8582"]),
+            refusal("no-free-port", &["23620", "23621"]),
             StatusCode::SERVICE_UNAVAILABLE,
             "no-free-port",
-            &["8581", "8582"][..],
+            &["23620", "23621"][..],
         ),
     ] {
         let app = app_for(Fixture::default().with_pool().create_fails(failure.clone()));
@@ -1660,4 +1660,24 @@ async fn a_create_failure_that_is_not_a_refusal_keeps_the_detail_out() {
         .await;
     reply.assert_error(StatusCode::BAD_GATEWAY, "client-other", &[]);
     assert!(!reply.body.contains("secret-detail"), "{}", reply.body);
+}
+
+/// P2 (ARCHITECTURE.md "Default TCP ports"): a create the manager refuses for a
+/// `[Node] EnginePorts` that does not parse answers 422 with the key and its
+/// value, the generic answer of a check the page has no control for. A guard:
+/// no bff code names the key.
+#[tokio::test]
+async fn p2_an_engine_ports_refusal_answers_422_with_its_key_and_value() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .create_fails(refusal("engine-ports-invalid", &["9-8"])),
+    );
+    let (reply, _) = app
+        .create(r#"{"engine": "llama.cpp", "instanceProfile": "alpha"}"#)
+        .await;
+    reply.assert_json(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        &json!({ "key": "engine-ports-invalid", "args": ["9-8"] }),
+    );
 }

@@ -17,9 +17,12 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 /// The address the service listens at when the file says nothing: the loopback
-/// port it was given. It is a [`std::net::SocketAddr`], so a value read from
-/// the file and this one are the same kind, and the default answers the same
-/// questions as a value that is there.
+/// port it was given. It stays 8590, not the new range's 23601: an install made
+/// before the range has no `bff.ini` (or none with a `Listen`), so a change
+/// would move it; only a first install writes the new port into the file. It
+/// is a [`std::net::SocketAddr`], so a value read from the file and this one
+/// are the same kind, and the default answers the same questions as a value
+/// that is there.
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::new(
     std::net::Ipv4Addr::LOCALHOST,
     8590,

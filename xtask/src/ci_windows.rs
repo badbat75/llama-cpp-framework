@@ -276,7 +276,7 @@ fn installers_windows_checks_the_installed_products() {
         "models.ini",
         "instance-profiles.ini",
         "instances.ini",
-        "127.0.0.1:8590",
+        "127.0.0.1:23601",
     ] {
         assert!(
             rest.contains(needle),
@@ -991,10 +991,10 @@ fn ci2_the_check_waits_for_the_ui_root_to_answer_200() {
     let root = step
         .lines()
         .position(|l| {
-            l.contains("http://127.0.0.1:8590/'") || l.contains("http://127.0.0.1:8590/\"")
+            l.contains("http://127.0.0.1:23601/'") || l.contains("http://127.0.0.1:23601/\"")
         })
         .unwrap_or_else(|| {
-            panic!("{WORKFLOW}: the check step never asks for `http://127.0.0.1:8590/`")
+            panic!("{WORKFLOW}: the check step never asks for `http://127.0.0.1:23601/`")
         });
     let lines: Vec<&str> = step.lines().collect();
     let near = lines[root.saturating_sub(3)..(root + 6).min(lines.len())].join("\n");
@@ -1075,7 +1075,7 @@ fn ci2_no_other_step_calls_an_api_route() {
     let check = check_step(&text);
     let others = text.replace(&check, "");
     assert!(
-        !others.contains("127.0.0.1:8590") && !others.contains("Invoke-RestMethod"),
+        !others.contains("127.0.0.1:23601/api") && !others.contains("Invoke-RestMethod"),
         "{WORKFLOW}: a step beside the check step asks the web service"
     );
 }
@@ -1170,5 +1170,135 @@ fn gr7b_the_generated_cargo_config_has_no_force_multiple() {
     assert!(
         !text.contains("rustflags"),
         "the generated config still sets rustflags, whose only content was the flag"
+    );
+}
+
+/// P4: after the repair (`msiexec /f`) and before the uninstall, the run
+/// asks the web UI's root on 127.0.0.1:23601 again: the address the first
+/// install wrote is still the one the web UI answers on. The repair keeps
+/// `bff.ini` as the first install left it; NeverOverwrite is what protects a
+/// changed file.
+#[test]
+fn p4_the_repair_asks_the_web_ui_root_on_23611_again() {
+    let text = workflow();
+    let install = after(&text, 0, "xtask -- install", "xtask install");
+    let repair = *switches(&text, install, "/f")
+        .first()
+        .expect("no msiexec /f repair after the install");
+    let uninstall = *switches(&text, repair, "/x")
+        .first()
+        .expect("no msiexec /x uninstall after the repair");
+    let region = &text[repair..uninstall];
+    assert!(
+        region.contains("127.0.0.1:23611/"),
+        "{WORKFLOW}: the repair does not ask 127.0.0.1:23611/ again"
+    );
+    assert!(
+        region
+            .lines()
+            .any(|l| l.contains("$bffChanged") && (l.contains(" -eq ") || l.contains(" -ne "))),
+        "{WORKFLOW}: the repair does not compare the root with $bffChanged"
+    );
+}
+
+/// The install-to-first-repair region and the rest of the workflow, from
+/// the workflow's text: the P4 checks below read them by position.
+fn p4_regions(text: &str) -> (&str, &str, &str) {
+    let install = after(text, 0, "xtask -- install", "xtask install");
+    let repair = *switches(text, install, "/f")
+        .first()
+        .expect("no msiexec /f repair after the install");
+    let uninstall = *switches(text, repair, "/x")
+        .first()
+        .expect("no msiexec /x uninstall after the repair");
+    let last = *switches(text, uninstall, "/x").last().unwrap_or(&uninstall);
+    (
+        &text[install..repair],
+        &text[repair..uninstall],
+        &text[last..],
+    )
+}
+
+/// P4: the workflow names no 8590 anywhere: the web UI's default port is
+/// 23601 on a first install.
+#[test]
+fn p4_the_workflow_names_no_port_8590() {
+    let raw = read(WORKFLOW);
+    assert!(!raw.contains("8590"), "{WORKFLOW} still names port 8590");
+}
+
+/// P4: after the install the run reads `bff.ini`'s ACL (the file's own
+/// DACL, `Get-Acl`), not just its existence.
+#[test]
+fn p4_the_check_reads_the_bff_ini_acl_after_the_install() {
+    let text = workflow();
+    let (install_to_repair, repair, _) = p4_regions(&text);
+    assert!(
+        install_to_repair.contains("Assert-BffIniAcl") && install_to_repair.contains("bff.ini"),
+        "{WORKFLOW}: no Assert-BffIniAcl of bff.ini between the install and the repair"
+    );
+    assert!(
+        repair.contains("Assert-BffIniAcl") && repair.contains("bff.ini"),
+        "{WORKFLOW}: no Assert-BffIniAcl of bff.ini after the repair"
+    );
+}
+
+/// P4: after the install a non-administrator reads `bff.ini` (the
+/// `Users` read of its own DACL): the step runs the read under a plain
+/// local account (`-Credential`).
+#[test]
+fn p4_a_non_admin_reads_bff_ini_after_the_install() {
+    let text = workflow();
+    let (install_to_repair, _, _) = p4_regions(&text);
+    assert!(
+        install_to_repair.contains("-Credential") && install_to_repair.contains("bff.ini"),
+        "{WORKFLOW}: no read of bff.ini as a non-admin between the install and the repair"
+    );
+}
+
+/// P4: the install's `bff.ini` parses as `[Bff]` with `Listen` 127.0.0.1:23601.
+#[test]
+fn p4_the_install_bff_ini_says_listen_23601() {
+    let text = workflow();
+    let (install_to_repair, _, _) = p4_regions(&text);
+    assert!(
+        install_to_repair.contains("Listen = 127.0.0.1:23601"),
+        "{WORKFLOW}: the install's bff.ini is not checked for Listen 127.0.0.1:23601"
+    );
+}
+
+/// P4: the repair runs against a `bff.ini` whose port was set to another
+/// value first, and the same value is still there after the repair.
+#[test]
+fn p4_the_repair_keeps_another_port_set_before_it() {
+    let text = workflow();
+    let (install_to_repair, repair, _) = p4_regions(&text);
+    assert!(
+        install_to_repair.contains("bff.ini")
+            && install_to_repair.contains("Listen = 127.0.0.1:23611"),
+        "{WORKFLOW}: no port 23611 is written to bff.ini before the repair"
+    );
+    assert!(
+        repair.contains("bff.ini")
+            && repair.lines().any(|l| {
+                l.contains("$bffChanged") && (l.contains(" -eq ") || l.contains(" -ne "))
+            }),
+        "{WORKFLOW}: the repair does not compare bff.ini with the port 23611 it wrote"
+    );
+    assert!(
+        repair.contains("127.0.0.1:23611/"),
+        "{WORKFLOW}: the repair does not ask 127.0.0.1:23611/ after it"
+    );
+}
+
+/// P4: after the last uninstall the run reads `bff.ini` back and its
+/// `Listen` line is still there.
+#[test]
+fn p4_the_uninstall_keeps_the_bff_ini_content() {
+    let text = workflow();
+    let (_, _, after_last) = p4_regions(&text);
+    assert!(
+        after_last.contains("bff.ini") && after_last.contains("Listen"),
+        "{WORKFLOW}: nothing reads bff.ini's content after the last uninstall"
     );
 }

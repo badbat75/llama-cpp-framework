@@ -8141,7 +8141,7 @@ pub(crate) fn manager_server_profile_crud_e2e() {
 /// one order: the render `models@<id>.ini` is written from
 /// [`Manager`]'s own render, and only then is `[id]` with
 /// `ServerProfile = <profile>` and the `Port` the node proposes (the first free
-/// one at or above 8581) appended to `instances.ini`: the record is the
+/// one of the range, from 23620 on) appended to `instances.ini`: the record is the
 /// birth, so every refusal (`unknown-engine` first, then `instance-bad-id`,
 /// `instance-exists`, `NoServerProfile`, `ServerProfileInUse`,
 /// `UnresolvableHost` and `AddressInUse`, an instance's and the web service's
@@ -8414,16 +8414,16 @@ pub(crate) fn manager_instance_crud_e2e() {
         let before = listing();
         assert_eq!(
             m.create_instance(&member, ENGINE, "newone", "free"),
-            Ok(8581)
+            Ok(23620)
         );
 
         let record = text_of(INSTANCES_FILE);
         assert_eq!(
             &record[SEEDED.len()..],
-            "[newone]\nInstanceProfile = free\nPort = 8581\n",
+            "[newone]\nInstanceProfile = free\nPort = 23620\n",
             "the section is appended, naming the instance profile the create was given \
              and carrying the port the \
-             create proposed (IP3a: the first free one at or above 8581, this node's \
+             create proposed (IP3a: the first free one of the range, from 23620 on, this node's \
              instances sitting on 8080, 8081 and 8082 and the web service on 8590), \
              and every byte before it is the seed's, the note included"
         );
@@ -8477,9 +8477,9 @@ pub(crate) fn manager_instance_crud_e2e() {
         assert_eq!(new.engine, ENGINE);
         assert_eq!(new.server_profile.as_deref(), Some("free"));
         assert_eq!(
-            new.port, 8581,
+            new.port, 23620,
             "the port listed is the record's own, the one the create proposed (the \
-             first free one at or above 8581: no section of this seed's record holds \
+             first free one of the range, from 23620 on: no section of this seed's record holds \
              a `Port`), not the 8123 of the profile it names"
         );
         assert_eq!(
@@ -8793,9 +8793,9 @@ pub(crate) fn manager_instance_crud_e2e() {
         assert_eq!(snapshot(), before, "a refused principal wrote nothing");
         assert_eq!(
             m.create_instance(&member, ENGINE, "spared", "spared-p"),
-            Ok(8582),
+            Ok(23621),
             "alice is a member the bff vouches for: no right of the caller's is asked, and \
-             the create answers the port it proposed (the record's own 8581 is taken by \
+             the create answers the port it proposed (the record's own 23620 is taken by \
              the instance the first phase created, so the walk goes to the next)"
         );
         assert!(
@@ -9069,11 +9069,11 @@ pub(crate) fn manager_instance_crud_e2e() {
         );
         assert_eq!(
             m.create_instance(&member, ENGINE, "spared", "free"),
-            Ok(8581)
+            Ok(23620)
         );
         assert_eq!(
             text_of(INSTANCES_FILE),
-            "[spared]\nInstanceProfile = free\nPort = 8581\n",
+            "[spared]\nInstanceProfile = free\nPort = 23620\n",
             "a record written from nothing holds the one section, its proposed \
              port included (IP3a), naming the instance profile the create was given (IP4b)"
         );
@@ -17945,7 +17945,7 @@ pub(crate) fn manager_ip2_empty_render_e2e() {
 /// `SetInstanceProfile` (the record's `InstanceProfile`, the pool's text as
 /// revision), `SetInstanceAddress` (the record's `Hostname` and `Port`, the
 /// record's text as revision) and `CreateInstance` proposing the first free
-/// port at or above 8581. Every write is refused before it touches a file, the
+/// port of the range, from 23620 on. Every write is refused before it touches a file, the
 /// pool's and the record's bytes are pinned around each answer, and a taken
 /// address is `AddressInUse`, naming who holds it (another instance, the web
 /// service).
@@ -18390,19 +18390,19 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
 
     // ── CreateInstance: the port the manager proposes ────────────────────
     // `default` moved to 8595 and `lab` to 8692 with their own
-    // `SetInstanceAddress` above, so no section of the record holds 8581: the
-    // first free port at or above 8581 is 8581, and the next create takes the
+    // `SetInstanceAddress` above, so no section of the record holds 23620: the
+    // first free port of the range, from 23620 on is 23620, and the next create takes the
     // next free one.
     assert_eq!(
         m.create_instance(&alice, ENGINE, "newone", IP2_PROFILE_LAB),
-        Ok(8581),
+        Ok(23620),
         "IP3a: the create lands, answering the port it proposed"
     );
     let rec = record();
     assert_eq!(
         key_of(&rec, "newone", "Port").as_deref(),
-        Some("8581"),
-        "IP3a: 8581 is free at this point of the phase, `default` sitting on 8595"
+        Some("23620"),
+        "IP3a: 23620 is free at this point of the phase, `default` sitting on 8595"
     );
     assert_eq!(
         key_of(&rec, "newone", "Hostname").as_deref(),
@@ -18412,13 +18412,13 @@ pub(crate) fn manager_ip3a_instance_profiles_e2e() {
     );
     assert_eq!(
         m.create_instance(&alice, ENGINE, "newtwo", IP2_PROFILE_LAB),
-        Ok(8582),
+        Ok(23621),
         "IP3a: the second create lands, answering the next port"
     );
     assert_eq!(
         key_of(&record(), "newtwo", "Port").as_deref(),
-        Some("8582"),
-        "IP3a: the next free port after 8581, which the first create took"
+        Some("23621"),
+        "IP3a: the next free port after 23620, which the first create took"
     );
 }
 
@@ -18523,7 +18523,7 @@ pub(crate) fn manager_ip3a_fix_port_of_recordless_e2e() {
 
     std::fs::write(
         sys.join("server@default.ini"),
-        "[Server]\nHostname = 127.0.0.1\nPort = 8581\n",
+        "[Server]\nHostname = 127.0.0.1\nPort = 23620\n",
     )
     .expect("server@default.ini");
     std::fs::write(
@@ -18547,17 +18547,17 @@ pub(crate) fn manager_ip3a_fix_port_of_recordless_e2e() {
 
     assert_eq!(
         m.create_instance(&alice, ENGINE, "fresh", "spare"),
-        Ok(8582),
+        Ok(23621),
         "IP3a review D2a: the create of `fresh` lands: its profile binds 127.0.0.1:8699, \
          which nothing holds"
     );
     let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
     assert_eq!(
         record_key(&record, "fresh", "Port").as_deref(),
-        Some("8582"),
+        Some("23621"),
         "IP3a review D2a: `default` and `lab` name no `Port` and sit on their profiles' \
-         8581 and 8681, and with no `bff.ini` the web service holds 127.0.0.1:8590: the \
-         first port of the range the node holds nothing of is 8582"
+         23620 and 8681, and with no `bff.ini` the web service holds 127.0.0.1:8590: the \
+         first port of the range the node holds nothing of is 23621"
     );
 }
 
@@ -18584,28 +18584,28 @@ pub(crate) fn manager_ip3a_fix_port_of_bff_e2e() {
     // The pool, so the create's third name is an instance profile (IP4b).
     std::fs::write(sys.join(INSTANCE_PROFILES_FILE), "[b]\nServerProfile = b\n")
         .expect(INSTANCE_PROFILES_FILE);
-    let seed = "[one]\nServerProfile = a\nPort = 8581\n";
+    let seed = "[one]\nServerProfile = a\nPort = 23620\n";
     std::fs::write(sys.join(INSTANCES_FILE), seed).expect(INSTANCES_FILE);
     let framework = crate::paths::system_config_dir();
     std::fs::create_dir_all(&framework).expect("framework config dir");
     std::fs::write(
         framework.join("bff.ini"),
-        "[Bff]\nListen = 127.0.0.1:8582\n",
+        "[Bff]\nListen = 127.0.0.1:23621\n",
     )
     .expect("bff.ini");
 
     assert_eq!(
         m.create_instance(&alice, ENGINE, "two", "b"),
-        Ok(8583),
+        Ok(23622),
         "IP3a review D2b: the create of `two` lands: its profile binds 127.0.0.1:8699, \
          which nothing holds"
     );
     let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
     assert_eq!(
         record_key(&record, "two", "Port").as_deref(),
-        Some("8583"),
-        "IP3a review D2b: the record holds 8581 and `bff.ini` puts the web service on \
-         8582: the create proposes the next port, 8583"
+        Some("23622"),
+        "IP3a review D2b: the record holds 23620 and `bff.ini` puts the web service on \
+         23621: the create proposes the next port, 23622"
     );
 }
 
@@ -18617,15 +18617,16 @@ pub(crate) fn manager_ip3a_fix_no_free_port_e2e() {
     let _tree = ip3fix_tree();
     let sys = crate::paths::engine_config_dir();
     let bff = Caller(":1.9".into());
-    // The node's whole range is 57 000 ports, too many to seed: the seam narrows
-    // it to the two ports held here, and the constants pin the range the create
-    // of a real node walks.
-    let m = ip3fix_manager(&bff).with_port_search(8581, 8582);
+    // The node's whole range is too many ports to seed: `manager.ini` narrows
+    // it to the two ports held here.
+    // The engines' range is two ports: `manager.ini` names it (P2).
+    p2_manager_ini("[Node]\nEnginePorts = 23620-23621\n");
+    let m = ip3fix_manager(&bff);
     let alice = ip3fix_member(&bff, "alice");
 
     std::fs::write(
         sys.join("server@p.ini"),
-        "[Server]\nHostname = 127.0.0.1\nPort = 8581\n",
+        "[Server]\nHostname = 127.0.0.1\nPort = 23620\n",
     )
     .expect("server@p.ini");
     std::fs::write(
@@ -18640,7 +18641,7 @@ pub(crate) fn manager_ip3a_fix_no_free_port_e2e() {
         "[p]\nServerProfile = p\n\n[q]\nServerProfile = q\n",
     )
     .expect(INSTANCE_PROFILES_FILE);
-    let seed = "[one]\nServerProfile = p\nPort = 8581\n\n[two]\nServerProfile = q\nPort = 8582\n";
+    let seed = "[one]\nServerProfile = p\nPort = 23620\n\n[two]\nServerProfile = q\nPort = 23621\n";
     std::fs::write(sys.join(INSTANCES_FILE), seed).expect(INSTANCES_FILE);
     let listing = || -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(&sys)
@@ -18660,14 +18661,14 @@ pub(crate) fn manager_ip3a_fix_no_free_port_e2e() {
     let got = match rx.recv_timeout(std::time::Duration::from_secs(10)) {
         Ok(answer) => answer,
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!(
-            "IP3a review D3: the create of a node holding every port of 8581..=8582 was \
+            "IP3a review D3: the create of a node holding every port of 23620..=23621 was \
              still walking after 10 s: it must stop at the end of the range and refuse"
         ),
         Err(e) => panic!("IP3a review D3: the thread carrying the create died: {e}"),
     };
     assert_eq!(
         got.expect_err("IP3a review D3: a create with no port left is refused"),
-        ip3fix_refusal("no-free-port", &["8581", "8582"]),
+        ip3fix_refusal("no-free-port", &["23620", "23621"]),
         "IP3a review D3: the create of a node holding every port of its range is refused \
          with `no-free-port`, naming the range it walked"
     );
@@ -18683,10 +18684,10 @@ pub(crate) fn manager_ip3a_fix_no_free_port_e2e() {
          is written, the port included"
     );
     assert_eq!(
-        (FIRST_PROPOSED_PORT, LAST_PROPOSED_PORT),
-        (8581, 65535),
-        "IP3a review D3: the range a real node's create walks is 8581 to 65535, the two \
-         ends the refusal names"
+        pai_core::node_config::engine_ports(""),
+        Ok(23620..=23699),
+        "IP3a review D3: the range a node walks with no manager.ini is 23620 to 23699, \
+         the two ends the refusal names"
     );
 }
 
@@ -19441,13 +19442,13 @@ pub(crate) fn manager_ul1b_create_draws_id_e2e() {
     .expect(INSTANCE_PROFILES_FILE);
 
     // The draw: the source's first chunk, as 8 lowercase hex digits, and the
-    // port the node proposes first (8581: nothing of this node holds it).
+    // port the node proposes first (23620: nothing of this node holds it).
     let m = seeded();
     let got = m.create_instance_generated(&alice, ENGINE, "lab", "Coding box", "", "");
     let (id, port) = got.expect("UL1b: the create of a clean node lands");
     assert_eq!(
         (id.as_str(), port),
-        ("0a1b2c3d", 8581),
+        ("0a1b2c3d", 23620),
         "UL1b: the id is the injected source's first chunk spelled as 8 lowercase \
          hex digits, and the answer carries the id beside the proposed port"
     );
@@ -19469,7 +19470,7 @@ pub(crate) fn manager_ul1b_create_draws_id_e2e() {
     );
     assert_eq!(
         key_of(&record(), &id, "Port").as_deref(),
-        Some("8581"),
+        Some("23620"),
         "UL1b: the section carries the port the create proposed"
     );
     assert_eq!(
@@ -19490,8 +19491,8 @@ pub(crate) fn manager_ul1b_create_draws_id_e2e() {
         .expect("UL1b: the second create lands");
     assert_eq!(
         (id2.as_str(), port2),
-        ("11aa22bb", 8582),
-        "UL1b: a create with no port gets 8581, then 8582, each under its own \
+        ("11aa22bb", 23621),
+        "UL1b: a create with no port gets 23620, then 23621, each under its own \
          drawn id"
     );
     assert_eq!(
@@ -19554,7 +19555,7 @@ pub(crate) fn manager_ul1b_draw_clash_e2e() {
         .expect("UL1b: the create of a node with one taken id lands");
     assert_eq!(
         (id.as_str(), port),
-        ("11aa22bb", 8581),
+        ("11aa22bb", 23620),
         "UL1b: the first draw is the record's own id, so the create draws \
          again, and takes the next"
     );
@@ -19649,7 +19650,7 @@ pub(crate) fn manager_ul1b_create_concurrent_ids_e2e() {
     ports.sort();
     assert_eq!(
         ports,
-        vec![8581, 8582],
+        vec![23620, 23621],
         "UL1b: the two concurrent creates answer distinct ports"
     );
     let record = std::fs::read_to_string(sys.join(INSTANCES_FILE)).expect(INSTANCES_FILE);
@@ -19966,7 +19967,7 @@ pub(crate) fn manager_ul1b_proposed_port_skips_unreadable_section_e2e() {
     .expect(INSTANCE_PROFILES_FILE);
     std::fs::write(
         sys.join(INSTANCES_FILE),
-        "[seeded]\nInstanceProfile = gone\nPort = 8581\n",
+        "[seeded]\nInstanceProfile = gone\nPort = 23620\n",
     )
     .expect(INSTANCES_FILE);
 
@@ -19974,7 +19975,7 @@ pub(crate) fn manager_ul1b_proposed_port_skips_unreadable_section_e2e() {
         .create_instance_generated(&alice, ENGINE, "lab", "", "", "")
         .expect("UL1b: the create of a node whose section names no pool lands");
     assert_eq!(
-        port, 8582,
+        port, 23621,
         "UL1b: the create proposes a port free of every section of the record, \
          so the port a section with no readable profile holds is passed over"
     );
@@ -22628,4 +22629,431 @@ fn lo1_append_record_on_an_empty_file_writes_lf() {
     let text = appended_to("", &[]);
     assert!(text.starts_with("[b2c3d4e5]\n"), "{text:?}");
     assert!(!text.contains('\r'), "a CR in {text:?}");
+}
+
+// ── P2: the engines' port range (ARCHITECTURE.md "Default TCP ports") ───────
+
+/// P2: writes `manager.ini` in the system config dir, with `text`.
+#[cfg(test)]
+fn p2_manager_ini(text: &str) {
+    let dir = crate::paths::system_config_dir();
+    std::fs::create_dir_all(&dir).expect("system config dir");
+    std::fs::write(crate::paths::manager_ini(), text).expect("manager.ini");
+}
+
+/// P2: a framework file `name` (`bff.ini`, `gateway.ini`) in the system config dir.
+#[cfg(test)]
+fn p2_system_file(name: &str, text: &str) {
+    let dir = crate::paths::system_config_dir();
+    std::fs::create_dir_all(&dir).expect("system config dir");
+    std::fs::write(dir.join(name), text).expect(name);
+}
+
+/// P2: the instance profile `p`, which runs the server profile `p` on
+/// 127.0.0.1 with no port of its own: the profile every P2 create names.
+#[cfg(test)]
+fn p2_seed_profile() {
+    let sys = crate::paths::engine_config_dir();
+    std::fs::write(sys.join("server@p.ini"), "[Server]\nHostname = 127.0.0.1\n")
+        .expect("server@p.ini");
+    std::fs::write(sys.join(INSTANCE_PROFILES_FILE), "[p]\nServerProfile = p\n")
+        .expect(INSTANCE_PROFILES_FILE);
+}
+
+/// P2: the record of the engine's instances, as the phase seeds it.
+#[cfg(test)]
+fn p2_seed_record(text: &str) {
+    std::fs::write(crate::paths::engine_config_dir().join(INSTANCES_FILE), text)
+        .expect(INSTANCES_FILE);
+}
+
+/// E2E phase: P2, a node with no `manager.ini` proposes the first port of the
+/// default range, 23620 (ARCHITECTURE.md "Default TCP ports", "The proposal").
+#[cfg(test)]
+pub(crate) fn p2_first_create_proposes_23620_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_seed_profile();
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23620),
+        "P2: with no manager.ini the create proposes 23620, the first port of 23620..=23699"
+    );
+}
+
+/// E2E phase: P2, the create after one that took 23620 proposes 23621.
+#[cfg(test)]
+pub(crate) fn p2_second_create_proposes_23621_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_seed_profile();
+    let m = ip3fix_manager(&bff);
+    m.create_instance_generated(&alice, ENGINE, "p", "", "", "")
+        .expect("P2: the first create lands");
+    let got = m.create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23621),
+        "P2: the second create takes the next port the node does not hold"
+    );
+}
+
+/// E2E phase: P2, the proposal skips a port an instance of the record holds.
+#[cfg(test)]
+pub(crate) fn p2_proposal_skips_a_port_an_instance_holds_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_seed_profile();
+    p2_seed_record("[held]\nInstanceProfile = p\nPort = 23620\n");
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23621),
+        "P2: 23620 is the port of `held`: the proposal is 23621"
+    );
+}
+
+/// E2E phase: P2, the proposal skips the web service's port from `bff.ini`.
+#[cfg(test)]
+pub(crate) fn p2_proposal_skips_the_web_service_port_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_seed_profile();
+    p2_system_file("bff.ini", "[Bff]\nListen = 127.0.0.1:23620\n");
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23621),
+        "P2: the web service holds 23620 in bff.ini: the proposal is 23621"
+    );
+}
+
+/// E2E phase: P2, the proposal skips the gateway's port from `gateway.ini`.
+#[cfg(test)]
+pub(crate) fn p2_proposal_skips_the_gateway_port_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_seed_profile();
+    p2_system_file("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23620\n");
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23621),
+        "P2: the gateway holds 23620 in gateway.ini: the proposal is 23621"
+    );
+}
+
+/// E2E phase: P2, a range every port of which an instance holds refuses the
+/// proposal `no-free-port`, naming both ends, and writes nothing.
+#[cfg(test)]
+pub(crate) fn p2_a_full_range_refuses_no_free_port_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_manager_ini("[Node]\nEnginePorts = 23620-23621\n");
+    p2_seed_profile();
+    let seed =
+        "[one]\nInstanceProfile = p\nPort = 23620\n\n[two]\nInstanceProfile = p\nPort = 23621\n";
+    p2_seed_record(seed);
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.err(),
+        Some(ip3fix_refusal("no-free-port", &["23620", "23621"])),
+        "P2: a node holding every port of 23620..=23621 refuses the proposal, naming both ends"
+    );
+    assert_eq!(
+        std::fs::read(crate::paths::engine_config_dir().join(INSTANCES_FILE)).expect("record"),
+        seed.as_bytes(),
+        "P2: the refusal wrote the record"
+    );
+}
+
+/// E2E phase: P2, an `EnginePorts` that does not parse refuses the proposal
+/// with the value, `engine-ports-invalid`.
+#[cfg(test)]
+pub(crate) fn p2_a_bad_engine_ports_refuses_the_proposal_with_its_value_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_manager_ini("[Node]\nEnginePorts = 9-8\n");
+    p2_seed_profile();
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.err(),
+        Some(ip3fix_refusal("engine-ports-invalid", &["9-8"])),
+        "P2: a range that is not a range refuses a create with no port, naming the value"
+    );
+}
+
+/// E2E phase: P2, the same bad `EnginePorts` refuses only the proposal: a create
+/// that names its port is made.
+#[cfg(test)]
+pub(crate) fn p2_a_bad_engine_ports_leaves_an_explicit_port_working_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_manager_ini("[Node]\nEnginePorts = 9-8\n");
+    p2_seed_profile();
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "9000");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(9000),
+        "P2: the bad range refuses the proposal only; the port the caller names is made"
+    );
+}
+
+/// E2E phase: P2, a `manager.ini` that cannot be read refuses the proposal as
+/// `Io` (a folder where the file is).
+#[cfg(test)]
+pub(crate) fn p2_an_unreadable_manager_ini_refuses_the_proposal_as_io_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::create_dir_all(crate::paths::manager_ini()).expect("a folder where manager.ini is");
+    p2_seed_profile();
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert!(
+        matches!(got, Err(ManagerError::Io(_))),
+        "P2: a manager.ini that cannot be read refuses the proposal as Io: {got:?}"
+    );
+}
+
+/// E2E phase: P2, a port the caller names outside the range is made (the range
+/// is for the proposal only), with no `manager.ini` at all.
+#[cfg(test)]
+pub(crate) fn p2_an_explicit_port_outside_the_range_is_created_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_seed_profile();
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "9000");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(9000),
+        "P2: 9000 is outside the range and is created all the same"
+    );
+}
+
+/// E2E phase: P2, a component's port on another address is refused on create:
+/// the web service's `bff.ini` holds 127.0.0.1:23601, the create asks
+/// 192.168.1.5:23601.
+#[cfg(test)]
+pub(crate) fn p2_a_component_port_on_another_address_is_refused_on_create_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("bff.ini", "[Bff]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    let got =
+        ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "gpu-box", "23601");
+    assert_eq!(
+        got.err(),
+        Some(ManagerError::AddressInUse("private-ai-bff".into())),
+        "P2: the web service's port is refused whatever the address, naming the service"
+    );
+}
+
+/// E2E phase: P2, the same rule for the gateway's port on create.
+#[cfg(test)]
+pub(crate) fn p2_the_gateways_port_on_another_address_is_refused_on_create_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    let got =
+        ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "gpu-box", "23601");
+    assert_eq!(
+        got.err(),
+        Some(ManagerError::AddressInUse("private-ai-gateway".into())),
+        "P2: the gateway's port is refused whatever the address, naming the gateway"
+    );
+}
+
+/// E2E phase: P2, the same rule on `SetInstanceAddress`: an instance moved onto
+/// the web service's port of another address is refused.
+#[cfg(test)]
+pub(crate) fn p2_a_component_port_on_another_address_is_refused_on_set_address_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("bff.ini", "[Bff]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    let record = "[one]\nInstanceProfile = p\nPort = 23620\n";
+    p2_seed_record(record);
+    match ip3fix_manager(&bff).set_instance_address(&alice, "one", "gpu-box", "23601", record) {
+        Err(e) => assert_eq!(
+            e,
+            ManagerError::AddressInUse("private-ai-bff".into()),
+            "P2: the web service's port is refused on SetInstanceAddress whatever the address"
+        ),
+        Ok(_) => panic!("P2: an instance moved onto the web service's port was accepted"),
+    }
+}
+
+/// E2E phase: P2, a server file's save keeps the address rule and no more: a
+/// profile in use saved on another address with the web service's port is
+/// written (a guard: green when written).
+#[cfg(test)]
+pub(crate) fn p2_a_server_file_save_on_another_address_keeps_the_rule_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("bff.ini", "[Bff]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    p2_seed_record("[one]\nInstanceProfile = p\n");
+    let got = ip3fix_manager(&bff).write_file(
+        &alice,
+        "server@p.ini",
+        "[Server]\nHostname = gpu-box\nPort = 23601\n",
+        false,
+    );
+    assert_eq!(
+        got,
+        Ok(()),
+        "P2: the save of a server file judges the address only: another address is written"
+    );
+}
+
+/// E2E phase: P2, an instance already holding the web service's port is left
+/// as it is: a create beside it proposes 23620 and changes no byte of its section.
+#[cfg(test)]
+pub(crate) fn p2_an_instance_already_on_a_component_port_is_left_as_it_is_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("bff.ini", "[Bff]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    let old = "[old]\nInstanceProfile = p\nHostname = 127.0.0.1\nPort = 23601\n";
+    p2_seed_record(old);
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23620),
+        "P2: the existing section is not judged: the create lands on 23620"
+    );
+    let record = std::fs::read_to_string(crate::paths::engine_config_dir().join(INSTANCES_FILE))
+        .expect("record");
+    assert!(
+        record.starts_with(old),
+        "P2: the existing section stays byte for byte: {record:?}"
+    );
+}
+
+/// E2E phase: P2 (review), the gateway's port on `SetInstanceAddress`, another
+/// address: refused naming the gateway.
+#[cfg(test)]
+pub(crate) fn p2_the_gateways_port_on_another_address_is_refused_on_set_address_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    let record = "[one]\nInstanceProfile = p\nPort = 23620\n";
+    p2_seed_record(record);
+    match ip3fix_manager(&bff).set_instance_address(&alice, "one", "gpu-box", "23601", record) {
+        Err(e) => assert_eq!(
+            e,
+            ManagerError::AddressInUse("private-ai-gateway".into()),
+            "P2 review: the gateway's port is refused on SetInstanceAddress whatever the address"
+        ),
+        Ok(_) => panic!("P2 review: an instance moved onto the gateway's port was accepted"),
+    }
+}
+
+/// E2E phase: P2 (review), a host-only change of an instance that already holds
+/// the web service's port, on another address, is refused: the port is judged
+/// with the host.
+#[cfg(test)]
+pub(crate) fn p2_a_hostname_only_set_address_on_a_component_port_is_refused_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("bff.ini", "[Bff]\nListen = 127.0.0.1:23601\n");
+    p2_seed_profile();
+    let record = "[one]\nInstanceProfile = p\nPort = 23601\n";
+    p2_seed_record(record);
+    match ip3fix_manager(&bff).set_instance_address(&alice, "one", "gpu-box", "23601", record) {
+        Err(e) => assert_eq!(
+            e,
+            ManagerError::AddressInUse("private-ai-bff".into()),
+            "P2 review: a host-only change keeps the port, which the web service holds"
+        ),
+        Ok(_) => panic!("P2 review: a host-only change onto the web service's port was accepted"),
+    }
+}
+
+/// E2E phase: P2 (review), a web service listening on every address (`0.0.0.0`)
+/// holds its port against any address of a create (a guard: green when written).
+#[cfg(test)]
+pub(crate) fn p2_a_wildcard_v4_bff_listen_refuses_its_port_on_create_e2e() {
+    p2_wildcard_bff_refuses("0.0.0.0:23601");
+}
+
+/// E2E phase: P2 (review), the same for an IPv6 wildcard `[::]` (a guard: green
+/// when written).
+#[cfg(test)]
+pub(crate) fn p2_a_wildcard_v6_bff_listen_refuses_its_port_on_create_e2e() {
+    p2_wildcard_bff_refuses("[::]:23601");
+}
+
+/// The create of `gpu-box:23601` beside a web service listening on `listen`:
+/// refused naming the web service.
+#[cfg(test)]
+fn p2_wildcard_bff_refuses(listen: &str) {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_system_file("bff.ini", &format!("[Bff]\nListen = {listen}\n"));
+    p2_seed_profile();
+    let got =
+        ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "gpu-box", "23601");
+    assert_eq!(
+        got.err(),
+        Some(ManagerError::AddressInUse("private-ai-bff".into())),
+        "P2 review: a web service on {listen} holds 23601 on every address"
+    );
+}
+
+/// E2E phase: P2 (review), a `bff.ini` that cannot be read holds nothing: the
+/// create of a component's port on another address is made (a guard: green when
+/// written).
+#[cfg(test)]
+pub(crate) fn p2_an_unreadable_bff_ini_holds_nothing_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    std::fs::create_dir_all(pai_core::bff_cfg::config_path()).expect("a folder where bff.ini is");
+    p2_seed_profile();
+    let got =
+        ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "gpu-box", "23601");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23601),
+        "P2 review: a bff.ini that cannot be read is an address nobody holds"
+    );
+}
+
+/// E2E phase: P2 (review), a range whose first port is held proposes its LAST
+/// port when nothing else is free: the walk includes the range's end.
+#[cfg(test)]
+pub(crate) fn p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held_e2e() {
+    let _tree = ip3fix_tree();
+    let bff = Caller(":1.9".into());
+    let alice = ip3fix_member(&bff, "alice");
+    p2_manager_ini("[Node]\nEnginePorts = 23620-23621\n");
+    p2_seed_profile();
+    p2_seed_record("[one]\nInstanceProfile = p\nPort = 23620\n");
+    let got = ip3fix_manager(&bff).create_instance_generated(&alice, ENGINE, "p", "", "", "");
+    assert_eq!(
+        got.map(|(_, port)| port),
+        Ok(23621),
+        "P2 review: the range's end is a port of the range: with 23620 held the proposal is 23621"
+    );
 }

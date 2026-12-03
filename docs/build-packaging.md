@@ -113,7 +113,7 @@ ACLs and the test plan are in [installer\AGENTS.md](../installer/AGENTS.md).
 | Holds | llama.cpp's executables and DLLs, the ggml backends, the GPU runtimes and OpenSSL, the read-only defaults, the installed versions in `share\versions\` | `pai.exe`, `pai-manager.exe`, `pai-bff.exe`, the benchmark method, the strings |
 | Version | The llama.cpp release | The framework version |
 | Installs to | `%ProgramFiles%\llama.cpp\` (choosable), registered in `HKLM\Software\llama.cpp` | `%ProgramFiles%\private-ai\` (choosable), registered in `HKLM\Software\private-ai` |
-| Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`) |
+| Machine data | `%ProgramData%\llama.cpp\{config,logs,models,state}` | `%ProgramData%\private-ai\config\` (`bff.ini`: written by a first install, [the ports](../crates/README.md#default-tcp-ports)) |
 | Services | None; stops and restarts the running instances around a repair or upgrade, deletes the instance services on uninstall | `private-ai-manager`, `private-ai-bff` |
 | Options | None | PATH entry for `bin\`, Start Menu shortcut |
 
@@ -188,7 +188,7 @@ when missing**, never over a file, on install, repair and upgrade alike, and lea
 holding only `[Server]` (the manager resolves the folders), an empty `models.ini`, the instance
 profile pool `instance-profiles.ini` with one `[default]` section naming `ServerProfile = default`,
 and `instances.ini`, the instance record: one `[default]` section with `InstanceProfile = default`
-and the address it listens on, `Hostname = localhost` and `Port = 9931`. The record and the pool copy
+and the address it listens on, `Hostname = localhost` and `Port = 23620` (an existing record keeps its port: [the ports](../crates/README.md#default-tcp-ports)). The record and the pool copy
 as a set: the server file and the pool only when `instances.ini` is missing, so an installed record is never left
 without the pool the data model reads (IP8, c828957d: `installer/llama.cpp.wxs`'s
 `LLAMA_INSTANCE_RECORD_FOUND` AppSearch). As on Linux the manager reads the server file with pai's
@@ -284,7 +284,7 @@ RUNPATH described below.
 | Package | Holds | Version | `.deb` / `.rpm` |
 | --- | --- | --- | --- |
 | `private-ai-framework-cli` | `pai` (the command line), the benchmark method; no graphics library | `<framework>` | not measured |
-| `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user | `<framework>` | not measured |
+| `private-ai-framework-bff` | `pai-bff` (the web service), `private-ai-bff.service` and the sysusers entry of its user; a first install writes `/etc/private-ai/bff.ini` with `127.0.0.1:23601` (a removal keeps it, `dpkg --purge` removes it, the `.rpm` keeps it on erase) | `<framework>` | not measured |
 | `private-ai-framework-gateway` | `pai-gateway` (`/usr/libexec/private-ai/`), `private-ai-gateway.service`, the sysusers.d entry of its user `private-ai-gateway`, and the conffile `/etc/private-ai/gateway.ini` (`Listen`, `Source`); requires no other framework package | `<framework>` | not measured |
 | `private-ai-framework-core` | `pai-manager`, `private-ai-manager.service`, the D-Bus and polkit policies, the polkit rule, the sysusers entry of `private-ai` and the group `pai`, the tmpfiles.d entry `private-ai.conf` (the home and the models folder), the PAM service `/etc/pam.d/private-ai`, `cli.toml`, the manager's maintainer scripts | `<framework>` | not measured |
 | `llama.cpp` | llama.cpp's executables and libraries, the ggml backends (`libggml-hip.so`, `libggml-cuda.so`, `libggml-vulkan.so`), libomp, the instance unit `llama.cpp@.service`, the static `llama.cpp.target` with the `multi-user.target.wants` link that pulls it in, and the scripts that stop and restart the instances; nothing else of the framework | `1:<release>+pai<N>`, `1:1.1.0+pai4` | not measured |
@@ -445,7 +445,7 @@ engine's, in `/etc/llama.cpp/`
 `llama.cpp` holds, read-only in `/usr/share/private-ai/llama.cpp/`, `server@default.ini`, an
 empty `models.ini`, the instance profile pool `instance-profiles.ini` with one `[default]` section
 naming `ServerProfile = default`, and `instances.ini` with one `[default]` section naming
-`InstanceProfile = default` and the address `Hostname = localhost` and `Port = 9931`. The server file
+`InstanceProfile = default` and the address `Hostname = localhost` and `Port = 23620` (an existing record keeps its port). The server file
 holds starting values only, and on Linux no key at all: a `[Server]` section with no `ModelsDir`
 (F4b). An instance whose `ModelsDir` is unset uses the folder of `manager.ini`'s `[Node] ModelsDir` when that names one, else `/var/lib/private-ai/models` (`crates\README.md`, "Through the manager").
 The file sets no `StateDir`, so each instance keeps its

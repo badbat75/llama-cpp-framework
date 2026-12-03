@@ -675,7 +675,7 @@ fn the_service_launch_applies_the_instance_defaults() {
 // The files the engine's package ships, read as they stand checked in
 // (`crates/core/defaults/`). The address of the fresh install answers
 // from the record, not from the server profile, and the render the
-// launch produces over the shipped pair stands at localhost:9931,
+// launch produces over the shipped pair stands at localhost:23620,
 // where the fresh install renders.
 
 /// The keys of the section `id` of `text`.
@@ -689,7 +689,7 @@ fn shipped_section(text: &str, id: &str) -> std::collections::BTreeMap<String, S
 
 /// The shipped default server file answers no address, and the shipped
 /// record carries it: the instance `default` names the instance profile
-/// `default` and listens on `Hostname = localhost`, `Port = 9931`.
+/// `default` and listens on `Hostname = localhost`, `Port = 23620`.
 #[test]
 fn the_shipped_defaults_put_the_address_in_the_record() {
     let server = include_str!("../defaults/server@default.ini");
@@ -714,7 +714,7 @@ fn the_shipped_defaults_put_the_address_in_the_record() {
     );
     assert_eq!(
         keys.get("Port").map(String::as_str),
-        Some("9931"),
+        Some("23620"),
         "{record}"
     );
 }
@@ -730,9 +730,9 @@ fn the_shipped_defaults_put_the_address_in_the_record() {
 /// `with_record_address` reads `paths::instances_ini()`, process-wide,
 /// which a plain unit test of this file must not touch.
 #[test]
-fn a_fresh_install_renders_the_default_instance_at_localhost_9931() {
+fn a_fresh_install_renders_the_default_instance_at_localhost_23620() {
     crate::isolated::isolated(
-        "launch::tests::a_fresh_install_renders_the_default_instance_at_localhost_9931",
+        "launch::tests::a_fresh_install_renders_the_default_instance_at_localhost_23620",
         || {
             let record = crate::paths::instances_ini();
             std::fs::create_dir_all(record.parent().expect("engine config dir"))
@@ -754,8 +754,8 @@ fn a_fresh_install_renders_the_default_instance_at_localhost_9931() {
                 "the fresh install listens on localhost:\n{text}"
             );
             assert!(
-                lines.contains(&"Port = 9931"),
-                "the fresh install listens on the 9931:\n{text}"
+                lines.contains(&"Port = 23620"),
+                "the fresh install listens on the 23620:\n{text}"
             );
             // The record's host needs its own leg: the render's hostname
             // default is localhost, the record's shipped value, so the pair

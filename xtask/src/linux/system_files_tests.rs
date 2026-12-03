@@ -1813,8 +1813,20 @@ fn the_bff_deb_prerm_and_postrm_stop_it_on_removal() {
     );
     assert!(purge < forget, "{postrm}");
     for (name, text) in &scripts {
-        for other in ["private-ai-manager", "llama.cpp@", "/etc/private-ai", "rm "] {
+        for other in ["private-ai-manager", "llama.cpp@"] {
             assert!(!text.contains(other), "{name} names {other}:\n{text}");
+        }
+        // The postrm's purge removes bff.ini (p4_the_bff_postrm_removes_bff_ini_on_purge).
+        if *name != "postrm" {
+            assert!(!text.contains("rm "), "{name} removes a file:\n{text}");
+        }
+        // The postinst's bff.ini write is the one place /etc/private-ai
+        // may appear (p4_the_bff_install_scripts_name_etc_private_ai_only_for_bff_ini).
+        if *name != "postinst" && *name != "postrm" {
+            assert!(
+                !text.contains("/etc/private-ai"),
+                "{name} names /etc/private-ai:\n{text}"
+            );
         }
     }
 }
@@ -1897,10 +1909,18 @@ fn the_bff_rpm_scriptlets_enable_start_and_stop_the_bff() {
         "busctl",
         "private-ai-manager",
         "llama.cpp@",
-        "/etc/private-ai",
         "rm ",
     ] {
         assert!(!text.contains(other), "{other} in:\n{text}");
+    }
+    // %post's bff.ini write is the one place /etc/private-ai may appear
+    // (p4_the_bff_install_scripts_name_etc_private_ai_only_for_bff_ini).
+    for name in ["%pre", "%preun", "%postun", "%posttrans"] {
+        let body = scriptlet(&text, name);
+        assert!(
+            !body.contains("/etc/private-ai"),
+            "{name} names /etc/private-ai:\n{body}"
+        );
     }
 }
 
@@ -2751,9 +2771,9 @@ fn the_engine_ships_the_instance_profile_pool() {
 
 /// The engine ships the instance record beside them: `instances.ini`, one
 /// section for the instance `default` with the keys `InstanceProfile =
-/// default`, `Hostname = localhost` and `Port = 9931`, so a fresh install
+/// default`, `Hostname = localhost` and `Port = 23620`, so a fresh install
 /// and an upgrade have an instance `default` running the instance profile
-/// `default` and listening on localhost:9931, with nothing to write by
+/// `default` and listening on localhost:23620, with nothing to write by
 /// hand (IP8: the address stands in the record, not in the server file).
 /// Checked in as `crates/core/defaults/instances.ini`, beside the other
 /// shipped defaults: the manager owns the file, it lists the instances
@@ -2785,7 +2805,7 @@ fn the_engine_ships_the_instance_record() {
         [
             "Hostname = localhost",
             "InstanceProfile = default",
-            "Port = 9931",
+            "Port = 23620",
             "[default]"
         ],
         "{text}"
@@ -4222,8 +4242,8 @@ fn gw4b_the_deb_postinst_restarts_only_when_an_old_version_is_named() {
 fn gw4b_the_shipped_gateway_ini_states_pai_gateways_defaults() {
     const GATEWAY_CFG_RS: &str = include_str!("../../../crates/core/src/gateway_cfg.rs");
     assert!(
-        GATEWAY_CFG_RS.contains("Ipv4Addr::LOCALHOST,\n    8591,"),
-        "pai-core's default Listen is no longer 127.0.0.1:8591"
+        GATEWAY_CFG_RS.contains("Ipv4Addr::LOCALHOST,\n    23600,"),
+        "pai-core's default Listen is no longer 127.0.0.1:23600"
     );
     assert!(
         GATEWAY_CFG_RS.contains("let mut source = Source::Manager;"),
@@ -4231,7 +4251,7 @@ fn gw4b_the_shipped_gateway_ini_states_pai_gateways_defaults() {
     );
     let text = file(GATEWAY_INI);
     let lines = code_lines(&text);
-    assert!(lines.contains(&"Listen = 127.0.0.1:8591"), "{lines:?}");
+    assert!(lines.contains(&"Listen = 127.0.0.1:23600"), "{lines:?}");
     assert!(lines.contains(&"Source = manager"), "{lines:?}");
 }
 
@@ -4247,5 +4267,278 @@ fn gw4b_the_rpm_preun_disables_and_stops_the_gateway_on_the_last_removal() {
     assert!(
         enclosing_if(preun, "disable --now").contains("$1 -eq 0"),
         "the rpm %preun disables the gateway outside the $1 -eq 0 branch:\n{rpm}"
+    );
+}
+
+/// P3: the shipped instance record of this Linux package listens on
+/// 23620, the first port of the engines' range (ARCHITECTURE.md "Default
+/// TCP ports"), read from its checked-in default.
+#[test]
+fn p3_the_linux_instance_record_listens_on_23620() {
+    let checked_in = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/core/defaults/instances.ini");
+    let text = std::fs::read_to_string(&checked_in)
+        .unwrap_or_else(|e| panic!("{}: {e}", checked_in.display()));
+    assert!(text.lines().any(|l| l.trim() == "Port = 23620"), "{text}");
+    assert!(!text.contains("9931"), "{text}");
+}
+
+/// The web UI's address the packages write into a first install's
+/// `bff.ini` (P4), and the file's path under the install root.
+const BFF_INI: &str = "etc/private-ai/bff.ini";
+
+/// The non-blank, non-comment lines of a file.
+fn data_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with(';'))
+        .collect()
+}
+
+/// P4: the first install of the bff (`configure` with no old version
+/// named) writes `bff.ini` under an empty root, before anything starts.
+#[test]
+fn p4_deb_bff_postinst_writes_bff_ini_on_a_first_install() {
+    let postinst = deb(Component::Bff, "postinst");
+    let sb = Sandbox::new("p4-deb-first");
+    let root = sb.dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    sb.run_chroot(&postinst, &["configure"], &root);
+    assert!(root.join(BFF_INI).is_file(), "no {BFF_INI} under the root");
+}
+
+/// P4: the `bff.ini` a first install writes names the web UI's address
+/// and nothing else (`[Bff]` and `Listen`), 127.0.0.1:23601.
+#[test]
+fn p4_deb_bff_ini_states_only_the_web_address() {
+    let postinst = deb(Component::Bff, "postinst");
+    let sb = Sandbox::new("p4-deb-content");
+    let root = sb.dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    sb.run_chroot(&postinst, &["configure"], &root);
+    let text = std::fs::read_to_string(root.join(BFF_INI)).unwrap_or_default();
+    assert_eq!(
+        data_lines(&text),
+        ["[Bff]", "Listen = 127.0.0.1:23601"],
+        "{text:?}"
+    );
+}
+
+/// P4: a `bff.ini` already in place (a removal keeps it, an admin may have
+/// written it) is never overwritten by a first install.
+#[test]
+fn p4_deb_bff_postinst_leaves_an_existing_bff_ini_alone() {
+    let postinst = deb(Component::Bff, "postinst");
+    let sb = Sandbox::new("p4-deb-existing");
+    let root = sb.dir.join("root");
+    std::fs::create_dir_all(root.join("etc/private-ai")).unwrap();
+    let before = "[Bff]\nListen = 127.0.0.1:9999\n";
+    std::fs::write(root.join(BFF_INI), before).unwrap();
+    sb.run_chroot(&postinst, &["configure"], &root);
+    assert_eq!(std::fs::read_to_string(root.join(BFF_INI)).unwrap(), before);
+}
+
+/// P4: an upgrade (`configure` with the old version named) writes no
+/// `bff.ini`: the install's own file is not the upgrade's to make.
+#[test]
+fn p4_deb_bff_postinst_writes_no_bff_ini_on_an_upgrade() {
+    let postinst = deb(Component::Bff, "postinst");
+    let sb = Sandbox::new("p4-deb-upgrade");
+    let root = sb.dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    sb.run_chroot(&postinst, &["configure", "2.99.1"], &root);
+    assert!(!root.join(BFF_INI).exists(), "an upgrade wrote {BFF_INI}");
+}
+
+/// P4 (absence rule, green from the start for prerm): the bff's prerm
+/// names neither `bff.ini`, `/etc/private-ai` nor removes a file; its
+/// postrm does so only in the purge branch, so a removal keeps the file.
+#[test]
+fn p4_the_bff_removal_scripts_never_touch_bff_ini() {
+    let prerm = deb(Component::Bff, "prerm");
+    for line in code_lines(&prerm) {
+        assert!(!line.contains("bff.ini"), "prerm names bff.ini: {line}");
+        assert!(
+            !line.contains("/etc/private-ai"),
+            "prerm names /etc/private-ai: {line}"
+        );
+        assert!(
+            !line.split_whitespace().any(|w| w == "rm"),
+            "prerm removes a file: {line}"
+        );
+    }
+    let postrm = deb(Component::Bff, "postrm");
+    for line in code_lines(&postrm) {
+        let removes = line.contains("bff.ini")
+            || line.contains("/etc/private-ai")
+            || line.split_whitespace().any(|w| w == "rm");
+        if removes {
+            assert_eq!(
+                enclosing_if(&postrm, line).trim(),
+                r#"if [ "$1" = "purge" ]; then"#,
+                "postrm touches bff.ini outside the purge-only branch: {line}\n{postrm}"
+            );
+        }
+    }
+}
+
+/// P4: a purge of the bff removes its `bff.ini` (the file the removal
+/// keeps), in the postrm's purge branch.
+#[test]
+fn p4_the_bff_postrm_removes_bff_ini_on_purge() {
+    let postrm = deb(Component::Bff, "postrm");
+    let rm = code_lines(&postrm)
+        .into_iter()
+        .find(|l| l.contains("bff.ini") && l.split_whitespace().any(|w| w == "rm"))
+        .unwrap_or_else(|| panic!("the postrm removes no bff.ini on purge:\n{postrm}"));
+    assert_eq!(
+        enclosing_if(&postrm, rm).trim(),
+        r#"if [ "$1" = "purge" ]; then"#,
+        "{rm} is not in the purge-only branch:\n{postrm}"
+    );
+}
+
+/// The bff's `.rpm` `%post` as a script of its own.
+fn bff_rpm_post() -> String {
+    format!(
+        "#!/bin/sh\n{}\n",
+        scriptlet(&rpm_scriptlets(Component::Bff), "%post")
+    )
+}
+
+/// P4: the bff's `.rpm` `%post` writes `bff.ini` on the first install
+/// (`$1` of 1) into an empty `/etc/private-ai`, which it creates.
+#[test]
+fn p4_rpm_bff_post_writes_bff_ini_on_a_first_install() {
+    let post = bff_rpm_post();
+    let sb = Sandbox::new("p4-rpm-first");
+    sb.run(&post, &["1"], true, None);
+    assert!(sb.system_etc().join("bff.ini").is_file(), "{post}");
+}
+
+/// P4: the bff's `.rpm` `%post` leaves an existing `bff.ini` as it is on
+/// a first install.
+#[test]
+fn p4_rpm_bff_post_leaves_an_existing_bff_ini_alone() {
+    let post = bff_rpm_post();
+    let sb = Sandbox::new("p4-rpm-existing");
+    std::fs::create_dir_all(sb.system_etc()).unwrap();
+    let before = "[Bff]\nListen = 127.0.0.1:9999\n";
+    std::fs::write(sb.system_etc().join("bff.ini"), before).unwrap();
+    sb.run(&post, &["1"], true, None);
+    assert_eq!(
+        std::fs::read_to_string(sb.system_etc().join("bff.ini")).unwrap(),
+        before
+    );
+}
+
+/// P4: the bff's `.rpm` `%post` on an upgrade (`$1` of 2) writes no
+/// `bff.ini`.
+#[test]
+fn p4_rpm_bff_post_writes_no_bff_ini_on_an_upgrade() {
+    let post = bff_rpm_post();
+    let sb = Sandbox::new("p4-rpm-upgrade");
+    sb.run(&post, &["2"], true, None);
+    assert!(!sb.system_etc().join("bff.ini").exists(), "{post}");
+}
+
+/// P4: `/etc/private-ai` is named by the bff's `.deb` postinst and `.rpm`
+/// `%post` only in the write of `bff.ini` (its directory's `mkdir` and the
+/// `bff.ini` line itself), never in another line of either.
+#[test]
+fn p4_the_bff_install_scripts_name_etc_private_ai_only_for_bff_ini() {
+    let deb_post = deb(Component::Bff, "postinst");
+    let rpm_post = scriptlet(&rpm_scriptlets(Component::Bff), "%post");
+    for (what, text) in [
+        ("deb postinst", deb_post.as_str()),
+        ("rpm %post", rpm_post.as_str()),
+    ] {
+        for line in code_lines(text) {
+            if !line.contains("/etc/private-ai") {
+                continue;
+            }
+            assert!(
+                line.contains("bff.ini") || line.contains("mkdir -p"),
+                "{what} names /etc/private-ai outside the bff.ini write: {line}"
+            );
+        }
+    }
+}
+
+/// P4: the first install's `bff.ini` does not follow a link already at its
+/// path: a dangling symlink is left as it is and its target not created.
+#[test]
+fn p4_deb_bff_postinst_does_not_follow_a_dangling_symlink() {
+    let postinst = deb(Component::Bff, "postinst");
+    let sb = Sandbox::new("p4-deb-symlink");
+    let root = sb.dir.join("root");
+    std::fs::create_dir_all(root.join("etc/private-ai")).unwrap();
+    let target = root.join("elsewhere");
+    std::os::unix::fs::symlink(&target, root.join(BFF_INI)).unwrap();
+    sb.run_chroot(&postinst, &["configure"], &root);
+    assert!(
+        !target.exists(),
+        "the postinst followed the link to {target:?}"
+    );
+}
+
+/// P4: under a umask of 077 (the packages' own umask is not the install's
+/// to assume) the directory the first install creates is 0755 and the
+/// `bff.ini` it writes is 0644.
+#[test]
+fn p4_deb_bff_writes_0644_in_a_0755_directory_under_umask_077() {
+    use std::os::unix::fs::PermissionsExt;
+    let postinst = deb(Component::Bff, "postinst");
+    let postinst = postinst.replacen("#!/bin/sh\n", "#!/bin/sh\numask 077\n", 1);
+    let sb = Sandbox::new("p4-deb-mode");
+    let root = sb.dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    sb.run_chroot(&postinst, &["configure"], &root);
+    let dir = std::fs::metadata(root.join("etc/private-ai"))
+        .expect("no etc/private-ai under the root")
+        .permissions()
+        .mode();
+    assert_eq!(dir & 0o777, 0o755, "the directory");
+    let file = std::fs::metadata(root.join(BFF_INI))
+        .unwrap_or_else(|e| panic!("no {BFF_INI}: {e}"))
+        .permissions()
+        .mode();
+    assert_eq!(file & 0o777, 0o644, "the file");
+}
+
+/// P4: the same under umask 077 in the rpm `%post`: the directory 0755,
+/// the file 0644.
+#[test]
+fn p4_rpm_bff_post_writes_0644_in_a_0755_directory_under_umask_077() {
+    use std::os::unix::fs::PermissionsExt;
+    let post = bff_rpm_post().replacen("#!/bin/sh\n", "#!/bin/sh\numask 077\n", 1);
+    let sb = Sandbox::new("p4-rpm-mode");
+    sb.run(&post, &["1"], true, None);
+    let dir = std::fs::metadata(sb.system_etc())
+        .expect("no /etc/private-ai")
+        .permissions()
+        .mode();
+    assert_eq!(dir & 0o777, 0o755, "the directory");
+    let file = std::fs::metadata(sb.system_etc().join("bff.ini"))
+        .expect("no bff.ini")
+        .permissions()
+        .mode();
+    assert_eq!(file & 0o777, 0o644, "the file");
+}
+
+/// P4: the deb postinst writes `bff.ini` before it starts the service, so
+/// the first start reads the address the install chose.
+#[test]
+fn p4_deb_bff_postinst_writes_bff_ini_before_the_start() {
+    let postinst = deb(Component::Bff, "postinst");
+    let write = postinst
+        .find("/etc/private-ai/bff.ini")
+        .expect("the postinst never writes bff.ini");
+    let start = postinst
+        .find("deb-systemd-invoke start")
+        .expect("the postinst never starts the bff");
+    assert!(
+        write < start,
+        "the start comes before the write:\n{postinst}"
     );
 }
