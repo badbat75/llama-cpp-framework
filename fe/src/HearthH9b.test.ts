@@ -152,7 +152,7 @@ const atRangesIn = (css: string, needle: string): [number, number][] => {
 const where = (sel: string): string => sel.replace(/\s+/g, ' ').trim()
 
 // The three selectors of the rail, spelled as the brief gives them.
-const RAIL1280 = '@media (min-width: 1280px)'
+const RAIL1280 = '@media (min-width: 80em)'
 const SHORT = '@media (max-height: 31.98rem)'
 const SEC_SEL = 'section:has(> .jump)'
 const KID_SEL = 'section:has(> .jump) > *'

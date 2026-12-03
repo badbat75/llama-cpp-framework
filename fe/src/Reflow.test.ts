@@ -488,7 +488,8 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
 // (the block slider, 19 G.12: at least 24 px, accent-coloured, native track)
 // adds the tenth: blocks-slider. Its LS1 review (D1, 2026-11-22) adds the
 // eleventh: gpu-blocks-line, the shared class of the budget, Auto and
-// malformed line, so the 720 px grid can place them beside the GPU list. Brief
+// malformed line (32 L1.5 drops it from the sheet: the one :not(.field-label)
+// rule places them). Brief
 // 20 slice N1 (the nodes menu, 20 N.11) adds the twelfth: nav-instance, the
 // text run of an instance link, the span that lets the pill shrink and the long
 // id wrap. Brief 16 slice 17a's 17a review (the designer, 2026-11-23, D1) adds
@@ -533,7 +534,7 @@ test('10 R1.7: .signin-page gains margin-inline: auto after its four declaration
 // twenty-fifth: devices-control, the GPUs fieldset's radio column, and
 // devices-rows, the checkbox list of the GPUs fieldset.
 const CLASSES =
-  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-blocks-line gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
+  `about alert app-name art-bar art-bar-on art-cable art-door art-ground art-knob art-leaf art-line art-panel art-stem art-sun assets badge banner banner-tools blocks-slider boot-alert boot-status card card-changed cards-controls changed check check-list check-list-actions chip chip-full chips chips-profile chips-row collapsed confirm-group confirm-row danger devices-control devices-rows dialog dialog-actions engine field field-control field-error field-hint field-label form-error full-value gpu-id gpu-weight hint-box hint-tip icon inactive instance-header instance-profile-models instance-profiles intro jump jump-label jump-toggle layout mark menu-button model-profile-back model-profile-summary model-profiles model-profiles-filter model-profiles-filter-hint model-profiles-filter-row model-profiles-filter-status model-profiles-switch mono muted names-again nav nav-instance nav-label note not-converged-rows notice number open page-actions port primary profile-tags run-actions run-alert run-remove save-actions save-alert save-bar save-messages save-status saved saved-restart saved-restart-ids saved-unfit secondary server-profiles session shape shape-changing shape-failed shape-running shape-stopped signin signin-actions signin-art signin-page signin-panel skeleton skeleton-box skip-link stacked status-cell subgroup tag-add tag-new tag-options tags-alert tags-profile tags-sign-in tags-status theme-switch theme-switch-label tile tile-engine tile-facts tile-head tile-id tiles unit visually-hidden weight-group`.split(
     /\s+/,
   )
 
@@ -623,8 +624,8 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
   const cardIds = [...ids].filter(ofTensorCard).sort()
   expect(
     [...ids].filter((id) => !ofTensorCard(id)).sort(),
-    'the ids a rule selects by: #root, the mount point, and #model-profile-gpu-devices, the GPU fieldset the LS1 review (D1) places in the 720 px grid: no other (R1.8)',
-  ).toEqual(['#model-profile-gpu-devices', '#root'])
+    'the ids a rule selects by: #root, the mount point, the mount point, and nothing else: the GPU fieldset is no longer named by an id (32 L1.5) (R1.8)',
+  ).toEqual(['#root'])
   expect(
     cardIds.length,
     '21 TP1 review D1: one id of the Tensor placement card, the one its 720 px rule places in the control column, as the LS1 review D1 places #model-profile-gpu-devices: no more (R1.8)',
@@ -762,76 +763,52 @@ test('15 C2 review D2: .tag-options declares min-width: 0 and .tag-options li de
 
 // ── 19 LS1 review (the designer, 2026-11-22): D1, the GPU fieldset's grid ───
 
-test('19 LS1 review D1: in the 720 px media rule that makes .field a 200px + 1fr grid, #model-profile-gpu-devices > .gpu-blocks-line and #model-profile-gpu-devices > .check-list are grid-column: 2, so the budget, Auto and malformed line and the GPU list sit in the control column, and Auto and Even flow onto the row after the list', () => {
-  // The GPU list's fieldset is a `.field`, so from 720 px its children place
-  // themselves in the two-column grid (index.css 1388): the budget, Auto or
-  // malformed paragraph of 19 G.4 and 19 G.5 takes the second cell of the
-  // first row, the list drops into the 200 px label column, and Auto and Even
-  // stretch to the list's whole height
-  // (build/ux-review/ls1/firefox-1280-dark.png). The review's fix: the three
-  // paragraphs share one class, and this block puts that class and the list in
-  // column 2, so row 1 is the as-of line beside the budget, the list goes
-  // under the budget, and Auto and Even land on the row after it. The markup
-  // half (the class on each of the three paragraphs) is ModelProfileGpu8.
-  const blocks = atRanges('@media (min-width: 720px)')
-  expect(blocks.length, 'the sheet has 720 px media blocks').toBeGreaterThan(0)
-  const inside = (open: number, end: number) =>
-    RULES.filter((r) => r.depth > 0 && r.at > open && r.at < end)
-  // The block that styles `.field`: the two rules of D1 must sit in the same
-  // block, so they apply wherever the grid does.
-  const grids = blocks
+test('19 LS1 review D1 as 32 L1.5 amends it: in the 45em block that makes .field the 15.5rem + 1fr grid, one rule puts every child of a field that is not its label in grid-column: 2, so the GPU list, its budget, Auto and Even lines sit in the control column, with no grid-row', () => {
+  // The GPU list's fieldset is a `.field`, so from 45em its children place
+  // themselves in the two-column grid. Without a rule the budget line takes the
+  // label column's second cell and the list drops under the label. The one
+  // rule of 32 L1.5 covers every child but the legend's span, so the list and
+  // the lines beside it go to the control column alike; the three id rules
+  // this test pinned are gone.
+  const blocks = atRanges('@media (min-width: 45em)')
+  expect(blocks.length, 'the sheet has 45em media blocks').toBeGreaterThan(0)
+  const styling = blocks
     .map(([open, end]) => ({
       open,
       end,
-      field: inside(open, end).filter((r) => r.compact === '.field'),
+      field: RULES.filter(
+        (r) =>
+          r.depth > 0 && r.at > open && r.at < end && r.compact === '.field',
+      ),
     }))
     .filter((b) => b.field.length > 0)
   expect(
-    grids.length,
-    'exactly one 720 px block styles .field, the two-column grid of index.css 1389: a second block would place the rules where the grid is not',
+    styling.length,
+    'exactly one 45em block styles .field, the two-column grid: a second block would place the rule where the grid is not',
   ).toBe(1)
-  const grid = grids[0]!
+  const { open, end, field } = styling[0]!
   expect(
     norm(
-      prop(
-        single(grid.field, 'the 720 px .field rule').body,
-        'grid-template-columns',
-      ),
+      prop(single(field, 'the 45em .field rule').body, 'grid-template-columns'),
     ),
-    'the grid D1 is about: a 248px label column and a control column (17 U17e.9 widens 200px)',
-  ).toBe('248px minmax(0, 1fr)')
-  // A rule of that block, by one of its selectors: the two may be written as
-  // one comma group or as two rules, the sheet's own style for a shared
-  // declaration (index.css 1399).
-  const inGrid = (sel: string): Rule =>
-    single(
-      RULES.filter(
-        (r) =>
-          r.depth > 0 &&
-          r.at > grid.open &&
-          r.at < grid.end &&
-          r.sel
-            .split(',')
-            .some((p) => p.replace(/\s+/g, '') === sel.replace(/\s+/g, '')),
-      ),
-      `the 720 px rule placing "${sel}"`,
-    )
-  for (const sel of [
-    '#model-profile-gpu-devices > .gpu-blocks-line',
-    '#model-profile-gpu-devices > .check-list',
-  ]) {
-    const rule = inGrid(sel)
-    expect(
-      norm(prop(rule.body, 'grid-column')),
-      `D1: ${sel}: the column beside the 248px label, where the field's control is`,
-    ).toBe('2')
-    // The three paragraphs come and go with the state (blocks, Auto,
-    // malformed), so the rows are placed by the flow, never by hand.
-    expect(
-      norm(prop(rule.body, 'grid-row')),
-      `D1: ${sel}: no grid-row: the lines above the list appear and go, so a hand-placed row breaks with them`,
-    ).toBe('')
-  }
+    'the label column is 15.5rem (32 L1.4)',
+  ).toBe('15.5rem minmax(0, 1fr)')
+  const rule = single(
+    RULES.filter(
+      (r) =>
+        r.depth > 0 &&
+        r.at > open &&
+        r.at < end &&
+        r.compact === '.field>:not(.field-label)',
+    ),
+    'the 45em rule of the children of a field that are not its label',
+  )
+  declares(
+    rule,
+    '.field > :not(.field-label)',
+    [['grid-column', '2']],
+    'the control column, and no grid-row: the lines come and go with the state, so the cells are placed by the flow',
+  )
 })
 
 // ── 20 N1 review (the designer, 2026-11-22): D1, the instance text under its icon ──
@@ -860,48 +837,36 @@ test('20 N1 review D1: .nav-instance declares flex: 1 1 4rem, so "default · qwe
 
 // ── 21 TP1 review (the designer, 2026-11-23): D1, the Tensor placement rows ──
 
-test("21 TP1 review D1 (the sheet): in the 720 px block that styles .field, one rule puts the Tensor placement card's wrapper div in grid-column: 2, so from 720 px the format line, the rules and Add rule sit in the control column beside the Rules legend, and not in its 248 px label column", () => {
-  // `index.css` gained no rule for the card, so at 720 px and wider its
-  // wrapper div (21 T.2: everything after the Rules legend is in one div) is
-  // the second grid cell of a field with an empty label cell: it lands in the
-  // label column, every rule's `.field` grid is `200px 0px`, its control
-  // column is 0 px wide, the selects are 18 px and "Remove" stands one letter
-  // per line (build/ux-review/tp1/card-1280.png). The review's fix is the LS1
-  // D1 one: this block places the div in the control column.
-  const grids = atRanges('@media (min-width: 720px)').filter(([open, end]) =>
+test("21 TP1 review D1 as 32 L1.5 amends it (the sheet): in the 45em block that styles .field, the rule .field > :not(.field-label) places the Tensor placement card's wrapper div in grid-column: 2, so from 45em the format line, the rules and Add rule sit in the control column beside the Rules legend, not in the label column", () => {
+  // The wrapper is the one div after the Rules legend (21 T.2): it is a child
+  // of the fieldset that is not the legend, so the one rule of 32 L1.5 places
+  // it, and the Rules legend keeps the label column.
+  const grids = atRanges('@media (min-width: 45em)').filter(([open, end]) =>
     RULES.some(
       (r) => r.depth > 0 && r.at > open && r.at < end && r.compact === '.field',
     ),
   )
   expect(
     grids.length,
-    "exactly one 720 px block styles .field, the two-column grid (the 19 LS1 review D1 test pins it): the card's rule must sit where the grid is",
+    'exactly one 45em block styles .field, the two-column grid (the 19 LS1 review D1 test pins it): the card rule must sit where the grid is',
   ).toBe(1)
   const [open, end] = grids[0]!
-  const placed = RULES.filter(
-    (r) =>
-      r.depth > 0 &&
-      r.at > open &&
-      r.at < end &&
-      prop(r.body, 'grid-column') !== '' &&
-      /\bdiv\b/.test(r.flat),
-  )
   const rule = single(
-    placed,
-    'the 720 px rule placing the card wrapper div (the review D1 writes `#…ot fieldset > div`, as LS1 D1 wrote `#model-profile-gpu-devices > .check-list`)',
+    RULES.filter(
+      (r) =>
+        r.depth > 0 &&
+        r.at > open &&
+        r.at < end &&
+        r.compact === '.field>:not(.field-label)',
+    ),
+    'the 45em rule of the children of a field that are not its label',
   )
-  expect(
-    norm(prop(rule.body, 'grid-column')),
-    "D1: grid-column: the control column, the one beside the 248px label where the field's control is",
-  ).toBe('2')
-  expect(
-    norm(prop(rule.body, 'grid-row')),
-    'D1: no grid-row: the empty line, the list and (in TP2) the coverage lines come and go, so the cells are placed by the flow, never by hand',
-  ).toBe('')
-  expect(
-    rule.flat,
-    'D1: the selector names the Tensor placement card by an id (its heading id model-profile-card-tensor of 21 T.2, or the Rules fieldset id the review writes #…ot) and a div (21 T.2: the one wrapper div)',
-  ).toMatch(/#model-profile-[\w-]*(card-tensor|ot)\b.*\bdiv\b/)
+  declares(
+    rule,
+    '.field > :not(.field-label)',
+    [['grid-column', '2']],
+    'D1: the control column beside the label, and no grid-row: the cells are placed by the flow, never by hand',
+  )
 })
 
 test('21 TP1 review D1 (as its D4 re-check of 2026-11-23 and 21 T.22 of TP1b amend it): the Tensor item .ot-tensor declares flex: 2 1 18rem, the Goes on item .ot-goes-on flex: 2 1 16rem and the Pattern item .ot-pattern flex-basis: 100%, each with min-width: 0, so at 320 px the items wrap inside the li and never between a label and its control (the TP1b review adds the flex guard)', () => {
@@ -1674,8 +1639,8 @@ test('17 U17e.8: .card-changed is the count in --muted at --fs-sm, weight 400, a
   )
 })
 
-test('17 U17e.9: from 720 px the .assets label column is 248px, as the .field one is (the label column widens by 48 px)', () => {
-  const rules = atRanges('@media (min-width: 720px)').flatMap(([open, end]) =>
+test('17 U17e.9 as 32 L1.4 amends it: from 45em the .assets label column is 15.5rem, as the .field one is', () => {
+  const rules = atRanges('@media (min-width: 45em)').flatMap(([open, end]) =>
     RULES.filter(
       (r) =>
         r.depth > 0 && r.at > open && r.at < end && r.compact === '.assets',
@@ -1684,12 +1649,12 @@ test('17 U17e.9: from 720 px the .assets label column is 248px, as the .field on
   expect(
     norm(
       prop(
-        single(rules, 'the 720 px .assets rule').body,
+        single(rules, 'the 45em .assets rule').body,
         'grid-template-columns',
       ),
     ),
     '17 U17e.9: the label column of the assets list',
-  ).toBe('248px minmax(0, 1fr)')
+  ).toBe('15.5rem minmax(0, 1fr)')
 })
 
 test('17 U17e.17: the count takes one line: one top-level .card-changed rule declares white-space: nowrap', () => {
@@ -1762,4 +1727,65 @@ test("17 U17f.8: .page-actions and .page-actions ~ [role='status'] are not selec
     declared(rule.body).sort(),
     '17 U17f.8: exactly the two properties',
   ).toEqual(['-webkit-user-select', 'user-select'])
+})
+
+// ── 32 L1 and L2: the legend's layout, the em breakpoints, the tags button ─
+
+test('32 L1.2: one top-level rule, .field > legend, declares display: contents and nothing else, so the legend is the grid item the label column takes', () => {
+  declares(
+    topBy('.field > legend', 'the legend of a field'),
+    '.field > legend',
+    [['display', 'contents']],
+    'the legend lays out as the grid label item',
+  )
+})
+
+test('32 L1.2: no rule names legend.field-label, so no legend is floated in the sheet', () => {
+  expect(
+    RULES.filter((r) => /legend\.field-label/.test(r.compact)).map(
+      (r) => r.sel,
+    ),
+    'the float of the old legend.field-label is replaced by .field > legend',
+  ).toEqual([])
+})
+
+test('32 L1.4: no media query names 720px, 1280px or 1279.98px: the two 720 px blocks are 45em, the 1280 px block 80em, the window below it 79.99875em', () => {
+  expect(
+    CSS,
+    'a px breakpoint would stay put when the text grows, and the form would break at 200 %',
+  ).not.toMatch(/@media[^{]*\b(720px|1280px|1279\.98px)\b/)
+  expect(
+    atRanges('@media (min-width: 45em)').length,
+    'the two 720 px blocks',
+  ).toBe(2)
+  expect(atRanges('@media (min-width: 80em)').length, 'the 1280 px block').toBe(
+    1,
+  )
+  expect(
+    atRanges('@media (max-width: 79.99875em)').length,
+    'the window below 1280 px',
+  ).toBe(1)
+})
+
+test('32 L1.5: no rule names .field-after, #model-profile-gpu-devices or #model-profile-ot-rules > div: the children of a field take the one :not(.field-label) rule, and #model-profile-ot-rules li + li stays', () => {
+  expect(
+    RULES.filter((r) =>
+      /field-after|#model-profile-gpu-devices|#model-profile-ot-rules\s*>\s*div/.test(
+        r.sel,
+      ),
+    ).map((r) => r.sel),
+    'the three rules of the old placement are gone',
+  ).toEqual([])
+})
+
+test('32 L1.6: .tags-sign-in is justify-self: start with its margin-top kept, so Sign in is as wide as its words under the alert', () => {
+  declares(
+    topBy('.tags-sign-in', 'the Sign in button of the Tags field'),
+    '.tags-sign-in',
+    [
+      ['justify-self', 'start'],
+      ['margin-top', 'var(--space-2)'],
+    ],
+    'the button takes its own width, not the label column',
+  )
 })

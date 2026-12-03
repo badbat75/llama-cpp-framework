@@ -1301,7 +1301,7 @@ tr:last-child td {
   display: grid;
   gap: var(--space-1);
   margin-top: var(--space-3);
-  /* 17f2 review D1: one column of its own, so the 720 px field rule's column
+  /* 17f2 review D1: one column of its own, so the 45em field rule's column
      2 never pulls the label beside the box (17f2.3: above it). */
   grid-template-columns: minmax(0, 1fr);
   /* 17f2 review D3 (17f2.3): no wider than the Server form's field. */
@@ -1315,7 +1315,7 @@ tr:last-child td {
   grid-column: 1;
 }
 
-/* 17f2 re-check D1b: the 720 px .field-hint grid-column: 2 would win over the rule above and squeeze the box. */
+/* 17f2 re-check D1b: the 45em .field-hint grid-column: 2 would win over the rule above and squeeze the box. */
 .instance-name-form > .field-hint,
 .instance-name-form > .field-error {
   grid-column: 1;
@@ -1645,7 +1645,7 @@ tr:last-child td {
  * applies and the list stays where H9a draws it. The max-width outgrows the cap
  * of main > * by the rail, and the bar spans the content column only. The
  * inline padding keeps the entry's focus ring whole: the scroll box clips it. */
-@media (min-width: 1280px) {
+@media (min-width: 80em) {
   section:has(> .jump) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 15rem;
@@ -1685,7 +1685,7 @@ tr:last-child td {
 /* A closed list is gone below 1280 px (H10.6). The class hides it, and not
  * hidden: the base rule for hidden would win in the rail above, where the list
  * is always shown (section 0). */
-@media (max-width: 1279.98px) {
+@media (max-width: 79.99875em) {
   .jump ul.collapsed {
     display: none;
   }
@@ -1805,10 +1805,10 @@ fieldset {
   white-space: nowrap;
 }
 
-/* A floated legend lays out like the other fields' label column. */
-legend.field-label {
-  float: left;
-  padding: 0;
+/* A legend is no box of its own: its span.field-label is the grid item the
+   field's label column takes (32 L1.2). */
+.field > legend {
+  display: contents;
 }
 
 .field-label {
@@ -1909,9 +1909,9 @@ legend.field-label {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 720px) {
+@media (min-width: 45em) {
   .field {
-    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-columns: 15.5rem minmax(0, 1fr);
   }
 
   .field-label {
@@ -1927,41 +1927,13 @@ legend.field-label {
     grid-column: 2;
   }
 
-  /* The New model profile form's Model file field (brief 22, its 22C1 review
-     D1, 2026-11-26): the same fix as the two below. The field wraps what the
-     box adds under it (the list of files, the folder's line, Read again) in one
-     `.field-after`, so from 720 px that one element goes to the control column
-     and the list sits under the input: left as the field's own children it took
-     the 200 px label column, its options wrapping to three lines, with the
-     status line beside it. Nothing names a grid-row: the line and the button
-     come and go with the folder's state, so the cells are placed by the flow. */
-  .field-after {
-    grid-column: 2;
-  }
-
-  /* The GPU list's fieldset (brief 19, its LS1 review D1, 2026-11-22): the
-     fieldset is a `.field`, so its children place themselves in these two
-     columns. The budget, Auto and malformed line of 19 G.4 and 19 G.5 come and
-     go with the state, so the three share one class and sit in the control
-     column beside the line above them, and the list goes under them: left
-     alone, the line took the second cell of the first row and the list dropped
-     into the 200 px label column, stretching Auto and Even to its whole height.
-     Nothing names a grid-row: the lines above the list appear and go, so a
-     hand-placed row breaks with them, and Auto and Even, which carry no
-     grid-column, flow onto the row after the list. */
-  #model-profile-gpu-devices > .gpu-blocks-line,
-  #model-profile-gpu-devices > .check-list {
-    grid-column: 2;
-  }
-
-  /* The Tensor placement card's Rules fieldset (brief 21, its TP1 review D1,
-     2026-11-23): the same fix as the GPU list above. The fieldset is a `.field`,
-     so its legend takes the 200 px label column and the one div after it, the
-     format line, the rules and Add rule, falls into that column too: left alone
-     the rules are wrapped inside 200 px, their selects a few characters wide.
-     Nothing names a grid-row: the empty line and the rules' list come and go
-     with the state, so the cells are placed by the flow. */
-  #model-profile-ot-rules > div {
+  /* Every child of a field but its label takes the control column (32 L1.5).
+     The fieldsets of the GPU list, the Tensor placement rules and the model
+     source, and the boxes that come and go under a control (the lines, the
+     list, Read again), all sit beside the label and never in the label column.
+     Nothing names a grid-row: those children come and go with the state, so
+     the cells are placed by the flow. */
+  .field > :not(.field-label) {
     grid-column: 2;
   }
 }
@@ -2089,7 +2061,7 @@ input[type='radio'] {
 }
 
 /* Value list (DESIGN.md 5.2): settings shown as text, as a description list
-   (02-models.md 2d.7). The label sits in the fields' 200 px column from 720 px
+   (02-models.md 2d.7). The label sits in the fields' label column from 45em
    up and above its value below. A value wraps anywhere: a server path has no
    break point. An empty one is the page's "(none)" text, in --muted and the
    body font, so it does not read as a file named "(none)". */
@@ -2151,9 +2123,9 @@ input[type='radio'] {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 720px) {
+@media (min-width: 45em) {
   .assets {
-    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-columns: 15.5rem minmax(0, 1fr);
   }
 }
 
@@ -3595,6 +3567,7 @@ html:has(.save-bar) {
 }
 
 .tags-sign-in {
+  justify-self: start;
   margin-top: var(--space-2);
 }
 

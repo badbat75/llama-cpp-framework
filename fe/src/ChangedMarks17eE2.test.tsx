@@ -410,11 +410,15 @@ test('17 U17e.15: unchecking a GPU marks the GPUs fieldset once; its card closed
   ).toBeTruthy()
 })
 
-test('17 U17e.17: the GPUs legend of the entry page has the class field-label, as its Rules neighbour', async () => {
+test('17 U17e.17 as 32 L1.1 amends it: the GPUs legend of the entry page holds its words in one span.field-label and carries no class of its own', async () => {
   const { main } = await entryPage()
   const legend = gpuFieldset(main).querySelector(':scope > legend')
   expect(legend, 'the GPUs fieldset has its legend').not.toBeNull()
-  expect(legend!.classList.contains('field-label'), 'its class').toBe(true)
+  expect(legend!.getAttribute('class'), 'the legend has no class').toBeNull()
+  expect(
+    legend!.querySelector(':scope > span.field-label')?.textContent?.trim(),
+    'the span.field-label inside the legend holds the words',
+  ).toContain(words('model-profile-gpus'))
 })
 
 test('17 U17e.15: typing a GPU weight marks the GPUs fieldset', async () => {
@@ -523,5 +527,31 @@ test('17 U17e.12: a saved rename marks no field and no description (the rename f
   expect(marks(main), 'no field marked').toHaveLength(0)
   expect(main.textContent ?? '', 'no changed text on the page').not.toContain(
     en('field-changed'),
+  )
+})
+
+// ── 32 L1.1 and L1.3: a legend holds its label in a span, the group names by it ──
+
+test('32 L1.1: the Rules legend of the entry page holds one span.field-label with its words and carries no class', async () => {
+  const { main } = await entryPage()
+  const legend = within(main)
+    .getByRole('group', { name: words('model-profile-ot-rules') })
+    .querySelector(':scope > legend')
+  expect(legend, 'the Rules fieldset has its legend').not.toBeNull()
+  expect(legend!.getAttribute('class'), 'the legend has no class').toBeNull()
+  expect(
+    legend!.querySelector(':scope > span.field-label')?.textContent?.trim(),
+    'the span.field-label inside the legend holds the words',
+  ).toContain(words('model-profile-ot-rules'))
+})
+
+test('32 L1.3: the GPUs fieldset is named by aria-labelledby, which points at its label span and holds the words', async () => {
+  const { main } = await entryPage()
+  const id = gpuFieldset(main).getAttribute('aria-labelledby')
+  expect(id, 'the fieldset names itself by aria-labelledby').not.toBeNull()
+  const label = document.getElementById(id!)
+  expect(label?.closest('legend'), 'the words sit in the legend').not.toBeNull()
+  expect(label?.textContent?.trim(), 'the words, never another name').toBe(
+    words('model-profile-gpus'),
   )
 })

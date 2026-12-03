@@ -355,7 +355,7 @@ const STATES = [
     hash: '#/profiles/server/default',
     expect: [
       { selector: '#page-heading', text: 'default' },
-      { selector: 'fieldset legend', text: S['server-devices'] },
+      { selector: 'fieldset legend .field-label', text: S['server-devices'] },
       { selector: 'input[id$="-Devices-some"]:checked' },
       {
         selector: 'label',

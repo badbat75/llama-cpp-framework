@@ -434,10 +434,10 @@ test('H2a.2: the enabled field and the filter input are --control-h with a --bor
   ).toBe('10ch')
   expect(prop(number.body, 'flex'), 'and its flex').toBe('0 1 10ch')
   const label = single(
-    inside('@media (min-width: 720px)', '.field-label').filter(
+    inside('@media (min-width: 45em)', '.field-label').filter(
       (r) => prop(r.body, 'min-height') !== '',
     ),
-    'the .field-label rule with a min-height inside a @media (min-width: 720px) block',
+    'the .field-label rule with a min-height inside a @media (min-width: 45em) block',
   )
   expect(
     prop(label.body, 'min-height'),
@@ -873,11 +873,11 @@ test.each([
     'var(--control-h)',
   ],
   [
-    '.field-label (min-width: 720px)',
+    '.field-label (min-width: 45em)',
     () =>
       prop(
         single(
-          inside('@media (min-width: 720px)', '.field-label').filter(
+          inside('@media (min-width: 45em)', '.field-label').filter(
             (r) => prop(r.body, 'min-height') !== '',
           ),
           'the .field-label rule with a min-height in the 720px block',

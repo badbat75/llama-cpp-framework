@@ -136,8 +136,8 @@ const where = (sel: string): string => sel.replace(/\s+/g, ' ').trim()
 
 // The two media windows of the slice, spelled as the brief gives them, and the
 // selectors of the three elements it styles.
-const WIDE = '@media (min-width: 1280px)'
-const NARROW = '@media (max-width: 1279.98px)'
+const WIDE = '@media (min-width: 80em)'
+const NARROW = '@media (max-width: 79.99875em)'
 const LABEL_SEL = '.jump-label'
 const TOGGLE_SEL = '.jump-toggle'
 const CHEVRON_SEL = ".jump-toggle[aria-expanded='true'] .icon"
@@ -578,10 +578,10 @@ button { min-height: var(--control-h); border-radius: var(--radius); }
 .jump ul { display: block; }
 .jump ul button { display: block; min-height: 32px; border: 0; }
 .jump-label { display: none; }
-@media (min-width: 1280px) {
+@media (min-width: 80em) {
   .jump-toggle { display: none; }
 }
-@media (max-width: 1279.98px) {
+@media (max-width: 79.99875em) {
   .jump ul.collapsed { display: none; }
 }
 `

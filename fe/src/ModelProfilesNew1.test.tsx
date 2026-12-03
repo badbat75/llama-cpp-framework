@@ -402,3 +402,29 @@ test('22 C.2: the copy select lists the ids in the list file order, not the tabl
   ).toEqual(['Only-One'])
   expect(bff.to('GET', '/api/profiles/model').length, 'read twice').toBe(2)
 })
+
+// ── 32 L1.1 and L1.3: the picker's legend holds its label in a span ─────
+
+test('32 L1.1: the picker legend holds one span.field-label with the words and carries no class of its own', async () => {
+  const { main } = await loaded()
+  const form = await openForm(main)
+  const legend = picker(form).querySelector(':scope > legend')
+  expect(legend, 'the picker has its legend').not.toBeNull()
+  expect(legend!.getAttribute('class'), 'the legend has no class').toBeNull()
+  expect(
+    legend!.querySelector(':scope > span.field-label')?.textContent?.trim(),
+    'the span.field-label inside the legend holds the words',
+  ).toContain(en('model-profile-start-from'))
+})
+
+test('32 L1.3: the picker is named by aria-labelledby, which points at its label span', async () => {
+  const { main } = await loaded()
+  const form = await openForm(main)
+  const id = picker(form).getAttribute('aria-labelledby')
+  expect(id, 'the fieldset names itself by aria-labelledby').not.toBeNull()
+  const label = document.getElementById(id!)
+  expect(label?.closest('legend'), 'the words sit in the legend').not.toBeNull()
+  expect(label?.textContent?.trim(), 'the words').toBe(
+    en('model-profile-start-from'),
+  )
+})

@@ -644,11 +644,16 @@ export function GpuFieldset({
     <fieldset
       className={fieldClass(changed)}
       id="model-profile-gpu-devices"
+      aria-labelledby="model-profile-gpu-devices-label"
       aria-describedby={
         changed ? 'model-profile-gpu-devices-changed' : undefined
       }
     >
-      <legend className="field-label">{t('model-profile-gpus')}</legend>
+      <legend>
+        <span className="field-label" id="model-profile-gpu-devices-label">
+          {t('model-profile-gpus')}
+        </span>
+      </legend>
       {probe === undefined ? (
         <p className="muted">{t('model-profile-gpu-detecting')}</p>
       ) : null}

@@ -270,7 +270,11 @@ test('28 V2b.1: the server profile h1 is its name, and the title is the page tit
     serverProfile: () => reply(200, serverDoc()),
   })
   await within(main).findByRole('heading', { level: 1, name: SERVER_NAME })
-  expect(document.title).toBe(en('page-title', SERVER_NAME))
+  // The title is set by an effect after the heading commits: wait for it.
+  await waitFor(
+    () => expect(document.title).toBe(en('page-title', SERVER_NAME)),
+    { timeout: 4000 },
+  )
   expectNoId(main, SERVER_ID)
 })
 
@@ -305,7 +309,11 @@ test('28 V2b.1: the model profile h1 is its name, and the title is the page titl
     modelProfile: () => reply(200, modelDoc()),
   })
   await within(main).findByRole('heading', { level: 1, name: MODEL_NAME })
-  expect(document.title).toBe(en('page-title', MODEL_NAME))
+  // The title is set by an effect after the heading commits: wait for it.
+  await waitFor(
+    () => expect(document.title).toBe(en('page-title', MODEL_NAME)),
+    { timeout: 4000 },
+  )
   expectNoId(main, MODEL_ID)
 })
 

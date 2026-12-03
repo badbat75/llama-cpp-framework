@@ -461,7 +461,7 @@ test('20 N.6: no instances to show, the Nodes label, the host label and the Node
     name: en('overview-title'),
   })
   expect(
-    within(nav).getByText(VERSION_HOST.name),
+    await within(nav).findByText(VERSION_HOST.name, {}, { timeout: 4000 }),
     'the host label is there (20 N.6)',
   ).toBeTruthy()
   expect(

@@ -276,7 +276,7 @@ const atRanges = (header: string): Array<[number, number]> => {
 /** The 720 px block that makes `.field` the 248px + 1fr grid (the one the
  *  19 LS1 review D1 and 21 TP1 review D1 pins sit in). */
 function fieldGrid(): [number, number] {
-  const blocks = atRanges('@media (min-width: 720px)').filter(([open, end]) =>
+  const blocks = atRanges('@media (min-width: 45em)').filter(([open, end]) =>
     RULES.some(
       (r) =>
         r.depth > 0 && r.at > open && r.at < end && norm(r.sel) === '.field',
@@ -284,98 +284,9 @@ function fieldGrid(): [number, number] {
   )
   expect(
     blocks.length,
-    'exactly one 720 px block styles .field, the two-column grid (the 19 LS1 review D1 pins it): a placement rule belongs where the grid is',
+    'exactly one 45em block styles .field, the two-column grid (the 19 LS1 review D1 pins it): a placement rule belongs where the grid is',
   ).toBe(1)
   return blocks[0]!
-}
-
-/** The compounds of one selector part: split on whitespace and on `>`/`+`/`~`.
- *  A `>` is read as a descendant here, which is looser than the sheet, and the
- *  pin reads a value, not a rule's exact reach. */
-const compoundsOf = (part: string): string[] =>
-  part
-    .replace(/\s*([>+~])\s*/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-
-/** The tokens of one compound: `.class`, `#id`, `tag`. A `*` gives no token, so
- *  a rule written that way is never the pin's winner (no grid rule is). */
-const tokensOf = (c: string): string[] =>
-  c.match(/[.#][-a-zA-Z0-9_]+|[-a-zA-Z0-9_]+/g) ?? []
-
-function matches(el: HTMLElement, compound: string): boolean {
-  const ts = tokensOf(compound)
-  if (ts.length === 0) return false
-  return ts.every((t) =>
-    t.startsWith('.')
-      ? el.classList.contains(t.slice(1))
-      : t.startsWith('#')
-        ? el.id === t.slice(1)
-        : el.tagName.toLowerCase() === t.toLowerCase(),
-  )
-}
-
-/** The rules reaching `el`: a selector part whose last compound is the element
- *  and whose other compounds are classes of its ANCESTORS, read off the page,
- *  so the pin follows the class the coder names (the 17f2 reader). */
-function rulesReaching(el: HTMLElement): Rule[] {
-  return RULES.filter((r) =>
-    r.sel.split(',').some((part) => {
-      const cs = compoundsOf(part)
-      if (cs.length === 0 || !matches(el, cs[cs.length - 1]!)) return false
-      return cs.slice(0, -1).every((c) => {
-        for (let p = el.parentElement; p; p = p.parentElement)
-          if (matches(p, c)) return true
-        return false
-      })
-    }),
-  )
-}
-
-/** The rule the cascade applies for `grid-column` on `el`: the most specific
- *  matching part (class and id tokens, the way `ListColumns.test.tsx` scores
- *  it), the later on a tie, with the value it declares and where it sits. */
-function placed(el: HTMLElement): {
-  value: string
-  sel: string
-  at: number
-  depth: number
-} | null {
-  const hits: Array<{
-    value: string
-    sel: string
-    at: number
-    depth: number
-    spec: number
-  }> = []
-  for (const r of RULES) {
-    const value = norm(prop(r.body, 'grid-column'))
-    if (value === '') continue
-    for (const part of r.sel.split(',')) {
-      const cs = compoundsOf(part)
-      if (cs.length === 0 || !matches(el, cs[cs.length - 1]!)) continue
-      const anc = cs.slice(0, -1).every((c) => {
-        for (let p = el.parentElement; p; p = p.parentElement)
-          if (matches(p, c)) return true
-        return false
-      })
-      if (!anc) continue
-      hits.push({
-        value,
-        sel: norm(part),
-        at: r.at,
-        depth: r.depth,
-        spec: (part.match(/[.#]/g) ?? []).length,
-      })
-      break
-    }
-  }
-  hits.sort((a, b) => b.spec - a.spec || b.at - a.at)
-  const win = hits[0]
-  return win === undefined
-    ? null
-    : { value: win.value, sel: win.sel, at: win.at, depth: win.depth }
 }
 
 // ── 22 P.3: the Model file field ────────────────────────────────────────
@@ -818,7 +729,7 @@ test('22 P.4: the folder is read once when the form opens with the file choice, 
 
 // ── The 22C1 review (the designer, 2026-11-26): D1, D2, and the reviewer's G1 ─
 
-test("22 P.3 (the 22C1 review D1): the listbox, the folder's line and the retry are in ONE element that is a direct child of the field, after the control box, and the 720 px field rule places that element in grid-column: 2, so from 720 px the list is under the input and never in the 200 px label column", async () => {
+test("22 P.3 (the 22C1 review D1): the listbox, the folder's line and the retry are in ONE element that is a direct child of the field, after the control box, and the 45em field rule places that element in grid-column: 2, so from 720 px the list is under the input and never in the 200 px label column", async () => {
   // The review measured the form at 1280 px: `after` is a fragment, so its
   // three parts are grid items of the `.field` with no `grid-column` of their
   // own: the listbox takes the 200 px label column under "Model file", its
@@ -882,28 +793,32 @@ test("22 P.3 (the 22C1 review D1): the listbox, the folder's line and the retry 
     before(control as HTMLElement, wrapper!),
     '22C1 review D1: the wrapper, with the list in it, is under the input',
   ).toBe(true)
-  // The sheet half, with the element read off the page, so the class the coder
-  // names stays free (index.css 1576-1581 is the block the review names).
+  // The sheet half (32 L1.5 replaces the review's own rule): the one rule of
+  // the 45em block that places every child of a field which is not its label.
   const [open, end] = fieldGrid()
-  const rule = placed(wrapper!)
+  const rule = RULES.find(
+    (r) =>
+      r.depth > 0 &&
+      r.at > open &&
+      r.at < end &&
+      norm(r.sel) === '.field > :not(.field-label)',
+  )
   expect(
     rule,
-    `22C1 review D1: a rule of the sheet places the wrapper (it carries class "${[...wrapper!.classList].join(' ')}"): nothing names it, so at 720 px it is a grid item with no column and the list falls into the 200 px label column`,
-  ).not.toBeNull()
+    '22C1 review D1 as 32 L1.5 amends it: the 45em block holds the rule that places the children of a field that are not its label, the wrapper among them',
+  ).toBeDefined()
   expect(
-    rule!.value,
-    '22C1 review D1: grid-column: the control column, the one beside the 200px label where the field control is',
-  ).toBe('2')
-  expect(
-    rule!.depth > 0 && rule!.at > open && rule!.at < end,
-    `22C1 review D1: the placement sits in the 720 px block that makes .field the two-column grid (the winning rule is "${rule!.sel}" at ${rule!.at}, the block is ${open}..${end}), so it applies wherever the grid does, as the LS1 and TP1 D1 rules do`,
+    wrapper!.matches('.field > :not(.field-label)'),
+    'the wrapper is a child of the field that is not its label',
   ).toBe(true)
   expect(
-    rulesReaching(wrapper!)
-      .filter((r) => norm(prop(r.body, 'grid-row')) !== '')
-      .map((r) => norm(r.sel)),
+    norm(prop(rule!.body, 'grid-column')),
+    'grid-column: the control column, the one beside the label where the field control is',
+  ).toBe('2')
+  expect(
+    norm(prop(rule!.body, 'grid-row')),
     '22C1 review D1: no grid-row: the list, the line and the retry come and go with the folder state, so the cells are placed by the flow, never by hand',
-  ).toEqual([])
+  ).toBe('')
 })
 
 test('22 P.6 (the 22C1 review D2): one matching file reads model-files-count-one, "1 file in the models folder matches.", never "1 files"; two read model-files-count and none reads model-files-no-match', async () => {

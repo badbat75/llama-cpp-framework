@@ -634,3 +634,32 @@ test('17 U17d.3 (discard leave): a dirty page left by Back and Discard forgets t
     'the position under the dirty entry is forgotten',
   ).toBe(0)
 })
+
+// ── 32 L2.1: the entry key of a same-address arrival ─────────────────────
+
+test('32 L2.1: an old bookmark for the page shown (#/models on #/profiles/model) is no navigation, but the entry it arrives as is the one the page leaves: Back to that entry restores 600 (05b 5b.13, 17 U17d)', async () => {
+  const { main } = await startOverview()
+  await visit('#/profiles/model')
+  await within(main).findByRole('table', { name: en('model-profiles-title') })
+  // The bookmark is a new entry; the bar is rewritten to the address shown,
+  // so the page stays and its entry is the one Back will return to.
+  await visit('#/models')
+  await flushTasks(3)
+  scrollY = 600
+  await visit('#/about')
+  await within(main).findByRole('heading', {
+    level: 1,
+    name: en('about-title'),
+  })
+  await pressBack()
+  await within(main).findByRole(
+    'table',
+    { name: en('model-profiles-title') },
+    { timeout: 4000 },
+  )
+  await flushTasks(5)
+  expect(
+    scrolledTo(600),
+    'Back to the entry the bookmark arrived as scrolls the page to 600',
+  ).toBeGreaterThan(0)
+})

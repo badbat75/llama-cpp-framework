@@ -938,9 +938,14 @@ export default function ServerForm({
       <Card title={t('server-resources')} {...folding('resources')}>
         <fieldset
           className={fieldClass(isChanged('Devices'))}
+          aria-labelledby={`${fid}-Devices-label`}
           aria-describedby={describedDevices}
         >
-          <legend className="field-label">{t('server-devices')}</legend>
+          <legend>
+            <span className="field-label" id={`${fid}-Devices-label`}>
+              {t('server-devices')}
+            </span>
+          </legend>
           <div className="field-control devices-control">
             <p id={`${fid}-Devices-hint`} className="field-hint">
               {t('server-devices-hint')}

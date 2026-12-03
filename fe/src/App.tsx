@@ -305,6 +305,9 @@ export default function App() {
           replaceTo(next)
           setFocus((f) => ({ n: f.n + 1, keep: false }))
         }
+        // The entry the bookmark arrived as is the one this page leaves, so
+        // Back to it finds the position (32 L2.1).
+        entryKey.current = currentEntryKey()
         return
       }
       if (going.current === next) going.current = null

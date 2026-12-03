@@ -329,8 +329,12 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
 - **Wide (min-width 960px)**: nav as a fixed column of 248px on the left; main content max 880px wide.
 - **Narrow (below 960px)**: the nav collapses behind a **Menu** button in the header
   (`aria-expanded`, `aria-controls`); the menu closes on a link, on Escape (focus back to the button).
-- **Forms**: from 720px up, the label in a column of 248px (brief 17 U17e.9) and the control beside it; below, the label
-  above the control. Hints and errors sit under the control.
+- **Forms**: from 45em up (720 px at the default text size), the label in a column of 15.5rem (248 px;
+  brief 17 U17e.9, brief 32 L1.4) and the control beside it; below, the label above the control. Hints
+  and errors sit under the control. Both the query and the column follow the browser's text size, so a
+  form at 200 % is the form at 100 % scaled, or stacked when it does not fit: `em` in a query is the
+  initial font size ([Media Queries 4](https://www.w3.org/TR/mediaqueries-4/#units),
+  [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text)). A px column or query here breaks it.
 - Works at 320 CSS px wide and at 400% zoom with no horizontal scrolling, except the content of a
   code block and a data table, which scrolls inside its own box (Table, 5.2)
   ([1.4.10 Reflow](https://www.w3.org/TR/WCAG22/#reflow)); text resizable to 200%
@@ -352,8 +356,9 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
   and the bar sits at the end of the form
   ([2.4.11 Focus Not Obscured (Minimum)](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum),
   [1.4.10](https://www.w3.org/TR/WCAG22/#reflow)).
-- **Field grid**: from 720px up, everything of a field but its label sits in the control column:
-  the control, the hint and the error.
+- **Field grid**: from 45em up, everything of a field but its label sits in the control column: the
+  control, the hint, the error, a list, its buttons, a status. One rule does it,
+  `.field > :not(.field-label) { grid-column: 2 }` (brief 32 L1.5): no id and no class of its own per field.
 - `<html lang="en">` ([3.1.1](https://www.w3.org/TR/WCAG22/#language-of-page)).
 
 ## 5. Visual system
@@ -523,16 +528,16 @@ Each is one React component, reused by every page.
   least 32 px high, no border or fill, `--accent` text (6.58:1 light, 9.37:1 dark) underlined 1px at
   3px offset, no hover change, a long title wrapping inside it; `LinkText` under forced colours. The
   underline and the place in a named `nav` list are what tell an entry from body text, not the
-  colour alone ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)). From 1280 px it is a rail
+  colour alone ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)). From 80em (1280 px at the default text size) it is a rail
   (08 H9b): the section becomes a grid, the content in a first column, the list in a 15rem second
   column, sticky 16 px from the top, at most the viewport's height minus 32 px and scrolling inside
   beyond that, with 8 px padding at each side so the scroll box does not cut the focus ring. It
   stays first in the DOM, so Tab still reaches it before the cards. The save bar, a grid item of
   the first column, still sticks to the viewport's bottom in the three engines. The nav is named by
-  a visible `p` "On this page" (`aria-labelledby`; 08 H10). Below 1280 px that label is hidden and
+  a visible `p` "On this page" (`aria-labelledby`; 08 H10). Below 80em that label is hidden and
   the list sits behind a `.secondary` disclosure with the same words and a `chevron-down` after
   them (turned 180 degrees when open, no transition), closed on every arrival; the closed list is
-  `display: none` through a `collapsed` class, never `hidden`, so the rail above 1280 px shows it
+  `display: none` through a `collapsed` class, never `hidden`, so the rail from 80em shows it
   whatever the state. A jump closes the list first, then focuses and scrolls to the heading, or the
   vanishing list pulls the heading out of view. No Escape: a disclosure needs none.
 - **Field**: one setting.
@@ -540,7 +545,11 @@ Each is one React component, reused by every page.
     hint and the error.
   - Several controls, or a checkbox with its own text: a `<fieldset>` whose `<legend>` is the field's
     label; the main text input is also named by the legend (`aria-labelledby`). So a test finds
-    `getByRole('group', { name: 'Port' })` and inside it the checkbox `default`.
+    `getByRole('group', { name: 'Port' })` and inside it the checkbox `default`. The `legend` is
+    `display: contents` and holds one `span.field-label` (the words, then About), which is the grid
+    item in every engine (WebKit does not float a legend). The fieldset's `aria-labelledby` names the
+    words alone: the id is on that span, or on a span of the words inside it when About is there too
+    (brief 32 L1.1 to L1.3).
   - **Default box** (the GUI's `DefaultLineEdit`): a checkbox `default` (or `auto` for thread counts,
     `No key` for the API key) before the input. Ticked: the input is disabled and shows the default
     value the API gave; unticked: the input is editable and shows again the text it held before it
@@ -647,7 +656,7 @@ Each is one React component, reused by every page.
     ([2.5.7](https://www.w3.org/TR/WCAG22/#dragging-movements)) **(preference: buttons only)**.
 - **Rule list** (an ordered list of small records edited in place: the model profile page's Tensor
   placement, brief 21): a `fieldset` Field whose content after the legend sits in one wrapper `div`
-  (one grid cell at 720 px) and whose legend is drawn as every field label (`legend.field-label`), so
+  (one grid cell from 45em) and whose legend holds the `span.field-label` of every Field, so
   it reads like the Fields beside it. The cell holds a `ul role="list"` of `li`, each one `fieldset`
   named by a visible numbered legend ("Rule 2"). A row's controls are a wrapping flex row aligned
   at the bottom (`align-items: flex-end`). Each item puts its label **above** its control, never
@@ -759,7 +768,7 @@ Each is one React component, reused by every page.
   [Understanding 1.4.10](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) on data tables).
 - **Value list**: settings shown as text, not as controls (a page or card that reads before its
   slice can write, e.g. the model profile page's Assets in 2d): a `<dl>`, each field a `<dt>` label then
-  its `<dd>` value, laid out as Forms in section 4 (label column from 720px). Values from the file
+  its `<dd>` value, laid out as Forms in section 4 (label column from 45em). Values from the file
   unchanged, in monospace for paths, flags and values, wrapping anywhere (`overflow-wrap: anywhere`,
   `min-width: 0`); an empty value is the page's "(none)" text in the body font and `--muted`.
   Several things of one kind (the node page's GPUs, brief 18) are one `h3` and one `dl` each, every

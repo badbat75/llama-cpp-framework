@@ -1019,3 +1019,25 @@ test('27 R5.8b: with the pick error every GPU checkbox is aria-invalid and descr
     )
   }
 })
+
+// ── 32 L1.1 and L1.3: the Devices legend holds its label in a span ──────
+
+test('32 L1.1: the Devices legend holds one span.field-label with the words and carries no class of its own', async () => {
+  const { main } = await loaded({ devices: DEVICES })
+  const legend = devicesFieldset(main).querySelector(':scope > legend')
+  expect(legend, 'the fieldset has its legend').not.toBeNull()
+  expect(legend!.getAttribute('class'), 'the legend has no class').toBeNull()
+  expect(
+    legend!.querySelector(':scope > span.field-label')?.textContent?.trim(),
+    'the span.field-label inside the legend holds the words',
+  ).toContain(en('server-devices'))
+})
+
+test('32 L1.3: the Devices fieldset is named by aria-labelledby, which points at its label span', async () => {
+  const { main } = await loaded({ devices: DEVICES })
+  const id = devicesFieldset(main).getAttribute('aria-labelledby')
+  expect(id, 'the fieldset names itself by aria-labelledby').not.toBeNull()
+  const label = document.getElementById(id!)
+  expect(label?.closest('legend'), 'the words sit in the legend').not.toBeNull()
+  expect(label?.textContent?.trim(), 'the words').toBe(en('server-devices'))
+})

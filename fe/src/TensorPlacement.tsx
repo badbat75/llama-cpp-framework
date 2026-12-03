@@ -296,7 +296,7 @@ export type TensorCardProps = {
 
 /** The card's block: the Rules fieldset, its format paragraph, the rules as one
  *  list of rows, and the Add rule button last (21 T.2). The fieldset is a
- *  `.field`, so from 720 px the wrapper div is placed in the control column,
+ *  `.field`, so from 45em the wrapper div is placed in the control column,
  *  beside the legend (the TP1 review's D1). After the fieldset, the Rules as
  *  text Field (21 T.10), a Field of the card like any other. */
 export function TensorPlacement({
@@ -339,11 +339,16 @@ export function TensorPlacement({
       <fieldset
         className={fieldClass(changed)}
         id="model-profile-ot-rules"
+        aria-labelledby="model-profile-ot-rules-label"
         aria-describedby={
           changed ? `${FORMAT_ID} model-profile-ot-rules-changed` : FORMAT_ID
         }
       >
-        <legend className="field-label">{t('model-profile-ot-rules')}</legend>
+        <legend>
+          <span className="field-label" id="model-profile-ot-rules-label">
+            {t('model-profile-ot-rules')}
+          </span>
+        </legend>
         <div>
           <p className="muted" id={FORMAT_ID}>
             {t('model-profile-ot-format')}
@@ -396,7 +401,7 @@ export function TensorPlacement({
   )
 }
 
-/** One rule: a plain fieldset (no `.field`: from 720 px that is the card's
+/** One rule: a plain fieldset (no `.field`: from 45em that is the card's
  *  two-column grid, and its control column is 0 px wide inside a rule) with its
  *  legend above, and a wrapping flex row whose every item is one visible label
  *  and the control it labels (the TP1 review's D1, 21 T.4): its Tensor select,

@@ -774,8 +774,16 @@ export function ModelSourceFields({
         /* The quants the listing gave (22 P.9): one radio per file, in the
            reply's order, the fieldset named by its legend. An edit of the
            field drops it (22 P.11), and it is closed with the choice. */
-        <fieldset className="field hf-quants" hidden={source !== 'hf'}>
-          <legend className="field-label">{t('hf-quant-legend')}</legend>
+        <fieldset
+          className="field hf-quants"
+          hidden={source !== 'hf'}
+          aria-labelledby={`${ids.hf}-quants-label`}
+        >
+          <legend>
+            <span className="field-label" id={`${ids.hf}-quants-label`}>
+              {t('hf-quant-legend')}
+            </span>
+          </legend>
           <div className="field-control">
             {ctl.quants.map((row, at) => (
               <label key={row.tag}>
@@ -880,11 +888,11 @@ export function CreateField({
       </div>
       <Hint id={hintId} text={hint} open={open} />
       <div className="field-control">{children}</div>
-      {/* What the control adds goes in one element of its own, so the 720 px
+      {/* What the control adds goes in one element of its own, so the 45em
           field rule places the whole of it in the control column: left as the
           field's own children, the list and the line fell into the 200 px
           label column (22C1 review D1, as 19 LS1 D1 and 21 TP1 D1). */}
-      {after !== undefined && <div className="field-after">{after}</div>}
+      {after !== undefined && <div>{after}</div>}
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
     </div>
   )

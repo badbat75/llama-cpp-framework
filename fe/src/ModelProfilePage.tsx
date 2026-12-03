@@ -1948,10 +1948,13 @@ function Content({
                 Engine row; the other rows stay read-only. */}
             <fieldset
               className={fieldClass(pickerDirty)}
+              aria-labelledby={`${pickId}-label`}
               aria-describedby={pickerDirty ? `${pickId}-changed` : undefined}
             >
-              <legend className="field-label">
-                {t('model-source-legend')}
+              <legend>
+                <span className="field-label" id={`${pickId}-label`}>
+                  {t('model-source-legend')}
+                </span>
               </legend>
               {source === null && otherSource !== null && (
                 <p className="notice">

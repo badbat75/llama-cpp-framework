@@ -218,14 +218,16 @@ export function GroupField({
   const [open, setOpen] = useState(false)
   return (
     <fieldset className={fieldClass(changed)} aria-labelledby={`${id}-label`}>
-      <legend className="field-label">
-        <span id={`${id}-label`}>{label}</span>
-        <HintToggle
-          label={label}
-          open={open}
-          hintId={`${id}-hint`}
-          onToggle={() => setOpen((o) => !o)}
-        />
+      <legend>
+        <span className="field-label">
+          <span id={`${id}-label`}>{label}</span>
+          <HintToggle
+            label={label}
+            open={open}
+            hintId={`${id}-hint`}
+            onToggle={() => setOpen((o) => !o)}
+          />
+        </span>
       </legend>
       <div className="field-control">{children}</div>
       {full !== undefined && <FullValue id={full.id} text={full.text} />}

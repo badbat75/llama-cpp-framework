@@ -434,9 +434,11 @@ function NewProfileForm({
                 })}
           />
         </CreateField>
-        <fieldset className="field">
-          <legend className="field-label">
-            {t('model-profile-start-from')}
+        <fieldset className="field" aria-labelledby={`${uid}-start-from`}>
+          <legend>
+            <span className="field-label" id={`${uid}-start-from`}>
+              {t('model-profile-start-from')}
+            </span>
           </legend>
           <div className="field-control">
             <label htmlFor={fileRadioId}>

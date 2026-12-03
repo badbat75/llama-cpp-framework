@@ -30,8 +30,12 @@ export function StartFromRadios({
   showCopy: boolean
 }) {
   return (
-    <fieldset className="field">
-      <legend className="field-label">{t('model-profile-start-from')}</legend>
+    <fieldset className="field" aria-labelledby={`${id}-label`}>
+      <legend>
+        <span className="field-label" id={`${id}-label`}>
+          {t('model-profile-start-from')}
+        </span>
+      </legend>
       <div className="field-control">
         <label htmlFor={`${id}-first-radio`}>
           <input
