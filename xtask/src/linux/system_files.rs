@@ -534,7 +534,8 @@ fi
     );
     // postrm-systemd-reload-only and postrm-systemd. The configuration and
     // the service user's data are kept, even on purge, except the Hugging
-    // Face account's two files in /etc/private-ai (hf.ini, hf-token).
+    // Face account's two files in /etc/private-ai (hf.ini, hf-token) and
+    // their .tmp leftovers of a crash.
     let postrm = format!(
         r#"{head}if [ "$1" = remove ] && [ -d /run/systemd/system ] ; then
 	systemctl --system daemon-reload >/dev/null || true
@@ -543,6 +544,8 @@ fi
 if [ "$1" = "purge" ]; then
 	rm -f "$DPKG_ROOT/etc/private-ai/hf.ini"
 	rm -f "$DPKG_ROOT/etc/private-ai/hf-token"
+	rm -f "$DPKG_ROOT/etc/private-ai/hf.ini.tmp"
+	rm -f "$DPKG_ROOT/etc/private-ai/hf-token.tmp"
 	if [ -x "/usr/bin/deb-systemd-helper" ]; then
 		deb-systemd-helper purge {MANAGER_SERVICE} >/dev/null || true
 	fi
@@ -802,6 +805,8 @@ fi
 if [ $1 -eq 0 ]; then
     rm -f /etc/private-ai/hf.ini
     rm -f /etc/private-ai/hf-token
+    rm -f /etc/private-ai/hf.ini.tmp
+    rm -f /etc/private-ai/hf-token.tmp
 fi
 
 %posttrans

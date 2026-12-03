@@ -3194,7 +3194,9 @@ temp file created with its final rights, fsync, rename, under `writing`.
 | `hf-token` | `[Hf]` `AccessToken`, `ExpiresAt` | `/etc/private-ai/hf-token`, 0640 root:`private-ai` (the pattern of `INSTANCE_GROUP`) | `config\hf-token`, inherits `config\`'s DACL: ALL SERVICES read, so any service on the machine running as a virtual account can read it (a limit, stated) |
 
 Both are kept apart from `bff.ini` and `manager.ini` (0644). `hf-token` is replaced first, then `hf.ini`;
-a clear removes `hf-token` first. A crash between the two leaves an access token the instances may use
+a clear removes `hf-token`, `hf-token.tmp`, `hf.ini.tmp`, `hf.ini` in that order (M5j; a crash mid-write
+leaves a temp file with its final rights; `hf.ini` last, so an interrupted clear still shows a record).
+A leftover temp file's tokens are not revoked at Hugging Face (accepted). A crash between the two leaves an access token the instances may use
 and an older pair; the next refresh rewrites both.
 
 Alternatives not taken: `LoadCredential=` with an absolute path (the unit is in the **engine's** package,
@@ -3230,7 +3232,8 @@ fixed endpoint, 10 s / 20 s, 16 MiB). New `bff_curl_post_config(url, body, conte
 must begin `https://huggingface.co/`, else 502 `hf-bad-answer`. Answer bodies are parsed, never logged.
 
 **Routes** (behind a session; the mutating ones under the existing `Origin`/`Host` guard).
-- `GET /api/hf/account` -> `{configured, connected, account, scopes, expiresAt, state, flow}`; `state`
+- `GET /api/hf/account` -> `{configured, connected, account, scopes, expiresAt, state, flow}`; `configured` is
+  a client id set, whether or not a record is held (M5j); `state`
   `none|ok|refresh-failed|expired`; `flow` `null`, `{"state":"other"}` for another session's, or the
   owner's `{state: pending|denied|expired|failed, key, userCode, verificationUri, expiresIn}`. Never a
   token or a device code. The page polls this read; it moves no idle deadline.
@@ -3359,7 +3362,8 @@ signed-in administrator sees the gated listings it opens (the user's choice).
 sets `HF_TOKEN` on llama-server's command when the file is readable, `ExpiresAt` is in the future, and
 the environment has no `HF_TOKEN`, `MODEL_ENDPOINT` or `HF_ENDPOINT` (an administrator's own token wins;
 a mirror must never be sent it). Any other case starts the server with no token and one journal line
-keyed, no value. It is environment only: not in the argv, `launch@<id>.ini`, the `applied` record, the
+keyed, no value, except (M5j) when `hf-token` is confirmed absent (not found; an unreadable one is not)
+and none of the three variables is set: silent. It is environment only: not in the argv, `launch@<id>.ini`, the `applied` record, the
 shown command line, so nothing becomes `pendingRestart`. Known limit: a running router keeps its
 token; after its expiry **new** downloads, public ones included, are 401 until a restart (cached models
 still load: `get_repo_commit` catches and the cache answers); the same after a disconnect, whose revoke
@@ -3385,8 +3389,8 @@ without the session, a captured session can disconnect or connect another accoun
 
 **Packaging.** No conffile, no `bff.ini` change on upgrade, no unit change for the bff (it already goes
 out on 443 and asks the manager on the bus; `hf.ini` needs no file access) or for the instances. Upgrades
-keep both files. Deb: the core's `postrm purge` removes the two files (today purge keeps the whole
-configuration: the exception is the secret). Rpm: `%postun` on the last erase (`$1` 0) removes them, rpm
+keep both files. Deb: the core's `postrm purge` removes the two files and their `.tmp` (M5j) (today purge keeps the whole
+configuration: the exception is the secret). Rpm: `%postun` on the last erase (`$1` 0) removes the same four, rpm
 having no purge. Windows: an uninstall **keeps** them (a MajorUpgrade uninstalls first, so a
 `RemoveFile` would sign the node out at each upgrade); the docs say to disconnect first. A downgrade to a
 release without M5 leaves both files unread. macOS: no manager and no bff, so none of this; `pai` reads
@@ -3440,8 +3444,9 @@ the user's `HF_TOKEN`.
   `run-instance`. Red first: set when valid; absent when expired, unreadable, malformed, or with any of
   the three variables present; argv, `applied`, the shown command line unchanged. Safe alone; useful for gated repos only with M5f's engine installed.
 - **M5h** (`xtask` `system_files.rs`, package tests; docs agent). The purge and erase lines; the guides,
-  the drawn views, `AGENTS.md`. Red first: the script text removes exactly the two files, on purge and
+  the drawn views, `AGENTS.md`. Red first: the script text removes exactly the two files (the four with M5j), on purge and
   not on remove or upgrade.
+- **M5j** (after the review of 2026-12-03): the silent start, the two `.tmp`, `configured`, as written above.
 - **M5i, the real check** (the user): connect on this node, note `expires_in`, `scope`, whether
   `whoami-v2` names the account, one gated listing and (M5f, M5g) one gated download; whether an access
   token is still accepted after its refresh (`whoami-v2`, the next day); disconnect.

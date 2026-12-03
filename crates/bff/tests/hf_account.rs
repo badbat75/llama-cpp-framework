@@ -2399,6 +2399,21 @@ async fn m5c_the_account_reads_configured_with_a_client_id_and_no_record() {
     field_is(&json, "connected", json!(false));
 }
 
+/// M5j: with no usable client id (none set, none by default) `configured` is
+/// false even when a record exists: the contract says `configured` is true
+/// exactly when the client id is set (fe/briefs/api-contract.md).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn m5j_a_record_with_no_client_id_reads_configured_false() {
+    let app = app(None, Some(fresh()), vec![], vec![]);
+    let cookie = app.sign_in().await;
+    let answer = send(app.router.clone(), Method::GET, ACCOUNT_URL, Some(&cookie)).await;
+    answer.assert_status(StatusCode::OK);
+    let json = answer.json();
+    field_is(&json, "configured", json!(false));
+    field_is(&json, "connected", json!(true));
+    field_is(&json, "state", json!("ok"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn m5c_the_account_reads_connected_with_a_fresh_record() {
     let app = app(Some(CLIENT_ID), Some(fresh()), vec![], vec![]);

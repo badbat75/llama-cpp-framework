@@ -5107,6 +5107,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
             let dir = crate::paths::system_config_dir();
             remove_if_present(&dir.join(HF_TOKEN_FILE))?;
+            remove_if_present(&dir.join(format!("{HF_TOKEN_FILE}.tmp")))?;
+            remove_if_present(&dir.join(format!("{HF_INI_FILE}.tmp")))?;
             remove_if_present(&dir.join(HF_INI_FILE))?;
             sync_dir(&dir).map_err(|e| ManagerError::Io(e.kind()))
         };

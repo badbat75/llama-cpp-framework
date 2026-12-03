@@ -3592,6 +3592,11 @@ fn the_core_postinst_creates_no_home_and_succeeds_without_one() {
 /// writer names them.
 const HF_FILES: [&str; 2] = ["hf.ini", "hf-token"];
 
+/// The temp files a crash between a write and its rename leaves beside them
+/// (the manager's writer names them `<name>.tmp`; M5j). Purge and the last
+/// erase remove them with the two names.
+const HF_TEMP_FILES: [&str; 2] = ["hf.ini.tmp", "hf-token.tmp"];
+
 /// The names in `dir`, sorted.
 fn names_in(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
@@ -3722,13 +3727,80 @@ fn the_rpm_erase_without_the_hf_account_files_is_no_error() {
     assert_eq!(names_in(&etc), ["bff.ini"]);
 }
 
+/// M5j: the .deb purge removes the temp files a crash left, with the two names.
+#[test]
+fn the_deb_purge_removes_the_hf_temp_files() {
+    let sb = Sandbox::new("hf-temp-deb-purge");
+    let etc = sb.system_etc();
+    seed_system_etc(&etc);
+    for name in HF_TEMP_FILES {
+        std::fs::write(etc.join(name), "leftover").unwrap();
+    }
+    sb.run(&core_postrm(&sb), &["purge"], true, None);
+    assert_eq!(names_in(&etc), ["bff.ini", "manager.ini"]);
+}
+
+/// M5j: the chroot purge (`$DPKG_ROOT`) removes the temp files too.
+#[test]
+fn the_deb_purge_in_a_chroot_removes_the_hf_temp_files_under_dpkg_root() {
+    let sb = Sandbox::new("hf-temp-deb-purge-chroot");
+    let root = sb.dir.join("chroot");
+    let etc = root.join("etc").join("private-ai");
+    seed_system_etc(&etc);
+    for name in HF_TEMP_FILES {
+        std::fs::write(etc.join(name), "leftover").unwrap();
+    }
+    sb.run_chroot(&core_postrm(&sb), &["purge"], &root);
+    assert_eq!(names_in(&etc), ["bff.ini", "manager.ini"]);
+}
+
+/// M5j: the last .rpm erase removes the temp files too.
+#[test]
+fn the_rpm_erase_removes_the_hf_temp_files() {
+    let sb = Sandbox::new("hf-temp-rpm-erase");
+    let etc = sb.system_etc();
+    seed_system_etc(&etc);
+    for name in HF_TEMP_FILES {
+        std::fs::write(etc.join(name), "leftover").unwrap();
+    }
+    sb.run(&core_rpm_postun(), &["0"], true, None);
+    assert_eq!(names_in(&etc), ["bff.ini", "manager.ini"]);
+}
+
+/// M5j guard: a removal or an upgrade keeps the temp files as it keeps the
+/// two names (purge and the last erase only).
+#[test]
+fn the_deb_remove_and_upgrade_keep_the_hf_temp_files() {
+    for action in ["remove", "upgrade"] {
+        let sb = Sandbox::new(&format!("hf-temp-deb-{action}"));
+        let etc = sb.system_etc();
+        seed_system_etc(&etc);
+        for name in HF_TEMP_FILES {
+            std::fs::write(etc.join(name), "leftover").unwrap();
+        }
+        sb.run(&core_postrm(&sb), &[action], true, None);
+        assert_eq!(
+            names_in(&etc),
+            [
+                "bff.ini",
+                "hf-token",
+                "hf-token.tmp",
+                "hf.ini",
+                "hf.ini.tmp",
+                "manager.ini"
+            ],
+            "{action} keeps every file"
+        );
+    }
+}
+
 /// The only lines a core script may carry that name `/etc/private-ai` or
 /// remove a file (M5h): one `rm -f` per account file, its path plain or in
 /// double quotes; with `dpkg_root` (the .deb's postrm, a chroot install)
 /// also the same path behind `$DPKG_ROOT`. Trimmed, one file per line.
 fn hf_removal_lines(dpkg_root: bool) -> Vec<String> {
     let mut out = Vec::new();
-    for name in HF_FILES {
+    for name in HF_FILES.into_iter().chain(HF_TEMP_FILES) {
         let path = format!("/etc/private-ai/{name}");
         out.push(format!("rm -f {path}"));
         out.push(format!("rm -f \"{path}\""));

@@ -398,20 +398,21 @@ pub fn with_record_address(
     cfg
 }
 
+/// The variables an administrator sets to keep the node's token out of
+/// llama-server: their own `HF_TOKEN`, a mirror's `MODEL_ENDPOINT` or
+/// `HF_ENDPOINT`.
+pub const HF_GUARD_VARS: [&str; 3] = ["HF_TOKEN", "MODEL_ENDPOINT", "HF_ENDPOINT"];
+
 /// The token `run-instance` sets as `HF_TOKEN` for llama-server, read from the
-/// `hf-token` file in `dir`; `None` when none is set. None when the variable
-/// the administrator set (`HF_TOKEN`, a mirror's `MODEL_ENDPOINT` or
-/// `HF_ENDPOINT`) is inherited: the node's token never goes to a mirror, and
+/// `hf-token` file in `dir`; `None` when none is set. None when one of
+/// [`HF_GUARD_VARS`] is inherited: the node's token never goes to a mirror, and
 /// an administrator's own token wins.
 pub fn instance_hf_token(
     dir: &std::path::Path,
     now: i64,
     inherited: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
-    if ["HF_TOKEN", "MODEL_ENDPOINT", "HF_ENDPOINT"]
-        .iter()
-        .any(|name| inherited(name))
-    {
+    if HF_GUARD_VARS.iter().any(|name| inherited(name)) {
         return None;
     }
     let text = std::fs::read_to_string(dir.join("hf-token")).ok()?;

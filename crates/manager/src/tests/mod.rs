@@ -1799,6 +1799,22 @@ fn m5b_clear_keeps_hf_ini_when_hf_token_cannot_go() {
         crate::tests::hf_token::m5b_clear_keeps_hf_ini_when_hf_token_cannot_go,
     );
 }
+#[test]
+fn m5j_clear_removes_the_temp_files_a_crash_left() {
+    isolated(
+        "tests::m5j_clear_removes_the_temp_files_a_crash_left",
+        crate::tests::hf_token::m5j_clear_removes_the_temp_files_a_crash_left,
+    );
+}
+
+#[test]
+fn m5j_clear_keeps_hf_ini_when_its_temp_cannot_go() {
+    isolated(
+        "tests::m5j_clear_keeps_hf_ini_when_its_temp_cannot_go",
+        crate::tests::hf_token::m5j_clear_keeps_hf_ini_when_its_temp_cannot_go,
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn m5b_the_dbus_client_round_trips_the_hf_record() {

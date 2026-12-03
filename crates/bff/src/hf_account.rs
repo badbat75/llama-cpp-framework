@@ -432,7 +432,7 @@ impl Account {
     /// `refresh-failed` (refused in memory) or `expired`. `flow` is null until
     /// the device flow (M5d). Never a token.
     fn view(&self, record: Option<&Record>) -> Value {
-        let configured = (self.client_id)().is_some() || record.is_some();
+        let configured = (self.client_id)().is_some();
         let Some(record) = record else {
             return json!({
                 "configured": configured,

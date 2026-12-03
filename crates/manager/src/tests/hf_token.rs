@@ -424,6 +424,37 @@ pub(crate) fn m5b_clear_removes_both_files_and_is_idempotent() {
     assert_eq!(m.clear_hf_token(&for_user("alice")), Ok(()), "absent is ok");
 }
 
+/// M5j: a crash between a temp file's write and its rename leaves `hf-token.tmp`
+/// or `hf.ini.tmp` beside the two names (the writer's names). `ClearHfTokenAs`
+/// removes them too, with the two names absent, and answers ok.
+pub(crate) fn m5j_clear_removes_the_temp_files_a_crash_left() {
+    let (_dir, sys) = root();
+    std::fs::write(
+        sys.join("hf-token.tmp"),
+        "[Hf]\nAccessToken = hf_oauth_LEFT\n",
+    )
+    .expect("a leftover hf-token.tmp");
+    std::fs::write(sys.join("hf.ini.tmp"), raw(&good())).expect("a leftover hf.ini.tmp");
+    let m = manager(FakeGroup::new(), FakeActionLog::new(), FakePasswords::new());
+    assert_eq!(m.clear_hf_token(&for_user("alice")), Ok(()));
+    assert!(names(&sys).is_empty(), "{:?}", names(&sys));
+}
+
+/// M5j: the temp files go before `hf.ini`. A `hf.ini.tmp` that cannot go (a
+/// folder with a file in it sits there) fails the clear with `Io` and keeps
+/// `hf.ini`, so the record is not half cleared.
+pub(crate) fn m5j_clear_keeps_hf_ini_when_its_temp_cannot_go() {
+    let (_dir, sys) = root();
+    let m = manager(FakeGroup::new(), FakeActionLog::new(), FakePasswords::new());
+    m.set_hf_token(&for_user("alice"), &raw(&good()))
+        .expect("set");
+    std::fs::create_dir(sys.join("hf.ini.tmp")).expect("a folder in the way");
+    std::fs::write(sys.join("hf.ini.tmp").join("held"), "x").expect("held");
+    let err = m.clear_hf_token(&for_user("alice"));
+    assert!(matches!(err, Err(ManagerError::Io(_))), "{err:?}");
+    assert!(sys.join("hf.ini").exists(), "{:?}", names(&sys));
+}
+
 /// `HfCredentials` answers the record to the bff's account alone.
 pub(crate) fn m5b_hf_credentials_answers_the_bff_only_with_the_record() {
     let (_dir, _sys) = root();

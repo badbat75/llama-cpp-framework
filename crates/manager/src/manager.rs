@@ -536,8 +536,18 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         }
     }
     // The keyed line the journal keeps when the instance starts with no token.
+    // Nothing to report when there is no `hf-token` file and no administrator
+    // variable keeps the token out (M5j).
     if let Ok((_, cmd)) = &launch {
-        if !cmd.get_envs().any(|(k, _)| k.to_str() == Some("HF_TOKEN")) {
+        let token_file = crate::paths::system_config_dir()
+            .join("hf-token")
+            .try_exists()
+            .unwrap_or(true);
+        let guarded = pai_core::launch::HF_GUARD_VARS
+            .iter()
+            .any(|name| std::env::var_os(name).is_some());
+        let no_token = !cmd.get_envs().any(|(k, _)| k.to_str() == Some("HF_TOKEN"));
+        if no_token && (token_file || guarded) {
             eprintln!("{}", strings::t("hf-token-not-set"));
         }
     }
