@@ -37,6 +37,9 @@ pub enum ManagerCommand {
     /// 200 (slice RS1, ARCHITECTURE.md "An instance is started once its router
     /// answers").
     WaitReady(String),
+    /// `restore-slots <id>`: the helper `wait-ready` starts once the router
+    /// answers 200, restoring the snapshots of the instance.
+    RestoreSlots(String),
     /// `serve`: the D-Bus / named-pipe service entry.
     Serve,
     /// `uninstall-services`: stop and delete every instance's service (the
@@ -89,6 +92,13 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             return Err(ArgsError::ExtraArgument(arg.clone()));
         }
         return Ok(ManagerCommand::SaveSlots(id.clone()));
+    }
+    if command == "restore-slots" {
+        let (id, extra) = rest.split_first().ok_or(ArgsError::MissingId)?;
+        if let Some(arg) = extra.first() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::RestoreSlots(id.clone()));
     }
     if command == "wait-ready" {
         let (id, extra) = rest.split_first().ok_or(ArgsError::MissingId)?;
@@ -196,6 +206,50 @@ pub const WAIT_READY_INTERVAL: std::time::Duration = std::time::Duration::from_s
 /// The poll's deadline, the design's 10 min: past it the start fails, with the
 /// unit's `TimeoutStartSec=` (slice RS2) as the backstop behind it.
 pub const WAIT_READY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// The restore's budget, one deadline for the whole run, loads included (the
+/// design's 900 s).
+pub const RESTORE_BUDGET: std::time::Duration = std::time::Duration::from_secs(900);
+
+/// The helper `wait-ready` starts after a 200 of a launch with snapshots: this
+/// binary as `restore-slots <id>`. It inherits `$MAINPID`, the only way it finds
+/// the launch, reads no stdin, and writes to the journal like its parent.
+#[cfg(target_os = "linux")]
+pub fn restore_helper_command(id: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap_or_default());
+    cmd.args(["restore-slots", id])
+        .stdin(std::process::Stdio::null());
+    cmd
+}
+
+/// `restore-slots`: the helper's one run. The launch's argv is read through
+/// `$MAINPID`; a launch with no `--slot-save-path` has nothing to restore and
+/// asks its router nothing. The lines and the transfers go to the journal the
+/// way `save-slots` prints them. Always 0: a restore that fails leaves its dump
+/// in place for the next start.
+#[cfg(target_os = "linux")]
+pub fn restore_slots<R>(mainpid: Option<&str>, read_cmdline: R) -> i32
+where
+    R: Fn(u32) -> std::io::Result<Vec<u8>>,
+{
+    let Some(args) = mainpid_args(mainpid, &read_cmdline) else {
+        return 0;
+    };
+    let Some((ep, dir)) = crate::slot_save::slot_target(&args) else {
+        return 0;
+    };
+    let (restored, lines) = pai_core::slot_restore::restore_startup(ep, &dir, RESTORE_BUDGET);
+    for line in &lines {
+        eprintln!("{line}");
+    }
+    for t in &restored {
+        eprintln!(
+            "{}",
+            crate::strings::fill("snapshot-restored", &[&t.describe()])
+        );
+    }
+    0
+}
 
 /// One `GET /health` on `<host>:<port>`, mapped to `Health`.
 pub fn health_of(host: &str, port: u16, timeout: std::time::Duration) -> Health {
@@ -309,8 +363,12 @@ fn launch_target(args: &[String]) -> LaunchTarget {
 /// argv is not the engine's asks nothing and is counted not ready, retried to
 /// the deadline. The `/proc` read, the clock and the HTTP read are arguments,
 /// so a test drives the 10 minutes and the 2 seconds with no real wait.
+/// On the 200 of a launch that carries `--slot-save-path`, `launch` runs once
+/// (the restore helper); its `Err` is one printed line and the exit stays 0.
+/// `wait-ready` never waits for it.
 #[cfg(target_os = "linux")]
-pub fn wait_ready<C, S, H, R>(
+#[allow(clippy::too_many_arguments)]
+pub fn wait_ready<C, S, H, R, L>(
     mainpid: Option<&str>,
     read_cmdline: R,
     mut elapsed: C,
@@ -318,12 +376,14 @@ pub fn wait_ready<C, S, H, R>(
     mut health: H,
     interval: std::time::Duration,
     deadline: std::time::Duration,
+    mut launch: L,
 ) -> Result<(), ReadyFailure>
 where
     C: FnMut() -> std::time::Duration,
     S: FnMut(std::time::Duration),
     H: FnMut(&str, u16) -> Health,
     R: Fn(u32) -> std::io::Result<Vec<u8>>,
+    L: FnMut() -> Result<(), String>,
 {
     let mut attempts = 0u32;
     loop {
@@ -338,6 +398,11 @@ where
             LaunchTarget::Engine(host, port) => {
                 attempts += 1;
                 if health(&host, port) == Health::Ready {
+                    if crate::slot_save::slot_target(&args).is_some() {
+                        if let Err(line) = launch() {
+                            eprintln!("{line}");
+                        }
+                    }
                     return Ok(());
                 }
             }
@@ -414,6 +479,12 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
                     |host, port| health_of(host, port, WAIT_READY_INTERVAL),
                     WAIT_READY_INTERVAL,
                     WAIT_READY_DEADLINE,
+                    || {
+                        restore_helper_command(&id)
+                            .spawn()
+                            .map(|_| ())
+                            .map_err(|e| strings::fill("manager-restore-launch-failed", &[&id, &e]))
+                    },
                 );
                 return match outcome {
                     Ok(()) => Ok(0),
@@ -432,6 +503,19 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             return Err((1, strings::t("manager-wait-ready-unavailable")));
         }
         ManagerCommand::RunInstance(id) => id,
+        // The helper `wait-ready` starts: it restores the snapshots of the
+        // instance `$MAINPID` runs, and answers 0 whatever happens.
+        #[cfg(target_os = "linux")]
+        ManagerCommand::RestoreSlots(_id) => {
+            return Ok(restore_slots(
+                std::env::var("MAINPID").ok().as_deref(),
+                proc_cmdline,
+            ))
+        }
+        #[cfg(not(target_os = "linux"))]
+        ManagerCommand::RestoreSlots(_) => {
+            return Err((1, strings::t("manager-restore-slots-unavailable")))
+        }
         // The MSI ignores the outcome (its log keeps what is printed): a
         // service left behind is deleted by the next manager's own sync.
         #[cfg(windows)]

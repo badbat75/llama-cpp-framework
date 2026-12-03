@@ -628,7 +628,7 @@ unchanged: `instance_main` already saves, then kills the child.
 Out of scope here: the 9-minute start under the same pressure (backend probing or disk), its own
 finding in step 1.
 
-### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, 9d-1 and 9d-2 built
+### The restore at the instance's start (step 10 slice 9d): designed 2026-12-03, 9d-1 to 9d-3 built
 
 Requirement (user, 2026-11-16, replaced in part 2026-12-03): under the manager every start of an instance (boot,
 the web's Start, `pai`, `systemctl`) restores snapshots, only when the launch carried `--slot-save-path`

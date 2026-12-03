@@ -753,6 +753,10 @@ struct Rs1Poll {
     last: Health,
     /// A poll that never gives up must fail the test, not hang it.
     runaway: std::time::Duration,
+    /// How many times the restore helper was launched (9d-3).
+    restores: u32,
+    /// The number of `/health` asks made when each launch happened (9d-3).
+    restore_asks: Vec<usize>,
 }
 
 /// One `wait-ready` run over a scripted `/health`, a clock that advances on
@@ -793,6 +797,32 @@ fn rs1_poll_seq(
     interval: std::time::Duration,
     deadline: std::time::Duration,
 ) -> (Result<(), ReadyFailure>, Rs1Poll) {
+    rs1_poll_launch(
+        mainpid,
+        cmdlines,
+        fails,
+        answers,
+        last,
+        interval,
+        deadline,
+        Ok(()),
+    )
+}
+
+/// [`rs1_poll_seq`] with the restore helper's launch answering `launch`: the
+/// seam of `wait_ready` (9d-3), which records each call in the snapshot.
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+fn rs1_poll_launch(
+    mainpid: Option<&str>,
+    cmdlines: &[Vec<u8>],
+    fails: bool,
+    answers: &[Health],
+    last: Health,
+    interval: std::time::Duration,
+    deadline: std::time::Duration,
+    launch: Result<(), String>,
+) -> (Result<(), ReadyFailure>, Rs1Poll) {
     let (last_cmdline, queue) = match cmdlines.split_last() {
         Some((last, rest)) => (last.clone(), rest.to_vec()),
         None => (Vec::new(), Vec::new()),
@@ -808,11 +838,14 @@ fn rs1_poll_seq(
         answers: answers.iter().copied().collect(),
         last,
         runaway: deadline * 4,
+        restores: 0,
+        restore_asks: Vec::new(),
     }));
     let read = std::rc::Rc::clone(&st);
     let health = std::rc::Rc::clone(&st);
     let clock = std::rc::Rc::clone(&st);
     let sleep = std::rc::Rc::clone(&st);
+    let restore = std::rc::Rc::clone(&st);
     let outcome = wait_ready(
         mainpid,
         move |pid| {
@@ -849,6 +882,13 @@ fn rs1_poll_seq(
         },
         interval,
         deadline,
+        move || {
+            let mut g = restore.borrow_mut();
+            g.restores += 1;
+            let asks = g.asked.len();
+            g.restore_asks.push(asks);
+            launch.clone()
+        },
     );
     let snapshot = st.borrow().clone();
     (outcome, snapshot)
@@ -1631,4 +1671,331 @@ fn v3c_the_stop_save_dials_the_launch_host() {
         calls.iter().any(|l| l == "GET /models HTTP/1.1"),
         "the stop's save did not dial the launch host 127.0.0.2: {calls:?}"
     );
+}
+
+// ── Slice 9d-3: `pai-manager restore-slots <id>` and its launch by `wait-ready` ──
+// ARCHITECTURE.md "The restore at the instance's start", "Who runs it, Linux".
+
+/// `restore-slots <id>` is the helper `wait-ready` starts: the same instance
+/// the unit started, its argv read through `$MAINPID`, never from the command.
+#[test]
+fn s9d3_parse_args_reads_restore_slots() {
+    assert_eq!(
+        parse(&["restore-slots", "default"]),
+        Ok(ManagerCommand::RestoreSlots("default".into()))
+    );
+    assert_eq!(
+        parse(&["restore-slots", "lan-2"]),
+        Ok(ManagerCommand::RestoreSlots("lan-2".into()))
+    );
+}
+
+/// The id is the unit's `%i`, so a `restore-slots` on its own names no
+/// instance and restores nothing.
+#[test]
+fn s9d3_parse_args_refuses_restore_slots_without_id() {
+    assert_eq!(parse(&["restore-slots"]), Err(ArgsError::MissingId));
+}
+
+/// The id is taken as `save-slots` takes it: parsed as given, never read at
+/// parse (the target is the launch's argv). ASSUMED: the brief said "refuses
+/// bad ids like save-slots", but `save-slots` does not refuse a bad id at
+/// parse, so this pins that behaviour; the coordinator decides.
+#[test]
+fn s9d3_parse_args_takes_a_bad_restore_id_as_save_slots_does() {
+    assert_eq!(
+        parse(&["restore-slots", "Bad Id!"]),
+        Ok(ManagerCommand::RestoreSlots("Bad Id!".into()))
+    );
+    assert_eq!(
+        parse(&["save-slots", "Bad Id!"]),
+        Ok(ManagerCommand::SaveSlots("Bad Id!".into()))
+    );
+}
+
+/// One instance per call: a port or a folder on the command line would be a
+/// target the unit did not launch.
+#[test]
+fn s9d3_parse_args_refuses_restore_slots_with_extra_arguments() {
+    assert_eq!(
+        parse(&["restore-slots", "default", "lan-2"]),
+        Err(ArgsError::ExtraArgument("lan-2".into()))
+    );
+    assert_eq!(
+        parse(&["restore-slots", "default", "--slot-save-path", "/x"]),
+        Err(ArgsError::ExtraArgument("--slot-save-path".into()))
+    );
+}
+
+/// Off Linux the command refuses, as `save-slots` does: it is the Linux
+/// unit's helper and there is no `wait-ready` to start it on Windows.
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn s9d3_restore_slots_is_refused_off_linux() {
+    let failure = run(&["restore-slots".into(), "default".into()])
+        .expect_err("restore-slots is a Linux command");
+    assert_ne!(failure.0, 0, "a refused command fails");
+    assert!(
+        !failure.1.starts_with("manager-"),
+        "a strings key, not its text: {}",
+        failure.1
+    );
+}
+
+/// The budget is the design's 900 s, one deadline for the whole run, loads
+/// included.
+#[test]
+fn s9d3_the_restore_budget_is_900_seconds() {
+    assert_eq!(RESTORE_BUDGET, std::time::Duration::from_secs(900));
+}
+
+/// `restore-slots` with no `$MAINPID`: the run answers 0 asking for nothing,
+/// as `save-slots` does, so a start is never failed by its helper.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_restore_slots_with_no_mainpid_exits_zero_asking_nothing() {
+    assert!(
+        std::env::var_os("MAINPID").is_none(),
+        "MAINPID is set in this environment: the unset case cannot be pinned here"
+    );
+    assert_eq!(
+        run(&["restore-slots".into(), "default".into()]),
+        Ok(0),
+        "no main process is not a failure, the helper ends"
+    );
+}
+
+/// A launch with no `--slot-save-path` has no snapshots to restore: the helper
+/// exits 0 and asks its router nothing, not even a read of `GET /models`.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_restore_slots_with_no_slot_save_path_asks_nothing() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+    listener
+        .set_nonblocking(true)
+        .expect("a nonblocking listener");
+    let port = listener.local_addr().expect("the port").port();
+    let launch = cmdline(&["llama-server", "--port", &port.to_string()]);
+    let code = restore_slots(Some("4242"), |_| Ok(launch.clone()));
+    assert_eq!(code, 0, "no snapshots to restore is not a failure");
+    assert_eq!(
+        listener.accept().err().map(|e| e.kind()),
+        Some(std::io::ErrorKind::WouldBlock),
+        "the helper connected to the router of a launch with no snapshots"
+    );
+}
+
+/// A router that refuses the connection is one line, not a failed start: the
+/// helper exits 0 and the dump stays for the next start.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_restore_slots_with_an_unreachable_router_exits_zero() {
+    // A port nobody listens on: bind it, then let the listener go.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind a loopback port")
+        .local_addr()
+        .expect("the port")
+        .port();
+    let launch = cmdline(&[
+        "llama-server",
+        "--port",
+        &port.to_string(),
+        "--slot-save-path",
+        "/nonexistent/pai-9d3",
+    ]);
+    assert_eq!(
+        restore_slots(Some("4242"), |_| Ok(launch.clone())),
+        0,
+        "an unreachable router is one line, not a failure"
+    );
+}
+
+/// The helper is `pai-manager restore-slots <id>`, run as this binary.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_restore_helper_runs_restore_slots_with_the_id() {
+    let cmd = restore_helper_command("default");
+    assert_eq!(
+        cmd.get_program(),
+        std::env::current_exe().expect("this binary").as_os_str(),
+        "the helper is this binary"
+    );
+    assert_eq!(
+        cmd.get_args().collect::<Vec<_>>(),
+        vec![
+            std::ffi::OsStr::new("restore-slots"),
+            std::ffi::OsStr::new("default")
+        ],
+    );
+}
+
+/// The helper inherits `$MAINPID` from the start, the only way it finds the
+/// launch: the command sets it to nothing and removes nothing. Its stdin is
+/// null (`Stdio::null`), which a `Command` cannot show, so that is not pinned.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_restore_helper_inherits_mainpid() {
+    let cmd = restore_helper_command("default");
+    assert!(
+        !cmd.get_envs().any(|(key, _)| key == "MAINPID"),
+        "MAINPID is inherited, not set or removed by the helper's command"
+    );
+}
+
+/// A 200 of a launch that carried `--slot-save-path` launches the helper once.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_ready_with_a_slot_save_path_launches_the_helper_once() {
+    let launch = cmdline(&[
+        "llama-server",
+        "--model",
+        "/models/qwen.gguf",
+        "--port",
+        "8123",
+        "--slot-save-path",
+        "/state/default",
+    ]);
+    let (outcome, st) = rs1_poll_seq(
+        Some("4242"),
+        std::slice::from_ref(&launch),
+        false,
+        &[Health::Ready],
+        Health::Ready,
+        RS1_SEC2,
+        RS1_MIN10,
+    );
+    assert_eq!(outcome, Ok(()), "the router answered 200");
+    assert_eq!(st.restores, 1, "one helper for one ready start");
+}
+
+/// The helper starts after the 200, not during the 503s: the launch is
+/// counted at the third ask, the one that answered ready.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_the_helper_starts_at_the_200_not_during_the_503s() {
+    let launch = cmdline(&[
+        "llama-server",
+        "--port",
+        "8123",
+        "--slot-save-path",
+        "/state/default",
+    ]);
+    let (outcome, st) = rs1_poll_launch(
+        Some("4242"),
+        std::slice::from_ref(&launch),
+        false,
+        &[Health::Loading, Health::Loading, Health::Ready],
+        Health::Ready,
+        RS1_SEC2,
+        RS1_MIN10,
+        Ok(()),
+    );
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(st.restores, 1);
+    assert_eq!(st.restore_asks, vec![3], "launched after the third ask");
+}
+
+/// `wait-ready` does not wait for the helper: the 200 ends the command with no
+/// sleep after it, whatever the helper does.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_the_helper_is_not_waited_for() {
+    let launch = cmdline(&[
+        "llama-server",
+        "--port",
+        "8123",
+        "--slot-save-path",
+        "/state/default",
+    ]);
+    let (outcome, st) = rs1_poll_seq(
+        Some("4242"),
+        std::slice::from_ref(&launch),
+        false,
+        &[Health::Ready],
+        Health::Ready,
+        RS1_SEC2,
+        RS1_MIN10,
+    );
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(st.slept, Vec::new(), "no sleep waits for the helper");
+}
+
+/// A launch with no `--slot-save-path` launches nothing on its 200: the start
+/// is ready and the helper is not run.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_ready_with_no_slot_save_path_launches_nothing() {
+    let (outcome, st) = rs1_poll(
+        Some("4242"),
+        rs1_launched(),
+        false,
+        &[Health::Ready],
+        Health::Ready,
+        RS1_SEC2,
+        RS1_MIN10,
+    );
+    assert_eq!(outcome, Ok(()), "the router answered 200");
+    assert_eq!(st.restores, 0, "no snapshots, no helper");
+}
+
+/// The deadline of a start that never answers 200 is still the failure it was,
+/// and no helper runs for it.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_a_deadline_launches_nothing_and_keeps_its_failure() {
+    let launch = cmdline(&[
+        "llama-server",
+        "--port",
+        "8123",
+        "--slot-save-path",
+        "/state/default",
+    ]);
+    let (outcome, st) = rs1_poll_launch(
+        Some("4242"),
+        std::slice::from_ref(&launch),
+        false,
+        &[],
+        Health::Loading,
+        RS1_SEC2,
+        RS1_MIN10,
+        Ok(()),
+    );
+    assert!(
+        matches!(outcome, Err(ReadyFailure::Deadline { .. })),
+        "the deadline is still the failure: {outcome:?}"
+    );
+    assert_eq!(
+        st.restores, 0,
+        "a start that never answered 200 has no helper"
+    );
+}
+
+/// A helper that fails to start is no failure of the start: `wait-ready` still
+/// exits as its readiness said.
+#[cfg(target_os = "linux")]
+#[test]
+fn s9d3_a_failed_helper_launch_does_not_change_the_exit() {
+    let launch = cmdline(&[
+        "llama-server",
+        "--port",
+        "8123",
+        "--slot-save-path",
+        "/state/default",
+    ]);
+    let (outcome, st) = rs1_poll_launch(
+        Some("4242"),
+        std::slice::from_ref(&launch),
+        false,
+        &[Health::Ready],
+        Health::Ready,
+        RS1_SEC2,
+        RS1_MIN10,
+        Err("the helper did not start".into()),
+    );
+    assert_eq!(
+        outcome,
+        Ok(()),
+        "the start is ready whatever the helper did"
+    );
+    assert_eq!(st.restores, 1, "the launch was tried once");
 }

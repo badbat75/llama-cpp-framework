@@ -91,7 +91,7 @@ pub(crate) fn restore_startup_polling(
             Some(states) => Some(states),
             None => listed_models(&ep, left).ok(),
         };
-        // A read that fails mid-poll is tolerated: the next one is due at once.
+        // A read that fails mid-poll is tolerated: the next one is due after one poll.
         if let Some(states) = states {
             settle(&ep, &states, &mut pending, deadline, &mut done, &mut lines);
         }
