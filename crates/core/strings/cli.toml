@@ -650,3 +650,11 @@ key-print-failed = "the key {1} was made but its text could not be written ({0})
 # condition begins. {0} is the answer's byte bound.
 gateway-keys-unparsable = "gateway-keys.ini does not parse: the gateway is answered no keys until the record is written again"
 gateway-answer-bounded = "the gateway's answer is bounded to {0} bytes: the rows past the bound are left out, the keys are not"
+
+# The gateway's refusals (GW3a, ARCHITECTURE.md "The gateway (R11", "Errors"): the
+# message of each error body. No address, path or key is in one.
+gateway-not-ready = "the gateway has no answer from its source yet: try again shortly"
+gateway-key-invalid = "the API key is missing, malformed, wrong or deleted: send a key as Authorization: Bearer"
+gateway-loop = "this request came through a gateway already: a gateway does not call a gateway"
+gateway-route-not-found = "there is no such route on this gateway"
+gateway-method-not-allowed = "this route does not take this method"

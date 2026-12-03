@@ -1,0 +1,157 @@
+//! The health of the backends (ARCHITECTURE.md, "The table and health"): each
+//! running backend's `GET /v1/models`, bounded in time and in size. A backend is
+//! up at its first good answer, down at two failed probes or at once on a refused
+//! connection. Its names are the rows its answer lists with source `preset`.
+
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::client;
+
+/// The path a backend lists its models at.
+pub const LISTING_PATH: &str = "/v1/models";
+
+/// The most bytes a probe's answer may carry.
+pub const MAX_PROBE_BYTES: usize = 1024 * 1024;
+
+/// Failed probes in a row that take an up backend down.
+const FAILURES_TO_DOWN: u8 = 2;
+
+/// What a backend's health says at present, as the log names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    Unknown,
+    Up,
+    Down,
+}
+
+/// What a backend's health says at present.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Verdict {
+    /// Not probed yet, or probed and not answered: not routed to.
+    Unknown,
+    /// Up, with the names its last good answer listed.
+    Up(BTreeSet<String>),
+    Down,
+}
+
+/// One backend's health, held at the address it was measured at, under the
+/// generation it was made in: a probe lands only when the generation is still
+/// its own.
+#[derive(Debug, Clone)]
+pub struct Health {
+    pub address: SocketAddr,
+    verdict: Verdict,
+    failures: u8,
+    generation: u64,
+    /// Made since the last probe took it: a row new or reset is probed at once.
+    fresh: bool,
+}
+
+/// One probe's result.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Listed(BTreeSet<String>),
+    Failed,
+    Refused,
+}
+
+impl Health {
+    /// The health of a backend first seen at `address`, unknown, under `generation`.
+    pub fn new(address: SocketAddr, generation: u64) -> Health {
+        Health {
+            address,
+            verdict: Verdict::Unknown,
+            failures: 0,
+            generation,
+            fresh: true,
+        }
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Whether the row is new or reset and no probe has taken it yet; clears it.
+    pub fn take_fresh(&mut self) -> bool {
+        std::mem::replace(&mut self.fresh, false)
+    }
+
+    /// Whether the row is new or reset and no probe has taken it yet, without
+    /// taking it.
+    pub fn is_fresh(&self) -> bool {
+        self.fresh
+    }
+
+    pub fn class(&self) -> Class {
+        match self.verdict {
+            Verdict::Unknown => Class::Unknown,
+            Verdict::Up(_) => Class::Up,
+            Verdict::Down => Class::Down,
+        }
+    }
+
+    /// The names the backend lists, when it is up.
+    pub fn listed(&self) -> Option<&BTreeSet<String>> {
+        match &self.verdict {
+            Verdict::Up(names) => Some(names),
+            _ => None,
+        }
+    }
+
+    /// Applies one probe's result. Returns `Some(up)` when the backend has just
+    /// gone up or down, the transition a log line names; a probe that leaves the
+    /// class as it was returns `None`.
+    pub fn apply(&mut self, outcome: Outcome) -> Option<bool> {
+        let before = self.class();
+        match outcome {
+            Outcome::Listed(names) => {
+                self.verdict = Verdict::Up(names);
+                self.failures = 0;
+            }
+            Outcome::Failed => {
+                self.failures = self.failures.saturating_add(1);
+                if self.failures >= FAILURES_TO_DOWN {
+                    self.verdict = Verdict::Down;
+                }
+            }
+            Outcome::Refused => {
+                self.verdict = Verdict::Down;
+                self.failures = FAILURES_TO_DOWN;
+            }
+        }
+        let after = self.class();
+        match after {
+            Class::Up if after != before => Some(true),
+            Class::Down if after != before => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// One probe of the backend at `address`, given `bound` in all.
+pub async fn probe_once(address: SocketAddr, bound: Duration) -> Outcome {
+    match tokio::time::timeout(bound, client::get(address, LISTING_PATH, MAX_PROBE_BYTES)).await {
+        Err(_) => Outcome::Failed,
+        Ok(Err(client::Error::ConnectRefused)) => Outcome::Refused,
+        Ok(Err(_)) => Outcome::Failed,
+        Ok(Ok((200, body))) => listing(&body).map_or(Outcome::Failed, Outcome::Listed),
+        Ok(Ok(_)) => Outcome::Failed,
+    }
+}
+
+/// The names of a listing's rows whose source is `preset`: a row with another
+/// source, or none, is not listed. `None` when the body is no listing.
+fn listing(body: &[u8]) -> Option<BTreeSet<String>> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let rows = value.get("data")?.as_array()?;
+    Some(
+        rows.iter()
+            .filter(|row| row["source"] == "preset")
+            .filter_map(|row| row["id"].as_str().map(str::to_string))
+            .collect(),
+    )
+}

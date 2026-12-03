@@ -9,7 +9,7 @@
 # alone. Profiles live here because cargo only reads them from the workspace
 # root.
 [workspace]
-members = ["crates/core", "crates/app", "crates/manager", "crates/cli", "crates/bff", "xtask", "tools/site"]
+members = ["crates/core", "crates/app", "crates/manager", "crates/cli", "crates/bff", "crates/gateway", "xtask", "tools/site"]
 resolver = "2"
 
 # The framework version, one for its crates (pai-core, pai-app, pai-cli,

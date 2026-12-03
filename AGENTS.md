@@ -62,7 +62,7 @@ This file is the map; the details of each area live in the guide named beside it
 
 ## Commands
 
-Agents run only these, on the crate they are working on (`pai-core`, `pai-app`, `pai-manager`, `pai-cli`, `pai-bff`, `xtask` or `docs-site`), or on the web UI in `fe\`: the tester the tests, the coder the tests, the linter and the format check; the coordinator runs none of them ("Roles"). They are fast and enough to see red and green:
+Agents run only these, on the crate they are working on (`pai-core`, `pai-app`, `pai-manager`, `pai-cli`, `pai-bff`, `pai-gateway`, `xtask` or `docs-site`), or on the web UI in `fe\`: the tester the tests, the coder the tests, the linter and the format check; the coordinator runs none of them ("Roles"). They are fast and enough to see red and green:
 
     cargo test -p <crate> <test-name-filter>
     cargo clippy -p <crate> --all-targets -- -D warnings
@@ -77,7 +77,7 @@ The last four are the web UI's, from the repo root: its tests (Vitest), its type
 
 The `designer` also runs the web UI's UX check, from the repo root, after `npm --prefix fe run build`: `npm --prefix fe/ux run check` (about 5 minutes since its browsers run in parallel, 4 min 32 s measured on 2026-11-24; the states of `STATES` in `fe/ux/check.js`, the menu opened at 320 px among them, in Chromium, Firefox and WebKit at 1280 and 320 px, light and dark, axe-core WCAG 2.0 to 2.2 A and AA, no sideways scroll; it starts its own stub on a free loopback port and writes no file). It is a separate npm package (`fe/ux/`), installed once with `npm --prefix fe/ux ci` and the Playwright browsers (`npx --prefix fe/ux playwright install chromium firefox webkit`; WebKit also needs the apt packages `libevent-2.1-7t64 libavif16 libmanette-0.2-0`, installed by the user); neither `npm ci` in `fe/` nor `xtask build` installs it.
 
-On Linux the coder also type-checks the Windows-only code (`cfg(windows)`) of `pai-core`, `pai-app`, `pai-cli`, `pai-manager`, `pai-bff` and `xtask`; nothing runs. For `pai-app` and `pai-cli`, prefix both commands with `PRIVATE_AI_LLAMA_CPP_DIR=$PWD/build/linux/llama.cpp` (from the repo root): `pai-app`'s build script otherwise looks for the Windows clone ("Generated architecture tables" in [docs\build-compiling.md](docs/build-compiling.md#generated-architecture-tables)):
+On Linux the coder also type-checks the Windows-only code (`cfg(windows)`) of `pai-core`, `pai-app`, `pai-cli`, `pai-manager`, `pai-bff`, `pai-gateway` and `xtask`; nothing runs. For `pai-app` and `pai-cli`, prefix both commands with `PRIVATE_AI_LLAMA_CPP_DIR=$PWD/build/linux/llama.cpp` (from the repo root): `pai-app`'s build script otherwise looks for the Windows clone ("Generated architecture tables" in [docs\build-compiling.md](docs/build-compiling.md#generated-architecture-tables)):
 
     cargo check -p <crate> --all-targets --target x86_64-pc-windows-gnu
     cargo clippy -p <crate> --all-targets --target x86_64-pc-windows-gnu -- -D warnings
