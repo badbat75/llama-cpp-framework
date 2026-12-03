@@ -336,7 +336,8 @@ pub struct ServerSet {
     /// CPU threads for prompt processing. 0 or negative clears the override (auto).
     #[arg(long)]
     pub threads_batch: Option<i32>,
-    /// Models kept resident at once. Stored as-is (0 = unlimited); NOT cleared by 0.
+    /// Models kept resident at once. 0 = unlimited; negative clears the key
+    /// (llama.cpp default, auto).
     #[arg(long, allow_hyphen_values = true)]
     pub models_max: Option<i32>,
     /// MiB kept free per device; the router unloads its least recently used
@@ -429,7 +430,7 @@ impl ServerSet {
             cfg.threads_batch = if tb > 0 { Some(tb) } else { None };
         }
         if let Some(m) = self.models_max {
-            cfg.models_max = Some(m);
+            cfg.models_max = if m >= 0 { Some(m) } else { None };
         }
         if let Some(m) = self.models_memory_margin {
             cfg.models_memory_margin = if m >= 0 { Some(m) } else { None };
@@ -2846,12 +2847,9 @@ pub(crate) fn cli_server_checks_e2e() {
         key: "not-whole-number-in-range",
         values: [key, text, lo, hi].map(String::from).to_vec(),
     };
-    let max = i32::MAX.to_string();
     let refused: Vec<(Vec<&str>, Refusal)> = vec![
-        (
-            vec!["--models-max", "-1"],
-            not_int("ModelsMax", "-1", "0", &max),
-        ),
+        // 13.2: a negative `--models-max` clears the key (s13_2a), so it is no
+        // refusal any more; the ModelsMax range is pinned by the file checks.
         (
             vec!["--log-verbosity", "7"],
             not_int("LogVerbosity", "7", "0", "5"),

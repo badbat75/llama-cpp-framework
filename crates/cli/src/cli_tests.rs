@@ -1330,6 +1330,73 @@ fn server_set_apply_clears_overrides_on_nonpositive_and_blank() {
     assert_eq!(cfg.models_dir, None);
 }
 
+// 13.2: a hand-edited `ModelsMax = -1` is repairable from the CLI. A negative
+// `--models-max` clears the key (as a negative `--models-memory-margin` does),
+// so the file checks again; 0 stays "unlimited", not a clear.
+#[test]
+fn s13_2a_negative_models_max_clears_the_key() {
+    for negative in [-1, -5, i32::MIN] {
+        let mut cfg = ServerConfig {
+            models_max: Some(3),
+            ..Default::default()
+        };
+        ServerSet {
+            models_max: Some(negative),
+            ..Default::default()
+        }
+        .apply(&mut cfg);
+        assert_eq!(cfg.models_max, None, "--models-max {negative}");
+    }
+}
+
+#[test]
+fn s13_2b_zero_models_max_stays_unlimited_and_positive_is_kept() {
+    for (value, expected) in [(0, Some(0)), (2, Some(2))] {
+        let mut cfg = ServerConfig {
+            models_max: Some(3),
+            ..Default::default()
+        };
+        ServerSet {
+            models_max: Some(value),
+            ..Default::default()
+        }
+        .apply(&mut cfg);
+        assert_eq!(cfg.models_max, expected, "--models-max {value}");
+    }
+}
+
+#[test]
+fn s13_2c_a_file_with_negative_models_max_is_repaired_by_the_flag() {
+    // The file as a hand edit left it: `check` refuses it, so every save
+    // (here an unrelated `--threads`) would fail until the key is cleared.
+    let mut cfg = ServerConfig {
+        models_max: Some(-1),
+        ..Default::default()
+    };
+    assert!(pai_core::server_cfg::check(&cfg, 1024).is_err());
+    ServerSet {
+        models_max: Some(-1),
+        ..Default::default()
+    }
+    .apply(&mut cfg);
+    assert_eq!(pai_core::server_cfg::check(&cfg, 1024), Ok(()));
+}
+
+#[test]
+fn s13_2d_models_max_help_says_a_negative_value_clears_the_key() {
+    use clap::CommandFactory;
+    let cmd = Cli::command();
+    let server = cmd.find_subcommand("server").expect("server");
+    let set = server.find_subcommand("set").expect("server set");
+    let arg = set
+        .get_arguments()
+        .find(|a| a.get_id() == "models_max")
+        .expect("the --models-max flag");
+    let help = arg.get_help().map(|h| h.to_string()).unwrap_or_default();
+    assert!(!help.contains("Stored as-is"), "{help:?}");
+    assert!(help.contains("negative clears the key"), "{help:?}");
+}
+
 // ── IP7a: the download bug, where the exit code is decided. Under the
 // manager the instance's server profile is read through the instance's
 // record; a refused read (polkit: the instance file needs `control`/
