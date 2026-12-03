@@ -18,3 +18,4 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - Windows account names: one account has several spellings (`user`, `.\user`, `HOST\user`, a UPN); an
   API that accepts one may not accept another.
 - `.deb` and `.rpm` are staged in one tree: a file written for one format must not reach the other.
+- Check a ruling's named constant or helper (WRITE_TIMEOUT, WriteState) at the wiring site, not only in the handler; numbers parsed from outside need bounds and saturating arithmetic; a status that says "until X ends" needs the code that clears it.

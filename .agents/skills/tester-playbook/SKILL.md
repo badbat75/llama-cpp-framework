@@ -207,3 +207,6 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Take a card, a toggle or a tab stop by its title, never by its index in a shared list; anchor a class regex (`\.ot-`), a substring matches new classes.
 - A busy or focus pin follows the criterion the brief cites: read it before writing a second behaviour for the same control.
 - A DefaultBox's input is disabled while its box is ticked: untick first. `fireEvent.keyDown` is `false` when prevented.
+- A fake's background loop fails loud: record "no canned answer" and a bounded-sleep panic, assert none at settle; a panic in a spawned thread is silent under libtest capture.
+- Wait for a detached blocking task by `Arc::strong_count` back at rest, then assert the negative; never a fixed window. Over an existing record, `connected` is no proof a connect landed: wait for the new token.
+- Match text on an element's `textContent` (bff.ts queryText/getText/findText) when the markup splits it; under fake timers flush with `act` + `setImmediate`, RTL waits never resolve. Never a sync getByRole after a click whose answer is async.

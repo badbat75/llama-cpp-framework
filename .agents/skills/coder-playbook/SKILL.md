@@ -215,3 +215,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills". The 
 - A component moved out for reuse keeps its markup and geometry equal to HEAD's: a child moved inside `.field-control` (a flex row) shifts the layout and no test sees it.
 - A page reads the shared instance store on demand (`store.read()`); copying its answer into App state re-renders every page on each poll.
 - State derived from a draft (dirty, error) is cleared wherever its box closes.
+- A bff write route: compare with `label_write` (server::WriteState, WRITE_TIMEOUT wired at lib.rs, the follow-up in the blocking task); a slot reserved in memory across an `.await` needs a task outliving the request; the bff's own refusal never goes to `action_failure`.
+- A shared confirm only marks its buttons aria-disabled: the caller guards its in-flight ref, and a read that removes its subject closes it (state, refusal, focus to the h2). Number overlapping reads; a section in two branches needs one `key`.
+- A new `.ot-add` in a flex row needs `margin-top: 0`; overflow-wrap and min-width lists are frozen (Reflow R1.1, HearthTokens H1a.12).
