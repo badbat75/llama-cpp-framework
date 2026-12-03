@@ -229,28 +229,43 @@ fn packages_carry_the_project_or_the_engine_name() {
 /// not a version the framework ever ships.
 #[test]
 fn the_engine_version_carries_the_epoch_and_the_build_revision() {
-    assert_eq!(LLAMA_CPP_REVISION, 3);
-    assert_eq!(llama_cpp_version("v1.0.0"), "1:1.0.0+pai3");
-    assert_eq!(llama_cpp_version("v1.2.10"), "1:1.2.10+pai3");
-    assert_eq!(llama_cpp_min("v1.0.0"), "1:1.0.0+pai3");
-    assert_eq!(llama_cpp_min("v1.2.10"), "1:1.2.10+pai3");
+    assert_eq!(LLAMA_CPP_REVISION, 4);
+    assert_eq!(llama_cpp_version("v1.0.0"), "1:1.0.0+pai4");
+    assert_eq!(llama_cpp_version("v1.2.10"), "1:1.2.10+pai4");
+    assert_eq!(llama_cpp_min("v1.0.0"), "1:1.0.0+pai4");
+    assert_eq!(llama_cpp_min("v1.2.10"), "1:1.2.10+pai4");
+}
+
+/// M5f: the engine patch that lets an `hf_oauth_` token through the
+/// engine's `is_valid_hf_token` is checked in and listed in the patches'
+/// README.
+#[test]
+fn the_hf_oauth_token_patch_is_checked_in_and_listed() {
+    let dir = crate::common::util::repo_root().join("patches/llama.cpp");
+    let patch = dir.join("0007-hf-oauth-token.patch");
+    assert!(patch.is_file(), "{} is missing", patch.display());
+    let readme = std::fs::read_to_string(dir.join("README.md")).expect("read the patches README");
+    assert!(
+        readme.contains("0007-hf-oauth-token"),
+        "the patches README does not list 0007"
+    );
 }
 
 /// The minimum ranks as the package managers rank versions (the epoch
 /// first, then the release and the build revision, the order
 /// `util::version_gt` gives, the one `install.rs` compares installed
-/// packages with): a framework built against `+pai3` refuses the engine
+/// packages with): a framework built against `+pai4` refuses the engine
 /// of an earlier build revision of the same release (the fixture
-/// `+pai2`, the revision just below ours), takes its own,
+/// `+pai3`, the revision just below ours), takes its own,
 /// and takes a later release at its own revision.
 #[test]
 fn a_framework_refuses_the_engine_of_an_earlier_build_revision() {
     let min = llama_cpp_min("v1.0.0");
-    assert_eq!(min, "1:1.0.0+pai3");
+    assert_eq!(min, "1:1.0.0+pai4");
     // `>= min` is satisfied by `v` when `min` is not newer than `v`.
     let satisfies = |v: &str| !crate::common::util::version_gt(&min, v);
     assert!(
-        !satisfies("1:1.0.0+pai2"),
+        !satisfies("1:1.0.0+pai3"),
         "the engine of an earlier build revision must not satisfy the minimum"
     );
     assert!(
@@ -258,11 +273,11 @@ fn a_framework_refuses_the_engine_of_an_earlier_build_revision() {
         "the bare release, which carries no build revision, must not satisfy it"
     );
     assert!(
-        satisfies("1:1.0.0+pai3"),
+        satisfies("1:1.0.0+pai4"),
         "the engine this framework was built with satisfies it"
     );
     assert!(
-        satisfies("1:1.0.1+pai3"),
+        satisfies("1:1.0.1+pai4"),
         "a later release at this revision satisfies it"
     );
 }

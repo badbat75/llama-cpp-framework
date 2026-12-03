@@ -12,6 +12,7 @@ it. Refresh with `git apply --3way` on a clean checkout of the tag, and update i
 | `0001-qwen35-fastmtp-d2t` | Loads MTP sidecars with a trimmed vocabulary (FastMTP) on `qwen35` | No equivalent |
 | `0005-qwen35-mtp-graph-realloc-pr31415` | Stops draft reallocations after an image on `qwen35` | PR #31415, open |
 | `0006-qwen4exp-mtp-graph-realloc` | The same fix on `qwen4exp` (Qwen3.8-Flash-Next) | Our port, not published |
+| `0007-hf-oauth-token` | Accepts Hugging Face OAuth access tokens (`hf_oauth_`) in `is_valid_hf_token` | No equivalent |
 
 `0002`, `0003` and `0004` were dropped to reduce upkeep, and performance has dropped since. Whether to bring
 them back is open: see "Decide whether to bring back patches 0002 to 0004" in
@@ -86,3 +87,25 @@ the `ggml_dup` branch (`token_embd` on a GPU) is untested here.
 `sched_graph_realloc` line after the load.
 
 **Drop it** when the bundled release fixes `qwen4exp`. Merging #31415 as it stands does not.
+
+## `0007-hf-oauth-token`
+
+sha256 `0b68f9950ba13424bfddbd00393bbc63ebe1ffe941bce6e90c3784d0aba9b728`. Applies after `0006`, on the bundled tag. Our patch, not published.
+
+**What it does.** `is_valid_hf_token` in `common/hf-cache.cpp` accepts the classic token only: `hf_`
+and alphanumerics, 37 to 256 bytes. The patch adds an OAuth access token from the device flow:
+`hf_oauth_` and one or more of `[A-Za-z0-9._-]`, at most 8192 bytes in all, the limit the manager
+judges a stored record by. Anything else is refused as before, including a control character, a
+space, `/`, `;`, `"` and a NUL byte. The classic rule is unchanged.
+
+**Why.** Without it the engine drops a `hf_oauth_` token with `invalid token, authentication
+disabled` and sends the listing (`/refs`, the tree) anonymously, so a gated repository is refused.
+The token reaches the engine through `HF_TOKEN` (`run-instance`, M5g).
+
+**Confirming it is live.** Point `MODEL_ENDPOINT` at a local stub that answers
+`GET /api/models/<repo>/refs` and records the `Authorization` header, then run a `-hf <repo>` start
+with `HF_TOKEN=hf_oauth_...`. The stub must see `Authorization: Bearer hf_oauth_...` and the engine's
+log must show no `invalid token` warning. Without the patch the stub sees no `Authorization` header.
+A bad token is never logged: the warning names no value.
+
+**Drop it** when upstream's `is_valid_hf_token` accepts OAuth tokens.

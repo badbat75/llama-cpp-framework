@@ -1,0 +1,35 @@
+Subject: [PATCH] common : accept hf_oauth_ access tokens in is_valid_hf_token
+
+Accepts the OAuth access tokens of the device flow, which the classic rule refused.
+
+---
+ common/hf-cache.cpp | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/common/hf-cache.cpp b/common/hf-cache.cpp
+index 4c65eff..58bd019 100644
+--- a/common/hf-cache.cpp
++++ b/common/hf-cache.cpp
+@@ -142,6 +142,19 @@ static bool is_valid_repo_id(const std::string & repo_id) {
+ }
+ 
+ static bool is_valid_hf_token(const std::string & token) {
++    // OAuth access tokens (`hf_oauth_` plus a JWT-like body with '.', '_' and '-')
++    if (string_starts_with(token, "hf_oauth_")) {
++        if (token.length() == 9 || token.length() > 8192) {
++            return false;
++        }
++        for (size_t i = 9; i < token.length(); ++i) {
++            const char c = token[i];
++            if (!is_alphanum(c) && c != '.' && c != '_' && c != '-') {
++                return false;
++            }
++        }
++        return true;
++    }
+     if (token.length() < 37 || token.length() > 256 ||
+         !string_starts_with(token, "hf_")) {
+         return false;
+-- 
+2.53.0
+

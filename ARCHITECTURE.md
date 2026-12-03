@@ -1640,7 +1640,7 @@ version) and a navigation of hosts holding their instances.
   deadline, as `GET /api/version`):
 
       {"name": "<host name>", "api": "/api", "version": "2.99.1",
-       "engines": [{"engine": "llama.cpp", "version": "1:1.1.0+pai3",
+       "engines": [{"engine": "llama.cpp", "version": "1:1.1.0+pai4",
                     "backends": [{"name": "cuda", "version": "13.5.0+nccl.2.32.3"},
                                  {"name": "rocm", "version": "10.1.0"},
                                  {"name": "vulkan", "version": "1.4.363.1"}]}]}

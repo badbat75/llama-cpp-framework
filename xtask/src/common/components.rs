@@ -292,7 +292,7 @@ pub fn of_product(product: Option<Product>) -> Vec<Component> {
 /// raised when anything but llama.cpp's code changes on the same release
 /// (the patches, the build options, the package's scripts or files), back
 /// to 1 at every new llama.cpp release.
-pub const LLAMA_CPP_REVISION: u32 = 3;
+pub const LLAMA_CPP_REVISION: u32 = 4;
 
 /// The version of the llama.cpp package built from release `llama_build`
 /// (`v1.1.0`): `1:1.1.0+pai<LLAMA_CPP_REVISION>`. The package we ship is at

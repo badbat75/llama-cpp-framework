@@ -205,8 +205,8 @@ const OLD: &str = concat!("llama-cpp", "-framework");
 /// `components::llama_cpp_version` and `llama_cpp_min` give them for
 /// llama.cpp v1.0.0 (pinned equal by
 /// `the_engine_version_fixtures_are_the_derived_ones`).
-const ENGINE: &str = "1:1.0.0+pai3";
-const ENGINE_MIN: &str = "1:1.0.0+pai3";
+const ENGINE: &str = "1:1.0.0+pai4";
+const ENGINE_MIN: &str = "1:1.0.0+pai4";
 
 /// The engine's version as rpm spells its epoch-version-release: epoch 1,
 /// version 1.0.0, the build revision as the release (`1:1.0.0-pai1`). The
@@ -222,7 +222,7 @@ const ENGINE_MIN: &str = "1:1.0.0+pai3";
 /// "1:1.0.0+pai2"))}'`, which is -1, and
 /// `rpm --eval '%{lua:print(rpm.vercmp("1:1.0.0-pai2", "1:1.0.0-pai1"))}'`,
 /// which is 1, so the EVR form does order the build revisions.
-const ENGINE_EVR: &str = "1:1.0.0-pai3";
+const ENGINE_EVR: &str = "1:1.0.0-pai4";
 
 /// A spec's epoch-version-release as rpm joins the header's tags:
 /// `Version:` and `Release:`, with `Epoch:` in front when it is there.
@@ -1362,7 +1362,7 @@ fn the_rpm_spec_lists_the_usr_layout() {
         "Name:           llama.cpp",
         "Epoch:          1",
         "Version:        1.0.0",
-        "Release:        pai3",
+        "Release:        pai4",
         "License:        MIT",
         "Conflicts:      llama-cpp",
     ] {
@@ -2062,7 +2062,7 @@ fn the_rpm_spec_carries_the_engine_epoch_and_build_revision() {
             "Name:           llama.cpp",
             "Epoch:          1",
             "Version:        1.0.0",
-            "Release:        pai3",
+            "Release:        pai4",
         ],
         "{spec}"
     );
