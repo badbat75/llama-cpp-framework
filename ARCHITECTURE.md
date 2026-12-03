@@ -3250,6 +3250,46 @@ refused and the tokens are revoked. A bff restart drops the flow: press again. T
 `scope=gated-repos`; if HF refuses the field at the first real connect, it goes (the app's own scopes
 then decide and the check above still holds).
 
+Rulings after M5d's review (2026-12-03; they win over the paragraph above):
+- **Locks.** Order `record_lock`, flow, sessions; the listing cache's is a leaf. The flow lock is never
+  held across a manager or HF call, `record_lock` never across an HF call.
+- **The press.** The device request, the move to Pending and the poll's start run in one task that
+  outlives the request. It moves only a flow of its own id still in Starting whose owner is alive; else
+  the device code is dropped (nobody polls it) and a press still waiting answers 409 `hf-flow-ended`.
+  A Starting flow lapses when its owner has left or it is older than `HF_TIMEOUT` (a task that died must
+  not hold the one slot). The handler waits `HF_TIMEOUT`, then 504 `hf-unreachable`. A second press
+  during Starting has no code to show: 409 `hf-flow-running`, the same session included.
+- **Cancel.** The owner's Starting or Pending flow is dropped (204). Another's, or one being written, is
+  409.
+- **Disconnect ends the flow, whoever owns it**: `disconnect`, under `record_lock`, once the clear landed,
+  ends a Starting or Pending flow as `failed`, `hf-flow-ended` (the owner sees it, the others `null`). The
+  one exception to "another's is 409": otherwise the node reconnects minutes after an administrator
+  disconnected it. A clear that did not land ends nothing.
+- **Finish.** `whoami-v2` first, the flow still Pending, so a cancel, a sign-out or a disconnect during it
+  counts. Then one hold of `record_lock`: claim under the flow lock (id, owner alive, deadline, Pending to
+  Writing), release the flow lock, `SetHfTokenAs` with its re-read and repair; when it landed, empty the
+  listing cache, then clear the flow; when not, end the flow. A refused user's session ends after the
+  locks. A sign-out after the claim does not stop the write.
+- **The flow ends before any revoke**, so the page does not wait on HF. A pair that was not written is
+  always revoked: claim lost, set failed, user refused, scope too wide, bad answer (below).
+- **A pending refresh pair** is left to the tick, which settles it against the new record by its table.
+  Caveat: a failed whoami leaves `Account` blank, so the tick may take the same account for another and
+  revoke the old pair (documented to take only the access tokens issued with it), or take two accounts
+  with a blank name for one and leave the old pair unrevoked, held by nobody. Accepted.
+  A connect over a held record does not revoke the replaced pair: the page says to disconnect first.
+- **Poll answers** of `/oauth/token`. A well-formed `error` is read on any 4xx: pending, `slow_down`,
+  `access_denied`, `expired_token` as in the facts, `invalid_client` ends `hf-client-rejected`, any other
+  code ends `hf-flow-failed`. With none: a transport failure, 429 and 5xx double the wait up to 300 s,
+  **never below the interval**, and an answer restores the interval; every other answer (3xx, a 4xx with no code)
+  ends `hf-flow-failed`. huggingface_hub keeps polling on a 4xx with no code; here a press again is cheaper
+  than 15 min of polling a proxy's error page.
+- **`/oauth/device`**: transport, 429 and 5xx are `hf-unreachable`; `invalid_client` on 400 (seen) or 401
+  (RFC 6749 5.2 allows it) is `hf-client-rejected`; anything else is `hf-bad-answer`.
+- **A 200 from `/oauth/token` that is refused** (lifetime, a malformed or missing field): revoke its refresh
+  token if well formed, **else its access token if well formed**, else nothing; `hf-bad-answer`.
+  `AnswerError::Bad` carries that token, `Debug` `***`. In the refresh parser it carries none (the rule
+  under "Refresh" stands).
+
 **Refresh.** One task and one lock in the bff: at start and every 5 min, when
 `ExpiresAt - now < min(24 h, (ExpiresAt - IssuedAt) / 2)`. Under the lock it re-reads `HfCredentials`,
 asks HF, writes with `RefreshHfToken`. `invalid_grant`: `state` `refresh-failed` in
@@ -3285,8 +3325,8 @@ Rulings after M5c's security review (2026-12-03):
 - A 200 that does not parse gives nothing to revoke: the next tick asks again.
 
 **Disconnect.** One blocking task does it all under `WriteState`: take `record_lock`, read the record,
-`may_write`, clear the record, `landed`, release the lock, empty the listing cache (also emptied before),
-take the pending pair if there is one, revoke its refresh token and the read record's. It ends whatever
+`may_write`, clear the record, `landed`, empty the listing cache (also emptied before), end the flow
+("The flow"), take the pending pair if there is one, release the lock, revoke its refresh token and the read record's. It ends whatever
 the handler does. The handler waits `WRITE_TIMEOUT` (15 s): not asked is 503 and the task never clears;
 asked is 504 and the task goes on; landed waits `HF_TIMEOUT` (25 s) more for `revoked`, then answers 200
 `{"revoked": false}`. `revoked` is the read record's revoke.
@@ -3374,10 +3414,11 @@ the user's `HF_TOKEN`.
   is 409 and sends nothing; two presses send one request; another session gets 409 and no code; a
   `slow_down` waits longer; a sign-out, a cancel, the deadline each end it with no write, an answer that
   lands after them included; a too wide scope revokes; a refused principal revokes; a foreign
-  `verification_uri` is 502. `SetHfTokenAs` runs under `record_lock`; on an error that the re-read shows
+  `verification_uri` is 502; each ruling after "The flow". `SetHfTokenAs` runs under `record_lock`; on an error that the re-read shows
   did not land: an older record held is written back with `RefreshHfToken` (its own digest; this
   repairs `hf-token`), none held is cleared with `ClearHfTokenAs`, then the new tokens are revoked; a
   failed re-read or repair revokes all the same, flow `failed`. Done when: those pass.
+  `pai-core` `hf_account.rs` (`AnswerError::Bad`) changes too.
 - **M5e** (`fe`, the contract). The designer's brief, then the page: connect, the code and link with
   Copy, waiting, connected with the account (or none), refresh failed or expired with Connect again,
   disconnect, not configured. Done when: the designer's review; the UX states are in `STATES`.
