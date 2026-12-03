@@ -501,188 +501,28 @@ Back, Forward or a typed address leave a dirty form without asking.
 The bff side of the web UI's slice 1, from the contract `fe/briefs/api-contract.md` (the web UI
 session's, following the coordinator's shape; the fe is built against mocks), each test first:
 
-6. (6a done: `GET /api/instances` items `{id, engine, state}`, errors `{key, args}`; 6b part 1 done: the
-   session routes over an `Authenticator` seam, the shipped bff answering 503 `session-unavailable`
-   until the real backend; left for the backend part: an abandoned request's check keeps running
-   unrecorded (bound concurrent checks), LogonUser spellings of one account (`.\user`, `HOST\user`,
-   `user@host`) need one lock key, a per-address cap across user names (spraying), `Secure` and
-   `__Host-` on the cookie once the bff serves HTTPS: since 2026-11-17 it may listen on the LAN in plain HTTP). 6b part 2a done: the manager's `Authenticate(user, password) -> (authenticated, can_configure)`
-   (D-Bus `(ss)->(bb)`, pipe `Authenticate`), answering only the bff's account (Linux: the uid of
-   `private-ai-bff`; Windows: its service SID), through PAM service `private-ai` (Linux, root manager:
-   `unix_chkpwd(8)` checks only the caller's own password, so the bff cannot) and `LogonUserW` network
-   logon (Windows), `can_configure` = member of `pai`. 6b part 2b, Linux, done: the core package
-   ships `/etc/pam.d/private-ai` (a conffile; `.deb` `common-auth` + `common-account`, `.rpm`
-   `system-auth`: Fedora's `other` is `pam_deny`), the empty group `pai` (sysusers.d), and the polkit
-   rule `50-private-ai.rules` (`configure`: `auth_self_keep` for `pai`, `no` otherwise; the action's
-   own defaults `no`); root still configures (polkit always authorizes uid 0); a polkit without
-   JavaScript rules (0.105) leaves only root. 6b part 2b, Windows, done: the framework MSI creates the
-   empty local group `pai` and never removes it (`util:Group RemoveOnUninstall="no"`: Util's default
-   deletes it at every uninstall, so a MajorUpgrade would empty it); the pipe's `configure` is `pai`
-   enabled in the client's token (looked up per connection as a local alias of this computer only,
-   never a domain group or user named `pai`) or LocalSystem; `control` adds `pai` members; the
-   installers workflow checks the group and that a member survives repair and uninstall (green on
-   run 43743455408). Left from it (no string names Administrators, checked):
-   `client-not-authorized` could say how to join `pai`; rename `ADMIN_GROUP` and
-   `PasswordChecker::is_admin` (they read as Administrators); the doc comments of `PIPE_SDDL` (manager
-   `windows.rs`) and `crates/bff/src/server.rs` near line 48 still describe the old rule. 6b part
-   2c done: the bff's `SystemAuthenticator` calls `Authenticate` (a client per check, bounded by
-   `SIGN_IN_TIMEOUT`, 10 s: a timeout is 503 and counts nothing); a right password of a non-member
-   is 403 `session-not-administrator`, counted in its own refusals list per (lowercased user, IP),
-   5 per window then 429, apart from the bad-password failures. Left from its review: after a
-   timeout the blocking thread keeps running, so a hung manager piles threads up to tokio's pool
-   (the "bound concurrent checks" item above); the session reply is `{user}` (canConfigure dropped); `Identity.can_configure` and the bff's own `OpencodeApiKey` withholding are gone (every session is a `pai` member; the manager's flag alone withholds the key); Step 10 slice 6b part 3 (the bff calls the manager for the
-   signed-in user) is built (adab61c, 1d2e12c, b2f3777, c03d911, 4216745 and the bff commit; ARCHITECTURE.md
-   "Acting for a signed-in user"). Left from its reviews: after a `BadRequest` or `Unavailable` the pipe
-   connection is spent for every `acting_for` sibling, so a caller opens a new one (say so in
-   `PipeClient::version`'s doc); a bound call against an old manager is a plain `Other`; `BAD_REQUEST`
-   is defined in both `client/pipe.rs` and `manager/pipe.rs`; `DbusClient::version` matches only
-   `zbus::Error::MethodError` for `UnknownMethod`, which zbus 6 reports as `Error::FDO`: match both
-   before a zbus bump; the doc comment of `requester_of` (`manager/dbus.rs`) still says the D-Bus face
-   carries no principal; `error_kind` repeats the table of `error_reply` (`service.rs`); a test with
-   U+2028 in a caller would pin the quoting; the Windows log
-   `%ProgramData%\private-ai\logs\private-ai-manager.log` grows without a cap (about 100 bytes a
-   record; a cap later), is readable by Users like the engine's logs (kept so, 2026-11-16), and
-   outlives an uninstall with `config\` (documented in `installer\AGENTS.md`; CI runs no guarded call, so
-   it cannot see the file). From
-   the review of 2a, still open: a UPN or `.\user` passes `LogonUserW` but `NetUserGetLocalGroups`
-   may not find it (fails closed: refused as not a member; fix with the spellings item above); read
-   back `PAM_USER` after `pam_authenticate` (modules may fold case); set `PAM_RHOST`; `PAM_MAXTRIES`
-   is an error, arguably a refusal; the password is not zeroed after use (Microsoft asks for it on
-   `LogonUserW`); a network logon needs "Access this computer from the network", which hardened
-   baselines deny to local accounts. **Sign-in.** `GET`/`POST`/`DELETE /api/session` (`{user, canConfigure}`, an HttpOnly cookie,
-   `session-bad-credentials` 401, `session-too-many-attempts` 429), against the OS accounts (PAM on
-   Linux, `LogonUser` on Windows); the manager learns who acts. Decided with the user on 2026-11-15: the
-   bff vouches for the user it authenticated: a polkit rule lets `private-ai-bff` call the manager, the
-   bff passes the user name, and the manager allows `configure` only when that user is in `sudo` or
-   `wheel` (Windows: Administrators), `control` for any signed-in user; no password is kept.
-   **Replaced on 2026-11-15 (user):** the web UI is for administrators only, and an administrator is
-   a member of the group `pai` (created empty by the packages: sysusers.d on Linux, the MSI on
-   Windows), on every client: the manager grants `configure` to `pai` members only (sudo/wheel and
-   Administrators no longer suffice), on Linux asking the member's own password and keeping it
-   (polkit `auth_self_keep`), on Windows from the token's membership. Sign-in succeeds only for a
-   `pai` member (403 `session-not-administrator` after a right password otherwise); the session reply
-   drops `canConfigure`; every route acting on an instance or file needs `configure`; the Overview
-   (`/api/version`, `/api/instances`, GET boot) needs a session too (item 13a, 2026-11-19); the web UI drops its read-only
-   views. Web users' state (user, 2026-11-15, relayed and confirmed): one machine-wide state
-   (preferences, `bench.db`, HF token, `opencode.json`) shared by the administrators, not per user; it
-   unblocks the Downloads, Benchmarks, Integrations and Settings pages, where it lives is to plan.
-   Presets (user, 2026-11-15, relayed and confirmed): `checks::preset_id` refuses `.` and `..` for
-   every client; a preset id is unique across engines; deleting a preset from the web offers to
-   delete its model files, as the GUI does (fe slice 2n). `GET /api/instances` gains `engine` and moves its errors to `{key, args}` with the
-   `client-*` keys, together with the fe build that reads them.
-7. (Done: `GET /api/instances/{id}/server`, values by INI key, the instance's defaults, limits,
-   interfaces, a revision (a keyed SipHash since slice 8); the bff reads as itself. Left, before the real sign-in: the
-   `OpencodeApiKey` goes to every signed-in user, also one with `canConfigure` false, while the
-   manager keeps the file at mode 0640 because of that key; decided with the user on 2026-11-15:
-   administrators only, anyone else gets null and `withheld: ["OpencodeApiKey"]` when a key is set
-   (done). Optional: refuse an id
-   failing `valid_instance_id` before connecting; a test for `..%2Fx`.)
-8. (Done, 2026-11-17: `PUT /api/instances/{id}/server`, `ARCHITECTURE.md` "Saving the server file from
-   the web". Left from it: the docs pass (`crates/bff/README.md`, "Through the manager", the pipe
-   client's header and `ARCHITECTURE.md`'s protocol 1 lines; the contract is the web UI session's);
-   the control verbs and the boot write (`control.rs`) answer 503 at their time limit without
-   cancelling the blocking task, which may still act afterwards: give them the save's
-   Idle/Asked/Cancelled state; pai-bff's `pai_bff_binary` failed once of 13 runs, likely its
-   `free_port` bind-release-rebind race; the write limit of 15 s (`WRITE_TIMEOUT`, built 2026-11-17 with the 200 for a
-   done write whose status read is slow) is an estimate: set it from the first real save.)
-9. **Control and boot.** Split (coordinator, 2026-11-16): 9a (`POST start|stop|restart` and
-   `GET`/`PUT boot`, answered once the service manager accepted the job) is built; 9b, a stop with `SaveStateOnShutdown` saves the slot snapshots first, designed in
-   `ARCHITECTURE.md` "Slot snapshots at a stop" (2026-11-16): the instance saves at its own stop, so
-   every stop path does (the web, `pai`, systemctl or the SCM, a reboot); four slices there; built: the save in
-   `pai-core` (05a315f, d1234fa) and Linux `ExecStop=pai-manager save-slots %i`; Windows `run-instance` saving at Stop and Preshutdown (3a) and the SCM side (3b: each instance
-   service's preshutdown timeout of 300 s, `restart` answering once the stop is accepted, a per-instance
-   `RestartGate` so a Stop during the delayed start's wait stands); and the clients saving only on their own
-   llama-server (slice 4: `server_control::client_saves_snapshots`, macOS). The architect's review found every
-   design point met (ARCHITECTURE.md, "As built"). Left from it: 9d drops the client's restore under the
-   manager (on Windows `pai server restart` now returns while the old server still saves, and its restore
-   asks that server to load the previous dump); the docs (an MSI repair, upgrade or uninstall stops the
-   instances and can now wait minutes; `crates/config/README.md` "Conversation snapshots" and "Through
-   the manager" in `crates/README.md`); and the first real run times a save and sets the 240 s and 300 s values from it.
-   Seen in a rerun, not this slice's: xtask `the_engine_prerm_records_the_running_instances_and_stops_them`
-   failed once (fixture root shared by its loop), green alone and in four reruns. The
-   user decided (2026-11-16): before the MVP's run; a stop may wait 5 minutes in all (240 s for the
-   save; set from the first measured save); and every instance start restores the newest snapshot,
-   as slice 9d after 9b (it also mends the Linux restore, which by the code cannot read
-   `/var/lib/private-ai`). The bff keeps its 5 s limit: stop and restart stay job submissions. The routes: `GET`/`PUT /api/instances/{id}/boot`, as the contract's
-   "Start, stop, restart, boot" (204 once the job is accepted, the new key `client-service-failed`;
-   these reads move no session). The 5 s `MANAGER_TIMEOUT` fits reads only: a save, and a stop
-   or restart that saves GiB-sized slot snapshots first, need their own limit, chosen from a measured
-   snapshot save (none measured yet), under the fe's 120 s for non-GET calls (fe 19d9594: 15 s for
-   a GET, 120 s otherwise, an estimate until this value exists). Optional: answer start and restart after systemd's
-   `JobRemoved`, so the first read after a restart is not stale.
-9e. **SI, sign-in hardening** (ARCHITECTURE.md "Sign-in hardening (SI)"): SI1 to SI4 closed 2026-12-03; left: one real
-   sign-in by the user after the deploy (SI2's call to PAM). SI3's call site and SI4 are Windows only: step 9.
-9c. **Left from the same-origin guard** (built with 9a's review; the bff refuses a foreign `Origin` or
-   `Sec-Fetch-Site` on every method but GET, HEAD and OPTIONS, and any request whose `Host` is not a
-   loopback name, which stops DNS rebinding; one 64 KiB body cap): the `Service` message the contract
-   says "stays in the bff's log" is dropped (log it, or reword the contract and `control.rs`); the
-   manager-error table is in both `server.rs` and `control.rs`: one helper. Before any non-loopback
-   bind the `Host` rule must change with it. A page opened through a hostname alias gets the 403 JSON for `/` too, so no
-   fe code runs to explain it: a plain answer naming the localhost address would help (not needed now).
-10. **Engines.** `GET /api/engines`, `unknown-engine` refused on a preset write. To revisit with item 13:
-    a model is assigned to an instance on a node, not to an engine.
-11b. (Done, 2026-11-17: `PUT /api/presets/{id}/enabled`, `crates/bff/src/presets.rs`, two
-   compare-and-swap writes, destination first. Left from it: `checks::preset_id` refuses `.` and `..`
-   (pai-core); `DISABLED_FILE_HEADER` moves to `pai-core` (the bff holds a copy a test keeps equal);
-   a missing destination file is created with a plain write, so one created by someone else between
-   the read and the write is overwritten (needs a create-if-absent in the manager); the GUI still lists `[*]` (llama-server's
-   global section) as a preset and lets it be switched off, after which its id check refuses to
-   switch it back on (the web hides it and answers 404 since 2026-11-17); tests missing: `Unavailable` and the time limit between the two writes, asked on while in both
-   files, a read-back that fails after a landed move (200), the ids `**` and ` * `; the docs pass (`crates/bff/README.md`, AGENTS.md's overview).)
-11c. (Done, 2026-11-17: `GET /api/presets/{id}`, `crates/bff/src/presets.rs` `read`, with the section
-   revision `section_revision` the preset save reuses (header through the last non-blank line, without
-   that line's ending); the `; url =` reader is in `pai-core` (`ini::project_url_of`). Left from it:
-   `values` are the INI parser's, cut at the first `;` or `#` as llama-server reads them, while the
-   contract says raw (told to the web UI session: decide before 11e whether the save needs the
-   untruncated text); a last line ending in a lone `\r` moves the revision when a `\n` is appended;
-   a line `[broken` with no `]` ends the revision's text while the parser reads on; the docs pass.)
-11e. (Done, 2026-11-17: `PUT /api/presets/{id}`, `crates/bff/src/presets.rs` `save`, designed in
-   `ARCHITECTURE.md` "Saving a preset from the web"; the edits sorted by key; an untouched line already
-   in a preset file skips the manager's comment-marker check (decision c1). Left from it, small:
-   `parse_sections` should read a value through `value_of_line`; `checks.rs` `known_sections` clones
-   both section lists per check (two slices would do); a test for the exemption with a duplicate id;
-   the docs pass. Reload of llama-server after a save: a later design; until then `running` drives
-   "restart to apply".)
-11. (Done, 2026-11-17: `GET /api/presets`, `crates/bff/src/presets.rs`. A `[*]` section lists as a
-    preset named `*`, as in the GUI.)
-
-12. **LAN access** (code done, 2026-11-17: `[Bff] Listen` takes any `ip:port`; the `Host` guard
-    accepts any IP literal beside `localhost` and refuses every other name; every reply carries
-    `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`. User, 2026-11-17, a requirement
-    change: plain HTTP on the LAN, told the sign-in password then crosses it in clear). Left: build,
-    install and `Listen = 0.0.0.0:8590` in `/etc/private-ai/bff.ini` with the user's go-ahead; the docs
-    pass (`crates/bff/README.md` lines 3, 19-20, 43-60, `ARCHITECTURE.md` ~29, 84, 97, 182, 245; say the
-    session cookie is bound to the host, not the port); pin more hostile hosts in `origin.rs`'s
-    (the hostile hosts are pinned since 12b). **12b. The machine's names**
-    (code done 2026-11-17; left: build, install, the docs pass, and an item of `[Bff] Hosts` or a
-    resolv.conf domain ending in two dots keeps one, e.g. `foo..` gives `foo.`: admin config only)
-    (user, 2026-11-17): beside the IP literals and `localhost`, the `Host` guard accepts this machine's
-    names, read at the bff's start: its host name, `<name>.local` and `<name>.<domain>` for each
-    `search`/`domain` of `/etc/resolv.conf` (Linux; on Windows the computer name and its DNS domain);
-    `[Bff] Hosts` (comma-separated names) in `bff.ini`, when set, replaces those automatic names. Any
-    other name stays refused. `localhost` and the loopback addresses are accepted when the bff listens on
-    a loopback or an unspecified address (`0.0.0.0`, `[::]`), not when it is bound to one LAN address
-    only (user, 2026-11-17). A Content-Security-Policy
-    is agreed with the web UI session first. Left from the web UI session's UX pass: hashed assets with
-    no ETag or long max-age; an unknown `/api/<path>` is 404 with an empty body, not `{key,args}`;
-    `/index.html` is 404 (only `/` serves the page, unintended).
-13a. **Next milestone (user, 2026-11-18): profiles and instances working end to end**: item 13's
-    slices 8 to 17 together (the Profiles menu, several instances on a node, one server
-    profile and N model profiles per instance, the resource checks, the web UI). The designer's full UX
-    check closes the milestone.
-    **First: a visitor who has not signed in sees only the sign-in page** (user, 2026-11-19, a requirement
-    change: the Overview, the framework version and the instances' state were shown without sign-in). The bff
-    answers 401 `session-required` with no session on `GET /api/version`, `GET /api/instances` and
-    `GET /api/instances/{id}/boot`, as on every other route; only the static web UI, `GET /api/session` and the
-    sign-in stay open. These reads keep not moving the idle deadline, so a page left open still ends its
-    session. The fe shows the sign-in page for every place until a session exists (the web UI session's
-    part). The About place (item 13) is behind sign-in by the same rule.
-    **Deploy when the web UI's new visual identity is ready** (user, 2026-11-18): once its last slice is on
-    `main` and the web UI session says fe is clean, build and install; that request is the go-ahead for this one
-    install.
-    Seen once each under a cold parallel build, not reproduced in five solo runs: a failure in
-    `crates/bff/tests/session.rs` (wall-clock bounds) and one in xtask's `linux::system_files` script tests; the
-    cause is not established.
+6. **What items 6 to 13a left open** (each claim checked against the code on 2026-12-03; the done and
+   moot ones removed, their text in git). The sign-in page rule, the `Host` guard, LAN listening and the
+   milestone 13a are built and installed.
+   - LO1, bugs: an unknown `/api/<path>` answers 404 with an empty body, and `/index.html` is 404; a record
+     appended to a CRLF `instances.ini` is LF (`service.rs` `append_record`); the model profile revision with a
+     last lone `\r`; `foo..` in `[Bff] Hosts` (admin only); `DbusClient::version` matches only `MethodError`.
+   - LO2, the bff's errors: the `Service` message is dropped, not logged (`control.rs`); the manager-error table
+     is in several modules (one helper); on Windows the bff's start error has no log file; `client-not-authorized`
+     could say how to join `pai`.
+   - LO3, the manager: `ADMIN_GROUP`/`is_admin` renamed for `pai`; `BAD_REQUEST` defined twice; `error_kind`
+     repeats `error_reply`; U+2028 in a caller of the action log has no test; `PAM_RHOST` unset; the password is
+     not zeroed; instance services have no dependency on the manager (Windows).
+   - LO4, the web UI: the host check takes `a..b`, `999.1.1.1` and unbalanced brackets (`instanceAddress.ts`);
+     `ReadAgain`'s rejection is unhandled; WebKit draws every select 42 px; a Content-Security-Policy, with
+     the designer.
+   - LO5, small: `parse_sections` through `value_of_line`; `known_sections` clones; `free_port` race in
+     `pai_bff_binary`; `PipeClient::version`'s doc; stale "no size cap" in `crates/README.md:79`.
+   - 9d: every instance start restores its newest snapshot under the manager (user, 2026-11-16); today only the
+     client restores (`crates/cli/src/cli.rs`, `crates/app/src/slot_state.rs`). 240 s and 300 s come from a first measured save.
+   - Later: `Secure` and `__Host-` cookies with step 14's TLS; `GET /api/engines` with 13c.
+   - The user or Windows: one real sign-in after the SI deploy (SI2's call to PAM; SI3's call site and SI4 are Windows
+     only); `WRITE_TIMEOUT` from a first real save; the bff's account reading `config\`; the network logon right.
 13. **Nodes and instances** (user, 2026-11-17, after the preset cards and LAN access). The web UI's top
     level is the node: this machine under its host name, its instances inside (`default`: llama.cpp);
     the same page takes more nodes when the director comes (R13, step 14). Each instance is
