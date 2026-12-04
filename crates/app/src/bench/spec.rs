@@ -831,6 +831,9 @@ fn effective_overrides(overrides: &[(String, String)]) -> Vec<(String, String)> 
     if draft_off && !overrides.iter().any(|(k, _)| k == "model-draft") {
         out.push(("model-draft".to_string(), sweep::UNSET.to_string()));
     }
+    if draft_off && !overrides.iter().any(|(k, _)| k == "hf-repo-draft") {
+        out.push(("hf-repo-draft".to_string(), sweep::UNSET.to_string()));
+    }
     out
 }
 

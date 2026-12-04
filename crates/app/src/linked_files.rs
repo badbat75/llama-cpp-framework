@@ -190,6 +190,10 @@ pub fn linked_files(target: &ModelProfile, all: &[ModelProfile]) -> Vec<LinkedFi
         if raw.is_empty() {
             continue;
         }
+        // A repo draft's file is the engine's download, not a node file (ARCHITECTURE.md (11)(e)).
+        if role == Role::Draft && !target.hf_repo_draft.trim().is_empty() {
+            continue;
+        }
         let path = PathBuf::from(raw);
         let set = shard_set(&path);
         if set.iter().any(|s| seen.iter().any(|x| same_path(x, s))) {
@@ -483,6 +487,63 @@ mod tests {
             ["vision"]
         );
         assert!(users(&[PathBuf::from(r"C:\M\mtps\d.gguf")], "me", &all).is_empty());
+    }
+
+    /// 19c-K4 (ARCHITECTURE.md (11), (e)): a repo draft's `model-draft` is a file
+    /// of the repo, not a node file, so it is never listed, even when a file at
+    /// that path exists here.
+    #[test]
+    fn a_repo_draft_path_is_not_a_node_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("mtps").join("mtp-Q8_0.gguf");
+        touch(&local, 7);
+        let mut target = model_profile("t", "", "", &s(&local));
+        target.hf_repo_draft = "o/r".into();
+        let files = linked_files(&target, &[]);
+        assert!(
+            files.iter().all(|f| f.role != Role::Draft),
+            "a repo draft is not a node file: {files:?}"
+        );
+    }
+
+    /// 19c-K4 (ARCHITECTURE.md (11), (e)): a projector that `mmproj-url` has
+    /// downloaded is a node file once it is on disk. `delete` takes it and the
+    /// folders its download left empty; `mmprojs` itself stays.
+    #[test]
+    fn a_downloaded_projector_is_deleted_with_its_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = dir.path();
+        let mm = m
+            .join("mmprojs")
+            .join("o")
+            .join("r")
+            .join("mmproj-F16.gguf");
+        touch(&mm, 5);
+        let mut target = model_profile("t", "", &s(&mm), "");
+        target.mmproj_url = "https://huggingface.co/o/r/resolve/main/mmproj-F16.gguf".into();
+        let files = linked_files(&target, &[]);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].role, Role::Mmproj);
+        let out = delete(&files, &s(m), false);
+        assert_eq!(out.removed.len(), 1, "{out:?}");
+        assert!(!mm.exists() && !m.join("mmprojs").join("o").exists());
+        assert!(m.join("mmprojs").is_dir(), "the subfolder stays");
+    }
+
+    /// 19c-K4 (ARCHITECTURE.md (11), (e)): a projector `mmproj-url` has not
+    /// downloaded yet has nothing on disk, so nothing is listed to delete.
+    #[test]
+    fn a_projector_not_downloaded_yet_is_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mm = dir
+            .path()
+            .join("mmprojs")
+            .join("o")
+            .join("r")
+            .join("mmproj-F16.gguf");
+        let mut target = model_profile("t", "", &s(&mm), "");
+        target.mmproj_url = "https://huggingface.co/o/r/resolve/main/mmproj-F16.gguf".into();
+        assert!(linked_files(&target, &[]).is_empty());
     }
 
     #[test]

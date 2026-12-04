@@ -436,6 +436,9 @@ fn principals_of(p: &Principals) -> Vec<Option<String>> {
 #[derive(Clone, Default)]
 struct Live {
     files: Arc<Mutex<HashMap<String, String>>>,
+    /// The node's models folder the listing answers, when a test sets another
+    /// one (`MODELS_DIR` otherwise).
+    models_dir: Arc<Mutex<Option<String>>>,
     writes: Arc<Mutex<Vec<(String, String, String)>>>,
     plain_writes: Arc<Mutex<Vec<(String, String)>>>,
     write_refused: Arc<Mutex<Vec<String>>>,
@@ -867,7 +870,17 @@ impl ManagerClient for FakeManager {
     /// the two files a test's `model` value is checked against.
     fn model_files(&self) -> Result<ModelFilesReply, ClientError> {
         self.record("model-files".into());
-        Ok(listed_model_files())
+        let mut reply = listed_model_files();
+        if let Some(dir) = self
+            .live
+            .models_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            reply.dir = dir;
+        }
+        Ok(reply)
     }
 }
 
@@ -1464,6 +1477,15 @@ impl App {
     /// Answer the write at `position` (1-based) with `outcome`, the others land.
     fn set_write_outcome_at(&self, position: usize, outcome: Outcome) {
         *self.live.write_outcome_at.lock().unwrap() = Some((position, outcome));
+    }
+
+    /// The node's models folder the manager answers the listing with.
+    fn set_models_dir(&self, dir: &str) {
+        *self
+            .live
+            .models_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(dir.to_string());
     }
 
     /// Refuse the write of `user`: the member of `pai` removed between the read
@@ -4937,6 +4959,152 @@ async fn k3_a_repo_separate_model_draft_saves_as_draft_simple() {
         Some("draft-simple")
     );
     rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
+}
+
+/// 19c-K4 review (K3): the node's models folder is the manager's, not the
+/// default one: a projector pick derives its `mmproj` under the folder the
+/// listing names, so a path written for `MODELS_DIR` would fail here.
+#[tokio::test]
+async fn k3_review_a_projector_pick_derives_its_path_under_the_listed_folder() {
+    const OTHER_DIR: &str = "/srv/stub-models";
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    app.app.set_models_dir(OTHER_DIR);
+    let rep = save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL })).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        value_of(&written, "mmproj").as_deref(),
+        Some("/srv/stub-models/mmprojs/o/r/mmproj-F16.gguf"),
+    );
+}
+
+/// 19c-K4 review (K3): a `Changed` on the first write is retried once, and the
+/// retry writes the projector pair the body asked for.
+#[tokio::test]
+async fn k3_review_a_changed_retry_writes_a_projector_pick() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    app.app.set_write_outcome_at(1, Outcome::Changed);
+    let rep = save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL })).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        app.app.writes().len(),
+        2,
+        "refused, then retried: {:?}",
+        app.app.calls()
+    );
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        value_of(&written, "mmproj-url").as_deref(),
+        Some(PROJECTOR_URL)
+    );
+    assert_eq!(
+        value_of(&written, "mmproj").as_deref(),
+        Some(PROJECTOR_PATH)
+    );
+}
+
+/// 19c-K4 review (K3): a `Changed` on the first write is retried once, and the
+/// retry writes the repo draft the body asked for, with its `spec-type`.
+#[tokio::test]
+async fn k3_review_a_changed_retry_writes_a_repo_draft() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    app.app.set_write_outcome_at(1, Outcome::Changed);
+    let rep = save_of(
+        &app,
+        &base,
+        json!({
+            "hf-repo-draft": REPO,
+            "model-draft": "mtp-Q8_0.gguf",
+            "spec-type": "draft-mtp",
+        }),
+    )
+    .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        app.app.writes().len(),
+        2,
+        "refused, then retried: {:?}",
+        app.app.calls()
+    );
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(value_of(&written, "hf-repo-draft").as_deref(), Some(REPO));
+    assert_eq!(
+        value_of(&written, "model-draft").as_deref(),
+        Some("mtp-Q8_0.gguf")
+    );
+    assert_eq!(
+        value_of(&written, "spec-type").as_deref(),
+        Some("draft-mtp")
+    );
+}
+
+/// 19c-K4 review (K3): a changed `hf-repo` alone, with the projector URL of the
+/// OLD repo still held, is refused: the URL is judged against the new repo's
+/// listing (`hf-file` is held and listed there, so only the projector fails).
+#[tokio::test]
+async fn k3_review_touching_only_hf_repo_refuses_the_held_projector_url() {
+    let held = format!("mmproj-url = {PROJECTOR_URL}\r\nmmproj = {PROJECTOR_PATH}\r\n");
+    let base = repo_on(&held);
+    let new_tree = json!([
+        {"type": "file", "path": REPO_FILE,
+         "lfs": {"oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", "size": 1000}}
+    ])
+    .to_string();
+    let app = app_with_hf(&base, FILE_OFF, vec![(200, refs_json()), (200, new_tree)]);
+    save_of(&app, &base, json!({ "hf-repo": OTHER_REPO }))
+        .await
+        .assert_refused(
+            "model-profile-projector-not-in-repo",
+            &[REPO, "mmproj-F16.gguf"],
+            "mmproj",
+        );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(base.as_str()));
+}
+
+/// 19c-K4 review (K3): a repo draft whose file is the main model's primary
+/// is refused when the section holds no `hf-file`: the primary is then the
+/// listing's default row of the repo, which here is the main file.
+#[tokio::test]
+async fn k3_review_draft_is_model_with_no_hf_file_uses_the_default_row() {
+    let base = on_with("").replace("model = C:\\Models\\alpha.gguf\r\n", "hf-repo = o/r\r\n");
+    assert!(!base.contains("hf-file"), "{base}");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "hf-repo-draft": REPO, "model-draft": REPO_FILE, "spec-type": "draft-simple" }),
+    )
+    .await
+    .assert_refused("model-profile-draft-is-model", &[REPO_FILE], "model-draft");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c-K4 review (K3): two `draft-*` entries in `spec-type` are refused: the
+/// list holds ONE drafter, the file's own type.
+#[tokio::test]
+async fn k3_review_two_draft_entries_in_spec_type_are_refused() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({
+            "hf-repo-draft": REPO,
+            "model-draft": "mtp-Q8_0.gguf",
+            "spec-type": "draft-mtp,draft-dflash",
+        }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-draft-spec-type",
+        &["draft-mtp,draft-dflash", "draft-mtp"],
+        "model-draft",
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
 }
 
 /// 19c K3 happy path: the n-gram entries of `spec-type` are kept beside the

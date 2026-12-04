@@ -26,9 +26,15 @@ fn a_saved_spec_names_pai() {
 #[test]
 fn spec_type_none_also_removes_the_draft_file() {
     let o = |k: &str, v: &str| (k.to_string(), v.to_string());
+    // 19c-K4 (ARCHITECTURE.md (11), (e)): the repo draft's `hf-repo-draft` goes
+    // with the file, so the engine loads no drafter from the repo either.
     assert_eq!(
         effective_overrides(&[o("spec-type", "none")]),
-        vec![o("spec-type", "none"), o("model-draft", sweep::UNSET)]
+        vec![
+            o("spec-type", "none"),
+            o("model-draft", sweep::UNSET),
+            o("hf-repo-draft", sweep::UNSET)
+        ]
     );
     // Any other speculator keeps the file, and a list that names it wins.
     assert_eq!(
@@ -36,7 +42,29 @@ fn spec_type_none_also_removes_the_draft_file() {
         vec![o("spec-type", "draft-mtp")]
     );
     let named = [o("spec-type", "none"), o("model-draft", "x.gguf")];
-    assert_eq!(effective_overrides(&named), named.to_vec());
+    assert_eq!(
+        effective_overrides(&named),
+        vec![
+            o("spec-type", "none"),
+            o("model-draft", "x.gguf"),
+            o("hf-repo-draft", sweep::UNSET)
+        ]
+    );
+}
+
+/// 19c-K4 round 2 (reviewer): every override a draft-off pass applies goes
+/// through `sweep::setter` (`hold_key`, `set_key`), so each key must be
+/// sweepable. `hf-repo-draft` was missing from `SWEEPABLE`, which made every
+/// `spec-type = none` pass fail with `not-sweepable`.
+#[test]
+fn every_key_a_draft_off_pass_writes_is_sweepable() {
+    for (key, _) in effective_overrides(&[("spec-type".to_string(), "none".to_string())]) {
+        assert!(
+            sweep::setter(&key).is_ok(),
+            "a draft-off pass writes {key}, which the sweep cannot set: {:?}",
+            sweep::setter(&key).err()
+        );
+    }
 }
 
 #[test]

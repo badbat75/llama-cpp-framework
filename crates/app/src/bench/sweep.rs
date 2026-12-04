@@ -183,6 +183,10 @@ pub const SWEEPABLE: &[(&str, Setter)] = &[
         p.model_draft = text(v)?;
         Ok(())
     }),
+    ("hf-repo-draft", |p, v| {
+        p.hf_repo_draft = text(v)?;
+        Ok(())
+    }),
     ("device-draft", |p, v| {
         p.device_draft = text(v)?;
         Ok(())
