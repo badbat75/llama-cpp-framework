@@ -408,6 +408,17 @@ HF_SEARCH = {
             None,
             ["Q4_0"],
         ),
+        # An id with no break point (38 S.12 review): the row must break it.
+        hf_repo_row(
+            "TheBlokeAndFriends/QwenThreeThirtyTwoBillionInstructQuantizedGGUFFilesForLlamaCpp",
+            4_200,
+            3,
+            "2026-09-01T00:00:00.000Z",
+            False,
+            32_000_000_000,
+            "dense",
+            ["Q4_K_M"],
+        ),
         hf_repo_row(
             "bartowski/Qwen3-30B-A3B-GGUF",
             55_000,

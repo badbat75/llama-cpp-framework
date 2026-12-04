@@ -3363,7 +3363,7 @@ html:has(.save-bar) {
 
 .browse-list {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: min(12rem, 40dvh);
   overflow-y: auto;
   scroll-padding-block-end: var(--space-5);
   border-top: 1px solid var(--line);
@@ -3375,6 +3375,7 @@ html:has(.save-bar) {
   flex: 1 1 12rem;
   font: inherit;
   min-height: var(--control-h);
+  min-width: 0;
   padding: var(--space-1) var(--space-2);
   color: var(--text);
   background: var(--field);
@@ -3414,6 +3415,86 @@ html:has(.save-bar) {
 
 .dialog-wide button:has(> .icon),
 .field-control > button:has(> .icon) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The Search dialog's results (brief 38, 38 S.4, S.12): one full-width button
+   per repo, never a pill (a pill of several lines draws an oval), --space-2
+   apart; its text on the left breaks an id with no break point, the chevron at
+   the row's end on the first line. */
+.dialog-wide ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dialog-wide ul button {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+}
+
+.dialog-wide ul button:has(> .icon) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-radius: var(--radius-card);
+}
+
+.dialog-wide ul button > .icon {
+  flex: none;
+  margin-top: calc((var(--lh) * 1em - 1.25em) / 2);
+}
+
+.dialog-wide ul button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog-wide ul button .muted {
+  display: block;
+}
+
+/* Step 1's controls (38 S.12): each label above its control, the query taking
+   the room, then Sort by, then Search, their bottoms on one line; they wrap
+   and stack on a narrow screen. */
+.dialog-wide .field-control:has(> div) {
+  align-items: flex-end;
+}
+
+.dialog-wide .field-control > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dialog-wide .field-control > div:first-child {
+  flex: 1 1 14rem;
+}
+
+.dialog-wide .field-control > div > input,
+.dialog-wide .field-control > div > select {
+  flex: none;
+  width: 100%;
+}
+
+.dialog-wide select {
+  min-width: 0;
+}
+
+/* The Hugging Face choice's two buttons (Show quants, Search Hugging Face) in
+   the field's box: one wrapping row. */
+.field > div > .field-control:has(> button) {
+  column-gap: var(--space-2);
+}
+
+.field > div > .field-control > button {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);

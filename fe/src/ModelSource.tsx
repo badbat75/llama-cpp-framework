@@ -25,6 +25,7 @@ import {
 import { FieldError, Hint } from './Field.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { FileBrowse } from './BrowseFiles.tsx'
+import { HfSearch } from './HfSearch.tsx'
 import { t } from './strings.ts'
 
 /**
@@ -119,7 +120,7 @@ function isHfValue(value: unknown): value is HfValue {
   )
 }
 
-function isHfFile(value: unknown): value is HfFile {
+export function isHfFile(value: unknown): value is HfFile {
   return (
     isRecord(value) &&
     typeof value.tag === 'string' &&
@@ -159,7 +160,7 @@ export function repoOf(text: string): { repo: string; tag: string } | null {
 
 /** What one quant reads (22 P.9): its tag, the size, the shard count of a model
  * split in parts, and llama.cpp's own mark on the default one. */
-function quantLabel(row: HfFile): string {
+export function quantLabel(row: HfFile): string {
   const parts =
     row.shards > 1 ? `, ${t('model-file-parts', String(row.shards))}` : ''
   const mark = row.default ? `, ${t('hf-quant-default')}` : ''
@@ -171,7 +172,7 @@ function quantLabel(row: HfFile): string {
  * as the page's own check, so it goes under the field as that does; every other
  * refusal is the alert's, and a key the table does not know is `request-failed`.
  * The focus stays on Show quants for all of them. */
-const HF_REFUSALS: RefusalTable = {
+export const HF_REFUSALS: RefusalTable = {
   text: (key, args) => {
     switch (key) {
       case 'hf-repo-invalid':
@@ -196,7 +197,7 @@ const HF_REFUSALS: RefusalTable = {
 }
 
 /** The repo's page on Hugging Face, each part percent-encoded (33 E3.2). */
-function hfRepoHref(repo: string): string {
+export function hfRepoHref(repo: string): string {
   return `https://huggingface.co/${repo.split('/').map(encodeURIComponent).join('/')}`
 }
 
@@ -555,6 +556,36 @@ export function useModelSource(
     host.onEdit?.('hf')
   }
 
+  /** The Search dialog's Choose (38 S.10): the listing it read becomes the
+   * field's, the chosen quant checked as a click on it checks it, and the
+   * field's status line says so. */
+  function fill(files: HfFile[], at: number) {
+    const row = files[at]
+    if (row === undefined) return
+    invalidate()
+    host.setAlert(null)
+    setGated(null)
+    host.setError('hf', undefined)
+    setQuants(files)
+    setQuantAt(at)
+    setHfPick(row.value)
+    setHfText(row.value['hf-repo'])
+    host.onEdit?.('hf')
+    host.setStatus(t('quant-picked', row.value['hf-repo']))
+  }
+
+  /** A read of the Search dialog answered that the session is gone (or no
+   * longer an administrator's): the field says so, and a sign-in from there
+   * puts the focus back on Show quants (38 S.6). */
+  function sessionLost(revoked: boolean) {
+    if (revoked) {
+      host.setAlert({ text: t('session-revoked'), signIn: false })
+      return
+    }
+    host.onSession('quants')
+    host.setAlert({ text: t('session-ended-retry'), signIn: true })
+  }
+
   /** A switch of the source drops the gated line (33 E3.3). */
   function dropGated() {
     setGated(null)
@@ -619,6 +650,8 @@ export function useModelSource(
     invalidate,
     gated,
     dropGated,
+    fill,
+    sessionLost,
   }
 }
 
@@ -784,15 +817,18 @@ export function ModelSourceFields({
                 {hfNote}
               </p>
             )}
-            <button
-              id={ids.show}
-              type="button"
-              className="secondary"
-              aria-disabled={ctl.reading ? 'true' : undefined}
-              onClick={() => void ctl.showQuants()}
-            >
-              {t('hf-show-quants')}
-            </button>
+            <div className="field-control">
+              <button
+                id={ids.show}
+                type="button"
+                className="secondary"
+                aria-disabled={ctl.reading ? 'true' : undefined}
+                onClick={() => void ctl.showQuants()}
+              >
+                {t('hf-show-quants')}
+              </button>
+              <HfSearch ctl={ctl} label={t('model-profile-hf-repo')} />
+            </div>
             {ctl.gated !== null && (
               <p className="hf-gated">
                 <a
@@ -839,7 +875,7 @@ export function ModelSourceFields({
           </legend>
           <div className="field-control">
             {ctl.quants.map((row, at) => (
-              <label key={row.tag}>
+              <label key={`${row.tag}:${row.value['hf-file'] ?? ''}`}>
                 <input
                   type="radio"
                   name={ids.quant}

@@ -2017,6 +2017,7 @@ function Content({
             {pickAlert?.signIn && (
               <button
                 type="button"
+                id={`${pickIds.hf}-sign-in`}
                 className="secondary"
                 onClick={() => askSignIn.open()}
               >

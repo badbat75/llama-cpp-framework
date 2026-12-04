@@ -834,7 +834,11 @@ Each is one React component, reused by every page.
   list (Browse, Search Hugging Face: brief 38) is `.dialog-wide`: 40rem, at most the viewport's height
   less `--space-4` each side, a flex column whose list alone scrolls and whose actions row (Choose,
   Cancel) stays in view; `--space-4` padding below 30rem of viewport. Its state lives in its host for the
-  page's life, so reopening shows what it held.
+  page's life, so reopening shows what it held. A row that leads on (a Search result) is a full-width
+  button with `--radius-card` corners, never a pill (a pill of several lines draws an oval), rows
+  `--space-2` apart, its chevron at the end and on the first line, its text `overflow-wrap: anywhere`.
+  With large text on a narrow screen the list keeps at least `min(12rem, 40dvh)` and the dialog
+  scrolls as a whole (38S review).
 - **Buttons**: pills, at least 40 px high; primary (filled `--accent`) for the one main action of a
   view; secondary (outlined `--control`, `--border-w`) otherwise; no hover look (brief 06 section 0); danger is a style only for the verb that
   destroys: the verb button of a Confirm in place (below) is `.primary.danger`, filled `--danger` with

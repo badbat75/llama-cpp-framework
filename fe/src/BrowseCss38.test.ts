@@ -47,7 +47,8 @@ function rule(sel: string) {
 test('38 B.12a: .browse-list is the list box: flex 1 1 auto, min-height 0, overflow-y auto, scroll-padding-block-end --space-5, a 1px --line border above and below and --space-3 before the status line', () => {
   const r = rule('.browse-list')
   expect(prop(r.body, 'flex')).toBe('1 1 auto')
-  expect(prop(r.body, 'min-height')).toBe('0')
+  // 38 S.13 (38S review) raises the floor from 0 so the list survives 200 % text.
+  expect(prop(r.body, 'min-height')).toBe('min(12rem, 40dvh)')
   expect(prop(r.body, 'overflow-y')).toBe('auto')
   expect(prop(r.body, 'scroll-padding-block-end')).toBe('var(--space-5)')
   const line = '1px solid var(--line)'

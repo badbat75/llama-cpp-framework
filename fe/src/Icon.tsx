@@ -20,6 +20,8 @@ export type IconName =
   | 'rotate-cw'
   | 'chevron-left'
   | 'chevron-down'
+  | 'chevron-right'
+  | 'arrow-left'
   | 'search'
   | 'info'
   | 'computer'
@@ -114,6 +116,13 @@ const SHAPES: Record<IconName, ReactNode> = {
   ),
   'chevron-left': <path d="m15 18-6-6 6-6" />,
   'chevron-down': <path d="m6 9 6 6 6-6" />,
+  'chevron-right': <path d="m9 18 6-6-6-6" />,
+  'arrow-left': (
+    <>
+      <path d="m12 19-7-7 7-7" />
+      <path d="M19 12H5" />
+    </>
+  ),
   search: (
     <>
       <path d="m21 21-4.34-4.34" />

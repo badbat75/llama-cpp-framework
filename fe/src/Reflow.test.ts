@@ -243,6 +243,9 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 38 38B (B.12): a file name of 64 characters in the Browse
       // dialog's radio label breaks anywhere at 320 px.
       ".dialog-wide fieldset label:has(> input[type='radio']) = anywhere",
+      // Brief 38 38S (S.12, 38S review): the text span of a Search result row
+      // breaks an id with no break point (one joined by `_`) inside the row.
+      '.dialog-wide ul button > span = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))

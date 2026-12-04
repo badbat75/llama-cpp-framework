@@ -1118,6 +1118,7 @@ const STATES = [
     // file name of the stub's `long` folder wrapped. The texts are the brief's
     // (`browse-title-model`), with the English as the fallback until the key lands.
     name: 'model-browse',
+    textProbe: 'dialog-text',
     set: 'session=admin',
     hash: '#/profiles/model',
     expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
@@ -1173,8 +1174,10 @@ const STATES = [
     // profile form, results showing: rows of at least 40 px, the facts wrapping
     // under the id at 320 px, the chevron at the row's end. The stub answers the
     // same three repos to any query (stub.py `HF_SEARCH`). The texts are the
-    // brief's, with the English as the fallback until the keys land.
+    // brief's, read from the strings file.
     name: 'model-search-results',
+    probe: 'search-rows',
+    textProbe: 'dialog-text',
     set: 'session=admin',
     hash: '#/profiles/model',
     expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
@@ -1182,19 +1185,53 @@ const STATES = [
       { click: 'main #model-profiles-new', then: 'main form' },
       {
         click: `main form label:has-text("${S['model-source-hf']}")`,
-        then: `main form button:has-text("Search Hugging Face")`,
+        then: `main form button:has-text("${S['hf-search-open']}")`,
       },
       {
-        click: `main form button:has-text("Search Hugging Face")`,
-        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+        click: `main form button:has-text("${S['hf-search-open']}")`,
+        then: `dialog[open] h2:has-text("${S['hf-search-title']}")`,
       },
       {
         fill: 'dialog[open] input[type="search"]',
         value: 'qwen3',
       },
       {
-        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        click: `dialog[open] form[role="search"] button:has-text("${S['hf-search-button']}")`,
         then: 'dialog[open] ul button',
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 S.12, 38S review): the Hugging Face choice before any dialog,
+    // on the create form and on the Assets card: Show quants and Search Hugging
+    // Face in one wrapping row, 8 px apart (probe `search-opener`).
+    name: 'model-search-opener',
+    probe: 'search-opener',
+    set: 'session=admin',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form button:has-text("${S['hf-search-open'] ?? 'Search Hugging Face'}")`,
+      },
+    ],
+  },
+  {
+    name: 'model-profile-search-opener',
+    probe: 'search-opener',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main fieldset:has(legend:has-text("${S['model-source-legend']}"))`,
+      },
+      {
+        click: `main fieldset:has(legend:has-text("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
+        then: `main button:has-text("${S['hf-search-open'] ?? 'Search Hugging Face'}")`,
       },
     ],
   },
@@ -1209,15 +1246,15 @@ const STATES = [
       { click: 'main #model-profiles-new', then: 'main form' },
       {
         click: `main form label:has-text("${S['model-source-hf']}")`,
-        then: `main form button:has-text("Search Hugging Face")`,
+        then: `main form button:has-text("${S['hf-search-open']}")`,
       },
       {
-        click: `main form button:has-text("Search Hugging Face")`,
-        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+        click: `main form button:has-text("${S['hf-search-open']}")`,
+        then: `dialog[open] h2:has-text("${S['hf-search-title']}")`,
       },
       { fill: 'dialog[open] input[type="search"]', value: 'zzzz' },
       {
-        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        click: `dialog[open] form[role="search"] button:has-text("${S['hf-search-button']}")`,
         then: 'dialog[open] [role="status"]:has-text("zzzz")',
       },
     ],
@@ -1233,15 +1270,15 @@ const STATES = [
       { click: 'main #model-profiles-new', then: 'main form' },
       {
         click: `main form label:has-text("${S['model-source-hf']}")`,
-        then: `main form button:has-text("Search Hugging Face")`,
+        then: `main form button:has-text("${S['hf-search-open']}")`,
       },
       {
-        click: `main form button:has-text("Search Hugging Face")`,
-        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+        click: `main form button:has-text("${S['hf-search-open']}")`,
+        then: `dialog[open] h2:has-text("${S['hf-search-title']}")`,
       },
       { fill: 'dialog[open] input[type="search"]', value: 'qwen3' },
       {
-        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        click: `dialog[open] form[role="search"] button:has-text("${S['hf-search-button']}")`,
         then: 'dialog[open] [role="alert"]',
       },
     ],
@@ -1258,15 +1295,15 @@ const STATES = [
       { click: 'main #model-profiles-new', then: 'main form' },
       {
         click: `main form label:has-text("${S['model-source-hf']}")`,
-        then: `main form button:has-text("Search Hugging Face")`,
+        then: `main form button:has-text("${S['hf-search-open']}")`,
       },
       {
-        click: `main form button:has-text("Search Hugging Face")`,
-        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+        click: `main form button:has-text("${S['hf-search-open']}")`,
+        then: `dialog[open] h2:has-text("${S['hf-search-title']}")`,
       },
       { fill: 'dialog[open] input[type="search"]', value: 'qwen3' },
       {
-        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        click: `dialog[open] form[role="search"] button:has-text("${S['hf-search-button']}")`,
         then: 'dialog[open] ul button',
       },
       {
@@ -2735,7 +2772,142 @@ async function navInstanceLine(page) {
 }
 
 /** The probes, by the name a state's `probe` gives. */
+/** 38 S.12 (amended in the 38S review): the Search results' rows. The list never
+ *  scrolls sideways (an id with no break point breaks), every chevron is inside
+ *  its button and centred on the id's first line within 1 px, the rows are at
+ *  least 40 px high, no pill (the card radius), 8 px apart; at 1024 px and wider
+ *  step 1's query, sort and Search sit in one row, bottoms within 1 px. */
+async function searchRows(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const d = document.querySelector('dialog[open]')
+    if (d === null) return ['search: no open dialog (38 S.12)']
+    const list = d.querySelector('.browse-list')
+    if (list === null) return ['search: no .browse-list (38 S.12)']
+    if (list.scrollWidth !== list.clientWidth)
+      found.push(
+        `search: the list scrolls sideways, ${list.scrollWidth} of ${list.clientWidth} px (38 S.12)`,
+      )
+    const probe = document.createElement('div')
+    probe.style.borderRadius = 'var(--radius-card)'
+    d.appendChild(probe)
+    const card = getComputedStyle(probe).borderRadius
+    probe.remove()
+    const rows = [...list.querySelectorAll('ul button')]
+    if (rows.length < 3) found.push(`search: ${rows.length} result rows, wanted 3 or more`)
+    rows.forEach((b, i) => {
+      const r = b.getBoundingClientRect()
+      const name = b.querySelector('.mono')?.textContent ?? `row ${i}`
+      if (r.height < 39.5) found.push(`search: ${name} is ${r.height} px high, under 40 (38 S.12)`)
+      if (getComputedStyle(b).borderRadius !== card)
+        found.push(`search: ${name} is a pill, not the card radius (38 S.12)`)
+      const icon = b.querySelector(':scope > .icon')
+      if (icon === null) return found.push(`search: ${name} has no chevron`)
+      const ir = icon.getBoundingClientRect()
+      if (ir.left < r.left - 0.5 || ir.right > r.right + 0.5)
+        found.push(`search: the chevron of ${name} is outside its button (38 S.12)`)
+      const id = b.querySelector('.mono')
+      const range = document.createRange()
+      range.selectNodeContents(id)
+      const first = range.getClientRects()[0]
+      const dy = Math.abs(ir.top + ir.height / 2 - (first.top + first.height / 2))
+      if (dy > 1)
+        found.push(`search: the chevron of ${name} is ${dy.toFixed(1)} px off the id's first line (38 S.12)`)
+      if (i > 0) {
+        const gap = r.top - rows[i - 1].getBoundingClientRect().bottom
+        if (Math.abs(gap - 8) > 1) found.push(`search: ${name} is ${gap.toFixed(1)} px under the row above, wanted 8 (38 S.12)`)
+      }
+    })
+    if (w >= 1024) {
+      const q = d.querySelector('input[type="search"]')
+      const sel = d.querySelector('select')
+      const go = d.querySelector('form[role="search"] button[type="submit"]')
+      if (q && sel && go) {
+        const [a, b, c] = [q, sel, go].map((e) => e.getBoundingClientRect())
+        if (Math.abs(a.bottom - b.bottom) > 1 || Math.abs(a.bottom - c.bottom) > 1)
+          found.push(`search: query, sort and Search are not on one bottom line (${a.bottom}, ${b.bottom}, ${c.bottom}) (38 S.12 advice)`)
+        if (!(a.right <= b.left + 0.5 && b.right <= c.left + 0.5))
+          found.push('search: query, sort and Search are not in one row at 1280 px (38 S.12 advice)')
+      } else found.push('search: step 1 controls missing')
+    }
+    return found
+  }, width)
+}
+
+/** 38 S.12 (opener row): Show quants and Search Hugging Face share one wrapping
+ *  flex row; at every width they are one row 8 px apart (tops within 1 px) or
+ *  wrapped with 8 px between them. Search Hugging Face centres its icon with an
+ *  8 px gap (a flex item's display is blockified, so display is not checked). */
+async function searchOpener(page, width) {
+  return page.evaluate(
+    ([w, showText, openText]) => {
+      const all = [...document.querySelectorAll('main button')]
+      const show = all.find((b) => b.textContent.trim() === showText)
+      const open = all.find((b) => b.textContent.trim().startsWith(openText))
+      if (!show || !open) return ['search opener: Show quants or Search Hugging Face is missing']
+      const found = []
+      if (show.parentElement !== open.parentElement)
+        return ['search opener: the two buttons are not in one row element (38 S.12)']
+      const row = getComputedStyle(show.parentElement)
+      if (row.display !== 'flex' || row.flexWrap !== 'wrap')
+        found.push(`search opener: the row is ${row.display} ${row.flexWrap}, wanted a wrapping flex (38 S.12)`)
+      if (row.columnGap !== '8px' || row.rowGap !== '8px')
+        found.push(`search opener: the row gap is ${row.rowGap} ${row.columnGap}, wanted 8px (38 S.12)`)
+      const ob = getComputedStyle(open)
+      if (ob.alignItems !== 'center')
+        found.push(`search opener: Search Hugging Face aligns its items ${ob.alignItems}, wanted center (38 S.12)`)
+      if (ob.columnGap !== '8px')
+        found.push('search opener: the icon gap of Search Hugging Face is not 8px (38 S.12)')
+      // One rule at every width: one row 8 px apart, or wrapped 8 px under.
+      const a = show.getBoundingClientRect()
+      const b = open.getBoundingClientRect()
+      if (Math.abs(a.top - b.top) <= 1) {
+        if (Math.abs(b.left - a.right - 8) > 1)
+          found.push(`search opener: in one row the horizontal gap is ${(b.left - a.right).toFixed(1)} px, wanted 8 (38 S.12)`)
+      } else if (Math.abs(b.top - a.bottom - 8) > 1) {
+        found.push(`search opener: wrapped, the vertical gap is ${(b.top - a.bottom).toFixed(1)} px, wanted 8 (38 S.12)`)
+      }
+      return found
+    },
+    [width, S['hf-show-quants'], S['hf-search-open'] ?? 'Search Hugging Face'],
+  )
+}
+
+/** 38 S.13, in the 200 % text pass (also Browse): the open dialog does not
+ *  scroll sideways, the list box is at least min(12rem, 40dvh) high, and the
+ *  third result, when there is a result list, takes a click. */
+async function dialogText(page) {
+  return page.evaluate(() => {
+    const found = []
+    const d = document.querySelector('dialog[open]')
+    if (d === null) return ['dialog text: no open dialog (38 S.13)']
+    if (d.scrollWidth !== d.clientWidth)
+      found.push(`dialog text: the dialog scrolls sideways, ${d.scrollWidth} of ${d.clientWidth} px (38 S.13)`)
+    const list = d.querySelector('.browse-list')
+    if (list === null) return [...found, 'dialog text: no .browse-list (38 S.13)']
+    const probe = document.createElement('div')
+    probe.style.cssText = 'height: min(12rem, 40dvh); position: absolute; visibility: hidden'
+    d.appendChild(probe)
+    const floor = probe.getBoundingClientRect().height
+    probe.remove()
+    const h = list.getBoundingClientRect().height
+    if (h < floor - 1)
+      found.push(`dialog text: the list is ${h.toFixed(0)} px high, under min(12rem, 40dvh) = ${floor.toFixed(0)} (38 S.13)`)
+    const third = list.querySelectorAll('ul button')[2]
+    if (third !== undefined) {
+      third.scrollIntoView({ block: 'center' })
+      const r = third.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      if (hit === null || !third.contains(hit))
+        found.push('dialog text: the third result is covered, not clickable (38 S.13)')
+    }
+    return found
+  })
+}
+
 const PROBES = {
+  'search-rows': searchRows,
+  'search-opener': searchOpener,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
   'nav-column': navColumn,
@@ -2744,6 +2916,8 @@ const PROBES = {
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
 }
+
+const TEXT_PROBES = { 'dialog-text': dialogText }
 
 /** What the state's `probe` measures, on the page at rest, at this width. Each
  *  probe gates itself: the narrow-layout ones say nothing at or above the
@@ -2922,6 +3096,8 @@ async function textPass(browser, name, base, lines) {
           await page.addStyleTag({ content: css })
           await sleep(TEXT_SETTLE_MS)
           found.push(...(await sideways(page, TEXT_WIDTH)))
+          if (state.textProbe !== undefined)
+            found.push(...(await TEXT_PROBES[state.textProbe](page)))
         }
         if (found.length > 0) {
           lines.push(

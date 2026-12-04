@@ -866,8 +866,15 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // box shrink below their content so the list scrolls (min-height 0), and
     // its search input has the control height.
     '.dialog-wide form: min-height: 0',
-    '.browse-list: min-height: 0',
+    // 38 S.13 (38S review): the list keeps a floor at 200 % text, and the search
+    // input and the select shrink (min-width 0).
+    '.browse-list: min-height: min(12rem, 40dvh)',
     ".dialog-wide input[type='search']: min-height: var(--control-h)",
+    ".dialog-wide input[type='search']: min-width: 0",
+    '.dialog-wide ul button > span: min-width: 0',
+    // 38 S.13: step 1's control boxes shrink at 200 % text.
+    '.dialog-wide .field-control > div: min-width: 0',
+    '.dialog-wide select: min-width: 0',
     // Brief 15 section 10 R2 and R3 (the tags as chips). R2: the global
     // `button { min-height: var(--control-h) }` makes the chip's x, the + and
     // the pill's icons 40 px high (the chip a 50 px pill, the + a 24 by 40

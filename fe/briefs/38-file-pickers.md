@@ -15,7 +15,7 @@ Criteria are numbered **38 X.n**; test names cite them so (`38 B.4`). No `38 ` i
 | **38H** (bff) | 38 H.1 to 38 H.10 | `GET /api/hf/search` | nothing: checked by the architect, `ARCHITECTURE.md` (10) |
 | **38K** (bff, core, app) | 38 K.1 to 38 K.7 | the save takes `mmproj`, `model-draft`, `hf-repo-draft` | nothing: checked by the architect, `ARCHITECTURE.md` (10) |
 | **38B** | 38 B.1 to 38 B.12 | the Browse dialog, on the main model field (create form and Assets card) | nothing: the folder read is served |
-| **38S** | 38 S.1 to 38 S.12 | the Search dialog, on the main model's Hugging Face choice | 38H (the tester stubs section 5's shape meanwhile) |
+| **38S** | 38 S.1 to 38 S.13 | the Search dialog, on the main model's Hugging Face choice | 38H (the tester stubs section 5's shape meanwhile) |
 | **38F** | 38 F.1 to 38 F.11 | the projector and the draft model as editable fields with the same picker | 38K, 38B, 38S |
 
 Order: 38B now (beside 38H and 38K); 38S after 38H; 38F last. A tester on any web sub-slice reads
@@ -274,6 +274,11 @@ the dialogs get their own `dialog-cancel`.
 | `hf-search-none` | `No GGUF repo on Hugging Face matches {0}. Try fewer or other words.` |
 | `hf-result-facts` | `{0} downloads, {1} likes, updated {2}` |
 | `hf-result-gated` | `Gated` |
+| `hf-result-facts-undated` | `{0} downloads, {1} likes` (`updated` is `null`; added in the 38S review) |
+| `hf-result-dense` | `dense` (the marker with no `params`, as `pai`'s `modality-dense`) |
+| `hf-result-dense-params` | `dense {0}` (as `pai`'s `kind-dense-params`) |
+| `hf-result-moe` | `MoE` |
+| `hf-result-moe-params` | `MoE {0}` (as `pai`'s `kind-moe-params`) |
 | `hf-search-back` | `Back to results` |
 | `field-error-search-empty` | `Type what to search for.` |
 | `hf-quant-draft-ambiguous` | `Several files share this tag, and a draft model can name only a tag: pick another quant.` |
@@ -404,7 +409,17 @@ node-wide window as above.
     no further `/api/hf/files` request. Cancel and Escape change nothing.
 11. **38 S.11** Reopening shows the last query, sort and results (and step); after a sign-in too.
 12. **38 S.12** (review, as 38 B.12) Result rows at least 40 px, the facts wrap under the id at 320 px,
-    the chevron stays at the row's end, centred on the id's line within 1 px.
+    the chevron stays at the row's end, centred on the id's line within 1 px. Amended in the 38S review
+    (measured by injection in Chromium, Firefox and WebKit): the rows are no pills (computed
+    `border-radius` `var(--radius-card)`), `--space-2` apart, the button `align-items: flex-start`
+    with the icon's `margin-top: calc((var(--lh) * 1em - 1.25em) / 2)`, and the text span
+    `min-width: 0; overflow-wrap: anywhere` (an id with no break point, such as one joined by `_`,
+    scrolled the list 226 to 580 px sideways without it; `10 R1.1` amended for that rule). The
+    selectors may stay `.dialog-wide ul ...` (no `.hf-result` class needed, `10 R1.8` unchanged).
+13. **38 S.13** (review) At 320 x 800 with 200 % text (Browse too: the rules are shared), the dialog
+    has no sideways scroll, the list box is at least `min(12rem, 40dvh)` high and every result takes
+    a click; the dialog then scrolls as a whole. `input[type='search']` and the sort `select` get
+    `min-width: 0`.
 
 ### 38F: the projector and the draft model fields (Assets card)
 

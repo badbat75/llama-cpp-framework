@@ -119,7 +119,7 @@ page, each save checked as `pai` checks it, and the web UI's own move ends on th
 
 Every model file field (the main model, the multimodal projector `mmproj`, the draft model; user, 2026-12-04), on the create and on a model profile's page, gets two dialogs: Browse, over the model files in the node's models folder (`GET /api/node/model-files`), and a
 Hugging Face search: a query lists GGUF repositories (downloads, likes, updated), picking one shows the existing quant list to choose the
-file (user's choice: repositories, then quants), through a new bff search route on the existing `curl` profile. Built: 38H1 (the search helpers in `pai_core::hf`), 38H2 (`GET /api/hf/search`), 38K (the save takes `mmproj`, `model-draft`, `hf-repo-draft`), 38B (Browse on the main model field). Next: 38S (Search), then 38F (the projector and draft pickers). Placed right after
+file (user's choice: repositories, then quants), through a new bff search route on the existing `curl` profile. Built: 38H1 (the search helpers in `pai_core::hf`), 38H2 (`GET /api/hf/search`), 38K (the save takes `mmproj`, `model-draft`, `hf-repo-draft`), 38B (Browse on the main model field), 38S (Search on the main model field). Next: 38F (the projector and draft pickers). Placed right after
 NS3 (user's choice), before the rest of 13f. Designer first, the architect checks the new outgoing route. Done when both dialogs fill
 each such field, keyboard and 320 px included, and the search's failures are keyed.
 
