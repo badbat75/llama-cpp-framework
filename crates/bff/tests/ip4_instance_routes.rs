@@ -1681,3 +1681,71 @@ async fn p2_an_engine_ports_refusal_answers_422_with_its_key_and_value() {
         &json!({ "key": "engine-ports-invalid", "args": ["9-8"] }),
     );
 }
+
+// ── Brief 35: the port refusals of the address and the profile switch ─────
+
+/// 35 P.8a: `PUT .../address` refused because the web UI holds the address
+/// (the manager's `AddressInUse` naming the web service) answers 409
+/// `bff-port-in-use` with no args: the text names the web UI, not an instance.
+#[tokio::test]
+async fn b35_p8a_an_address_held_by_the_web_ui_is_409_bff_port_in_use() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .used(&[("default", Some("alpha"))])
+            .set_address_fails(ClientError::AddressInUse("private-ai-bff".into())),
+    );
+    let (reply, _) = app
+        .set_address("default", r#"{"hostname": "127.0.0.1", "port": "8582"}"#)
+        .await;
+    reply.assert_error(StatusCode::CONFLICT, "bff-port-in-use", &[]);
+}
+
+/// 35 P.8b: `PUT .../address` refused because the gateway holds the address
+/// answers 409 `gateway-port-in-use` with no args.
+#[tokio::test]
+async fn b35_p8b_an_address_held_by_the_gateway_is_409_gateway_port_in_use() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .used(&[("default", Some("alpha"))])
+            .set_address_fails(ClientError::AddressInUse("private-ai-gateway".into())),
+    );
+    let (reply, _) = app
+        .set_address("default", r#"{"hostname": "127.0.0.1", "port": "8582"}"#)
+        .await;
+    reply.assert_error(StatusCode::CONFLICT, "gateway-port-in-use", &[]);
+}
+
+/// 35 P.8c: `PUT .../address` refused because another instance holds the
+/// address still answers 409 `address-in-use` naming that instance (a guard:
+/// the component keys must not swallow an instance's name).
+#[tokio::test]
+async fn b35_p8c_an_address_held_by_an_instance_is_409_address_in_use_with_its_name() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .used(&[("default", Some("alpha"))])
+            .set_address_fails(ClientError::AddressInUse("gpu-a".into())),
+    );
+    let (reply, _) = app
+        .set_address("default", r#"{"hostname": "127.0.0.1", "port": "8582"}"#)
+        .await;
+    reply.assert_error(StatusCode::CONFLICT, "address-in-use", &["gpu-a"]);
+}
+
+/// 35 P.9: `PUT .../profile` refused because the web UI holds the address
+/// answers 409 `bff-port-in-use` with no args, as the address write does.
+#[tokio::test]
+async fn b35_p9_a_profile_switch_onto_the_web_ui_address_is_409_bff_port_in_use() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .used(&[("default", Some("beta"))])
+            .set_profile_fails(ClientError::AddressInUse("private-ai-bff".into())),
+    );
+    let (reply, _) = app
+        .set_profile("default", r#"{"instanceProfile": "alpha"}"#)
+        .await;
+    reply.assert_error(StatusCode::CONFLICT, "bff-port-in-use", &[]);
+}

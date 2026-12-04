@@ -248,7 +248,16 @@ export const EN: Record<string, string> = {
   'unfit-profile-link': 'Open its instance profile',
   'field-error-port': 'Enter a whole number from 1 to 65535.',
   'api-invalid-hostname': 'The host name {0} does not resolve to an address.',
-  'api-address-in-use': 'The instance {0} already uses this address.',
+  'api-address-in-use':
+    'The instance {0} already listens on this address and port. Pick another port.',
+  'api-engine-ports-invalid':
+    'The node cannot pick a port: EnginePorts in the [Node] section of manager.ini reads "{0}", which is not a port range. Write two ports from 1024 to 65535 joined by a dash, such as 23620-23699, then create again.',
+  'api-no-free-port':
+    "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
+  'api-bff-port-in-use':
+    'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and an instance may not share it on any address. Pick another port.',
+  'api-gateway-port-in-use':
+    'The gateway listens on this port (Listen in the [Gateway] section of gateway.ini), and an instance may not share it on any address. Pick another port.',
   'instance-profile-models-title': 'Model profiles',
   'instance-profile-models-intro':
     'The models every instance running this profile serves, in this order. Open one to set where it runs and its memory.',

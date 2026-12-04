@@ -943,6 +943,10 @@ const CREATE_REFUSALS: RefusalTable = {
         return t('api-unknown-engine', ...args)
       case 'no-instance-profile-named':
         return t('api-no-instance-profile-named', ...args)
+      case 'engine-ports-invalid':
+        return t('api-engine-ports-invalid', ...args)
+      case 'no-free-port':
+        return t('api-no-free-port', ...args)
       case 'client-service-failed':
         // The service manager answered an error (17c.5, as `run.ts` reads it).
         return t('api-client-service-failed')

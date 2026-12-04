@@ -33,6 +33,10 @@ function refusalText(status: number, key: string, args: string[]): string {
       return t('api-no-instance-profile-named', ...args)
     case 'address-in-use':
       return t('api-address-in-use', ...args)
+    case 'bff-port-in-use':
+      return t('api-bff-port-in-use')
+    case 'gateway-port-in-use':
+      return t('api-gateway-port-in-use')
     case 'client-no-instance':
       return t('instance-gone')
     case 'client-not-authorized':

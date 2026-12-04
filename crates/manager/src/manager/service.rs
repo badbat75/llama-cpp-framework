@@ -5546,12 +5546,8 @@ fn walk_models_dir(dir: &std::path::Path, max_entries: usize) -> pai_core::clien
     out
 }
 
-/// The name the manager gives the web service when its address is in use: the
-/// service's own name, the one the installer registers it under.
-const BFF_NAME: &str = "private-ai-bff";
-
-/// The gateway's service name: the one an address it holds is refused under (GW2b2).
-const GATEWAY_NAME: &str = "private-ai-gateway";
+use pai_core::bff_cfg::SERVICE_NAME as BFF_NAME;
+use pai_core::gateway_cfg::SERVICE_NAME as GATEWAY_NAME;
 
 /// The `[Node] ModelsDir` setting of `manager.ini`, read and parsed (F1/F2):
 /// `None` when the file or the key is absent. Shared by the listing's folder

@@ -16,6 +16,10 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
+/// The web service's own name, the one the installer registers it under and the
+/// manager names it by when an address it holds is refused.
+pub const SERVICE_NAME: &str = "private-ai-bff";
+
 /// The address the service listens at when the file says nothing: the loopback
 /// port it was given. It stays 8590, not the new range's 23601: an install made
 /// before the range has no `bff.ini` (or none with a `Listen`), so a change

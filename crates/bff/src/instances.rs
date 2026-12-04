@@ -485,6 +485,12 @@ fn write_failure(
             "no-instance-profile-named",
             &[profile.as_str()],
         ),
+        ClientError::AddressInUse(holder) if holder == pai_core::bff_cfg::SERVICE_NAME => {
+            keyed(StatusCode::CONFLICT, "bff-port-in-use", &[])
+        }
+        ClientError::AddressInUse(holder) if holder == pai_core::gateway_cfg::SERVICE_NAME => {
+            keyed(StatusCode::CONFLICT, "gateway-port-in-use", &[])
+        }
         ClientError::AddressInUse(instance) => {
             keyed(StatusCode::CONFLICT, "address-in-use", &[instance.as_str()])
         }

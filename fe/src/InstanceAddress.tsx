@@ -31,7 +31,13 @@ function fieldOf(key: string, body: unknown): Field | null {
   const named = isRecord(body) ? body.field : undefined
   if (named === 'hostname' || named === 'host') return 'host'
   if (named === 'port') return 'port'
-  if (key === 'address-in-use' || key === 'invalid-port') return 'port'
+  if (
+    key === 'address-in-use' ||
+    key === 'bff-port-in-use' ||
+    key === 'gateway-port-in-use' ||
+    key === 'invalid-port'
+  )
+    return 'port'
   if (key === 'invalid-hostname') return 'host'
   return null
 }
@@ -76,6 +82,10 @@ async function writeAddress(
     switch (key) {
       case 'address-in-use':
         return failed(t('api-address-in-use', ...args), field)
+      case 'bff-port-in-use':
+        return failed(t('api-bff-port-in-use'), field)
+      case 'gateway-port-in-use':
+        return failed(t('api-gateway-port-in-use'), field)
       case 'invalid-port':
         return failed(t('field-error-port'), field)
       case 'invalid-hostname':

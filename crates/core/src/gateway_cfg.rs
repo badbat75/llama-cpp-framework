@@ -17,6 +17,9 @@ pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::ne
     23600,
 ));
 
+/// The gateway's service name: the one an address it holds is refused under.
+pub const SERVICE_NAME: &str = "private-ai-gateway";
+
 /// The one section the file may hold.
 const GATEWAY: &str = "Gateway";
 
