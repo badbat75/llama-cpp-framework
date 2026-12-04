@@ -830,7 +830,11 @@ Each is one React component, reused by every page.
   focus returns to the control that opened it; title as `h2`, named by `aria-labelledby`. Every
   dialog has a visible button that does what Escape does (Keep editing, Cancel), so touch and
   pointer users can leave it too
-  ([APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)).
+  ([APG modal dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)). A dialog to pick from a
+  list (Browse, Search Hugging Face: brief 38) is `.dialog-wide`: 40rem, at most the viewport's height
+  less `--space-4` each side, a flex column whose list alone scrolls and whose actions row (Choose,
+  Cancel) stays in view; `--space-4` padding below 30rem of viewport. Its state lives in its host for the
+  page's life, so reopening shows what it held.
 - **Buttons**: pills, at least 40 px high; primary (filled `--accent`) for the one main action of a
   view; secondary (outlined `--control`, `--border-w`) otherwise; no hover look (brief 06 section 0); danger is a style only for the verb that
   destroys: the verb button of a Confirm in place (below) is `.primary.danger`, filled `--danger` with
@@ -901,6 +905,11 @@ Each is one React component, reused by every page.
   typing filters or names the repo, never stands as the value; a saved value the lists cannot show
   is kept, with a line saying so, and saved unchanged until a pick replaces it; a list that fails
   says why and offers to read again.
+  Every model file field is this picker, of a kind (brief 38): `model`, `mmproj` (projector: files
+  holding `mmproj`, no Hugging Face choice) and `draft` (draft model); the two optional kinds start with
+  a **None** choice. Each file choice has **Browse** after its combobox and each Hugging Face choice
+  **Search Hugging Face** after Show quants, opening a wide Dialog; a choice there fills the field as
+  the manual path would, with no second request.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
@@ -939,7 +948,9 @@ for a better UX. Each feature below has one job; the a11y rules of this guide wi
   stacking context): events still bubble through the React tree, but focus does not follow the DOM
   move, so the overlay owns its focus rules
   ([react.dev](https://react.dev/reference/react-dom/createPortal)). It is not used where no ancestor
-  clips: brief 15's hover pill stays absolute inside its chip.
+  clips: brief 15's hover pill stays absolute inside its chip. Also for a Dialog holding its own `form`
+  whose host sits inside a `form` (brief 38: HTML allows no `form` inside a `form`); React still bubbles
+  the portal's `submit` to the host's form, so the dialog's handler stops it.
 - **When not to use them**: never for a second status or alert region (each field keeps its one
   `role="status"` and one `role="alert"`, written once per result); never where they would move focus
   differently from the brief (an optimistic removal moves focus at once as decision 5 says, and a
