@@ -691,3 +691,4 @@ node-listen-invalid = "{0} is not an address: write an IP address and a port fro
 node-port-in-engine-range = "Port {0} is inside the engines' range {1}: pick a port outside it."
 engine-ports-hold-component = "The range {0} holds the port {2} of {1}: pick a range that does not."
 node-models-dir-missing = "The models folder {0} does not exist or is not a folder: create it first."
+node-file-unreadable = "The file {0} cannot be read or is not valid."

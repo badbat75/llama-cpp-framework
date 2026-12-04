@@ -65,11 +65,12 @@
 //! ```
 
 use super::{
-    gateway_config_of, gateway_reply_refused, Affected, ApiKeyInfo, ClientError, DeviceInfo,
-    GatewayConfig, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
-    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource,
-    NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow, ProfileName, Reason,
-    ServerProfileInfo, TensorRow,
+    gateway_config_of, gateway_reply_refused, node_settings_of, node_settings_refused, Affected,
+    ApiKeyInfo, ClientError, DeviceInfo, GatewayConfig, InstanceInfo, InstanceProfileInfo,
+    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
+    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
+    NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo,
+    TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -1047,6 +1048,13 @@ impl ManagerClient for DbusClient {
         let v: serde_json::Value =
             serde_json::from_str(&text).map_err(|_| gateway_reply_refused())?;
         gateway_config_of(&v).ok_or_else(gateway_reply_refused)
+    }
+    fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
+        let text: String =
+            body(self.call("NodeSettings", &())?).map_err(|_| node_settings_refused())?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|_| node_settings_refused())?;
+        node_settings_of(&v).ok_or_else(node_settings_refused)
     }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
         match self.acting() {

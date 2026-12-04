@@ -128,11 +128,12 @@
 //! ```
 
 use super::{
-    gateway_config_of, gateway_reply_refused, Affected, ApiKeyInfo, ClientError, DeviceInfo,
-    GatewayConfig, InstanceInfo, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
-    ManagerVersion, ModelFacts, ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource,
-    NodeDevices, NodeInfoReply, NotConverged, NotConvergedRow, ProfileName, Reason,
-    ServerProfileInfo, TensorRow,
+    gateway_config_of, gateway_reply_refused, node_settings_of, node_settings_refused, Affected,
+    ApiKeyInfo, ClientError, DeviceInfo, GatewayConfig, InstanceInfo, InstanceProfileInfo,
+    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
+    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
+    NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo,
+    TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -1171,6 +1172,12 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             .call(json!({"method": "GatewayConfig"}))
             .map_err(|e| key_call_error(e, gateway_reply_refused))?;
         gateway_config_of(&reply).ok_or_else(gateway_reply_refused)
+    }
+    fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
+        let reply = self
+            .call(json!({"method": "NodeSettings"}))
+            .map_err(|e| key_call_error(e, node_settings_refused))?;
+        node_settings_of(&reply).ok_or_else(node_settings_refused)
     }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
         let request = self.guarded("DeleteApiKey", &[("id", json!(id))]);

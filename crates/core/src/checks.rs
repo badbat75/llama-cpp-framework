@@ -73,6 +73,7 @@ pub const KEYS: &[&str] = &[
     "engine-ports-hold-component",
     "node-models-dir-refused",
     "node-models-dir-missing",
+    "node-file-unreadable",
     "profile-bad-name",
     "profile-name-taken",
     "hf-token-invalid",
@@ -201,6 +202,7 @@ impl Refusal {
             }
             "node-models-dir-refused" => strings::fill("node-models-dir-refused", &[&v(0)]),
             "node-models-dir-missing" => strings::fill("node-models-dir-missing", &[&v(0)]),
+            "node-file-unreadable" => strings::fill("node-file-unreadable", &[&v(0)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
             "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
             "hf-token-invalid" => strings::t("hf-token-invalid"),
@@ -1554,8 +1556,10 @@ pub fn engine_ports_hold_component(
     }
 }
 
-/// The node's models folder: an absolute path with no `;` that is an existing
-/// folder. Nothing is created.
+/// The node's models folder: an absolute path that is an existing folder.
+/// Nothing is created. A value with surrounding space, empty, holding `;`, `#`
+/// or a control character, or relative, is `node-models-dir-refused`; a value
+/// that is no existing folder is `node-models-dir-missing`.
 pub fn node_models_dir(value: &str) -> Result<std::path::PathBuf, Refusal> {
     let refusal = |key| Refusal {
         key,

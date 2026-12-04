@@ -1349,12 +1349,136 @@ pub trait ManagerClient {
             "this transport of the manager has no DeleteApiKey".into(),
         ))
     }
+    /// NS2: the framework's own settings, no right asked.
+    fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no NodeSettings".into(),
+        ))
+    }
     /// GW2b2: the gateway's configuration, answered to the gateway's account only.
     fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
         Err(ClientError::Other(
             "this transport of the manager has no GatewayConfig".into(),
         ))
     }
+}
+
+/// NS2: one setting of `NodeSettings`: the file's line, what the reader
+/// uses and the keyed reason when the file's value is refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeSettingRow {
+    pub name: String,
+    pub value: Option<String>,
+    pub effective: Option<String>,
+    pub reason: Option<Reason>,
+}
+
+/// NS2: the gateway unit's facts in `NodeSettings`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayUnit {
+    pub installed: bool,
+    pub enabled: bool,
+    pub state: String,
+}
+
+/// NS2: the manager's `NodeSettings` answer, the four settings in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeSettingsReply {
+    pub settings: Vec<NodeSettingRow>,
+    pub gateway: GatewayUnit,
+    pub gateway_source: String,
+}
+
+/// The names of the four settings, in the order a reply lists them.
+const NODE_SETTING_NAMES: [&str; 4] = [
+    "web.listen",
+    "gateway.listen",
+    "node.engine-ports",
+    "node.models-dir",
+];
+
+/// The JSON of a `NodeSettings` answer, the shape of the web route: `settings`
+/// keyed by name, each `{value, effective, reason}`, then `gateway` and
+/// `gatewaySource`.
+pub fn node_settings_json(reply: &NodeSettingsReply) -> serde_json::Value {
+    let settings: serde_json::Map<String, serde_json::Value> = reply
+        .settings
+        .iter()
+        .map(|row| {
+            let reason = row.reason.as_ref().map_or(
+                serde_json::Value::Null,
+                |r| serde_json::json!({"key": r.key, "args": r.args}),
+            );
+            (
+                row.name.clone(),
+                serde_json::json!({
+                    "value": row.value,
+                    "effective": row.effective,
+                    "reason": reason,
+                }),
+            )
+        })
+        .collect();
+    serde_json::json!({
+        "settings": settings,
+        "gateway": {
+            "installed": reply.gateway.installed,
+            "enabled": reply.gateway.enabled,
+            "state": reply.gateway.state,
+        },
+        "gatewaySource": reply.gateway_source,
+    })
+}
+
+/// The `NodeSettingsReply` a reply's JSON holds, the four rows in the design's
+/// order; `None` when a part is missing or of another shape.
+pub fn node_settings_of(v: &serde_json::Value) -> Option<NodeSettingsReply> {
+    use serde_json::Value;
+    let text = |v: &Value, key: &str| match v.get(key)? {
+        Value::Null => Some(None),
+        Value::String(s) => Some(Some(s.clone())),
+        _ => None,
+    };
+    let settings = v.get("settings")?;
+    let rows = NODE_SETTING_NAMES
+        .iter()
+        .map(|name| {
+            let row = settings.get(name)?;
+            let reason = match row.get("reason")? {
+                Value::Null => None,
+                r => Some(Reason {
+                    key: r.get("key")?.as_str()?.to_string(),
+                    args: r
+                        .get("args")?
+                        .as_array()?
+                        .iter()
+                        .map(|a| a.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()?,
+                }),
+            };
+            Some(NodeSettingRow {
+                name: (*name).to_string(),
+                value: text(row, "value")?,
+                effective: text(row, "effective")?,
+                reason,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let gateway = v.get("gateway")?;
+    Some(NodeSettingsReply {
+        settings: rows,
+        gateway: GatewayUnit {
+            installed: gateway.get("installed")?.as_bool()?,
+            enabled: gateway.get("enabled")?.as_bool()?,
+            state: gateway.get("state")?.as_str()?.to_string(),
+        },
+        gateway_source: v.get("gatewaySource")?.as_str()?.to_string(),
+    })
+}
+
+/// The error of a `NodeSettings` reply that is no settings document.
+pub(crate) fn node_settings_refused() -> ClientError {
+    ClientError::Other("the manager's NodeSettings reply is not a settings document".into())
 }
 
 /// The error of a `GatewayConfig` reply that is no configuration: a fixed text,

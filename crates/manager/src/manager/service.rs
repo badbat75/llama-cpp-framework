@@ -183,6 +183,44 @@ pub enum UnitState {
     Deactivating,
 }
 
+/// NS2: the framework's own units, a closed list: no unit name comes from a caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Component {
+    Bff,
+    Gateway,
+}
+
+/// NS2: the seam over the framework's own units. `state` is `None` for a unit
+/// the service manager does not have (`not-found`).
+pub trait ComponentControl {
+    fn restart(&self, component: Component) -> Result<(), ServiceError>;
+    fn try_restart(&self, component: Component) -> Result<(), ServiceError>;
+    fn state(&self, component: Component) -> Result<Option<UnitState>, ServiceError>;
+    fn enabled(&self, component: Component) -> Result<bool, ServiceError>;
+    fn set_enabled(&self, component: Component, on: bool) -> Result<(), ServiceError>;
+}
+
+/// No framework unit at all: the default until a service manager's own control is wired.
+pub struct NoComponents;
+
+impl ComponentControl for NoComponents {
+    fn restart(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("no components".into()))
+    }
+    fn try_restart(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("no components".into()))
+    }
+    fn state(&self, _: Component) -> Result<Option<UnitState>, ServiceError> {
+        Ok(None)
+    }
+    fn enabled(&self, _: Component) -> Result<bool, ServiceError> {
+        Ok(false)
+    }
+    fn set_enabled(&self, _: Component, _: bool) -> Result<(), ServiceError> {
+        Err(ServiceError("no components".into()))
+    }
+}
+
 /// A failure of the service manager, its own message (systemd's D-Bus error
 /// or, once written, the SCM's), not shown as user text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1217,6 +1255,8 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     gpus: Box<dyn GpuTotals + Send + Sync>,
     /// The node's own facts the node-info read answers (AN3).
     node: Box<dyn NodeFacts + Send + Sync>,
+    /// NS2: the framework's own units.
+    components: Box<dyn ComponentControl + Send + Sync>,
     /// Records every guarded call, done or refused, through [`ActionLog`].
     action_log: Box<dyn ActionLog + Send + Sync>,
     /// The sink of the notices a read writes (a refused `[Node] ModelsDir`),
@@ -1268,6 +1308,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             passwords: Box::new(SystemPasswords),
             gpus: Box::new(NoGpus),
             node: Box::new(NoNodeFacts),
+            components: Box::new(NoComponents),
             action_log: Box::new(NoActionLog),
             notes: Box::new(StderrNotes),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
@@ -1312,6 +1353,86 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     pub fn with_node_facts(mut self, node: impl NodeFacts + Send + Sync + 'static) -> Self {
         self.node = Box::new(node);
         self
+    }
+
+    /// NS2: this manager driving the framework's units through `components`.
+    pub fn with_components(
+        mut self,
+        components: impl ComponentControl + Send + Sync + 'static,
+    ) -> Self {
+        self.components = Box::new(components);
+        self
+    }
+
+    /// NS2: `NodeSettings`, no right asked, the gateway's account refused
+    /// before any file or unit is read. Each setting answers the line its file
+    /// holds, the value its reader uses and the keyed reason when the file's
+    /// value is refused.
+    pub fn node_settings(
+        &self,
+        who: &Caller,
+    ) -> Result<pai_core::client::NodeSettingsReply, ManagerError> {
+        use pai_core::client::{GatewayUnit, NodeSettingRow, NodeSettingsReply};
+        if self.authority.is_gateway(who) {
+            return Err(ManagerError::NotAuthorized);
+        }
+        let unit = self
+            .components
+            .state(Component::Gateway)
+            .map_err(ManagerError::Service)?;
+        let system = crate::paths::system_config_dir();
+        let bff = read_setting_file(&system.join("bff.ini"));
+        let gateway_file = read_setting_file(&system.join("gateway.ini"));
+        let node = read_setting_file(&crate::paths::manager_ini());
+        let installed = unit.is_some() && gateway_file.is_some();
+        let mut settings = vec![listen_row(
+            "web.listen",
+            "Bff",
+            "bff.ini",
+            &bff,
+            |text| pai_core::bff_cfg::parse_listen(text).map_err(|_| ()),
+            pai_core::bff_cfg::DEFAULT_LISTEN,
+        )];
+        settings.push(if installed {
+            listen_row(
+                "gateway.listen",
+                "Gateway",
+                "gateway.ini",
+                &gateway_file,
+                |text| {
+                    pai_core::gateway_cfg::parse(text)
+                        .map(|config| config.listen)
+                        .map_err(|_| ())
+                },
+                pai_core::gateway_cfg::DEFAULT_LISTEN,
+            )
+        } else {
+            NodeSettingRow {
+                name: "gateway.listen".into(),
+                value: None,
+                effective: None,
+                reason: None,
+            }
+        });
+        settings.extend(node_rows(&node));
+        let (enabled, state) = match unit {
+            Some(state) if installed => (
+                self.components
+                    .enabled(Component::Gateway)
+                    .map_err(ManagerError::Service)?,
+                state_name(state),
+            ),
+            _ => (false, state_name(UnitState::Inactive)),
+        };
+        Ok(NodeSettingsReply {
+            settings,
+            gateway: GatewayUnit {
+                installed,
+                enabled,
+                state: state.to_string(),
+            },
+            gateway_source: "manager".into(),
+        })
     }
 
     /// This manager recording every guarded call, done or refused, through
@@ -5548,6 +5669,122 @@ fn walk_models_dir(dir: &std::path::Path, max_entries: usize) -> pai_core::clien
 
 use pai_core::bff_cfg::SERVICE_NAME as BFF_NAME;
 use pai_core::gateway_cfg::SERVICE_NAME as GATEWAY_NAME;
+
+/// A framework file's text for `NodeSettings`: `None` when there is no file, the
+/// text otherwise; a file that cannot be read is `Some(Err)` so its rows say so.
+type SettingFile = Option<Result<String, ()>>;
+
+/// Reads `path` as a [`SettingFile`].
+fn read_setting_file(path: &std::path::Path) -> SettingFile {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(Ok(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some(Err(())),
+    }
+}
+
+fn unreadable_reason(file: &str) -> pai_core::client::Reason {
+    pai_core::client::Reason {
+        key: "node-file-unreadable".into(),
+        args: vec![file.to_string()],
+    }
+}
+
+/// The value of `key` in `[section]` as the file writes it, the first line.
+fn listen_line(text: &str, section: &str) -> Option<String> {
+    pai_core::ini::parse_sections(text.strip_prefix('\u{feff}').unwrap_or(text))
+        .into_iter()
+        .filter(|s| s.id.eq_ignore_ascii_case(section))
+        .find_map(|s| s.keys.get("Listen").cloned())
+}
+
+/// The row of a component's `Listen`: the file's line, the address its reader
+/// uses (the default when the file is silent or absent) and the reason when the
+/// file's value or the file itself is refused.
+fn listen_row(
+    name: &str,
+    section: &str,
+    file: &str,
+    text: &SettingFile,
+    parse: impl Fn(&str) -> Result<std::net::SocketAddr, ()>,
+    default: std::net::SocketAddr,
+) -> pai_core::client::NodeSettingRow {
+    use pai_core::client::NodeSettingRow;
+    let row = |value, effective: Option<std::net::SocketAddr>, reason| NodeSettingRow {
+        name: name.into(),
+        value,
+        effective: effective.map(|a| a.to_string()),
+        reason,
+    };
+    match text {
+        None => row(None, Some(default), None),
+        Some(Err(())) => row(None, None, Some(unreadable_reason(file))),
+        Some(Ok(text)) => {
+            let value = listen_line(text, section);
+            match (parse(text), &value) {
+                (Ok(addr), _) => row(value, Some(addr), None),
+                (Err(()), Some(v)) if v.parse::<std::net::SocketAddr>().is_err() => row(
+                    value.clone(),
+                    None,
+                    Some(pai_core::client::Reason {
+                        key: "node-listen-invalid".into(),
+                        args: vec![v.clone()],
+                    }),
+                ),
+                (Err(()), _) => row(value, None, Some(unreadable_reason(file))),
+            }
+        }
+    }
+}
+
+/// The rows of `manager.ini`'s `EnginePorts` and `ModelsDir`.
+fn node_rows(text: &SettingFile) -> [pai_core::client::NodeSettingRow; 2] {
+    use pai_core::client::{NodeSettingRow, Reason};
+    let (ports, dir) = ("node.engine-ports", "node.models-dir");
+    let text = match text {
+        None => Some(""),
+        Some(Ok(text)) => Some(text.as_str()),
+        Some(Err(())) => None,
+    };
+    let Some(text) = text else {
+        let unreadable = |name: &str| NodeSettingRow {
+            name: name.into(),
+            value: None,
+            effective: None,
+            reason: Some(unreadable_reason("manager.ini")),
+        };
+        return [unreadable(ports), unreadable(dir)];
+    };
+    let line = |key| pai_core::node_config::node_key(text, key).map(str::to_string);
+    let ports_row = match pai_core::node_config::engine_ports(text) {
+        Ok(range) => NodeSettingRow {
+            name: ports.into(),
+            value: line("EnginePorts"),
+            effective: Some(format!("{}-{}", range.start(), range.end())),
+            reason: None,
+        },
+        Err(refusal) => NodeSettingRow {
+            name: ports.into(),
+            value: line("EnginePorts"),
+            effective: None,
+            reason: Some(Reason {
+                key: refusal.key.into(),
+                args: refusal.values,
+            }),
+        },
+    };
+    let resolved = pai_core::node_config::parse_models_dir(text);
+    let dir_row = NodeSettingRow {
+        name: dir.into(),
+        value: line("ModelsDir"),
+        effective: Some(resolved.dir.display().to_string()),
+        reason: resolved.reason.map(|r| Reason {
+            key: r.key.into(),
+            args: vec![r.value],
+        }),
+    };
+    [ports_row, dir_row]
+}
 
 /// The `[Node] ModelsDir` setting of `manager.ini`, read and parsed (F1/F2):
 /// `None` when the file or the key is absent. Shared by the listing's folder

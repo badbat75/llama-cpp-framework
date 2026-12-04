@@ -2792,3 +2792,82 @@ fn gw2d_an_answer_past_the_bound_keeps_its_first_rows_and_every_key() {
         "GW2b2: an answer within the bound is unchanged"
     );
 }
+
+// ── NS2: the manager's node settings over the pipe client ───────────
+
+/// The reply of `NodeSettings`, the shape of the bff's route.
+fn node_settings_reply() -> Value {
+    json!({
+        "settings": {
+            "web.listen": {"value": "0.0.0.0:23601", "effective": "0.0.0.0:23601", "reason": null},
+            "gateway.listen": {"value": null, "effective": null, "reason": null},
+            "node.engine-ports": {
+                "value": "9-1",
+                "effective": null,
+                "reason": {"key": "engine-ports-invalid", "args": ["9-1"]}
+            },
+            "node.models-dir": {"value": null, "effective": "/var/lib/private-ai/models", "reason": null}
+        },
+        "gateway": {"installed": false, "enabled": false, "state": "inactive"},
+        "gatewaySource": "manager"
+    })
+}
+
+/// The request is the plain frame `{"method": "NodeSettings"}`; the four rows
+/// decode in the design's order with their reasons, then the gateway unit.
+#[test]
+fn ns2_the_node_settings_request_is_a_plain_frame_and_decodes_every_field() {
+    use crate::client::{GatewayUnit, NodeSettingRow, NodeSettingsReply, Reason};
+    let (client, sent) = client_on(input(&[json!({"ok": node_settings_reply()})]));
+    let row = |name: &str, value: Option<&str>, effective: Option<&str>, reason| NodeSettingRow {
+        name: name.into(),
+        value: value.map(str::to_string),
+        effective: effective.map(str::to_string),
+        reason,
+    };
+    assert_eq!(
+        client.node_settings(),
+        Ok(NodeSettingsReply {
+            settings: vec![
+                row(
+                    "web.listen",
+                    Some("0.0.0.0:23601"),
+                    Some("0.0.0.0:23601"),
+                    None
+                ),
+                row("gateway.listen", None, None, None),
+                row(
+                    "node.engine-ports",
+                    Some("9-1"),
+                    None,
+                    Some(Reason {
+                        key: "engine-ports-invalid".into(),
+                        args: vec!["9-1".into()]
+                    })
+                ),
+                row(
+                    "node.models-dir",
+                    None,
+                    Some("/var/lib/private-ai/models"),
+                    None
+                ),
+            ],
+            gateway: GatewayUnit {
+                installed: false,
+                enabled: false,
+                state: "inactive".into()
+            },
+            gateway_source: "manager".into(),
+        })
+    );
+    assert_eq!(sent_frames(&sent), vec![json!({"method": "NodeSettings"})]);
+}
+
+/// A reply that is no settings document is an error, never a default.
+#[test]
+fn ns2_a_node_settings_reply_with_no_gateway_is_an_error() {
+    let mut reply = node_settings_reply();
+    reply.as_object_mut().expect("object").remove("gateway");
+    let (client, _sent) = client_on(input(&[json!({"ok": reply})]));
+    assert!(client.node_settings().is_err());
+}

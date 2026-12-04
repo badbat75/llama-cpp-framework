@@ -176,6 +176,8 @@ enum Request {
     RefreshHfToken(String, String),
     /// The gateway's configuration, answered to the gateway's account alone (GW2b2).
     GatewayConfig,
+    /// The framework's own settings (NS2): no right asked, the gateway refused.
+    NodeSettings,
     /// `name`: creates a gateway key, answered once with its text (GW2b).
     CreateApiKey(String, Option<Principal>),
     /// Every gateway key's id, name, creator and creation time, never its hash.
@@ -566,6 +568,7 @@ impl Request {
             "HfCredentials" => Request::HfCredentials,
             "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
             "GatewayConfig" => Request::GatewayConfig,
+            "NodeSettings" => Request::NodeSettings,
             // The gateway keys (GW2b): guarded by `configure` on both forms.
             "CreateApiKey" => Request::CreateApiKey(arg("name")?, None),
             "CreateApiKeyAs" => Request::CreateApiKey(arg("name")?, principal().map(Some)?),
@@ -1079,6 +1082,9 @@ where
         Request::GatewayConfig => requester(caller, None)
             .and_then(|who| manager.gateway_config(&who))
             .map(|cfg| pai_core::client::gateway_config_json(&cfg)),
+        Request::NodeSettings => manager
+            .node_settings(caller)
+            .map(|reply| pai_core::client::node_settings_json(&reply)),
         // The gateway keys (GW2b): the create answers the key text once, the list
         // its rows without the hash, the delete nothing.
         Request::CreateApiKey(name, principal) => requester(caller, principal)

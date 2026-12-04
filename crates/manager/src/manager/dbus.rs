@@ -784,6 +784,17 @@ where
         Ok(pai_core::client::gateway_config_json(&cfg).to_string())
     }
 
+    /// `NodeSettings`: the framework's own settings, `s`: their JSON text; no
+    /// right asked, the gateway's account refused (NS2).
+    async fn node_settings(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<String, Error> {
+        let caller = sender_of(&header)?;
+        let reply = self.core(move |m| m.node_settings(&caller)).await?;
+        Ok(pai_core::client::node_settings_json(&reply).to_string())
+    }
+
     /// `DeleteApiKey`: removes the gateway key of `id`, `(s)` (GW2b).
     async fn delete_api_key(
         &self,

@@ -2962,3 +2962,76 @@ fn gw2d_the_gateway_config_is_answered_to_the_gateway_over_the_pipe_phase() {
         "GW2b2: the bff is not the gateway"
     );
 }
+
+// ── NS2: NodeSettings over the pipe ─────────────────────────────────
+
+/// `NodeSettings` over the pipe is the plain frame `{"method": "NodeSettings"}`
+/// (no `As` form, no right asked) and answers the bff's route shape: exactly the
+/// keys `settings`, `gateway` and `gatewaySource`, each setting a row of exactly
+/// `value`, `effective` and `reason`; the gateway's account is refused.
+#[test]
+fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape() {
+    pai_core::isolated::isolated(
+        "manager::pipe::tests::ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape",
+        ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase,
+    );
+}
+
+fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::manager_ini(),
+        "[Node]\nEnginePorts = 23710-23700\n",
+    )
+    .expect("seed manager.ini");
+    let request = requests(&[json!({"method": "NodeSettings"})]);
+
+    let (result, replies) = serve(&gateway_core(), bff(), request.clone());
+    assert!(result.is_ok(), "{result:?}");
+    let answer = replies[0]["ok"].clone();
+    let mut top: Vec<&str> = answer
+        .as_object()
+        .expect("NS2: the answer is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    top.sort_unstable();
+    assert_eq!(
+        top,
+        vec!["gateway", "gatewaySource", "settings"],
+        "{answer}"
+    );
+    let settings = answer["settings"].as_object().expect("settings");
+    let mut names: Vec<&str> = settings.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        vec![
+            "gateway.listen",
+            "node.engine-ports",
+            "node.models-dir",
+            "web.listen"
+        ]
+    );
+    assert_eq!(
+        settings["node.engine-ports"],
+        json!({
+            "value": "23710-23700",
+            "effective": null,
+            "reason": {"key": "engine-ports-invalid", "args": ["23710-23700"]}
+        }),
+        "NS2: a refused range, as the route shows it"
+    );
+    assert_eq!(answer["gatewaySource"], json!("manager"));
+    assert_eq!(answer["gateway"]["installed"], json!(false));
+
+    let (result, replies) = serve(&gateway_core(), gateway(), request);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized")],
+        "NS2: the gateway's account is refused"
+    );
+}

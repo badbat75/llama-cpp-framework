@@ -5662,3 +5662,52 @@ pub(crate) fn gw2b_the_dbus_client_refuses_an_unknown_key_id_as_its_refusal() {
         }))
     );
 }
+
+/// NS2: pai-core's `node_settings` against the real interface: the reply is a
+/// JSON text of the bff route's shape, decoded into the four rows in order (a
+/// refused range with its keyed reason, a setting with no line as `None`), then
+/// the gateway unit (`installed: false` with no `gateway.ini`) and its source.
+/// No right is asked: the authority here says no to everything.
+pub(crate) fn ns2_the_dbus_client_reads_the_node_settings() {
+    use pai_core::client::{GatewayUnit, NodeSettingsReply, Reason};
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    std::fs::write(
+        crate::paths::manager_ini(),
+        "[Node]\nEnginePorts = 23710-23700\n",
+    )
+    .expect("seed manager.ini");
+    let c = core(false, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let reply: NodeSettingsReply = on("node settings", &client, |c| c.node_settings())
+        .expect("NS2: the client decodes the manager's reply");
+    let names: Vec<&str> = reply.settings.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "web.listen",
+            "gateway.listen",
+            "node.engine-ports",
+            "node.models-dir"
+        ]
+    );
+    assert_eq!(reply.settings[0].value, None);
+    assert_eq!(
+        reply.settings[0].effective.as_deref(),
+        Some("127.0.0.1:8590")
+    );
+    assert_eq!(reply.settings[2].value.as_deref(), Some("23710-23700"));
+    assert_eq!(reply.settings[2].effective, None);
+    assert_eq!(
+        reply.settings[2].reason,
+        Some(Reason {
+            key: "engine-ports-invalid".into(),
+            args: vec!["23710-23700".into()]
+        })
+    );
+    assert!(!reply.gateway.installed);
+    assert_eq!(reply.gateway_source, "manager");
+    let _: &GatewayUnit = &reply.gateway;
+}

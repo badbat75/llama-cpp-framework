@@ -5255,3 +5255,61 @@ fn gw2d_the_gateway_config_is_answered_over_dbus_to_the_gateway_only_phase() {
         "GW2b2: a sender that is not the gateway is refused"
     );
 }
+
+/// NS2 over D-Bus: `NodeSettings()` answers any sender a JSON text of the route's
+/// shape (no right asked: polkit says no to everything here), and refuses the
+/// gateway's sender.
+#[test]
+fn ns2_node_settings_are_answered_over_dbus_to_any_sender_but_the_gateway() {
+    pai_core::isolated::isolated(
+        "manager::dbus::tests::ns2_node_settings_are_answered_over_dbus_to_any_sender_but_the_gateway",
+        ns2_node_settings_are_answered_over_dbus_to_any_sender_but_the_gateway_phase,
+    );
+}
+
+fn ns2_node_settings_are_answered_over_dbus_to_any_sender_but_the_gateway_phase() {
+    use super::super::service::fakes::{
+        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(false).gateway(&Caller(":1.77".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new()),
+    );
+    let (_server, client) = auth_connect(&core, Some(":1.42"));
+    let reply = client
+        .call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "NodeSettings",
+            &(),
+        )
+        .expect("NS2: any local caller is answered");
+    let text: String = reply.body().deserialize().expect("a JSON text");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("the text is JSON");
+    assert_eq!(
+        parsed["settings"]["node.engine-ports"],
+        serde_json::json!({"value": null, "effective": "23620-23699", "reason": null})
+    );
+    assert_eq!(parsed["gatewaySource"], serde_json::json!("manager"));
+    drop(client);
+    let (_server, other) = auth_connect(&core, Some(":1.77"));
+    assert_eq!(
+        error_name(other.call_method(
+            None::<&str>,
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "NodeSettings",
+            &(),
+        )),
+        format!("{PREFIX}NotAuthorized"),
+        "NS2: the gateway's sender is refused"
+    );
+}

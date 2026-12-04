@@ -62,6 +62,8 @@ mod hf_token;
 // registered below.
 mod gw2_api_keys;
 mod gw2d_gateway_config;
+// NS2: the manager's `NodeSettings` read and the `ComponentControl` seam.
+mod ns2_node_settings;
 // IP3c (ARCHITECTURE.md "Convergence: idempotent apply, drift and the last good
 // render"): the fit split judged per instance, the rendered pair as the last good
 // state, the drift of a running instance, and the rows that report both. The rows
@@ -2478,5 +2480,103 @@ fn p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held() {
     isolated(
         "tests::p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held",
         crate::manager::service::p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held_e2e,
+    );
+}
+
+// NS2 (ARCHITECTURE.md step 13f): one isolated phase per test in `ns2_node_settings.rs`.
+#[test]
+fn ns2_the_four_values_are_answered_with_the_line_and_the_effective_value() {
+    isolated(
+        "tests::ns2_the_four_values_are_answered_with_the_line_and_the_effective_value",
+        crate::tests::ns2_node_settings::ns2_the_four_values_are_answered_with_the_line_and_the_effective_value_phase,
+    )
+}
+
+#[test]
+fn ns2_a_node_with_no_files_answers_the_defaults() {
+    isolated(
+        "tests::ns2_a_node_with_no_files_answers_the_defaults",
+        crate::tests::ns2_node_settings::ns2_a_node_with_no_files_answers_the_defaults_phase,
+    )
+}
+
+#[test]
+fn ns2_a_refused_range_and_a_refused_folder_carry_their_reasons() {
+    isolated(
+        "tests::ns2_a_refused_range_and_a_refused_folder_carry_their_reasons",
+        crate::tests::ns2_node_settings::ns2_a_refused_range_and_a_refused_folder_carry_their_reasons_phase,
+    )
+}
+
+#[test]
+fn ns2_a_listen_that_is_no_address_carries_node_listen_invalid() {
+    isolated(
+        "tests::ns2_a_listen_that_is_no_address_carries_node_listen_invalid",
+        crate::tests::ns2_node_settings::ns2_a_listen_that_is_no_address_carries_node_listen_invalid_phase,
+    )
+}
+
+#[test]
+fn ns2_an_unreadable_manager_ini_is_node_file_unreadable() {
+    isolated(
+        "tests::ns2_an_unreadable_manager_ini_is_node_file_unreadable",
+        crate::tests::ns2_node_settings::ns2_an_unreadable_manager_ini_is_node_file_unreadable_phase,
+    )
+}
+
+#[test]
+fn ns2_a_gateway_ini_with_no_unit_is_not_installed() {
+    isolated(
+        "tests::ns2_a_gateway_ini_with_no_unit_is_not_installed",
+        crate::tests::ns2_node_settings::ns2_a_gateway_ini_with_no_unit_is_not_installed_phase,
+    )
+}
+
+#[test]
+fn ns2_a_unit_with_no_gateway_ini_is_not_installed() {
+    isolated(
+        "tests::ns2_a_unit_with_no_gateway_ini_is_not_installed",
+        crate::tests::ns2_node_settings::ns2_a_unit_with_no_gateway_ini_is_not_installed_phase,
+    )
+}
+
+#[test]
+fn ns2_an_installed_gateway_answers_enabled_and_state() {
+    isolated(
+        "tests::ns2_an_installed_gateway_answers_enabled_and_state",
+        crate::tests::ns2_node_settings::ns2_an_installed_gateway_answers_enabled_and_state_phase,
+    )
+}
+
+#[test]
+fn ns2_a_failing_unit_state_fails_the_call() {
+    isolated(
+        "tests::ns2_a_failing_unit_state_fails_the_call",
+        crate::tests::ns2_node_settings::ns2_a_failing_unit_state_fails_the_call_phase,
+    )
+}
+
+#[test]
+fn ns2_the_gateway_account_is_refused_and_nothing_is_read() {
+    isolated(
+        "tests::ns2_the_gateway_account_is_refused_and_nothing_is_read",
+        crate::tests::ns2_node_settings::ns2_the_gateway_account_is_refused_and_nothing_is_read_phase,
+    )
+}
+
+#[test]
+fn ns2_a_caller_with_no_right_is_answered() {
+    isolated(
+        "tests::ns2_a_caller_with_no_right_is_answered",
+        crate::tests::ns2_node_settings::ns2_a_caller_with_no_right_is_answered_phase,
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns2_the_dbus_client_reads_the_node_settings() {
+    isolated(
+        "tests::ns2_the_dbus_client_reads_the_node_settings",
+        dbus_client::ns2_the_dbus_client_reads_the_node_settings,
     );
 }

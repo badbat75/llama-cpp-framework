@@ -47,7 +47,7 @@ pub struct ModelsDirReason {
 
 /// The trimmed value of `key` in `manager.ini`'s `[Node]` section, the first
 /// such line, or `None` when the section or the key is missing.
-fn node_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+pub fn node_key<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let mut in_node = false;
     for line in text.lines() {
         let line = line.trim();
