@@ -5731,7 +5731,7 @@ fn listen_row(
                         args: vec![v.clone()],
                     }),
                 ),
-                (Err(()), _) => row(value, None, Some(unreadable_reason(file))),
+                (Err(()), _) => row(None, None, Some(unreadable_reason(file))),
             }
         }
     }

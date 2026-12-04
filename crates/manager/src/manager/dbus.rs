@@ -1881,6 +1881,41 @@ impl SystemdService {
             .map_err(service_error)
     }
 
+    /// The `ActiveState` of `unit`, `None` when its `LoadState` is "not-found".
+    fn unit_state(&self, unit: &str) -> Result<Option<UnitState>, ServiceError> {
+        let path: OwnedObjectPath = self
+            .manager()?
+            .call("LoadUnit", &(unit,))
+            .map_err(service_error)?;
+        let proxy = Proxy::new(
+            &self.conn,
+            "org.freedesktop.systemd1",
+            path,
+            "org.freedesktop.systemd1.Unit",
+        )
+        .map_err(service_error)?;
+        let load: String = proxy.get_property("LoadState").map_err(service_error)?;
+        if load == "not-found" {
+            return Ok(None);
+        }
+        let state: String = proxy.get_property("ActiveState").map_err(service_error)?;
+        Ok(Some(match state.as_str() {
+            "active" => UnitState::Active,
+            "failed" => UnitState::Failed,
+            "activating" => UnitState::Activating,
+            "deactivating" => UnitState::Deactivating,
+            _ => UnitState::Inactive,
+        }))
+    }
+
+    fn unit_enabled(&self, unit: &str) -> Result<bool, ServiceError> {
+        let state: String = self
+            .manager()?
+            .call("GetUnitFileState", &(unit,))
+            .map_err(service_error)?;
+        Ok(state == "enabled")
+    }
+
     fn manager(&self) -> Result<Proxy<'_>, ServiceError> {
         Proxy::new(
             &self.conn,
@@ -1911,34 +1946,11 @@ impl ServiceControl for SystemdService {
 
     fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
         let unit = format!("llama.cpp@{id}.service");
-        let path: OwnedObjectPath = self
-            .manager()?
-            .call("LoadUnit", &(unit.as_str(),))
-            .map_err(service_error)?;
-        let state: String = Proxy::new(
-            &self.conn,
-            "org.freedesktop.systemd1",
-            path,
-            "org.freedesktop.systemd1.Unit",
-        )
-        .and_then(|unit| unit.get_property("ActiveState"))
-        .map_err(service_error)?;
-        Ok(match state.as_str() {
-            "active" => UnitState::Active,
-            "failed" => UnitState::Failed,
-            "activating" => UnitState::Activating,
-            "deactivating" => UnitState::Deactivating,
-            _ => UnitState::Inactive,
-        })
+        Ok(self.unit_state(&unit)?.unwrap_or(UnitState::Inactive))
     }
 
     fn boot_enabled(&self, id: &str) -> Result<bool, ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
-        let state: String = self
-            .manager()?
-            .call("GetUnitFileState", &(unit.as_str(),))
-            .map_err(service_error)?;
-        Ok(state == "enabled")
+        self.unit_enabled(&format!("llama.cpp@{id}.service"))
     }
 
     fn set_boot_enabled(&self, id: &str, enabled: bool) -> Result<(), ServiceError> {
@@ -2098,31 +2110,79 @@ pub fn is_gateway_uid(caller_uid: Option<u32>, gateway_uid: Option<u32>) -> bool
     matches!((caller_uid, gateway_uid), (Some(caller), Some(gateway)) if caller == gateway && caller != 0)
 }
 
+/// The framework's own units over systemd, the read half (the restart and the
+/// enablement come with NS4).
+pub struct SystemdComponents {
+    systemd: SystemdService,
+}
+
+impl SystemdComponents {
+    pub fn new(conn: Connection) -> Self {
+        Self {
+            systemd: SystemdService::new(conn),
+        }
+    }
+}
+
+fn component_unit(component: super::service::Component) -> String {
+    use super::service::Component;
+    let name = match component {
+        Component::Bff => pai_core::bff_cfg::SERVICE_NAME,
+        Component::Gateway => pai_core::gateway_cfg::SERVICE_NAME,
+    };
+    format!("{name}.service")
+}
+
+impl super::service::ComponentControl for SystemdComponents {
+    fn restart(&self, _: super::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn try_restart(&self, _: super::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn state(&self, c: super::service::Component) -> Result<Option<UnitState>, ServiceError> {
+        self.systemd.unit_state(&component_unit(c))
+    }
+    fn enabled(&self, c: super::service::Component) -> Result<bool, ServiceError> {
+        self.systemd.unit_enabled(&component_unit(c))
+    }
+    fn set_enabled(&self, _: super::service::Component, _: bool) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+}
+
+/// The production manager `serve()` wires, over the systemd client `client`.
+pub fn build_manager(
+    client: Connection,
+) -> Manager<SystemdService, PolkitAuthority, SystemResolver> {
+    Manager::new(
+        SystemdService::new(client.clone()),
+        PolkitAuthority::new(client.clone()),
+        SystemResolver,
+    )
+    // Every record goes on stderr, which the unit sends to the journal.
+    .with_log(WriterLog::new(std::sync::Arc::new(std::sync::Mutex::new(
+        std::io::stderr(),
+    ))))
+    // The memory check measures against the node's own cards.
+    .with_gpus(ProbedGpus::for_node())
+    // The create of an instance whose caller names no id draws its 8 hex
+    // digits from the node's own source.
+    .with_id_random(os_random())
+    // The node-info read answers the host: os-release, the kernel, the PCI
+    // tree, and the cached Vulkan child.
+    .with_node_facts(HostNodeFacts::for_node())
+    // The framework's own units (the web service and the gateway) over systemd.
+    .with_components(SystemdComponents::new(client))
+}
+
 /// The system-bus service: [`ManagerInterface`] over systemd and polkit
 /// served at [`OBJECT_PATH`] under [`BUS_NAME`]; it starts no instance:
 /// systemd starts the enabled ones at boot. The connection to keep alive
 /// while serving.
 pub fn serve() -> zbus::Result<Connection> {
     let client = Connection::system()?;
-    let core = Arc::new(
-        Manager::new(
-            SystemdService::new(client.clone()),
-            PolkitAuthority::new(client),
-            SystemResolver,
-        )
-        // Every record goes on stderr, which the unit sends to the journal.
-        .with_log(WriterLog::new(std::sync::Arc::new(std::sync::Mutex::new(
-            std::io::stderr(),
-        ))))
-        // The memory check measures against the node's own cards.
-        .with_gpus(ProbedGpus::for_node())
-        // The create of an instance whose caller names no id draws its 8 hex
-        // digits from the node's own source.
-        .with_id_random(os_random())
-        // The node-info read answers the host: os-release, the kernel, the PCI
-        // tree, and the cached Vulkan child.
-        .with_node_facts(HostNodeFacts::for_node()),
-    );
+    let core = Arc::new(build_manager(client));
     // An install of the old model files is migrated before anything reads them,
     // and the instances read `models@<id>.ini`, so the pool on disk is rendered
     // before anyone can ask for it. A render that fails leaves the files as

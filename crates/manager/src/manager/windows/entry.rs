@@ -4,7 +4,7 @@
 //! instead.
 
 use super::pipe_server::{self, WinManager};
-use super::scm::ScmService;
+use super::scm::{ScmComponents, ScmService};
 use super::{
     controls_accepted, ends_instance, ends_manager, exit_report, instance_save_target,
     manager_controls_accepted, service_name, stop_checkpoint, SyncFailure, TokenAuthority,
@@ -120,7 +120,9 @@ fn run_manager(report: Report) -> std::io::Result<()> {
         .with_id_random(os_random())
         // The node-info read answers the host: the registry's version and the
         // kernel, the device tree, and the cached Vulkan child.
-        .with_node_facts(HostNodeFacts::for_node()),
+        .with_node_facts(HostNodeFacts::for_node())
+        // The framework's own services, read over the SCM.
+        .with_components(ScmComponents),
     );
     // The listing that swallows a read failure answers "no instances", and a
     // sync against no instances deletes the service of every one: the entry

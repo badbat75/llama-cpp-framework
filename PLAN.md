@@ -111,9 +111,8 @@ range, `manager.ini` `[Node] EnginePorts`), System (the node-wide keys the manag
 secrets). A change to the web UI's own address asks for confirmation naming the new address, restarts the web
 service and shows a link to the new address (user's choice). Design first (the architect: who writes these
 root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
-the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read with a test seam). Next, before NS3 is deployed:
-NS2b, the real `ComponentControl` on systemd (and the SCM, type-checked) wired into the manager's serve, so an installed
-gateway does not read as absent, plus a `gateway.ini` with a repeated `Listen` answering one value. Done when each category's keys are read and saved from its
+the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read), NS2b (the read half of the real unit control,
+systemd and the SCM, wired into the manager). Next: NS3. Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:

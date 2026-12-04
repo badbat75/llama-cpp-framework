@@ -64,6 +64,9 @@ mod gw2_api_keys;
 mod gw2d_gateway_config;
 // NS2: the manager's `NodeSettings` read and the `ComponentControl` seam.
 mod ns2_node_settings;
+// NS2b: the systemd `ComponentControl` and the production wiring.
+#[cfg(target_os = "linux")]
+mod ns2b_components;
 // IP3c (ARCHITECTURE.md "Convergence: idempotent apply, drift and the last good
 // render"): the fit split judged per instance, the rendered pair as the last good
 // state, the drift of a running instance, and the rows that report both. The rows
@@ -2579,4 +2582,41 @@ fn ns2_the_dbus_client_reads_the_node_settings() {
         "tests::ns2_the_dbus_client_reads_the_node_settings",
         dbus_client::ns2_the_dbus_client_reads_the_node_settings,
     );
+}
+
+// NS2b: the isolated phases of `ns2b_components.rs` (the rest are plain tests there).
+#[cfg(target_os = "linux")]
+#[test]
+fn ns2b_the_production_manager_reads_the_gateway_unit_through_systemd() {
+    isolated(
+        "tests::ns2b_the_production_manager_reads_the_gateway_unit_through_systemd",
+        crate::tests::ns2b_components::ns2b_the_production_manager_reads_the_gateway_unit_through_systemd_phase,
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns2b_the_production_manager_with_no_gateway_unit_is_not_installed() {
+    isolated(
+        "tests::ns2b_the_production_manager_with_no_gateway_unit_is_not_installed",
+        crate::tests::ns2b_components::ns2b_the_production_manager_with_no_gateway_unit_is_not_installed_phase,
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns2b_a_repeated_listen_in_gateway_ini_is_a_refused_file() {
+    isolated(
+        "tests::ns2b_a_repeated_listen_in_gateway_ini_is_a_refused_file",
+        crate::tests::ns2b_components::ns2b_a_repeated_listen_in_gateway_ini_is_a_refused_file_phase,
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns2b_a_repeated_listen_in_bff_ini_answers_the_last_line() {
+    isolated(
+        "tests::ns2b_a_repeated_listen_in_bff_ini_answers_the_last_line",
+        crate::tests::ns2b_components::ns2b_a_repeated_listen_in_bff_ini_answers_the_last_line_phase,
+    )
 }

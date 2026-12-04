@@ -556,7 +556,14 @@ fn the_probe_bound_is_the_thirty_seconds_of_the_design() {
 /// really runs, which the tests above pin for `ProbedGpus` as such.
 #[test]
 fn the_production_manager_probes_the_engine_exe() {
-    let dbus = fn_text(&code(include_str!("../manager/dbus.rs")), "serve");
+    let dbus_code = code(include_str!("../manager/dbus.rs"));
+    let dbus = fn_text(&dbus_code, "build_manager");
+    // NS2b: `serve` builds its manager through `build_manager`, so the pin
+    // below reads the manager the service really runs.
+    assert!(
+        fn_text(&dbus_code, "serve").contains("build_manager("),
+        "`serve` does not build its manager with `build_manager`"
+    );
     let entry = fn_text(
         &code(include_str!("../manager/windows/entry.rs")),
         "run_manager",
@@ -567,7 +574,7 @@ fn the_production_manager_probes_the_engine_exe() {
     // The readers find what is there today, so an empty text cannot pass.
     assert!(
         dbus.contains("Manager::new(") && dbus.contains("WriterLog::new("),
-        "the reader of `serve` found no manager"
+        "the reader of `build_manager` found no manager"
     );
     assert!(
         entry.contains("Manager::new(") && entry.contains("ScmService::new("),
@@ -578,7 +585,7 @@ fn the_production_manager_probes_the_engine_exe() {
         "the reader of an indented method found no body"
     );
 
-    for (name, text) in [("serve", &dbus), ("run_manager", &entry)] {
+    for (name, text) in [("build_manager", &dbus), ("run_manager", &entry)] {
         let args = call_arguments(text, "with_gpus").unwrap_or_else(|| {
             panic!(
                 "`{name}` builds its manager with no GPU pool, so the memory check of a \

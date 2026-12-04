@@ -293,6 +293,76 @@ impl Drop for Handle {
     }
 }
 
+/// The framework's own services over the SCM, the read half (the restart and
+/// the enablement come with NS4).
+pub struct ScmComponents;
+
+fn component_service(component: crate::manager::service::Component) -> &'static str {
+    use crate::manager::service::Component;
+    match component {
+        Component::Bff => pai_core::bff_cfg::SERVICE_NAME,
+        Component::Gateway => pai_core::gateway_cfg::SERVICE_NAME,
+    }
+}
+
+fn component_error(name: &str, code: u32) -> ServiceError {
+    ServiceError(format!("{name}: {}", super::scm_wide_error(code).0))
+}
+
+impl crate::manager::service::ComponentControl for ScmComponents {
+    fn restart(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+
+    fn try_restart(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+
+    /// `None` for a service the SCM does not have.
+    fn state(
+        &self,
+        component: crate::manager::service::Component,
+    ) -> Result<Option<UnitState>, ServiceError> {
+        let name = component_service(component);
+        let queried = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_STATUS))
+            .and_then(|service| {
+                let mut status = SERVICE_STATUS::default();
+                // SAFETY: a valid service handle and status out-parameter.
+                ok(unsafe { QueryServiceStatus(service.0, &mut status) }).map(|()| status)
+            });
+        match queried {
+            Ok(s) => Ok(Some(unit_state(
+                s.dwCurrentState,
+                s.dwWin32ExitCode,
+                s.dwServiceSpecificExitCode,
+            ))),
+            Err(NO_SERVICE) => Ok(None),
+            Err(code) => Err(component_error(name, code)),
+        }
+    }
+
+    fn enabled(&self, component: crate::manager::service::Component) -> Result<bool, ServiceError> {
+        let name = component_service(component);
+        let queried = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_CONFIG))
+            .and_then(|service| start_type(&service));
+        match queried {
+            Ok(start_type) => Ok(boot_enabled_of(start_type)),
+            Err(NO_SERVICE) => Ok(false),
+            Err(code) => Err(component_error(name, code)),
+        }
+    }
+
+    fn set_enabled(
+        &self,
+        _: crate::manager::service::Component,
+        _: bool,
+    ) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+}
+
 fn last_error() -> u32 {
     // SAFETY: no preconditions.
     unsafe { GetLastError() }
