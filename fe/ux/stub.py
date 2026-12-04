@@ -71,6 +71,10 @@ STATE = {
     # The Hugging Face listing of the New model profile form (brief 33 E3): `refused`
     # answers the repo as not shown (the state `hf-repo-refused` of check.js).
     "hffiles": "ok",
+    "hfsearch": "ok",
+    # The models folder of the Browse dialog (38 B.12a): `many` answers 300 rows,
+    # so the list scrolls inside the dialog (state `model-browse-many`).
+    "files": "few",
     # The GPU distribution card's split mode (brief 14 GD1.2, brief 19 section 7):
     # `tensor` as the document carries it, `layer` with the key removed, the file's
     # mode where the block controls show.
@@ -326,6 +330,13 @@ MODEL_FILES = {
             "shards": 4,
             "category": "deepseek",
         },
+        {
+            # 64 characters of file name (38 B.12: the Browse dialog wraps it)
+            "path": f"{MODELS_DIR}/long/" + "a" * 52 + "-Q4_K_M.gguf",
+            "size": 3_000_000_000,
+            "shards": 1,
+            "category": "long",
+        },
     ],
     "truncated": False,
     "error": None,
@@ -355,6 +366,61 @@ def hf_quant(tag, size, shards=1, default=False, mmproj=None, hf_file=None):
         "value": value,
         "default": default,
     }
+
+
+def hf_repo_row(repo, downloads, likes, updated, gated, params, kind, quants):
+    return {
+        "repo": repo,
+        "downloads": downloads,
+        "likes": likes,
+        "updated": updated,
+        "gated": gated,
+        "params": params,
+        "kind": kind,
+        "quants": quants,
+        "mmproj": False,
+    }
+
+
+HF_SEARCH = {
+    "query": "qwen3",
+    "sort": "downloads",
+    "spec": None,
+    "more": False,
+    "repos": [
+        hf_repo_row(
+            "unsloth/Qwen3-8B-GGUF",
+            1_234_567,
+            644,
+            "2026-11-20T10:00:00.000Z",
+            False,
+            8_200_000_000,
+            "dense",
+            ["Q2_K", "Q3_K_M", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"],
+        ),
+        hf_repo_row(
+            "google/gemma-3-12b-it-qat-q4_0-gguf-with-a-very-long-repository-name",
+            900,
+            12,
+            None,
+            True,
+            None,
+            None,
+            ["Q4_0"],
+        ),
+        hf_repo_row(
+            "bartowski/Qwen3-30B-A3B-GGUF",
+            55_000,
+            210,
+            "2026-10-02T08:30:00.000Z",
+            False,
+            30_500_000_000,
+            "moe",
+            ["IQ2_M", "Q4_K_M"],
+        ),
+    ],
+}
+HF_SEARCH_EMPTY = dict(HF_SEARCH, repos=[])
 
 
 HF_FILES = {
@@ -1015,11 +1081,32 @@ class Handler(SimpleHTTPRequestHandler):
         # Brief 22 slice 22C1 (22 C.10a, the state `model-profiles-new` of
         # check.js): the folder the Model file picker reads.
         if p == "/api/node/model-files":
+            if STATE["files"] == "many":
+                many = [
+                    {
+                        "path": f"{MODELS_DIR}/pool/model-{i:03d}-Q4_K_M.gguf",
+                        "size": 1_000_000_000 + i,
+                        "shards": 1,
+                        "category": "pool",
+                    }
+                    for i in range(300)
+                ]
+                return self.json(200, dict(MODEL_FILES, files=many))
             return self.json(200, MODEL_FILES)
         # Brief 22 slice 22C2 (22 C.10a, the state `model-profiles-new-hf` of
         # check.js): the quants of the repo the Hugging Face half reads. The
         # stub answers the repo the fixture spells, whatever the page asks for,
         # so the state needs no query of its own.
+        # Brief 38 slice 38S (38 S.12, the states `model-search-*` of check.js):
+        # the repos a query finds, whatever the query is, with a gated one, a
+        # MoE one with a long id and more than five quants (the `+N`), and one
+        # with no update date. `empty` is `[]`, `ratelimited` the node's 429.
+        if p == "/api/hf/search":
+            if STATE["hfsearch"] == "empty":
+                return self.json(200, HF_SEARCH_EMPTY)
+            if STATE["hfsearch"] == "ratelimited":
+                return self.json(429, {"key": "hf-rate-limited", "args": []})
+            return self.json(200, HF_SEARCH)
         if p == "/api/hf/files":
             # Brief 33 E3 (the state `hf-repo-refused`): the repo is not shown.
             if STATE["hffiles"] == "refused":

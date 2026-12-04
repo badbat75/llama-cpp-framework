@@ -1037,7 +1037,10 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
       height &&
       height.trim() !== 'auto' &&
       !textFree(r.flat) &&
-      !isClipBox(r.body)
+      !isClipBox(r.body) &&
+      // Brief 38 38B.12e: the Browse dialog's radio is a 1.25rem box with no
+      // text of its own (its label carries the text), centred on the first line.
+      r.flat !== ".dialog-wide fieldset label > input[type='radio']"
     )
       fixed.push(`${r.flat}: ${height}`)
   }
@@ -1070,7 +1073,9 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
         height.trim() !== 'auto' &&
         !b.selector.startsWith('@') &&
         !textFree(b.selector) &&
-        !isClipBox(b.body)
+        !isClipBox(b.body) &&
+        // Brief 38 38B.12e: the Browse dialog's radio box (see above).
+        b.selector !== ".dialog-wide fieldset label > input[type='radio']"
       )
         out.push(`${b.selector}: ${height}`)
     }

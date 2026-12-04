@@ -24,6 +24,7 @@ import {
 } from './api.ts'
 import { FieldError, Hint } from './Field.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
+import { FileBrowse } from './BrowseFiles.tsx'
 import { t } from './strings.ts'
 
 /**
@@ -58,7 +59,7 @@ function isModelFile(value: unknown): value is ModelFile {
 
 /** A file's own name, the place 22 P.5a's six words are looked for: the part
  * after the last `/` or `\`. */
-function fileBaseName(path: string): string {
+export function fileBaseName(path: string): string {
   const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
   return path.slice(at + 1)
 }
@@ -66,17 +67,17 @@ function fileBaseName(path: string): string {
 /** The files no picker offers: a projector, an imatrix and a draft's file,
  * named as llama.cpp names them (22 P.5a, `NOT_A_MODEL` in
  * `crates/core/src/hf.rs`): the file's own name, letter case kept. */
-const NOT_A_MODEL = /mmproj|imatrix|mtp-|eagle3-|dflash-|dspark-/
+export const NOT_A_MODEL = /mmproj|imatrix|mtp-|eagle3-|dflash-|dspark-/
 
 /** The path as the folder's own `dir` spells it, what the typed text filters
  * (22 P.5a). A path outside `dir` is kept whole. */
-function fileRelative(path: string, dir: string): string {
+export function fileRelative(path: string, dir: string): string {
   return path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : path
 }
 
 /** The bytes as one option reads them: GiB with one decimal, MiB with none
  * below 0.1 GiB (brief 22, section 2). */
-function fileSize(bytes: number): string {
+export function fileSize(bytes: number): string {
   const gib = bytes / 2 ** 30
   return gib < 0.1
     ? `${Math.round(bytes / 2 ** 20)} MiB`
@@ -324,11 +325,12 @@ export function useModelSource(
   /** A read the visitor starts: the retry (22 P.6), and the sign-in on the
    * folder's line. The retry stays offered while it runs, so its focus
    * survives. */
-  async function readFolder() {
+  async function readFolder(): Promise<Folder> {
     const next = await readFiles()
     setFolder(next)
     setCanRetry(next.state !== 'ready' && next.state !== 'session')
     host.onFolder?.(next)
+    return next
   }
 
   /** The rows the list shows: the folder's main models, narrowed by the typed
@@ -364,6 +366,13 @@ export function useModelSource(
     setActive(null)
     host.setError('model', undefined)
     host.onEdit?.('file')
+  }
+
+  /** The Browse dialog's Choose (38 B.6): the file is picked as a click on an
+   * option picks it, and the field's status line says so. */
+  function choose(row: ModelFile) {
+    pick(row)
+    host.setStatus(t('file-picked', fileBaseName(row.path)))
   }
 
   /** What typing in the file field does: it filters what the folder gave and
@@ -594,6 +603,7 @@ export function useModelSource(
     listOpen,
     setListOpen,
     pick,
+    choose,
     onFileChange,
     onFileKey,
     readFolder,
@@ -712,7 +722,12 @@ export function ModelSourceFields({
               </button>
             )}
             {ctl.folder.state === 'session' && (
-              <button type="button" className="secondary" onClick={onSignIn}>
+              <button
+                type="button"
+                id={`${ids.file}-sign-in`}
+                className="secondary"
+                onClick={onSignIn}
+              >
                 {t('session-sign-in')}
               </button>
             )}
@@ -749,6 +764,11 @@ export function ModelSourceFields({
             ctl.setListOpen(false)
           }}
           {...describes(ids.file, errors.model, fileNote)}
+        />
+        <FileBrowse
+          ctl={ctl}
+          kind="model"
+          label={t('model-profile-model-file')}
         />
       </CreateField>
       <CreateField

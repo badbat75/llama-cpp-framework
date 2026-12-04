@@ -1112,6 +1112,170 @@ const STATES = [
     },
   },
   {
+    // Brief 38 (38 B.12, 38B): the Browse dialog open on the New model profile
+    // form's Model file field, so the check reads the wide dialog at 320 px and
+    // at 200 % text: no sideways scroll, the actions in view, the 64-character
+    // file name of the stub's `long` folder wrapped. The texts are the brief's
+    // (`browse-title-model`), with the English as the fallback until the key lands.
+    name: 'model-browse',
+    set: 'session=admin',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: 'main form button:has-text("Browse")',
+        then: `dialog[open] h2:has-text("${S['browse-title-model'] ?? 'Choose the model file'}")`,
+      },
+      {
+        // The folder rows landed: the stub's long name is a radio of the list.
+        wait: 'dialog[open] fieldset fieldset input[type="radio"]',
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 B.12a): 300 files, so the list scrolls inside the dialog; the
+    // probe turns the wheel over it and reads where Choose sits.
+    name: 'model-browse-many',
+    set: 'session=admin&files=many',
+    hash: '#/profiles/model',
+    probe: 'browse-scroll',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: 'main form button:has-text("Browse")',
+        then: `dialog[open] h2:has-text("${S['browse-title-model'] ?? 'Choose the model file'}")`,
+      },
+      { wait: 'dialog[open] .browse-list input[type="radio"]' },
+    ],
+  },
+  {
+    // Brief 38 (38 B.12, 38B): the same dialog opened from the model profile
+    // page's Assets card.
+    name: 'model-profile-browse',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main button:has-text("Browse")',
+      },
+      {
+        click: 'main button:has-text("Browse")',
+        then: `dialog[open] h2:has-text("${S['browse-title-model'] ?? 'Choose the model file'}")`,
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 S.12, 38S): the Search Hugging Face dialog on the New model
+    // profile form, results showing: rows of at least 40 px, the facts wrapping
+    // under the id at 320 px, the chevron at the row's end. The stub answers the
+    // same three repos to any query (stub.py `HF_SEARCH`). The texts are the
+    // brief's, with the English as the fallback until the keys land.
+    name: 'model-search-results',
+    set: 'session=admin',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form button:has-text("Search Hugging Face")`,
+      },
+      {
+        click: `main form button:has-text("Search Hugging Face")`,
+        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+      },
+      {
+        fill: 'dialog[open] input[type="search"]',
+        value: 'qwen3',
+      },
+      {
+        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        then: 'dialog[open] ul button',
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 S.12, 38S): the same dialog after a search with no match
+    // (stub.py `hfsearch=empty`): the hf-search-none line, no list.
+    name: 'model-search-empty',
+    set: 'session=admin&hfsearch=empty',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form button:has-text("Search Hugging Face")`,
+      },
+      {
+        click: `main form button:has-text("Search Hugging Face")`,
+        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+      },
+      { fill: 'dialog[open] input[type="search"]', value: 'zzzz' },
+      {
+        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        then: 'dialog[open] [role="status"]:has-text("zzzz")',
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 S.12, 38S): the same dialog after Hugging Face's rate limit
+    // (stub.py `hfsearch=ratelimited`): the refusal in the alert.
+    name: 'model-search-rate-limited',
+    set: 'session=admin&hfsearch=ratelimited',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form button:has-text("Search Hugging Face")`,
+      },
+      {
+        click: `main form button:has-text("Search Hugging Face")`,
+        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+      },
+      { fill: 'dialog[open] input[type="search"]', value: 'qwen3' },
+      {
+        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        then: 'dialog[open] [role="alert"]',
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 S.12, 38S): step 2 of the dialog, a result pressed and its
+    // quants read (stub.py `HF_FILES`): the Back button, the repo h3 with its
+    // link, the quant radios and the actions at 320 px.
+    name: 'model-search-quants',
+    set: 'session=admin',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form button:has-text("Search Hugging Face")`,
+      },
+      {
+        click: `main form button:has-text("Search Hugging Face")`,
+        then: `dialog[open] h2:has-text("Search Hugging Face")`,
+      },
+      { fill: 'dialog[open] input[type="search"]', value: 'qwen3' },
+      {
+        click: `dialog[open] form[role="search"] button:has-text("Search")`,
+        then: 'dialog[open] ul button',
+      },
+      {
+        click: 'dialog[open] ul li:first-child button',
+        then: `dialog[open] fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
+      },
+    ],
+  },
+  {
     // Brief 22, slice 22C2 (22 C.10a): the New model profile form on the
     // Hugging Face choice, with a repo listed, so the check reads the repo
     // field, the Show quants button and the quants fieldset of 12 radios (one
@@ -2457,6 +2621,40 @@ async function serverListNarrow(page, width) {
   })
 }
 
+/** 38 B.12a: with 300 files the Browse list scrolls inside the dialog. A mouse
+ *  wheel over the list moves its scrollTop, and the point at Choose's centre
+ *  still hits Choose: the actions row is never scrolled away or covered. */
+async function browseScroll(page) {
+  const box = await page.$('dialog[open] .browse-list')
+  if (box === null) return ['browse: no .browse-list in the open dialog (38 B.12a)']
+  const r = await box.boundingBox()
+  if (r === null) return ['browse: the list has no box (38 B.12a)']
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+  await page.mouse.wheel(0, 600)
+  await page
+    .waitForFunction(
+      () => (document.querySelector('dialog[open] .browse-list')?.scrollTop ?? 0) > 0,
+      undefined,
+      { timeout: 1500 },
+    )
+    .catch(() => {})
+  return page.evaluate(() => {
+    const found = []
+    const list = document.querySelector('dialog[open] .browse-list')
+    if (list.scrollTop <= 0)
+      found.push('browse: a wheel over the list did not scroll it (38 B.12a)')
+    const choose = [...document.querySelectorAll('dialog[open] button')].find(
+      (b) => b.textContent.trim() === 'Choose',
+    )
+    if (choose === undefined) return [...found, 'browse: no Choose button']
+    const c = choose.getBoundingClientRect()
+    const hit = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)
+    if (hit === null || !choose.contains(hit))
+      found.push('browse: Choose is not what sits at its own centre (38 B.12a)')
+    return found
+  })
+}
+
 /** The instance pills of the open nav (brief 37 NW.5), at every width: the
  *  current link is `coder`'s, its name reads whole beside its icon, every
  *  instance pill is one line (its height within 1 px of 34 px), and
@@ -2544,6 +2742,7 @@ const PROBES = {
   'instance-profiles-narrow': instanceListNarrow,
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
   'server-profiles-narrow': serverListNarrow,
+  'browse-scroll': browseScroll,
 }
 
 /** What the state's `probe` measures, on the page at rest, at this width. Each
@@ -2570,7 +2769,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

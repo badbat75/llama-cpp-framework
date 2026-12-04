@@ -506,7 +506,12 @@ test('H2b.6: the notice and the alert keep their border and --radius, the banner
         /[:[]/.test(rest)
       )
     }),
-  ).map((r) => r.flat)
+  )
+    .map((r) => r.flat)
+    // Brief 38 38B.12c: the wide dialog is a flex column only while it is open
+    // (a display on the closed dialog would show it): this one state rule of a
+    // container, and nothing else.
+    .filter((sel) => sel !== '.dialog-wide[open]')
   expect(stateful, 'no state rule on a container').toEqual([])
   expect(
     RULES.filter((r) => r.flat.includes(':hover')).map((r) => r.flat),

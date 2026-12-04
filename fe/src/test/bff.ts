@@ -2752,6 +2752,12 @@ export type BffOptions = {
    */
   hfFiles?: HfFileRow[] | Answer
   /**
+   * GET /api/hf/search?q=&sort= (brief 38, 38 H.1): the body of the 200, or
+   * the reply. A function counts its own calls for a second answer; the query string is the test's to read off `calls`. Default: no
+   * route answered, so a page that never searches never calls it.
+   */
+  hfSearch?: Record<string, unknown> | Answer
+  /**
    * GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the account
    * to answer 200 with, or the reply. Default `HF_ACCOUNT`: no app id, no
    * account, so a page that says nothing shows no Hugging Face state beyond
@@ -3308,6 +3314,17 @@ export function fakeBff(options: BffOptions = {}) {
     // string is part of the route, so a listing sent without a `repo` is the
     // rejection of an unknown route, and the repo the page encodes is the
     // test's to read off `calls`.
+    // Brief 38, 38 H.1: the repositories a query finds.
+    if (/^GET \/api\/hf\/search\?/.test(route)) {
+      const f = options.hfSearch
+      if (f === undefined)
+        return Promise.resolve(
+          reply(404, { error: 'not-found', message: 'No such route' }),
+        )
+      if (f instanceof Response || typeof f === 'function')
+        return answer(f, init)
+      return Promise.resolve(reply(200, f))
+    }
     if (/^GET \/api\/hf\/files\?/.test(route)) {
       const f = options.hfFiles ?? HF_FILES
       if (Array.isArray(f)) return Promise.resolve(reply(200, hfFilesBody(f)))

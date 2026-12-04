@@ -862,6 +862,12 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // 30 N3.8: the rows of a save take a line of the bar and a long name breaks, so
     // their min-width is 0 (the bar's flex child shrinks, 1.4.10).
     '.not-converged-rows: min-width: 0',
+    // Brief 38 38B (B.12a, B.12b, B.12d): the wide dialog's form and its list
+    // box shrink below their content so the list scrolls (min-height 0), and
+    // its search input has the control height.
+    '.dialog-wide form: min-height: 0',
+    '.browse-list: min-height: 0',
+    ".dialog-wide input[type='search']: min-height: var(--control-h)",
     // Brief 15 section 10 R2 and R3 (the tags as chips). R2: the global
     // `button { min-height: var(--control-h) }` makes the chip's x, the + and
     // the pill's icons 40 px high (the chip a 50 px pill, the + a 24 by 40
