@@ -3150,8 +3150,9 @@ fn k1_derived() -> String {
 }
 
 fn k1_binding(lines: &str) -> Result<(), Refusal> {
-    projector_binding(
+    projector_binding_changes(
         &format!("[qwen]\nmodel = /m/x.gguf\n{lines}"),
+        "",
         std::path::Path::new("models"),
     )
 }
@@ -3183,6 +3184,43 @@ fn k1_no_mmproj_takes_only_true_or_false() {
         );
     }
     assert_eq!(k1_binding("no-mmproj = false\n"), Ok(()));
+}
+
+/// K1 review: the aliased projector-off switches (`mmproj-auto`,
+/// `no-mmproj-auto`, `LLAMA_ARG_MMPROJ_AUTO`) are read through `bool_value`
+/// as `no-mmproj` is: `0` or `FALSE` is `not-one-of` naming the key, with or
+/// without a projector.
+#[test]
+fn k1_aliased_projector_off_switches_take_only_true_or_false_k1_review() {
+    for key in ["mmproj-auto", "no-mmproj-auto", "LLAMA_ARG_MMPROJ_AUTO"] {
+        for v in ["0", "FALSE"] {
+            assert_eq!(
+                k1_binding(&format!("{key} = {v}\n")),
+                Err(refusal("not-one-of", &[key, v, "true, false"])),
+                "{key} = {v}"
+            );
+        }
+    }
+}
+
+/// K1 review: an aliased switch that turns the automatic projector off, beside
+/// a projector, is `model-profile-projector-off` as `no-mmproj = true` is; the
+/// switch on alone is accepted.
+#[test]
+fn k1_aliased_projector_off_switch_beside_a_projector_is_projector_off_k1_review() {
+    let derived = k1_derived();
+    for line in [
+        "mmproj-auto = false",
+        "no-mmproj-auto = true",
+        "LLAMA_ARG_MMPROJ_AUTO = false",
+    ] {
+        assert_eq!(
+            k1_binding(&format!("{line}\nmmproj = {derived}\n")),
+            Err(refusal("model-profile-projector-off", &[&derived])),
+            "{line}"
+        );
+    }
+    assert_eq!(k1_binding("mmproj-auto = true\n"), Ok(()));
 }
 
 /// llama.cpp's preset reader (`common/preset.cpp` 251-261) takes the env name

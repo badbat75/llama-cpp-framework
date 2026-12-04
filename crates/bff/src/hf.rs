@@ -684,6 +684,18 @@ fn search_rows(fetch: &dyn Fetch, url: &str) -> Result<serde_json::Value, Refuse
     Ok(serde_json::json!({ "repos": repos, "more": more }))
 }
 
+/// The listing of `spec`'s repo as a save checks a projector or a repo draft
+/// against it (ARCHITECTURE.md "(11)", (c)): the document `GET /api/hf/files`
+/// answers, through this cache, so its `projectors`, `drafters` and `files` rows
+/// are the ones the page offered. Its failures are this module's refusals.
+pub(crate) async fn repo_listing(
+    hf: &Arc<Hf>,
+    spec: &RepoSpec,
+) -> Result<serde_json::Value, Refused> {
+    let tree = hf.tree(&spec.repo).await?;
+    document(&tree, spec)
+}
+
 /// The save's check of a `hf-file` (slice M3b of "Choosing the model file on the
 /// web"): `true` when `file` is one of `repo`'s listing, read through this
 /// cache, warm when the picker listed the repo just before the save; `false`

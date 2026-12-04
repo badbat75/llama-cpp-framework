@@ -764,3 +764,19 @@ fn k2r2_a_split_drafter_as_the_sidecar_is_its_first_shard_with_both_shards() {
     assert_eq!(pick.file().path, "mtp-model-Q4_K_M-00001-of-00002.gguf");
     assert_eq!(pick.shards.len(), 2);
 }
+
+/// 19c K1 review: `mtp-` inside a model's name makes it a drafter, so the listing
+/// offers it as a drafter and never as a main model file (the keyword is matched
+/// anywhere in the file name, `NOT_A_MODEL`).
+#[test]
+fn k3_a_mtp_inside_a_model_name_is_a_drafter_not_a_model_file() {
+    let files = vec![
+        k2_file("Qwen3-27B-mtp-Q8_0.gguf", 10),
+        k2_file("Qwen3-27B-Q8_0.gguf", 20),
+    ];
+    assert!(is_model_file("Qwen3-27B-Q8_0.gguf"));
+    assert!(!is_model_file("Qwen3-27B-mtp-Q8_0.gguf"));
+    let drafters = drafters_of(&files);
+    assert_eq!(k2_drafter_files(&drafters), ["Qwen3-27B-mtp-Q8_0.gguf"]);
+    assert_eq!(drafters[0].kind, DrafterKind::Mtp);
+}

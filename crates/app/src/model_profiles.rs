@@ -123,7 +123,7 @@ pub struct ModelProfile {
     /// switched off. Only `true` is on.
     pub no_mmproj: bool,
     /// The projector's URL in the model's repository (`mmproj-url`); the node derives
-    /// the `mmproj` path it lands in (`checks::projector_binding`).
+    /// the `mmproj` path it lands in (`checks::projector_binding_changes`).
     pub mmproj_url: String,
     /// GPU-offload the multimodal projector, the mmproj/CLIP image encoder
     /// (--mmproj-offload / --no-mmproj-offload). None/true = llama.cpp's default

@@ -1344,6 +1344,13 @@ fn model_profile_section(s: &RawSection, known: &[&RawSection]) -> Result<(), Re
 /// and its env name (`common/preset.cpp` 251-261). Spelled once, here.
 const PROJECTOR_KEYS: [&str; 3] = ["mmproj", "mm", "LLAMA_ARG_MMPROJ"];
 const PROJECTOR_URL_KEYS: [&str; 3] = ["mmproj-url", "mmu", "LLAMA_ARG_MMPROJ_URL"];
+/// The automatic projector's switches, each read as a bool (`common/arg.cpp` 2580-2586).
+const PROJECTOR_OFF_KEYS: [&str; 4] = [
+    "no-mmproj",
+    "mmproj-auto",
+    "no-mmproj-auto",
+    "LLAMA_ARG_MMPROJ_AUTO",
+];
 
 /// The non-empty values of `keys` in `s` (the reader keeps the last of each key;
 /// every one is judged here).
@@ -1370,8 +1377,10 @@ fn projector_off(s: &RawSection) -> bool {
 /// with exactly the `mmproj` the node derives for it (`projector_dest` under
 /// `models_dir`).
 fn projector_section(s: &RawSection, models_dir: &std::path::Path) -> Result<(), Refusal> {
-    if let Some(v) = s.get("no-mmproj") {
-        bool_value("no-mmproj", &v)?;
+    for key in PROJECTOR_OFF_KEYS {
+        if let Some(v) = s.get(key) {
+            bool_value(key, &v)?;
+        }
     }
     let projectors = values_of(s, &PROJECTOR_KEYS);
     let urls = values_of(s, &PROJECTOR_URL_KEYS);
@@ -1395,11 +1404,6 @@ fn projector_section(s: &RawSection, models_dir: &std::path::Path) -> Result<(),
         }
     }
     Ok(())
-}
-
-/// [`projector_binding_changes`] on every section of `text`.
-pub fn projector_binding(text: &str, models_dir: &std::path::Path) -> Result<(), Refusal> {
-    projector_binding_changes(text, "", models_dir)
 }
 
 /// The projector rule on the sections of `new` that `old` (the pool on disk) does

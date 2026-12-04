@@ -1116,6 +1116,77 @@ fn drafts_of(text: &str, id: &str) -> (Option<String>, Option<String>) {
     )
 }
 
+/// A repo draft's file, checked against the repo's listing (ARCHITECTURE.md "(11)",
+/// (d)): it is not the main model's primary (`main` the main model's repo, the
+/// `hf-file` the section holds else the listing's default), it is a drafter of the
+/// listing (its `specType` is the `spec-type` the section must hold) or a model
+/// file of it (`draft-simple`), and the section's `draft-*` entries are exactly that
+/// one. The n-gram entries of `spec-type` stay. The answer is the refusal, or `Ok`.
+async fn check_repo_draft(
+    hf: &Arc<Hf>,
+    text: &str,
+    id: &str,
+    main: Option<&pai_core::hf::RepoSpec>,
+    draft: &pai_core::hf::RepoSpec,
+) -> Result<(), Box<Response>> {
+    let Some(file) = file_key_of(text, id, "model-draft") else {
+        return Ok(());
+    };
+    if let Some(main) = main.filter(|main| main.repo == draft.repo) {
+        let primary = match file_key_of(text, id, "hf-file") {
+            Some(primary) => Some(primary),
+            None => hf::repo_listing(hf, main)
+                .await
+                .map_err(|failed| Box::new(failed.save_response()))?["files"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|row| row["default"] == json!(true)))
+                .and_then(|row| row["file"].as_str().map(str::to_string)),
+        };
+        if primary.as_deref() == Some(file.as_str()) {
+            return Err(Box::new(refused(
+                "model-profile-draft-is-model",
+                std::slice::from_ref(&file),
+                Some("model-draft"),
+            )));
+        }
+    }
+    let doc = hf::repo_listing(hf, draft)
+        .await
+        .map_err(|failed| Box::new(failed.save_response()))?;
+    let named = |rows: &str| {
+        doc[rows]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["file"].as_str() == Some(file.as_str()))
+    };
+    let expected = if let Some(drafter) = named("drafters") {
+        drafter["specType"].as_str().unwrap_or_default().to_string()
+    } else if named("files").is_some() {
+        "draft-simple".to_string()
+    } else {
+        return Err(Box::new(refused(
+            "model-profile-draft-not-in-repo",
+            &[draft.repo.clone(), file],
+            Some("model-draft"),
+        )));
+    };
+    let spec_type = file_key_of(text, id, "spec-type").unwrap_or_default();
+    let drafts: Vec<&str> = spec_type
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| entry.starts_with("draft-"))
+        .collect();
+    if drafts != [expected.as_str()] {
+        return Err(Box::new(refused(
+            "model-profile-draft-spec-type",
+            &[spec_type, expected],
+            Some("model-draft"),
+        )));
+    }
+    Ok(())
+}
+
 /// The node's model files, as the manager walks its one models folder, asked in
 /// a save over the connect its section was read with (slice M3b of "Choosing the
 /// model file on the web"): the paths the picker offers, the only ones a changed
@@ -1127,7 +1198,7 @@ async fn list_models(
     session: &str,
     client: Arc<Client>,
     timeout: Duration,
-) -> Result<Vec<String>, Box<Response>> {
+) -> Result<(String, Vec<String>), Box<Response>> {
     let ask = tokio::task::spawn_blocking(move || client.model_files());
     let reply = match tokio::time::timeout(timeout, ask).await {
         Err(_elapsed) => {
@@ -1149,7 +1220,10 @@ async fn list_models(
         }
         Ok(Ok(Ok(reply))) => reply,
     };
-    Ok(reply.files.into_iter().map(|row| row.path).collect())
+    Ok((
+        reply.dir,
+        reply.files.into_iter().map(|row| row.path).collect(),
+    ))
 }
 
 /// `PUT /api/profiles/model/{id}`: the save of one model profile, as the signed-in user. The
@@ -1264,7 +1338,7 @@ pub(crate) async fn save(
         if section_revision(&file, &text, &id) != sent {
             return error(StatusCode::CONFLICT, "model-profile-changed-elsewhere", &[]);
         }
-        let new_text = apply(&edits, &text, &id);
+        let mut new_text = apply(&edits, &text, &id);
         // The model source, as the save leaves the section (slice M3b): exactly one
         // of the two, `hf-file` only beside a repo.
         let (src_model, src_repo, src_file) = source_of(&new_text, &id);
@@ -1278,22 +1352,66 @@ pub(crate) async fn save(
                 Some("model"),
             );
         }
-        // The draft model is one source too: a file or a repository, never both.
-        // Judged only when the body touches a draft key.
-        let draft_touched = edits
+        // The projector (ARCHITECTURE.md "(11)", (d)): the body's `mmproj` path
+        // never comes with a URL, and `no-mmproj = true` comes with neither. Judged
+        // only when the body touches one of the three keys.
+        let projector_touched = edits
             .iter()
-            .any(|(key, _)| key == "model-draft" || key == "hf-repo-draft");
-        if draft_touched {
-            let (draft_file, draft_repo) = drafts_of(&new_text, &id);
-            if draft_file.is_some() && draft_repo.is_some() {
+            .any(|(key, _)| matches!(key.as_str(), "mmproj" | "mmproj-url" | "no-mmproj"));
+        let url_now = file_key_of(&new_text, &id, "mmproj-url");
+        let url_was = file_key_of(&text, &id, "mmproj-url");
+        if projector_touched {
+            let sent_mmproj = edits
+                .iter()
+                .any(|(key, value)| key == "mmproj" && value.is_some());
+            let no_mmproj = file_key_of(&new_text, &id, "no-mmproj").as_deref() == Some("true");
+            let held = url_now.is_some() || file_key_of(&new_text, &id, "mmproj").is_some();
+            if (sent_mmproj && url_now.is_some()) || (no_mmproj && held) {
                 return refused(
                     "model-profile-bad-source",
                     std::slice::from_ref(&id),
-                    Some("model-draft"),
+                    Some("mmproj"),
                 );
             }
         }
+        // The projector URL is checked when the body touches it or the main model
+        // it must belong to (`hf-repo`, `model`); its URL must parse first.
+        let judged = match &url_now {
+            Some(url)
+                if edits
+                    .iter()
+                    .any(|(key, _)| matches!(key.as_str(), "mmproj-url" | "hf-repo" | "model")) =>
+            {
+                Some(url.clone())
+            }
+            _ => None,
+        };
+        let url_pair = match &judged {
+            Some(url) => match pai_core::hf::parse_resolve_url(url) {
+                Ok(pair) => Some(pair),
+                Err(_) => {
+                    return refused(
+                        "model-profile-bad-projector-url",
+                        std::slice::from_ref(url),
+                        Some("mmproj"),
+                    )
+                }
+            },
+            None => None,
+        };
+        // The draft model is judged when the body touches a draft key or the
+        // spec type: a repo draft's file is a file of that repo, not a node path.
+        let draft_touched = edits
+            .iter()
+            .any(|(key, _)| matches!(key.as_str(), "model-draft" | "hf-repo-draft" | "spec-type"));
+        let (draft_file_now, draft_repo_now) = drafts_of(&new_text, &id);
+        let (_, draft_repo_was) = drafts_of(&text, &id);
+        // The main model's repo, parsed; a value `parse_spec` refuses matches no repo.
+        let main_spec = src_repo
+            .as_deref()
+            .and_then(|sent| pai_core::hf::parse_spec(sent).ok());
         // The file keys the body changed, each a path the manager's one walk names.
+        // The projector the node derives and a repo draft's file are no node path.
         let mut files: Vec<(&str, String)> = Vec::new();
         if src_model != was_model {
             if let Some(path) = src_model {
@@ -1301,6 +1419,12 @@ pub(crate) async fn save(
             }
         }
         for key in ["mmproj", "model-draft"] {
+            if key == "mmproj" && url_now.is_some() {
+                continue;
+            }
+            if key == "model-draft" && draft_repo_now.is_some() {
+                continue;
+            }
             let now = file_key_of(&new_text, &id, key);
             if now != file_key_of(&text, &id, key) {
                 if let Some(path) = now {
@@ -1308,24 +1432,84 @@ pub(crate) async fn save(
                 }
             }
         }
-        if !files.is_empty() {
-            let listed = match list_models(&sessions, &session, Arc::clone(&client), timeout).await
-            {
-                Ok(listed) => listed,
+        // One walk of the node's folder answers the files and the `dir` the derived
+        // projector path is under.
+        let walk = if url_pair.is_some() || !files.is_empty() {
+            match list_models(&sessions, &session, Arc::clone(&client), timeout).await {
+                Ok(walk) => Some(walk),
                 Err(answer) => return *answer,
-            };
+            }
+        } else {
+            None
+        };
+        if let Some((_, listed)) = &walk {
             for (key, path) in files {
                 if !listed.contains(&path) {
                     return refused("model-profile-model-not-listed", &[path], Some(key));
                 }
             }
         }
-        // The draft repository: the id rule first (nothing fetched), then a
-        // candidate of the listing whose value names no file.
-        let (_, repo_now) = drafts_of(&new_text, &id);
-        let (_, repo_was) = drafts_of(&text, &id);
-        if repo_now != repo_was {
-            if let Some(sent) = repo_now {
+        // The projector URL must be a `projectors` entry of the main model's repo;
+        // the `mmproj` the save writes beside it is the path the node derives.
+        let mut bound: Edits = Vec::new();
+        if let (Some(url), Some((url_repo, url_file)), Some((dir, _))) = (&judged, &url_pair, &walk)
+        {
+            let main_repo = main_spec
+                .as_ref()
+                .is_some_and(|main| main.repo == *url_repo);
+            let offered = if main_repo {
+                let repo = match pai_core::hf::parse_spec(url_repo) {
+                    Ok(repo) => repo,
+                    Err(_) => {
+                        return refused(
+                            "model-profile-bad-projector-url",
+                            std::slice::from_ref(url),
+                            Some("mmproj"),
+                        )
+                    }
+                };
+                let doc = match hf::repo_listing(&hf, &repo).await {
+                    Ok(doc) => doc,
+                    Err(failed) => return failed.save_response(),
+                };
+                doc["projectors"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|row| row["url"].as_str() == Some(url)))
+            } else {
+                false
+            };
+            if !offered {
+                return refused(
+                    "model-profile-projector-not-in-repo",
+                    &[url_repo.clone(), url_file.clone()],
+                    Some("mmproj"),
+                );
+            }
+            match pai_core::hf::projector_dest(std::path::Path::new(dir), url_repo, url_file) {
+                Ok(dest) => bound.push((
+                    "mmproj".to_string(),
+                    Some(dest.to_string_lossy().into_owned()),
+                )),
+                Err(_) => {
+                    return refused(
+                        "model-profile-bad-projector-url",
+                        std::slice::from_ref(url),
+                        Some("mmproj"),
+                    )
+                }
+            }
+        } else if projector_touched && url_now.is_none() && url_was.is_some() {
+            // A cleared URL takes the `mmproj` the node wrote beside it, unless the
+            // body set one.
+            if !edits.iter().any(|(key, _)| key == "mmproj") {
+                bound.push(("mmproj".to_string(), None));
+            }
+        }
+        // The draft repository: the id rule first (nothing fetched), then the
+        // file of that repo (a drafter or a model file of its listing) or, with
+        // no file, a candidate of the listing whose value names no file.
+        if draft_touched {
+            if let Some(sent) = draft_repo_now.clone() {
                 let parsed = match pai_core::hf::parse_spec(&sent) {
                     Ok(parsed) => parsed,
                     Err(_) => {
@@ -1336,33 +1520,31 @@ pub(crate) async fn save(
                         );
                     }
                 };
-                match hf::repo_is_listed(&hf, &parsed.repo, &sent).await {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        return refused(
-                            "model-profile-file-not-listed",
-                            &[parsed.repo.clone(), parsed.tag.unwrap_or_default()],
-                            Some("hf-repo-draft"),
-                        )
+                let same_repo = main_spec.as_ref().is_some_and(|m| m.repo == parsed.repo);
+                if draft_file_now.is_some() {
+                    if let Err(answer) =
+                        check_repo_draft(&hf, &new_text, &id, main_spec.as_ref(), &parsed).await
+                    {
+                        return *answer;
                     }
-                    Err(refused) => return refused.save_response(),
-                }
-            }
-        }
-        // The repo id rule runs before any listing is fetched, so a hostile id
-        // never reaches the network: it runs whenever the save has to look at the
-        // source, the tag `parse_spec` cuts off being no refusal.
-        let mut spec = None;
-        if src_repo != was_repo || src_file != was_file {
-            if let Some(sent) = &src_repo {
-                match pai_core::hf::parse_spec(sent) {
-                    Ok(parsed) => spec = Some(parsed),
-                    Err(_) => {
-                        return refused(
-                            "hf-repo-invalid",
-                            std::slice::from_ref(sent),
-                            Some("hf-repo"),
-                        );
+                } else if same_repo {
+                    // The engine would load the main model a second time as the draft.
+                    return refused(
+                        "model-profile-draft-needs-file",
+                        std::slice::from_ref(&parsed.repo),
+                        Some("hf-repo-draft"),
+                    );
+                } else if draft_repo_now != draft_repo_was {
+                    match hf::repo_is_listed(&hf, &parsed.repo, &sent).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            return refused(
+                                "model-profile-file-not-listed",
+                                &[parsed.repo.clone(), parsed.tag.unwrap_or_default()],
+                                Some("hf-repo-draft"),
+                            )
+                        }
+                        Err(failed) => return failed.save_response(),
                     }
                 }
             }
@@ -1372,20 +1554,33 @@ pub(crate) async fn save(
         // or the file changed. A file kept as it was beside a NEW repo proves
         // nothing about the new repo: it was listed in the one the section named.
         if src_repo != was_repo || src_file != was_file {
-            if let (Some(name), Some(spec)) = (src_file, spec.as_ref()) {
-                match hf::file_is_listed(&hf, &spec.repo, &name).await {
-                    Ok(true) => {}
-                    Ok(false) => {
+            if let Some(sent) = src_repo.clone() {
+                let parsed = match pai_core::hf::parse_spec(&sent) {
+                    Ok(parsed) => parsed,
+                    Err(_) => {
                         return refused(
-                            "model-profile-file-not-listed",
-                            &[spec.repo.clone(), name],
-                            Some("hf-file"),
-                        )
+                            "hf-repo-invalid",
+                            std::slice::from_ref(&sent),
+                            Some("hf-repo"),
+                        );
                     }
-                    Err(refused) => return refused.save_response(),
+                };
+                if let Some(name) = src_file.clone() {
+                    match hf::file_is_listed(&hf, &parsed.repo, &name).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            return refused(
+                                "model-profile-file-not-listed",
+                                &[parsed.repo.clone(), name],
+                                Some("hf-file"),
+                            )
+                        }
+                        Err(failed) => return failed.save_response(),
+                    }
                 }
             }
         }
+        new_text = apply(&bound, &new_text, &id);
         let written = section_revision(&file, &new_text, &id);
         let changed = new_text != text;
         let state = Arc::new(WriteState::new());

@@ -4070,20 +4070,23 @@ async fn k3_a_draft_repo_while_hf_is_unreachable_is_503() {
     assert!(app.app.no_write_asked(), "no write of any kind was asked");
 }
 
-/// 38 K.4: both draft keys set by one save is 422 `model-profile-bad-source`
-/// naming the profile, field `model-draft`, before anything is written.
+/// 38 K.4, rewritten by 19c K3 (ARCHITECTURE.md "(11)", (d)): a draft file and a
+/// draft repository in one save are one source, the file a file of that repo
+/// (`hf-repo-draft` the bare id beside it), so a drafter file with its
+/// `spec-type` saves. The old refusal `model-profile-bad-source` is gone.
 #[tokio::test]
-async fn k4_both_draft_sources_in_one_save_are_refused() {
-    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
-    app.warm_hf().await;
+async fn k3_a_draft_file_beside_a_draft_repo_is_one_source_and_saves() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, repo_answers());
+    let want =
+        on_with("hf-repo-draft = o/r\r\nmodel-draft = mtp-Q8_0.gguf\r\nspec-type = draft-mtp\r\n");
     app.save_alpha(json!({
-        "model-draft": LISTED_MMPROJ,
-        "hf-repo-draft": "o/r:Q4_K_M",
+        "model-draft": "mtp-Q8_0.gguf",
+        "hf-repo-draft": REPO,
+        "spec-type": "draft-mtp",
     }))
     .await
-    .assert_refused("model-profile-bad-source", &[ALPHA], "model-draft");
-    assert!(app.app.no_write_asked(), "no write of any kind was asked");
-    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
+    .assert_saved(&rev(MODELS, &want, ALPHA), &[], &[]);
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
 }
 
 /// 38 K.4: a section holding a draft file, the save setting the repo and
@@ -4498,4 +4501,465 @@ async fn defect19d_b2_8_the_retry_read_is_bounded_by_the_write_limit() {
         "the retry's write was never sent: {:?}",
         app.calls()
     );
+}
+
+// ── 19c-K3: the projector and the draft from the main model's repo ───────
+// ARCHITECTURE.md "(11)", (d): the save checks a projector URL against the
+// repo's `projectors`, a draft file against its `drafters` and `files`, and
+// writes the pair the node derives. The listing of `REPO` is `repo_tree_json`.
+
+/// The main model's source in place of `model`: the repo and the file of it.
+const MAIN_REPO_LINES: &str = "hf-repo = o/r\r\nhf-file = x-Q4_K_M.gguf\r\n";
+
+/// The projector of `REPO`, as `projectors` and `resolve_url` give it.
+const PROJECTOR_URL: &str = "https://huggingface.co/o/r/resolve/main/mmproj-F16.gguf";
+
+/// The path the node derives for that projector under the walk's folder
+/// (`projector_dest`: `mmprojs/<org>/<repo>/<file>`).
+const PROJECTOR_PATH: &str = "/var/lib/llama.cpp/models/mmprojs/o/r/mmproj-F16.gguf";
+
+/// The repo's tree: the main model, a projector, an MTP drafter, a separate
+/// small model and a README the listing drops.
+fn repo_tree_json() -> String {
+    json!([
+        {"type": "file", "path": REPO_FILE,
+         "lfs": {"oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "size": 1000}},
+        {"type": "file", "path": "mmproj-F16.gguf",
+         "lfs": {"oid": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3", "size": 500}},
+        {"type": "file", "path": "mtp-Q8_0.gguf",
+         "lfs": {"oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4", "size": 300}},
+        {"type": "file", "path": "small-Q4_K_M.gguf",
+         "lfs": {"oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5", "size": 200}},
+        {"type": "file", "path": "README.md", "size": 5}
+    ])
+    .to_string()
+}
+
+/// The two canned answers of one listing of [`REPO`] with [`repo_tree_json`].
+fn repo_answers() -> Vec<(u16, String)> {
+    vec![(200, refs_json()), (200, repo_tree_json())]
+}
+
+/// `FILE_ON` with `[alpha]` taking its main model from [`REPO`] in place of
+/// `model`, and `extra` after its `n-gpu-layers`.
+fn repo_on(extra: &str) -> String {
+    let model = "model = C:\\Models\\alpha.gguf\r\n";
+    assert_eq!(FILE_ON.matches(model).count(), 1);
+    on_with(extra).replace(model, MAIN_REPO_LINES)
+}
+
+/// The `(key, value)` lines of `[alpha]` in `text`, in file order.
+fn section_pairs(text: &str) -> Vec<(String, String)> {
+    section_of(text, ALPHA)
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+/// The key names of `[alpha]` in `text`, sorted: a pin of the key SET.
+fn keys_of(text: &str) -> Vec<String> {
+    let mut keys: Vec<String> = section_pairs(text).into_iter().map(|(k, _)| k).collect();
+    keys.sort();
+    keys
+}
+
+/// The value of `key` in `[alpha]` of `text`.
+fn value_of(text: &str, key: &str) -> Option<String> {
+    section_pairs(text)
+        .into_iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v)
+}
+
+/// `names` sorted, as [`keys_of`] answers them.
+fn sorted(names: &[&str]) -> Vec<String> {
+    let mut keys: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+    keys.sort();
+    keys
+}
+
+/// Signed in, the save of `[alpha]` of `base` with `values`, the revision of `base`.
+async fn save_of(app: &HfApp, base: &str, values: Value) -> Reply {
+    app.app
+        .save_on_revision(ALPHA, &rev(MODELS, base, ALPHA), values)
+        .await
+}
+
+/// 19c K3: a projector URL the repo does not list (no `projectors` entry) is
+/// 422 `model-profile-projector-not-in-repo` `[repo, file]`, field `mmproj`,
+/// nothing written.
+#[tokio::test]
+async fn k3_a_projector_url_the_repo_does_not_list_is_refused_with_nothing_written() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "mmproj-url": "https://huggingface.co/o/r/resolve/main/nope-F16.gguf" }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-projector-not-in-repo",
+        &[REPO, "nope-F16.gguf"],
+        "mmproj",
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(base.as_str()));
+}
+
+/// 19c K3: a projector URL of another repo is refused the same way: the URL's
+/// own repo and file name the refusal.
+#[tokio::test]
+async fn k3_a_projector_url_of_another_repo_is_refused_with_nothing_written() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "mmproj-url": "https://huggingface.co/n/r/resolve/main/mmproj-F16.gguf" }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-projector-not-in-repo",
+        &["n/r", "mmproj-F16.gguf"],
+        "mmproj",
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: a projector URL under a main model that is a local file (no repo to
+/// list) is refused: the repo's projector cannot be the file's projector.
+#[tokio::test]
+async fn k3_a_projector_url_under_a_file_main_model_is_refused() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, repo_answers());
+    save_of(&app, FILE_ON, json!({ "mmproj-url": PROJECTOR_URL }))
+        .await
+        .assert_refused(
+            "model-profile-projector-not-in-repo",
+            &[REPO, "mmproj-F16.gguf"],
+            "mmproj",
+        );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: a projector URL beside an `mmproj` path is 422
+/// `model-profile-bad-source` field `mmproj`: the node writes the path itself.
+#[tokio::test]
+async fn k3_a_projector_url_beside_an_mmproj_path_is_bad_source() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "mmproj-url": PROJECTOR_URL, "mmproj": LISTED_MMPROJ }),
+    )
+    .await
+    .assert_refused("model-profile-bad-source", &[ALPHA], "mmproj");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: `no-mmproj = true` beside a projector URL is 422
+/// `model-profile-bad-source` field `mmproj`: the child would load it while the
+/// router reports none.
+#[tokio::test]
+async fn k3_no_mmproj_true_beside_a_projector_url_is_bad_source() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "no-mmproj": "true", "mmproj-url": PROJECTOR_URL }),
+    )
+    .await
+    .assert_refused("model-profile-bad-source", &[ALPHA], "mmproj");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: a draft file the repo holds neither as a `drafters` entry nor as a
+/// `files` row is 422 `model-profile-draft-not-in-repo` `[repo, file]`, field
+/// `model-draft`, nothing written.
+#[tokio::test]
+async fn k3_a_draft_file_the_repo_does_not_hold_is_refused_with_nothing_written() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "hf-repo-draft": REPO, "model-draft": "nope.gguf" }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-draft-not-in-repo",
+        &[REPO, "nope.gguf"],
+        "model-draft",
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(base.as_str()));
+}
+
+/// 19c K3: the main model's own file as its draft is 422
+/// `model-profile-draft-is-model` `[file]`, field `model-draft`.
+#[tokio::test]
+async fn k3_the_main_model_file_as_its_own_draft_is_refused() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "hf-repo-draft": REPO, "model-draft": REPO_FILE, "spec-type": "draft-simple" }),
+    )
+    .await
+    .assert_refused("model-profile-draft-is-model", &[REPO_FILE], "model-draft");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: a sidecar drafter whose `spec-type` names another kind is 422
+/// `model-profile-draft-spec-type` `[spec-type, expected]`, field `model-draft`:
+/// the MTP file runs as `draft-mtp` and no other.
+#[tokio::test]
+async fn k3_a_sidecar_draft_with_another_spec_type_is_refused() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({
+            "hf-repo-draft": REPO,
+            "model-draft": "mtp-Q8_0.gguf",
+            "spec-type": "draft-dflash",
+        }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-draft-spec-type",
+        &["draft-dflash", "draft-mtp"],
+        "model-draft",
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: a sidecar drafter saved with no `spec-type` is refused the same way:
+/// the engine must not guess the kind. The expected kind is the last argument.
+#[tokio::test]
+async fn k3_a_sidecar_draft_without_a_spec_type_is_refused() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(
+        &app,
+        &base,
+        json!({ "hf-repo-draft": REPO, "model-draft": "mtp-Q8_0.gguf" }),
+    )
+    .await;
+    assert_eq!(rep.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", rep.body);
+    let doc = rep.json();
+    assert_eq!(
+        doc["key"],
+        json!("model-profile-draft-spec-type"),
+        "{}",
+        rep.body
+    );
+    assert_eq!(doc["field"], json!("model-draft"), "{}", rep.body);
+    assert_eq!(
+        doc["args"].as_array().and_then(|a| a.last()),
+        Some(&json!("draft-mtp"))
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: a repo draft of the MAIN model's own repo with no file is 422
+/// `model-profile-draft-needs-file` `[repo]`, field `hf-repo-draft`: the
+/// engine would load the full model twice, so the save never lets it guess.
+#[tokio::test]
+async fn k3_a_same_repo_draft_with_no_file_is_refused_with_nothing_written() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(&app, &base, json!({ "hf-repo-draft": REPO }))
+        .await
+        .assert_refused("model-profile-draft-needs-file", &[REPO], "hf-repo-draft");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3: the listing of the main repo unreachable while a projector URL is
+/// checked answers 503 `hf-unreachable`, nothing written.
+#[tokio::test]
+async fn k3_a_projector_check_while_hf_is_unreachable_is_503() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    app.fetch.fail_next(1);
+    save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL }))
+        .await
+        .assert_error(StatusCode::SERVICE_UNAVAILABLE, "hf-unreachable");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 19c K3 happy path: a listed projector pick writes `mmproj-url` and the
+/// `mmproj` the node derives for it. The derived path is not in the walk (no
+/// download yet), and the save is not refused for that. The section's keys are
+/// exactly the base's plus those two.
+#[tokio::test]
+async fn k3_a_listed_projector_pick_writes_the_url_and_the_derived_path() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(&app, &base, json!({ "mmproj-url": PROJECTOR_URL })).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        keys_of(&written),
+        sorted(&[
+            "ctx-size",
+            "hf-file",
+            "hf-repo",
+            "mmproj",
+            "mmproj-url",
+            "n-gpu-layers"
+        ]),
+    );
+    assert_eq!(
+        value_of(&written, "mmproj-url").as_deref(),
+        Some(PROJECTOR_URL)
+    );
+    assert_eq!(
+        value_of(&written, "mmproj").as_deref(),
+        Some(PROJECTOR_PATH)
+    );
+    rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
+}
+
+/// 19c K3 happy path: clearing `mmproj-url` clears the `mmproj` the node wrote
+/// beside it, so no half of the pair is left.
+#[tokio::test]
+async fn k3_clearing_the_projector_url_clears_the_derived_path_too() {
+    let base = repo_on(&format!(
+        "mmproj-url = {PROJECTOR_URL}\r\nmmproj = {PROJECTOR_PATH}\r\n"
+    ));
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(&app, &base, json!({ "mmproj-url": null })).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        keys_of(&written),
+        sorted(&["ctx-size", "hf-file", "hf-repo", "n-gpu-layers"])
+    );
+    rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
+}
+
+/// 19c K3 happy path: `no-mmproj = true` saves alone, the projector switched
+/// off with no `mmproj` or `mmproj-url` beside it.
+#[tokio::test]
+async fn k3_a_no_mmproj_switch_saves_alone() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(&app, &base, json!({ "no-mmproj": "true" })).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        keys_of(&written),
+        sorted(&[
+            "ctx-size",
+            "hf-file",
+            "hf-repo",
+            "n-gpu-layers",
+            "no-mmproj"
+        ]),
+    );
+    assert_eq!(value_of(&written, "no-mmproj").as_deref(), Some("true"));
+    rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
+}
+
+/// 19c K3 happy path: a sidecar drafter of the repo saves as `hf-repo-draft`
+/// (the bare id) with `model-draft` and its `spec-type`; no walk asked for it.
+#[tokio::test]
+async fn k3_a_repo_sidecar_draft_saves_with_its_spec_type() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(
+        &app,
+        &base,
+        json!({
+            "hf-repo-draft": REPO,
+            "model-draft": "mtp-Q8_0.gguf",
+            "spec-type": "draft-mtp",
+        }),
+    )
+    .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        keys_of(&written),
+        sorted(&[
+            "ctx-size",
+            "hf-file",
+            "hf-repo",
+            "hf-repo-draft",
+            "model-draft",
+            "n-gpu-layers",
+            "spec-type",
+        ]),
+    );
+    assert_eq!(value_of(&written, "hf-repo-draft").as_deref(), Some(REPO));
+    assert_eq!(
+        value_of(&written, "model-draft").as_deref(),
+        Some("mtp-Q8_0.gguf")
+    );
+    assert_eq!(
+        value_of(&written, "spec-type").as_deref(),
+        Some("draft-mtp")
+    );
+    rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
+}
+
+/// 19c K3 happy path: a separate small model of the repo saves with
+/// `draft-simple`, the type a plain model runs under.
+#[tokio::test]
+async fn k3_a_repo_separate_model_draft_saves_as_draft_simple() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(
+        &app,
+        &base,
+        json!({
+            "hf-repo-draft": REPO,
+            "model-draft": "small-Q4_K_M.gguf",
+            "spec-type": "draft-simple",
+        }),
+    )
+    .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        value_of(&written, "model-draft").as_deref(),
+        Some("small-Q4_K_M.gguf")
+    );
+    assert_eq!(
+        value_of(&written, "spec-type").as_deref(),
+        Some("draft-simple")
+    );
+    rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
+}
+
+/// 19c K3 happy path: the n-gram entries of `spec-type` are kept beside the
+/// drafter's own `draft-*` entry, which must match it.
+#[tokio::test]
+async fn k3_a_draft_spec_type_keeps_its_ngram_entries() {
+    let base = repo_on("");
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(
+        &app,
+        &base,
+        json!({
+            "hf-repo-draft": REPO,
+            "model-draft": "mtp-Q8_0.gguf",
+            "spec-type": "ngram-simple,draft-mtp",
+        }),
+    )
+    .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let written = app.app.file_text(MODELS).expect("models.ini");
+    assert_eq!(
+        value_of(&written, "spec-type").as_deref(),
+        Some("ngram-simple,draft-mtp"),
+    );
+    rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
 }
