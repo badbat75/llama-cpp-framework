@@ -7101,6 +7101,68 @@ binary, two roles").
    the director either cannot manage it or needs an agent there; (c) moving a remote bff's address without
    cutting the hub's own session to it.
 
+   **Proposals (awaiting the user, 2026-12-04; proposals, not decisions).** Each reuses what Part 2 already
+   designs: the node's manager as the authority over its machine (decision 1), the forwarded call with its
+   principal and signed record ("Signed records"), delegated `configure` (slice 4), and "nodes never depend on
+   the director" (decision 6).
+
+   *(a) Node settings: forward, or the director's own verbs; who wins.*
+
+   | Option | Cost | Risk | Verdict |
+   | --- | --- | --- | --- |
+   | **A. Forward 13f's verbs unchanged**: the director forwards `NodeSettings`, `SetNodeSettingAs`, `SetGatewayEnabledAs` to the node like any instance call; the hub serves `/api/nodes/{node}/settings...` with 13f's bodies | No new verb; three methods on the director's forward list; the node's Authority admits the director peer for them as for every `configure` (slice 4); the hub's routes are the node prefix over 13f's | None new: every check stays where its facts are (the probe binds on the node, the folder exists on the node, the ports are the node's record), and a compromised director gains nothing beyond "act on every joined node as an administrator" | **Recommended** |
+   | B. Desired node settings held by the director and pushed (`SetNodeSettings`, reconciled like profiles) | A per-node record in the director, a reconcile loop, a drift state in the hub, new verbs | Node settings are machine facts (an IP, a path, a range beside the node's instances), so a fleet value is refused per node anyway and the record becomes a per-node copy: the director caching a node's files as truth, which the role table forbids; a re-apply after a local change fights the node's own administrator | Rejected now |
+   | C. A plus a fan-out in the hub ("apply to these nodes"): A's call sent to each node with its own `expected` | Only the hub's page; no state | None beyond A | Later, if asked; A leaves it open |
+
+   **Who wins under A: the node's file, always; the last accepted write.** Both writers (a local `pai` member,
+   or the director for a hub user) reach the same manager, under its `writing` mutex, with 13f's `expected`
+   compare: a page read before the other change is refused `Changed` (409 in the hub), so nobody overwrites
+   blind, and the director holds no value it could re-apply. This is the profiles' rule too: a profile edited on
+   a node after a push keeps the edit and reads as its own (`node/id`, "Where its configuration comes from")
+   until an administrator pushes again; the director never acts on its own ("It never restarts on its own").
+   The node's action record shows who did each (the local account, or `alice@<director>` with the signature).
+   Offline nodes: the call answers `node-unavailable` and nothing is queued (no desired state to converge).
+   If accepted, 13f's "Waiting until asked" line ("step 14 pushes them as its own verbs") changes to the forward.
+   Slices: S1, the forward list and the director-peer gate for the three verbs (done when: a hub call changes
+   the node's file, recorded with principal and signature; a stale `expected` is `Changed` through the
+   director; a node whose `Version` lacks protocol 6 answers `node-incompatible` with nothing sent); S2, the
+   hub routes over the node seam (done when: 13f's bff tests pass under the node prefix against a fake
+   director); S3, the node-scoped Settings pages (designer's brief first).
+
+   *(b) A gateway on a host with no manager.* What changes day to day (keys, backends, options) is already the
+   director's: the enrolled gateway pulls its whole answer from 23602. Left are its bootstrap (`gateway.ini`
+   `Listen`, `Source`, the director's address) and its unit (on, off).
+
+   | Option | Cost | Risk | Verdict |
+   | --- | --- | --- | --- |
+   | **A. Not managed beyond its data plane; full management by installing `-core` there** (a host the director should fully govern runs a manager, which is the agent decision 2 already names: it joins as a node with no instance, and (a)'s forwarded `gateway.listen` and `SetGatewayEnabled` act on the gateway) | No code. The director's registry lists enrolled gateways read only: its last pull, its version (sent with each pull), its certificate's expiry. A fully managed host carries `-core`, which requires the engine package (`xtask/src/linux/package.rs` `depends_on_llama`), and two joins (the node and the gateway, each its own key and code) | Without `-core`: the address and the switch stay with the host's administrator (`systemctl`, the file), as any bootstrap. With it: the manager's listener and the helper on the client-facing host, the same code as on every node | **Recommended** |
+   | B. The gateway as its own agent: the director's answer gains `listen` and `serving`; the gateway binds the new address before dropping the old one and closes its client port when `serving` is false, reporting a failed bind in its next pull | A director record per gateway, live rebind and a report field in the gateway, a precedence rule against `gateway.ini` | Two sources for one `Listen` (the file and the director; on a host with a manager, three); the probe that 13f runs in the manager moves into the gateway; "off" is not the unit's off (the process keeps pulling) | Only if the user wants a manager-less host's address moved from the hub |
+   | C. A small agent package (a unit and a fixed verb set for the gateway alone) | A new package, account, listener and trusted caller kind | The node agent the transport section rejected ("Who listens"), for one unit | Rejected |
+
+   Slice (with GW's step 14 slice): S4, the gateway's registry rows and `GET /api/gateways` in the hub (done
+   when: an enrolled gateway's pull updates its last pull and version; a denied one reads `removed`). Docs: "a
+   fully managed gateway host runs `-core` and `-gateway`".
+
+   *(c) Moving a remote bff.* In this design the hub holds no session to a remote bff: the browser signs in on
+   the hub's own bff, which calls the director over its socket, which calls the node's manager on 23603. A
+   node's bff is on no hop, so moving it cuts only the sessions open on that node's own web UI. What is left: the
+   link the answer gives, and the hub's own machine.
+
+   | Option | Cost | Risk | Verdict |
+   | --- | --- | --- | --- |
+   | **A. Forward `web.listen` as (a), the node's manager running 13f's move unchanged** (probe, write, answer, 2 s grace, restart); the link built by the director from the node's registry address, not the browser's `Host`: the new IP literal when the address names one, the registry address with the new port for the wildcard, and for a loopback address no link but "only on that machine" (the hub's confirmation says so: designer) | A variant of NS5's url builder and the node's name in the answer; no verb | A new bff that fails to bind is fixed from the hub: the node's manager does not depend on its bff, so another forwarded `web.listen` restores it (a better way back than 13f's local one). The hub's own machine is its local node joined over loopback: moving its bff is NS5 itself, the hub's session ends and the link shows, as on one machine | **Recommended** |
+   | B. `web.listen` local only: the hub shows it read only and refuses the forward (`node-setting-local-only`) | One refusal | Simplest; leaves the web UI outside the director's scope, against decision 9 | Only if the user narrows the scope |
+   | C. Sessions that survive a restart (the bff persists them, 0600): a cookie is sent to every port of its host ([RFC 6265 section 8.5](https://www.rfc-editor.org/rfc/rfc6265#section-8.5): "Cookies do not provide isolation by port"), so a wildcard move of the hub's own bff would keep the session | A state file for the bff, which today writes none; session secrets at rest | Helps only the hub's own machine and only when the host name stays; 13f already accepted signing in again | Rejected now |
+
+   Slice: S5, the hub's url from the registry address (done when: a wildcard move answers the node's
+   registry address with the new port, an IP move the IP literal, a loopback move no url; the hub's session
+   is untouched for a remote node, a fake director recording the forward).
+
+   User decisions: (a) forward with the node's file winning (recommended), or the director's own desired
+   settings; (b) manager-less gateways managed in their data plane only, full management meaning `-core` on
+   that host (recommended), or the gateway rebinding on the director's word; (c) remote moves forwarded with
+   the link from the registry (recommended), or `web.listen` kept local to each machine.
+
 ### Role and boundaries
 
 | | Manager (on each node) | Director | bff |
