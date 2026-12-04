@@ -51,6 +51,10 @@ mod assignments_lint;
 // record. Every phase redirects the data root, so each runs as an isolated
 // test below.
 mod instance_profile_entries;
+// K1 (ARCHITECTURE.md "(11) The projector and the draft from the main model's repo", (b)):
+// the manager binds `mmproj-url` to its derived `mmproj` on both model profile write paths.
+// The phase redirects the data root, so it runs as an isolated test below.
+mod projector_binding;
 // MT1 (ARCHITECTURE.md "Tags on model profiles"): the record's verbs, reads and prune.
 mod model_tags;
 // M5b (ARCHITECTURE.md "(9) M5"): the Hugging Face token's files and the four verbs
@@ -542,6 +546,24 @@ fn manager_ip3a_fix_principal_gate_e2e() {
     isolated(
         "tests::manager_ip3a_fix_principal_gate_e2e",
         crate::manager::service::manager_ip3a_fix_principal_gate_e2e,
+    );
+}
+
+#[test]
+fn k1_projector_binding_e2e() {
+    // ── K1 (b): the projector binding of `mmproj-url` and `mmproj` ──────────
+    isolated(
+        "tests::k1_projector_binding_e2e",
+        projector_binding::k1_projector_binding_e2e,
+    );
+}
+
+#[test]
+fn k1_projector_stale_pair_e2e() {
+    // ── K1 (b), the changed-sections rule: a stale pair blocks only its own section ──
+    isolated(
+        "tests::k1_projector_stale_pair_e2e",
+        projector_binding::k1_projector_stale_pair_e2e,
     );
 }
 

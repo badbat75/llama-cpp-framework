@@ -724,6 +724,133 @@ impl Sidecar {
     }
 }
 
+/// A drafter a repository can hold, by its file-name keyword. Eagle3 is here
+/// too: the web lists every drafter the repository holds (`common/download.cpp`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrafterKind {
+    Mtp,
+    Dflash,
+    Dspark,
+    Eagle3,
+}
+
+impl DrafterKind {
+    pub const ALL: [DrafterKind; 4] = [
+        DrafterKind::Mtp,
+        DrafterKind::Dflash,
+        DrafterKind::Dspark,
+        DrafterKind::Eagle3,
+    ];
+
+    /// The file-name keyword the kind is matched by.
+    pub fn keyword(self) -> &'static str {
+        match self {
+            DrafterKind::Mtp => Sidecar::Mtp.keyword(),
+            DrafterKind::Dflash => Sidecar::Dflash.keyword(),
+            DrafterKind::Dspark => Sidecar::Dspark.keyword(),
+            DrafterKind::Eagle3 => "eagle3-",
+        }
+    }
+
+    /// The `--spec-type` the kind runs under.
+    pub fn spec_type(self) -> &'static str {
+        match self {
+            DrafterKind::Mtp => Sidecar::Mtp.spec_type(),
+            DrafterKind::Dflash => Sidecar::Dflash.spec_type(),
+            DrafterKind::Dspark => Sidecar::Dspark.spec_type(),
+            DrafterKind::Eagle3 => "draft-eagle3",
+        }
+    }
+}
+
+/// The drafter kind of a file, by the keyword its name carries anywhere (the folder
+/// part is not the name), as `NOT_A_MODEL` matches; None for a plain model file.
+pub fn drafter_kind(file: &str) -> Option<DrafterKind> {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    DrafterKind::ALL
+        .into_iter()
+        .find(|k| name.contains(k.keyword()))
+}
+
+/// The host and branch of the one URL shape this code builds and reads.
+const RESOLVE_PREFIX: &str = "https://huggingface.co/";
+
+/// A repository id or a file name that is not a plain one: the URL or the path
+/// is never built from it. The caller refuses with its own key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsafeLocation;
+
+/// A repository id `valid_repo_id` holds and a file `safe_repo_path` holds that
+/// ends `.gguf`: the pair a URL or a projector path is built from.
+fn safe_pair(repo: &str, file: &str) -> bool {
+    valid_repo_id(repo) && safe_repo_path(file) && file.ends_with(".gguf")
+}
+
+/// The URL of `file` in `repo` on `main`: the fixed host, and each path segment
+/// of the file percent-encoded (RFC 3986 unreserved characters kept).
+pub fn resolve_url(repo: &str, file: &str) -> Result<String, UnsafeLocation> {
+    if !safe_pair(repo, file) {
+        return Err(UnsafeLocation);
+    }
+    let path: Vec<String> = file.split('/').map(percent_encode).collect();
+    Ok(format!(
+        "{RESOLVE_PREFIX}{repo}/resolve/main/{}",
+        path.join("/")
+    ))
+}
+
+/// The repository and the file of a URL `resolve_url` builds, and of no other:
+/// the URL must rebuild to the same text byte for byte.
+pub fn parse_resolve_url(url: &str) -> Result<(String, String), UnsafeLocation> {
+    let rest = url.strip_prefix(RESOLVE_PREFIX).ok_or(UnsafeLocation)?;
+    let parts: Vec<&str> = rest.splitn(5, '/').collect();
+    let (org, name, res, main, file) = match parts[..] {
+        [a, b, c, d, e] => (a, b, c, d, e),
+        _ => return Err(UnsafeLocation),
+    };
+    if res != "resolve" || main != "main" {
+        return Err(UnsafeLocation);
+    }
+    let file = percent_decode(file).ok_or(UnsafeLocation)?;
+    let repo = format!("{org}/{name}");
+    if resolve_url(&repo, &file)? != url {
+        return Err(UnsafeLocation);
+    }
+    Ok((repo, file))
+}
+
+/// The text of a percent-encoded string; None when a `%` is not followed by two
+/// hex digits or the bytes are not UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut bytes = s.bytes();
+    while let Some(b) = bytes.next() {
+        if b == b'%' {
+            let (hi, lo) = (bytes.next()?, bytes.next()?);
+            let digit = |c: u8| char::from(c).to_digit(16);
+            out.push((digit(hi)? * 16 + digit(lo)?) as u8);
+        } else {
+            out.push(b);
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Where a projector of `repo` and `file` lands under the node's models folder:
+/// `mmprojs/<org>/<repo>/<file>`, the layout `pai`'s download keeps, so two
+/// repositories' projectors of one name land apart.
+pub fn projector_dest(
+    models_dir: &Path,
+    repo: &str,
+    file: &str,
+) -> Result<PathBuf, UnsafeLocation> {
+    if !safe_pair(repo, file) {
+        return Err(UnsafeLocation);
+    }
+    let (org, name) = repo.split_once('/').ok_or(UnsafeLocation)?;
+    Ok(models_dir.join("mmprojs").join(org).join(name).join(file))
+}
+
 /// One main-model choice: its shard(s), total size, quant tag, and the sidecars
 /// llama.cpp would pair with it.
 #[derive(Debug, Clone, PartialEq)]

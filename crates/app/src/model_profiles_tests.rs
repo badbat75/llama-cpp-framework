@@ -753,6 +753,12 @@ fn full_model_profile() -> ModelProfile {
         placement_note: "estimated at download for a 32k context; a = b".into(),
         load_on_startup: true,
         mmproj: r"E:\mmprojs\clip.gguf".into(),
+        // Set on purpose: the round-trip must read `true` back, the one value
+        // the render writes. A projector URL with it is refused by the manager;
+        // this fixture only pins the render.
+        no_mmproj: true,
+        // A projector URL of a repository: the text is clean (no `#` or `;`).
+        mmproj_url: "https://huggingface.co/org/repo/resolve/main/clip-F16.gguf".into(),
         mmproj_offload: Some(false),
         mmproj_device: "ROCm1".into(),
         image_min_tokens: Some(1024),
@@ -926,7 +932,7 @@ fn full_model_profile_round_trips_through_ini() {
         !sections[0]
             .keys
             .keys()
-            .any(|k| k.contains("url") || k.contains("placement")),
+            .any(|k| k == "url" || k.contains("placement")),
         "the project URL and the placement note must never become keys llama-server would refuse"
     );
 }
@@ -1910,4 +1916,64 @@ fn no_host_and_embeddings_read_by_the_plain_flag_rule() {
     assert!(p.no_host && p.embeddings);
     let q = read_keys(&[("no-host", "off"), ("embeddings", "0")]);
     assert!(!q.no_host && !q.embeddings);
+}
+
+// ── 19c-K1: `no-mmproj` and `mmproj-url` (ARCHITECTURE.md "(11)", (b)) ──────
+
+/// Failure path first: `no-mmproj` reads `true` only as `true`; absent or
+/// `false` is off, so a profile that never named it keeps the automatic
+/// projector download.
+#[test]
+fn k1_no_mmproj_reads_on_only_for_true() {
+    assert!(read_keys(&[("no-mmproj", "true")]).no_mmproj);
+    assert!(!read_keys(&[("no-mmproj", "false")]).no_mmproj);
+    assert!(!read_keys(&[]).no_mmproj);
+}
+
+#[test]
+fn k1_mmproj_url_reads_its_value() {
+    let url = "https://huggingface.co/org/repo/resolve/main/clip-F16.gguf";
+    assert_eq!(read_keys(&[("mmproj-url", url)]).mmproj_url, url);
+    assert_eq!(read_keys(&[]).mmproj_url, "");
+}
+
+/// The render writes `no-mmproj = true` only when it is set: a profile that
+/// does not set it renders no such key at all, so a `pai` save keeps the
+/// model's own automatic projector.
+#[test]
+fn k1_render_writes_no_mmproj_only_when_set() {
+    let has = |text: &str, line: &str| text.lines().any(|l| l.trim() == line);
+    let plain = render_section(&ModelProfile {
+        id: "m".into(),
+        ..ModelProfile::default()
+    });
+    assert!(
+        !plain
+            .lines()
+            .any(|l| l.trim_start().starts_with("no-mmproj")),
+        "an unset no-mmproj renders no key"
+    );
+    let set = render_section(&ModelProfile {
+        id: "m".into(),
+        no_mmproj: true,
+        ..ModelProfile::default()
+    });
+    assert!(has(&set, "no-mmproj = true"), "{set}");
+}
+
+/// The render writes `mmproj-url` beside `mmproj` when it is set, and reads it
+/// back as the same text.
+#[test]
+fn k1_render_writes_mmproj_url_and_reads_it_back() {
+    let url = "https://huggingface.co/org/repo/resolve/main/clip-F16.gguf";
+    let text = render_section(&ModelProfile {
+        id: "m".into(),
+        mmproj_url: url.into(),
+        ..ModelProfile::default()
+    });
+    let keys = ini::parse_sections(&text)
+        .first()
+        .cloned()
+        .expect("the rendered section");
+    assert_eq!(keys.keys.get("mmproj-url").map(String::as_str), Some(url));
 }

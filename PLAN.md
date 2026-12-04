@@ -129,6 +129,14 @@ windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed 
 ### 19. A web UI defect the user met on 2026-12-04
 
 Reported by the user after 38F's deploy, to fix right after DL1 (two more that day: Save not enabled after a Hugging Face pick on the create form, the expected state of a just-created profile, user; 19b, the tag suggestions left open after a confirm, closed 2026-12-04):
+- **19d.** (User, 2026-12-04; before 19c's K2, since it loses work.) Two model profile pages open at once:
+  once one saves, the other can no longer save and loses its unsaved edits. Each save checks its own
+  section's revision, but the whole `models.ini` text goes to the manager as a compare and swap, so (suspected, to confirm) a
+  save of another section makes it fail. Done when a save of one profile does not refuse a save of
+  another whose own section did not change (re-read and re-apply), a real conflict (the same section
+  changed elsewhere) keeps the page's edits on screen with the refusal, and the same holds for the
+  instance profile entry pages (`instance-profiles.ini`). Tester reproduces first; designer for the
+  conflict state if the page changes.
 - **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) When the main model
   comes from a Hugging Face repo, the MMProj and Draft model pickers offer that repo's own files. User's
   choices (questionnaire, same day): projector None means really none (`no-mmproj = true`); a free pick
@@ -136,9 +144,10 @@ Reported by the user after 38F's deploy, to fix right after DL1 (two more that d
   separate small models of the repo; the instance profile entry's vision rows count a repo projector, in
   19c. Design: ARCHITECTURE.md (11), option B (`mmproj-url` bound to a derived `mmproj` path by the
   manager, no patch; the default the user may still change to C, a patched key), brief 40 (to revise to
-  (11) before 19c-F). Slices: 19c-K1 (core and manager: URL, path and drafter-kind functions, key lists,
+  (11) before 19c-F). Slices: 19c-K1 built 2026-12-04 (core and manager: URL, path and drafter-kind functions, key lists,
   the binding rule, `pai`'s fields), K2 (the listing's `projectors`, `drafters`, `sidecars.drafter`), K3
-  (the bff save checks), K4 (`pai`'s readers: `--delete-files`, `gguf.rs`, the bench draft-off), F (the web,
+  (the bff save checks; also from K1's review: the aliased projector-off switches through `bool_value`, the
+  test-only `projector_binding` wrapper removed, a pin that `mtp` inside a model name means a drafter), K4 (`pai`'s readers: `--delete-files`, `gguf.rs`, the bench draft-off), F (the web,
   with the designer's two DL1 notes: the projector note in the control column, 16 px after a radio group),
   R (one real load on this node: the user's GPU go-ahead). Done when each pick saves, renders and loads.
 

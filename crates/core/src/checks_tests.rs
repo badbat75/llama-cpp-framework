@@ -1280,12 +1280,11 @@ fn web_model_profile_keys_exclude_the_four_and_hold_the_named_ones() {
     // model file on the web", pinned by
     // `the_model_source_keys_are_on_the_web`).
     // `mmproj` and `model-draft` moved with 38K (38 K.1: `k1_...`).
-    for key in ["spec-type", "moe-cache-mib"] {
-        assert!(
-            !WEB_MODEL_PROFILE_KEYS.contains(&key),
-            "{key} is the configurator's to write, not the web's"
-        );
-    }
+    let key = "moe-cache-mib";
+    assert!(
+        !WEB_MODEL_PROFILE_KEYS.contains(&key),
+        "{key} is the configurator's to write, not the web's"
+    );
     // One key of the sampling card and one of the context card: a list that
     // holds none of the table's keys is no list.
     for key in ["min-p", "ctx-size"] {
@@ -3089,5 +3088,169 @@ mod ns1 {
                 assert!(text.contains(v.as_str()), "{key}: {text:?} lacks {v}");
             }
         }
+    }
+}
+
+// ── 19c-K1: the projector and the drafter keys of a repository (ARCHITECTURE.md
+// "(11)", (b)): `no-mmproj` and `mmproj-url` are the web's and stay in the model
+// profile; `spec-type` moves to the web's list with the repository draft (d).
+
+#[test]
+fn k1_projector_keys_are_on_the_web_and_stay_in_the_model_profile() {
+    for key in ["no-mmproj", "mmproj-url"] {
+        assert!(
+            WEB_MODEL_PROFILE_KEYS.contains(&key),
+            "{key} is written by the web"
+        );
+        assert!(
+            MODEL_PROFILE_STAY_KEYS.contains(&key),
+            "{key} is what is loaded, not where: it stays in the model profile"
+        );
+    }
+}
+
+#[test]
+fn k1_spec_type_is_the_web_s_key_now() {
+    assert!(
+        WEB_MODEL_PROFILE_KEYS.contains(&"spec-type"),
+        "spec-type is written by the web with a repository draft"
+    );
+    assert!(
+        !MODEL_PROFILE_KEYS_NOT_ON_WEB.contains(&"spec-type"),
+        "spec-type is no longer the configurator's alone"
+    );
+}
+
+/// `mmproj-url` is free text: a `#` or a `;` would be cut as an inline comment
+/// on reload, so a URL that carries one is refused like `mmproj`.
+#[test]
+fn k1_mmproj_url_takes_no_comment_marker() {
+    assert_eq!(
+        model_profiles(&section(
+            "m",
+            "mmproj-url = https://huggingface.co/a/b/resolve/main/x.gguf#x\n"
+        )),
+        Err(refusal("comment-markers", &["mmproj-url"])),
+    );
+}
+
+// ── 19c-K1 round 2: the projector binding (ARCHITECTURE.md "(11)", (b)) ─────
+
+const K1_URL: &str = "https://huggingface.co/org/repo/resolve/main/mmproj-F16.gguf";
+
+/// The projector path the node derives for `K1_URL` under `models`.
+fn k1_derived() -> String {
+    std::path::Path::new("models")
+        .join("mmprojs")
+        .join("org")
+        .join("repo")
+        .join("mmproj-F16.gguf")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn k1_binding(lines: &str) -> Result<(), Refusal> {
+    projector_binding(
+        &format!("[qwen]\nmodel = /m/x.gguf\n{lines}"),
+        std::path::Path::new("models"),
+    )
+}
+
+/// Failure path: `no-mmproj = true` beside a projector is refused under its own
+/// key, `model-profile-projector-off`, naming the projector value.
+#[test]
+fn k1_no_mmproj_beside_a_projector_is_projector_off() {
+    let derived = k1_derived();
+    assert_eq!(
+        k1_binding(&format!("no-mmproj = true\nmmproj = {derived}\n")),
+        Err(refusal("model-profile-projector-off", &[&derived])),
+    );
+    assert_eq!(
+        k1_binding(&format!("no-mmproj = true\nmmproj-url = {K1_URL}\n")),
+        Err(refusal("model-profile-projector-off", &[K1_URL])),
+    );
+}
+
+/// `no-mmproj` takes `true` or `false`; any other value is `not-one-of` naming
+/// the key, the same refusal `bool_value` gives every boolean key.
+#[test]
+fn k1_no_mmproj_takes_only_true_or_false() {
+    for v in ["maybe", "2"] {
+        assert_eq!(
+            k1_binding(&format!("no-mmproj = {v}\n")),
+            Err(refusal("not-one-of", &["no-mmproj", v, "true, false"])),
+            "no-mmproj = {v}"
+        );
+    }
+    assert_eq!(k1_binding("no-mmproj = false\n"), Ok(()));
+}
+
+/// llama.cpp's preset reader (`common/preset.cpp` 251-261) takes the env name
+/// and every arg without its dashes, so `mmu` and `LLAMA_ARG_MMPROJ_URL` are
+/// `mmproj-url`, and `mm` and `LLAMA_ARG_MMPROJ` are `mmproj`: each is bound
+/// the same way.
+#[test]
+fn k1_a_projector_url_alias_is_bound_as_mmproj_url_is() {
+    let derived = k1_derived();
+    for key in ["mmu", "LLAMA_ARG_MMPROJ_URL"] {
+        assert_eq!(
+            k1_binding(&format!("{key} = {K1_URL}\n")),
+            Err(refusal("model-profile-bad-projector-url", &[K1_URL])),
+            "{key} with no mmproj"
+        );
+    }
+    for key in ["mm", "LLAMA_ARG_MMPROJ"] {
+        assert_eq!(
+            k1_binding(&format!("mmu = {K1_URL}\n{key} = models/clip.gguf\n")),
+            Err(refusal("model-profile-bad-projector-url", &[K1_URL])),
+            "{key} other than the derived path"
+        );
+        assert_eq!(
+            k1_binding(&format!("mmu = {K1_URL}\n{key} = {derived}\n")),
+            Ok(()),
+            "{key} with the derived path is the pair"
+        );
+    }
+}
+
+/// The off switch's aliases (`preset.cpp` 263-277 inverts a negated key;
+/// `arg.cpp` 2580-2586 names `--mmproj-auto`, `--no-mmproj`, `--no-mmproj-auto`
+/// and `LLAMA_ARG_MMPROJ_AUTO`): each one that switches the projector off beside
+/// a projector is `model-profile-projector-off`.
+#[test]
+fn k1_a_projector_off_alias_is_refused_as_no_mmproj_is() {
+    let derived = k1_derived();
+    for line in [
+        "mmproj-auto = false",
+        "no-mmproj-auto = true",
+        "LLAMA_ARG_MMPROJ_AUTO = false",
+    ] {
+        assert_eq!(
+            k1_binding(&format!("{line}\nmmproj = {derived}\n")),
+            Err(refusal("model-profile-projector-off", &[&derived])),
+            "{line}"
+        );
+    }
+}
+
+/// A URL that is not exactly the shape `resolve_url` builds is refused as the
+/// bad pair, whatever `mmproj` says: http, another host, a port, userinfo, a
+/// query. A fragment is no case here: the reader takes `#` as a comment, which
+/// the comment-markers rule refuses (`k1_mmproj_url_takes_no_comment_marker`).
+#[test]
+fn k1_a_projector_url_off_the_shape_is_a_bad_pair() {
+    let derived = k1_derived();
+    for url in [
+        "http://huggingface.co/org/repo/resolve/main/mmproj-F16.gguf",
+        "https://evil.example/org/repo/resolve/main/mmproj-F16.gguf",
+        "https://huggingface.co:443/org/repo/resolve/main/mmproj-F16.gguf",
+        "https://user@huggingface.co/org/repo/resolve/main/mmproj-F16.gguf",
+        "https://huggingface.co/org/repo/resolve/main/mmproj-F16.gguf?x=1",
+    ] {
+        assert_eq!(
+            k1_binding(&format!("mmproj-url = {url}\nmmproj = {derived}\n")),
+            Err(refusal("model-profile-bad-projector-url", &[url])),
+            "{url}"
+        );
     }
 }

@@ -30,6 +30,8 @@ pub const KEYS: &[&str] = &[
     "model-profile-name-taken",
     "model-profile-bad-source",
     "model-profile-bad-text",
+    "model-profile-bad-projector-url",
+    "model-profile-projector-off",
     "model-profile-assigned",
     "model-profile-placement-key",
     "model-profile-name-key",
@@ -142,6 +144,10 @@ impl Refusal {
             "model-profile-name-taken" => strings::fill("model-profile-name-taken", &[&v(0)]),
             "model-profile-bad-source" => strings::fill("model-profile-bad-source", &[&v(0)]),
             "model-profile-bad-text" => strings::fill("model-profile-bad-text", &[&v(0)]),
+            "model-profile-bad-projector-url" => {
+                strings::fill("model-profile-bad-projector-url", &[&v(0)])
+            }
+            "model-profile-projector-off" => strings::fill("model-profile-projector-off", &[&v(0)]),
             "model-profile-assigned" => strings::fill("model-profile-assigned", &[&v(0), &v(1)]),
             "model-profile-placement-key" => strings::fill("model-profile-placement-key", &[&v(0)]),
             "model-profile-name-key" => strings::fill("model-profile-name-key", &[&v(0)]),
@@ -351,6 +357,8 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
     "hf-file",
     // The Assets card's file picks and the draft's repository.
     "mmproj",
+    "mmproj-url",
+    "no-mmproj",
     "model-draft",
     "hf-repo-draft",
     // Resource and context card.
@@ -418,6 +426,7 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
     // The tensor placement card.
     "override-tensor",
     // Speculative decoding card.
+    "spec-type",
     "spec-draft-n-max",
     "spec-draft-p-min",
     "spec-draft-n-min",
@@ -443,7 +452,6 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
 /// key here is refused like an unknown one. A slice that enables one moves the key
 /// to [`WEB_MODEL_PROFILE_KEYS`], in the same commit as its control.
 pub const MODEL_PROFILE_KEYS_NOT_ON_WEB: &[&str] = &[
-    "spec-type",
     // The MoE keys: they need the model's facts.
     "moe-cache-mib",
 ];
@@ -515,6 +523,9 @@ pub const MODEL_PROFILE_STAY_KEYS: &[&str] = &[
     "hf-file",
     // The vision projector file: what is loaded, not where.
     "mmproj",
+    // The projector's URL and the switch off of the automatic one: what is loaded.
+    "mmproj-url",
+    "no-mmproj",
     // The draft model file: what is loaded, not where.
     "model-draft",
     // The draft model's repository: what is loaded, not where.
@@ -601,9 +612,10 @@ pub fn model_profile_int_range(key: &str) -> Option<RangeInclusive<i32>> {
 /// The model profile keys whose value is free text: a `;` or `#` in one would be cut
 /// off as an inline comment on reload, here and by llama-server alike. `hf-repo`
 /// and `hf-file` carry a repository and a file name, so they are here too.
-const MODEL_PROFILE_TEXT_KEYS: [&str; 10] = [
+const MODEL_PROFILE_TEXT_KEYS: [&str; 11] = [
     "model",
     "mmproj",
+    "mmproj-url",
     "model-draft",
     "chat-template-kwargs",
     "override-tensor",
@@ -1326,6 +1338,82 @@ fn model_profile_section(s: &RawSection, known: &[&RawSection]) -> Result<(), Re
     model_profile_values(|key| s.get(key))?;
     let moe = s.get("moe-cache-mib").and_then(|v| ini::parse_int(&v));
     moe_cache_split(moe, &s.get("split-mode").unwrap_or_default())
+}
+
+/// The projector keys llama.cpp's preset reader takes: each arg without its dashes,
+/// and its env name (`common/preset.cpp` 251-261). Spelled once, here.
+const PROJECTOR_KEYS: [&str; 3] = ["mmproj", "mm", "LLAMA_ARG_MMPROJ"];
+const PROJECTOR_URL_KEYS: [&str; 3] = ["mmproj-url", "mmu", "LLAMA_ARG_MMPROJ_URL"];
+
+/// The non-empty values of `keys` in `s` (the reader keeps the last of each key;
+/// every one is judged here).
+fn values_of(s: &RawSection, keys: &[&str]) -> Vec<String> {
+    keys.iter()
+        .filter_map(|k| s.get(k))
+        .filter(|v| !v.is_empty())
+        .collect()
+}
+
+/// Whether `s` switches llama.cpp's automatic projector off: `no-mmproj = true`,
+/// `mmproj-auto = false` and its spellings (`arg.cpp` 2580-2586). The env name of
+/// the negated flag is taken as off whatever its value (the reader does not invert it).
+fn projector_off(s: &RawSection) -> bool {
+    s.get("no-mmproj").as_deref() == Some("true")
+        || s.get("mmproj-auto").as_deref() == Some("false")
+        || s.get("no-mmproj-auto").as_deref() == Some("true")
+        || s.get("LLAMA_ARG_MMPROJ_AUTO").as_deref() == Some("false")
+        || s.get("LLAMA_ARG_NO_MMPROJ_AUTO").is_some()
+}
+
+/// One section's projector rule (ARCHITECTURE.md "(11)", (b)): `no-mmproj` is a
+/// bool, no projector comes with the off switch, and each projector URL comes
+/// with exactly the `mmproj` the node derives for it (`projector_dest` under
+/// `models_dir`).
+fn projector_section(s: &RawSection, models_dir: &std::path::Path) -> Result<(), Refusal> {
+    if let Some(v) = s.get("no-mmproj") {
+        bool_value("no-mmproj", &v)?;
+    }
+    let projectors = values_of(s, &PROJECTOR_KEYS);
+    let urls = values_of(s, &PROJECTOR_URL_KEYS);
+    if projector_off(s) {
+        if let Some(v) = projectors.first().or(urls.first()) {
+            return Err(Refusal::new("model-profile-projector-off", &[v]));
+        }
+    }
+    for url in &urls {
+        let derived = crate::hf::parse_resolve_url(url)
+            .ok()
+            .and_then(|(repo, file)| crate::hf::projector_dest(models_dir, &repo, &file).ok());
+        let bound = derived.is_some_and(|d| {
+            !projectors.is_empty()
+                && projectors
+                    .iter()
+                    .all(|p| std::path::Path::new(p) == d.as_path())
+        });
+        if !bound {
+            return Err(Refusal::new("model-profile-bad-projector-url", &[url]));
+        }
+    }
+    Ok(())
+}
+
+/// [`projector_binding_changes`] on every section of `text`.
+pub fn projector_binding(text: &str, models_dir: &std::path::Path) -> Result<(), Refusal> {
+    projector_binding_changes(text, "", models_dir)
+}
+
+/// The projector rule on the sections of `new` that `old` (the pool on disk) does
+/// not hold unchanged: a stale pair left by an earlier save blocks no other section.
+pub fn projector_binding_changes(
+    new: &str,
+    old: &str,
+    models_dir: &std::path::Path,
+) -> Result<(), Refusal> {
+    let old = raw_sections(old);
+    raw_sections(new)
+        .iter()
+        .filter(|s| !unchanged_in(s, &old))
+        .try_for_each(|s| projector_section(s, models_dir))
 }
 
 /// The model profile rules on the sections of `new` that `changed` picks, the id

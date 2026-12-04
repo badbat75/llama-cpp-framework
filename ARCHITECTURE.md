@@ -3836,7 +3836,7 @@ files; the instance profile entry's vision rows count a repo projector. This rep
 C is the cleaner wire if the user would rather carry a patch). `resolve/main` follows the branch the
 way `hf-repo` follows its refs (preference; a commit would pin the file).
 
-**(b) Keys and the manager's rules (every write path: `check_contents` and `set_model_profile`).**
+**(b) Keys and the manager's rules (every write path of the pool: `write_file` and `create_model_profile`, both through `check_contents`; judged on the sections the write changes, `unchanged_in` against the file on disk, so a pair left stale by a `[Node] ModelsDir` change blocks no other save).**
 - `no-mmproj` (`true` or absent; `true`/`false` read) and `mmproj-url` join `WEB_MODEL_PROFILE_KEYS`
   and `MODEL_PROFILE_STAY_KEYS`; `mmproj-url` joins `MODEL_PROFILE_TEXT_KEYS`; `spec-type` moves from
   `MODEL_PROFILE_KEYS_NOT_ON_WEB` to `WEB_MODEL_PROFILE_KEYS` (the web writes it with a repo draft

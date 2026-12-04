@@ -1746,6 +1746,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// it. `judge_placement` is [`PLACEMENT_JUDGE`] for the save of a pool, and
     /// [`PLACEMENT_SKIP`] for the create and the delete, which judge the
     /// section they write and leave the sections they do not.
+    /// K1 (ARCHITECTURE.md "(11)", (b)): the projector rule on the sections of a
+    /// pool write that change the pool on disk, the node's models folder the root
+    /// of the derived paths.
+    fn check_projectors(&self, contents: &str) -> Result<(), pai_core::checks::Refusal> {
+        let old = std::fs::read_to_string(crate::paths::engine_config_dir().join("models.ini"))
+            .unwrap_or_default();
+        pai_core::checks::projector_binding_changes(
+            contents,
+            &old,
+            std::path::Path::new(&self.models_dir()),
+        )
+    }
+
     fn check_and_write(
         &self,
         file: &ConfigFile,
@@ -1762,6 +1775,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             ConfigFile::ModelsDisabled => contents,
         };
+        if matches!(file, ConfigFile::Models) {
+            self.check_projectors(contents)
+                .map_err(ManagerError::Invalid)?;
+        }
         check_contents(file, contents, judge_model_files, judge_placement)
             .map_err(ManagerError::Invalid)?;
         if let ConfigFile::ServerProfile(id) = file {
@@ -1968,6 +1985,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // file, its devices and its memory are judged when an entry lists
         // it). A render pass here would rewrite renders this call has no
         // part in.
+        self.check_projectors(&after)
+            .map_err(ManagerError::Invalid)?;
         check_contents(
             &ConfigFile::Models,
             &after,

@@ -326,3 +326,176 @@ fn quants_come_one_per_model_file_ordered_by_bits() {
     assert_eq!(quants_of(&paths), ["Q4_K_M", "Q8_0", "BF16", "model"]);
     assert!(quants_of(&["mmproj-F16.gguf"]).is_empty());
 }
+
+// ── 19c-K1: the projector and the drafter of a repository (ARCHITECTURE.md
+// "(11) The projector and the draft from the main model's repo") ──────────
+
+/// Failure path first: a repository id or a file that is not a plain one is
+/// refused before any URL or path is built from it.
+#[test]
+fn k1_resolve_url_refuses_an_unsafe_repo_or_file() {
+    for repo in [
+        "",
+        "org",
+        "org/repo/extra",
+        "../repo",
+        "org/..",
+        "org/repo?q=1",
+        "org/re po",
+        "org/rep:o",
+        "org//repo",
+        "org/.repo",
+    ] {
+        assert!(
+            resolve_url(repo, "mmproj-F16.gguf").is_err(),
+            "repo {repo:?} is refused"
+        );
+    }
+    for file in [
+        "",
+        "../m.gguf",
+        "sub/../m.gguf",
+        "/m.gguf",
+        "a//m.gguf",
+        "a\\m.gguf",
+        "C:m.gguf",
+        "m.gguf\n",
+    ] {
+        assert!(
+            resolve_url("org/repo", file).is_err(),
+            "file {file:?} is refused"
+        );
+    }
+}
+
+/// The URL is the fixed host, the `resolve/main` branch and the two values,
+/// each path segment percent-encoded with the RFC 3986 unreserved set kept.
+#[test]
+fn k1_resolve_url_is_the_fixed_resolve_main_url() {
+    assert_eq!(
+        resolve_url("org/repo", "mmproj-F16.gguf").ok().as_deref(),
+        Some("https://huggingface.co/org/repo/resolve/main/mmproj-F16.gguf")
+    );
+    assert_eq!(
+        resolve_url("org/repo", "a+b c.gguf").ok().as_deref(),
+        Some("https://huggingface.co/org/repo/resolve/main/a%2Bb%20c.gguf")
+    );
+}
+
+/// The shape `resolve_url` builds is the only one `parse_resolve_url` takes:
+/// parsing what was built gives back the repository and the file.
+#[test]
+fn k1_parse_resolve_url_round_trips_what_resolve_url_builds() {
+    for (repo, file) in [
+        ("org/repo", "mmproj-F16.gguf"),
+        ("org/repo", "sub dir/clip v2.gguf"),
+    ] {
+        let url = resolve_url(repo, file).expect("a safe pair builds");
+        assert_eq!(
+            parse_resolve_url(&url).expect("what resolve_url built parses"),
+            (repo.to_string(), file.to_string()),
+            "{url}"
+        );
+    }
+}
+
+/// A projector URL is refused unless it is exactly the shape `resolve_url`
+/// builds: https, huggingface.co, no port, userinfo, query or fragment, no
+/// dot segment, no encoded `/`, a `.gguf` file, and the canonical encoding.
+#[test]
+fn k1_parse_resolve_url_refuses_every_other_shape() {
+    for url in [
+        "http://huggingface.co/org/repo/resolve/main/m.gguf",
+        "https://evil.example/org/repo/resolve/main/m.gguf",
+        "https://huggingface.co:443/org/repo/resolve/main/m.gguf",
+        "https://user@huggingface.co/org/repo/resolve/main/m.gguf",
+        "https://huggingface.co/org/repo/resolve/main/m.gguf?x=1",
+        "https://huggingface.co/org/repo/resolve/main/m.gguf#f",
+        "https://huggingface.co/org/repo/resolve/main/../m.gguf",
+        "https://huggingface.co/org/repo/resolve/main/a%2Fb.gguf",
+        "https://huggingface.co/org/repo/resolve/main/m.bin",
+        "https://huggingface.co/org/repo/resolve/main/m%41.gguf",
+        "https://huggingface.co/org/repo/resolve/dev/m.gguf",
+        "https://huggingface.co/org/repo/blob/main/m.gguf",
+        "https://huggingface.co/org/repo/resolve/main/",
+        " https://huggingface.co/org/repo/resolve/main/m.gguf",
+    ] {
+        assert!(parse_resolve_url(url).is_err(), "{url} is refused");
+    }
+}
+
+/// The projector's own path: the models folder, then `mmprojs`, the org and
+/// the repo, the file last, where `pai`'s download layout puts a projector.
+#[test]
+fn k1_projector_dest_is_under_mmprojs_by_org_and_repo() {
+    let dest = projector_dest(
+        std::path::Path::new("models"),
+        "org/repo",
+        "mmproj-F16.gguf",
+    )
+    .expect("a safe pair has a path");
+    assert_eq!(
+        dest,
+        std::path::Path::new("models")
+            .join("mmprojs")
+            .join("org")
+            .join("repo")
+            .join("mmproj-F16.gguf")
+    );
+}
+
+/// Two repositories' projectors of one file name get two paths: the flat name
+/// llama.cpp's own `mmproj-url` download would give them is what this avoids.
+#[test]
+fn k1_projector_dest_keeps_two_repos_same_named_projectors_apart() {
+    let models = std::path::Path::new("models");
+    let a = projector_dest(models, "org/one", "mmproj-F16.gguf").expect("a path");
+    let b = projector_dest(models, "org/two", "mmproj-F16.gguf").expect("a path");
+    assert_ne!(a, b);
+}
+
+/// An unsafe pair has no projector path either.
+#[test]
+fn k1_projector_dest_refuses_an_unsafe_pair() {
+    let models = std::path::Path::new("models");
+    assert!(projector_dest(models, "../repo", "mmproj-F16.gguf").is_err());
+    assert!(projector_dest(models, "org/repo", "../m.gguf").is_err());
+}
+
+/// Failure path first: a plain model file is no drafter at all.
+#[test]
+fn k1_drafter_kind_is_none_for_a_plain_model() {
+    assert_eq!(drafter_kind("Qwen3-27B-Q8_0.gguf"), None);
+}
+
+/// Each drafter keyword gives its kind, and the kind its `--spec-type`:
+/// the four drafter kinds of llama.cpp, Eagle3 included.
+#[test]
+fn k1_drafter_kind_maps_each_keyword_to_its_spec_type() {
+    for (file, spec) in [
+        ("mtp-Qwen3-27B.gguf", "draft-mtp"),
+        ("dflash-Qwen3-27B.gguf", "draft-dflash"),
+        ("dspark-Qwen3-27B.gguf", "draft-dspark"),
+        ("eagle3-Qwen3-27B.gguf", "draft-eagle3"),
+    ] {
+        assert_eq!(
+            drafter_kind(&format!("mtps/{file}")).map(DrafterKind::spec_type),
+            Some(spec),
+            "{file}"
+        );
+    }
+}
+
+/// The drafter's keyword is matched anywhere in the file name, as llama.cpp's
+/// `is_model_file` and the `NOT_A_MODEL` list do, not only at its start.
+#[test]
+fn k1_drafter_kind_matches_the_keyword_anywhere_in_the_name() {
+    assert_eq!(
+        drafter_kind("Qwen3-27B-mtp-Q8_0.gguf").map(DrafterKind::spec_type),
+        Some("draft-mtp")
+    );
+    assert_eq!(
+        drafter_kind("Qwen3-27B-dflash-Q4_K_M.gguf").map(DrafterKind::spec_type),
+        Some("draft-dflash")
+    );
+}

@@ -119,6 +119,12 @@ pub struct ModelProfile {
     /// in advance (`check_startup_count`).
     pub load_on_startup: bool,
     pub mmproj: String,
+    /// `no-mmproj = true`: no projector, the automatic one of the model's repository
+    /// switched off. Only `true` is on.
+    pub no_mmproj: bool,
+    /// The projector's URL in the model's repository (`mmproj-url`); the node derives
+    /// the `mmproj` path it lands in (`checks::projector_binding`).
+    pub mmproj_url: String,
     /// GPU-offload the multimodal projector, the mmproj/CLIP image encoder
     /// (--mmproj-offload / --no-mmproj-offload). None/true = llama.cpp's default
     /// (offloaded). Note WHICH GPU is not this flag's business: since v0.4.1
@@ -696,6 +702,8 @@ impl Default for ModelProfile {
             placement_note: String::new(),
             load_on_startup: false,
             mmproj: String::new(),
+            no_mmproj: false,
+            mmproj_url: String::new(),
             mmproj_offload: Some(true),
             mmproj_device: String::new(),
             image_min_tokens: None,
@@ -803,6 +811,8 @@ impl ModelProfile {
                 .get("load-on-startup")
                 .is_some_and(|v| flags::load_on_startup_on(v)),
             mmproj: get("mmproj"),
+            no_mmproj: k.get("no-mmproj").is_some_and(|v| v.as_str() == "true"),
+            mmproj_url: get("mmproj-url"),
             mmproj_offload: flag("mmproj-offload"),
             mmproj_device: get("mmproj-device"),
             image_min_tokens: k.get("image-min-tokens").and_then(|v| ini::parse_int(v)),
@@ -1509,6 +1519,7 @@ pub(crate) fn validate_for_save(model_profile: &ModelProfile) -> io::Result<()> 
         ("hf-repo", &model_profile.hf_repo),
         ("hf-file", &model_profile.hf_file),
         ("mmproj", &model_profile.mmproj),
+        ("mmproj-url", &model_profile.mmproj_url),
         ("model-draft", &model_profile.model_draft),
         ("chat-template-kwargs", &model_profile.chat_template_kwargs),
         ("override-tensor", &model_profile.override_tensor),
@@ -1849,6 +1860,10 @@ pub fn render_section(p: &ModelProfile) -> String {
     }
     out.push_str("\r\n; Sub-model paths\r\n");
     emit_str(&mut out, "mmproj", &p.mmproj);
+    emit_str(&mut out, "mmproj-url", &p.mmproj_url);
+    if p.no_mmproj {
+        out.push_str("no-mmproj = true\r\n");
+    }
     out.push_str(
         "; mmproj-offload = false keeps the image encoder on CPU. It is NOT placed by\r\n",
     );
