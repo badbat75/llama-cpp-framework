@@ -428,6 +428,8 @@ export function TagsField({
               then: () => {
                 setOpen(false)
                 setDraft('')
+                setListOpen(false)
+                setActive(null)
                 setStatus(t('instance-tag-added', tag))
               },
             }

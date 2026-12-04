@@ -126,6 +126,15 @@ UL0's restart, which also installs that unit. User's choices the same day: syste
 windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed and dropped), no
 `MemorySwapMax=0`, the check folded into UL0).
 
+### 19. A web UI defect the user met on 2026-12-04
+
+Reported by the user after 38F's deploy, to fix right after DL1 (two more that day: Save not enabled after a Hugging Face pick on the create form, the expected state of a just-created profile, user; 19b, the tag suggestions left open after a confirm, closed 2026-12-04):
+- **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) The MMProj and
+  Draft model pickers offer files of other repositories but not the projector or draft files of the main
+  model's own Hugging Face repository. When the main model comes from a repository, its own mmproj and
+  draft files are offered first. Designer first (and the architect if the save's keys change: llama.cpp's
+  `-hf` already fetches a repository's projector unless told not to; check what it does for drafts).
+
 ### 18. `pai model-profile download` refuses the engine's first state
 
 Built 2026-12-02: the cause was the child's role variable, not the state order. llama.cpp v1.1.0
