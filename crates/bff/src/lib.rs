@@ -78,6 +78,7 @@ pub const HF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 /// `PUT /api/instances/{id}/label`, the instance writes `POST /api/instances`
 /// and `DELETE /api/instances/{id}`, its profile `PUT /api/instances/{id}/profile`
 /// and its address `PUT /api/instances/{id}/address` (`instances::routes`), the
+/// Hugging Face search `GET /api/hf/search` (`hf::routes`), the
 /// web UI's page at
 /// `/` and its
 /// files under `/assets/`, and the model-profile list at `GET /api/profiles/model`.

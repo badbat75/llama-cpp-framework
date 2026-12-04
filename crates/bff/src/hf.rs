@@ -67,6 +67,24 @@ const CACHE_REPOS: usize = 64;
 /// the answer is 429 `hf-busy`.
 const MAX_CALLS: usize = 2;
 
+/// The most searches (`GET /api/hf/search`) that run at once, a pool apart
+/// from the listings' (ARCHITECTURE.md "(10)").
+const MAX_SEARCHES: usize = 2;
+
+/// How long a search's answer is kept, and how many are (per `(q, sort)`).
+const SEARCH_WINDOW: Duration = Duration::from_secs(10 * 60);
+const SEARCH_ENTRIES: usize = 32;
+
+/// The node-wide bound on searches that reach Hugging Face: this many per
+/// [`RATE_WINDOW`], cache hits not counted.
+const RATE_MAX: usize = 100;
+const RATE_WINDOW: Duration = Duration::from_secs(300);
+
+/// The rows asked of Hugging Face: one more than the 30 answered, so a 31st
+/// row says there are more.
+const SEARCH_LIMIT: usize = 31;
+const SEARCH_ANSWERED: usize = 30;
+
 /// The longest a listing waits for the record's token from the manager.
 const HF_TOKEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -252,6 +270,16 @@ impl Refused {
         )
     }
 
+    /// The search's `q` or `sort` is one the route refuses.
+    fn search_invalid() -> Self {
+        Self::with(StatusCode::BAD_REQUEST, "hf-search-invalid", Vec::new())
+    }
+
+    /// The node-wide window of searches is full, or Hugging Face said 429.
+    fn rate_limited() -> Self {
+        Self::with(StatusCode::TOO_MANY_REQUESTS, "hf-rate-limited", Vec::new())
+    }
+
     /// [`MAX_CALLS`] listings are already running.
     fn busy() -> Self {
         Self::with(StatusCode::TOO_MANY_REQUESTS, "hf-busy", Vec::new())
@@ -317,6 +345,12 @@ struct Tree {
     files: Vec<RepoFile>,
 }
 
+/// One search's answered document, with the moment it was read.
+struct CachedSearch {
+    at: Instant,
+    rows: serde_json::Value,
+}
+
 /// One repo's tree, with the moment it was read.
 struct Cached {
     at: Instant,
@@ -342,6 +376,10 @@ pub(crate) struct Hf {
     token: TokenOf,
     cache: Mutex<HashMap<String, Cached>>,
     slots: Arc<tokio::sync::Semaphore>,
+    /// The searches' own pool, cache and window.
+    search_slots: Arc<tokio::sync::Semaphore>,
+    search_cache: Mutex<Vec<((String, &'static str), CachedSearch)>>,
+    search_times: Mutex<std::collections::VecDeque<Instant>>,
     /// Counts the disconnects ([`Hf::clear`]): a listing keeps its tree only
     /// when no disconnect came while it ran.
     generation: AtomicU64,
@@ -355,6 +393,9 @@ impl Hf {
             token,
             cache: Mutex::new(HashMap::new()),
             slots: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
+            search_slots: Arc::new(tokio::sync::Semaphore::new(MAX_SEARCHES)),
+            search_cache: Mutex::new(Vec::new()),
+            search_times: Mutex::new(std::collections::VecDeque::new()),
             generation: AtomicU64::new(0),
         }
     }
@@ -412,6 +453,82 @@ impl Hf {
         Ok(tree)
     }
 
+    /// The cached rows of a search, when younger than [`SEARCH_WINDOW`].
+    fn cached_search(&self, key: &(String, &'static str)) -> Option<serde_json::Value> {
+        let now = (self.clock)();
+        let cache = self.search_cache.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = &cache.iter().find(|(k, _)| k == key)?.1;
+        (now.checked_duration_since(kept.at)
+            .is_some_and(|age| age < SEARCH_WINDOW))
+        .then(|| kept.rows.clone())
+    }
+
+    /// Keep a search's rows, in arrival order: the first in goes first once
+    /// [`SEARCH_ENTRIES`] are kept.
+    fn keep_search(&self, key: (String, &'static str), rows: &serde_json::Value) {
+        let mut cache = self.search_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|(k, _)| *k != key);
+        if cache.len() >= SEARCH_ENTRIES {
+            cache.remove(0);
+        }
+        cache.push((
+            key,
+            CachedSearch {
+                at: (self.clock)(),
+                rows: rows.clone(),
+            },
+        ));
+    }
+
+    /// Count one search that reaches Hugging Face in the node-wide window:
+    /// `false` when [`RATE_MAX`] already did within [`RATE_WINDOW`].
+    fn take_rate(&self) -> bool {
+        let now = (self.clock)();
+        let mut times = self.search_times.lock().unwrap_or_else(|e| e.into_inner());
+        while times.front().is_some_and(|at| {
+            now.checked_duration_since(*at)
+                .is_some_and(|age| age >= RATE_WINDOW)
+        }) {
+            times.pop_front();
+        }
+        if times.len() >= RATE_MAX {
+            return false;
+        }
+        times.push_back(now);
+        true
+    }
+
+    /// The rows of one search: the cache, else one GET in a blocking task
+    /// under [`crate::HF_TIMEOUT`], in the searches' own pool and window.
+    async fn search(
+        &self,
+        q: &str,
+        word: &'static str,
+        sort: pai_core::hf::SearchSort,
+    ) -> Result<serde_json::Value, Refused> {
+        let key = (q.to_string(), word);
+        if let Some(rows) = self.cached_search(&key) {
+            return Ok(rows);
+        }
+        let Ok(_permit) = Arc::clone(&self.search_slots).try_acquire_owned() else {
+            return Err(Refused::busy());
+        };
+        if !self.take_rate() {
+            return Err(Refused::rate_limited());
+        }
+        let url = pai_core::hf::search_url(&pai_core::hf::bff_endpoint(), q, SEARCH_LIMIT, sort);
+        let fetch = Arc::clone(&self.fetch);
+        let ask = tokio::task::spawn_blocking(move || search_rows(fetch.as_ref(), &url));
+        let rows = match tokio::time::timeout(crate::HF_TIMEOUT, ask).await {
+            Ok(Ok(Ok(rows))) => rows,
+            Ok(Ok(Err(refused))) => return Err(refused),
+            Ok(Err(_)) => return Err(Refused::bad_answer()),
+            Err(_) => return Err(Refused::unreachable()),
+        };
+        self.keep_search(key, &rows);
+        Ok(rows)
+    }
+
     /// The tree kept for `repo`, when it is younger than [`CACHE_WINDOW`].
     fn cached(&self, repo: &str) -> Option<Tree> {
         let now = (self.clock)();
@@ -458,15 +575,113 @@ pub(crate) fn state(fetch: Arc<dyn Fetch + Send + Sync>, clock: Clock, token: To
 /// The route of this module: `GET /api/hf/files`, gated by `sessions`, listing
 /// through `hf` (its fetch, its cache, its slots).
 pub(crate) fn routes(hf: Arc<Hf>, sessions: Arc<Sessions>) -> axum::Router {
-    axum::Router::new().route(
-        "/api/hf/files",
-        axum::routing::get(
-            move |headers: HeaderMap, query: Query<HashMap<String, String>>| {
-                let (hf, sessions) = (hf.clone(), sessions.clone());
-                files(hf, sessions, headers, query.0)
-            },
-        ),
-    )
+    let (search_hf, search_sessions) = (hf.clone(), sessions.clone());
+    axum::Router::new()
+        .route(
+            "/api/hf/files",
+            axum::routing::get(
+                move |headers: HeaderMap, query: Query<HashMap<String, String>>| {
+                    let (hf, sessions) = (hf.clone(), sessions.clone());
+                    files(hf, sessions, headers, query.0)
+                },
+            ),
+        )
+        .route(
+            "/api/hf/search",
+            axum::routing::get(
+                move |headers: HeaderMap, query: Query<HashMap<String, String>>| {
+                    let (hf, sessions) = (search_hf.clone(), search_sessions.clone());
+                    search(hf, sessions, headers, query.0)
+                },
+            ),
+        )
+}
+
+/// The answer to `GET /api/hf/search?q=<text>&sort=downloads|likes|updated`
+/// (a missing `sort` is `downloads`): 401 `session-required` with no session;
+/// 400 `hf-search-invalid` for a `q` `parse_query` refuses or another sort,
+/// nothing fetched; a `q` `parse_spec` accepts answers `spec` and no rows,
+/// nothing fetched; else the rows (at most 30, `more` when a 31st came), from
+/// the cache or one request with no token. The read asks the manager nothing.
+async fn search(
+    hf: Arc<Hf>,
+    sessions: Arc<Sessions>,
+    headers: HeaderMap,
+    query: HashMap<String, String>,
+) -> Response<Body> {
+    if sessions.current(&headers).is_none() {
+        return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    }
+    let Ok(q) = pai_core::hf::parse_query(query.get("q").map_or("", String::as_str)) else {
+        return Refused::search_invalid().response();
+    };
+    let (word, sort) = match query.get("sort").map_or("downloads", String::as_str) {
+        "downloads" => ("downloads", pai_core::hf::SearchSort::Downloads),
+        "likes" => ("likes", pai_core::hf::SearchSort::Likes),
+        "updated" => ("updated", pai_core::hf::SearchSort::LastModified),
+        _ => return Refused::search_invalid().response(),
+    };
+    let mut doc = serde_json::json!({
+        "query": q,
+        "sort": word,
+        "spec": null,
+        "repos": [],
+        "more": false,
+    });
+    if let Ok(spec) = pai_core::hf::parse_spec(&q) {
+        doc["spec"] = serde_json::json!(match spec.tag {
+            Some(tag) => format!("{}:{tag}", spec.repo),
+            None => spec.repo,
+        });
+        return axum::Json(doc).into_response();
+    }
+    match hf.search(&q, word, sort).await {
+        Ok(rows) => {
+            doc["repos"] = rows["repos"].clone();
+            doc["more"] = rows["more"].clone();
+            axum::Json(doc).into_response()
+        }
+        Err(refused) => refused.response(),
+    }
+}
+
+/// One search GET and its rows: 429 is `hf-rate-limited`, any other status
+/// but 200, a body that is no JSON array and a transport failure are the
+/// listing's refusals.
+fn search_rows(fetch: &dyn Fetch, url: &str) -> Result<serde_json::Value, Refused> {
+    let (status, body) = fetch
+        .get(url, None)
+        .map_err(|e| Refused::from_error(&e, ""))?;
+    match status {
+        200 => {}
+        429 => return Err(Refused::rate_limited()),
+        _ => return Err(Refused::bad_answer()),
+    }
+    let json: serde_json::Value = serde_json::from_str(&body).map_err(|_| Refused::bad_answer())?;
+    let mut hits = pai_core::hf::hits_from_search(&json).map_err(|_| Refused::bad_answer())?;
+    let more = hits.len() > SEARCH_ANSWERED;
+    hits.truncate(SEARCH_ANSWERED);
+    let repos: Vec<serde_json::Value> = hits
+        .iter()
+        .map(|hit| {
+            serde_json::json!({
+                "repo": hit.repo,
+                "downloads": hit.downloads,
+                "likes": hit.likes,
+                "updated": hit.updated,
+                "gated": hit.gated,
+                "params": hit.params,
+                "kind": match hit.kind {
+                    pai_core::hf::ModelKind::Dense => serde_json::json!("dense"),
+                    pai_core::hf::ModelKind::Moe => serde_json::json!("moe"),
+                    pai_core::hf::ModelKind::Unknown => serde_json::Value::Null,
+                },
+                "quants": hit.quants,
+                "mmproj": hit.mmproj,
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({ "repos": repos, "more": more }))
 }
 
 /// The save's check of a `hf-file` (slice M3b of "Choosing the model file on the
