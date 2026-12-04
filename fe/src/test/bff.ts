@@ -251,7 +251,12 @@ export const EN: Record<string, string> = {
   'api-address-in-use':
     'The instance {0} already listens on this address and port. Pick another port.',
   'api-engine-ports-invalid':
-    'The node cannot pick a port: EnginePorts in the [Node] section of manager.ini reads "{0}", which is not a port range. Write two ports from 1024 to 65535 joined by a dash, such as 23620-23699, then create again.',
+    'EnginePorts in the [Node] section of manager.ini reads "{0}", which is not a port range, so the node cannot pick a port for a new instance. Write two ports from 1024 to 65535 joined by a dash, such as 23620-23699.',
+  // Brief 36 (NS3.9): the refusals of the Settings read.
+  'api-node-listen-invalid':
+    '{0} is not an address this service can listen on. Write an IP address and a port from 1024 to 65535, such as 0.0.0.0:23601.',
+  'api-node-file-unreadable':
+    'The manager could not read {0}, so the value in use is not known.',
   'api-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
   'api-bff-port-in-use':
@@ -410,7 +415,7 @@ export const EN: Record<string, string> = {
   'server-devices-row': '{0}: {1}, {2} MiB',
   'server-devices-row-missing': "{0}: not found by this node's GPU probe",
   'server-devices-loading':
-    "Reading this node's GPUs\u2026 The first read can take half a minute.",
+    "Reading this node's GPUs… The first read can take half a minute.",
   'server-devices-failed':
     "The node's GPU list could not be read, so no GPU can be checked now. Every GPU and No GPU still work.",
   'field-error-devices-pick':
@@ -1418,6 +1423,26 @@ export const EN: Record<string, string> = {
   // Slice 13 (fe/briefs/13-node-about.md, section 2): the host in the nav, the
   // About page, and the boot state that comes with the instances list.
   'nav-about': 'About',
+  // Brief 36 (NS3): the Settings group and its Network page.
+  'nav-settings': 'Settings',
+  'nav-settings-network': 'Network',
+  'settings-network-title': 'Network',
+  'settings-loading': 'Loading the settings…',
+  'settings-failed': 'The settings could not be read.',
+  'settings-web-title': 'Web UI',
+  'settings-web-intro':
+    'The address this web UI listens on (Listen in the [Bff] section of bff.ini).',
+  'settings-gateway-title': 'Gateway',
+  'settings-gateway-intro':
+    'The address of the OpenAI-compatible gateway in front of the instances (Listen in the [Gateway] section of gateway.ini).',
+  'settings-gateway-not-installed':
+    'The gateway is not installed on this node, so it has no address.',
+  'settings-instances-title': 'Instances',
+  'settings-instances-intro':
+    'New instances take a free port from this range (EnginePorts in the [Node] section of manager.ini). An instance already outside it keeps its port.',
+  'settings-address': 'Address',
+  'settings-port-range': 'Port range',
+  'settings-default': '(default)',
   'about-title': 'About',
   // Brief 24 (LIC2): the licence and the source on the About page.
   'about-license': 'License',
@@ -2610,7 +2635,66 @@ export const HF_FLOW: Record<string, unknown> = {
   key: null,
 }
 
+/** One setting as GET /api/settings sends it (brief 36 section 2). */
+export type SettingRow = {
+  value: string | null
+  effective: string | null
+  reason: { key: string; args: string[] } | null
+}
+
+/** What GET /api/settings answers (brief 36 section 2). */
+export type SettingsBody = {
+  settings: Record<string, SettingRow>
+  gateway: { installed: boolean; enabled: boolean; state: string }
+  gatewaySource: string
+}
+
+/** Brief 36 section 2's reply: the web UI and the gateway at their file's
+ * values, the range and the models folder at their defaults. */
+export const SETTINGS: SettingsBody = {
+  settings: {
+    'web.listen': {
+      value: '0.0.0.0:23601',
+      effective: '0.0.0.0:23601',
+      reason: null,
+    },
+    'gateway.listen': {
+      value: '10.1.2.3:23600',
+      effective: '10.1.2.3:23600',
+      reason: null,
+    },
+    'node.engine-ports': {
+      value: null,
+      effective: '23620-23699',
+      reason: null,
+    },
+    'node.models-dir': {
+      value: null,
+      effective: '/var/lib/private-ai/models',
+      reason: null,
+    },
+  },
+  gateway: { installed: true, enabled: false, state: 'inactive' },
+  gatewaySource: 'manager',
+}
+
+/** `SETTINGS` with some settings replaced. */
+export function settingsWith(
+  over: Record<string, Partial<SettingRow>>,
+  extra: Partial<SettingsBody> = {},
+): SettingsBody {
+  const settings: Record<string, SettingRow> = { ...SETTINGS.settings }
+  for (const [id, row] of Object.entries(over))
+    settings[id] = { ...settings[id]!, ...row }
+  return { ...SETTINGS, ...extra, settings }
+}
+
 export type BffOptions = {
+  /**
+   * GET /api/settings (brief 36 section 2): the body to answer 200 with, or
+   * the reply. Where it names none the route rejects as an unknown one does.
+   */
+  settings?: SettingsBody | Record<string, unknown> | Answer
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
   /** POST /api/session: the reply. Default 200 `{"user":"alice"}`. */
@@ -3144,6 +3228,14 @@ export function fakeBff(options: BffOptions = {}) {
       if (typeof n === 'function' || n instanceof Response)
         return answer(n, init)
       return Promise.resolve(reply(200, n))
+    }
+    if (route === 'GET /api/settings') {
+      const v = options.settings
+      if (v === undefined)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      if (typeof v === 'function' || v instanceof Response)
+        return answer(v, init)
+      return Promise.resolve(reply(200, v))
     }
     if (route === 'GET /api/node/devices') {
       const d = options.devices

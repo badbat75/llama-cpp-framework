@@ -1121,6 +1121,7 @@ const SHELL = [
   en('nav-instance-profiles'),
   en('nav-server-profiles'),
   en('nav-model-profiles'),
+  en('nav-settings-network'),
   // Slice 13: About is the nav's last entry, so it precedes the page.
   en('nav-about'),
 ]

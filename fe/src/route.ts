@@ -6,6 +6,7 @@ export type Route =
   | { page: 'sign-in' }
   | { page: 'about' }
   | { page: 'node' }
+  | { page: 'settings-network' }
   | { page: 'model-profiles' }
   | { page: 'model-profile'; id: string }
   | { page: 'server-profiles' }
@@ -21,6 +22,7 @@ export function parseRoute(hash: string): Route {
   if (hash === '#/sign-in') return { page: 'sign-in' }
   if (hash === '#/about') return { page: 'about' }
   if (hash === '#/node') return { page: 'node' }
+  if (hash === '#/settings/network') return { page: 'settings-network' }
   if (hash === '#/profiles/model') return { page: 'model-profiles' }
   if (hash === '#/profiles/server') return { page: 'server-profiles' }
   if (hash === '#/profiles/instance') return { page: 'instance-profiles' }

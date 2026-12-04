@@ -342,7 +342,7 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
   // after the page heading: settle the nav before taking the Tab path.
   await within(nav()).findByRole('link', { name: 'coder' })
   expect(
-    tabbableNames().slice(0, 13),
+    tabbableNames().slice(0, 14),
     'the shell in 20 N.10 order with Server profiles added before Model profiles',
   ).toEqual([
     en('skip-to-content'),
@@ -358,6 +358,7 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
 })

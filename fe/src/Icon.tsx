@@ -56,6 +56,8 @@ export type IconName =
   | 'pencil'
   // 23 A4.1: the Copy address button of the instance page's Address line.
   | 'copy'
+  // 36 NS3.1: the Network link of the Settings group.
+  | 'network'
 
 /** The children of the svg, the shapes of the brief's list, in its order. */
 const SHAPES: Record<IconName, ReactNode> = {
@@ -217,6 +219,17 @@ const SHAPES: Record<IconName, ReactNode> = {
       <path d="M17 20V4" />
       <path d="m3 8 4-4 4 4" />
       <path d="M7 4v16" />
+    </>
+  ),
+  // 36 NS3.1: the Settings group's Network link. The path data is
+  // lucide-static 1.74.0 icons/network.svg.
+  network: (
+    <>
+      <rect x="16" y="16" width="6" height="6" rx="1" />
+      <rect x="2" y="16" width="6" height="6" rx="1" />
+      <rect x="9" y="2" width="6" height="6" rx="1" />
+      <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+      <path d="M12 12V8" />
     </>
   ),
   pencil: (

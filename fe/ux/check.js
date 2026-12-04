@@ -1722,6 +1722,90 @@ const STATES = [
       { selector: '.visually-hidden' },
     ],
   },
+  {
+    name: 'settings-network',
+    // Brief 36 (36 NS3.6 to NS3.8): the Network page read: three sections, one
+    // (default) mark on the range and one loopback note after the gateway's
+    // address; the Settings group is in the nav, Network its current page.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/network',
+    expect: [
+      { selector: '#page-heading', text: S['settings-network-title'] },
+      { selector: 'main h2', count: 3 },
+      { selector: 'main dl.assets', count: 3 },
+      { selector: 'main dd .muted', text: S['settings-default'], count: 1 },
+      {
+        selector: 'main p.intro',
+        text: S['instance-address-local'],
+        count: 1,
+      },
+    ],
+  },
+  {
+    name: 'settings-network-nav',
+    // 36 NS3.1, NS3.2: the Settings group with its one entry, current on the
+    // page; below 960 px the menu is opened first.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/network',
+    menu: true,
+    expect: [
+      { selector: '#nav-settings', text: S['nav-settings'] },
+      {
+        selector: 'nav a[aria-current="page"][href="#/settings/network"]',
+        count: 1,
+      },
+    ],
+  },
+  {
+    name: 'loading-settings-network',
+    // 36 NS3.5: the read held: the h1, the hidden status and the skeleton of
+    // three lines, no section yet.
+    set: 'session=admin&settings=ok&load=slow',
+    hash: '#/settings/network',
+    hold: true,
+    expect: [
+      { selector: '#page-heading', text: S['settings-network-title'] },
+      { selector: 'main .skeleton', count: 3 },
+      { selector: '[role="status"]' },
+      { selector: '.visually-hidden' },
+    ],
+  },
+  {
+    name: 'settings-network-failed',
+    // 36 NS3.11: the manager did not answer: the Message and Read again.
+    set: 'session=admin&settings=down',
+    hash: '#/settings/network',
+    expect: [
+      { selector: '#page-heading', text: S['settings-network-title'] },
+      { selector: 'main p', text: S['api-client-unavailable'] },
+      { selector: `main button:has-text("${S['read-again']}")`, count: 1 },
+    ],
+  },
+  {
+    name: 'settings-network-no-gateway',
+    // 36 NS3.10: the gateway is not installed: its sentence in place of the
+    // list, so two lists remain.
+    set: 'session=admin&settings=nogateway',
+    hash: '#/settings/network',
+    expect: [
+      { selector: 'main h2', count: 3 },
+      { selector: 'main dl.assets', count: 2 },
+      { selector: 'main p', text: S['settings-gateway-not-installed'] },
+    ],
+  },
+  {
+    name: 'settings-network-refused',
+    // 36 NS3.9: a refused range: Unknown for the value and the Notice, with
+    // the icon, after the list.
+    set: 'session=admin&settings=refused',
+    hash: '#/settings/network',
+    expect: [
+      { selector: 'main h2', count: 3 },
+      { selector: 'main .notice', count: 1 },
+      { selector: 'main .notice svg.icon', count: 1 },
+      { selector: 'main dd.muted', text: S['about-version-unknown'] },
+    ],
+  },
 ]
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -2486,7 +2570,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&names=ok&pname=short&unfitname=short',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

@@ -9,7 +9,7 @@ const table: Record<string, string> = strings
 test('35 P.7: en_US.json holds the four new port refusal keys and the changed address-in-use key with the brief’s English, word for word', () => {
   const want: Record<string, string> = {
     'api-engine-ports-invalid':
-      'The node cannot pick a port: EnginePorts in the [Node] section of manager.ini reads "{0}", which is not a port range. Write two ports from 1024 to 65535 joined by a dash, such as 23620-23699, then create again.',
+      'EnginePorts in the [Node] section of manager.ini reads "{0}", which is not a port range, so the node cannot pick a port for a new instance. Write two ports from 1024 to 65535 joined by a dash, such as 23620-23699.',
     'api-no-free-port':
       "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
     'api-bff-port-in-use':

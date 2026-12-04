@@ -481,6 +481,7 @@ test('20 N.6: no instances to show, the Nodes label, the host label and the Node
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
 })
@@ -614,6 +615,7 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
     // 24 LIC2: the page's own stops are the two links of its License and
     // Source code rows, after the shell.
@@ -656,6 +658,7 @@ test('13 N.11: the Menu button opens the nav, its links read in the same order w
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
   const about = navLinks(nav).at(-1)!

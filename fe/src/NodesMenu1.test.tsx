@@ -255,7 +255,16 @@ test('20 N.3: signed in, the nav is the Overview list, the Nodes label and its l
       (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}`,
     ),
     'the nav children in the DOM order of 20 N.3',
-  ).toEqual(['ul', 'p#nav-nodes', 'ul', 'p#nav-profiles', 'ul', 'ul'])
+  ).toEqual([
+    'ul',
+    'p#nav-nodes',
+    'ul',
+    'p#nav-profiles',
+    'ul',
+    'p#nav-settings',
+    'ul',
+    'ul',
+  ])
   const overview = nav.children[0]!
   expect(
     overview.hasAttribute('aria-labelledby'),
@@ -406,6 +415,7 @@ test('20 N.4: before the host read answers the label is "This node", and when th
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
 })
@@ -617,6 +627,7 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
   cleanup()
@@ -631,6 +642,7 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
   cleanup()
@@ -643,6 +655,7 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
 })

@@ -1,0 +1,715 @@
+// fe/src/SettingsNetwork36.test.tsx
+// Brief 36 (fe/briefs/36-settings.md), slice NS3: the Settings group in the
+// nav and the Network page at #/settings/network, read only, from one
+// GET /api/settings. "36 NS3.n" is the brief's criterion n. NS3.12 is the
+// bff's (Rust) and is not here; the nav-order lists of the other suites, which
+// the brief's Ripple names, are amended in their own files.
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import App from './App.tsx'
+import {
+  arrived,
+  en,
+  fakeBff,
+  held,
+  navigate,
+  quiet,
+  reply,
+  SETTINGS,
+  settingsWith,
+  startAt,
+  type BffOptions,
+} from './test/bff.ts'
+
+const HASH = '#/settings/network'
+const GET = '/api/settings'
+
+beforeEach(() => startAt('#/'))
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  startAt('')
+})
+
+// ── Helpers ─────────────────────────────────────────────────────────────
+
+const nav = (): HTMLElement =>
+  screen.getByRole('navigation', { name: en('nav-label') })
+
+/** The app signed in, then moved to `hash` as a visitor moves. */
+async function open(options: BffOptions = {}, hash = HASH) {
+  const bff = fakeBff({ settings: SETTINGS, ...options })
+  render(<App />)
+  await screen.findByRole('button', { name: en('session-sign-out') })
+  navigate(hash)
+  return { bff, main: screen.getByRole('main') }
+}
+
+/** The page once its read landed: the first section heading is there. */
+async function loaded(options: BffOptions = {}) {
+  const r = await open(options)
+  await within(r.main).findByRole('heading', {
+    level: 2,
+    name: en('settings-web-title'),
+  })
+  return r
+}
+
+type Section = { h2: HTMLElement; after: Element[] }
+
+/** Each h2 of main with the siblings that follow it up to the next h2. */
+function sections(main: HTMLElement): Section[] {
+  return Array.from(main.querySelectorAll('h2')).map((h2) => {
+    const after: Element[] = []
+    for (
+      let el = h2.nextElementSibling;
+      el !== null && el.tagName !== 'H2';
+      el = el.nextElementSibling
+    )
+      after.push(el)
+    return { h2: h2 as HTMLElement, after }
+  })
+}
+
+const sectionOf = (main: HTMLElement, title: string): Section => {
+  const s = sections(main).find((x) => x.h2.textContent?.trim() === title)
+  if (!s) throw new Error(`no section ${title}`)
+  return s
+}
+
+const dlOf = (s: Section): HTMLElement | undefined =>
+  s.after.find((e) => e.tagName === 'DL') as HTMLElement | undefined
+
+const rowsOf = (dl: HTMLElement): Array<[string, HTMLElement]> =>
+  Array.from(dl.querySelectorAll('dt')).map((dt) => [
+    dt.textContent?.trim() ?? '',
+    dt.nextElementSibling as HTMLElement,
+  ])
+
+const WEB = () => en('settings-web-title')
+const GATEWAY = () => en('settings-gateway-title')
+const INSTANCES = () => en('settings-instances-title')
+
+// ── NS3.1, NS3.2: the nav ───────────────────────────────────────────────
+
+test('36 NS3.1: signed in, p#nav-settings.nav-label reads Settings, no icon, then ul labelled by it holds one li: the Network link to #/settings/network with the network icon first; both after the Profiles list and before About', async () => {
+  await open({}, '#/')
+  const n = nav()
+  const label = n.querySelector('p#nav-settings')
+  expect(label, 'the group label').not.toBeNull()
+  expect(label!.classList.contains('nav-label'), 'a .nav-label').toBe(true)
+  expect(label!.textContent?.trim(), 'reading nav-settings').toBe(
+    en('nav-settings'),
+  )
+  expect(label!.querySelector('svg'), 'no icon on the label').toBeNull()
+  const list = n.querySelector('ul[aria-labelledby="nav-settings"]')
+  expect(list, 'the list is labelled by the label').not.toBeNull()
+  const items = Array.from(list!.children)
+  expect(
+    items.map((li) => li.tagName),
+    'one li',
+  ).toEqual(['LI'])
+  const links = Array.from(list!.querySelectorAll('a'))
+  expect(links.length, 'one link').toBe(1)
+  const link = links[0]!
+  expect(link.getAttribute('href')).toBe(HASH)
+  const icon = link.firstElementChild
+  expect(icon?.tagName.toLowerCase(), 'the icon first').toBe('svg')
+  expect(icon?.classList.contains('icon')).toBe(true)
+  expect(icon?.getAttribute('aria-hidden')).toBe('true')
+  expect(link.textContent?.trim(), 'the words').toBe(en('nav-settings-network'))
+  expect(
+    within(n).getByRole('link', { name: en('nav-settings-network') }),
+    'accessible name Network',
+  ).toBe(link)
+  const profiles = n.querySelector('ul[aria-labelledby="nav-profiles"]')!
+  const about = n.querySelector('a[href="#/about"]')!.closest('ul')!
+  expect(
+    profiles.compareDocumentPosition(label!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'after the Profiles list',
+  ).toBeTruthy()
+  expect(
+    list!.compareDocumentPosition(about) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'before the About list',
+  ).toBeTruthy()
+  for (const href of ['#/settings/system', '#/settings/gateway'])
+    expect(
+      n.querySelector(`a[href="${href}"]`),
+      `no link to ${href} in NS3`,
+    ).toBeNull()
+})
+
+test('36 NS3.1: signed out there is no nav', async () => {
+  fakeBff({ session: 'signed-out' })
+  render(<App />)
+  await screen.findByRole('heading', { level: 1, name: en('signin-title') })
+  expect(document.querySelector('nav')).toBeNull()
+})
+
+test('36 NS3.2: the Network link has aria-current="page" at #/settings/network, no other nav link has any, and on other routes it has none', async () => {
+  await open()
+  const link = () =>
+    within(nav()).getByRole('link', { name: en('nav-settings-network') })
+  await waitFor(() => expect(link().getAttribute('aria-current')).toBe('page'))
+  const others = Array.from(nav().querySelectorAll('a')).filter(
+    (a) => a !== link(),
+  )
+  expect(
+    others.filter((a) => a.hasAttribute('aria-current')).map((a) => a.hash),
+    'no other link carries aria-current',
+  ).toEqual([])
+  for (const hash of ['#/about', '#/profiles/model', '#/']) {
+    navigate(hash)
+    await waitFor(() =>
+      expect(link().hasAttribute('aria-current'), hash).toBe(false),
+    )
+  }
+})
+
+// ── NS3.3: the route ────────────────────────────────────────────────────
+
+test.each(['#/settings', '#/settings/', '#/settings/other'])(
+  '36 NS3.3: %s is the not-found page and sends no request to /api/settings',
+  async (hash) => {
+    const { bff, main } = await open({}, hash)
+    expect(await within(main).findByText(en('not-found'))).toBeTruthy()
+    await quiet(bff)
+    expect(bff.to('GET', GET), 'nothing asked').toHaveLength(0)
+    expect(
+      within(main).queryByRole('heading', {
+        level: 1,
+        name: en('settings-network-title'),
+      }),
+      'not the Network page',
+    ).toBeNull()
+  },
+)
+
+test('36 NS3.3: on arrival the h1 reads Network, the title is the page-title filled with it and the focus is on the h1', async () => {
+  const { main } = await open()
+  const h1 = await within(main).findByRole('heading', {
+    level: 1,
+    name: en('settings-network-title'),
+  })
+  await arrived(h1, en('page-title', en('settings-network-title')))
+})
+
+test('36 NS3.3: a click on the Network link closes the open menu', async () => {
+  await open({}, '#/about')
+  const button = screen.getByRole('button', { name: en('nav-menu') })
+  fireEvent.click(button)
+  expect(button.getAttribute('aria-expanded'), 'open').toBe('true')
+  fireEvent.click(
+    within(nav()).getByRole('link', { name: en('nav-settings-network') }),
+  )
+  await waitFor(() =>
+    expect(button.getAttribute('aria-expanded'), 'closed').toBe('false'),
+  )
+})
+
+// ── NS3.4: one read ─────────────────────────────────────────────────────
+
+test('36 NS3.4: each arrival sends exactly one GET /api/settings and nothing else of the page; staying sends no more; coming back sends one more', async () => {
+  const { bff, main } = await loaded()
+  await quiet(bff)
+  expect(bff.to('GET', GET), 'one read').toHaveLength(1)
+  const pageCalls = bff.calls.filter(
+    (c) =>
+      c.path.startsWith('/api/') &&
+      !/^\/api\/(session|version|node|instances|profiles\/names)/.test(c.path),
+  )
+  expect(
+    pageCalls.map((c) => `${c.method} ${c.path}`),
+    'the page sends nothing else',
+  ).toEqual([`GET ${GET}`])
+  navigate('#/about')
+  await within(screen.getByRole('main')).findByRole('heading', {
+    level: 1,
+    name: en('about-title'),
+  })
+  navigate(HASH)
+  await within(screen.getByRole('main')).findByRole('heading', {
+    level: 2,
+    name: en('settings-web-title'),
+  })
+  await quiet(bff)
+  expect(bff.to('GET', GET), 'one per arrival').toHaveLength(2)
+  void main
+})
+
+// ── NS3.5: loading ──────────────────────────────────────────────────────
+
+test('36 NS3.5: while the read is open the h1 and the hidden status settings-loading are there at once, the skeleton of three lines only after 300 ms, and no h2', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const h = held()
+  const { main } = await open({ settings: h.answer })
+  expect(
+    await within(main).findByRole('heading', {
+      level: 1,
+      name: en('settings-network-title'),
+    }),
+  ).toBeTruthy()
+  const status = await within(main).findByRole('status')
+  expect(status.textContent?.trim()).toBe(en('settings-loading'))
+  expect(
+    status.classList.contains('visually-hidden'),
+    'not shown, only read',
+  ).toBe(true)
+  expect(main.querySelectorAll('.skeleton').length, 'no skeleton yet').toBe(0)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+  const lines = main.querySelectorAll('.skeleton')
+  expect(lines.length, 'three lines').toBe(3)
+  expect(
+    lines[0]!.parentElement!.getAttribute('aria-hidden'),
+    'hidden from assistive technology',
+  ).toBe('true')
+  expect(main.querySelectorAll('h2').length, 'no h2 yet').toBe(0)
+  h.resolve(reply(200, SETTINGS))
+  await within(main).findByRole('heading', {
+    level: 2,
+    name: en('settings-web-title'),
+  })
+})
+
+// ── NS3.6: loaded ───────────────────────────────────────────────────────
+
+test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with one row: Web UI Address, Gateway Address, Instances Port range; the other settings are not shown', async () => {
+  const { main } = await loaded()
+  const all = sections(main)
+  expect(
+    all.map((s) => s.h2.textContent?.trim()),
+    'the h2s, in order',
+  ).toEqual([WEB(), GATEWAY(), INSTANCES()])
+  const expected: Array<[string, string]> = [
+    [en('settings-web-intro'), en('settings-address')],
+    [en('settings-gateway-intro'), en('settings-address')],
+    [en('settings-instances-intro'), en('settings-port-range')],
+  ]
+  all.forEach((s, i) => {
+    const intro = s.after[0]!
+    expect(intro.tagName, `section ${i}: a paragraph first`).toBe('P')
+    expect(intro.classList.contains('intro'), 'a p.intro').toBe(true)
+    expect(intro.textContent?.trim(), 'its intro').toBe(expected[i]![0])
+    const dl = s.after[1]!
+    expect(dl.tagName, 'then the list').toBe('DL')
+    expect(dl.classList.contains('assets'), 'dl.assets').toBe(true)
+    expect(
+      rowsOf(dl as HTMLElement).map(([term]) => term),
+      'one row',
+    ).toEqual([expected[i]![1]])
+  })
+  const text = main.textContent ?? ''
+  for (const hidden of [
+    SETTINGS.settings['node.models-dir']!.effective!,
+    'inactive',
+  ])
+    expect(text, `${hidden} is not shown in NS3`).not.toContain(hidden)
+  expect(
+    Array.from(main.querySelectorAll('dd')).map((dd) => dd.textContent),
+    'the gateway source is not shown in NS3',
+  ).not.toContain('manager')
+  expect(
+    Array.from(main.querySelectorAll('a, button, input')).filter(
+      (el) => el.closest('nav') === null,
+    ),
+    'nothing on the page is focusable',
+  ).toEqual([])
+  expect(
+    main.contains(document.activeElement) &&
+      document.activeElement !== main.querySelector('h1') &&
+      document.activeElement !== main,
+    'nothing but the h1 holds the focus',
+  ).toBe(false)
+})
+
+// ── NS3.7: a value ──────────────────────────────────────────────────────
+
+test('36 NS3.7: a dd shows effective in .mono; with value null and effective set, (default) follows in span.muted after a space, inside the same dd', async () => {
+  const { main } = await loaded()
+  const web = rowsOf(dlOf(sectionOf(main, WEB()))!)[0]![1]
+  expect(web.tagName).toBe('DD')
+  expect(web.textContent?.trim(), 'a file value as sent').toBe('0.0.0.0:23601')
+  expect(web.querySelector('.mono') ?? web, 'in .mono').toBeTruthy()
+  expect(
+    web.classList.contains('mono') || web.querySelector('.mono') !== null,
+    'the value is .mono',
+  ).toBe(true)
+  expect(web.querySelector('.muted'), 'no (default) on a file value').toBeNull()
+  const range = rowsOf(dlOf(sectionOf(main, INSTANCES()))!)[0]![1]
+  const mark = range.querySelector('span.muted')
+  expect(mark, 'the default mark is a span.muted').not.toBeNull()
+  expect(mark!.textContent, 'the words').toBe(en('settings-default'))
+  expect(range.textContent, 'the value, a space, the mark').toBe(
+    `23620-23699 ${en('settings-default')}`,
+  )
+  expect(mark!.classList.contains('mono'), 'the mark is in the body font').toBe(
+    false,
+  )
+  expect(mark!.closest('.mono'), 'and not inside the mono element').toBeNull()
+})
+
+test('36 NS3.7: effective null shows the muted Unknown, never a blank dd', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'node.engine-ports': {
+        value: '23700-23620',
+        effective: null,
+        reason: { key: 'engine-ports-invalid', args: ['23700-23620'] },
+      },
+    }),
+  })
+  const dd = rowsOf(dlOf(sectionOf(main, INSTANCES()))!)[0]![1]
+  expect(dd.textContent?.trim()).toBe(en('about-version-unknown'))
+  expect(
+    dd.classList.contains('muted') || dd.querySelector('.muted') !== null,
+    'muted',
+  ).toBe(true)
+})
+
+// ── NS3.8: the loopback note ────────────────────────────────────────────
+
+test.each([
+  ['127.0.0.1:23600', true],
+  ['127.5.6.7:23600', true],
+  ['[::1]:23600', true],
+  ['0.0.0.0:23600', false],
+  ['[::]:23600', false],
+  ['192.168.1.5:23600', false],
+])(
+  '36 NS3.8: a Gateway address of %s shows the loopback note: %s',
+  async (address, note) => {
+    const { main } = await loaded({
+      settings: settingsWith({
+        'gateway.listen': { value: address, effective: address },
+      }),
+    })
+    const s = sectionOf(main, GATEWAY())
+    const dl = dlOf(s)!
+    const next = dl.nextElementSibling
+    if (note) {
+      expect(next?.tagName, 'a paragraph follows the dl').toBe('P')
+      expect(next!.classList.contains('intro')).toBe(true)
+      expect(next!.textContent?.trim()).toBe(en('instance-address-local'))
+    } else {
+      expect(
+        s.after.some((e) =>
+          e.textContent?.includes(en('instance-address-local')),
+        ),
+        'no note',
+      ).toBe(false)
+    }
+  },
+)
+
+test('36 NS3.8: the note follows the section whose address is loopback, not the others', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'web.listen': { value: '127.0.0.1:23601', effective: '127.0.0.1:23601' },
+    }),
+  })
+  expect(
+    sectionOf(main, WEB()).after.some(
+      (e) => e.textContent?.trim() === en('instance-address-local'),
+    ),
+    'the Web UI section',
+  ).toBe(true)
+  expect(
+    sectionOf(main, GATEWAY()).after.some((e) =>
+      e.textContent?.includes(en('instance-address-local')),
+    ),
+    'not the Gateway section',
+  ).toBe(false)
+  expect(
+    main.textContent?.split(en('instance-address-local')).length,
+    'once',
+  ).toBe(2)
+})
+
+// ── NS3.9: a refused value ──────────────────────────────────────────────
+
+test('36 NS3.9: a refused range shows Unknown and a Notice after the dl with the changed api-engine-ports-invalid text, a triangle-alert icon, no role', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'node.engine-ports': {
+        value: '23700-23620',
+        effective: null,
+        reason: { key: 'engine-ports-invalid', args: ['23700-23620'] },
+      },
+    }),
+  })
+  const s = sectionOf(main, INSTANCES())
+  const notice = dlOf(s)!.nextElementSibling as HTMLElement
+  expect(notice.classList.contains('notice'), 'a .notice follows the dl').toBe(
+    true,
+  )
+  expect(notice.getAttribute('role'), 'no alert: nobody acted').toBeNull()
+  expect(notice.textContent?.trim()).toBe(
+    en('api-engine-ports-invalid', '23700-23620'),
+  )
+  expect(notice.textContent).toContain('so the node cannot pick a port')
+  expect(notice.textContent).not.toContain('then create again')
+  const icon = notice.querySelector('svg.icon')
+  expect(icon, 'the icon').not.toBeNull()
+  expect(icon!.getAttribute('aria-hidden')).toBe('true')
+  expect(
+    notice.querySelector('[role]'),
+    'nothing inside is an alert either',
+  ).toBeNull()
+  expect(
+    main.querySelectorAll('.notice').length,
+    'only the refused setting has one',
+  ).toBe(1)
+})
+
+test('36 NS3.9: web.listen with node-file-unreadable [bff.ini] shows its notice after the dl', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'web.listen': {
+        value: null,
+        effective: null,
+        reason: { key: 'node-file-unreadable', args: ['bff.ini'] },
+      },
+    }),
+  })
+  const dl = dlOf(sectionOf(main, WEB()))!
+  expect(rowsOf(dl)[0]![1].textContent?.trim()).toBe(
+    en('about-version-unknown'),
+  )
+  const notice = dl.nextElementSibling as HTMLElement
+  expect(notice.classList.contains('notice')).toBe(true)
+  expect(notice.textContent?.trim()).toBe(
+    en('api-node-file-unreadable', 'bff.ini'),
+  )
+})
+
+test('36 NS3.9: the notice follows the loopback note when both show; node-listen-invalid fills {0} by position', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'gateway.listen': {
+        value: '127.0.0.1:80',
+        effective: '127.0.0.1:80',
+        reason: { key: 'node-listen-invalid', args: ['127.0.0.1:80'] },
+      },
+    }),
+  })
+  const dl = dlOf(sectionOf(main, GATEWAY()))!
+  const note = dl.nextElementSibling!
+  expect(note.textContent?.trim(), 'the note first').toBe(
+    en('instance-address-local'),
+  )
+  const notice = note.nextElementSibling as HTMLElement
+  expect(notice.classList.contains('notice'), 'then the notice').toBe(true)
+  expect(notice.textContent?.trim()).toBe(
+    en('api-node-listen-invalid', '127.0.0.1:80'),
+  )
+})
+
+test('36 NS3.9: a reason key the page does not know shows api-other filled with the key', async () => {
+  const { main } = await loaded({
+    settings: settingsWith({
+      'web.listen': {
+        reason: { key: 'something-new', args: ['x'] },
+      },
+    }),
+  })
+  const notice = dlOf(sectionOf(main, WEB()))!.nextElementSibling as HTMLElement
+  expect(notice.classList.contains('notice')).toBe(true)
+  expect(notice.textContent?.trim()).toBe(en('api-other', 'something-new'))
+})
+
+// ── NS3.10: the gateway is not installed ────────────────────────────────
+
+test('36 NS3.10: with the gateway not installed its section is the h2, the intro and the not-installed paragraph in place of the dl, with no note and no notice', async () => {
+  const { main } = await loaded({
+    settings: settingsWith(
+      { 'gateway.listen': { value: null, effective: null, reason: null } },
+      { gateway: { installed: false, enabled: false, state: 'inactive' } },
+    ),
+  })
+  const s = sectionOf(main, GATEWAY())
+  expect(
+    s.after.map((e) => e.tagName),
+    'intro and one paragraph',
+  ).toEqual(['P', 'P'])
+  expect(s.after[0]!.textContent?.trim()).toBe(en('settings-gateway-intro'))
+  expect(s.after[1]!.textContent?.trim()).toBe(
+    en('settings-gateway-not-installed'),
+  )
+  expect(dlOf(s), 'no list').toBeUndefined()
+  expect(
+    s.after.some((e) => e.classList.contains('notice')),
+    'no notice',
+  ).toBe(false)
+  expect(main.textContent).not.toContain(en('instance-address-local'))
+  expect(
+    sections(main).map((x) => x.h2.textContent?.trim()),
+    'the other two sections stay',
+  ).toEqual([WEB(), GATEWAY(), INSTANCES()])
+})
+
+// ── NS3.11: a failed read ───────────────────────────────────────────────
+
+test('36 NS3.11: a 401 shows the sign-in page in place', async () => {
+  const { main } = await open({
+    settings: () => reply(401, { key: 'session-required', args: [] }),
+  })
+  await within(main).findByRole('heading', {
+    level: 1,
+    name: en('signin-title'),
+  })
+})
+
+test('36 NS3.11: a 503 client-unavailable shows api-client-unavailable under the h1 with a secondary Read again button, and no alert', async () => {
+  const { main } = await open({
+    settings: () => reply(503, { key: 'client-unavailable', args: [] }),
+  })
+  const msg = await within(main).findByText(en('api-client-unavailable'))
+  expect(msg.getAttribute('role'), 'no alert: a load').toBeNull()
+  expect(main.querySelector('[role="alert"]')).toBeNull()
+  const button = within(main).getByRole('button', { name: en('read-again') })
+  expect(button.classList.contains('secondary'), 'a secondary button').toBe(
+    true,
+  )
+  expect(main.querySelectorAll('h2').length, 'no sections').toBe(0)
+  const h1 = within(main).getByRole('heading', { level: 1 })
+  expect(
+    h1.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING,
+    'under the h1',
+  ).toBeTruthy()
+})
+
+const BAD: Array<[string, BffOptions['settings']]> = [
+  [
+    'a 500 with another key',
+    () => reply(500, { key: 'client-other', args: [] }),
+  ],
+  ['a 502', () => reply(502, { key: 'client-other', args: [] })],
+  ['a 404', () => reply(404, 'Not Found')],
+  ['a 200 that is not JSON', () => reply(200, 'oops')],
+  [
+    'a settings object lacking web.listen',
+    (() => {
+      const { 'web.listen': _w, ...rest } = SETTINGS.settings
+      void _w
+      return () => reply(200, { ...SETTINGS, settings: rest })
+    })(),
+  ],
+  [
+    'a settings object lacking gateway.listen',
+    (() => {
+      const { 'gateway.listen': _g, ...rest } = SETTINGS.settings
+      void _g
+      return () => reply(200, { ...SETTINGS, settings: rest })
+    })(),
+  ],
+  [
+    'a settings object lacking node.engine-ports',
+    (() => {
+      const { 'node.engine-ports': _e, ...rest } = SETTINGS.settings
+      void _e
+      return () => reply(200, { ...SETTINGS, settings: rest })
+    })(),
+  ],
+  [
+    'a value that is a number',
+    () => reply(200, settingsWith({ 'web.listen': { effective: 5 as never } })),
+  ],
+  [
+    'a value that is an object',
+    () =>
+      reply(200, settingsWith({ 'node.engine-ports': { value: {} as never } })),
+  ],
+  ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+]
+
+test.each(BAD)(
+  '36 NS3.11: %s shows settings-failed (no alert) and Read again',
+  async (_name, settings) => {
+    const { main } = await open({ settings })
+    const msg = await within(main).findByText(en('settings-failed'))
+    expect(msg.getAttribute('role'), 'no alert: a load').toBeNull()
+    expect(main.querySelector('[role="alert"]')).toBeNull()
+    expect(
+      within(main).getByRole('button', { name: en('read-again') }),
+    ).toBeTruthy()
+    expect(main.querySelectorAll('h2').length, 'no sections').toBe(0)
+  },
+)
+
+test('36 NS3.11: a read that is not answered within 15 s shows settings-failed and Read again', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const h = held()
+  const { main } = await open({ settings: h.answer })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000)
+  })
+  expect(await within(main).findByText(en('settings-failed'))).toBeTruthy()
+  expect(
+    within(main).getByRole('button', { name: en('read-again') }),
+  ).toBeTruthy()
+})
+
+test('36 NS3.11: Read again sends one new GET, a second click while it is open sends nothing, the loading state shows, and on success the focus is on the h1', async () => {
+  let n = 0
+  const second = held()
+  const { bff, main } = await open({
+    settings: (init) => {
+      n += 1
+      if (n === 1) return reply(503, { key: 'client-unavailable', args: [] })
+      return second.answer(init)
+    },
+  })
+  const button = await within(main).findByRole('button', {
+    name: en('read-again'),
+  })
+  fireEvent.click(button)
+  await within(main).findByText(en('settings-loading'))
+  expect(bff.to('GET', GET), 'one new GET').toHaveLength(2)
+  fireEvent.click(button)
+  await quiet(bff)
+  expect(bff.to('GET', GET), 'a second click sends nothing').toHaveLength(2)
+  expect(main.querySelectorAll('h2').length, 'no sections while open').toBe(0)
+  second.resolve(reply(200, SETTINGS))
+  const h1 = within(main).getByRole('heading', { level: 1 })
+  await within(main).findByRole('heading', {
+    level: 2,
+    name: en('settings-web-title'),
+  })
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus is on the h1').toBe(h1),
+  )
+})
+
+test('36 NS3.11: a new failure after Read again leaves the focus on the button', async () => {
+  let n = 0
+  const { bff, main } = await open({
+    settings: () => {
+      n += 1
+      return n === 1
+        ? reply(503, { key: 'client-unavailable', args: [] })
+        : reply(500, { key: 'client-other', args: [] })
+    },
+  })
+  const button = await within(main).findByRole('button', {
+    name: en('read-again'),
+  })
+  button.focus()
+  fireEvent.click(button)
+  await within(main).findByText(en('settings-failed'))
+  await quiet(bff)
+  expect(bff.to('GET', GET)).toHaveLength(2)
+  const again = within(main).getByRole('button', { name: en('read-again') })
+  expect(document.activeElement, 'the focus stays on the button').toBe(again)
+})

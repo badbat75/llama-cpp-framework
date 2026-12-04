@@ -501,6 +501,7 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     // 13 N.6: About, last.
     en('nav-about'),
   ])
@@ -525,6 +526,7 @@ test('2a.1: a failed instances read leaves out the instance links, not Model pro
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
 })
@@ -768,6 +770,7 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     // 13 N.6: About, last, both before the page.
     en('nav-about'),
     en('model-profiles-filter-label'),

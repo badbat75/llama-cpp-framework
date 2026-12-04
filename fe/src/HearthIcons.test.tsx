@@ -129,6 +129,15 @@ const SHAPES: Record<string, Shape[]> = {
     ['path', { d: 'm21 21-4.34-4.34' }],
     ['circle', { cx: '11', cy: '11', r: '8' }],
   ],
+  // 36 NS3.1: the Settings group's Network link. lucide-static 1.74.0
+  // icons/network.svg.
+  network: [
+    ['rect', { x: '16', y: '16', width: '6', height: '6', rx: '1' }],
+    ['rect', { x: '2', y: '16', width: '6', height: '6', rx: '1' }],
+    ['rect', { x: '9', y: '2', width: '6', height: '6', rx: '1' }],
+    ['path', { d: 'M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3' }],
+    ['path', { d: 'M12 12V8' }],
+  ],
   info: [
     ['circle', { cx: '12', cy: '12', r: '10' }],
     ['path', { d: 'M12 16v-4' }],
@@ -363,6 +372,12 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   const about = within(nav).getByRole('link', { name: en('nav-about') })
   expectIcon(about, 'info', 'the About link (13 N.6)')
   expect(text(about), 'and its name').toBe(en('nav-about'))
+  // Brief 36 (NS3.1): the Settings group's Network link, with the network icon.
+  const network = within(nav).getByRole('link', {
+    name: en('nav-settings-network'),
+  })
+  expectIcon(network, 'network', 'the Network link (36 NS3.1)')
+  expect(text(network), 'and its name').toBe(en('nav-settings-network'))
   expect(
     before(node, instanceProfiles),
     'the node link leads the Nodes group, before the Profiles group (34 NL.1)',
@@ -377,8 +392,8 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   }
   expect(
     nav.querySelectorAll('svg.icon').length,
-    'eight icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, About (20 N.5, N.8, N.9, 17a.2, 26.1)',
-  ).toBe(8)
+    'nine icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
+  ).toBe(9)
 })
 
 // ── H8a.3: the banner ─────────────────────────────────────────────────────
@@ -507,8 +522,9 @@ test.each([
   // box per instance link; brief 16 (17a.2) the Server profiles entry's
   // server; brief 26 (26.1) the Instance profiles entry's box. The signed-in
   // nav draws eight: Overview, the host (computer, 34 NL.2), its two instances,
-  // Instance profiles, Server profiles, Model profiles, About (as H8a.2).
-  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 8 },
+  // Instance profiles, Server profiles, Model profiles, Network (36 NS3.1),
+  // About (as H8a.2).
+  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 9 },
   // 09 S1a.4: signed out there is no nav, so the nav has no icon to sweep and
   // the banner has the theme icon only.
   {

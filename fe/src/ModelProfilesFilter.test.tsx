@@ -458,7 +458,7 @@ test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortab
   // Clear and before the first row's link.
   // 22 D4.1: the row's minus follows its link.
   const order = tabbable().map(nameOf)
-  expect(order.slice(-11)).toEqual([
+  expect(order.slice(-12)).toEqual([
     // Brief 26 (26.1) puts Instance profiles at the head of the Profiles group,
     // then Server profiles and Model profiles, then About, all before the
     // filter. The node link leads the Nodes group, before its instances (34 NL.7).
@@ -466,6 +466,7 @@ test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortab
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
     en('model-profiles-filter-label'),
     en('model-profiles-filter-clear'),

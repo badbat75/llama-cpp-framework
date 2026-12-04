@@ -494,6 +494,7 @@ test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then
     '#/profiles/instance',
     '#/profiles/server',
     '#/profiles/model',
+    '#/settings/network',
     '#/about',
   ])
   const order = tabbable()

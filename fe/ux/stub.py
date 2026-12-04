@@ -121,6 +121,12 @@ STATE = {
     # missing row); `devicesfail=503` answers the devices read 503.
     "devices": "saved",
     "devicesfail": "ok",
+    # Brief 36 NS3 (the states `settings-network*` of check.js): GET
+    # /api/settings as `ok` (a gateway on a loopback address and the range at
+    # its default), `nogateway` (not installed), `refused` (a range the
+    # manager refuses: no effective value and its reason), `down` (503) or
+    # `failed` (500).
+    "settings": "ok",
 }
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -548,6 +554,36 @@ SERVER_DOC = {
 # replies: the About page's row (18 AN.3) and the node page's top (18 AN.8).
 OS = {"name": "Ubuntu", "version": "26.04", "kernel": "7.0.0-43-generic"}
 
+# GET /api/settings (brief 36 section 2). The gateway's address is a loopback
+# one, so the page shows its note once, and the range is the default, so the
+# page shows (default) once.
+SETTINGS = {
+    "settings": {
+        "web.listen": {"value": "0.0.0.0:23601", "effective": "0.0.0.0:23601", "reason": None},
+        "gateway.listen": {"value": "127.0.0.1:23600", "effective": "127.0.0.1:23600", "reason": None},
+        "node.engine-ports": {"value": None, "effective": "23620-23699", "reason": None},
+        "node.models-dir": {"value": None, "effective": "/var/lib/private-ai/models", "reason": None},
+    },
+    "gateway": {"installed": True, "enabled": False, "state": "inactive"},
+    "gatewaySource": "manager",
+}
+SETTINGS_NO_GATEWAY = {
+    **SETTINGS,
+    "settings": {**SETTINGS["settings"], "gateway.listen": {"value": None, "effective": None, "reason": None}},
+    "gateway": {"installed": False, "enabled": False, "state": "inactive"},
+}
+SETTINGS_REFUSED = {
+    **SETTINGS,
+    "settings": {
+        **SETTINGS["settings"],
+        "node.engine-ports": {
+            "value": "23700-23620",
+            "effective": None,
+            "reason": {"key": "engine-ports-invalid", "args": ["23700-23620"]},
+        },
+    },
+}
+
 # GET /api/version (brief 18, AN4 and AN.15): the framework's version, the
 # host's name (the nav group's label and the Overview's h2) and the operating
 # system. No manager: 401 or 200.
@@ -756,6 +792,18 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(401, {"key": "session-required", "args": []})
         if p == "/api/version":
             return self.json(200, VERSION)
+        # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
+        if p == "/api/settings":
+            mode = STATE["settings"]
+            if mode == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if mode == "failed":
+                return self.json(500, {"key": "client-other", "args": []})
+            if mode == "nogateway":
+                return self.json(200, SETTINGS_NO_GATEWAY)
+            if mode == "refused":
+                return self.json(200, SETTINGS_REFUSED)
+            return self.json(200, SETTINGS)
         # The host and its GPUs (brief 13 and brief 18): only the node page
         # reads this one (18 AN.15), and `node=` sets its shape.
         if p == "/api/node":

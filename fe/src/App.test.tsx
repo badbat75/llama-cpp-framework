@@ -100,6 +100,7 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
   expect(bff.to('GET', '/api/session')).toHaveLength(1)
@@ -129,6 +130,7 @@ test('1a.4: a failed instances read leaves the instance links out of the nav, th
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
 })
@@ -338,6 +340,7 @@ test('1a.4: signed in, the nav holds Overview then the host list with one link p
     en('nav-instance-profiles'),
     en('nav-server-profiles'),
     en('nav-model-profiles'),
+    en('nav-settings-network'),
     en('nav-about'),
   ])
   const overview = within(nav).getByRole('link', { name: en('nav-overview') })

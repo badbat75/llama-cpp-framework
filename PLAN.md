@@ -112,7 +112,7 @@ secrets). A change to the web UI's own address asks for confirmation naming the 
 service and shows a link to the new address (user's choice). Design first (the architect: who writes these
 root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
 the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read), NS2b (the read half of the real unit control,
-systemd and the SCM, wired into the manager). Next: NS3. Done when each category's keys are read and saved from its
+systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page). Next: 13g, then NS3b (System and Gateway read-only, and the designer's spacing note: the refusal Notice gets `--space-3` after its `.assets` list). Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 ### 13g. Browse the models folder and search Hugging Face from the web UI (user, 2026-12-04)
