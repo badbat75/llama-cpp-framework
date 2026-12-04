@@ -1,231 +1,325 @@
-# Brief 40: the projector and the draft model from the main model's own repo (defect 19c)
+# Brief 40: the projector and the draft model from the main model's own repo (slice 19c-F)
 
-Criteria are numbered **19c.n** (the web) and **19c K.n** (the bff and core, for the architect). A
-requirement change by the user on 2026-12-04, replacing brief 38's "the projector is local only"
-(38 decision 2, 38 F.3) and the out-of-scope line on `--no-mmproj` (38 section 8). `PLAN.md` step 19.
+Criteria are numbered **40 F.n**; test names cite them so (`40 F.3`). Revised 2026-12-04 to the built
+design, `ARCHITECTURE.md` "(11) The projector and the draft from the main model's repo" option B
+(19c-K1 to K4, built); the first version's P1/D1 options and its 19c K.n criteria are gone. `PLAN.md`
+step 19, 19c. Builds on DL1 (brief 39, built) and 19d-F1 (brief 41, built).
 
 User's words (2026-12-04): "se volessi scaricare gli mmproj ed il draft model sempre da hugging face, mi
 fa scegliere dei modelli base da altri repo, se invece volessi usare quelli nello stesso repo del
-modello principale, non li vedo da qui."
+modello principale, non li vedo da qui." User's choices (questionnaire, same day): projector None means
+really none (`no-mmproj = true`); a free pick among every projector of the repo; drafts both the
+drafter sidecars and the separate model files of the repo; the instance profile entry's vision rows
+count a repo projector.
 
-Builds on DL1 (brief 39: one `div.source-picker` per picker, three or more choices stack, legend on the
-first radio line). Do not start the fe slice before DL1 is committed.
+**Proposed split** (preference: two slices of the tester's size): **19c-Fa** = 40 F.1 to F.8 (the
+read, the projector, the Vision gate, the entry page, the projector's refusal texts); **19c-Fb** = 40
+F.9 to F.16 (the draft, its texts, the clash lines on the three pickers). Fb needs Fa's read.
 
-## 0. What exists (read on main at 94b60696, DL1 in the tree)
+## 0. What exists (read on main at befa8cb3)
 
-**The listing** (`crates/bff/src/hf.rs` 800 to 862 `document`, `crates/bff/README.md` "`GET
-/api/hf/files`" 1217 to 1256): one row per main-model quant, `{tag, file, shards, size, sha256,
-sidecars: {mmproj}, value: {hf-repo, hf-file?}, default}`. `sidecars.mmproj` is one path or `null`: the
-projector llama.cpp pairs with that row (`pai_core::hf::build_listing`, `crates/core/src/hf.rs` 865 to
-930, `find_best_sibling(files, model, "mmproj", "")`). Projector and drafter files are never rows
-(`NOT_A_MODEL`, hf.rs 70). **The drafters are computed but not answered**: `Candidate` holds `mtp`,
-`dflash`, `dspark` (hf.rs 727 to 742, each `find_best_sibling` at the row's tag), and `document` drops
-them. Eagle3 is not computed ("no `draft-eagle3` handling yet", hf.rs 679 to 681).
+**The listing**, `GET /api/hf/files?repo=<id>[:<tag>]` (`crates/bff/src/hf.rs` 825 to 912, (11)(c);
+`crates/bff/README.md` 1253 and `fe/briefs/api-contract.md` 798 still show the pre-K2 shape: the docs
+agent updates them). 200 answers:
+- `projectors: [{file, size, sha256, url}]`: every unsplit `.gguf` of the repo whose file name holds
+  `mmproj`, sorted by path; `url` is the `https://huggingface.co/<repo>/resolve/main/<file>` the save
+  takes back as it came.
+- `drafters: [{file, kind, specType, shards, size, sha256}]`: every drafter's first shard, `kind`
+  `mtp|dflash|dspark|eagle3`, `specType` `draft-<kind>`, sorted by `file`.
+- `files` rows as before, each `sidecars: {mmproj, drafter}`: `mmproj` the projector llama.cpp pairs
+  with that row by itself, or `null`; `drafter` `{kind, file}` the drafter it pairs at that row's tag,
+  or `null`. `default` marks the row `llama-server -hf <repo>[:<tag>]` loads, so a read with the
+  profile's whole `hf-repo` value (tag included) marks the row the profile loads.
+- Errors as before: 401 `session-required`, 400 `hf-repo-invalid`, 404 `hf-repo-unavailable`, 429
+  `hf-busy`, 502 `hf-repo-moved` / `hf-bad-answer`, 503 `hf-tool-missing`, 504 `hf-unreachable`
+  (`HF_REFUSALS`, `fe/src/ModelSource.tsx` 194).
 
-**llama.cpp v1.1.1** (engine clone `~/.cache/private-ai/build-linux/llama.cpp`, tag `v1.1.1`):
-- `--hf-repo`: "mmproj is also downloaded automatically if available. to disable, add --no-mmproj"
-  (`common/arg.cpp` 3078 to 3086). The download runs when the example is the server, `no_mmproj` is
-  false and neither `--mmproj` nor `--mmproj-url` is set (arg.cpp 394 to 395); the file is
-  `find_best_sibling(all, primary, "mmproj")`, the same rule as the listing's `sidecars.mmproj`
-  (`common/download.cpp` 876 to 886). **There is no key naming one projector file of the repo**: only
-  `--mmproj FILE` (a local path), `--mmproj-url URL` and `--mmproj-auto` / `--no-mmproj` /
-  `--no-mmproj-auto` (arg.cpp 2564 to 2586). A preset key may be the negated name: `no-mmproj = true`
-  is read as `mmproj-auto = false` (`common/preset.cpp` 263 to 277).
-- `--hf-repo-draft` (`-hfd`, `--spec-draft-hf`): "Same as --hf-repo, but for the draft model" (arg.cpp
-  4057 to 4063). With no `--spec-type` (or `none`), llama.cpp lists every drafter sidecar of the draft
-  repo at the tag, takes the first of **MTP, DSpark, DFlash, Eagle3**, sets `spec-type` to it and
-  downloads only that sidecar, not the full model (arg.cpp 398 to 408, 567 to 583, 597 to 650). With a
-  `spec-type` that names no `draft-*` entry, or a drafter the repo lacks, no sidecar is found and the
-  **full model at that tag** becomes the draft (arg.cpp 647 to 651): for the main model's own repo,
-  the main model loaded twice.
-- `--model-draft FNAME` sets the draft's path and its `hf_file` "used if --spec-draft-hf is set"
-  (arg.cpp 4348 to 4354); an explicit draft file turns the sidecar search off (arg.cpp 559 to 565).
-- The main model's own drafter is fetched by the main `-hf` only when `spec-type` names it (arg.cpp
-  390 to 393, 661 to 680).
+**The save**, `PUT /api/profiles/model/{id}` (`crates/bff/src/model_profiles.rs` 1355 to 1545, (11)(d)).
+Web keys now include `mmproj-url`, `no-mmproj` and `spec-type` (`crates/core/src/checks.rs` 352).
+- Projector: a body that sets `mmproj-url` must not set `mmproj` (422 `model-profile-bad-source` field
+  `mmproj`); the bff writes `mmproj` itself, the node's derived path. The URL must be a `projectors`
+  `url` of the section's `hf-repo` repo, else 422 **`model-profile-projector-not-in-repo`** `[repo,
+  file]` field `mmproj`; an unparsable URL is 422 `model-profile-bad-projector-url` `[value]` field
+  `mmproj`. Clearing `mmproj-url` clears the bound `mmproj`. `no-mmproj = true` beside a `mmproj` or
+  `mmproj-url` is 422 `model-profile-bad-source` field `mmproj`. The manager also answers
+  `model-profile-projector-off` `[value]` and `model-profile-bad-projector-url` (`checks.rs` 1378).
+- Draft: `model-draft` beside `hf-repo-draft` names a file of that repo. With a file: not a file of the
+  listing, 422 **`model-profile-draft-not-in-repo`** `[repo, file]`; the main model's own file, 422
+  **`model-profile-draft-is-model`** `[file]`; the `draft-*` entries of `spec-type` not exactly the
+  file's `specType` (`draft-simple` for a model row; n-gram entries kept), 422
+  **`model-profile-draft-spec-type`** `[spec-type, expected]`; all three field `model-draft`. A
+  same-repo `hf-repo-draft` with no file, 422 **`model-profile-draft-needs-file`** `[repo]` field
+  `hf-repo-draft`. Another repo with no file keeps 38's `repo_is_listed` rule.
 
-**The framework's keys** (`crates/core/src/checks.rs`): `WEB_MODEL_PROFILE_KEYS` (346) holds `mmproj`,
-`model-draft`, `hf-repo-draft` (38K); `spec-type` is in `MODEL_PROFILE_KEYS_NOT_ON_WEB` (445), read
-only on the page. `no-mmproj`, `mmproj-auto` and `mmproj-url` are written nowhere (grep of `crates/`).
-The save (`crates/bff/src/model_profiles.rs` 1280 to 1345): a `model-draft` and a `hf-repo-draft`
-together are 422 `model-profile-bad-source` field `model-draft` (38 K.4); `model-draft` and `mmproj`
-must be paths of the models walk (38 K.2); `hf-repo-draft` must be the `hf-repo` value of a listing
-row that needs no `hf-file` (`hf::repo_is_listed`, hf.rs 698 to 716). Nothing checks that a draft repo
-has a drafter.
+**The page** (`fe/src/ModelProfilePage.tsx` 1235 to 1300, 2271 to 2310; `fe/src/OptionalPicker.tsx`):
+the projector offers None and A projector file, the note `mmproj-from-repo` ("... so this can stay
+None") between its radios and its fields, at the box's left edge (the label column), while the main
+model is a repo; the draft offers None, A model file and A Hugging Face repo (another repo, tag only).
+So **None is not none** under a repo main model (llama.cpp fetches the paired projector), and the
+same repo's files are offered nowhere: the defect. The clash line (19d-F1) shows under the model file
+only (`pickElsewhere`, 1622); a clash on `hf-repo`, `mmproj` or a draft key has no line and no label in
+the bar's alert (`clashLabels` rows, 1548).
 
-**The web today** (`fe/src/OptionalPicker.tsx`, `ModelProfilePage.tsx` 1225 to 1260): the projector's
-choices are None and A projector file, with the note `mmproj-from-repo` ("... so this can stay None")
-while the main model is a repo, naming `sidecars.mmproj` only after the main model's Show quants.
-**None is not none there**: with a repo main model and no key, llama.cpp loads the repo's projector.
-The draft's choices are None, A model file and A Hugging Face repo (search and Show quants).
+**The entry page** (`fe/src/InstanceProfileModelEntry.tsx` 206): `FROM_MODEL` reads `mmproj`,
+`model-draft`, `hf-repo-draft`; its vision rows open only with `mmproj` set.
 
-**`pai`** (`crates/app/src/hf.rs` 1471 to 1500, `derive_model_profile`): `pai model-profile download`
-fetches the repo's projector (its tick, `--no-mmproj` off) and drafter (`--draft mtp|dflash|dspark`)
-next to the model, and writes them as local `mmproj` and `model-draft` paths with `spec-type` from the
-drafter's header. The web downloads nothing (brief 22): it names the repo and the instance fetches at
-its first load. A difference on purpose, the same files.
+**`pai`** (`crates/app/src/hf.rs`, `derive_model_profile`): `pai model-profile download` fetches the
+paired projector and a drafter (`--draft mtp|dflash|dspark`) next to the model and writes local
+`mmproj` and `model-draft` paths with `spec-type`; it keeps `mmproj-url` and `no-mmproj` on its own
+saves (K1). **Different on purpose**: the web downloads nothing; it names the repo's file and the
+instance fetches it at its first load (brief 22). Same files, same `spec-type` names. The web also
+offers Eagle3 drafters and separate models, which `pai --draft` does not.
 
-## 1. Options
+## 1. The design
 
-**Projector.**
+**Why a list and not one line naming llama.cpp's pick** (the first version): the user asked for a free
+pick, and a list shows every file before a search, in the form the main model's quants already use. Each
+list marks the file llama.cpp would pick by itself with the words the quants use, `llama.cpp's
+default`, so the safe choice is visible without explaining the engine's rules.
 
-| | What None, the repo choice and the file write | Key change | Trade-off |
-|---|---|---|---|
-| P1 | add **From the model's repo** (writes nothing: llama.cpp's own pick); None writes `no-mmproj = true` while the main model is a repo | `no-mmproj` joins the web keys | None means none; one bool key; the file is the one llama.cpp pairs, not a free pick |
-| P2 | add From the model's repo, drop None while the main model is a repo | none | no way to switch the projector off on the web |
-| P3 | list every projector of the repo, write `mmproj-url = https://huggingface.co/<repo>/resolve/<rev>/<file>` | `mmproj-url` + a bff host/file check | a free pick, but a second download path (`download_opts_for_url`, its own cache file, arg.cpp 497 to 529) and a URL check to build |
+1. **A choice "From the model's repo"** right after None in both optional pickers, rendered only while
+   the main model's source, as edited, is a Hugging Face repo. Projector: `None`, `From the model's
+   repo`, `A projector file`. Draft: `None`, `From the model's repo`, `A model file`, `A Hugging Face
+   repo` (the last unchanged: another repo, tag only). Three or more choices stack (DL1.4), so the
+   projector stacks too.
+2. **Under it, one `.field` fieldset, "Repo file"**: its legend in the label column (visible `Repo
+   file`, a visually hidden `MMProj ` or `Draft model ` before it, as DL1.1 names the file fields),
+   its radios one per line in the control column, as the quants list (`.hf-quants`). Projector rows:
+   one per `projectors` entry, `<file>, <size>`. Draft rows: the `drafters` first, in the answer's
+   order, `<KIND> drafter: <file>, <size>[, n parts]`; then the `files` rows by size, smallest first
+   (draft models are small: preference), `Model: <file>, <size>[, n parts]`. The main model's own row
+   is shown disabled, with `, the main model, not a draft` muted after its text (the 38 F.5 pattern).
+   The file llama.cpp pairs by itself with the main model's row carries `, llama.cpp's default`
+   (projector: that row's `sidecars.mmproj`; draft: its `sidecars.drafter.file`).
+3. **The main model's row**: the checked quant when the main picker lists quants; else the `default`
+   row of the page's read, made with the main model's `hf-repo` value as saved (tag included).
+4. **One read for both pickers.** While the Assets card is open, the main model is a repo and either
+   picker has From the model's repo checked, the page sends one `GET /api/hf/files?repo=<the main
+   model's hf-repo value, URL-encoded>`. It sends none when the main picker's Show quants already
+   answered for the same repo id (that answer carries `projectors` and `drafters`), and a later Show
+   quants answer of the main picker replaces the page's. This read never shows the main picker's
+   quants (22 E.2's kept line stays). Read again reads once for both.
+5. **Which radio is checked follows the keys** (on load, after a save, after Discard; and on a switch
+   of the main model's source while that picker is unchanged, with no changed mark):
+   - Projector: `mmproj-url` set: From the model's repo, the row whose `url` equals it checked; else
+     `mmproj` set: A projector file; else `no-mmproj = true`: None; else a repo main model: From the
+     model's repo, the `llama.cpp's default` row checked (the file the engine loads today, unchanged
+     until the user picks); else None.
+   - Draft: `model-draft` and `hf-repo-draft` both set and the latter's repo id (before `:`) equal to
+     the main model's repo id: From the model's repo, the `model-draft` row checked; `hf-repo-draft`
+     alone with that same repo id: From the model's repo, nothing checked, the line `draft-repo-unfiled`;
+     another `hf-repo-draft` (with or without a file, or under a file main model): A Hugging Face repo,
+     its text the `hf-repo-draft` value, with `draft-repo-file-kept` when a `model-draft` is beside
+     it; `model-draft` alone: A model file; else None.
+6. **What a save sends** (only while the picker is changed; the radio or the checked row differs from
+   what step 5 derived):
+   - Projector From the model's repo: `mmproj-url` = the row's `url`; `no-mmproj` null if held.
+     Never `mmproj` (the bff writes it). None, with a repo main model: `no-mmproj = true`; `mmproj-url`
+     null if held, else `mmproj` null if held. None with a file main model: as 38 (`mmproj` null if
+     held), plus `mmproj-url` null if held. A projector file: `mmproj` = the path; `mmproj-url` null if
+     held; `no-mmproj` null if held.
+   - Draft From the model's repo: `hf-repo-draft` = the main model's repo id, bare (no tag);
+     `model-draft` = the row's `file`; `spec-type` = the held value with its `draft-*` entries replaced
+     by the row's `specType` (`draft-simple` for a model row), the draft entry first, the n-gram
+     entries after it in their order, sent only if it differs. Leaving a held same-repo file (to None,
+     A model file or A Hugging Face repo) also sends `spec-type` without its `draft-*` entries (null when
+     nothing is left), beside 38 F.6's keys. While From the model's repo is checked, a change of the
+     main model's repo id marks the draft picker changed and the save sends the new `hf-repo-draft`.
+7. **Choosing From the model's repo** checks, on the draft, the main row's `sidecars.drafter.file`
+   when it has one (else nothing), and on the projector the `llama.cpp's default` row (else nothing).
+   Moving the focus is not part of it (3.2.2).
+8. **The Vision card's gate** (38 F.8) is open while the projector is A projector file with a file,
+   or From the model's repo with a row checked, or From the model's repo before the read answered. The
+   draft gates and the Speculative card's group rule read the draft as edited, `spec-type` included.
+   The Assets card's Drafter row shows the `spec-type` as edited.
+9. **The entry page** (`(11)(f)`): `FROM_MODEL` adds `hf-repo` and `no-mmproj`; the vision rows open
+   while `mmproj` is set, or `hf-repo` is set and `no-mmproj` is not `true` (no listing read there: a
+   repo with no projector opens rows that do nothing, accepted in (11)(f)).
+10. **The clash line on every picker** (DESIGN.md 5.2 "Clash line"; 19d-F1 built it on the model file
+    only). Each picker is one field over several keys: the main model's Hugging Face choice
+    (`hf-repo`, `hf-file`), the projector (`mmproj-url`, `mmproj`, `no-mmproj`), the draft
+    (`model-draft`, `hf-repo-draft`, `spec-type`). When any of them clashes, one line sits at the end of
+    the checked choice's controls (after its kept line or list, before its error): `field-changed-elsewhere`
+    with `{0}` the fresh values of the picker's keys the file holds, each `key = value`, joined by
+    `, `, in the order just listed, or `field-changed-elsewhere-unset` when it holds none; then **Use
+    this value**, named `Use this value for <legend>` (`Hugging Face repo` for the main model's repo
+    field, `MMProj`, `Draft model`). The button puts the picker back to the fresh values (step 5 on the
+    fresh keys), removes the line, and focuses the picker's checked radio (the main model: its repo
+    field). The bar's alert names them in page order: `Model file` or `Hugging Face repo`, `MMProj`,
+    `Draft model`, then the cards' fields.
+11. **DL1's two notes** (designer, DL1 review): a line inside a picker sits in the control column,
+    never across the label column; a line right after a radio group starts 16 px (`--space-4`) below
+    its last label, so it does not read as one more choice (the labels are 8 px apart).
 
-**Draft.**
+## 2. States
 
-| | What the repo choice writes | Key change | Trade-off |
-|---|---|---|---|
-| D1 | `hf-repo-draft = <main's hf-repo value>` (repo:tag): llama.cpp takes the repo's drafter at that tag | none; the listing answers the drafter, the save refuses a same-repo draft with none | uses keys the save already takes; the drafter is the one llama.cpp picks |
-| D2 | `spec-type = draft-mtp` (or dflash, dspark), no draft key | `spec-type` onto the web | `spec-type` is a list with the n-gram entries, read only today: a bigger slice |
-
-**Recommended: P1 and D1** (preference). Both show the user the file llama.cpp will fetch, before a
-search, and keep llama.cpp's own pairing so the page holds no second rule. P1 fixes a None that lies
-today. D1 needs no new save key. P3 is left for a later slice if a user needs another precision of
-projector (question 2).
-
-## 2. Design (P1, D1)
-
-1. **A new first source choice.** While the main model's source, as edited, is a Hugging Face repo,
-   both optional pickers show **From the model's repo** right after None: the projector `None`, `From
-   the model's repo`, `A projector file`; the draft `None`, `From the model's repo`, `A model file`, `A
-   Hugging Face repo`. With a local main model the choice is not rendered (the pickers are 38F's).
-   Stacked one per line (DL1 decision 3: three or more choices stack).
-2. **Which radio is checked follows the keys**, never the listing. Projector: `mmproj` set: A
-   projector file; else `no-mmproj = true`: None; else a repo main model: From the model's repo; else
-   None. Draft: `model-draft`: A model file; `hf-repo-draft` whose repo id (before `:`) equals the main
-   model's repo id: From the model's repo; another `hf-repo-draft`: A Hugging Face repo; else None.
-   Switching the main model's source between a file and a repo re-derives the projector's radio with
-   no edit and no dirty mark (no key changes); a draft From the model's repo whose main model becomes a
-   file shows A Hugging Face repo with the same repo text.
-3. **The line under the repo choice names the file.** When the Assets card is open and the main model
-   is a repo, the page reads `GET /api/hf/files?repo=<main model's hf-repo value>` once for both
-   pickers, or reuses the main picker's quant list when Show quants already read it. The row is the
-   main model's: the checked quant when the main picker lists quants, else the row whose `file` is the
-   saved `hf-file`, else the `default` row. This read never shows the main model's quant list (22 E.2's
-   kept line stays). The line is the description of the repo radio (`aria-describedby`) and sits under
-   the radio group, inside the picker box, shown only while that radio is checked.
-4. **The draft's repo choice is switched off when it would load the wrong thing**, with its reason as
-   the radio's description, visible under it (the 38 F.5 pattern, muted): the row names no drafter
-   (`draft-from-repo-none`); the main model's `value` carries `hf-file` (`draft-from-repo-ambiguous`:
-   a draft repo names a tag only, 38 decision 2); the held `spec-type` is neither empty nor `none` and
-   does not name the row's drafter type (`draft-from-repo-spec-type`). While the listing loads or
-   failed, the choice stays enabled (the save checks, 19c K.3).
-5. **The draft follows the main model's quant.** While the draft is From the model's repo, its value
-   is the main model's current `value['hf-repo']`: picking another main quant changes it, the draft
-   picker is marked changed and the save sends both.
-6. **The Vision card counts the repo's projector**: its gate (38 F.8) is open while the projector is
-   A projector file, or From the model's repo unless the listing answered `sidecars.mmproj: null`.
-7. **Differs from `pai`**: `pai` downloads both files and writes local paths; the web names the repo.
-
-## 3. States
-
-| State | Projector line | Draft line |
+| State | Projector (From the model's repo checked) | Draft (From the model's repo checked) |
 |---|---|---|
-| reading | `hf-quants-loading` with the repo (polite status) | the same text in its own box, from the one read |
-| row has the file | `mmproj-from-repo` | `draft-from-repo` |
-| row has none | `mmproj-from-repo-none` | radio switched off, `draft-from-repo-none` |
-| read failed (each listing key: `hf-repo-unavailable`, `hf-busy`, `hf-repo-moved`, `hf-bad-answer`, `hf-tool-missing`, `hf-unreachable`, `hf-repo-invalid`) | `repo-files-failed` with the `api-<key>` text, then **Read again** (`read-again`) | the same line and button in its own box; either button reads once for both |
-| 401 `session-required` | the picker's Sign in line (22P) | same |
-| save refused 422 field `hf-repo-draft` `model-profile-draft-not-in-repo` | | alert under the draft picker (38 F.9) |
+| reading | the picker's status line (polite): `hf-quants-loading` with the repo id; no rows | the same, in its own box |
+| rows | the list, the default marked | the list, drafters then models, the main row disabled |
+| no projector in the repo (`projectors` empty) | no list; the line `mmproj-repo-empty` | |
+| projectors but none paired, nothing held | the list, nothing checked, the line `mmproj-repo-unpaired` | |
+| `mmproj-url` matches no row | the list, nothing checked, the line `mmproj-url-kept` | |
+| same-repo `hf-repo-draft` with no file | | the list, nothing checked, the line `draft-repo-unfiled` |
+| read failed (each key above) | the picker's alert: `repo-files-failed` with the `api-<key>` text, then **Read again** in the list's control column | the same in its own box; either button reads once for both |
+| 401 / 403 on the read | the picker's alert `session-ended-retry` with Sign in / `session-revoked` (22 P.10) | same |
+| Save with nothing checked | `field-error-pick-file` under the list, nothing sent (22 E.5) | same |
+| 422 field `mmproj` | its text under the list (From the model's repo) or the file field, focus on the checked radio or the field (38 F.9) | |
+| 422 field `model-draft` or `hf-repo-draft` | | its text under the list while From the model's repo is checked, focus on its checked radio, else its first enabled radio; otherwise 38 F.9 |
 
-## 4. Texts (`fe/src/strings/en_US.json`)
+## 3. Texts (`fe/src/strings/en_US.json`)
 
 | Key | English |
 |---|---|
 | `model-source-from-repo` (new) | `From the model's repo` |
-| `mmproj-from-repo` (text changed) | `llama.cpp downloads {1} from {0} at the first load.` ({0} repo, {1} file) |
-| `mmproj-from-repo-none` (new) | `{0} has no projector file for this model, so none is loaded.` |
-| `mmproj-from-repo-unnamed` | removed (the failed line replaces it) |
-| `draft-from-repo` (new) | `llama.cpp downloads the {1} drafter {2} from {0} at the first load.` ({1} MTP, DSpark or DFlash, an acronym from the reply) |
-| `draft-from-repo-none` (new) | `{0} has no drafter file for {1}.` ({1} the tag) |
-| `draft-from-repo-ambiguous` (new) | `Several files of {0} share the tag {1}, and a draft model can name only a tag.` |
-| `draft-from-repo-spec-type` (new) | `This profile's spec-type, {0}, does not use the repo's {1} drafter, so llama.cpp would load the whole model again as the draft.` |
+| `model-profile-repo-file` (new) | `Repo file` |
+| `draft-repo-drafter-row` (new) | `{0} drafter: {1}` ({0} `MTP`, `DFlash`, `DSpark` or `Eagle3`, acronyms from `kind`; {1} the file) |
+| `draft-repo-model-row` (new) | `Model: {0}` |
+| `draft-repo-main` (new) | `the main model, not a draft` |
+| `mmproj-repo-empty` (new) | `{0} has no projector file, so none is loaded.` |
+| `mmproj-repo-unpaired` (new) | `llama.cpp pairs none of these with this model by itself, so none is loaded until you pick one.` |
+| `mmproj-url-kept` (new) | `Kept as saved: {0} is not among this repo's projectors. Pick one to change it.` ({0} the URL) |
+| `draft-repo-unfiled` (new) | `Saved with no file, so llama.cpp could load the whole model again as the draft. Pick a file.` |
+| `draft-repo-file-kept` (new) | `Kept as saved: {1} of {0}. Show quants to pick a quant instead.` |
 | `repo-files-failed` (new) | `The files of {0} could not be read: {1}` |
-| `api-model-profile-draft-not-in-repo` (new) | `{0} has no drafter file for {1}, so the draft would be the whole model again. Pick another draft model, or None.` |
+| `mmproj-from-repo`, `mmproj-from-repo-unnamed` | removed |
+| `model-profile-assets-read-only` (changed) | `The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.` |
+| `api-model-profile-projector-not-in-repo` (new) | `{1} is not a projector of {0}, the repo the model comes from. Pick a projector from the list, a projector file, or None.` |
+| `api-model-profile-draft-not-in-repo` (new) | `{1} is not a file of {0}. Pick the draft model again from the list.` |
+| `api-model-profile-draft-is-model` (new) | `{0} is the main model itself, so it cannot be its own draft. Pick a drafter or a smaller model.` |
+| `api-model-profile-draft-spec-type` (new) | `The draft model picked runs as {1}, and spec-type does not name exactly that drafter. Pick the draft model again so this page writes it.` ({0}, the held value, can be empty: not shown) |
+| `api-model-profile-draft-needs-file` (new) | `A draft model from {0}, the model's own repo, must name a file, or llama.cpp could load the whole model again as the draft. Pick a file from the list.` |
+| `api-model-profile-bad-projector-url` (new) | `{0} is not a projector this page can save. Pick the projector again from the list.` |
+| `api-model-profile-projector-off` (new) | `None takes no projector, but this model profile still names {0}. Pick None again, or a projector.` |
 
-## 5. Acceptance criteria (web, slice 19c-F)
+Reused: `model-source-none`, `model-source-mmproj-file`, `model-source-file`, `model-source-hf`,
+`hf-quant-default` (`llama.cpp's default`), `model-file-parts`, `hf-quants-loading`, `read-again`,
+`field-error-pick-file`, `session-ended-retry`, `session-revoked`, `session-sign-in`,
+`field-changed-elsewhere`, `field-changed-elsewhere-unset`, `field-use-elsewhere`,
+`field-use-elsewhere-for`, `model-profile-hf-repo`, `model-profile-draft-model`, `save-rebased-clash`.
+Sizes through `fileSize`; `MMProj` stays the code's acronym.
 
-1. **19c.1** With a repo main model, the projector's radios read `None`, `From the model's repo`, `A
-   projector file` and the draft's `None`, `From the model's repo`, `A model file`, `A Hugging Face
-   repo`, in that order; with a file main model neither picker has `From the model's repo`.
-2. **19c.2** The checked radio follows section 2.2, for each of: no key, `mmproj`, `no-mmproj = true`,
-   `hf-repo-draft` of the same repo id (another tag included), of another repo, `model-draft`.
-3. **19c.3** Opening the Assets card with a repo main model sends one `GET /api/hf/files` with the
-   main model's `hf-repo` value (none when the main picker already listed quants, none with a file main
-   model), and the main picker still shows its kept line, not its quants.
-4. **19c.4** The projector line reads `mmproj-from-repo` with the row's `sidecars.mmproj`, or
-   `mmproj-from-repo-none` when it is `null`; the row is the one section 2.3 names.
-5. **19c.5** The draft line reads `draft-from-repo` with the row's drafter; the radio is disabled with
-   `draft-from-repo-none`, `draft-from-repo-ambiguous` or `draft-from-repo-spec-type` in the three
-   cases of section 2.4, the reason the radio's description.
-6. **19c.6** A failed read shows `repo-files-failed` with the key's `api-` text and Read again, which
-   reads once more; a 401 shows the Sign in line. A loading read is a polite status.
-7. **19c.7** Saving the projector sends only what changed: From the model's repo sends `mmproj` and
-   `no-mmproj` empty (each only if held); None with a repo main model sends `no-mmproj = true` (and
-   `mmproj` empty if held); A projector file sends `mmproj` (and `no-mmproj` empty if held).
-8. **19c.8** Saving the draft From the model's repo sends `hf-repo-draft` = the main model's current
-   `value['hf-repo']` and `model-draft` empty if held; changing the main quant afterwards marks the
-   draft picker changed and the save sends the new value.
-9. **19c.9** Switching the main model between a file and a repo re-derives the projector's radio with
-   no changed mark; a same-repo draft under a file main model shows A Hugging Face repo with its text.
-10. **19c.10** The Vision card's gate follows section 2.6.
-11. **19c.11** A 422 `model-profile-draft-not-in-repo` field `hf-repo-draft` reads its text under the
-    draft picker, focus on its first radio (38 F.9's rule).
-12. **19c.12** (UX check) The four-choice draft group and the three-choice projector group stack per
-    DL1.4 (8 px gaps, one x); the repo line and a disabled reason sit at the radio text's x within 1 px;
-    no sideways scroll at 320 px; axe clean, light and dark.
+## 4. Acceptance criteria
 
-## 6. The bff and core (slice 19c-K, the architect first)
+**19c-Fa: the read, the projector, the gates**
 
-1. **19c K.1** The listing's rows add `sidecars.drafter`: `{kind: "mtp" | "dspark" | "dflash", file}`
-   or `null`, the first of MTP, DSpark, DFlash the row has, llama.cpp's order (arg.cpp 567 to 583).
-   Eagle3 is not computed by `pai_core::hf`: the architect decides whether to add it (then a repo with
-   only an Eagle3 file is not refused by K.3) or to leave it (`draft-eagle3` has no handling yet).
-2. **19c K.2** `no-mmproj` (bool, written `true` or absent) joins `WEB_MODEL_PROFILE_KEYS` and
-   `MODEL_PROFILE_STAY_KEYS`, and `pai`'s `render_section` writes it (the pin test,
-   `web_key_lists_are_exactly_what_render_section_writes`). Its value is `true` or `false` (checks).
-3. **19c K.3** A save whose `hf-repo-draft` it changed names the same repo id as the section's `hf-repo`
-   is 422 `model-profile-draft-not-in-repo` `[repo, tag]` field `hf-repo-draft` when that row has no
-   drafter, or when the section's `spec-type` is set, not `none`, and names no `draft-*` entry of the
-   row's drafter. Read through the listing cache, as `repo_is_listed`.
-4. **19c K.4** Unverified: `--models-preset` with `hf-repo-draft` was never run with a real draft repo
-   (38 K.7), nor `no-mmproj` in a preset. One real load of each on the node before the slice closes.
+1. **40 F.1 The choices.** With a repo main model the projector's radios read `None`, `From the
+   model's repo`, `A projector file` and the draft's `None`, `From the model's repo`, `A model file`,
+   `A Hugging Face repo`, in that order; with a file main model neither has `From the model's repo`.
+2. **40 F.2 One read.** Opening the Assets card with a repo main model and either picker on From the
+   model's repo sends one `GET /api/hf/files?repo=<hf-repo value>` (the tag kept); none with a file
+   main model, none when both pickers are elsewhere, none when the main picker's Show quants already
+   answered for that repo id. The main picker still shows its kept line, not quants. Read again sends
+   one more.
+3. **40 F.3 The projector list.** The Repo file fieldset (name `MMProj Repo file`) lists every
+   `projectors` entry as `<file>, <size>`, the main row's `sidecars.mmproj` with `, llama.cpp's
+   default`; the main row is section 1.3's (a checked main quant wins over the read's `default`).
+4. **40 F.4 The projector's checked radio** follows section 1.5 for each of: no key (repo main: From
+   the model's repo, the default row checked, page clean), `mmproj-url` of a listed row, of no listed
+   row (`mmproj-url-kept`), `mmproj`, `no-mmproj = true`, and no key under a file main model (None).
+   Switching the main model between a file and a repo re-derives it with no changed mark.
+5. **40 F.5 The projector's save** sends exactly section 1.6's keys for each move: to From the
+   model's repo (a row; from `mmproj` held; from `no-mmproj` held), to None (repo main; from a held
+   URL), to A projector file (from a held URL). Nothing sent while unchanged; picking another row
+   then the first one back is unchanged.
+6. **40 F.6 The projector's states**: reading (polite status), `mmproj-repo-empty`,
+   `mmproj-repo-unpaired`, a failed read per key with Read again, 401 with Sign in, Save with nothing
+   checked (`field-error-pick-file`, nothing sent), and the 422s `model-profile-projector-not-in-repo`,
+   `model-profile-bad-projector-url`, `model-profile-projector-off` and `model-profile-bad-source`
+   field `mmproj` under the list, focus on its checked radio, the bar `save-refused`.
+7. **40 F.7 The gates.** The Vision card follows section 1.8 (open on a checked row and before the
+   read answers, closed on None and on `mmproj-repo-empty`). On the entry page the vision rows open
+   for a model profile with `hf-repo` and no `mmproj`, and stay closed with `no-mmproj = true`.
+8. **40 F.8 Layout** (UX check). The projector's three choices stack per DL1.4 (one x, 8 px gaps);
+   the Repo file legend's centre y equals its first radio label's within 1 px at 1280 (DL1.5); every
+   line of section 2 starts at the radios' left x within 1 px at 1280 (section 1.11), and a line after
+   the list starts 16 px below its last label box within 1 px; no `mmproj-from-repo` line remains; no
+   sideways scroll at 320 px; axe clean, light and dark.
 
-## 7. Accessibility (WCAG 2.2 AA)
+**19c-Fb: the draft and the clash lines**
 
-- The repo radio's line and a disabled radio's reason are its description (`aria-describedby`), so
-  they are read with the choice ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships),
-  [4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)); the reason is visible text, not a tooltip
-  ([3.3.2](https://www.w3.org/TR/WCAG22/#labels-or-instructions)).
-- Loading in a polite status line, a failed read with its cause and Read again
+9. **40 F.9 The draft list.** The Repo file fieldset (name `Draft model Repo file`) lists the
+   `drafters` (`<KIND> drafter: <file>, <size>[, n parts]`) then the `files` rows smallest first
+   (`Model: <file>, ...`); the main row disabled with `the main model, not a draft`; the main row's
+   `sidecars.drafter.file` with `, llama.cpp's default`. Choosing From the model's repo checks that
+   file, or nothing when it is `null`.
+10. **40 F.10 The draft's checked radio** follows section 1.5 for: a same-repo `hf-repo-draft` with a
+    `model-draft` (a drafter; a model row; another tag in the held value), a same-repo `hf-repo-draft`
+    alone (`draft-repo-unfiled`), another repo with a file (`draft-repo-file-kept`), another repo
+    alone, `model-draft` alone, nothing. Under a file main model a held same-repo pair shows A Hugging
+    Face repo with `draft-repo-file-kept`.
+11. **40 F.11 The draft's save** sends section 1.6's keys: a drafter (`spec-type` `draft-mtp` from
+    empty; `draft-dflash` replacing `draft-mtp` and keeping `ngram-mod` after it), a model row
+    (`draft-simple`), leaving a held same-repo file for None (`spec-type` without its `draft-*`
+    entry; null when none is left), a main quant of another repo id while From the model's repo is
+    checked (draft marked changed, new `hf-repo-draft`). Save with nothing checked marks
+    `field-error-pick-file` and sends nothing.
+12. **40 F.12 The draft's refusals**: 422 `model-profile-draft-not-in-repo`, `-draft-is-model`,
+    `-draft-spec-type` (field `model-draft`) and `-draft-needs-file` (field `hf-repo-draft`) each read
+    their text under the list while From the model's repo is checked, focus on its checked or first
+    enabled radio; the bar reads `save-refused`. The Drafter row and the Speculative card's group rule
+    follow the edited `spec-type`.
+13. **40 F.13 The clash line, three pickers.** After a 409 and the read again, a clash on `hf-repo`
+    (main picker on A Hugging Face repo), on `mmproj-url` (projector) and on `model-draft` (draft)
+    each shows section 1.10's line with its `key = value` text (or the unset text), in the picker's
+    radio fieldset description after `Changed, not saved.` (the main model's: its repo field's);
+    not an error (no `aria-invalid`). The bar's alert names `Hugging Face repo`, `MMProj`, `Draft
+    model` in that order; the focus goes to the first.
+14. **40 F.14 Use this value** on each of the three resets that picker to the fresh keys (the radio of
+    section 1.5 on them, the picker unchanged, its keys out of the next save while the other edits stay
+    in it), removes the line and focuses the checked radio (the main model: its repo field). Named
+    `Use this value for Hugging Face repo`, `... for MMProj`, `... for Draft model` (2.5.3).
+15. **40 F.15 Strings.** Every key of section 3 is in `en_US.json` with that text; `mmproj-from-repo`
+    and `mmproj-from-repo-unnamed` are gone; the five bff keys and the two manager keys map through the
+    page's refusal table (`ModelProfilePage.tsx` 800 to 900).
+16. **40 F.16 Layout** (UX check). The draft's four choices stack per DL1.4; its Repo file legend on
+    its first radio line (DL1.5); the disabled main row's muted words wrap under its text, not under
+    the radio, at 320 px; a clash line and its button inside each picker box, at the radios' x; no
+    sideways scroll at 320 px; axe clean, light and dark.
+
+## 5. Accessibility (WCAG 2.2 AA)
+
+- Each Repo file list is a `fieldset` with a `legend` whose name carries the picker
+  (`MMProj Repo file`, `Draft model Repo file`) and the visible words in order
+  ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships),
+  [2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)); its lines (empty, unpaired, kept, unfiled)
+  are in the fieldset's `aria-describedby` ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)).
+- The default mark and the main row's reason are words in the label, not colour or a tooltip
+  ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color),
+  [3.3.2](https://www.w3.org/TR/WCAG22/#labels-or-instructions)); a disabled radio is skipped by the
+  arrow keys, as native radios do.
+- Loading in the picker's polite status line; a failed read in its alert with the cause and Read
+  again; a refusal under the list with focus on it
   ([4.1.3](https://www.w3.org/TR/WCAG22/#status-messages),
   [3.3.1](https://www.w3.org/TR/WCAG22/#error-identification),
   [3.3.3](https://www.w3.org/TR/WCAG22/#error-suggestion)).
-- A radio re-derived by the main model's switch moves no focus and changes no other field's value
-  ([3.2.2](https://www.w3.org/TR/WCAG22/#on-input)); the draft value following the main quant is a
-  changed mark, visible and in text ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)).
-- Focus order: each picker's radios in the order of 19c.1, then its fields
-  ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)); a disabled radio is skipped by the arrow keys,
-  as native radios do. Labels at least 24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)),
-  320 px with no sideways scroll ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)).
+- A choice, a re-derived radio and the draft following the main repo move no focus and change no
+  other field ([3.2.2](https://www.w3.org/TR/WCAG22/#on-input)); the follow is a visible changed mark
+  with "Changed, not saved." in text.
+- Focus order: the main picker, then the projector's radios, its Repo file radios, its line's
+  button; then the draft's, the same way ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)). Use this
+  value names its field ([2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)).
+- Labels at least 24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)); 320 px with
+  no sideways scroll, long file names wrapping anywhere inside the label's text span
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)).
 
-## 8. Out of scope
+## 6. Out of scope
 
-`mmproj-url` and a free pick among several projectors of the repo (P3, question 2); `spec-type` on the
-web (D2); a separate small draft model kept in the main repo (D1 takes the repo's drafter sidecar
-only); the create form (it has the main picker only, 38); the instance profile entry's projector rules
-(`InstanceProfileModelEntry.tsx` 196 `FROM_MODEL` reads `mmproj` only, so a repo projector does not
-yet open the vision device rows there: a follow-up, question 3).
+Another repo's projector, and another repo's drafter or file for the draft (A Hugging Face repo stays
+tag only); `spec-type`'s n-gram entries on the web; the Drafter row as a control; the create form (the
+main picker only, 38); the aliased projector switches (`mmproj-auto`, `no-mmproj-auto`, env names: the
+page reads `no-mmproj` only, the spelling `pai` and the web write); a split projector (left out of
+`projectors` by the bff). Eagle3 drafters are listed but never ran (19c-R).
 
-## 9. Tests that change
+## 7. Tests that change
 
-- `fe/src/FilePickers38F.test.tsx`: 38 F.1's radio lists (261) and the None-on-both case (295) with a
-  repo main model; 38 F.3 (392) and every use of `mmproj-from-repo` / `mmproj-from-repo-unnamed`.
-- `fe/src/DesignLeftovers39.test.tsx` and `fe/ux/check.js` 3172 to 3190 (DL1.4 counts three draft
-  choices): four with a repo main model, and the projector stacks.
-- `fe/src/test/bff.ts` and `fe/ux/stub.py`: the listing rows gain `sidecars.drafter`; a stub state
-  with a repo main model and the Assets card open.
-- `fe/src/HfSearch38.test.tsx`: rows built with `sidecars` gain `drafter: null`.
+- `fe/src/FilePickers38F.test.tsx`: 38 F.1's radio lists (261) and the None case (295) with a repo main
+  model; 38 F.3 (390) and every use of `mmproj-from-repo` / `-unnamed`.
+- `fe/src/DesignLeftovers39.test.tsx` 245 (DL1.2's note) and `fe/ux/check.js` 3229 to 3246 (DL1.4
+  counts three draft choices and a two-choice MMProj row): four and three with a repo main model.
+- `fe/src/ModelSource22E.test.tsx` 170, `fe/src/HearthAssets.test.tsx` 315,
+  `fe/src/ModelProfileCards1.test.tsx` 784: the changed `model-profile-assets-read-only`.
+- `fe/src/Rebase41.test.tsx`, `fe/src/Defect19d.test.tsx`: clash rows beyond `model`.
+- `fe/src/test/bff.ts` 2422 to 2500 and `fe/ux/stub.py` 367 to 390: the listing gains `projectors`,
+  `drafters` and `sidecars.drafter`; a stub state with a repo main model and the Assets card open
+  (both pickers on From the model's repo). `fe/src/HfSearch38.test.tsx`: rows gain `drafter: null`.

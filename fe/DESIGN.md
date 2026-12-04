@@ -821,7 +821,11 @@ Each is one React component, reused by every page.
   colour). The button sets the fresh value, removes the line and focuses the field's first enabled
   control. The bar's alert (still `role="alert"`, but in the normal text colour with no "Not saved:",
 since the edits are kept) names the clashing fields; the first one takes the focus. A field over
-  several keys (GPUs: `device` and `tensor-split`) clashes, and is taken back, as one.
+  several keys (GPUs: `device` and `tensor-split`) clashes, and is taken back, as one. Each file
+  picker is such a field (the main model's file, its Hugging Face repo, MMProj, Draft model: brief
+  40): its one line sits at the end of the checked choice's controls, the value written as
+  `key = value` for each of the picker's keys the file holds (the model file alone keeps the bare
+  path), and the button puts the whole picker back and focuses its checked radio.
 - **Copy this page** (brief 17 U17f, About and the node's page): one secondary button with the `copy` icon
   writes the facts the page shows as plain text, one per line, and says "Copied." in a `role="status"`
   that is in the page as long as the button. The web UI is served over plain HTTP, where
@@ -929,10 +933,18 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   Every model file field is this picker, of a kind (brief 38): `model`, `mmproj` (projector: files
   holding `mmproj`, no Hugging Face choice, its file choice reading "A projector file") and `draft`
   (draft model); the two optional kinds start with a **None** choice. While the main model is a
-  Hugging Face repo, both optional kinds add **From the model's repo** right after None, its line
-  naming the file llama.cpp will fetch from that repo (read once from the listing, no search), and
-  None then means none (brief 40, defect 19c, replacing "no Hugging Face choice" for the projector
-  once built). Pickers stacked in one card are
+  Hugging Face repo, both optional kinds add **From the model's repo** right after None, and None
+  then means none (`no-mmproj = true` for the projector). That choice shows a **Repo file** list
+  (a `.field` fieldset as the quants: legend in the label column, one radio per line) of the main
+  repo's files, read once for both pickers from the listing (no search): the projector's
+  `projectors`; the draft's `drafters`, then the repo's model rows smallest first, the main model's
+  own row disabled with its reason in words. The file llama.cpp would pair by itself carries
+  "llama.cpp's default", and a profile with no key checks it, so the page shows what loads today.
+  A pick is written explicitly (`mmproj-url`; `hf-repo-draft` with `model-draft` and `spec-type`), so
+  the engine guesses nothing (brief 40, defect 19c). A line inside a picker (kept, empty, failed)
+  sits in the control column, never across the label column, and a line right after a radio group
+  starts `--space-4` below its last label, so it does not read as one more choice (the labels are
+  `--space-2` apart). Pickers stacked in one card are
   `--space-5` apart, from one picker's last line to the next one's legend: a status line with no text
   takes no margin there (still rendered, so it keeps announcing). Each stacked picker is one box
   (`div.source-picker`: its radios, fields, status and alert) that carries the changed bar, so the bar
