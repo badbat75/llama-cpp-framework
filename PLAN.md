@@ -101,7 +101,20 @@ the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: on this node t
 commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); a later polish (brief 35's review): the profile switch's `bff-port-in-use` and `gateway-port-in-use` could name the port
 and point to the Address section; a test that fails under load only, `fe/src/InstanceAddressDirty30.test.tsx` "30 N1.7".
 
-**Bugs first (user, 2026-12-01):** the open defects come before any other step, in this order:
+### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
+
+The web UI gets a Settings entry in the left navigation with one submenu per category, where an
+administrator configures PAI's own components, not the engines. First categories (user's choice): Network (the
+web UI's address, `bff.ini` `[Bff] Listen`; the gateway's, `gateway.ini` `[Gateway] Listen`; the engines'
+range, `manager.ini` `[Node] EnginePorts`), System (the node-wide keys the manager reads, the models folder
+`[Node] ModelsDir` first) and Gateway (on or off, and its keys beyond the address; its keys file stays out:
+secrets). A change to the web UI's own address asks for confirmation naming the new address, restarts the web
+service and shows a link to the new address (user's choice). Design first (the architect: who writes these
+root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
+the menu and its pages), then slices per category. Done when each category's keys are read and saved from its
+page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
+
+**Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
 (17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
 UL0's deploy); designed 2026-12-02 in ARCHITECTURE.md "Amendment: a stop that ends after
