@@ -1358,19 +1358,121 @@ const STATES = [
     opens: [
       {
         click: '#model-profile-assets-toggle',
-        then: `main fieldset:has(legend:has-text("${S['model-source-legend']}"))`,
+        then: `main fieldset:has(> legend :text-is("${S['model-source-legend']}"))`,
       },
       {
-        click: `main fieldset:has(legend:has-text("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
-        then: `main input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+        click: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
+        then: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`,
       },
       {
-        fill: `main input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+        fill: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`,
         value: 'ggml-org/gemma-3-1b-it-GGUF',
       },
       {
-        click: `main button:has-text("${S['hf-show-quants']}")`,
+        click: `main button:has-text("${S['hf-show-quants']}"):visible`,
         then: `main fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 F.1, F.11, 38F): the Assets card with the three pickers at
+    // rest: the stub's profile names a projector and a draft model outside the
+    // folder, so both show their kept line. No sideways scroll at 320 px, and
+    // the three pickers' spacing is the designer's to read (38 F.11).
+    name: 'model-profile-pickers',
+    probe: 'picker-spacing',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main fieldset:has(legend:has-text("MMProj")) input[type="radio"]',
+      },
+      { wait: 'main fieldset:has(legend:has-text("Draft model")) input[type="radio"]' },
+    ],
+  },
+  {
+    // Brief 38 (38 F.2, 38F): Browse on the projector picker: the dialog lists
+    // the two projector files (stub.py `MODEL_FILES`), one with a 64-character
+    // name that wraps at 320 px.
+    name: 'model-profile-mmproj-browse',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main button:has-text("Browse"):has-text("MMProj")',
+      },
+      {
+        click: 'main button:has-text("Browse"):has-text("MMProj")',
+        then: `dialog[open] h2:has-text("${S['browse-title-mmproj'] ?? 'Choose the projector file'}")`,
+      },
+      { wait: 'dialog[open] .browse-list input[type="radio"]' },
+    ],
+  },
+  {
+    // Brief 38 (38 F.4, F.5, 38F): the draft picker's Hugging Face choice, its
+    // Search dialog on step 2 with a repo's quants, the shared-tag quant (BF16,
+    // stub.py `HF_FILES`) disabled with its reason.
+    name: 'model-profile-draft-search-quants',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main fieldset:has(legend:has-text("Draft model")) input[type="radio"]',
+      },
+      {
+        click: `main fieldset:has(legend:has-text("Draft model")) label:has-text("${S['model-source-hf']}")`,
+        then: 'main button:has-text("Search Hugging Face"):has-text("Draft model")',
+      },
+      {
+        click: 'main button:has-text("Search Hugging Face"):has-text("Draft model")',
+        then: `dialog[open] h2:has-text("${S['hf-search-title']}")`,
+      },
+      { fill: 'dialog[open] input[type="search"]', value: 'qwen3' },
+      {
+        click: `dialog[open] form[role="search"] button:has-text("${S['hf-search-button']}")`,
+        then: 'dialog[open] ul button',
+      },
+      {
+        click: 'dialog[open] ul li:first-child button',
+        then: `dialog[open] fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
+      },
+      {
+        wait: `dialog[open] :text("${S['hf-quant-draft-ambiguous'] ?? 'Several files share this tag'}")`,
+      },
+    ],
+  },
+  {
+    // Brief 38 (38 F.5, 38F review D1): the draft picker's own quant list, a
+    // repo typed in its field and Show quants pressed: the shared-tag quant
+    // (BF16, stub.py `HF_FILES`) is disabled, its text at the other quants' x
+    // on one line and its reason on the next line at that x.
+    name: 'model-profile-draft-field-quants',
+    probe: 'draft-quants',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main fieldset:has(legend:has-text("Draft model")) input[type="radio"]',
+      },
+      {
+        click: `main fieldset:has(legend:has-text("Draft model")) label:has-text("${S['model-source-hf']}")`,
+        then: `main .field:has(label:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
+      },
+      {
+        fill: `main .field:has(label:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
+        value: 'unsloth/Qwen3-8B-GGUF',
+      },
+      {
+        click: `main .field:has(label:text-is("${S['model-profile-draft-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`,
+        then: 'main .hf-quants input[type="radio"]:disabled',
       },
     ],
   },
@@ -2834,6 +2936,60 @@ async function searchRows(page, width) {
   }, width)
 }
 
+/** 38 F.11 (made exact in the 38F review): from the last visible line of one
+ *  picker (its kept line, last button or quant list) to the next picker's
+ *  legend text, and from the draft picker's last line to the Project URL term,
+ *  is 24 px (--space-5) within 1 px. Pairs: Model to MMProj, MMProj to Draft
+ *  model, Draft model to Project URL. Element boxes, not text runs (whose
+ *  half-leading is not the gap): the bottom of the last visible p, label,
+ *  input, button or select after one legend, to the top of the next legend's
+ *  `.field-label` box or of the Project URL term. */
+async function pickerSpacing(page, width) {
+  return page.evaluate(
+    ([w, modelLegend, projectUrl]) => {
+      const body = document.getElementById('model-profile-assets-body')
+      if (!body) return ['picker spacing: no Assets body (38 F.11)']
+      const legend = (text) =>
+        [...body.querySelectorAll('legend')].find((l) => l.textContent.trim() === text)
+      const term = [...body.querySelectorAll('dt')].find((d) => d.textContent.trim() === projectUrl)
+      const starts = [
+        ['Model', legend(modelLegend)],
+        ['MMProj', legend('MMProj')],
+        ['Draft model', legend('Draft model')],
+        ['Project URL', term],
+      ]
+      const missing = starts.filter(([, el]) => !el).map(([n]) => n)
+      if (missing.length) return [`picker spacing: missing ${missing.join(', ')} (38 F.11)`]
+      const top = (el) => (el.querySelector('.field-label') ?? el).getBoundingClientRect().top
+      const visible = (el) => {
+        const r = el.getBoundingClientRect()
+        return r.height > 0 && r.width > 0 && getComputedStyle(el).visibility !== 'hidden'
+      }
+      const found = []
+      for (let i = 0; i < starts.length - 1; i++) {
+        const [name, from] = starts[i]
+        const [next, to] = starts[i + 1]
+        let bottom = -Infinity
+        for (const n of body.querySelectorAll('p, label, input, button, select')) {
+          const after = from.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING
+          const before = n.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING
+          if (!after || !before || to.contains(n) || !visible(n)) continue
+          bottom = Math.max(bottom, n.getBoundingClientRect().bottom)
+        }
+        if (bottom === -Infinity) {
+          found.push(`picker spacing: no visible line under ${name} (38 F.11)`)
+          continue
+        }
+        const gap = top(to) - bottom
+        if (Math.abs(gap - 24) > 1)
+          found.push(`picker spacing: ${gap.toFixed(1)} px from the last line of ${name} to ${next}, wanted 24 at ${w} px (38 F.11)`)
+      }
+      return found
+    },
+    [width, S['model-source-legend'], S['model-profile-project-url']],
+  )
+}
+
 /** 38 S.12 (opener row): Show quants and Search Hugging Face share one wrapping
  *  flex row; at every width they are one row 8 px apart (tops within 1 px) or
  *  wrapped with 8 px between them. Search Hugging Face centres its icon with an
@@ -2905,9 +3061,45 @@ async function dialogText(page) {
   })
 }
 
+/** 38 F.5 (38F review D1): in the field's quant list the disabled quant's text
+ *  starts at the other quants' text x within 1 px, on one line, and its reason
+ *  starts on the next line at that x. */
+async function draftQuants(page, width) {
+  return page.evaluate((w) => {
+    const list = document.querySelector('main .hf-quants:has(input[type="radio"]:disabled)')
+    if (!list) return ['draft quants: no quant list with a disabled quant (38 F.5)']
+    const labels = [...list.querySelectorAll('label')]
+    const off = labels.find((l) => l.querySelector('input:disabled'))
+    const on = labels.find((l) => l.querySelector('input:enabled'))
+    if (!off || !on) return ['draft quants: no enabled or no disabled quant (38 F.5)']
+    const textOf = (l) => l.querySelector(':scope > span > span')
+    const text = textOf(off)
+    const reason = off.querySelector(':scope > span > span + span')
+    const other = textOf(on)
+    if (!text || !reason || !other) return ['draft quants: the quant text or its reason is not in one wrapper span (38 F.5)']
+    const found = []
+    const x = other.getClientRects()[0].left
+    const lines = text.getClientRects()
+    if (lines.length === 0) return ['draft quants: the disabled quant\'s text is not drawn (38 F.5)']
+    if (lines.length !== 1)
+      found.push(`draft quants: the disabled quant's text takes ${lines.length} lines at ${w} px, wanted 1 (38 F.5)`)
+    const t = lines[0]
+    if (Math.abs(t.left - x) > 1)
+      found.push(`draft quants: the disabled quant's text starts at ${t.left.toFixed(1)}, the others at ${x.toFixed(1)}, at ${w} px (38 F.5)`)
+    const r = reason.getClientRects()[0]
+    if (r.top < t.bottom - 0.5)
+      found.push(`draft quants: the reason is not on the line under the quant text at ${w} px (38 F.5)`)
+    if (Math.abs(r.left - x) > 1)
+      found.push(`draft quants: the reason starts at ${r.left.toFixed(1)}, the quant text at ${x.toFixed(1)}, at ${w} px (38 F.5)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'draft-quants': draftQuants,
   'search-rows': searchRows,
   'search-opener': searchOpener,
+  'picker-spacing': pickerSpacing,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
   'nav-column': navColumn,

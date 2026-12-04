@@ -3975,3 +3975,25 @@ html:has(.save-bar) {
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* The Assets card's stacked pickers are --space-5 apart (brief 38, 38 F.11):
+   a status line with no text takes no margin there (it stays rendered, so its
+   live region keeps announcing), a muted line that is a field's after-block
+   has no bottom margin, a field error sits --space-2 under the line above it,
+   and the reason of a disabled quant is on a line of its own. */
+.assets-card .save-status:empty {
+  margin-block: 0;
+}
+
+div.field > div > p.muted {
+  margin-bottom: 0;
+}
+
+.assets-card .field > .field-error {
+  margin-top: var(--space-2);
+}
+
+.hf-quants label .muted + .muted,
+.browse-list label .muted + .muted {
+  display: block;
+}

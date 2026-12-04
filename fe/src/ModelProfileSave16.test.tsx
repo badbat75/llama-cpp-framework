@@ -51,7 +51,7 @@ const SPEC = TITLES[TITLES.length - 1]!
 /** 198 as H10.5 rewords it: the label the nav, the label p and the toggle share. */
 const JUMP_LABEL = 'On this page'
 const ASSETS_INTRO =
-  'The Project URL, MMProj and drafters cannot be changed here yet; they stay as the file has them.'
+  'The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.'
 const REFUSED_AT = 'Not saved: {0}. The field is {1}, on the card {2}.'
 /** 198's change (193): the draft group's line names the Assets row as the page
  * labels it, "Draft model". */

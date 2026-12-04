@@ -45,6 +45,7 @@ import { ChangedText, fieldClass } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import { ModelSourceFields, useModelSource } from './ModelSource.tsx'
+import { OptionalPickerView, useOptionalPicker } from './OptionalPicker.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
   applied,
@@ -233,8 +234,6 @@ function assetRows(doc: ModelProfileDoc): AssetRow[] {
   return [
     { label: t('model-profile-engine'), value: engineOption(doc), path: false },
     pathRow(t('model-profile-project-url'), doc.projectUrl),
-    pathRow(MMPROJ, values['mmproj'] ?? ''),
-    pathRow(t('model-profile-draft-model'), values['model-draft'] ?? ''),
     pathRow(t('model-profile-drafter'), specTypeDrafter(specType)),
     pathRow(t('model-profile-ngram-drafters'), specTypeNgrams(specType)),
   ]
@@ -822,7 +821,7 @@ type Loaded = { revision: string; values: Record<string, string> }
  * three render refusals is said by the instance's name. */
 function refusalsFor(instance: (id: string) => string): RefusalTable {
   return {
-    text: (key, args) => {
+    text: (key, args, field) => {
       switch (key) {
         case 'not-whole-number-in-range':
           return t('api-not-whole-number-in-range', ...args)
@@ -852,7 +851,9 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
         case 'model-profile-file-not-listed':
           return t('api-model-profile-file-not-listed', ...args)
         case 'model-profile-bad-source':
-          return t('api-model-profile-bad-source', ...args)
+          return field === 'model-draft'
+            ? t('api-model-profile-bad-draft-source', ...args)
+            : t('api-model-profile-bad-source', ...args)
         case 'hf-repo-invalid':
           return t('api-hf-repo-invalid', ...args)
         case 'override-no-pattern':
@@ -1174,6 +1175,8 @@ function Content({
     signIn: boolean
   } | null>(null)
   const signInTo = useRef<'folder' | 'quants' | null>(null)
+  // The picker whose sign-in is open: the three fields share the one dialog.
+  const signInFor = useRef<'model' | 'mmproj' | 'draft'>('model')
   const pickIds = {
     file: `${pickId}-file`,
     list: `${pickId}-list`,
@@ -1194,22 +1197,71 @@ function Content({
       setAlert: setPickAlert,
       onSession: (to) => {
         signInTo.current = to
+        signInFor.current = 'model'
       },
       openSignIn: () => askSignIn.open(),
       onEdit: (which) => setTouched((t) => ({ ...t, [which]: true })),
-      // A folder that lists the saved file has that option picked (22 E.2).
+      // A folder that lists a saved file has that option picked (22 E.2), for
+      // the model, the projector and the draft.
       onFolder: (folder) => {
-        if (
-          folder.state === 'ready' &&
-          folder.rows.some((r) => r.path === savedModel)
-        )
-          ctl.setPicked((p) => (p === '' ? savedModel : p))
+        if (folder.state !== 'ready') return
+        const listed = (saved: string) =>
+          folder.rows.some((r) => r.path === saved)
+        for (const [one, saved] of [
+          [ctl, savedModel],
+          [mm.ctl, savedMmproj],
+          [draftPick.ctl, savedDraft],
+        ] as const)
+          if (listed(saved)) one.setPicked((p) => (p === '' ? saved : p))
       },
       preferFile: () => (savedHfFile === '' ? undefined : savedHfFile),
     },
     memory.isOpen('assets') && source === 'file',
     { text: doc.values['model'] ?? '', hfText: doc.values['hf-repo'] ?? '' },
   )
+  // 38 F: the projector and the draft model, read through the same folder.
+  const savedMmproj = (loaded.values['mmproj'] ?? '').trim()
+  const savedDraft = (loaded.values['model-draft'] ?? '').trim()
+  const savedDraftRepo = (loaded.values['hf-repo-draft'] ?? '').trim()
+  const mm = useOptionalPicker({
+    kind: 'mmproj',
+    parent: ctl,
+    savedFile: savedMmproj,
+    savedRepo: '',
+    open: memory.isOpen('assets'),
+    onSession: (to) => {
+      signInTo.current = to
+      signInFor.current = 'mmproj'
+    },
+    openSignIn: () => askSignIn.open(),
+  })
+  const draftPick = useOptionalPicker({
+    kind: 'draft',
+    parent: ctl,
+    savedFile: savedDraft,
+    savedRepo: savedDraftRepo,
+    open: memory.isOpen('assets'),
+    onSession: (to) => {
+      signInTo.current = to
+      signInFor.current = 'draft'
+    },
+    openSignIn: () => askSignIn.open(),
+  })
+  const pickers = [mm, draftPick]
+  const anyPickerDirty = pickers.some((p) => p.dirty)
+  /** The projector the checked quant's listing names (38 F.3). */
+  const sidecarOf =
+    ctl.quantAt === null
+      ? undefined
+      : ctl.quants?.[ctl.quantAt]?.sidecars?.mmproj
+  // The rules of the Vision card and the draft rows follow the values as
+  // edited, before Save (38 F.8).
+  const gateValues = {
+    ...loaded.values,
+    mmproj: mm.file,
+    'model-draft': draftPick.file,
+    'hf-repo-draft': draftPick.repo,
+  }
   /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
   const chooseSource = (next: 'file' | 'hf') => {
     setSource(next)
@@ -1262,7 +1314,7 @@ function Content({
   // value became, is no change. The number fields count the same way, so the
   // dirtiness and the body of the save come from one function (157).
   const changes = changed()
-  const dirty = Object.keys(changes).length > 0 || pickerDirty
+  const dirty = Object.keys(changes).length > 0 || pickerDirty || anyPickerDirty
   // 22 E.7: the summary follows the saved values: the model's file name, or the
   // Hugging Face repo when there is no model.
   const summaryName = modelFileName(loaded.values) || savedRepo
@@ -1435,6 +1487,7 @@ function Content({
       else if (savedHfFile !== '') values['hf-file'] = null
       if (savedModel !== '') values['model'] = null
     }
+    for (const p of pickers) Object.assign(values, p.changes())
     return values
   }
 
@@ -1477,8 +1530,11 @@ function Content({
       pickMarks.model = t('field-error-pick-file')
     if (pickerDirty && source === 'hf' && ctl.hfPick === null)
       pickMarks.hf = t('field-error-pick-quant')
+    const optionalMarks = pickers.map((p) => p.marks())
     const pickFails =
-      pickMarks.model !== undefined || pickMarks.hf !== undefined
+      pickMarks.model !== undefined ||
+      pickMarks.hf !== undefined ||
+      optionalMarks.some((m) => m.model !== undefined || m.hf !== undefined)
     if (failures.length > 0 || pickFails) {
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
@@ -1487,16 +1543,25 @@ function Content({
           Object.fromEntries(failures.map(([row, error]) => [row.key, error])),
         )
         setPickErrors(pickMarks)
+        pickers.forEach((p, at) => p.setErrors(optionalMarks[at]!))
       })
       const first = failures[0]
       if (first === undefined) {
         // The picker is the Assets card's: opened before the focus lands.
         memory.open('assets')
-        document
-          .getElementById(
-            pickMarks.model !== undefined ? pickIds.file : pickIds.hf,
-          )
-          ?.focus()
+        const at = optionalMarks.findIndex(
+          (m) => m.model !== undefined || m.hf !== undefined,
+        )
+        const marked =
+          pickMarks.model !== undefined || pickMarks.hf !== undefined
+        const target = marked
+          ? pickMarks.model !== undefined
+            ? pickIds.file
+            : pickIds.hf
+          : optionalMarks[at]!.model !== undefined
+            ? pickers[at]!.ids.file
+            : pickers[at]!.ids.hf
+        document.getElementById(target)?.focus()
         return
       }
       reveal(first[0].key)
@@ -1535,6 +1600,7 @@ function Content({
       // What was saved is the picker's saved value now (22 E.3).
       setTouched({ file: false, hf: false })
       setPickErrors({})
+      pickers.forEach((p) => p.saved())
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setRestart(answer.restart)
       setUnfit(answer.unfit)
@@ -1568,6 +1634,29 @@ function Content({
       case 'refused': {
         // 22 E.6: a refusal that names the picker's field opens the Assets
         // card, marks that field with its text and says save-refused in the bar.
+        // 38 F.9: the projector's and the draft's own fields, each under its
+        // picker, the focus on the control the refusal is about.
+        const optional =
+          answer.field === 'mmproj'
+            ? mm
+            : answer.field === 'model-draft' || answer.field === 'hf-repo-draft'
+              ? draftPick
+              : null
+        if (optional !== null) {
+          const slot = answer.field === 'hf-repo-draft' ? 'hf' : 'model'
+          flushSync(() => {
+            alerts.setAlert({ text: t('save-refused', answer.text) })
+            optional.setErrors({ [slot]: answer.text })
+            optional.setStatus('')
+          })
+          memory.open('assets')
+          document
+            .getElementById(slot === 'hf' ? optional.ids.hf : optional.ids.file)
+            ?.focus()
+          if (answer.key === 'model-profile-model-not-listed')
+            void ctl.readFolder()
+          return
+        }
         const named =
           answer.field === 'model'
             ? 'model'
@@ -1580,6 +1669,7 @@ function Content({
           flushSync(() => {
             alerts.setAlert({ text: t('save-refused', answer.text) })
             setPickErrors({ [named]: answer.text })
+            setPickStatus('')
           })
           memory.open('assets')
           const target =
@@ -1652,14 +1742,17 @@ function Content({
     // focus goes back to Show quants.
     const to = signInTo.current
     signInTo.current = null
+    for (const p of pickers) p.setAlert(null)
     if (to === 'folder') void ctl.readFolder()
+    const ids =
+      signInFor.current === 'model'
+        ? pickIds
+        : signInFor.current === 'mmproj'
+          ? mm.ids
+          : draftPick.ids
     askSignIn.close(
       offer ??
-        (to === 'quants'
-          ? pickIds.show
-          : to === 'folder'
-            ? pickIds.file
-            : saveId),
+        (to === 'quants' ? ids.show : to === 'folder' ? ids.file : saveId),
     )
   }
 
@@ -1766,6 +1859,7 @@ function Content({
       ctl.folder.rows.some((r) => r.path === savedModel)
     )
       ctl.setPicked(savedModel)
+    for (const p of pickers) p.reset()
     setPhase('idle')
   }
 
@@ -1935,7 +2029,11 @@ function Content({
             >
               <span>{t('model-profile-assets')}</span>
               <ChangedCount
-                count={pickerDirty && !memory.isOpen('assets') ? 1 : 0}
+                count={
+                  (pickerDirty || anyPickerDirty) && !memory.isOpen('assets')
+                    ? 1
+                    : 0
+                }
               />
               {/* Section 0 of the brief: the chevron follows the text, and the
                   stylesheet turns it with the state. */}
@@ -2024,6 +2122,37 @@ function Content({
                 {t('session-sign-in')}
               </button>
             )}
+            {/* 38 F: the projector, then the draft model. */}
+            <OptionalPickerView
+              picker={mm}
+              label={MMPROJ}
+              note={
+                source === 'hf' && (
+                  <p className="muted">
+                    {sidecarOf !== undefined && sidecarOf !== null
+                      ? t('mmproj-from-repo', sidecarOf)
+                      : t('mmproj-from-repo-unnamed')}
+                  </p>
+                )
+              }
+              onSignIn={() => {
+                signInTo.current = 'folder'
+                signInFor.current = 'mmproj'
+                askSignIn.open()
+              }}
+              openSignIn={() => askSignIn.open()}
+            />
+            <OptionalPickerView
+              picker={draftPick}
+              label={t('model-profile-draft-model')}
+              hfLabel={t('model-profile-draft-hf-repo')}
+              onSignIn={() => {
+                signInTo.current = 'folder'
+                signInFor.current = 'draft'
+                askSignIn.open()
+              }}
+              openSignIn={() => askSignIn.open()}
+            />
             <dl className="assets">{assetRows(doc).slice(1).map(AssetItem)}</dl>
           </div>
         </section>
@@ -2032,7 +2161,7 @@ function Content({
             tabindex -1 that keeps it out of the Tab path. */}
         <ModelProfileCards
           values={draft}
-          loaded={loaded.values}
+          loaded={gateValues}
           onEdit={edit}
           boxed={boxed}
           onTick={tickBoxed}

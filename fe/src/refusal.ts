@@ -7,9 +7,11 @@ import { apiError, isRecord } from './api.ts'
 
 /** A page's table of check keys, the briefs' tables: `text` is the key's text,
  * undefined for a key the page does not know; `field` is the field a key names
- * when the reply does not, `args` there for the keys whose field is `args[0]`. */
+ * when the reply does not, `args` there for the keys whose field is `args[0]`.
+ * `text` is also told the field the reply names, for a key whose words depend
+ * on it. */
 export type RefusalTable = {
-  text: (key: string, args: string[]) => string | undefined
+  text: (key: string, args: string[], field?: string) => string | undefined
   field: (key: string, args: string[]) => string | undefined
 }
 
@@ -25,10 +27,10 @@ export function refusalOf(
 ): { text: string; key: string; args: string[]; field?: string } | undefined {
   const error = apiError(body)
   if (error === null) return undefined
-  const text = table.text(error.key, error.args)
-  if (text === undefined) return undefined
   const named =
     isRecord(body) && typeof body.field === 'string' ? body.field : undefined
+  const text = table.text(error.key, error.args, named)
+  if (text === undefined) return undefined
   return {
     text,
     key: error.key,

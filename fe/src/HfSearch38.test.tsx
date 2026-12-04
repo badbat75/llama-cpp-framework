@@ -194,6 +194,12 @@ const assets: Host = {
 
 const HOSTS = [create, assets]
 
+/** 38 F: the Assets card also has the draft's Hugging Face radio; the main
+ * model's is the first. */
+const mainHf = (root: HTMLElement) =>
+  within(root).getAllByRole('radio', {
+    name: en('model-source-hf'),
+  })[0] as HTMLInputElement
 const openButton = (root: HTMLElement) =>
   within(root).getByRole('button', { name: T.open })
 const repoBox = (root: HTMLElement) =>
@@ -221,7 +227,7 @@ const param = (path: string, key: string) =>
 /** The Hugging Face choice checked, then Search pressed. */
 async function openSearch(h: Host, options?: BffOptions) {
   const o = await h.open(options)
-  press(within(o.root).getByRole('radio', { name: en('model-source-hf') }))
+  press(mainHf(o.root))
   const opener = openButton(o.root)
   press(opener)
   await screen.findByRole('dialog', { name: T.title })
@@ -256,7 +262,7 @@ async function withQuants(h: Host, options: BffOptions = {}) {
 for (const h of HOSTS) {
   test(`38 S.1: the ${h.name} Hugging Face choice has "${T.open}" after Show quants, opening the modal "${T.title}" in document.body with the focus on the query`, async () => {
     const o = await h.open()
-    press(within(o.root).getByRole('radio', { name: en('model-source-hf') }))
+    press(mainHf(o.root))
     const show = within(o.root).getByRole('button', {
       name: en('hf-show-quants'),
     })
@@ -299,13 +305,7 @@ for (const h of HOSTS) {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: T.title })).toBeNull(),
     )
-    expect(
-      (
-        within(o.root).getByRole('radio', {
-          name: en('model-source-hf'),
-        }) as HTMLInputElement
-      ).checked,
-    ).toBe(true)
+    expect(mainHf(o.root).checked).toBe(true)
     expect(repoBox(o.root).value).toBe(q8.value['hf-repo'])
     const group = [...o.root.querySelectorAll('fieldset')].find(
       (f) => flat(f.querySelector('legend')) === en('hf-quant-legend'),
@@ -849,7 +849,7 @@ test("38 S.7b: two files sharing a tag render two radios in the field's quant gr
   const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
   try {
     const o = await create.open({ hfFiles: SHARED })
-    press(within(o.root).getByRole('radio', { name: en('model-source-hf') }))
+    press(mainHf(o.root))
     fireEvent.change(repoBox(o.root), { target: { value: HF_REPO } })
     press(within(o.root).getByRole('button', { name: en('hf-show-quants') }))
     await waitFor(() =>

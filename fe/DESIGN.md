@@ -910,8 +910,10 @@ Each is one React component, reused by every page.
   is kept, with a line saying so, and saved unchanged until a pick replaces it; a list that fails
   says why and offers to read again.
   Every model file field is this picker, of a kind (brief 38): `model`, `mmproj` (projector: files
-  holding `mmproj`, no Hugging Face choice) and `draft` (draft model); the two optional kinds start with
-  a **None** choice. Each file choice has **Browse** after its combobox and each Hugging Face choice
+  holding `mmproj`, no Hugging Face choice, its file choice reading "A projector file") and `draft`
+  (draft model); the two optional kinds start with a **None** choice. Pickers stacked in one card are
+  `--space-5` apart, from one picker's last line to the next one's legend: a status line with no text
+  takes no margin there (still rendered, so it keeps announcing). Each file choice has **Browse** after its combobox and each Hugging Face choice
   **Search Hugging Face** after Show quants, opening a wide Dialog; a choice there fills the field as
   the manual path would, with no second request.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):

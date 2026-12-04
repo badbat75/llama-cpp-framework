@@ -337,6 +337,20 @@ MODEL_FILES = {
             "shards": 1,
             "category": "long",
         },
+        {
+            # Brief 38 (38 F.2, 38F): the projector picker's files, one in the
+            # folder itself and one with a 64-character name in a subfolder.
+            "path": f"{MODELS_DIR}/mmproj-F16.gguf",
+            "size": 800_000_000,
+            "shards": 1,
+            "category": None,
+        },
+        {
+            "path": f"{MODELS_DIR}/vision/mmproj-" + "b" * 47 + "-F16.gguf",
+            "size": 900_000_000,
+            "shards": 1,
+            "category": "vision",
+        },
     ],
     "truncated": False,
     "error": None,

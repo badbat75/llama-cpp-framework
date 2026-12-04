@@ -112,16 +112,8 @@ secrets). A change to the web UI's own address asks for confirmation naming the 
 service and shows a link to the new address (user's choice). Design first (the architect: who writes these
 root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
 the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read), NS2b (the read half of the real unit control,
-systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page). Next: 13g, then NS3b (System and Gateway read-only, and the designer's spacing note: the refusal Notice gets `--space-3` after its `.assets` list). Done when each category's keys are read and saved from its
+systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page). Next: NS3b (System and Gateway read-only, and the designer's spacing note: the refusal Notice gets `--space-3` after its `.assets` list; then 38F's open design advice, brief 38: the duplicated MMProj and Draft model labels, the uneven radio rows, the changed bar covering only the radio group, Show quants spacing at 320 px). Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
-
-### 13g. Browse the models folder and search Hugging Face from the web UI (user, 2026-12-04)
-
-Every model file field (the main model, the multimodal projector `mmproj`, the draft model; user, 2026-12-04), on the create and on a model profile's page, gets two dialogs: Browse, over the model files in the node's models folder (`GET /api/node/model-files`), and a
-Hugging Face search: a query lists GGUF repositories (downloads, likes, updated), picking one shows the existing quant list to choose the
-file (user's choice: repositories, then quants), through a new bff search route on the existing `curl` profile. Built: 38H1 (the search helpers in `pai_core::hf`), 38H2 (`GET /api/hf/search`), 38K (the save takes `mmproj`, `model-draft`, `hf-repo-draft`), 38B (Browse on the main model field), 38S (Search on the main model field). Next: 38F (the projector and draft pickers). Placed right after
-NS3 (user's choice), before the rest of 13f. Designer first, the architect checks the new outgoing route. Done when both dialogs fill
-each such field, keyboard and 320 px included, and the search's failures are keyed.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
 (17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
@@ -625,7 +617,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     pill) and C2 (the suggestions) are built, brief 15 done
     (user, 2026-11-21). Test flakes seen at C1, to fix test-side when
     a slice touches them: `ModelProfilePage.test.tsx` 2d.63 (title asserted before the effect writes
-    it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10.
+    it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10, `NamesPagesV2b2.test.tsx` V2b.1 (red once under load, 2026-12-04).
     **Create and delete model profiles from the web** (user, 2026-11-22): a model profile can be deleted
     only when it is switched off (in `models.ini.disabled`) and assigned to no instance; otherwise the
     manager refuses with a keyed refusal naming the reason (the instances it is assigned to). The web

@@ -268,13 +268,16 @@ export function HfSearch({
       const tagged =
         tag === ''
           ? -1
-          : rows.findIndex((r) => r.tag.toLowerCase() === tag.toLowerCase())
+          : rows.findIndex(
+              (r) =>
+                !ctl.refuses(r) && r.tag.toLowerCase() === tag.toLowerCase(),
+            )
       const at =
         heldAt >= 0
           ? heldAt
           : tagged >= 0
             ? tagged
-            : rows.findIndex((r) => r.default)
+            : rows.findIndex((r) => r.default && !ctl.refuses(r))
       setListing({ state: 'ready', files: rows, at: at >= 0 ? at : null })
       return
     }
@@ -584,9 +587,24 @@ export function HfSearch({
                             type="radio"
                             name={idOf('quant')}
                             checked={listing.at === at}
+                            disabled={ctl.refuses(row)}
                             onChange={() => setListing({ ...listing, at })}
                           />
-                          <span>{quantLabel(row)}</span>
+                          <span>
+                            <span
+                              className={ctl.refuses(row) ? 'muted' : undefined}
+                            >
+                              {quantLabel(row)}
+                            </span>
+                            {ctl.refuses(row) && (
+                              <>
+                                {' '}
+                                <span className="muted">
+                                  {t('hf-quant-draft-ambiguous')}
+                                </span>
+                              </>
+                            )}
+                          </span>
                         </label>
                       ))}
                     </fieldset>

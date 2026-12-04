@@ -292,6 +292,26 @@ the dialogs get their own `dialog-cancel`.
 Labels of 38F: the Assets card's existing `MMProj` and `model-profile-draft-model`
 (`Draft model`) become the fields' labels.
 
+Texts of 38F (added 2026-12-04, from the 38F tester's questions):
+
+| Key | English |
+|---|---|
+| `model-profile-assets-read-only` (kept, text changed) | `The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.` (the rows that stay read-only, named by their labels; the key name says nothing of which rows, so it is not renamed) |
+| `model-profile-draft-hf-repo` | `Draft model Hugging Face repo` (the draft's repo textbox label; the main model's stays `model-profile-hf-repo`, `Hugging Face repo`) |
+| `api-model-profile-bad-draft-source` | `Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.` (`model-profile-bad-source` with `field` `model-draft`, 38 K.4; with any other `field` the refusal keeps `api-model-profile-bad-source`, whose "must name exactly one model" is the main model's rule and is wrong for an optional draft) |
+
+Added in the 38F review (2026-12-04): the projector's file choice is not a model, so its radio reads its
+own text; the draft's stays `model-source-file` (`A model file`: a draft is a model).
+
+| Key | English |
+|---|---|
+| `model-source-mmproj-file` | `A projector file` (the projector picker's second radio, after `None`; matches the Browse title `Choose the projector file`) |
+
+So the draft's Search button is named `Search Hugging Face for Draft model Hugging Face repo` and the
+main model's `Search Hugging Face for Hugging Face repo`: tests name each in full, not by
+`/^Search Hugging Face/`. 38F covers the Assets card only: the create form keeps the main model
+picker alone (a new profile gets its projector and draft on its page, after the create).
+
 ## 5. The bff (38H, 38K): what the architect must check
 
 **38H, `GET /api/hf/search?q=<text>&sort=downloads|likes|updated`**, behind a session like
@@ -424,7 +444,9 @@ node-wide window as above.
 ### 38F: the projector and the draft model fields (Assets card)
 
 1. **38 F.1** The Assets card's `MMProj` and `Draft model` rows become pickers (kinds `mmproj`, `draft`)
-   in the GUI's order (model source, projector, draft model), each a radio group with `None` first.
+   in the GUI's order (model source, projector, draft model), each a radio group with `None` first. The
+   projector's radios read `None`, `A projector file` (`model-source-mmproj-file`, amended in the 38F
+   review); the draft's `None`, `A model file`, `A Hugging Face repo`.
 2. **38 F.2** The projector picker has a file choice with Browse (`Choose the projector file`) and its
    combobox and Browse offer only names holding `mmproj` (Show every .gguf file lifts it, in Browse).
 3. **38 F.3** The projector picker has no Hugging Face choice; while the model source is a repo it shows
@@ -432,20 +454,36 @@ node-wide window as above.
 4. **38 F.4** The draft picker has a file choice (Browse `Choose the draft model file`, the model kind's
    file rule) and a Hugging Face choice with Show quants and Search.
 5. **38 F.5** A draft quant whose `value` has `hf-file` is disabled with `hf-quant-draft-ambiguous`, in
-   the field and in step 2.
+   the field and in step 2. Added in the 38F re-review: its quant text and reason are muted, both inside one
+   wrapper span after the radio (the label is a flex row: two loose spans squeeze the first to one
+   character per line, measured in the field in 3 engines); the quant text starts at the other quants'
+   text x and the reason sits on the next line at that x, within 1 px, at 1280 and 320 px.
 6. **38 F.6** Saving sends only what changed: `mmproj`; `model-draft`; `hf-repo-draft` = the quant's
    `value['hf-repo']`; switching the draft's source also sends the other draft key empty, and None sends
    the keys the profile held empty (38 K.4).
 7. **38 F.7** A saved value the lists cannot show is kept (22's decision 3, `model-file-kept`,
    `hf-repo-kept`) and saved unchanged.
-8. **38 F.8** The Vision card's gate follows the projector field's value as edited; the draft rows'
-   gate counts `model-draft` or `hf-repo-draft`.
-9. **38 F.9** Refusals with `field` `mmproj`, `model-draft` or `hf-repo-draft` sit under that picker,
+8. **38 F.8** The Vision card's gate follows the projector field's value as edited. Amended in the 38F
+   review: the draft rows and their note are no longer on the model profile page (IP5.5 moved them to
+   the instance profile entry, brief 22), so the model page has no draft gate to test; on the entry page
+   the draft group counts `model-draft` or `hf-repo-draft` read from the model (`FROM_MODEL`, 38 K.6),
+   pinned there (`InstanceProfiles3.test.tsx` `26.10 (38 F.8, ...)`).
+9. **38 F.9** Refusals with `field` `mmproj`, `model-draft` or `hf-repo-draft` sit under that picker (`model-profile-bad-source` with `field` `model-draft` reads `api-model-profile-bad-draft-source`),
    the Assets card opens, focus on the picker's first control (22E's rule).
 10. **38 F.10** Three Browse buttons on the page have three names (`... for Model file`, `... for
     MMProj`, `... for Draft model`).
 11. **38 F.11** (review) The Assets card at 320 px: three pickers, no sideways scroll, `--space-5`
-    between pickers, `--space-3` between a list and the buttons after it (principle 9).
+    between pickers, `--space-3` between a list and the buttons after it (principle 9). Made exact in
+    the 38F review (measured 48 px between pickers in Chromium, Firefox and WebKit at 1280 and 320 px:
+    the kept line's 12 px margin, the folder status line's and the picker status line's 12 px margins
+    while empty, and the two fields' 12 px paddings): from the last visible line of one picker (its kept
+    line, its last button or its quant list) to the next picker's legend text, and from the draft
+    picker's last line to the `Project URL` term, is 24 px (`--space-5`), within 1 px, at 1280 and 320
+    px in the three engines. Measured by injection with the same result: in the Assets card a status
+    line (`p.save-status`) with no text has no block margin, and a muted note that is the field's
+    after-block's line (`div.field > div > p.muted`) has no bottom margin. An empty status line stays
+    rendered (no `display: none`, no `hidden`), so its live region keeps announcing. A field error under a
+    kept line stays at least 8 px (`--space-2`) below it.
 
 ## 7. Accessibility (WCAG 2.2 AA)
 

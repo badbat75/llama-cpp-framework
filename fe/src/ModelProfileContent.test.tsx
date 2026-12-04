@@ -46,9 +46,7 @@ const ENGINE_DT = en('model-profile-engine')
 /** The Assets card's labels, in the GUI's order (criterion 73). */
 const LABELS = [
   en('model-profile-project-url'),
-  // Not a string: an acronym, as the GUI labels it.
-  'MMProj',
-  en('model-profile-draft-model'),
+  // 38 F.1: MMProj and Draft model left the list, they are pickers now.
   en('model-profile-drafter'),
   en('model-profile-ngram-drafters'),
 ]
@@ -315,8 +313,6 @@ test('2d.70, 2d.80 (H11b.1): the Engine row is text: opening the card sends noth
   expect(pairs(card), 'the values stay as the reply gave them').toEqual([
     [ENGINE_DT, 'llama.cpp'],
     [en('model-profile-project-url'), URL],
-    ['MMProj', MMPROJ],
-    [en('model-profile-draft-model'), DRAFT],
     [en('model-profile-drafter'), 'draft-mtp'],
     [en('model-profile-ngram-drafters'), 'ngram-mod'],
   ])
@@ -352,8 +348,6 @@ test('2d.73: the Assets card is a Card with an h3 Assets and one dl: each field 
   expect(pairs(card)).toEqual([
     [ENGINE_DT, 'llama.cpp'],
     [en('model-profile-project-url'), URL],
-    ['MMProj', MMPROJ],
-    [en('model-profile-draft-model'), DRAFT],
     [en('model-profile-drafter'), 'draft-mtp'],
     [en('model-profile-ngram-drafters'), 'ngram-mod'],
   ])
@@ -389,8 +383,8 @@ test('2d.74: each value is the reply string unchanged, the server path in full w
   // H11a.4: the rows sit behind `hidden` until the card is opened.
   openCard(card)
   const shown = new Map(pairs(card))
-  expect(shown.get(en('model-profile-draft-model'))).toBe(DRAFT)
-  expect(shown.get('MMProj')).toBe(MMPROJ)
+  // 38 F.1: MMProj and Draft model are pickers, no row.
+  expect(shown.has('MMProj')).toBe(false)
   expect(shown.get(en('model-profile-project-url'))).toBe(URL)
   for (const [label, def] of definitionsWithLabels(card)) {
     if (text(def) === NONE) continue

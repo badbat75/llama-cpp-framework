@@ -626,6 +626,25 @@ test('26.10: the Vision card and the draft group read mmproj and model-draft fro
   ).toBe(false)
 })
 
+test('26.10 (38 F.8, reviewer): a model profile with only hf-repo-draft set switches the entry draft group on: no group-off note, the draft rows enabled', async () => {
+  const { main } = await loaded({
+    modelProfile: () =>
+      reply(
+        200,
+        modelDoc({ 'hf-repo-draft': 'ggml-org/gemma-3-1b-it-GGUF:Q4_K_M' }),
+      ),
+  })
+  expect(
+    card(main, 'model-profile-speculative-decoding').querySelector('.intro')
+      ?.textContent ?? '',
+    'the draft group is on',
+  ).not.toContain(words('model-profile-draft-group-off'))
+  expect(
+    defaultBoxOf('spec-draft-n-ubatch').disabled,
+    'a draft repo switches the group on, as a draft file does',
+  ).toBe(false)
+})
+
 test('26.10, IP6c review R13 withdrawn: the entry draws the Draft model group label, its text unchanged, with its four rows under it', async () => {
   // R13 withdrawn (2026-11-28): the label names the draft kinds that the four
   // rows of the group apply to, and that stays true of the entry, so the label

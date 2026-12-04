@@ -1249,6 +1249,18 @@ function held(values: Record<string, string>, key: string): string | undefined {
   return raw === undefined || raw === '' ? undefined : raw
 }
 
+/** What a file rule reads: the key's value, and for `model-draft` the draft's
+ * Hugging Face repo too (38 F.8): either names a draft model. */
+function fileHeld(
+  values: Record<string, string>,
+  key: string,
+): string | undefined {
+  return (
+    held(values, key) ??
+    (key === 'model-draft' ? held(values, 'hf-repo-draft') : undefined)
+  )
+}
+
 /** The string a row reads. For a flag the key is present when the file holds it,
  * the empty value included, because llama-server then passes the plain flag
  * (criterion 123). `fit` takes a value too, so `fit =` reaches the engine as
@@ -1979,7 +1991,7 @@ function specGroupOn(group: SpecGroup, loaded: Record<string, string>) {
   const entries = specTypeEntries(held(loaded, 'spec-type') ?? '')
   if (group === 'draft')
     return (
-      (held(loaded, 'model-draft') ?? '').trim() !== '' ||
+      (fileHeld(loaded, 'model-draft') ?? '').trim() !== '' ||
       entries.some((entry) => entry.startsWith('draft-'))
     )
   return entries.includes(group)
@@ -2028,7 +2040,7 @@ export function ruleLocked(
   if (group !== undefined) return !specGroupOn(group, loaded)
   return (row.enabledWhen ?? []).some((one) => {
     if (one.rule === 'unticked') return boxed[one.key]?.ticked === true
-    if (one.rule === 'file') return held(loaded, one.key) === undefined
+    if (one.rule === 'file') return fileHeld(loaded, one.key) === undefined
     // Among every card, not the page's: the entry page of brief 26 draws the
     // cards whose boxes a rule follows (Fit to VRAM, Vision on GPU).
     const box = rowsOf(CARDS).find(
@@ -2090,7 +2102,7 @@ function ModelProfileField({
     // 177: a note that speaks for a rule sits only while the rule is not met.
     if (
       row.shownWithout !== undefined &&
-      held(loaded, row.shownWithout) !== undefined
+      fileHeld(loaded, row.shownWithout) !== undefined
     )
       return null
     // 19 G.14: a note that speaks for a state of the model file's facts sits
@@ -2489,6 +2501,7 @@ const STAY_KEYS = [
   'hf-file',
   'mmproj',
   'model-draft',
+  'hf-repo-draft',
   'temp',
   'top-k',
   'top-p',

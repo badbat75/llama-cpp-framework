@@ -55,9 +55,7 @@ const CHEVRON = 'm6 9 6 6 6-6'
 const LABELS = [
   en('model-profile-model-file'),
   en('model-profile-project-url'),
-  // Not a string: an acronym, as the GUI labels it.
-  'MMProj',
-  en('model-profile-draft-model'),
+  // 38 F.1: MMProj and Draft model left the list, they are pickers now.
   en('model-profile-drafter'),
   en('model-profile-ngram-drafters'),
 ]
@@ -218,13 +216,6 @@ function pairs(card: HTMLElement): [string, string][] {
   return out
 }
 
-/** The summary line, by the class H11a.1 gives it. */
-function summaryOf(main: HTMLElement): HTMLElement {
-  const p = main.querySelector('p.model-profile-summary')
-  expect(p, 'the summary line: p.model-profile-summary').not.toBeNull()
-  return p as HTMLElement
-}
-
 /** A save the manager refuses with `body`, after one edit of a settings field.
  * `openCard` opens the Assets card first, so the refusal is seen with the card
  * in that state. */
@@ -348,10 +339,8 @@ test('H11a.3: the Assets card is a section.card.assets-card: its h3 holds the to
   ).toEqual([
     [en('model-profile-engine'), ENGINE],
     [LABELS[1], URL],
-    ['MMProj', MMPROJ],
-    [LABELS[3], DRAFT],
-    [LABELS[4], 'draft-mtp'],
-    [LABELS[5], 'ngram-mod'],
+    [LABELS[2], 'draft-mtp'],
+    [LABELS[3], 'ngram-mod'],
   ])
 })
 
@@ -484,7 +473,7 @@ test.each([
   { state: 'open', openCard: true },
   { state: 'closed', openCard: false },
 ])(
-  'H11a.7: a 422 naming an Assets key leaves the card $state, tells the bar, keeps the focus on Save changes and marks no field',
+  'H11a.7 (38 F.9 inverts it): a 422 naming mmproj, now a picker, opens the card $state, tells the bar, marks the projector combobox alone and puts the focus on it',
   async ({ openCard }) => {
     const main = await refused(ASSET_REFUSAL, openCard)
     const text = en('api-comment-markers', 'mmproj')
@@ -493,19 +482,14 @@ test.each([
     ).closest('[role="alert"]')
     expect(alert, '143: the refusal is in role="alert"').not.toBeNull()
     expect(
-      [...main.querySelectorAll('[aria-invalid="true"]')],
-      '143: no field is marked (the key names an Assets row)',
-    ).toEqual([])
-    expect(document.activeElement, '143: the focus stays on Save changes').toBe(
-      within(main).getByRole('button', { name: en('save-button') }),
-    )
-    expect(state(), 'H11a.7: the save left the card as it was').toEqual(
-      openCard ? openState : closedState,
-    )
-    expect(
-      textOf(summaryOf(main)),
-      'H11a.7: the summary line says the same as before the save',
-    ).toBe(en('model-profile-summary', ENGINE, 'Qwen3-27B-Q8_0.gguf'))
+      document.getElementById(BODY_ID)!.hasAttribute('hidden'),
+      '38 F.9: the card is open',
+    ).toBe(false)
+    const marked = [...main.querySelectorAll('[aria-invalid="true"]')]
+    expect(marked, '38 F.9: the projector picker is the one marked').toEqual([
+      within(main).getByRole('combobox', { name: 'MMProj' }),
+    ])
+    expect(document.activeElement, '38 F.9: the focus is on it').toBe(marked[0])
   },
 )
 

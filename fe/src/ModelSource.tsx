@@ -7,6 +7,8 @@
 // alert, and what the value means. Every text is in strings/en_US.json.
 import {
   useCallback,
+  type Dispatch,
+  type SetStateAction,
   useEffect,
   useMemo,
   useRef,
@@ -70,6 +72,16 @@ export function fileBaseName(path: string): string {
  * `crates/core/src/hf.rs`): the file's own name, letter case kept. */
 export const NOT_A_MODEL = /mmproj|imatrix|mtp-|eagle3-|dflash-|dspark-/
 
+/** What a model file field picks (fe/briefs/38-file-pickers.md): the field
+ * decides which names its list and its Browse dialog offer. */
+export type FileKind = 'model' | 'mmproj' | 'draft'
+
+/** Whether the kind's name rule offers a file (38 decision 2): the projector
+ * names hold `mmproj`, the model and the draft are the model kind's rule. */
+export function offersName(kind: FileKind, name: string): boolean {
+  return kind === 'mmproj' ? name.includes('mmproj') : !NOT_A_MODEL.test(name)
+}
+
 /** The path as the folder's own `dir` spells it, what the typed text filters
  * (22 P.5a). A path outside `dir` is kept whole. */
 export function fileRelative(path: string, dir: string): string {
@@ -106,6 +118,8 @@ export type HfValue = { 'hf-repo': string; 'hf-file'?: string }
  * it the default, and the pair the create sends. */
 export type HfFile = {
   tag: string
+  /** The projector the repo carries beside the quant, when the reply says. */
+  sidecars?: { mmproj?: string | null }
   shards: number
   size: number
   default: boolean
@@ -230,6 +244,17 @@ export type SourceHost = {
   preferFile?: () => string | undefined
 }
 
+/** What a projector or draft field takes from the main model's picker: its
+ * folder read. */
+export type FolderOwner = {
+  folder: Folder
+  setFolder: Dispatch<SetStateAction<Folder>>
+  canRetry: boolean
+  setCanRetry: Dispatch<SetStateAction<boolean>>
+  readFolder: () => Promise<Folder>
+  ensureFolder: () => void
+}
+
 /** The picker's state and what it does. `enabled` is whether the file field is
  * shown: the folder is read once, the first time it is. */
 export function useModelSource(
@@ -237,10 +262,15 @@ export function useModelSource(
   host: SourceHost,
   enabled: boolean,
   init: { text?: string; hfText?: string } = {},
+  opts: { kind?: FileKind; parent?: FolderOwner } = {},
 ) {
+  const kind = opts.kind ?? 'model'
+  // A projector or a draft field reads the folder through the main model's
+  // picker (`parent`): one read for the three fields.
+  const parent = opts.parent
   const [text, setText] = useState(init.text ?? '')
   const [picked, setPicked] = useState('')
-  const [folder, setFolder] = useState<Folder>({ state: 'loading' })
+  const [ownFolder, setOwnFolder] = useState<Folder>({ state: 'loading' })
   // The Hugging Face choice (22 P.7 to P.9): the field's text, the quants the
   // last listing gave with the one checked and the value it gives, and the read
   // in flight. The read is the field's own, started by Show quants.
@@ -259,7 +289,11 @@ export function useModelSource(
   const listing = useRef(0)
   // The retry stays mounted while the read it started is open, so its focus
   // survives the retry (22 P.6).
-  const [canRetry, setCanRetry] = useState(false)
+  const [ownCanRetry, setOwnCanRetry] = useState(false)
+  const folder = parent?.folder ?? ownFolder
+  const setFolder = parent?.setFolder ?? setOwnFolder
+  const canRetry = parent?.canRetry ?? ownCanRetry
+  const setCanRetry = parent?.setCanRetry ?? setOwnCanRetry
   // The list starts closed and stays closed when the folder's rows land: the
   // state line announces them. Down, an edit or a click in the box opens it,
   // Escape, a pick or the focus leaving closes it (22 P.3, 22 P.4).
@@ -311,14 +345,19 @@ export function useModelSource(
   // The showing of the file field reads the folder once (22 P.4): switching the
   // picker hides the field, it never unmounts, so nothing is read again.
   const started = useRef(false)
-  useEffect(() => {
-    if (!enabled || started.current) return
+  /** The first read of the folder, whichever of the three fields asks. */
+  function ensureFolder() {
+    if (started.current) return
     started.current = true
     void readFiles().then((next) => {
       setFolder(next)
       setCanRetry(next.state !== 'ready' && next.state !== 'session')
       host.onFolder?.(next)
     })
+  }
+  useEffect(() => {
+    if (!enabled) return
+    ;(parent?.ensureFolder ?? ensureFolder)()
     // The host's callbacks are read as they stand when the folder lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, readFiles])
@@ -327,6 +366,7 @@ export function useModelSource(
    * folder's line. The retry stays offered while it runs, so its focus
    * survives. */
   async function readFolder(): Promise<Folder> {
+    if (parent !== undefined) return parent.readFolder()
     const next = await readFiles()
     setFolder(next)
     setCanRetry(next.state !== 'ready' && next.state !== 'session')
@@ -339,8 +379,8 @@ export function useModelSource(
    * picked, so the visitor sees what is picked (22 P.3, 22 P.5a). */
   const shown = useMemo(() => {
     if (folder.state !== 'ready') return []
-    const keep = folder.rows.filter(
-      (r) => !NOT_A_MODEL.test(fileBaseName(r.path)),
+    const keep = folder.rows.filter((r) =>
+      offersName(kind, fileBaseName(r.path)),
     )
     if (picked !== '' && keep.some((r) => r.path === picked)) return keep
     const q = text.trim().toLowerCase()
@@ -348,7 +388,7 @@ export function useModelSource(
     return keep.filter((r) =>
       fileRelative(r.path, folder.dir).toLowerCase().includes(q),
     )
-  }, [folder, text, picked])
+  }, [folder, text, picked, kind])
 
   const expanded = listOpen && shown.length > 0
   const activeAt =
@@ -367,6 +407,10 @@ export function useModelSource(
     setActive(null)
     host.setError('model', undefined)
     host.onEdit?.('file')
+    // The projector's and the draft's fields say what a pick picked, as the
+    // Browse dialog's Choose does (38 F.9).
+    if (kind !== 'model')
+      host.setStatus(t('file-picked', fileBaseName(row.path)))
   }
 
   /** The Browse dialog's Choose (38 B.6): the file is picked as a click on an
@@ -426,6 +470,12 @@ export function useModelSource(
       setListOpen(false)
       setActive(null)
     }
+  }
+
+  /** A draft model names only a tag (38 F.5): a quant whose value has `hf-file`
+   * is refused for it. */
+  function refuses(row: HfFile): boolean {
+    return kind === 'draft' && row.value['hf-file'] !== undefined
   }
 
   /** Makes the listing in flight, if any, stale (22 E.3). */
@@ -511,14 +561,15 @@ export function useModelSource(
         parsed.tag === ''
           ? -1
           : files.findIndex(
-              (r) => r.tag.toLowerCase() === parsed.tag.toLowerCase(),
+              (r) =>
+                !refuses(r) && r.tag.toLowerCase() === parsed.tag.toLowerCase(),
             )
       const at =
         savedAt >= 0
           ? savedAt
           : tagged >= 0
             ? tagged
-            : files.findIndex((r) => r.default)
+            : files.findIndex((r) => r.default && !refuses(r))
       if (at >= 0) {
         const row = files[at]!
         // The pick writes its value into the field (22 P.9) and leaves the
@@ -561,7 +612,7 @@ export function useModelSource(
    * field's status line says so. */
   function fill(files: HfFile[], at: number) {
     const row = files[at]
-    if (row === undefined) return
+    if (row === undefined || refuses(row)) return
     invalidate()
     host.setAlert(null)
     setGated(null)
@@ -595,7 +646,7 @@ export function useModelSource(
    * field shows, and the focus stays where the visitor left it. */
   function pickQuant(at: number) {
     const row = quants?.[at]
-    if (row === undefined) return
+    if (row === undefined || refuses(row)) return
     setQuantAt(at)
     setHfPick(row.value)
     setHfText(row.value['hf-repo'])
@@ -618,6 +669,9 @@ export function useModelSource(
 
   return {
     ids,
+    kind,
+    refuses,
+    ensureFolder,
     text,
     setText,
     picked,
@@ -670,6 +724,10 @@ export function ModelSourceFields({
   hfNote,
   hideCount,
   onSignIn,
+  fileLabel = t('model-profile-model-file'),
+  hfLabel = t('model-profile-hf-repo'),
+  noHf = false,
+  about = true,
 }: {
   ctl: ModelSource
   source: 'file' | 'hf' | null
@@ -681,6 +739,14 @@ export function ModelSourceFields({
   hideCount?: boolean
   /** The folder's Sign in. */
   onSignIn: () => void
+  /** The file field's and the repo field's labels: the main model's unless the
+   * host is the projector's or the draft's (38 F). */
+  fileLabel?: string
+  hfLabel?: string
+  /** The projector has no Hugging Face choice (38 F.3). */
+  noHf?: boolean
+  /** The fields' About toggles and hints: the main model's only. */
+  about?: boolean
 }) {
   const { ids } = ctl
   const describes = (id: string, error: string | undefined, note?: string) => {
@@ -699,8 +765,8 @@ export function ModelSourceFields({
     <>
       <CreateField
         id={ids.file}
-        label={t('model-profile-model-file')}
-        hint={fileHintOf(ctl.folder)}
+        label={fileLabel}
+        hint={about ? fileHintOf(ctl.folder) : undefined}
         error={errors.model}
         hidden={source !== 'file'}
         after={
@@ -712,7 +778,7 @@ export function ModelSourceFields({
               id={ids.list}
               className="tag-options"
               role="listbox"
-              aria-label={t('model-profile-model-file')}
+              aria-label={fileLabel}
               hidden={!ctl.expanded}
             >
               {ctl.shown.slice(0, OPTION_MAX).map((row, at) => (
@@ -798,98 +864,111 @@ export function ModelSourceFields({
           }}
           {...describes(ids.file, errors.model, fileNote)}
         />
-        <FileBrowse
-          ctl={ctl}
-          kind="model"
-          label={t('model-profile-model-file')}
-        />
+        <FileBrowse ctl={ctl} kind={ctl.kind} label={fileLabel} />
       </CreateField>
-      <CreateField
-        id={ids.hf}
-        label={t('model-profile-hf-repo')}
-        hint={t('model-profile-hf-repo-hint')}
-        error={errors.hf}
-        hidden={source !== 'hf'}
-        after={
-          <>
-            {hfNote !== undefined && (
-              <p id={`${ids.hf}-note`} className="muted">
-                {hfNote}
-              </p>
-            )}
-            <div className="field-control">
-              <button
-                id={ids.show}
-                type="button"
-                className="secondary"
-                aria-disabled={ctl.reading ? 'true' : undefined}
-                onClick={() => void ctl.showQuants()}
-              >
-                {t('hf-show-quants')}
-              </button>
-              <HfSearch ctl={ctl} label={t('model-profile-hf-repo')} />
-            </div>
-            {ctl.gated !== null && (
-              <p className="hf-gated">
-                <a
-                  href={hfRepoHref(ctl.gated)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {t('hf-repo-open', ctl.gated)}
-                </a>{' '}
-                <a href="#/node" target="_blank" rel="noopener noreferrer">
-                  {t('hf-repo-account')}
-                </a>
-              </p>
-            )}
-          </>
-        }
-      >
-        <input
-          id={ids.hf}
-          type="text"
-          className="mono"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          autoComplete="off"
-          value={ctl.hfText}
-          onChange={(e) => ctl.onHfChange(e.target.value)}
-          {...describes(ids.hf, errors.hf, hfNote)}
-        />
-      </CreateField>
-      {ctl.quants !== null && (
-        /* The quants the listing gave (22 P.9): one radio per file, in the
+      {!noHf && (
+        <>
+          <CreateField
+            id={ids.hf}
+            label={hfLabel}
+            hint={about ? t('model-profile-hf-repo-hint') : undefined}
+            error={errors.hf}
+            hidden={source !== 'hf'}
+            after={
+              <>
+                {hfNote !== undefined && (
+                  <p id={`${ids.hf}-note`} className="muted">
+                    {hfNote}
+                  </p>
+                )}
+                <div className="field-control">
+                  <button
+                    id={ids.show}
+                    type="button"
+                    className="secondary"
+                    aria-disabled={ctl.reading ? 'true' : undefined}
+                    onClick={() => void ctl.showQuants()}
+                  >
+                    {t('hf-show-quants')}
+                  </button>
+                  <HfSearch ctl={ctl} label={hfLabel} />
+                </div>
+                {ctl.gated !== null && (
+                  <p className="hf-gated">
+                    <a
+                      href={hfRepoHref(ctl.gated)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t('hf-repo-open', ctl.gated)}
+                    </a>{' '}
+                    <a href="#/node" target="_blank" rel="noopener noreferrer">
+                      {t('hf-repo-account')}
+                    </a>
+                  </p>
+                )}
+              </>
+            }
+          >
+            <input
+              id={ids.hf}
+              type="text"
+              className="mono"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              value={ctl.hfText}
+              onChange={(e) => ctl.onHfChange(e.target.value)}
+              {...describes(ids.hf, errors.hf, hfNote)}
+            />
+          </CreateField>
+          {ctl.quants !== null && (
+            /* The quants the listing gave (22 P.9): one radio per file, in the
            reply's order, the fieldset named by its legend. An edit of the
            field drops it (22 P.11), and it is closed with the choice. */
-        <fieldset
-          className="field hf-quants"
-          hidden={source !== 'hf'}
-          aria-labelledby={`${ids.hf}-quants-label`}
-        >
-          <legend>
-            <span className="field-label" id={`${ids.hf}-quants-label`}>
-              {t('hf-quant-legend')}
-            </span>
-          </legend>
-          <div className="field-control">
-            {ctl.quants.map((row, at) => (
-              <label key={`${row.tag}:${row.value['hf-file'] ?? ''}`}>
-                <input
-                  type="radio"
-                  name={ids.quant}
-                  checked={ctl.quantAt === at}
-                  onChange={() => ctl.pickQuant(at)}
-                />
-                {quantLabel(row)}
-              </label>
-            ))}
-          </div>
-          {errors.quants !== undefined && (
-            <FieldError id={`${ids.quant}-error`} text={errors.quants} />
+            <fieldset
+              className="field hf-quants"
+              hidden={source !== 'hf'}
+              aria-labelledby={`${ids.hf}-quants-label`}
+            >
+              <legend>
+                <span className="field-label" id={`${ids.hf}-quants-label`}>
+                  {t('hf-quant-legend')}
+                </span>
+              </legend>
+              <div className="field-control">
+                {ctl.quants.map((row, at) => (
+                  <label key={`${row.tag}:${row.value['hf-file'] ?? ''}`}>
+                    <input
+                      type="radio"
+                      name={ids.quant}
+                      checked={ctl.quantAt === at}
+                      onChange={() => ctl.pickQuant(at)}
+                      disabled={ctl.refuses(row)}
+                    />
+                    <span>
+                      <span className={ctl.refuses(row) ? 'muted' : undefined}>
+                        {quantLabel(row)}
+                      </span>
+                      {ctl.refuses(row) && (
+                        <>
+                          {' '}
+                          <span className="muted">
+                            {t('hf-quant-draft-ambiguous')}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {errors.quants !== undefined && (
+                <FieldError id={`${ids.quant}-error`} text={errors.quants} />
+              )}
+            </fieldset>
           )}
-        </fieldset>
+        </>
       )}
     </>
   )
@@ -946,7 +1025,8 @@ export function CreateField({
 }: {
   id: string
   label: string
-  hint: string
+  /** The About text; the projector's and the draft's fields have none (38 F). */
+  hint: string | undefined
   /** The refusal's text under the control, when there is one. */
   error: string | undefined
   hidden?: boolean
@@ -964,18 +1044,20 @@ export function CreateField({
             as an `aria-label` instead of a hidden span: the form's field names
             the control and nothing else carries that text, so a reader and a
             test find the label once (22 C.2, 22 C.8). */}
-        <button
-          type="button"
-          className="about"
-          aria-expanded={open}
-          aria-controls={hintId}
-          aria-label={`${t('field-about')} ${label}`}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {t('field-about')}
-        </button>
+        {hint !== undefined && (
+          <button
+            type="button"
+            className="about"
+            aria-expanded={open}
+            aria-controls={hintId}
+            aria-label={`${t('field-about')} ${label}`}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {t('field-about')}
+          </button>
+        )}
       </div>
-      <Hint id={hintId} text={hint} open={open} />
+      {hint !== undefined && <Hint id={hintId} text={hint} open={open} />}
       <div className="field-control">{children}</div>
       {/* What the control adds goes in one element of its own, so the 45em
           field rule places the whole of it in the control column: left as the

@@ -175,8 +175,6 @@ describe('H11b.1: the Engine row of Assets', () => {
     expect(pairs(), 'the seven pairs, Engine first').toEqual([
       [ENGINE, ENGINE_VALUE],
       [en('model-profile-project-url'), URL],
-      ['MMProj', MMPROJ],
-      [en('model-profile-draft-model'), DRAFT],
       [en('model-profile-drafter'), 'draft-mtp'],
       [en('model-profile-ngram-drafters'), 'ngram-mod'],
     ])

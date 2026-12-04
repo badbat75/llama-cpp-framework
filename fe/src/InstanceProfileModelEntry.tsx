@@ -193,7 +193,7 @@ type Beside = {
 
 /** The keys of the model profile that the entry's rules follow: its model
  * file's companions. Read, shown to those rules and never sent. */
-const FROM_MODEL = ['mmproj', 'model-draft']
+const FROM_MODEL = ['mmproj', 'model-draft', 'hf-repo-draft']
 
 /** The two keys of the model profile document, `{}` when it cannot be read: the
  * rules that follow them then read the file as without them. */

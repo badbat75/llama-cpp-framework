@@ -173,7 +173,7 @@ test('22 E.1: the card’s intro reads the changed model-profile-assets-read-onl
     within(
       document.getElementById('model-profile-card-assets')!.closest('section')!,
     ).getByText(
-      'The Project URL, MMProj and drafters cannot be changed here yet; they stay as the file has them.',
+      'The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.',
     ),
   ).not.toBeNull()
   expect(

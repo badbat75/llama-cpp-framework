@@ -15,19 +15,16 @@ import { createPortal } from 'react-dom'
 import Dialog from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
 import {
-  NOT_A_MODEL,
   fileBaseName,
   fileRelative,
   fileSize,
   folderTextOf,
+  offersName,
+  type FileKind,
   type ModelFile,
   type ModelSource,
 } from './ModelSource.tsx'
 import { t } from './strings.ts'
-
-/** What a dialog picks a file for: the field decides the title and which
- * names it offers. */
-export type FileKind = 'model'
 
 /** The rows the dialog shows at most (38 decision 4). */
 const SHOWN_MAX = 200
@@ -36,14 +33,10 @@ function titleOf(kind: FileKind): string {
   switch (kind) {
     case 'model':
       return t('browse-title-model')
-  }
-}
-
-/** Whether the kind's name rule offers a file (38 decision 2). */
-function offers(kind: FileKind, name: string): boolean {
-  switch (kind) {
-    case 'model':
-      return !NOT_A_MODEL.test(name)
+    case 'mmproj':
+      return t('browse-title-mmproj')
+    case 'draft':
+      return t('browse-title-draft')
   }
 }
 
@@ -154,7 +147,7 @@ function BrowseDialog({
       })
       .filter(
         (e) =>
-          (all || offers(kind, e.name)) &&
+          (all || offersName(kind, e.name)) &&
           (query === '' || e.rel.toLowerCase().includes(query)),
       )
       .sort((a, b) =>

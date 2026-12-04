@@ -747,6 +747,8 @@ export const EN: Record<string, string> = {
     "Letters, digits, '.', '-' and '_'. Clients such as OpenCode ask for the model by this name.",
   'model-profile-start-from': 'Start from',
   'model-source-file': 'A model file',
+  // 38 F.1 (38F review): the projector picker's file radio.
+  'model-source-mmproj-file': 'A projector file',
   'model-source-copy': 'A copy of another model profile',
   // Brief 23 (K1, 23 K.7): the controls of the collapsible cards.
   'cards-controls-label': 'Cards',
@@ -805,6 +807,8 @@ export const EN: Record<string, string> = {
   // refuses a value no code uses; the 22E slice adds it to both files.
   'model-source-hf': 'A Hugging Face repo',
   'model-profile-hf-repo': 'Hugging Face repo',
+  // 38 F (amended): the draft's repo textbox.
+  'model-profile-draft-hf-repo': 'Draft model Hugging Face repo',
   'model-profile-hf-repo-hint':
     "The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on this node's page; private repos cannot be listed.",
   // Brief 33, slice E1 (section 4): the Hugging Face account section of Node info.
@@ -969,8 +973,10 @@ export const EN: Record<string, string> = {
     '{1} is no longer a file of {0}. Show quants again and pick one.',
   'api-model-profile-bad-source':
     'Model profile {0} must name exactly one model: a file or a Hugging Face repo. Pick one of the two.',
+  'api-model-profile-bad-draft-source':
+    'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
   'model-profile-assets-read-only':
-    'The Project URL, MMProj and drafters cannot be changed here yet; they stay as the file has them.',
+    'The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.',
   'model-profile-jump-label': 'On this page',
   // Slice 2e.1 (fe/briefs/02e-model-profile-cards.md, criterion 95): the Resource /
   // context and Embeddings cards, and the pooling options the shared texts of
@@ -2308,6 +2314,8 @@ export const MODEL_PROFILE_STAY_KEYS: string[] = [
   'hf-file',
   'mmproj',
   'model-draft',
+  // 38 K.1: the draft's Hugging Face source joins the keys the page keeps.
+  'hf-repo-draft',
   'temp',
   'top-k',
   'top-p',
