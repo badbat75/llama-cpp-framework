@@ -137,7 +137,7 @@ Reported by the user after 38F's deploy, to fix right after DL1 (two more that d
   19c. Design: ARCHITECTURE.md (11), option B (`mmproj-url` bound to a derived `mmproj` path by the
   manager, no patch; the default the user may still change to C, a patched key), brief 40 (to revise to
   (11) before 19c-F). Slices: 19c-K1 built 2026-12-04 (core and manager: URL, path and drafter-kind functions, key lists,
-  the binding rule, `pai`'s fields), K2 (the listing's `projectors`, `drafters`, `sidecars.drafter`), K3
+  the binding rule, `pai`'s fields), K2 (the listing's `projectors`, `drafters`, `sidecars.drafter`, built 2026-12-04), K3
   (the bff save checks; also from K1's review: the aliased projector-off switches through `bool_value`, the
   test-only `projector_binding` wrapper removed, a pin that `mtp` inside a model name means a drafter), K4 (`pai`'s readers: `--delete-files`, `gguf.rs`, the bench draft-off), F (the web,
   with the designer's two DL1 notes: the projector note in the control column, 16 px after a radio group; and 19d-F1's clash line and Use this value on the mmproj, draft and Hugging Face pickers, which F1 covers only for the model file: the reviewer's D1b),

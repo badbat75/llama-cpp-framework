@@ -820,6 +820,23 @@ fn document(tree: &Tree, spec: &RepoSpec) -> Result<serde_json::Value, Refused> 
         &endpoint,
     )
     .map_err(|e| Refused::from_error(&e, &spec.repo))?;
+    let projectors = pai_core::hf::projectors_of(&tree.files)
+        .iter()
+        .map(|f| {
+            let url = pai_core::hf::resolve_url(&listing.repo, &f.path)
+                .map_err(|_| Refused::bad_answer())?;
+            Ok(serde_json::json!({
+                "file": f.path,
+                "size": f.size,
+                "sha256": f.oid,
+                "url": url,
+            }))
+        })
+        .collect::<Result<Vec<_>, Refused>>()?;
+    let drafters: Vec<serde_json::Value> = pai_core::hf::drafters_of(&tree.files)
+        .iter()
+        .map(drafter_json)
+        .collect();
     let files: Vec<serde_json::Value> = listing
         .candidates
         .iter()
@@ -849,6 +866,14 @@ fn document(tree: &Tree, spec: &RepoSpec) -> Result<serde_json::Value, Refused> 
                         .as_ref()
                         .map(|f| serde_json::Value::String(f.path.clone()))
                         .unwrap_or(serde_json::Value::Null),
+                    "drafter": pai_core::hf::sidecar_drafter(
+                        &tree.files,
+                        candidate.primary(),
+                        &candidate.tag,
+                    )
+                    .map_or(serde_json::Value::Null, |d| {
+                        serde_json::json!({"kind": d.kind.name(), "file": d.file().path})
+                    }),
                 },
                 "value": value,
                 "default": at == listing.default,
@@ -859,6 +884,21 @@ fn document(tree: &Tree, spec: &RepoSpec) -> Result<serde_json::Value, Refused> 
         "source": "hf",
         "repo": listing.repo,
         "revision": listing.commit,
+        "projectors": projectors,
+        "drafters": drafters,
         "files": files,
     }))
+}
+
+/// One drafter of the listing's `drafters`: its first shard, kind, `draft-<kind>`
+/// spec-type and every shard's size together (`sha256` is the LFS oid).
+fn drafter_json(d: &pai_core::hf::Drafter) -> serde_json::Value {
+    serde_json::json!({
+        "file": d.file().path,
+        "kind": d.kind.name(),
+        "specType": d.kind.spec_type(),
+        "shards": d.shards.len(),
+        "size": d.shards.iter().map(|s| s.size).sum::<u64>(),
+        "sha256": d.file().oid,
+    })
 }

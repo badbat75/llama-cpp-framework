@@ -927,6 +927,15 @@ async fn m2_the_reply_is_the_designs_document_and_value_carries_no_hf_file() {
             "source": "hf",
             "repo": REPO,
             "revision": COMMIT,
+            "projectors": [
+                {
+                    "file": "model-Q4_K_M-mmproj.gguf",
+                    "size": 100,
+                    "sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+                    "url": "https://huggingface.co/o/r/resolve/main/model-Q4_K_M-mmproj.gguf"
+                }
+            ],
+            "drafters": [],
             "files": [
                 {
                     "tag": "Q4_K_M",
@@ -934,7 +943,7 @@ async fn m2_the_reply_is_the_designs_document_and_value_carries_no_hf_file() {
                     "shards": 1,
                     "size": 1000,
                     "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
-                    "sidecars": {"mmproj": "model-Q4_K_M-mmproj.gguf"},
+                    "sidecars": {"mmproj": "model-Q4_K_M-mmproj.gguf", "drafter": null},
                     "value": {"hf-repo": "o/r:Q4_K_M"},
                     "default": true
                 },
@@ -944,12 +953,104 @@ async fn m2_the_reply_is_the_designs_document_and_value_carries_no_hf_file() {
                     "shards": 1,
                     "size": 2000,
                     "sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
-                    "sidecars": {"mmproj": "model-Q4_K_M-mmproj.gguf"},
+                    "sidecars": {"mmproj": "model-Q4_K_M-mmproj.gguf", "drafter": null},
                     "value": {"hf-repo": "o/r:Q8_0"},
                     "default": false
                 }
             ]
         }),
+        "{}",
+        rep.body
+    );
+}
+
+/// 19c-K2: the document lists the repo's projectors (every mmproj GGUF, sorted
+/// by path, with the `resolve/main` URL) and its drafters (by file name, with
+/// the kind and the `draft-<kind>` spec-type), and the row's `sidecars.drafter`
+/// is the drafter llama.cpp pairs (MTP before DSpark, DFlash and Eagle3). The
+/// mmproj and drafter files are no row of `files`.
+#[tokio::test]
+async fn k2_the_reply_lists_projectors_drafters_and_the_row_drafter() {
+    let tree = json!([
+        {"type": "file", "path": "model-Q4_K_M.gguf",
+         "lfs": {"oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "size": 1000}},
+        {"type": "file", "path": "model-Q4_K_M-mmproj.gguf",
+         "lfs": {"oid": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3", "size": 100}},
+        {"type": "file", "path": "mmprojs/alt/mmproj-F16.gguf",
+         "lfs": {"oid": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4", "size": 50}},
+        {"type": "file", "path": "mtp-model-Q4_K_M.gguf",
+         "lfs": {"oid": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5", "size": 300}},
+        {"type": "file", "path": "dflash-model-Q4_K_M.gguf",
+         "lfs": {"oid": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6", "size": 500}},
+        {"type": "file", "path": "README.md", "size": 5}
+    ])
+    .to_string();
+    let app = app(good(tree));
+    let cookie = app.sign_in().await;
+    let rep = app.get(&uri(REPO), Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let doc = rep.json();
+    assert_eq!(
+        doc["projectors"],
+        json!([
+            {
+                "file": "mmprojs/alt/mmproj-F16.gguf",
+                "size": 50,
+                "sha256": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+                "url": "https://huggingface.co/o/r/resolve/main/mmprojs/alt/mmproj-F16.gguf"
+            },
+            {
+                "file": "model-Q4_K_M-mmproj.gguf",
+                "size": 100,
+                "sha256": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+                "url": "https://huggingface.co/o/r/resolve/main/model-Q4_K_M-mmproj.gguf"
+            }
+        ]),
+        "{}",
+        rep.body
+    );
+    let mut drafters = doc["drafters"].as_array().cloned().unwrap_or_default();
+    drafters.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
+    assert_eq!(
+        Value::Array(drafters),
+        json!([
+            {
+                "file": "dflash-model-Q4_K_M.gguf",
+                "kind": "dflash",
+                "specType": "draft-dflash",
+                "shards": 1,
+                "size": 500,
+                "sha256": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+            },
+            {
+                "file": "mtp-model-Q4_K_M.gguf",
+                "kind": "mtp",
+                "specType": "draft-mtp",
+                "shards": 1,
+                "size": 300,
+                "sha256": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+            }
+        ]),
+        "{}",
+        rep.body
+    );
+    assert_eq!(
+        doc["files"],
+        json!([
+            {
+                "tag": "Q4_K_M",
+                "file": "model-Q4_K_M.gguf",
+                "shards": 1,
+                "size": 1000,
+                "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "sidecars": {
+                    "mmproj": "model-Q4_K_M-mmproj.gguf",
+                    "drafter": {"kind": "mtp", "file": "mtp-model-Q4_K_M.gguf"}
+                },
+                "value": {"hf-repo": "o/r:Q4_K_M"},
+                "default": true
+            }
+        ]),
         "{}",
         rep.body
     );
@@ -1089,4 +1190,124 @@ fn m2_the_bff_builds_every_spec_through_parse_spec() {
         !text.contains("RepoSpec {"),
         "no spec built by hand: parse_spec holds the id rule"
     );
+}
+
+// ── 19c-K2 round 2: the reply's order, split shards, the projector url ──
+
+/// One tree file with its LFS size and oid, for the round-2 listings.
+fn lfs_file(path: &str, size: u64, oid: &str) -> Value {
+    json!({"type": "file", "path": path, "lfs": {"oid": oid, "size": size}})
+}
+
+/// The reply sorts its projectors and its drafters by path, lists each
+/// unsplit projector once and leaves out a split one.
+#[tokio::test]
+async fn k2r2_the_reply_sorts_projectors_and_drafters_and_omits_a_split_projector() {
+    let tree = json!([
+        lfs_file("model-Q4_K_M.gguf", 1000, "a1"),
+        lfs_file("zz/mmproj-F16.gguf", 10, "p2"),
+        lfs_file("aa/mmproj-F16.gguf", 20, "p1"),
+        lfs_file("mmproj-split-00001-of-00002.gguf", 5, "s1"),
+        lfs_file("mmproj-split-00002-of-00002.gguf", 5, "s2"),
+        lfs_file("mtp-model-Q4_K_M.gguf", 300, "e5"),
+        lfs_file("dflash-model-Q4_K_M.gguf", 500, "f6"),
+    ])
+    .to_string();
+    let app = app(good(tree));
+    let cookie = app.sign_in().await;
+    let rep = app.get(&uri(REPO), Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let doc = rep.json();
+    assert_eq!(
+        doc["projectors"].as_array().map(|a| {
+            a.iter()
+                .map(|p| p["file"].as_str().unwrap_or_default().to_string())
+                .collect::<Vec<_>>()
+        }),
+        Some(vec![
+            "aa/mmproj-F16.gguf".to_string(),
+            "zz/mmproj-F16.gguf".to_string()
+        ]),
+        "{}",
+        rep.body
+    );
+    assert_eq!(
+        doc["drafters"].as_array().map(|a| {
+            a.iter()
+                .map(|d| d["file"].as_str().unwrap_or_default().to_string())
+                .collect::<Vec<_>>()
+        }),
+        Some(vec![
+            "dflash-model-Q4_K_M.gguf".to_string(),
+            "mtp-model-Q4_K_M.gguf".to_string()
+        ]),
+        "{}",
+        rep.body
+    );
+}
+
+/// A split drafter is one entry: its file is the first shard, its shards 2,
+/// its size the sum of the shards, and its sha256 the first shard's oid.
+#[tokio::test]
+async fn k2r2_a_split_drafter_is_one_entry_with_summed_size_and_first_shard() {
+    let tree = json!([
+        lfs_file("model-Q4_K_M.gguf", 1000, "a1"),
+        lfs_file("mtp-model-Q4_K_M-00001-of-00002.gguf", 150, "e1"),
+        lfs_file("mtp-model-Q4_K_M-00002-of-00002.gguf", 150, "e2"),
+    ])
+    .to_string();
+    let app = app(good(tree));
+    let cookie = app.sign_in().await;
+    let rep = app.get(&uri(REPO), Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let doc = rep.json();
+    assert_eq!(
+        doc["drafters"],
+        json!([{
+            "file": "mtp-model-Q4_K_M-00001-of-00002.gguf",
+            "kind": "mtp",
+            "specType": "draft-mtp",
+            "shards": 2,
+            "size": 300,
+            "sha256": "e1"
+        }]),
+        "{}",
+        rep.body
+    );
+}
+
+/// A projector name with a space and a `#` is percent-encoded in its url, each
+/// segment on its own, so the url names that file and no other.
+#[tokio::test]
+async fn k2r2_a_projector_url_percent_encodes_a_space_and_a_hash() {
+    let tree = json!([
+        lfs_file("model-Q4_K_M.gguf", 1000, "a1"),
+        lfs_file("vision/mmproj F#16.gguf", 50, "d1"),
+    ])
+    .to_string();
+    let app = app(good(tree));
+    let cookie = app.sign_in().await;
+    let rep = app.get(&uri(REPO), Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        rep.json()["projectors"],
+        json!([{
+            "file": "vision/mmproj F#16.gguf",
+            "size": 50,
+            "sha256": "d1",
+            "url": "https://huggingface.co/o/r/resolve/main/vision/mmproj%20F%2316.gguf"
+        }]),
+        "{}",
+        rep.body
+    );
+}
+
+/// A repo with no drafter answers `drafters: []`, not an absent key.
+#[tokio::test]
+async fn k2r2_the_reply_answers_an_empty_drafters_list_when_none() {
+    let app = app(good(tree_unique_tags()));
+    let cookie = app.sign_in().await;
+    let rep = app.get(&uri(REPO), Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(rep.json()["drafters"], json!([]), "{}", rep.body);
 }

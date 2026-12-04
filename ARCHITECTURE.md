@@ -3858,15 +3858,27 @@ way `hf-repo` follows its refs (preference; a commit would pin the file).
   name any local draft path; the bff's listing check below is the web's bound).
 
 **(c) `GET /api/hf/files` additions (pure, `build_listing` / `document`).**
-- Document level `projectors: [{file, size, sha256, url}]`: every unsplit `.gguf` whose path holds
-  `mmproj` (a split projector is left out: `mmproj-url` downloads one part), `url` from `resolve_url`,
-  sorted by path. The browser sends `url` back as it came.
+- Document level `projectors: [{file, size, sha256, url}]`: every unsplit `.gguf` whose **file name**
+  (not its folder) holds `mmproj`, the rule `is_model_file` and `drafter_kind` read, so each file of
+  the tree is in exactly one of `files`, `projectors` and `drafters` (a split projector is left out:
+  `mmproj-url` downloads one part); `url` from `resolve_url`, sorted by path. The browser sends `url`
+  back as it came. The engine's automatic pick matches the whole path (`download.cpp` 659-660), but no
+  automatic pick runs here: the projector is a free pick written as `mmproj-url` (a).
 - Document level `drafters: [{file, kind, specType, shards, size, sha256}]`: every first shard whose
-  name holds a drafter keyword, `kind` `mtp|dflash|eagle3|dspark`, `specType` `draft-<kind>`. A
-  separate draft model is one of the existing `files` rows (its `specType` is `draft-simple`, stated in
-  the contract, not a field).
-- Each row's `sidecars` gains `drafter: {kind, file} | null`, llama.cpp's pick at the row's tag, first
-  of MTP, DSpark, DFlash, Eagle3 (`arg.cpp` 567-583), for preselecting only.
+  file name holds a drafter keyword (`drafter_kind`), sorted by `file`; `kind` `mtp|dflash|dspark|eagle3`
+  (the engine's sidecar names, `download.cpp` 696-702), `specType` `draft-<kind>` (`speculative.cpp`
+  74-78; `draft-dflash` runs every DFlash-family head, 3395-3398). A separate draft model is one of
+  the existing `files` rows, with no rule telling a small model from a main quant: the user picks any
+  row as the draft, its `specType` `draft-simple` stated in the contract, not a field. `sha256` is the
+  tree's `lfs.oid`, as for the rows (a non-LFS file would carry its git blob id; a `.gguf` is LFS).
+- Each row's `sidecars` gains `drafter: {kind, file} | null`, what llama.cpp pairs with that row at its
+  tag: for each kind, `find_best_sibling(files, <row's primary>, <keyword>, <row's tag>)`, the mirror
+  `build_listing` already runs for the row's MTP, DFlash and DSpark (`download.cpp` 633-694, 882), so
+  it falls back to the closest quant bits when no file carries the exact tag; the first kind with a
+  pick in llama.cpp's order MTP, DSpark, DFlash, Eagle3 (`arg.cpp` 567-583); `file` is the first shard
+  of the pick's split. `null` when no kind has a pick, or when the pick matched its keyword only in a
+  folder name (it is then no `drafters` entry, and the save (d) would type it `draft-simple`). For
+  preselecting only: a save writes the file explicitly, so no engine guess is left (d).
 
 **(d) The bff's save (touched keys only, as 38K; one listing read and one walk per save).**
 - Projector: a body that sets a non-empty `mmproj-url` must not set `mmproj` (422

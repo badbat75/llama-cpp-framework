@@ -761,6 +761,16 @@ impl DrafterKind {
             DrafterKind::Eagle3 => "draft-eagle3",
         }
     }
+
+    /// The kind's name in the web's listing: `mtp`, `dflash`, `dspark`, `eagle3`.
+    pub fn name(self) -> &'static str {
+        match self {
+            DrafterKind::Mtp => "mtp",
+            DrafterKind::Dflash => "dflash",
+            DrafterKind::Dspark => "dspark",
+            DrafterKind::Eagle3 => "eagle3",
+        }
+    }
 }
 
 /// The drafter kind of a file, by the keyword its name carries anywhere (the folder
@@ -881,6 +891,87 @@ impl Candidate {
             Sidecar::Dspark => self.dspark.as_ref(),
         }
     }
+}
+
+/// One drafter of a repository: its kind and its shards, the first one first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drafter {
+    pub kind: DrafterKind,
+    pub shards: Vec<RepoFile>,
+}
+
+impl Drafter {
+    /// The file llama.cpp loads (the first shard).
+    pub fn file(&self) -> &RepoFile {
+        &self.shards[0]
+    }
+}
+
+/// Every unsplit `.gguf` projector of the repo (its file name holds `mmproj`),
+/// sorted by path. A split projector is left out: `mmproj-url` takes one part.
+pub fn projectors_of(files: &[RepoFile]) -> Vec<RepoFile> {
+    let mut out: Vec<RepoFile> = files
+        .iter()
+        .filter(|f| {
+            f.path.ends_with(".gguf")
+                && f.name().contains("mmproj")
+                && split_info(&f.path).count == 1
+        })
+        .cloned()
+        .collect();
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+/// Every drafter of the repo, by its file name, sorted by the first shard's
+/// path: one entry per split, with all its shards.
+pub fn drafters_of(files: &[RepoFile]) -> Vec<Drafter> {
+    let mut out: Vec<Drafter> = files
+        .iter()
+        .filter(|f| {
+            f.path.ends_with(".gguf") && !f.name().contains("mmproj") && !is_later_shard(&f.path)
+        })
+        .filter_map(|f| {
+            drafter_kind(&f.path).map(|kind| Drafter {
+                kind,
+                shards: split_files(files, f),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.file().path.cmp(&b.file().path));
+    out
+}
+
+/// The drafter llama.cpp pairs with `model` at `tag`: the first of MTP, DSpark,
+/// DFlash and Eagle3 (`arg.cpp` 567-583) with a sibling. None when no kind has
+/// one, or when the pick holds its keyword only in a folder name.
+pub fn sidecar_drafter(files: &[RepoFile], model: &RepoFile, tag: &str) -> Option<Drafter> {
+    const ORDER: [DrafterKind; 4] = [
+        DrafterKind::Mtp,
+        DrafterKind::Dspark,
+        DrafterKind::Dflash,
+        DrafterKind::Eagle3,
+    ];
+    for kind in ORDER {
+        let pick = find_best_sibling(files, &model.path, kind.keyword(), tag);
+        if pick.path.is_empty() {
+            continue;
+        }
+        if !pick.name().contains(kind.keyword()) || pick.name().contains("mmproj") {
+            return None;
+        }
+        return Some(Drafter {
+            kind,
+            shards: split_files(files, &pick),
+        });
+    }
+    None
+}
+
+/// A split's shard after the first: not a drafter of its own.
+fn is_later_shard(path: &str) -> bool {
+    let s = split_info(path);
+    s.count > 1 && s.index != 1
 }
 
 /// A repo's GGUF choices.

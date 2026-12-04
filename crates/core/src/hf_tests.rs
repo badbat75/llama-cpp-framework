@@ -499,3 +499,268 @@ fn k1_drafter_kind_matches_the_keyword_anywhere_in_the_name() {
         Some("draft-dflash")
     );
 }
+
+// ── 19c-K2: the listing's projectors, drafters and the row's drafter ─────
+
+fn k2_file(path: &str, size: u64) -> RepoFile {
+    RepoFile {
+        path: path.into(),
+        size,
+        oid: format!("oid-{path}"),
+    }
+}
+
+fn k2_paths(files: &[RepoFile]) -> Vec<&str> {
+    files.iter().map(|f| f.path.as_str()).collect()
+}
+
+fn k2_drafter_files(drafters: &[Drafter]) -> Vec<&str> {
+    drafters.iter().map(|d| d.file().path.as_str()).collect()
+}
+
+/// Failure path first: a split projector, a non-GGUF file and a model file are
+/// not projectors; the one unsplit projector is.
+#[test]
+fn k2_projectors_leave_out_a_split_a_non_gguf_and_a_model_file() {
+    let files = vec![
+        k2_file("mmproj-F16.gguf", 100),
+        k2_file("mmproj-split-00001-of-00002.gguf", 10),
+        k2_file("mmproj-split-00002-of-00002.gguf", 10),
+        k2_file("mmproj.txt", 1),
+        k2_file("model-Q4_K_M.gguf", 1000),
+    ];
+    assert_eq!(k2_paths(&projectors_of(&files)), ["mmproj-F16.gguf"]);
+}
+
+/// Every unsplit mmproj GGUF is listed, whatever its folder, sorted by path
+/// (the input lists the later path first).
+#[test]
+fn k2_projectors_list_every_mmproj_gguf_sorted_by_path() {
+    let files = vec![
+        k2_file("vision/mmproj-F16.gguf", 50),
+        k2_file("model-Q4_K_M-mmproj.gguf", 100),
+        k2_file("model-Q4_K_M.gguf", 1000),
+    ];
+    assert_eq!(
+        k2_paths(&projectors_of(&files)),
+        ["model-Q4_K_M-mmproj.gguf", "vision/mmproj-F16.gguf"]
+    );
+}
+
+/// Each drafter keyword, matched anywhere in the name, gives its kind.
+#[test]
+fn k2_drafters_match_each_keyword_anywhere_in_the_name() {
+    let files = vec![
+        k2_file("Qwen3-27B-mtp-Q8_0.gguf", 1),
+        k2_file("Qwen3-27B-dflash-Q4_K_M.gguf", 1),
+        k2_file("Qwen3-27B-dspark-Q4_K_M.gguf", 1),
+        k2_file("eagle3-Qwen3-27B.gguf", 1),
+    ];
+    let mut kinds: Vec<&str> = drafters_of(&files)
+        .iter()
+        .map(|d| d.kind.spec_type())
+        .collect();
+    kinds.sort();
+    assert_eq!(
+        kinds,
+        ["draft-dflash", "draft-dspark", "draft-eagle3", "draft-mtp"]
+    );
+}
+
+/// The keyword is read from the file name: a folder named `mtp-dir` holds no
+/// drafter, the file beside it does.
+#[test]
+fn k2_drafters_are_matched_by_file_name_not_by_folder() {
+    let files = vec![
+        k2_file("mtp-model-Q4_K_M.gguf", 300),
+        k2_file("mtp-dir/model-Q8_0.gguf", 2000),
+    ];
+    assert_eq!(
+        k2_drafter_files(&drafters_of(&files)),
+        ["mtp-model-Q4_K_M.gguf"]
+    );
+}
+
+/// A split drafter is one drafter whose shards are listed with it: the second
+/// shard is not a drafter of its own.
+#[test]
+fn k2_a_split_drafter_is_one_drafter_with_its_shards() {
+    let files = vec![
+        k2_file("mtp-model-Q4_K_M-00001-of-00002.gguf", 150),
+        k2_file("mtp-model-Q4_K_M-00002-of-00002.gguf", 150),
+    ];
+    let drafters = drafters_of(&files);
+    assert_eq!(
+        k2_drafter_files(&drafters),
+        ["mtp-model-Q4_K_M-00001-of-00002.gguf"]
+    );
+    assert_eq!(drafters[0].shards.len(), 2);
+}
+
+/// A quant with no drafter beside it has none; the same quant with one has it.
+#[test]
+fn k2_sidecar_drafter_is_none_without_one_and_the_drafter_with_one() {
+    let model = k2_file("model-Q4_K_M.gguf", 1000);
+    let lone = vec![model.clone(), k2_file("README.md", 1)];
+    assert_eq!(sidecar_drafter(&lone, &model, "Q4_K_M"), None);
+    let with = vec![model.clone(), k2_file("mtp-model-Q4_K_M.gguf", 300)];
+    assert_eq!(
+        sidecar_drafter(&with, &model, "Q4_K_M").map(|d| d.kind),
+        Some(DrafterKind::Mtp)
+    );
+}
+
+/// llama.cpp's pick: MTP first, over DSpark, DFlash and Eagle3 beside it.
+#[test]
+fn k2_sidecar_drafter_takes_mtp_over_the_others() {
+    let files = vec![
+        k2_file("model-Q4_K_M.gguf", 1000),
+        k2_file("eagle3-model-Q4_K_M.gguf", 1),
+        k2_file("dflash-model-Q4_K_M.gguf", 1),
+        k2_file("dspark-model-Q4_K_M.gguf", 1),
+        k2_file("mtp-model-Q4_K_M.gguf", 1),
+    ];
+    let model = files[0].clone();
+    assert_eq!(
+        sidecar_drafter(&files, &model, "Q4_K_M").map(|d| d.kind),
+        Some(DrafterKind::Mtp)
+    );
+}
+
+/// With no MTP beside the quant, DSpark comes before DFlash and Eagle3.
+#[test]
+fn k2_sidecar_drafter_takes_dspark_over_dflash_and_eagle3() {
+    let files = vec![
+        k2_file("model-Q4_K_M.gguf", 1000),
+        k2_file("eagle3-model-Q4_K_M.gguf", 1),
+        k2_file("dflash-model-Q4_K_M.gguf", 1),
+        k2_file("dspark-model-Q4_K_M.gguf", 1),
+    ];
+    let model = files[0].clone();
+    assert_eq!(
+        sidecar_drafter(&files, &model, "Q4_K_M").map(|d| d.kind),
+        Some(DrafterKind::Dspark)
+    );
+}
+
+/// An Eagle3 drafter is the pick of last resort when it is the only one.
+#[test]
+fn k2_sidecar_drafter_takes_eagle3_when_it_is_the_only_one() {
+    let files = vec![
+        k2_file("model-Q4_K_M.gguf", 1000),
+        k2_file("eagle3-model-Q4_K_M.gguf", 1),
+    ];
+    let model = files[0].clone();
+    assert_eq!(
+        sidecar_drafter(&files, &model, "Q4_K_M").map(|d| d.kind),
+        Some(DrafterKind::Eagle3)
+    );
+}
+
+/// Failure path first: a mmproj and a drafter file are never a main-model quant,
+/// whatever their keyword; the plain model is the only candidate.
+#[test]
+fn k2_mmproj_and_drafter_files_are_never_a_main_model_quant() {
+    let files = vec![
+        k2_file("model-Q4_K_M.gguf", 1000),
+        k2_file("model-Q4_K_M-mmproj.gguf", 100),
+        k2_file("mtp-model-Q4_K_M.gguf", 300),
+        k2_file("dflash-model-Q4_K_M.gguf", 300),
+        k2_file("dspark-model-Q4_K_M.gguf", 300),
+        k2_file("eagle3-model-Q4_K_M.gguf", 300),
+    ];
+    let spec = RepoSpec {
+        repo: "o/r".into(),
+        tag: None,
+        file: None,
+    };
+    let listing =
+        build_listing("o/r", "c0", files, &spec, "https://huggingface.co/").expect("a listing");
+    let primaries: Vec<&str> = listing
+        .candidates
+        .iter()
+        .map(|c| c.primary().path.as_str())
+        .collect();
+    assert_eq!(primaries, ["model-Q4_K_M.gguf"]);
+}
+
+/// A separate small model of the repo is a main-model row of the listing, and
+/// never a drafter: only the MTP file is one.
+#[test]
+fn k2_a_separate_small_model_is_a_row_and_never_a_drafter() {
+    let files = vec![
+        k2_file("small-0.5B-Q2_K.gguf", 100),
+        k2_file("mtp-model-Q4_K_M.gguf", 300),
+    ];
+    let spec = RepoSpec {
+        repo: "o/r".into(),
+        tag: None,
+        file: None,
+    };
+    let listing = build_listing("o/r", "c0", files.clone(), &spec, "https://huggingface.co/")
+        .expect("a listing");
+    assert_eq!(listing.candidates.len(), 1);
+    assert_eq!(listing.candidates[0].primary().path, "small-0.5B-Q2_K.gguf");
+    assert_eq!(
+        k2_drafter_files(&drafters_of(&files)),
+        ["mtp-model-Q4_K_M.gguf"]
+    );
+}
+
+// ── 19c-K2 round 2: one list per file, the pick's keyword in its name ────
+
+/// A file that holds both `mmproj` and a drafter keyword is a projector only:
+/// it is in `projectors_of`, not in `drafters_of`, and `sidecar_drafter` never
+/// returns it (each file in exactly one list, (11)(c)).
+#[test]
+fn k2r2_a_mmproj_with_a_drafter_keyword_is_a_projector_only() {
+    let files = vec![
+        k2_file("model-Q4_K_M.gguf", 1000),
+        k2_file("mmproj-mtp-F16.gguf", 100),
+    ];
+    let model = files[0].clone();
+    assert_eq!(k2_paths(&projectors_of(&files)), ["mmproj-mtp-F16.gguf"]);
+    assert!(k2_drafter_files(&drafters_of(&files)).is_empty());
+    assert_eq!(sidecar_drafter(&files, &model, "Q4_K_M"), None);
+}
+
+/// A drafter keyword that appears only in a folder name is no drafter of the
+/// quant beside it: the file itself holds no keyword, so the pick is none.
+#[test]
+fn k2r2_sidecar_drafter_is_none_when_the_keyword_is_only_in_a_folder() {
+    let model = k2_file("mtp-dir/model-Q4_K_M.gguf", 1000);
+    let files = vec![model.clone(), k2_file("mtp-dir/drafter-Q4_K_M.gguf", 300)];
+    assert_eq!(sidecar_drafter(&files, &model, "Q4_K_M"), None);
+}
+
+/// llama.cpp's sibling rule (`common/download.cpp` `find_best_sibling`, the
+/// mirror here) takes the closest quant bits when the quant has no drafter of
+/// its own: a Q4_K_M row with only a Q8_0 MTP gets that MTP. This pins the
+/// source, not the reviewer's reading of it (see the report).
+#[test]
+fn k2r2_sidecar_drafter_takes_the_closest_quant_mtp_as_llama_cpp_does() {
+    let files = vec![
+        k2_file("model-Q4_K_M.gguf", 1000),
+        k2_file("mtp-model-Q8_0.gguf", 300),
+    ];
+    let model = files[0].clone();
+    assert_eq!(
+        sidecar_drafter(&files, &model, "Q4_K_M").map(|d| d.file().path.clone()),
+        Some("mtp-model-Q8_0.gguf".to_string())
+    );
+}
+
+/// A split drafter is one drafter (two shards) in the listing's helper; its
+/// file is the first shard. The size summing happens in the bff reply.
+#[test]
+fn k2r2_a_split_drafter_as_the_sidecar_is_its_first_shard_with_both_shards() {
+    let model = k2_file("model-Q4_K_M.gguf", 1000);
+    let files = vec![
+        model.clone(),
+        k2_file("mtp-model-Q4_K_M-00001-of-00002.gguf", 150),
+        k2_file("mtp-model-Q4_K_M-00002-of-00002.gguf", 150),
+    ];
+    let pick = sidecar_drafter(&files, &model, "Q4_K_M").expect("a drafter");
+    assert_eq!(pick.file().path, "mtp-model-Q4_K_M-00001-of-00002.gguf");
+    assert_eq!(pick.shards.len(), 2);
+}
