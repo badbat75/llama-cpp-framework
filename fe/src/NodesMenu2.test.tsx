@@ -548,12 +548,12 @@ const topBy = (compact: string, what: string) =>
     `the top-level rule whose selector is exactly ${compact} (${what})`,
   )
 
-test('20 N.11 (as brief 34 NL.8 amends it): index.css keeps .nav-instance with flex 1 1 4rem, min-width 0 and overflow-wrap anywhere, and no rule styles the host link as .nav-label:has(> .icon), each declaring nothing else and no custom property', () => {
+test('20 N.11 (as brief 34 NL.8 and 37 NW.1 amend it): index.css keeps .nav-instance with flex 1 1 4rem, min-width 0, white-space nowrap, overflow hidden and text-overflow ellipsis, and no rule styles the host link as .nav-label:has(> .icon), each declaring nothing else and no custom property', () => {
   const instance = topBy('.nav-instance', 'the instance text run')
   expect(
     declared(instance.body).sort(),
-    'the rule declares the three properties of the amended 20 N.11 and nothing else',
-  ).toEqual(['flex', 'min-width', 'overflow-wrap'])
+    '37 NW.1: the rule declares the five properties and nothing else, overflow-wrap gone',
+  ).toEqual(['flex', 'min-width', 'overflow', 'text-overflow', 'white-space'])
   expect(
     prop(instance.body, 'flex'),
     'the basis that keeps the run beside the icon at 100 % text (decision 8, N1 review D1)',
@@ -563,9 +563,17 @@ test('20 N.11 (as brief 34 NL.8 amends it): index.css keeps .nav-instance with f
     'so the flex pill can shrink below the text',
   ).toBe('0')
   expect(
-    prop(instance.body, 'overflow-wrap'),
-    'anywhere, not break-word: an id with no break point stays one word the pill must fit (DESIGN.md 4)',
-  ).toBe('anywhere')
+    prop(instance.body, 'white-space'),
+    '37 NW.1: the name is one line',
+  ).toBe('nowrap')
+  expect(
+    prop(instance.body, 'overflow'),
+    '37 NW.1: what is longer than the line is cut',
+  ).toBe('hidden')
+  expect(
+    prop(instance.body, 'text-overflow'),
+    '37 NW.1: and ends with an ellipsis',
+  ).toBe('ellipsis')
 
   // "Exactly two rules and no custom property": no other rule styles the new
   // classes (the sheet's `.nav a > span:not(.nav-instance)` excludes it by
@@ -575,7 +583,10 @@ test('20 N.11 (as brief 34 NL.8 amends it): index.css keeps .nav-instance with f
     RULES.filter(
       (r) =>
         r.compact.includes(needle) &&
-        !(needle === '.nav-instance' && r.compact.includes(':not(')),
+        !(
+          needle === '.nav-instance' &&
+          (r.compact.includes(':not(') || r.compact.includes(':has('))
+        ),
     ).map((r) => r.sel.replace(/\s+/g, ' '))
   expect(naming('.nav-instance'), 'one rule styles the instance text').toEqual([
     '.nav-instance',

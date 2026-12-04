@@ -743,7 +743,9 @@ function NavHost({
         aria-current={route.page === 'node' ? 'page' : undefined}
       >
         <Icon name="computer" />
-        <span className="nav-instance">{host ?? t('nav-this-node')}</span>
+        <span className="nav-instance" title={host ?? t('nav-this-node')}>
+          {host ?? t('nav-this-node')}
+        </span>
       </a>
       {instances.length > 0 && (
         <ul aria-labelledby="nav-host">
@@ -762,7 +764,9 @@ function NavHost({
                   label, the engine and the port, or the id. No server profile
                   and no id run: two unlabelled instances on one port read
                   alike, and their pages tell them apart. */}
-                <span className="nav-instance">{instanceName(i)}</span>
+                <span className="nav-instance" title={instanceName(i)}>
+                  {instanceName(i)}
+                </span>
               </a>
             </li>
           ))}

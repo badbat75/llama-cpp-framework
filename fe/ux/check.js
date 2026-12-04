@@ -331,6 +331,25 @@ const STATES = [
     ],
   },
   {
+    // Brief 37 NW.5: the current, unlabelled instance's name stays on one
+    // line in its pill (bold, the widest it gets), and only the 64-character
+    // label is cut with an ellipsis. Read by `navInstanceLine`, at 100 % text
+    // only (the probes run in the width pass: at 200 % text every name is cut
+    // by design, brief 37 section 1).
+    name: 'nav-current-unlabelled',
+    set: 'session=admin&list=many',
+    hash: '#/instances/coder',
+    menu: true,
+    probe: 'nav-instance-line',
+    expect: [
+      {
+        selector: `${NAV_HOST} a[aria-current="page"] .nav-instance`,
+        text: 'llama.cpp :8580',
+        message: 'the current link is coder, named by engine and port',
+      },
+    ],
+  },
+  {
     // Brief 16, slice 17a: the Server form moved to the server profile's own
     // page, so the form's state is that page (the markers are the same: the h1
     // and the first field's label). key=shown: with the API key withheld from
@@ -2354,8 +2373,88 @@ async function serverListNarrow(page, width) {
   })
 }
 
+/** The instance pills of the open nav (brief 37 NW.5), at every width: the
+ *  current link is `coder`'s, its name reads whole beside its icon, every
+ *  instance pill is one line (its height within 1 px of 34 px), and
+ *  only the 64-character label is cut. */
+async function navInstanceLine(page) {
+  return page.evaluate(
+    ([host, longLabel]) => {
+      const found = []
+      const current = document.querySelector(
+        `${host} a[aria-current="page"]`,
+      )
+      if (current === null) return ['nav: no current instance link']
+      if (current.getAttribute('href') !== '#/instances/coder') {
+        found.push(
+          `nav: the current link is ${current.getAttribute('href')}, not #/instances/coder`,
+        )
+      }
+      const run = current.querySelector('.nav-instance')
+      const icon = current.querySelector('.icon')
+      if (run === null || icon === null) {
+        return [...found, 'nav: the current link has no icon or no name']
+      }
+      if ((run.textContent ?? '') !== 'llama.cpp :8580') {
+        found.push(`nav: the current name reads "${run.textContent}"`)
+      }
+      if (run.scrollWidth > run.clientWidth) {
+        found.push(
+          `nav: the current name is cut (${run.scrollWidth} px in ${run.clientWidth} px, NW.5)`,
+        )
+      }
+      if (run.getBoundingClientRect().top > icon.getBoundingClientRect().bottom) {
+        found.push('nav: the current name is under its icon (NW.5)')
+      }
+      const hostLink = document.querySelector('#nav-host')
+      const base = 34
+      if (hostLink === null) {
+        found.push('nav: no #nav-host link')
+      } else {
+        const hh = hostLink.getBoundingClientRect().height
+        if (Math.abs(hh - base) > 1) {
+          found.push(`nav host: the pill is ${Math.round(hh)} px, not 34 (NW.5)`)
+        }
+        const hs = getComputedStyle(hostLink)
+        if (hs.paddingLeft !== '16px' || hs.paddingRight !== '16px') {
+          found.push(
+            `nav host: padding ${hs.paddingLeft} ${hs.paddingRight}, not 16px (NW.5)`,
+          )
+        }
+      }
+      for (const a of document.querySelectorAll(`${host} a[href^="#/instances/"]`)) {
+        const span = a.querySelector('.nav-instance')
+        const name = span === null ? '' : (span.textContent ?? '')
+        const h = a.getBoundingClientRect().height
+        const as = getComputedStyle(a)
+        if (as.paddingLeft !== '8px' || as.paddingRight !== '8px') {
+          found.push(
+            `nav "${name}": padding ${as.paddingLeft} ${as.paddingRight}, not 8px (NW.5)`,
+          )
+        }
+        if (Math.abs(h - base) > 1) {
+          found.push(
+            `nav "${name}": the pill is ${Math.round(h)} px, not 34 (NW.5: one line)`,
+          )
+        }
+        if (span === null) continue
+        const cut = span.scrollWidth > span.clientWidth
+        if (name === longLabel && !cut) {
+          found.push('nav: the 64-character label is not cut (NW.5)')
+        }
+        if (name !== longLabel && cut) {
+          found.push(`nav "${name}": the name is cut (NW.5)`)
+        }
+      }
+      return found
+    },
+    [NAV_HOST, LONG_LABEL],
+  )
+}
+
 /** The probes, by the name a state's `probe` gives. */
 const PROBES = {
+  'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
   'nav-column': navColumn,
   'instance-profiles-narrow': instanceListNarrow,

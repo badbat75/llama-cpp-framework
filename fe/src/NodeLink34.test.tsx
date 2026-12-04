@@ -555,15 +555,16 @@ test('NL.7: the unsaved-changes dialog guards the node link as it guards any lin
 
 const CSS = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8')
 
-test('NL.8: no rule of the sheet names the host entry as .nav-label:has(> .icon); .nav-instance keeps the wrapping rule it had', () => {
+test('NL.8: no rule of the sheet names the host entry as .nav-label:has(> .icon); .nav-instance keeps its rule, as 37 NW.1 amends it (one line, no overflow-wrap)', () => {
   expect(
     CSS.includes('.nav-label:has('),
     'the rule of 20 N.11 is deleted',
   ).toBe(false)
   const instance = CSS.match(/\.nav-instance\s*\{[^}]*\}/)?.[0] ?? ''
   expect(instance, 'the words of an instance keep their rule').toContain(
-    'overflow-wrap: anywhere',
+    'white-space: nowrap',
   )
+  expect(instance, '37 NW.1: no overflow-wrap').not.toContain('overflow-wrap')
 })
 
 // ── NL.9 Pointers elsewhere ─────────────────────────────────────────────────

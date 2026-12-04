@@ -165,7 +165,7 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
   // these that sets it is a break no brief asked for.
   expect(
     sets('overflow-wrap'),
-    'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 20 N.11 adds .nav-instance, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, the rest are unchanged',
+    'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, the rest are unchanged',
   ).toEqual(
     [
       'body = break-word',
@@ -228,9 +228,6 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // 320 px and 200 % text scrolls the page sideways, the option line's
       // unbroken label is the flex item's min-content; the break splits it.
       '.tag-options li = anywhere',
-      // Brief 20 20 N.11: the text run of an instance link breaks a 40-character
-      // id and server profile with no break point, inside the pill, at 320 px.
-      '.nav-instance = anywhere',
       // Brief 16, its 17f2 review (D2, 2026-11-25): the display name form's
       // hint holds the 40-character id with no break point, and its width sets
       // the form's grid column, so the page scrolls sideways at 320 px and at

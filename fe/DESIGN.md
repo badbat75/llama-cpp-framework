@@ -173,8 +173,14 @@ Decided with the user on 2026-11-14.
   read gave instances and keep the last success through a failed read. An instance link is the
   instance's **name** (user, 2026-11-23; briefs 16 17f and 28): its free label, else its engine and
   port (`llama.cpp :9931`), else "Unnamed instance" (`instance-unnamed`); the menu entry is the name
-  only. The same name heads the Overview tile and the instance page. It sits in `span.nav-instance`, which
-  keeps `overflow-wrap: anywhere` beside the icon. Then the **Profiles** group: a `p.nav-label` and a `ul` labelled by it, with "Server
+  only. The same name heads the Overview tile and the instance page. It sits in `span.nav-instance`, on one line
+  beside the icon (brief 37): the instance link's padding is `--space-2` a side so the widest
+  unlabelled name, `llama.cpp :65535` in the current entry's bold, fits the 248 px column; a longer
+  name (a user label) ends with an ellipsis, the span's `title` and the link's name holding it whole,
+  and the instance page's `h1` showing it. Never a second line: the current entry's bold must not
+  make the pill jump. The narrower padding is the instance links' alone (`.nav ul[aria-labelledby='nav-host'] a`);
+  the host link keeps 16 px, and its name, in the same `span.nav-instance`, is one line with an
+  ellipsis and a `title` too, whole in the node page's `h1` (brief 37 NW.3b). Then the **Profiles** group: a `p.nav-label` and a `ul` labelled by it, with "Server
   profiles" (`server` icon, from slice 17a, which builds its page) then "Model profiles" (`layers`).
   Then the **Settings** group (brief 36): a `p.nav-label` and a `ul` labelled by it, with "Network"
   (`network`), then "System" (`hard-drive`) and "Gateway" (`waypoints`) once their pages exist.
@@ -325,8 +331,8 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
   profiles" keeps its label beside its icon at 100 % text (34 px high, measured 2026-11-18 in
   the 224 px column R1 widened by 24 px); the 3 px focus ring with its 2 px offset reaches
   x 253, into `main`'s padding, and nothing clips it. Entries are
-  pills (`--radius-pill`, at least 32 px high, measured 34; a long id wraps inside, two lines 61 px
-  at 320, three 87 px in the 224 px column); group labels in `--fs-xs` `--muted` (5.65 / 7.52) and
+  pills (`--radius-pill`, at least 32 px high, measured 34; an instance's name is one line with an
+  ellipsis, brief 37); group labels in `--fs-xs` `--muted` (5.65 / 7.52) and
   each labelled list indented beside a decorative 2 px `--line` rule; below 960 px the open menu ends
   with a 1 px `--line` rule.
   Landmarks: `header` (banner), `nav` with an accessible name, `main`. A "Skip to content" link is the

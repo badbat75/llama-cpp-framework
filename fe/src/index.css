@@ -583,20 +583,25 @@ button {
    review): the label moves whole under the icon when it does not fit beside it,
    and breaks inside a word only where a whole word has no room. The rule wins on
    the entries it names (0,2,1 over 0,1,1); the run of an instance link's words
-   keeps `anywhere` (`.nav-instance` below), which a long id with no break point
-   needs. */
+   stays on one line (`.nav-instance` below). */
 .nav a:has(> .icon) {
   flex-wrap: wrap;
   overflow-wrap: break-word;
 }
 
-/* The run of words of an instance link (20 N.5, 20 N.11): the pill is a flex
-   row, so the run needs `min-width: 0` to shrink at all, and `anywhere` so a
-   long id breaks where it has to (DESIGN.md 4). */
+/* The run of words of an instance link (20 N.5, 37): the pill is a flex row,
+   so the run needs `min-width: 0` to shrink at all; it stays on one line and
+   ends in an ellipsis, the full name in its title. */
 .nav-instance {
   flex: 1 1 4rem;
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav ul[aria-labelledby='nav-host'] a {
+  padding-inline: var(--space-2);
 }
 
 .nav a:hover {
