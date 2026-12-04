@@ -6841,6 +6841,11 @@ address `bff.ini` `[Bff] Listen`, the gateway's `gateway.ini` `[Gateway] Listen`
 System (`manager.ini` `[Node] ModelsDir`) and Gateway (on or off). A move of the web UI asks for confirmation, restarts the web service
 and shows a link to the new address (user, 2026-12-04).
 
+**Scope: this machine only** (user, 2026-12-04). Settings > Gateway and the node settings act on the components of the machine whose
+manager answers: its own `bff.ini`, `gateway.ini`, `manager.ini` and units. The manager manages only its local gateway; a gateway or web UI
+on another host is managed by that host's own manager, and across hosts by the director (step 14, Part 2 "Scope: PAI's components on
+every enrolled host").
+
 ### What exists (read 2026-12-04, at 0c8fd879)
 
 - **The three files are root's, and no client writes them.** `bff.ini` is written once by a first install (deb postinst, rpm `%post`,
@@ -7085,6 +7090,16 @@ binary, two roles").
    each OS, polkit or per-service DACLs scoped to the instances, and a small privileged helper keeping
    only what cannot be delegated (a password check on Linux, boot on and off, service creation on
    Windows), all before the manager listens on the network.
+9. **Scope: PAI's components on every enrolled host** (user, 2026-12-04): the director governs not only the
+   instances but every PAI module of each enrolled host, the web UI (`private-ai-bff`), the gateway and the
+   manager's node settings ("Settings for PAI's own components" in Part 1, which keeps each manager to its own
+   machine). Scope only, not designed. Open questions for its design: (a) whether the director forwards the
+   node's `NodeSettings`/`SetNodeSetting`/`SetGatewayEnabled` unchanged or pushes node settings as verbs of its
+   own (13f's "Waiting until asked" line), and which wins when a node's administrator changes one locally;
+   (b) how a gateway on a host with no manager enrolls: its own certificate already reaches the director as a
+   source (GW, "Gateway to the director"), but its unit and `gateway.ini` have no manager to act on them, so
+   the director either cannot manage it or needs an agent there; (c) moving a remote bff's address without
+   cutting the hub's own session to it.
 
 ### Role and boundaries
 

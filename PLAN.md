@@ -191,6 +191,8 @@ engine. Left:
 
 Covers: R13. Asked by the user on 2026-11-15: a component above the managers, on a different server,
 that governs several of them; a bff connected to it is offered node management as well.
+Scope (user, 2026-12-04): the director manages all of PAI's modules on every enrolled host, the web UI, the gateway and the
+manager's node settings, while each manager manages only its own machine's (`ARCHITECTURE.md` part 2, decision 9, open questions to design).
 
 Revised by the user on 2026-11-22: the director is a role of the one `pai-manager` binary
 (`pai-manager director`, its own unit and unprivileged account: `ARCHITECTURE.md` part 2, f3c7cde), and
