@@ -81,8 +81,8 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
 | Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4, NS5 (`fe/briefs/36-settings.md`) |
-| Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b or NS6 (brief 36) |
-| Settings > Gateway | `#/settings/gateway` | The gateway on or off with its state beside it, its Source read only; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b or NS7 (brief 36) |
+| Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
+| Settings > Gateway | `#/settings/gateway` | The gateway on or off with its state beside it, its Source read only; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read: state, start at boot, source, address), NS7 (the switch) (brief 36) |
 
 Deliberate moves from the GUI:
 
@@ -826,6 +826,9 @@ Each is one React component, reused by every page.
   brief 10 R1.2). Since every child is a flex item, a Notice holds the icon and ONE run
   of text: a link, `strong` or button inside it would break the inline flow, so such text goes in a
   `span` (all four Notices of 2026-11-19 hold plain text only).
+  A Notice may also follow a Value list, saying why a value read from a file is refused (Settings,
+  brief 36): it starts `--space-3` below the list (`.assets + .notice`, 36 NS3b.10), never touching its
+  last row.
 - **Dialog**: native `<dialog>` opened with `showModal()`: focus moves into it, Escape closes it,
   focus returns to the control that opened it; title as `h2`, named by `aria-labelledby`. Every
   dialog has a visible button that does what Escape does (Keep editing, Cancel), so touch and
