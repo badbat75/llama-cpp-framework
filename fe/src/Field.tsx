@@ -7,6 +7,14 @@ import { useState, type ReactNode } from 'react'
 import { Icon } from './Icon.tsx'
 import { t } from './strings.ts'
 
+/** The line a key changed elsewhere shows, and the button that takes it (brief 41). */
+export type ElsewhereProp = {
+  id: string
+  /** The fresh value as the file holds it, null when the key is gone. */
+  value: string | null
+  onUse: () => void
+}
+
 type Common = {
   id: string
   label: string
@@ -26,6 +34,10 @@ type Common = {
   /** Changed and not saved (17 U17e): the field is marked, and each enabled
    * control names the changed text last in its description. */
   changed?: boolean
+  /** Brief 41 (F1.6): the key changed elsewhere since the page read it, the
+   * fresh value (`text`) and the button that takes it (`onUse`). The line's id
+   * is named by the enabled controls after the changed text. */
+  elsewhere?: ElsewhereProp
 }
 
 /** What a control's accessibility tree names: in `aria-describedby` the unit
@@ -80,8 +92,54 @@ function changedOf(
   id: string,
   changed?: boolean,
   disabled?: boolean,
+  elsewhere?: string,
 ): string | undefined {
-  return changed === true && disabled !== true ? `${id}-changed` : undefined
+  if (changed !== true || disabled === true) return undefined
+  return elsewhere === undefined
+    ? `${id}-changed`
+    : `${id}-changed ${elsewhere}`
+}
+
+/** The fresh value inside the line's sentence, in the monospace of Value lists. */
+function ElsewhereValue({ value }: { value: string }) {
+  const [before, after] = t('field-changed-elsewhere', '{0}').split('{0}')
+  return (
+    <>
+      {before}
+      <span className="mono">{value}</span>
+      {after}
+    </>
+  )
+}
+
+/** The line a key changed elsewhere shows under its control (brief 41, F1.6),
+ * then the button that takes the fresh value. Text, not an error. */
+export function ElsewhereLine({
+  label,
+  elsewhere,
+}: {
+  label: string
+  elsewhere: ElsewhereProp
+}) {
+  return (
+    <>
+      <p id={elsewhere.id} className="field-hint field-elsewhere">
+        {elsewhere.value === null ? (
+          t('field-changed-elsewhere-unset')
+        ) : (
+          <ElsewhereValue value={elsewhere.value} />
+        )}
+      </p>
+      <button
+        type="button"
+        className="secondary field-elsewhere-use"
+        aria-label={t('field-use-elsewhere-for', label)}
+        onClick={elsewhere.onUse}
+      >
+        {t('field-use-elsewhere')}
+      </button>
+    </>
+  )
 }
 
 /** The About button after the label; its name carries the label. */
@@ -173,6 +231,7 @@ function LabelField({
   full,
   written,
   changed,
+  elsewhere,
   note,
   children,
 }: Common & { children: ReactNode; note?: { id: string; text: string } }) {
@@ -195,6 +254,9 @@ function LabelField({
         <WrittenValue id={written.id} text={written.text} />
       )}
       <Hint id={`${id}-hint`} text={hint} open={open} />
+      {elsewhere !== undefined && (
+        <ElsewhereLine label={label} elsewhere={elsewhere} />
+      )}
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
       {changed === true && <ChangedText id={id} />}
     </div>
@@ -213,6 +275,7 @@ export function GroupField({
   full,
   written,
   changed,
+  elsewhere,
   children,
 }: Common & { children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -235,6 +298,9 @@ export function GroupField({
         <WrittenValue id={written.id} text={written.text} />
       )}
       <Hint id={`${id}-hint`} text={hint} open={open} />
+      {elsewhere !== undefined && (
+        <ElsewhereLine label={label} elsewhere={elsewhere} />
+      )}
       {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
       {changed === true && <ChangedText id={id} />}
     </fieldset>
@@ -332,6 +398,7 @@ export function DefaultBoxField({
   unit,
   range,
   disabled,
+  elsewhere,
   onTick,
   onText,
 }: Common & {
@@ -362,6 +429,7 @@ export function DefaultBoxField({
       error={error}
       full={full}
       changed={changed}
+      elsewhere={elsewhere}
     >
       <Check
         id={`${id}-box`}
@@ -369,7 +437,9 @@ export function DefaultBoxField({
         checked={ticked}
         disabled={disabled}
         onChange={onTick}
-        aria={describes(id, { changed: changedOf(id, changed, disabled) })}
+        aria={describes(id, {
+          changed: changedOf(id, changed, disabled, elsewhere?.id),
+        })}
       />
       <input
         id={`${id}-control`}
@@ -383,7 +453,7 @@ export function DefaultBoxField({
         {...describes(id, {
           error,
           unit: unitId,
-          changed: changedOf(id, changed, disabled || ticked),
+          changed: changedOf(id, changed, disabled || ticked, elsewhere?.id),
         })}
       />
       {range === undefined ? null : (
@@ -487,6 +557,7 @@ export function CheckboxField({
   error,
   written,
   changed,
+  elsewhere,
   toggle,
   checked,
   disabled,
@@ -510,6 +581,7 @@ export function CheckboxField({
       error={error}
       written={written}
       changed={changed}
+      elsewhere={elsewhere}
     >
       <Check
         id={`${id}-control`}
@@ -521,7 +593,7 @@ export function CheckboxField({
         aria={describes(id, {
           error,
           written: written?.id,
-          changed: changedOf(id, changed, disabled),
+          changed: changedOf(id, changed, disabled, elsewhere?.id),
         })}
       />
       {children}
@@ -544,6 +616,7 @@ export function TextField({
   placeholder,
   unit,
   disabled,
+  elsewhere,
   onChange,
   onApply,
 }: Common & {
@@ -568,6 +641,7 @@ export function TextField({
       error={error}
       full={full}
       changed={changed}
+      elsewhere={elsewhere}
     >
       <input
         id={`${id}-control`}
@@ -588,7 +662,7 @@ export function TextField({
         {...describes(id, {
           error,
           unit: unitId,
-          changed: changedOf(id, changed, disabled),
+          changed: changedOf(id, changed, disabled, elsewhere?.id),
         })}
       />
       {unit !== undefined && (
@@ -612,6 +686,7 @@ export function SelectField({
   written,
   changed,
   note,
+  elsewhere,
   options,
   value,
   disabled,
@@ -637,6 +712,7 @@ export function SelectField({
       full={full}
       written={written}
       changed={changed}
+      elsewhere={elsewhere}
       note={note}
     >
       <select
@@ -648,7 +724,7 @@ export function SelectField({
           error,
           written: written?.id,
           note: note?.id,
-          changed: changedOf(id, changed, disabled),
+          changed: changedOf(id, changed, disabled, elsewhere?.id),
         })}
       >
         {options.map((o) => (

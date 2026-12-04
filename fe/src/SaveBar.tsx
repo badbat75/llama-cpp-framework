@@ -28,10 +28,17 @@ export type SaveStatus =
   | 'saved-restart-ids'
   | 'saved-unfit'
   | 'unsaved'
+  /** A save met a change elsewhere and the page reads it again (brief 41). */
+  | 'rebasing'
+  /** The read again left nothing to save (brief 41, F1.9). */
+  | 'rebased-clean'
 
 /** The bar's alert, with the button that answers it when there is one. */
 export type SaveAlert = {
   text: string
+  /** `note`: the alert that says what a rebase did, in the normal text colour
+   * with no class (brief 41, DESIGN.md 5.2), not the danger style of a refusal. */
+  tone?: 'note'
   action?: 'reload' | 'sign-in'
   /** A `sign-in` alert: the page's sign-ins kept when it was set. */
   at?: number
@@ -48,6 +55,8 @@ function statusLine(status: SaveStatus, restartNames: string): string {
     'saved-restart': t('save-saved-restart'),
     'saved-restart-ids': t('save-saved-restart-ids', restartNames),
     'saved-unfit': t('save-saved'),
+    rebasing: t('save-rebasing'),
+    'rebased-clean': t('save-rebased-clean'),
   }[status]
 }
 
@@ -335,7 +344,10 @@ export function SaveBar({
           {statusLine(status, restartNames ?? '')}
         </p>
         {alert !== null && (
-          <p role="alert" className="save-alert">
+          <p
+            role="alert"
+            className={alert.tone === 'note' ? undefined : 'save-alert'}
+          >
             {alert.text}
           </p>
         )}

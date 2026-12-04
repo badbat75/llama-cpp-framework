@@ -82,6 +82,7 @@ import ModelProfileCards, {
   pageEditableRows,
   pageNumberRows,
   pageTextRows,
+  rowsOf,
   ruleLocked,
   selectSend,
   selectState,
@@ -100,6 +101,13 @@ import { RestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import type { NotConvergedRow } from './unfit.ts'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
+import {
+  applyEdits,
+  clashLabels,
+  clashesOf,
+  stillEdited,
+  type Edits,
+} from './rebase.ts'
 import {
   SaveBar,
   useAsk,
@@ -1091,7 +1099,12 @@ function Content({
     | 'saved-restart'
     | 'saved-restart-ids'
     | 'saved-unfit'
+    | 'rebased-clean'
   >('idle')
+  // Brief 41: the read again a save that met a change elsewhere makes, and the
+  // fields it clashed on (their fresh value, null when gone).
+  const [rebasing, setRebasing] = useState(false)
+  const [clashes, setClashes] = useState<Record<string, string | null>>({})
   // The instances the last save left needing a restart (16 17d.4a): the offer
   // of the Save bar names them, and the next edit or save takes it away.
   const [restart, setRestart] = useState<string[]>([])
@@ -1369,7 +1382,13 @@ function Content({
     setConfirming(true)
   }
 
-  const status = phase === 'saving' ? 'saving' : dirty ? 'unsaved' : phase
+  const status = rebasing
+    ? 'rebasing'
+    : phase === 'saving'
+      ? 'saving'
+      : dirty
+        ? 'unsaved'
+        : phase
 
   /** 196: a jump button goes to the card whose title it carries: the card's
    * heading is the target, named by its id, so the page never moves the focus
@@ -1491,6 +1510,125 @@ function Content({
     return values
   }
 
+  // The edits as the last render had them, for a read again that lands after
+  // them (brief 41): a page edit made while the read runs counts.
+  const view = useRef({ changed, loaded })
+  useEffect(() => {
+    view.current = { changed, loaded }
+  })
+
+  /** Brief 41 (F1.1 to F1.12): a save met a change elsewhere. The model profile
+   * is read again, the form keeps its edits on top of the fresh values, and the
+   * bar says what happened. Nothing is saved here. */
+  async function rebase() {
+    saving.current = true
+    setRebasing(true)
+    const a = await readModelProfile(doc.id)
+    saving.current = false
+    setRebasing(false)
+    if (a === 'signed-out' || a === 'revoked') {
+      alerts.sessionEnded(a === 'revoked')
+      return
+    }
+    if (!('doc' in a)) {
+      alerts.setAlert(
+        a.error === 'not-found'
+          ? { text: t('api-no-model-profile-named') }
+          : { text: t('save-rebase-failed'), action: 'reload' },
+      )
+      return
+    }
+    const { changed: edits, loaded: base } = view.current
+    const mine: Edits = edits()
+    const clash = clashesOf(base.values, a.doc.values, mine)
+    // Clean: edits were there and every one now equals the fresh value (F1.9).
+    const clean =
+      Object.keys(mine).length > 0 && !stillEdited(a.doc.values, mine)
+    // The model file picker's line comes first: it sits above the cards.
+    const rows = [
+      { key: 'model', label: t('model-profile-model-file') },
+      ...rowsOf(pageCards()),
+    ]
+    const first = rows.find((row) => row.key in clash)
+    flushSync(() => {
+      setLoaded({ revision: a.doc.revision, values: a.doc.values })
+      setDraft(applyEdits(a.doc.values, mine))
+      setBoxed(numberStates(applyEdits(a.doc.values, mine)))
+      setClashes(clash)
+      fields.set({})
+      setPhase(clean ? 'rebased-clean' : 'idle')
+      alerts.setAlert(
+        clean
+          ? null
+          : first === undefined
+            ? { text: t('save-rebased'), tone: 'note' }
+            : {
+                text: t('save-rebased-clash', clashLabels(rows, clash)),
+                tone: 'note',
+              },
+      )
+    })
+    if (first?.key === 'model') {
+      memory.open('assets')
+      document.getElementById(pickIds.file)?.focus()
+    } else if (first !== undefined) {
+      reveal(first.key)
+      focusField(first.key)
+    }
+  }
+
+  /** Brief 41 (F1.7): "Use this value" takes the fresh value of a key; the
+   * other edits stay on the form. */
+  function useElsewhere(key: string) {
+    const others: Edits = { ...changes }
+    delete others[key]
+    flushSync(() => {
+      const values = applyEdits(loaded.values, others)
+      setDraft(values)
+      setBoxed(numberStates(values))
+      setClashes((c) => {
+        const next = { ...c }
+        delete next[key]
+        return next
+      })
+      fields.clear(key)
+    })
+    focusField(key)
+  }
+
+  /** Brief 41 (F1.7, D1): "Use this value" on the model file: the picker goes
+   * back to the fresh file, so the next Save does not send the pick. */
+  function useModelElsewhere() {
+    flushSync(() => {
+      setSource(savedKind)
+      setTouched({ file: false, hf: false })
+      setPickErrors({})
+      setPickStatus('')
+      setPickAlert(null)
+      ctl.reset({
+        text: loaded.values['model'] ?? '',
+        hfText: loaded.values['hf-repo'] ?? '',
+      })
+      setClashes((c) => {
+        const next = { ...c }
+        delete next['model']
+        return next
+      })
+    })
+    document.getElementById(pickIds.file)?.focus()
+  }
+
+  /** The model file's line under its picker while the pick clashes (D1). */
+  const modelFresh = clashes['model']
+  const pickElsewhere =
+    'model' in clashes && 'model' in changes
+      ? {
+          id: `${pickIds.file}-elsewhere`,
+          value: modelFresh ?? null,
+          onUse: useModelElsewhere,
+        }
+      : undefined
+
   /** Save changes: the bar of 135 to 149. */
   async function save() {
     // A second Save while one runs sends nothing (137).
@@ -1602,6 +1740,7 @@ function Content({
       setPickErrors({})
       pickers.forEach((p) => p.saved())
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
+      setClashes({})
       setRestart(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
@@ -1626,10 +1765,7 @@ function Content({
         alerts.sessionEnded(true)
         return
       case 'changed-elsewhere':
-        alerts.setAlert({
-          text: t('api-model-profile-changed-elsewhere'),
-          action: 'reload',
-        })
+        await rebase()
         return
       case 'refused': {
         // 22 E.6: a refusal that names the picker's field opens the Assets
@@ -1843,6 +1979,7 @@ function Content({
     setDraft(loaded.values)
     setBoxed(numberStates(loaded.values))
     fields.set({})
+    setClashes({})
     // 22 E.3: the picker goes back to what is saved: its choice, the kept
     // values, the typed filter and the quant list gone.
     setSource(savedKind)
@@ -2100,6 +2237,7 @@ function Content({
                 {pickerDirty && <ChangedText id={pickId} />}
               </fieldset>
               <ModelSourceFields
+                elsewhere={pickElsewhere}
                 ctl={ctl}
                 source={source}
                 errors={pickErrors}
@@ -2181,6 +2319,7 @@ function Content({
           errors={fields.errors}
           cards={memory}
           changes={changes}
+          elsewhere={{ fresh: clashes, onUse: useElsewhere }}
         />
         {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
             D2.6): the Save bar is the settings section's last child, after
@@ -2193,7 +2332,7 @@ function Content({
           bar={bar}
           status={status}
           alert={alerts.alert}
-          dirty={dirty}
+          dirty={dirty && !rebasing}
           saving={phase === 'saving'}
           reloadId={reloadId}
           onReload={

@@ -1800,6 +1800,63 @@ const STATES = [
     ],
   },
   {
+    // Brief 41 (F1.5 to F1.8): the model profile page after a save met a change
+    // elsewhere. stub.py `conflict=1` answers the PUT 409
+    // model-profile-changed-elsewhere and moves the document (`moved=1`): the
+    // model file and Chat kwargs both changed there. The chain picks another
+    // model file (the picker's clash line, D1) and types Chat kwargs (a field's
+    // clash line), then saves: the page reads again, keeps both edits and shows
+    // each fresh value under its field with Use this value, the bar's alert
+    // naming both fields.
+    name: 'model-profile-rebased',
+    set: 'session=admin&conflict=1&moved=0',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main input[role="combobox"]' },
+      {
+        fill: 'main input[role="combobox"]',
+        value: 'DeepSeek',
+        then: 'main [role="option"]:has-text("DeepSeek")',
+      },
+      {
+        click: 'main [role="option"]:has-text("DeepSeek")',
+        then: '#model-profile-chat-template-kwargs-control',
+      },
+      {
+        fill: '#model-profile-chat-template-kwargs-control',
+        value: '{"enable_thinking":true}',
+        then: 'main .save-bar',
+      },
+      {
+        click: 'main .save-bar button.primary',
+        then: '#model-profile-chat-template-kwargs-elsewhere',
+      },
+      { wait: `main .save-bar [role="alert"]:has-text("${S['save-rebased-clash']?.split('{0}')[0]}")` },
+    ],
+  },
+  {
+    // Brief 41 (F1.6, D1): the entry page after a save met a change elsewhere,
+    // the clash on the GPUs fieldset. stub.py `conflict=1` answers the PUT 409
+    // stale-revision and moves the entry to device ROCm0 (`moved=1`); the chain
+    // unticks the last GPU and saves, so the fieldset ends with its clash line
+    // and Use this value.
+    name: 'instance-profile-entry-rebased',
+    set: 'session=admin&conflict=1&moved=0',
+    hash: ENTRY,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-gpu-devices input[type="checkbox"]:checked >> nth=-1',
+        then: 'main fieldset.field.changed',
+      },
+      {
+        click: 'main .save-bar button.primary',
+        then: '#model-profile-device-elsewhere',
+      },
+    ],
+  },
+  {
     // Brief 23 (23 K.18, K1's state): the entry page, the same markers.
     name: 'instance-profile-entry-collapsed',
     set: 'session=admin',
@@ -3401,7 +3458,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

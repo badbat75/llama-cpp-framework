@@ -158,7 +158,7 @@ export function cardJumps(): { id: string; title: string }[] {
 
 /** The rows of the cards this page draws: a key that stayed with the model
  * profile has no field and no row here. */
-function entryFieldRows(): FieldRow[] {
+export function entryFieldRows(): FieldRow[] {
   return rowsOf(entryCards())
 }
 

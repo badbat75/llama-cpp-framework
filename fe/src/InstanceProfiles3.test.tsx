@@ -20,8 +20,10 @@
 // `PUT .../models/{m}` of the values (null for a cleared key) with the
 // revision; a refusal with a `field` goes under that field and the rest in the
 // bar's alert with the model profile save's keys and texts; 409
-// `stale-revision` is the bar's Reload answer with `api-stale-revision-reread`
-// (section 3); a save answering `running` leaves the offer of 26.12 in the bar.
+// `stale-revision` reads the entry again and keeps the edits (brief 41: the
+// rebase, `save-rebased` or `save-rebased-clash`, pinned in Rebase41.test.tsx;
+// section 3 of this test's header); a save answering `running` leaves the offer
+// of 26.12 in the bar.
 //
 // The IP6b review's notes that reach this page are pinned here too: R9, the
 // device rule of an instance profile entry speaks with
@@ -362,12 +364,6 @@ function statusOf(root: HTMLElement, wanted: string): HTMLElement {
   const status = el.closest('[role="status"]')
   expect(status, `${wanted}: in a status line`).not.toBeNull()
   return status as HTMLElement
-}
-
-async function discardDialog(): Promise<HTMLElement> {
-  const d = await screen.findByRole('dialog', { name: words('discard-title') })
-  expect(dialogs.opened, 'opened with showModal()').toContain(d)
-  return d
 }
 
 // ── 26.9: the head ─────────────────────────────────────────────────────
@@ -927,7 +923,7 @@ test('26.11: a refusal with no field answers in the bar with the keys and texts 
   }
 })
 
-test('26.11, section 3: a 409 stale-revision answers with api-stale-revision-reread and the bar Reload, and a confirmed Reload reads the entry again, clean and with the new values', async () => {
+test('26.11, section 3 (brief 41 F1.1, F1.5, F1.6): a 409 stale-revision reads the entry again at once, keeps the edit with its clash line, and says save-rebased-clash with no Reload', async () => {
   let reads = 0
   const { bff, main } = await loaded({
     instanceProfileModelEntry: () =>
@@ -942,34 +938,21 @@ test('26.11, section 3: a 409 stale-revision answers with api-stale-revision-rer
   })
   typeInto(boxOf('ctx-size'), '16384')
   await save(main, bff)
-  const sentence = words('api-stale-revision-reread')
+  await waitFor(() => expect(bff.to('GET', ENTRY)).toHaveLength(2))
+  const sentence = words(
+    'save-rebased-clash',
+    words('model-profile-context-size'),
+  )
   await within(bar(main)).findByText(sentence)
   expect(
     text(alertOf(bar(main), sentence)),
-    'the bar says the page was read again',
+    'the bar says the entry was read again, with the clash',
   ).toBe(sentence)
-  const reload = within(bar(main)).getByRole('button', {
-    name: words('save-reload'),
-  })
-  // Reload asks first: with an edit to lose, keeping it changes nothing.
-  press(reload)
-  const ask = await discardDialog()
-  press(within(ask).getByRole('button', { name: words('discard-keep') }))
-  expect(boxOf('ctx-size').value, 'the edit stands').toBe('16384')
-  expect(bff.to('GET', ENTRY), 'no read while the answer stands').toHaveLength(
-    1,
-  )
-  press(within(bar(main)).getByRole('button', { name: words('save-reload') }))
-  const ask2 = await discardDialog()
-  press(within(ask2).getByRole('button', { name: words('discard-confirm') }))
-  await waitFor(() =>
-    expect(boxOf('ctx-size').value, 'the page shows what was read again').toBe(
-      '32768',
-    ),
-  )
-  expect(bff.to('GET', ENTRY).length, 'the entry was read twice').toBe(2)
-  expect(text(barStatus(main)), 'the form is clean').toBe('')
-  expect(barAlertTexts(main), 'the alert is gone').toEqual([])
+  expect(boxOf('ctx-size').value, 'the edit is kept').toBe('16384')
+  expect(
+    within(bar(main)).queryByRole('button', { name: words('save-reload') }),
+    'no Reload after a 409',
+  ).toBeNull()
 })
 
 test('26.11, 26.12: a save answering running leaves the restart offer in the bar, one Restart per instance, and its press restarts that instance', async () => {
@@ -1069,7 +1052,6 @@ const KEYS = [
   'discard-title',
   'discard-keep',
   'discard-confirm',
-  'api-stale-revision-reread',
   'api-not-whole-number-in-range',
   // R9: the device rule of an instance profile entry, with three args.
   'api-instance-profile-device-outside',

@@ -16,7 +16,12 @@ import {
   type ModelInfoRead,
 } from './api.ts'
 import { blockCounts, blockRanges, layout, type Layout } from './gpuBlocks.ts'
-import { ChangedText, fieldClass } from './Field.tsx'
+import {
+  ChangedText,
+  ElsewhereLine,
+  fieldClass,
+  type ElsewhereProp,
+} from './Field.tsx'
 
 /** One GPU of the engine's probe. `name` is null when the answer carries none
  * the page can show; the memory figures when it carries them. */
@@ -532,7 +537,12 @@ export function factsLine(read: ModelInfoRead | undefined): string {
     : t('model-profile-model-facts-moe-plain', `${facts.blockCount}`)
 }
 
+/** The GPUs fieldset's id: the entry page takes its focus by it (brief 41, R3). */
+export const GPU_DEVICES_ID = 'model-profile-gpu-devices'
+
 export type GpuFieldProps = GpuCardProps & {
+  /** Brief 41 (D1): the device changed elsewhere; its line sits on the fieldset. */
+  elsewhere?: ElsewhereProp
   /** The draft's keys the fieldset reads, as the file spells them. */
   device: string | null
   mode: string | null
@@ -576,6 +586,7 @@ export function GpuFieldset({
   onEven,
   moved,
   changed,
+  elsewhere,
 }: GpuFieldProps) {
   const checked = gpuFileIds(device)
   // The read's own lines: while it runs, that it is running; when it answered
@@ -643,10 +654,15 @@ export function GpuFieldset({
   return (
     <fieldset
       className={fieldClass(changed)}
-      id="model-profile-gpu-devices"
+      id={GPU_DEVICES_ID}
       aria-labelledby="model-profile-gpu-devices-label"
       aria-describedby={
-        changed ? 'model-profile-gpu-devices-changed' : undefined
+        [
+          changed ? 'model-profile-gpu-devices-changed' : '',
+          elsewhere?.id ?? '',
+        ]
+          .filter((id) => id !== '')
+          .join(' ') || undefined
       }
     >
       <legend>
@@ -784,6 +800,9 @@ export function GpuFieldset({
         </p>
       ) : null}
       {changed && <ChangedText id="model-profile-gpu-devices" />}
+      {elsewhere === undefined ? null : (
+        <ElsewhereLine label={t('model-profile-gpus')} elsewhere={elsewhere} />
+      )}
     </fieldset>
   )
 }

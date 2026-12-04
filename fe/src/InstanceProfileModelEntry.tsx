@@ -43,6 +43,7 @@ import EntryCards, {
   numberStates,
   pageCheckboxRows,
   pageDeviceRows,
+  entryFieldRows,
   pageEditableRows,
   pageNumberRows,
   pageTextRows,
@@ -91,6 +92,14 @@ import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
 import { useNames } from './names.ts'
 import { sendFailure } from './save.ts'
 import {
+  GPU_KEYS,
+  applyEdits,
+  clashLabels,
+  clashesOf,
+  stillEdited,
+  type Edits,
+} from './rebase.ts'
+import {
   SaveBar,
   useAsk,
   useDirtyReport,
@@ -122,6 +131,7 @@ import {
   type TensorRow,
 } from './TensorPlacement.tsx'
 import { CUSTOM as OT_CUSTOM } from './tensorRules.ts'
+import { GPU_DEVICES_ID } from './GpuSplit.tsx'
 import { t } from './strings.ts'
 
 /** The routes of the reads behind one screen: the entry, the model profile
@@ -657,6 +667,8 @@ async function sendEntrySave(
         kind: 'failed',
         text: t('api-no-instance-profile-model', ...error.args),
       }
+    case 'no-instance-profile-named':
+      return { kind: 'failed', text: t('api-no-instance-profile-named') }
     case 'no-model-profile-named':
       return {
         kind: 'failed',
@@ -726,8 +738,17 @@ function Content({
     numberStates(doc.values),
   )
   const [phase, setPhase] = useState<
-    'idle' | 'saving' | 'saved' | 'saved-restart-ids' | 'saved-unfit'
+    | 'idle'
+    | 'saving'
+    | 'saved'
+    | 'saved-restart-ids'
+    | 'saved-unfit'
+    | 'rebased-clean'
   >('idle')
+  // Brief 41: the read again a save that met a change elsewhere makes, and the
+  // fields it clashed on (their fresh value, null when gone).
+  const [rebasing, setRebasing] = useState(false)
+  const [clashes, setClashes] = useState<Record<string, string | null>>({})
   // The instances the last save left needing a restart (26.12).
   const [restart, setRestart] = useState<string[]>([])
   // The rows the last save left unapplied (30 N2.1): shown while the phase is a
@@ -787,7 +808,13 @@ function Content({
     document.getElementById(reloadId)?.focus(),
   )
 
-  const status = phase === 'saving' ? 'saving' : dirty ? 'unsaved' : phase
+  const status = rebasing
+    ? 'rebasing'
+    : phase === 'saving'
+      ? 'saving'
+      : dirty
+        ? 'unsaved'
+        : phase
 
   // 23 K.18: the cards fold, all open on a first arrival, and the last layout
   // is remembered for the page kind; a save keeps it as it is.
@@ -1296,6 +1323,7 @@ function Content({
       // on screen, dirty against the new loaded values (01's 33b).
       setDraft((d) => (d === sent ? next.values : d))
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
+      setClashes({})
       setRestart(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
@@ -1324,10 +1352,7 @@ function Content({
         })
         return
       case 'stale':
-        alerts.setAlert({
-          text: t('api-stale-revision-reread'),
-          action: 'reload',
-        })
+        await rebase()
         return
       case 'refused': {
         // 21 T.12: `override-tensor` is the Tensor card's key, and the refusal
@@ -1401,7 +1426,121 @@ function Content({
     setOtRows(tensorRows(loaded.values['override-tensor'] ?? null))
     setOtText(null)
     fields.set({})
+    setClashes({})
     setPhase('idle')
+  }
+
+  // The edits as the last render had them, for a read again that lands after
+  // them (brief 41): an edit made while the read runs counts.
+  const view = useRef({ changed, loaded })
+  useEffect(() => {
+    view.current = { changed, loaded }
+  })
+
+  /** The form's state from one set of values: what the read held with the
+   * edits on it, as Discard builds it from the read (brief 41). */
+  function reinit(values: Record<string, string>) {
+    setDraft(values)
+    setBoxed(numberStates(values))
+    setWeights(
+      gpuFileWeights(
+        values['tensor-split'] ?? null,
+        gpuFileIds(values['device'] ?? null),
+      ),
+    )
+    setMarks(null)
+    setMoved('')
+    setOtRows(tensorRows(values['override-tensor'] ?? null))
+    setOtText(null)
+  }
+
+  /** Brief 41 (F1.1 to F1.12): a save met a change elsewhere. The entry is read
+   * again, the form keeps its edits on top of the fresh values, and the bar says
+   * what happened. Nothing is saved here. */
+  async function rebase() {
+    saving.current = true
+    setRebasing(true)
+    const a = await readEntry(profile, model)
+    saving.current = false
+    setRebasing(false)
+    if (typeof a === 'string') {
+      if (a === 'signed-out' || a === 'revoked')
+        alerts.setAlert({
+          text: t(a === 'revoked' ? 'session-revoked' : 'session-ended-retry'),
+          action: 'sign-in',
+          at: renewals,
+        })
+      else if (a === 'missing')
+        alerts.setAlert({ text: t('api-no-instance-profile-model', model) })
+      else alerts.setAlert({ text: t('save-rebase-failed'), action: 'reload' })
+      return
+    }
+    const { changed: edits, loaded: base } = view.current
+    const mine: Edits = edits()
+    const clash = clashesOf(base.values, a.doc.values, mine)
+    // Clean: edits were there and every one now equals the fresh value (F1.9).
+    const clean =
+      Object.keys(mine).length > 0 && !stillEdited(a.doc.values, mine)
+    // The GPUs are one field over `device` and `tensor-split`: one label, two keys.
+    const rows = entryFieldRows().flatMap(
+      (row): { key: string; label?: string }[] =>
+        row.key === 'device' && 'label' in row
+          ? [row, { key: 'tensor-split', label: row.label }]
+          : [row],
+    )
+    const first = rows.find((row) => row.key in clash)
+    flushSync(() => {
+      setLoaded({ revision: a.doc.revision, values: a.doc.values })
+      reinit(applyEdits(a.doc.values, mine))
+      setClashes(clash)
+      fields.set({})
+      setPhase(clean ? 'rebased-clean' : 'idle')
+      alerts.setAlert(
+        clean
+          ? null
+          : first === undefined
+            ? { text: t('save-rebased'), tone: 'note' }
+            : {
+                text: t('save-rebased-clash', clashLabels(rows, clash)),
+                tone: 'note',
+              },
+      )
+    })
+    if (first !== undefined) focusClash(first.key)
+  }
+
+  /** Brief 41 (R3): the GPUs take the focus on their first enabled control. */
+  function focusClash(key: string) {
+    if (GPU_KEYS.includes(key)) {
+      reveal('device')
+      document
+        .getElementById(GPU_DEVICES_ID)
+        ?.querySelector<HTMLElement>(
+          'input:not([disabled]), select:not([disabled]), button:not([disabled])',
+        )
+        ?.focus()
+      return
+    }
+    reveal(key)
+    focusField(key)
+  }
+
+  /** Brief 41 (F1.7, R3): "Use this value" takes the fresh value of a key; the
+   * GPUs take back both of their keys; the other edits stay on the form. */
+  function useElsewhere(key: string) {
+    const gone = GPU_KEYS.includes(key) ? GPU_KEYS : [key]
+    const others: Edits = { ...changes }
+    for (const one of gone) delete others[one]
+    flushSync(() => {
+      reinit(applyEdits(loaded.values, others))
+      setClashes((c) => {
+        const next = { ...c }
+        for (const one of gone) delete next[one]
+        return next
+      })
+      fields.clear(key)
+    })
+    focusClash(key)
   }
 
   return (
@@ -1469,6 +1608,7 @@ function Content({
         <EntryCards
           cards={memory}
           changes={changes}
+          elsewhere={{ fresh: clashes, onUse: useElsewhere }}
           values={shownValues}
           loaded={loadedValues}
           onEdit={edit}
@@ -1484,7 +1624,7 @@ function Content({
           bar={bar}
           status={status}
           alert={alerts.alert}
-          dirty={dirty}
+          dirty={dirty && !rebasing}
           saving={phase === 'saving'}
           reloadId={reloadId}
           onReload={

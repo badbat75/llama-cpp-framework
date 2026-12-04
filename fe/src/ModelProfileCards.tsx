@@ -45,6 +45,7 @@ import type { CardMemory } from './CardControls.tsx'
 import {
   CheckboxField,
   DefaultBoxField,
+  type ElsewhereProp,
   Hint,
   HintToggle,
   SelectField,
@@ -2085,6 +2086,7 @@ function ModelProfileField({
   gpu,
   tensor,
   changes,
+  elsewhere,
 }: {
   row: FieldRow
   values: Record<string, string>
@@ -2097,6 +2099,7 @@ function ModelProfileField({
   gpu?: GpuCardProps
   tensor?: TensorCardProps
   changes?: Changes
+  elsewhere?: Elsewhere
 }) {
   if (row.kind === 'note') {
     // 177: a note that speaks for a rule sits only while the rule is not met.
@@ -2156,6 +2159,10 @@ function ModelProfileField({
         onEven={gpu.onEven}
         moved={gpu.moved}
         changed={fieldChanged(row, changes)}
+        elsewhere={
+          elsewhereOfKey('device', elsewhere, changes) ??
+          elsewhereOfKey('tensor-split', elsewhere, changes)
+        }
       />
     )
   }
@@ -2166,7 +2173,11 @@ function ModelProfileField({
     // Brief 22, IP5.5 moved the key to the instance profile: the renderer stays
     // for the entry page of brief 26 that draws the card.
     return tensor === undefined ? null : (
-      <TensorPlacement {...tensor} changed={fieldChanged(row, changes)} />
+      <TensorPlacement
+        {...tensor}
+        changed={fieldChanged(row, changes)}
+        elsewhere={elsewhereOfKey('override-tensor', elsewhere, changes)}
+      />
     )
   }
   // What every control of a read-only card shares: its id, the texts of its
@@ -2188,6 +2199,7 @@ function ModelProfileField({
     disabled: true,
     error: errors[row.key],
     changed: fieldChanged(row, changes),
+    elsewhere: elsewhereOf(row, elsewhere, changes),
   }
   const value = heldFor(row, values)
   // A row whose key is a boolean: the reading gives the state the engine acts as
@@ -2419,6 +2431,7 @@ function ModelProfileRow({
   gpu,
   tensor,
   changes,
+  elsewhere,
 }: {
   row: Row
   values: Record<string, string>
@@ -2431,6 +2444,7 @@ function ModelProfileRow({
   gpu?: GpuCardProps
   tensor?: TensorCardProps
   changes?: Changes
+  elsewhere?: Elsewhere
 }) {
   if (row.kind === 'group') {
     const heading = `model-profile-group-${row.key}`
@@ -2461,6 +2475,7 @@ function ModelProfileRow({
               gpu={gpu}
               tensor={tensor}
               changes={changes}
+              elsewhere={elsewhere}
             />
           ))}
         </div>
@@ -2480,6 +2495,7 @@ function ModelProfileRow({
       gpu={gpu}
       tensor={tensor}
       changes={changes}
+      elsewhere={elsewhere}
     />
   )
 }
@@ -2691,10 +2707,51 @@ export type CardsProps = {
   /** The page's changed keys (17 U17e): the form's own `changed()`, a key of
    * which marks its field. Absent: nothing is marked. */
   changes?: Changes
+  /** Brief 41 (F1.6): the keys changed elsewhere since the page read them, the
+   * fresh value of each (null: removed), and the page's take of one (F1.7). */
+  elsewhere?: Elsewhere
 }
 
 /** The page's changed keys, as its save body spells them. */
 export type Changes = Record<string, string | null>
+
+/** The keys changed elsewhere (brief 41): the fresh value of each as the file
+ * holds it (null when it is gone), and the page's "Use this value" for a key. */
+export type Elsewhere = {
+  fresh: Record<string, string | null>
+  onUse: (key: string) => void
+}
+
+/** The line a key changed elsewhere shows while the page's own edit of it
+ * stands (brief 41, F1.6): none when the key did not clash or the user's edit
+ * was taken back to the fresh value. */
+export function elsewhereOfKey(
+  key: string,
+  elsewhere?: Elsewhere,
+  changes?: Changes,
+): ElsewhereProp | undefined {
+  if (
+    elsewhere === undefined ||
+    changes === undefined ||
+    !(key in elsewhere.fresh) ||
+    !(key in changes)
+  )
+    return undefined
+  const fresh = elsewhere.fresh[key] ?? null
+  return {
+    id: `${fieldId(key)}-elsewhere`,
+    value: fresh,
+    onUse: () => elsewhere.onUse(key),
+  }
+}
+
+function elsewhereOf(
+  row: FieldRow,
+  elsewhere?: Elsewhere,
+  changes?: Changes,
+): ElsewhereProp | undefined {
+  return elsewhereOfKey(row.key, elsewhere, changes)
+}
 
 /** Whether a row's field is changed and not saved (17 U17e). The GPUs and the
  * Rules are one field each over several keys. */
@@ -2744,6 +2801,7 @@ export function ProfileCard({
     tensor,
     cards,
     changes,
+    elsewhere,
   } = page
   return (
     <Card
@@ -2802,6 +2860,7 @@ export function ProfileCard({
           gpu={gpu}
           tensor={tensor}
           changes={changes}
+          elsewhere={elsewhere}
         />
       ))}
     </Card>

@@ -17,8 +17,8 @@
 // affected answer `{"running": [<instance id>…], "notConverged": [...]}`, and
 // carry **no revision**: the contract's "Revisions" keeps one for the entry's
 // save alone, which withdraws the revision brief 26 section 3 asked on every
-// write. Section 3's 409 `stale-revision` (read again,
-// `api-stale-revision-reread`) belongs to the entry page's save alone, the one
+// write. Section 3's 409 `stale-revision` (read again, brief 41's rebase)
+// belongs to the entry page's save alone, the one
 // write that carries a revision, so nothing here pins it on the three writes.
 //
 // The reviewer's four findings are pinned too: a write whose re-read fails

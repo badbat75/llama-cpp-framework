@@ -1,5 +1,5 @@
 // The keyed answers of a model profile save (fe/briefs/02h-model-profile-save.md, sub-slice
-// 2h.2): 409 model-profile-changed-elsewhere with Reload (145), 404 no-model-profile-named
+// 2h.2): 409 model-profile-changed-elsewhere, which reads the profile again (145, brief 41), 404 no-model-profile-named
 // (146), 403 client-not-authorized and 503 client-unavailable (147), 504
 // client-timeout and the fe's own 120 s limit of a PUT (148), and the guard's
 // keys with model-profiles-malformed (149). The bar, the editable Embeddings
@@ -207,10 +207,6 @@ async function discardDialog(): Promise<HTMLElement> {
   return d
 }
 
-function keepButton(d: HTMLElement): HTMLElement {
-  return within(d).getByRole('button', { name: en('discard-keep') })
-}
-
 function confirmButton(d: HTMLElement): HTMLElement {
   return within(d).getByRole('button', { name: en('discard-confirm') })
 }
@@ -278,55 +274,44 @@ async function loadedOnFakeClock(options: BffOptions = {}) {
 
 // ── 145: 409 model-profile-changed-elsewhere ───────────────────────────────────
 
-test('2h.145: a 409 model-profile-changed-elsewhere shows api-model-profile-changed-elsewhere with Reload; Keep editing does nothing and focus goes back to Reload', async () => {
+test('2h.145 (brief 41 F1.1, F1.5): a 409 model-profile-changed-elsewhere reads the profile again at once and shows save-rebased with the edit kept, and offers no Reload', async () => {
   const { bff, main } = await dirty(CONFLICT)
   await save(main, bff)
-  await within(main).findByText(en('api-model-profile-changed-elsewhere'))
-  expectAlert(main, en('api-model-profile-changed-elsewhere'))
+  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(2))
+  await within(main).findByText(en('save-rebased'))
+  expectAlert(main, en('save-rebased'))
   expect(
     selectOf(main, MODE).value,
-    'the edit is kept while the answer is up',
+    'the edit is kept after the read again',
   ).toBe('false')
   expect(status(main).textContent, 'the form stays dirty').toBe(
     en('save-unsaved'),
   )
   expect(
-    within(main).queryByRole('button', { name: en('session-sign-in') }),
-    'no Sign in',
+    within(main).queryByRole('button', { name: en('save-reload') }),
+    'no Reload after a 409',
   ).toBeNull()
-  const reload = reloadButton(main)
-  // Reload asks first: Keep editing changes nothing and takes focus back.
-  fireEvent.click(reload)
-  const ask = await discardDialog()
-  fireEvent.click(keepButton(ask))
-  expect(screen.queryByRole('dialog'), 'the dialog is closed').toBeNull()
-  expect(bff.to('GET', GET), 'no read while the answer stands').toHaveLength(1)
-  expect(selectOf(main, MODE).value, 'the edit is kept').toBe('false')
-  expect(document.activeElement, 'focus back on Reload').toBe(reload)
-  expectAlert(
-    main,
-    en('api-model-profile-changed-elsewhere'),
-    'the alert stays',
-  )
 })
 
-test('2h.145: a confirmed Reload reads the model profile again: model-profile-loading in place of the settings, then the read values, clean, no alert, focus on the h1', async () => {
+test('2h.145 (brief 41 F1.12): a confirmed Reload, offered after the read again failed, reads the model profile again: model-profile-loading in place of the settings, then the read values, clean, no alert, focus on the h1', async () => {
   let reads = 0
   const { bff, main } = await loaded({
-    modelProfile: () =>
-      reply(
+    modelProfile: () => {
+      reads += 1
+      if (reads === 2)
+        return reply(503, { key: 'client-unavailable', args: [] })
+      return reply(
         200,
-        modelProfileDoc(
-          {},
-          ++reads === 1
-            ? { revision: 'r1', values: AS_LOADED }
-            : { revision: 'r-9', values: ELSEWHERE },
-        ),
-      ),
+        reads === 1
+          ? modelProfileDoc({}, { revision: 'r1', values: AS_LOADED })
+          : modelProfileDoc({}, { revision: 'r-9', values: ELSEWHERE }),
+      )
+    },
     modelProfileSave: CONFLICT,
   })
   pick(main, MODE, 'false')
   await save(main, bff)
+  await within(main).findByText(en('save-rebase-failed'))
   fireEvent.click(reloadButton(main))
   const ask = await discardDialog()
   fireEvent.click(confirmButton(ask))
@@ -343,7 +328,7 @@ test('2h.145: a confirmed Reload reads the model profile again: model-profile-lo
     }),
     'no settings while it reads',
   ).toBeNull()
-  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(2))
+  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
   await waitFor(() =>
     expect(selectOf(main, POOLING).value).toBe(ELSEWHERE.pooling),
   )
@@ -364,18 +349,34 @@ test('2h.145: a confirmed Reload reads the model profile again: model-profile-lo
     revision: 'r-9',
     values: { embeddings: 'true' },
   })
-  expect(reads, 'the second read is the reload').toBe(2)
+  // The second Save is answered 409 too, so the page reads again (F1.1): the
+  // fourth read.
+  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(4))
+  expect(reads, 'the fourth read is the read again after the second 409').toBe(
+    4,
+  )
 })
 
-test('2h.145: on a form the user made clean again, Reload asks nothing and reads at once', async () => {
-  const { bff, main } = await dirty(CONFLICT)
+test('2h.145 (brief 41 F1.12): on a form the user made clean again, the Reload offered after a failed read again asks nothing and reads at once', async () => {
+  let reads = 0
+  const { bff, main } = await loaded({
+    modelProfile: () => {
+      reads += 1
+      return reads === 2
+        ? reply(503, { key: 'client-unavailable', args: [] })
+        : reply(200, modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }))
+    },
+    modelProfileSave: CONFLICT,
+  })
+  pick(main, MODE, 'false')
   await save(main, bff)
+  await within(main).findByText(en('save-rebase-failed'))
   pick(main, MODE, AS_LOADED.embeddings)
   expect(status(main).textContent, 'the form is clean').toBe('')
   fireEvent.click(reloadButton(main))
   expect(screen.queryByRole('dialog'), 'no dialog when clean').toBeNull()
   expect(dialogs.opened, 'no dialog opened').toEqual([])
-  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(2))
+  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
   expectNoAlert(main, 'the read of a clean form ends the alert')
   expect(selectOf(main, MODE).value, 'the read values').toBe(
     AS_LOADED.embeddings,
@@ -417,20 +418,25 @@ test('2h.145: a Reload whose read fails shows the message a first visit shows fo
   for (const [what, failure, text] of READ_FAILURES) {
     let reads = 0
     const { bff, main } = await loaded({
-      modelProfile: () =>
-        ++reads === 1
-          ? reply(
-              200,
-              modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }),
-            )
-          : failure(),
+      modelProfile: () => {
+        reads += 1
+        if (reads === 1)
+          return reply(
+            200,
+            modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }),
+          )
+        return reads === 2
+          ? reply(503, { key: 'client-unavailable', args: [] })
+          : failure()
+      },
       modelProfileSave: CONFLICT,
     })
     pick(main, MODE, 'false')
     await save(main, bff)
+    await within(main).findByText(en('save-rebase-failed'))
     fireEvent.click(reloadButton(main))
     fireEvent.click(confirmButton(await discardDialog()))
-    await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(2))
+    await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
     expectNoAlert(main, `${what}: the 409 alert is gone`)
     expect(
       within(main).queryByRole('heading', {
@@ -475,19 +481,31 @@ const OTHER = 'gemma-3-27b'
 const OTHER_HASH = `#/profiles/model/${OTHER}`
 const OTHER_GET = `/api/profiles/model/${OTHER}`
 
-test('2h.145: a Reload confirmed on one model profile leaves nothing behind for the next: its 404 read shows model-profile-not-found with the new id as a first visit does, focus on the h1', async () => {
+test('2h.145 (brief 41 F1.12): a Reload confirmed on one model profile leaves nothing behind for the next: its 404 read shows model-profile-not-found with the new id as a first visit does, focus on the h1', async () => {
+  let reads = 0
   const { bff, main } = await loaded({
-    modelProfile: (id) =>
-      id === ID
-        ? reply(200, modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }))
-        : reply(404, { key: 'no-model-profile-named', args: [] }),
+    modelProfile: (id) => {
+      if (id !== ID)
+        return reply(404, { key: 'no-model-profile-named', args: [] })
+      reads += 1
+      if (reads === 1)
+        return reply(
+          200,
+          modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }),
+        )
+      // The read again after the 409 fails; the Reload's read is the 404.
+      if (reads === 2)
+        return reply(503, { key: 'client-unavailable', args: [] })
+      return reply(404, { key: 'no-model-profile-named', args: [] })
+    },
     modelProfileSave: CONFLICT,
   })
   pick(main, MODE, 'false')
   await save(main, bff)
+  await within(main).findByText(en('save-rebase-failed'))
   fireEvent.click(reloadButton(main))
   fireEvent.click(confirmButton(await discardDialog()))
-  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(2))
+  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
   expectNoAlert(main, 'the reload ended the 409 alert')
   // The hash moves to another model profile, as a click on a row does.
   navigate(OTHER_HASH)
@@ -512,25 +530,40 @@ test('2h.145: a Reload confirmed on one model profile leaves nothing behind for 
   await waitFor(() => expect(document.activeElement).toBe(h1))
 })
 
-test('2h.145: a Reload confirmed on one model profile leaves nothing behind for the next: its 200 read shows the other model profile and its values, focus on the h1 as a plain navigation', async () => {
+test('2h.145 (brief 41 F1.12): a Reload confirmed on one model profile leaves nothing behind for the next: its 200 read shows the other model profile and its values, focus on the h1 as a plain navigation', async () => {
+  let reads = 0
   const { bff, main } = await loaded({
-    modelProfile: (id) =>
-      id === ID
-        ? reply(200, modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }))
-        : reply(
-            200,
-            modelProfileDoc(
-              { embeddings: 'true', pooling: 'cls' },
-              { id: OTHER, revision: 'r-b' },
-            ),
+    modelProfile: (id) => {
+      if (id !== ID)
+        return reply(
+          200,
+          modelProfileDoc(
+            { embeddings: 'true', pooling: 'cls' },
+            { id: OTHER, revision: 'r-b' },
           ),
+        )
+      reads += 1
+      if (reads === 1)
+        return reply(
+          200,
+          modelProfileDoc({}, { revision: 'r1', values: AS_LOADED }),
+        )
+      // The read again after the 409 fails; the Reload's read is the 200 below.
+      if (reads === 2)
+        return reply(503, { key: 'client-unavailable', args: [] })
+      return reply(
+        200,
+        modelProfileDoc({}, { revision: 'r-9', values: ELSEWHERE }),
+      )
+    },
     modelProfileSave: CONFLICT,
   })
   pick(main, MODE, 'false')
   await save(main, bff)
+  await within(main).findByText(en('save-rebase-failed'))
   fireEvent.click(reloadButton(main))
   fireEvent.click(confirmButton(await discardDialog()))
-  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(2))
+  await waitFor(() => expect(bff.to('GET', GET)).toHaveLength(3))
   navigate(OTHER_HASH)
   const h1 = await within(main).findByRole('heading', { level: 1, name: OTHER })
   await waitFor(() => expect(selectOf(main, POOLING).value).toBe('cls'))

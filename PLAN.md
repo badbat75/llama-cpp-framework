@@ -112,7 +112,7 @@ secrets). A change to the web UI's own address asks for confirmation naming the 
 service and shows a link to the new address (user's choice). Design first (the architect: who writes these
 root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
 the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read), NS2b (the read half of the real unit control,
-systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page), NS3b (the System and Gateway pages, read only), DL1 (the design leftovers of 38F and NS3b, brief 39). Next: two follow-ups in one small slice (`pai`'s `cli.toml` text for that refusal reworded alike, and the create form's three "Start from" choices stacked as DL1 stacks the draft's), then NS4 to NS8, NS7 (the gateway switch) right after NS4 since a stopped gateway has no action on its page. Done when each category's keys are read and saved from its
+systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page), NS3b (the System and Gateway pages, read only), DL1 (the design leftovers of 38F and NS3b, brief 39). Next: follow-ups in one small slice (19d-F1's design advice 3 to 5: 8 px between Use this value and the model file picker's status, the clash value at body size, the GPUs clash line next to the checked rows; and the two of DL1: `pai`'s `cli.toml` text for that refusal reworded alike, and the create form's three "Start from" choices stacked as DL1 stacks the draft's), then NS4 to NS8, NS7 (the gateway switch) right after NS4 since a stopped gateway has no action on its page. Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
@@ -129,18 +129,6 @@ windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed 
 ### 19. A web UI defect the user met on 2026-12-04
 
 Reported by the user after 38F's deploy, to fix right after DL1 (two more that day: Save not enabled after a Hugging Face pick on the create form, the expected state of a just-created profile, user; 19b, the tag suggestions left open after a confirm, closed 2026-12-04):
-- **19d.** (User, 2026-12-04; before 19c's K2, since it loses work.) Two model profile pages open at once:
-  once one saved, the other's Save answered "changed elsewhere" (`model-profile-changed-elsewhere`) and
-  its edits could only be dropped. Not reproduced: a save of another section leaves a section's bytes
-  and revision alone, and a bff restart signs the user out (401, sessions in memory) rather than
-  answering 409. Found on the way, the likely cause: the bff answers 409 on the manager's
-  compare-and-swap `Changed` with no retry, even when the page's own section did not change. Also: an
-  instance profile entry's revision hashes the whole profile, so one entry's save stales its siblings;
-  after a 409 the page can only drop its edits. Design: ARCHITECTURE.md "Revisions that do not go stale
-  on their own" (unkeyed SHA-256 for the model profile revision, one retry on `Changed` for the model
-  and entry saves, a per-entry revision, the page rebasing on its own fresh GET). Slices: B1 (model
-  profile save, built 2026-12-04), B2 (instance profile entry, built 2026-12-04), F1 (both pages keep their edits; designer first; from the architect: the entry PUT sends the whole `values`, so a rebased entry save merges the fresh GET's values with only the keys the user edited, and a 404 after a retry means the entry or profile is gone, not a conflict); then the docs (`crates/bff/README.md`, `fe/briefs/api-contract.md`). Red
-  tests already in the tree from the reproduction.
 - **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) When the main model
   comes from a Hugging Face repo, the MMProj and Draft model pickers offer that repo's own files. User's
   choices (questionnaire, same day): projector None means really none (`no-mmproj = true`); a free pick
@@ -152,7 +140,7 @@ Reported by the user after 38F's deploy, to fix right after DL1 (two more that d
   the binding rule, `pai`'s fields), K2 (the listing's `projectors`, `drafters`, `sidecars.drafter`), K3
   (the bff save checks; also from K1's review: the aliased projector-off switches through `bool_value`, the
   test-only `projector_binding` wrapper removed, a pin that `mtp` inside a model name means a drafter), K4 (`pai`'s readers: `--delete-files`, `gguf.rs`, the bench draft-off), F (the web,
-  with the designer's two DL1 notes: the projector note in the control column, 16 px after a radio group),
+  with the designer's two DL1 notes: the projector note in the control column, 16 px after a radio group; and 19d-F1's clash line and Use this value on the mmproj, draft and Hugging Face pickers, which F1 covers only for the model file: the reviewer's D1b),
   R (one real load on this node: the user's GPU go-ahead). Done when each pick saves, renders and loads.
 
 ### 18. `pai model-profile download` refuses the engine's first state

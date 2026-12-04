@@ -44,6 +44,12 @@ CSP = (
 # of 253, the widest the node page takes).
 STATE = {
     "session": "admin",
+    # Brief 41 (the states `model-profile-rebased` and
+    # `instance-profile-entry-rebased` of check.js): `conflict=1` answers a save
+    # of the model profile or of an entry with the bff's 409 and sets `moved=1`,
+    # so the page's read again finds values changed elsewhere.
+    "conflict": "0",
+    "moved": "0",
     # Brief 28 V2a (the state `profiles-names-failed` of check.js): `failed`
     # answers GET /api/profiles/names 503, so the names store keeps none.
     "names": "ok",
@@ -1075,6 +1081,12 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["ot"] == "1":
                 # Brief 21: the Tensor placement card's three rules.
                 values["override-tensor"] = OT_RULES
+            moved = STATE["conflict"] == "1" and STATE["moved"] == "1"
+            if moved:
+                # Brief 41: the entry as another page saved it.
+                values["device"] = "ROCm0"
+                values.pop("tensor-split", None)
+                values["n-cpu-moe"] = "12"
             return self.json(
                 200,
                 {
@@ -1082,7 +1094,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "server": row["server"],
                     "model": model,
                     "values": values,
-                    "revision": "rev-entry",
+                    "revision": "rev-entry-2" if moved else "rev-entry",
                 },
             )
         # Brief 16 slice 17a: a server profile's own page. The document is
@@ -1190,6 +1202,14 @@ class Handler(SimpleHTTPRequestHandler):
                     # Brief 22 slice IP5 (IP5.6): the profile an instance profile
                     # lists, the page whose Delete is switched off.
                     doc["usedBy"] = ["default"]
+                if STATE["conflict"] == "1" and STATE["moved"] == "1":
+                    # Brief 41: the profile as another page saved it.
+                    values = dict(doc["values"])
+                    values["model"] = "/m/qwen/Qwen3-27B-Q6_K.gguf"
+                    values["chat-template-kwargs"] = '{"enable_thinking":false}'
+                    values["temp"] = "0.6"
+                    doc["values"] = values
+                    doc["revision"] = "r2"
                 return self.json(200, doc)
             return self.json(404, {"key": "no-model-profile-named", "args": [pid]})
         return super().do_GET()
@@ -1200,6 +1220,18 @@ class Handler(SimpleHTTPRequestHandler):
         # never sits in a socket nobody reads.
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        # Brief 41: a save that meets a change elsewhere (`conflict=1`).
+        if STATE["conflict"] == "1" and (
+            (p.startswith("/api/profiles/model/") and p.count("/") == 4)
+            or (p.startswith("/api/profiles/instance/") and p.count("/") == 6)
+        ):
+            STATE["moved"] = "1"
+            key = (
+                "model-profile-changed-elsewhere"
+                if p.startswith("/api/profiles/model/")
+                else "stale-revision"
+            )
+            return self.json(409, {"key": key, "args": []})
         # Brief 28 V2f.7 (the state `server-profile-rename-taken` of check.js):
         # the server profile's name is refused 409 for the name `fast` and saved
         # (204) otherwise; the model profile's name is saved with nothing

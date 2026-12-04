@@ -808,6 +808,20 @@ Each is one React component, reused by every page.
   announced while typing. A closed card says "n changed" in its toggle, before the chevron, as
   `.card-changed` (`--muted`, `--fs-sm`, never broken: the toggle wraps instead, 17 U17e.17); an open
   card says nothing. Only the three pages with a Save bar mark their fields.
+- **Clash line** (brief 41): after a save met a change elsewhere, the page reads again, takes the
+  file as its base and keeps the user's edits on top (the model profile page and the entry page; the
+  Server page keeps Reload). A key the user edited that also changed elsewhere keeps the user's value
+  and shows, under its control (after the hint, before an error), a `p.field-elsewhere` in `--muted`:
+  "Changed elsewhere to `<value>`." (the value as the file holds it, in the monospace of Value
+  lists, wrapping anywhere) or "Changed elsewhere: removed, so the default applies.", then a
+  `.secondary` button "Use this value" at its own width, named "Use this value for `<label>`"
+  ([2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)). The line is in the description of the
+  field's enabled controls (of its `fieldset` where several controls write one value: GPUs, Rules,
+  the model source) after "Changed, not saved."; it is not an error (no `aria-invalid`, no danger
+  colour). The button sets the fresh value, removes the line and focuses the field's first enabled
+  control. The bar's alert (still `role="alert"`, but in the normal text colour with no "Not saved:",
+since the edits are kept) names the clashing fields; the first one takes the focus. A field over
+  several keys (GPUs: `device` and `tensor-split`) clashes, and is taken back, as one.
 - **Copy this page** (brief 17 U17f, About and the node's page): one secondary button with the `copy` icon
   writes the facts the page shows as plain text, one per line, and says "Copied." in a `role="status"`
   that is in the page as long as the button. The web UI is served over plain HTTP, where

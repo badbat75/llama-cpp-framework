@@ -46,7 +46,14 @@ import {
   splitPattern,
 } from './tensorRules.ts'
 import type { Layers, TensorRule } from './tensorRules.ts'
-import { ChangedText, FieldError, fieldClass, TextField } from './Field.tsx'
+import {
+  ChangedText,
+  ElsewhereLine,
+  FieldError,
+  fieldClass,
+  TextField,
+  type ElsewhereProp,
+} from './Field.tsx'
 import { t } from './strings.ts'
 
 /** One row of the card. `id` is the page's, so a removal renumbers the rows
@@ -314,7 +321,8 @@ export function TensorPlacement({
   onApply,
   errors,
   changed,
-}: TensorCardProps & { changed?: boolean }) {
+  elsewhere,
+}: TensorCardProps & { changed?: boolean; elsewhere?: ElsewhereProp }) {
   // The facts the page reads for the GPU card carry the model's tensors
   // (21 T.14a): that list is what every rule is counted over, and no list at all
   // is no line (21 T.16).
@@ -340,9 +348,13 @@ export function TensorPlacement({
         className={fieldClass(changed)}
         id="model-profile-ot-rules"
         aria-labelledby="model-profile-ot-rules-label"
-        aria-describedby={
-          changed ? `${FORMAT_ID} model-profile-ot-rules-changed` : FORMAT_ID
-        }
+        aria-describedby={[
+          FORMAT_ID,
+          changed ? 'model-profile-ot-rules-changed' : '',
+          elsewhere?.id ?? '',
+        ]
+          .filter((id) => id !== '')
+          .join(' ')}
       >
         <legend>
           <span className="field-label" id="model-profile-ot-rules-label">
@@ -386,6 +398,12 @@ export function TensorPlacement({
           </button>
         </div>
         {changed && <ChangedText id="model-profile-ot-rules" />}
+        {elsewhere === undefined ? null : (
+          <ElsewhereLine
+            label={t('model-profile-ot-rules')}
+            elsewhere={elsewhere}
+          />
+        )}
       </fieldset>
       <TextField
         id={`model-profile-${OT_TEXT}`}

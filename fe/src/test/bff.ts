@@ -569,15 +569,23 @@ export const EN: Record<string, string> = {
     'Hostname lists 0.0.0.0 with other addresses; 0.0.0.0 already covers every address, so bind it alone.',
   'api-server-changed-elsewhere':
     'These settings changed elsewhere, or the web service restarted, after you opened them. Reload to see them; your edits here will be lost.',
-  // Sub-slice 2h.2 (fe/briefs/02h-model-profile-save.md, criterion 145): a model profile
-  // save answered 409 model-profile-changed-elsewhere. The English is the brief's,
-  // verbatim.
-  'api-model-profile-changed-elsewhere':
-    'This model profile changed elsewhere (edited, or switched on or off), or the web service restarted, after you opened it. Reload to see it as it is now; your edits here will be lost.',
-  // Brief 26, section 3: the entry page's save is the one IP4 write that carries
-  // a revision, so its 409 `stale-revision` reads the page again and says this.
-  'api-stale-revision-reread':
-    'This instance profile changed elsewhere; it has been read again.',
+  // Brief 41 (19d-F1, section 3): a save that met a change elsewhere reads the
+  // page again and keeps the user's edits. The English is the brief's, verbatim.
+  // The two texts it replaces (`api-model-profile-changed-elsewhere`,
+  // `api-stale-revision-reread`) are gone from the mirror with it.
+  'save-rebasing': 'Changed elsewhere: reading it again…',
+  'save-rebased': 'Changed elsewhere: read again, your edits kept.',
+  'save-rebased-clash':
+    'Changed elsewhere: read again, your edits kept. Also changed there: {0}.',
+  'save-rebased-clean':
+    'These settings changed elsewhere to the values you had set: nothing left to save.',
+  'save-rebase-failed':
+    'Not saved: these settings changed elsewhere after you opened them, and reading them again failed. Save again to retry, or Reload to drop your edits.',
+  'field-changed-elsewhere': 'Changed elsewhere to {0}.',
+  'field-changed-elsewhere-unset':
+    'Changed elsewhere: removed, so the default applies.',
+  'field-use-elsewhere': 'Use this value',
+  'field-use-elsewhere-for': 'Use this value for {0}',
   'api-other': 'The request was refused ({0}).',
   // Sub-slice 2h.2 (fe/briefs/02h-model-profile-save.md, the table of criterion 150):
   // the bff's 422 keys for a model profile. Each English is the en_US.toml line the

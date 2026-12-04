@@ -20,7 +20,14 @@ import {
   within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { deferred, en, reply, stubDialog, type BffOptions } from './test/bff.ts'
+import {
+  deferred,
+  en,
+  modelProfileDoc,
+  reply,
+  stubDialog,
+  type BffOptions,
+} from './test/bff.ts'
 import {
   AS_LOADED,
   TOP_K,
@@ -441,17 +448,38 @@ test('198c, the Server page: a 409 stays with Reload when the form is clean, and
   )
 })
 
-test('198c, the model profile page: a 409 stays with Reload when the form is clean, and the clean form Reloads at once with no dialog', async () => {
-  await fortyNineStays(
-    profileDirty(() =>
-      reply(409, { key: 'model-profile-changed-elsewhere', args: [] }),
-    ),
-    profileStatus,
-    PROFILE_GET,
-    PROFILE_PUT,
-    en('api-model-profile-changed-elsewhere'),
-    (main) => pick(main, MODE, AS_LOADED['embeddings']),
+test('198c (brief 41 F1.5, F1.9), the model profile page: a 409 on a clean form reads again at once and says save-rebased, with no Reload', async () => {
+  // The read again is held, so the edit undone while it runs lands before the
+  // read answers (the form is clean when the read lands, F1.9's order).
+  const fresh = deferred()
+  const { bff, main } = await profileLoaded(
+    () => reply(409, { key: 'model-profile-changed-elsewhere', args: [] }),
+    {},
+    () => fresh.promise,
   )
+  pick(main, MODE, MODE_DIRTY)
+  const status = profileStatus(main)
+  await sent(main, bff, PROFILE_PUT)
+  pick(main, MODE, AS_LOADED['embeddings'])
+  await waitFor(() =>
+    expect(bff.to('GET', PROFILE_GET).length, 'the 409 reads again').toBe(2),
+  )
+  expect(status.textContent, 'the read again is announced').toBe(
+    en('save-rebasing'),
+  )
+  fresh.resolve(
+    reply(
+      200,
+      modelProfileDoc({}, { revision: 'r2', values: { ...AS_LOADED } }),
+    ),
+  )
+  await within(main).findByText(en('save-rebased'))
+  expectClean(main, status, 'the clean form once the read lands')
+  expectAlert(status, en('save-rebased'), 'the rebase of a clean form')
+  expect(
+    within(main).queryByRole('button', { name: en('save-reload') }),
+    'no Reload after a 409',
+  ).toBeNull()
 })
 
 test('198c, the Server page: a 401 keeps session-ended and its Sign in when the form is clean', async () => {
@@ -567,20 +595,22 @@ test('198d, the Server page: a 409 then Discard: Port back to loaded, the alert 
   )
 })
 
-test('198d, the model profile page: a 409 then Discard: Embedding mode back to loaded, the alert and Reload stay, and Reload reads at once with no dialog, the alert gone and the focus on the h1', async () => {
-  await discardKeepsFortyNine(
-    profileDirty(() =>
-      reply(409, { key: 'model-profile-changed-elsewhere', args: [] }),
-    ),
-    profileStatus,
-    PROFILE_GET,
-    PROFILE_PUT,
-    en('api-model-profile-changed-elsewhere'),
-    ID,
-    (main) =>
-      expect(selectOf(main, MODE).value, 'Discard: the mode back').toBe(
-        AS_LOADED['embeddings'],
-      ),
+test('198d (brief 41 F1.7, F1.9), the model profile page: a 409 reads again, then Discard: Embedding mode back to the read value, and the rebase alert goes with the clean form', async () => {
+  const { bff, main } = await profileDirty(() =>
+    reply(409, { key: 'model-profile-changed-elsewhere', args: [] }),
+  )
+  const status = profileStatus(main)
+  await sent(main, bff, PROFILE_PUT)
+  await within(main).findByText(en('save-rebased'))
+  expectAlert(status, en('save-rebased'), 'the rebase')
+  const discard = discardButton(main)
+  discard.focus()
+  fireEvent.click(discard)
+  expectClean(main, status, 'the form Discard left')
+  expect(document.activeElement, 'focus on Discard').toBe(discard)
+  expectNoAlert(status, 'the rebase alert goes with the clean form')
+  expect(selectOf(main, MODE).value, 'Discard: the read value').toBe(
+    AS_LOADED['embeddings'],
   )
 })
 
@@ -917,12 +947,11 @@ test('198g, the model profile page: an answer that arrives once the form is clea
         stays: null,
       },
       {
-        what: 'a 409 (api-model-profile-changed-elsewhere)',
+        what: 'a 409 (save-rebased, brief 41)',
         answer: () =>
           reply(409, { key: 'model-profile-changed-elsewhere', args: [] }),
-        appear: en('api-model-profile-changed-elsewhere'),
-        stays: en('api-model-profile-changed-elsewhere'),
-        action: 'reload',
+        appear: en('save-rebased'),
+        stays: null,
       },
     ],
     profileDirty,

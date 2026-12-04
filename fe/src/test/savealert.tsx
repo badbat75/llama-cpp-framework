@@ -81,17 +81,23 @@ export type Page = {
 export async function profileLoaded(
   save?: BffOptions['modelProfileSave'],
   over: Record<string, string> = {},
+  later?: () => Promise<Response>,
 ): Promise<Page> {
   startAt(PROFILE_HASH)
+  let reads = 0
   const bff = fakeBff({
-    modelProfile: () =>
-      reply(
+    // `later` answers the reads after the first (a read again), when given.
+    modelProfile: () => {
+      reads += 1
+      if (reads > 1 && later) return later()
+      return reply(
         200,
         modelProfileDoc(
           {},
           { revision: 'r1', values: { ...AS_LOADED, ...over } },
         ),
-      ),
+      )
+    },
     modelProfileSave: save,
   })
   render(<App />)

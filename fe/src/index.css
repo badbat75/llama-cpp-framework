@@ -1915,6 +1915,16 @@ fieldset {
   font-size: var(--fs-sm);
 }
 
+/* The clash line (brief 41, DESIGN.md 5.2): its value wraps anywhere, and its
+   Use this value button keeps its own width. */
+.field-elsewhere .mono {
+  overflow-wrap: anywhere;
+}
+
+.field-elsewhere-use {
+  justify-self: start;
+}
+
 .field-hint p {
   margin: 0 0 var(--space-1);
 }

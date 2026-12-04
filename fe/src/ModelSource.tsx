@@ -24,7 +24,12 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
-import { FieldError, Hint } from './Field.tsx'
+import {
+  ElsewhereLine,
+  FieldError,
+  Hint,
+  type ElsewhereProp,
+} from './Field.tsx'
 import { refusalOf, type RefusalTable } from './refusal.ts'
 import { FileBrowse } from './BrowseFiles.tsx'
 import { HfSearch } from './HfSearch.tsx'
@@ -730,6 +735,7 @@ export function ModelSourceFields({
   hfWords,
   noHf = false,
   about = true,
+  elsewhere,
 }: {
   ctl: ModelSource
   source: 'file' | 'hf' | null
@@ -753,12 +759,20 @@ export function ModelSourceFields({
   noHf?: boolean
   /** The fields' About toggles and hints: the main model's only. */
   about?: boolean
+  /** Brief 41 (D1): the file's pick changed elsewhere; its line sits under the field. */
+  elsewhere?: ElsewhereProp
 }) {
   const { ids } = ctl
-  const describes = (id: string, error: string | undefined, note?: string) => {
+  const describes = (
+    id: string,
+    error: string | undefined,
+    note?: string,
+    extra?: string,
+  ) => {
     const refs = [
       ...(note === undefined ? [] : [`${id}-note`]),
       ...(error === undefined ? [] : [`${id}-error`]),
+      ...(extra === undefined ? [] : [extra]),
     ]
     return refs.length === 0
       ? {}
@@ -778,6 +792,9 @@ export function ModelSourceFields({
         hidden={source !== 'file'}
         after={
           <>
+            {elsewhere === undefined ? null : (
+              <ElsewhereLine label={fileLabel} elsewhere={elsewhere} />
+            )}
             {/* The suggestions the box points at (22 P.3): a listbox in the
                 form's flow under the input, never floating, `hidden` while
                 closed. */}
@@ -869,7 +886,7 @@ export function ModelSourceFields({
             // options keep the focus, so a click on one is no blur.
             ctl.setListOpen(false)
           }}
-          {...describes(ids.file, errors.model, fileNote)}
+          {...describes(ids.file, errors.model, fileNote, elsewhere?.id)}
         />
         <FileBrowse ctl={ctl} kind={ctl.kind} label={fileLabel} />
       </CreateField>
