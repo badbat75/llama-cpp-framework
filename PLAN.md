@@ -129,11 +129,18 @@ windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed 
 ### 19. A web UI defect the user met on 2026-12-04
 
 Reported by the user after 38F's deploy, to fix right after DL1 (two more that day: Save not enabled after a Hugging Face pick on the create form, the expected state of a just-created profile, user; 19b, the tag suggestions left open after a confirm, closed 2026-12-04):
-- **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) The MMProj and
-  Draft model pickers offer files of other repositories but not the projector or draft files of the main
-  model's own Hugging Face repository. When the main model comes from a repository, its own mmproj and
-  draft files are offered first. Designer first (and the architect if the save's keys change: llama.cpp's
-  `-hf` already fetches a repository's projector unless told not to; check what it does for drafts).
+- **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) When the main model
+  comes from a Hugging Face repo, the MMProj and Draft model pickers offer that repo's own files. User's
+  choices (questionnaire, same day): projector None means really none (`no-mmproj = true`); a free pick
+  among every projector of the repo; drafts both the attached sidecars (MTP, DFlash, DSpark, Eagle3) and
+  separate small models of the repo; the instance profile entry's vision rows count a repo projector, in
+  19c. Design: ARCHITECTURE.md (11), option B (`mmproj-url` bound to a derived `mmproj` path by the
+  manager, no patch; the default the user may still change to C, a patched key), brief 40 (to revise to
+  (11) before 19c-F). Slices: 19c-K1 (core and manager: URL, path and drafter-kind functions, key lists,
+  the binding rule, `pai`'s fields), K2 (the listing's `projectors`, `drafters`, `sidecars.drafter`), K3
+  (the bff save checks), K4 (`pai`'s readers: `--delete-files`, `gguf.rs`, the bench draft-off), F (the web,
+  with the designer's two DL1 notes: the projector note in the control column, 16 px after a radio group),
+  R (one real load on this node: the user's GPU go-ahead). Done when each pick saves, renders and loads.
 
 ### 18. `pai model-profile download` refuses the engine's first state
 

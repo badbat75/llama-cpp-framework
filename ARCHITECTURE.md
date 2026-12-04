@@ -3801,6 +3801,144 @@ and no curl map to their keys. 38K: (d), done when each refusal above holds with
 listed `mmproj` and a listed draft quant save, setting one draft source with the other sent `null`
 drops it, and the pin test names `hf-repo-draft`.
 
+**(11) The projector and the draft from the main model's repo (defect 19c, brief 40; user
+2026-12-04): proposed (architect, 2026-12-04).** The user's decisions (questionnaire, 2026-12-04),
+beyond brief 40's P1/D1: projector None under a repo main model is really none (`no-mmproj = true`);
+the projector is a **free pick** among every projector file of the main model's repo; the draft is a
+free pick among the repo's drafter sidecars (MTP, DFlash, DSpark, Eagle3) **and** its separate model
+files; the instance profile entry's vision rows count a repo projector. This replaces brief 40's
+19c K.1 to K.3 and (10)(d)'s "the draft has at most one source" rule. Engine facts, clone at
+**v1.1.1** (`common/arg.cpp`, `common/download.cpp`, `common/preset.cpp`, `common/speculative.cpp`,
+`tools/server/server-models.cpp`, that tag's lines):
+
+| Fact | Source |
+| --- | --- |
+| No key names one projector file of an `hf-repo`: only `mmproj` (a path), `mmproj-url` (a URL) and `mmproj-auto` / `no-mmproj`; the automatic one is `find_best_sibling(all, primary, "mmproj")` and runs only while `no_mmproj` is false and neither `mmproj` nor `mmproj-url` is set | `arg.cpp` 2564-2586, 394-395; `download.cpp` 876-886 |
+| `no-mmproj = true` in a preset is read as `mmproj-auto = false` (a negated spelling inverts the value) | `preset.cpp` 263-277 |
+| `no_mmproj` gates only the automatic download: a set `mmproj` path is still loaded by the child, while the router's capability read skips it | `arg.cpp` 394; `server-context.cpp` 1250; `server-models.cpp` 384 |
+| `mmproj-url` downloads to `mmproj` when that is set, else to `<LLAMA_CACHE>/<last URL segment>`, a flat name two repos' `mmproj-F16.gguf` would share | `arg.cpp` 495-505, 524-530, 337-341 |
+| A URL download sends a HEAD each load: same ETag or a failed HEAD keeps the file; a changed ETag **deletes the file at that path** and downloads again; parent folders are created | `download.cpp` 354-404 |
+| The bearer token goes with a URL download only when the URL's scheme, host and port are the model endpoint's and the token starts `hf_` (`hf_oauth_` does); the node's token is withheld when `HF_TOKEN`, `MODEL_ENDPOINT` or `HF_ENDPOINT` is inherited | `arg.cpp` 420-434; `crates/core/src/launch.rs` `HF_GUARD_VARS`, `instance_hf_token` |
+| `model-draft` sets the draft's path **and** its `hf_file`; beside `hf-repo-draft` the file is matched exactly in the repo's tree (its shards with it), downloaded into the HF cache, and the sidecar search is off; llama.cpp's own router reads the pair the same way (`LLAMA_ARG_SPEC_DRAFT_HF_REPO` + `LLAMA_ARG_SPEC_DRAFT_MODEL`) | `arg.cpp` 4348-4354, 559-565, 647-651; `download.cpp` 846-856; `server-models.cpp` 799-816 |
+| With no `spec-type`, the type is inferred from the draft GGUF **before** the downloads run, on the path as written: a repo file is not on disk yet, so nothing is inferred and no speculator runs (no default to `draft-simple`) | `arg.cpp` 587-594, 712-735; `speculative.cpp` 3343-3354 |
+| A same-repo `hf-repo-draft` with no file and no matching sidecar loads the full model at the tag as the draft | `arg.cpp` 647-651 (brief 40 section 0) |
+| Drafter kinds by file-name keyword: `mtp-`, `dflash-`, `eagle3-`, `dspark-`; `spec-type` names `draft-mtp`, `draft-dflash`, `draft-eagle3`, `draft-dspark`, `draft-simple` (a plain model); a DFlash-family type must match the draft's head | `download.cpp` 696-702; `speculative.cpp` 2937-2942, 3380-3398 |
+
+**(a) Projector from the repo: options.**
+
+| | Keys written | Cost and risk |
+| --- | --- | --- |
+| A | `mmproj-url = https://huggingface.co/<repo>/resolve/main/<file>` alone | the file lands at `<LLAMA_CACHE>/<basename>`: two repos' same-named projectors overwrite each other at every ETag change, and two children of one router can race on one file. Rejected |
+| **B** | `mmproj-url` as in A **and** `mmproj = <models dir>/mmprojs/<org>/<repo>/<file>` | no patch; the manager binds the pair (b); the file lands where `pai`'s download layout puts projectors (`mmprojs/<org>/<repo>`, `crates/app/src/hf.rs` module header), becomes a node file the walk lists, and `mmproj` being set opens every existing vision gate unchanged. Cost: a derived-path rule in `pai-core` used by the bff and the manager; a later `[Node] ModelsDir` change leaves saved pairs on the old folder until re-saved |
+| C | a patched engine key (`mmproj-hf-file`, our name) resolved in the main repo through the HF cache | one key, the cache's revision, offline and lock handling; cost: a fifth patch on `arg.cpp`/`download.cpp`, refreshed at every release, and if it is ever dropped the router refuses the whole `models.ini` (unknown key, `server-models.cpp` 415) |
+
+**Recommended: B** (preference: no new patch, and the user dropped patches 0002 to 0004 for upkeep;
+C is the cleaner wire if the user would rather carry a patch). `resolve/main` follows the branch the
+way `hf-repo` follows its refs (preference; a commit would pin the file).
+
+**(b) Keys and the manager's rules (every write path: `check_contents` and `set_model_profile`).**
+- `no-mmproj` (`true` or absent; `true`/`false` read) and `mmproj-url` join `WEB_MODEL_PROFILE_KEYS`
+  and `MODEL_PROFILE_STAY_KEYS`; `mmproj-url` joins `MODEL_PROFILE_TEXT_KEYS`; `spec-type` moves from
+  `MODEL_PROFILE_KEYS_NOT_ON_WEB` to `WEB_MODEL_PROFILE_KEYS` (the web writes it with a repo draft
+  file, (d)). `pai-app`'s `ModelProfile` gains `no_mmproj` and `mmproj_url`, read in `from_keys` and
+  emitted by `render_section` beside `mmproj` (`no-mmproj = true` only when set), so a `pai` save keeps
+  them; the pin test names both. `pai` needs no new command: its download keeps writing local paths.
+- New `pai-core` functions, one copy each: `hf::resolve_url(repo, file)` (fixed
+  `https://huggingface.co/`, each path segment percent-encoded, RFC 3986 unreserved kept),
+  `hf::parse_resolve_url(value) -> (repo, file)` (exactly that shape: no port, userinfo, query or
+  fragment; `valid_repo_id`, `safe_repo_path`, `.gguf`, then re-built and compared byte for byte),
+  `hf::projector_dest(models_dir, repo, file)`, and `hf::drafter_kind(path)` (the four keywords, Eagle3
+  included; `Sidecar` and `pai`'s `--draft` stay as they are).
+- Manager rule, keyed `model-profile-bad-projector-url` `[value]`: a set `mmproj-url` must parse, and
+  `mmproj` beside it must equal `projector_dest(<node models dir>, repo, file)`; `mmproj-url` without
+  `mmproj` is refused. Why in the manager: `pai` writes through it too, and an unbound pair would let a
+  `pai` member make the instance's account fetch a file into any path it can write, deleting what was
+  there (the ETag fact). The URL to `pai` members is no more than `hf-repo` already gives.
+- Left out, said: no manager rule on `model-draft` beside `hf-repo-draft` (a `pai` member can already
+  name any local draft path; the bff's listing check below is the web's bound).
+
+**(c) `GET /api/hf/files` additions (pure, `build_listing` / `document`).**
+- Document level `projectors: [{file, size, sha256, url}]`: every unsplit `.gguf` whose path holds
+  `mmproj` (a split projector is left out: `mmproj-url` downloads one part), `url` from `resolve_url`,
+  sorted by path. The browser sends `url` back as it came.
+- Document level `drafters: [{file, kind, specType, shards, size, sha256}]`: every first shard whose
+  name holds a drafter keyword, `kind` `mtp|dflash|eagle3|dspark`, `specType` `draft-<kind>`. A
+  separate draft model is one of the existing `files` rows (its `specType` is `draft-simple`, stated in
+  the contract, not a field).
+- Each row's `sidecars` gains `drafter: {kind, file} | null`, llama.cpp's pick at the row's tag, first
+  of MTP, DSpark, DFlash, Eagle3 (`arg.cpp` 567-583), for preselecting only.
+
+**(d) The bff's save (touched keys only, as 38K; one listing read and one walk per save).**
+- Projector: a body that sets a non-empty `mmproj-url` must not set `mmproj` (422
+  `model-profile-bad-source` `field` `mmproj`); the bff writes `mmproj = projector_dest(walk dir, ...)`
+  itself (`ModelFilesReply.dir`). The URL must be the `url` of a `projectors` entry of the section's
+  `hf-repo` repo, judged whenever `hf-repo`, `model` or `mmproj-url` is touched, so a held URL of
+  another repo or under a file main model blocks the save: 422 new
+  `model-profile-projector-not-in-repo` `[repo, file]` `field` `mmproj`. Clearing `mmproj-url` clears
+  the bff-written `mmproj` with it. `no-mmproj = true` beside a set `mmproj` or `mmproj-url` is 422
+  `model-profile-bad-source` `field` `mmproj` (the child would load it while the router reports none).
+- Draft: `model-draft` beside `hf-repo-draft` is now allowed and means a file of that repo; the walk
+  check runs on `model-draft` only without `hf-repo-draft`. With a file: `hf-repo-draft` is the bare
+  repo id (parse_spec, a tag is dropped by the web), and the file must be a `drafters` entry or a
+  `files` row's file, else 422 new `model-profile-draft-not-in-repo` `[repo, file]` `field`
+  `model-draft`; it must not be the main model's primary (same repo id: `hf-file`, else the listing's
+  default at the `hf-repo` tag), else 422 new `model-profile-draft-is-model` `[file]` `field`
+  `model-draft`; the `draft-*` entries of `spec-type` must be exactly the file's `specType` (n-gram
+  entries kept), else 422 new `model-profile-draft-spec-type` `[spec-type, expected]` `field`
+  `model-draft`. A same-repo `hf-repo-draft` with **no** file is 422 new
+  `model-profile-draft-needs-file` `[repo]` `field` `hf-repo-draft` (the loaded-twice danger, closed by
+  never letting the engine guess in the main repo). Another repo with no file keeps (10)(d)'s
+  `repo_is_listed` rule.
+- Each new key: `checks.rs`'s list, `Refusal::text`, `cli.toml` and `fe/src/strings/en_US.json`
+  (`api-<key>`; the designer revises brief 40's texts and keys to this).
+
+**(e) `pai`'s readers of a draft or projector path.** A `model-draft` beside `hf-repo-draft` is a
+repo path, not a node file: `linked_files` (`model-profile delete --delete-files`) must skip it (as
+written it would resolve against the cwd), and `gguf.rs`'s draft header read must not open it; the
+benchmark's draft-off (`bench/spec.rs` 831) must unset `hf-repo-draft` too, or the engine guesses a
+draft. A url projector's `mmproj` is a real node file after the first load and stays deletable.
+
+**(f) The instance profile entry.** `FROM_MODEL` (`InstanceProfileModelEntry.tsx` 196) adds `hf-repo`
+and `no-mmproj`; the vision rows open while `mmproj` is set (a url projector sets it, so (a) B needs
+nothing more) or `hf-repo` is set and `no-mmproj` is not `true` (llama.cpp's own pairing; the entry
+reads no listing, so a repo with no projector opens rows that do nothing, accepted).
+
+**Trust boundaries.** Browser to bff: session, `pai` member, body keys filtered, every repo value bound
+to the cached listing (fetched with the node's token, fixed endpoint, no redirect) and every node path
+to the walk. bff to manager: the `As` methods; the manager binds `mmproj-url` to huggingface.co and its
+download path to `mmprojs/<org>/<repo>/` under the node's models folder, failing closed with a keyed
+refusal. Instance to huggingface.co: https to a fixed host; the token goes only there (llama.cpp's
+endpoint check, and none at all under a mirror variable). An attacker with a session can make the
+instance fetch any public or token-reachable huggingface.co file into that file's own place, as
+`hf-repo` already lets them; not another host, path or file (the path is a one-to-one function of the
+URL; on Windows two files of one repo differing only by case would share one path, accepted). A hostile
+Hugging Face answer: names held to `safe_repo_path` and `.gguf`, URLs built by us.
+
+**Slices, in order.**
+1. **19c-K1 (core and manager):** the four `pai-core` functions, the key lists, the manager rule, `pai`'s
+   two fields and the strings. Done when: `resolve_url`/`parse_resolve_url` round-trip and refuse
+   `http`, another host, a port, a query, a fragment, `..`, an encoded `/`, a non-`.gguf` file; the
+   manager refuses a bad pair, a URL without `mmproj` and a wrong `mmproj` on both write paths with
+   nothing written, and writes a good pair; the pin test names `no-mmproj` and `mmproj-url`.
+2. **19c-K2 (listing):** `projectors`, `drafters`, `sidecars.drafter`. Done when a fixture tree with
+   two projectors (one split), all four drafter kinds, a split drafter and an unsafe name answers
+   exactly the expected entries.
+3. **19c-K3 (bff save):** (d). Done when each refusal holds with no manager write asked, a projector
+   pick writes `mmproj-url` with the walk-derived `mmproj`, clearing it clears both, a sidecar and a
+   separate-model draft save with their `spec-type`, and 38K's "both draft keys refused" test is
+   rewritten to the new rule.
+4. **19c-K4 (`pai` readers):** (e). Done when `linked_files` lists no file for a repo draft, and the
+   benchmark's draft-off unsets both draft keys.
+5. **19c-F (web):** brief 40 revised by the designer to this design, with (f).
+6. **19c-R (one real load on the node, the user's GPU go-ahead):** before the step closes.
+
+**Unverified (needs one real load each):** `no-mmproj = true` in a preset beside `hf-repo` (no
+projector fetched, the router's `/models` shows text only); `mmproj-url` with `mmproj` under the router
+(download to the derived path by the instance's account on Linux and Windows, the HEAD on the next
+load, a gated repo with the node's token); `hf-repo-draft` with a repo `model-draft` and its
+`spec-type`, for an MTP sidecar and for a separate small model (`draft-simple`); Eagle3 never ran. The
+derivations above are read in source, not run.
+
 ### One models folder for every engine (user, 2026-11-21): accepted (user, 2026-11-21), `/var/lib/private-ai/models`
 
 **Status**: installed on this node on 2026-12-03 with the migration (framework at 83679d3f, llama.cpp

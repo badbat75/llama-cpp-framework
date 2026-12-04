@@ -914,7 +914,11 @@ Each is one React component, reused by every page.
   says why and offers to read again.
   Every model file field is this picker, of a kind (brief 38): `model`, `mmproj` (projector: files
   holding `mmproj`, no Hugging Face choice, its file choice reading "A projector file") and `draft`
-  (draft model); the two optional kinds start with a **None** choice. Pickers stacked in one card are
+  (draft model); the two optional kinds start with a **None** choice. While the main model is a
+  Hugging Face repo, both optional kinds add **From the model's repo** right after None, its line
+  naming the file llama.cpp will fetch from that repo (read once from the listing, no search), and
+  None then means none (brief 40, defect 19c, replacing "no Hugging Face choice" for the projector
+  once built). Pickers stacked in one card are
   `--space-5` apart, from one picker's last line to the next one's legend: a status line with no text
   takes no margin there (still rendered, so it keeps announcing). Each stacked picker is one box
   (`div.source-picker`: its radios, fields, status and alert) that carries the changed bar, so the bar
