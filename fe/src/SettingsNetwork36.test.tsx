@@ -102,7 +102,7 @@ const INSTANCES = () => en('settings-instances-title')
 
 // ── NS3.1, NS3.2: the nav ───────────────────────────────────────────────
 
-test('36 NS3.1: signed in, p#nav-settings.nav-label reads Settings, no icon, then ul labelled by it holds one li: the Network link to #/settings/network with the network icon first; both after the Profiles list and before About', async () => {
+test('36 NS3.1: signed in, p#nav-settings.nav-label reads Settings, no icon, then ul labelled by it whose first li is the Network link to #/settings/network with the network icon first; both after the Profiles list and before About', async () => {
   await open({}, '#/')
   const n = nav()
   const label = n.querySelector('p#nav-settings')
@@ -114,14 +114,11 @@ test('36 NS3.1: signed in, p#nav-settings.nav-label reads Settings, no icon, the
   expect(label!.querySelector('svg'), 'no icon on the label').toBeNull()
   const list = n.querySelector('ul[aria-labelledby="nav-settings"]')
   expect(list, 'the list is labelled by the label').not.toBeNull()
-  const items = Array.from(list!.children)
-  expect(
-    items.map((li) => li.tagName),
-    'one li',
-  ).toEqual(['LI'])
-  const links = Array.from(list!.querySelectorAll('a'))
-  expect(links.length, 'one link').toBe(1)
-  const link = links[0]!
+  // 36 NS3b.1 replaces NS3.1's "one li": the list now holds three, Network
+  // first (the whole list is pinned in SettingsSystemGateway36b.test.tsx).
+  const first = list!.firstElementChild
+  expect(first?.tagName, 'an li first').toBe('LI')
+  const link = first!.querySelector('a')!
   expect(link.getAttribute('href')).toBe(HASH)
   const icon = link.firstElementChild
   expect(icon?.tagName.toLowerCase(), 'the icon first').toBe('svg')
@@ -142,11 +139,6 @@ test('36 NS3.1: signed in, p#nav-settings.nav-label reads Settings, no icon, the
     list!.compareDocumentPosition(about) & Node.DOCUMENT_POSITION_FOLLOWING,
     'before the About list',
   ).toBeTruthy()
-  for (const href of ['#/settings/system', '#/settings/gateway'])
-    expect(
-      n.querySelector(`a[href="${href}"]`),
-      `no link to ${href} in NS3`,
-    ).toBeNull()
 })
 
 test('36 NS3.1: signed out there is no nav', async () => {

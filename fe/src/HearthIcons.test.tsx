@@ -138,6 +138,30 @@ const SHAPES: Record<string, Shape[]> = {
     ['path', { d: 'M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3' }],
     ['path', { d: 'M12 12V8' }],
   ],
+  // 36 NS3b.1: the Settings group's System link. lucide-static 1.74.0
+  // icons/hard-drive.svg.
+  'hard-drive': [
+    ['path', { d: 'M10 16h.01' }],
+    [
+      'path',
+      {
+        d: 'M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z',
+      },
+    ],
+    ['path', { d: 'M21.946 12.013H2.054' }],
+    ['path', { d: 'M6 16h.01' }],
+  ],
+  // 36 NS3b.1: the Settings group's Gateway link. lucide-static 1.74.0
+  // icons/waypoints.svg.
+  waypoints: [
+    ['path', { d: 'm10.586 5.414-5.172 5.172' }],
+    ['path', { d: 'm18.586 13.414-5.172 5.172' }],
+    ['path', { d: 'M6 12h12' }],
+    ['circle', { cx: '12', cy: '20', r: '2' }],
+    ['circle', { cx: '12', cy: '4', r: '2' }],
+    ['circle', { cx: '20', cy: '12', r: '2' }],
+    ['circle', { cx: '4', cy: '12', r: '2' }],
+  ],
   info: [
     ['circle', { cx: '12', cy: '12', r: '10' }],
     ['path', { d: 'M12 16v-4' }],
@@ -378,6 +402,17 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   })
   expectIcon(network, 'network', 'the Network link (36 NS3.1)')
   expect(text(network), 'and its name').toBe(en('nav-settings-network'))
+  // Brief 36 (NS3b.1): System with hard-drive, Gateway with waypoints.
+  const system = within(nav).getByRole('link', {
+    name: en('nav-settings-system'),
+  })
+  expectIcon(system, 'hard-drive', 'the System link (36 NS3b.1)')
+  expect(text(system), 'and its name').toBe(en('nav-settings-system'))
+  const gateway = within(nav).getByRole('link', {
+    name: en('nav-settings-gateway'),
+  })
+  expectIcon(gateway, 'waypoints', 'the Gateway link (36 NS3b.1)')
+  expect(text(gateway), 'and its name').toBe(en('nav-settings-gateway'))
   expect(
     before(node, instanceProfiles),
     'the node link leads the Nodes group, before the Profiles group (34 NL.1)',
@@ -392,8 +427,8 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   }
   expect(
     nav.querySelectorAll('svg.icon').length,
-    'nine icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
-  ).toBe(9)
+    'eleven icons in the nav: Overview, the host link (computer, 34 NL.2), the two instance links, Instance profiles, Server profiles, Model profiles, Network (36 NS3.1), System and Gateway (36 NS3b.1), About (20 N.5, N.8, N.9, 17a.2, 26.1)',
+  ).toBe(11)
 })
 
 // ── H8a.3: the banner ─────────────────────────────────────────────────────
@@ -524,7 +559,7 @@ test.each([
   // nav draws eight: Overview, the host (computer, 34 NL.2), its two instances,
   // Instance profiles, Server profiles, Model profiles, Network (36 NS3.1),
   // About (as H8a.2).
-  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 9 },
+  { signed: 'in', options: {} as BffOptions, banner: 3, nav: 11 },
   // 09 S1a.4: signed out there is no nav, so the nav has no icon to sweep and
   // the banner has the theme icon only.
   {

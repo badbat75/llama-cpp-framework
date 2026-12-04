@@ -416,6 +416,9 @@ test('20 N.4: before the host read answers the label is "This node", and when th
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
   ])
 })
@@ -628,6 +631,9 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
   ])
   cleanup()
@@ -643,6 +649,9 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
   ])
   cleanup()
@@ -656,6 +665,9 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
   ])
 })

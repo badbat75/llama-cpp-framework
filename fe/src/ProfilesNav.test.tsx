@@ -47,6 +47,9 @@ const INSTANCE_ENTRY = en('nav-instance-profiles')
 const INSTANCE_LIST_HASH = '#/profiles/instance'
 /** Brief 36 (NS3.1): the Settings group's one entry, before About. */
 const NETWORK_ENTRY = en('nav-settings-network')
+/** Brief 36 (NS3b.1): System and Gateway follow Network. */
+const SYSTEM_ENTRY = en('nav-settings-system')
+const GATEWAY_ENTRY = en('nav-settings-gateway')
 /** Slice 13 (13 N.3): the last entry of the nav. */
 const ABOUT = en('nav-about')
 /** The host link's words when no name is read: the fallback (34 NL.3). */
@@ -256,6 +259,8 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
     SERVER_ENTRY,
     ENTRY,
     NETWORK_ENTRY,
+    SYSTEM_ENTRY,
+    GATEWAY_ENTRY,
     ABOUT,
   ])
   expect(
@@ -296,6 +301,8 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
     SERVER_ENTRY,
     ENTRY,
     NETWORK_ENTRY,
+    SYSTEM_ENTRY,
+    GATEWAY_ENTRY,
     ABOUT,
   ])
   cleanup()
@@ -340,6 +347,8 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
     SERVER_ENTRY,
     ENTRY,
     NETWORK_ENTRY,
+    SYSTEM_ENTRY,
+    GATEWAY_ENTRY,
     ABOUT,
   ])
 })

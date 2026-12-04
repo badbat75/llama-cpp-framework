@@ -1,0 +1,219 @@
+// The parts the three pages of the Settings group share (fe/briefs/36-settings.md,
+// slices NS3, NS3b): one GET /api/settings at every arrival and at each Read
+// again, the failure and its Read again, a setting's value row, and the notes
+// after a value list. Each page keeps its layout and its own body check: a page
+// fails only on a part it shows (NS3b.3).
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  apiError,
+  call,
+  isRecord,
+  sessionEnded,
+  sessionRevoked,
+} from './api.ts'
+import { Icon } from './Icon.tsx'
+import PageHeading from './PageHeading.tsx'
+import { ReadAgain, focusHeading } from './ReadAgain.tsx'
+import { Lines, Loading } from './Skeleton.tsx'
+import type { SignedOut } from './session.ts'
+import { t } from './strings.ts'
+import { Value } from './Value.tsx'
+
+/** One setting as the bff sends it: the file's line, what the reader uses, and
+ * why the file's value is refused, each null when there is none. */
+export type Setting = {
+  value: string | null
+  effective: string | null
+  reason: { key: string; args: string[] } | null
+}
+
+const text = (v: unknown): string | null | undefined =>
+  v === null || typeof v === 'string' ? v : undefined
+
+/** `v` read as a setting, null when it is not one. */
+export function settingIn(v: unknown): Setting | null {
+  if (!isRecord(v)) return null
+  const value = text(v.value)
+  const effective = text(v.effective)
+  if (value === undefined || effective === undefined) return null
+  let reason: Setting['reason'] = null
+  if (v.reason !== null) {
+    const found = apiError(v.reason)
+    if (found === null) return null
+    reason = found
+  }
+  return { value, effective, reason }
+}
+
+/** The texts of the refusals a setting's file value can carry; any other key
+ * is shown with api-other. */
+const REASONS: Record<string, (args: string[]) => string> = {
+  'engine-ports-invalid': (args) => t('api-engine-ports-invalid', ...args),
+  'node-listen-invalid': (args) => t('api-node-listen-invalid', ...args),
+  'node-file-unreadable': (args) => t('api-node-file-unreadable', ...args),
+  'node-models-dir-refused': (args) =>
+    t('api-node-models-dir-refused', ...args),
+}
+
+function reasonText({ key, args }: { key: string; args: string[] }): string {
+  return Object.hasOwn(REASONS, key) ? REASONS[key]!(args) : t('api-other', key)
+}
+
+/** True of `ip:port` whose host is a loopback address (127.0.0.0/8, ::1). */
+export function loopback(address: string | null): boolean {
+  if (address === null) return false
+  const host = address
+    .slice(0, address.lastIndexOf(':'))
+    .replace(/^\[|\]$/g, '')
+  return /^127(\.\d{1,3}){3}$/.test(host) || host === '::1'
+}
+
+/** The dd of a setting: the value as sent in monospace, with (default) after it
+ * when the file says nothing, or the muted Unknown when nothing is in use. */
+export function SettingDd({ setting }: { setting: Setting }) {
+  return setting.effective !== null && setting.value === null ? (
+    <dd>
+      <span className="mono">{setting.effective}</span>{' '}
+      <span className="muted">{t('settings-default')}</span>
+    </dd>
+  ) : (
+    <Value value={setting.effective} />
+  )
+}
+
+/** One setting as a value list of its own. */
+export function Row({ label, setting }: { label: string; setting: Setting }) {
+  return (
+    <dl className="assets">
+      <dt>{label}</dt>
+      <SettingDd setting={setting} />
+    </dl>
+  )
+}
+
+/** The refusal of a setting's file value, after its value list: a notice, not
+ * an alert (nobody acted). Nothing when the value is accepted. */
+export function Notice({ reason }: { reason: Setting['reason'] }) {
+  return reason === null ? null : (
+    <p className="notice">
+      <Icon name="triangle-alert" />
+      <span>{reasonText(reason)}</span>
+    </p>
+  )
+}
+
+/** The notes after an address's value list: the loopback note, then the
+ * refusal. */
+export function Notes({ setting }: { setting: Setting }) {
+  return (
+    <>
+      {loopback(setting.effective) && (
+        <p className="intro">{t('instance-address-local')}</p>
+      )}
+      <Notice reason={setting.reason} />
+    </>
+  )
+}
+
+/** The read's outcome: the body the page checked, or the one of two failures. */
+type Read<T> = { body: T } | { unavailable: boolean }
+
+async function readPage<T>(
+  check: (body: unknown) => T | null,
+  onSignedOut: (reason: SignedOut) => void,
+): Promise<Read<T> | null> {
+  try {
+    const reply = await call('/api/settings')
+    const revoked = sessionRevoked(reply)
+    if (sessionEnded(reply) || revoked) {
+      onSignedOut(revoked ? 'revoked' : 'ended')
+      return null
+    }
+    if (!reply.ok)
+      return {
+        unavailable: apiError(reply.body)?.key === 'client-unavailable',
+      }
+    const body = check(reply.body)
+    return body === null ? { unavailable: false } : { body }
+  } catch {
+    return { unavailable: false }
+  }
+}
+
+/** A settings page: its heading, the read at arrival, the loading state, the
+ * failure with Read again, and `children` once the body checked. */
+export function SettingsPage<T>({
+  title,
+  check,
+  onSignedOut,
+  children,
+}: {
+  title: string
+  /** The page's body check: the body it shows, or null when a part it shows is
+   * missing or malformed. */
+  check: (body: unknown) => T | null
+  /** Raised when the read answers 401, the session being gone, or 403, the
+   * manager refusing its user. */
+  onSignedOut: (reason: SignedOut) => void
+  children: (body: T) => ReactNode
+}) {
+  // undefined while the read is open.
+  const [read, setRead] = useState<Read<T> | undefined>(undefined)
+  const live = useRef(true)
+  const box = useRef<HTMLDivElement>(null)
+  // Set by Read again: its button is gone while the read is open, so the focus
+  // is placed when the answer lands.
+  const refocus = useRef(false)
+
+  const load = () => {
+    void readPage(check, onSignedOut).then((r) => {
+      if (live.current && r !== null) setRead(r)
+    })
+  }
+
+  useEffect(() => {
+    live.current = true
+    void readPage(check, onSignedOut).then((r) => {
+      if (live.current && r !== null) setRead(r)
+    })
+    return () => {
+      live.current = false
+    }
+  }, [check, onSignedOut])
+
+  useEffect(() => {
+    if (read === undefined || !refocus.current) return
+    refocus.current = false
+    if (document.activeElement !== document.body) return
+    if ('body' in read) focusHeading()
+    else box.current?.querySelector('button')?.focus()
+  }, [read])
+
+  return (
+    <>
+      <PageHeading text={title} />
+      {read === undefined ? (
+        <Loading text={t('settings-loading')} shape={<Lines n={3} />} />
+      ) : 'body' in read ? (
+        children(read.body)
+      ) : (
+        <>
+          <p>
+            {read.unavailable
+              ? t('api-client-unavailable')
+              : t('settings-failed')}
+          </p>
+          <div ref={box}>
+            <ReadAgain
+              onRead={async () => {
+                refocus.current = true
+                setRead(undefined)
+                load()
+              }}
+            />
+          </div>
+        </>
+      )}
+    </>
+  )
+}

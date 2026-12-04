@@ -60,6 +60,9 @@ export type IconName =
   | 'copy'
   // 36 NS3.1: the Network link of the Settings group.
   | 'network'
+  // 36 NS3b.1: the System and Gateway links of the Settings group.
+  | 'hard-drive'
+  | 'waypoints'
   // 38 B.1 (fe/briefs/38-file-pickers.md): the Browse button of a model file field.
   | 'folder-open'
 
@@ -244,6 +247,29 @@ const SHAPES: Record<IconName, ReactNode> = {
       <rect x="9" y="2" width="6" height="6" rx="1" />
       <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
       <path d="M12 12V8" />
+    </>
+  ),
+  // 36 NS3b.1: the System link. The path data is lucide-static 1.74.0
+  // icons/hard-drive.svg.
+  'hard-drive': (
+    <>
+      <path d="M10 16h.01" />
+      <path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+      <path d="M21.946 12.013H2.054" />
+      <path d="M6 16h.01" />
+    </>
+  ),
+  // 36 NS3b.1: the Gateway link. The path data is lucide-static 1.74.0
+  // icons/waypoints.svg.
+  waypoints: (
+    <>
+      <path d="m10.586 5.414-5.172 5.172" />
+      <path d="m18.586 13.414-5.172 5.172" />
+      <path d="M6 12h12" />
+      <circle cx="12" cy="20" r="2" />
+      <circle cx="12" cy="4" r="2" />
+      <circle cx="20" cy="12" r="2" />
+      <circle cx="4" cy="12" r="2" />
     </>
   ),
   pencil: (

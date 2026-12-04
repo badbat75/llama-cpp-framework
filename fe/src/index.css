@@ -2097,6 +2097,13 @@ input[type='radio'] {
   margin-top: var(--space-3);
 }
 
+/* The notice after a value list (brief 36, NS3b.10): the list has no bottom
+   margin and the notice no top one, so without this the notice touched the
+   list's last row. The gap is the one a note under a list gets. */
+.assets + .notice {
+  margin-top: var(--space-3);
+}
+
 .muted {
   color: var(--muted);
 }

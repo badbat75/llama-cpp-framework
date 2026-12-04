@@ -252,6 +252,9 @@ test('34 NL.1 (20 N.7 amended): the host link is the first item of the Nodes lis
     '#/profiles/server',
     '#/profiles/model',
     '#/settings/network',
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    '#/settings/system',
+    '#/settings/gateway',
     '#/about',
   ])
   expect(
@@ -420,6 +423,9 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
     // 24 LIC2: the page's own stops are the two links of its License and
     // Source code rows, after the shell.
@@ -459,6 +465,9 @@ test('20 N.10: the Menu button opens the nav holding the same links in the same 
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
   ])
   for (const href of [

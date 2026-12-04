@@ -112,7 +112,7 @@ secrets). A change to the web UI's own address asks for confirmation naming the 
 service and shows a link to the new address (user's choice). Design first (the architect: who writes these
 root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
 the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read), NS2b (the read half of the real unit control,
-systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page). Next: NS3b (System and Gateway read-only, and the designer's spacing note: the refusal Notice gets `--space-3` after its `.assets` list; then 38F's open design advice, brief 38: the duplicated MMProj and Draft model labels, the uneven radio rows, the changed bar covering only the radio group, Show quants spacing at 320 px). Done when each category's keys are read and saved from its
+systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page), NS3b (the System and Gateway pages, read only). Next: the design leftovers in one small web slice (brief 38: the duplicated MMProj and Draft model labels, the uneven radio rows, the changed bar covering only the radio group, Show quants spacing at 320 px; brief 36: reword `api-node-models-dir-refused` so "or holds a ;" does not read as stray punctuation), then NS4 to NS8, NS7 (the gateway switch) right after NS4 since a stopped gateway has no action on its page. Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
@@ -617,7 +617,7 @@ session's, following the coordinator's shape; the fe is built against mocks), ea
     pill) and C2 (the suggestions) are built, brief 15 done
     (user, 2026-11-21). Test flakes seen at C1, to fix test-side when
     a slice touches them: `ModelProfilePage.test.tsx` 2d.63 (title asserted before the effect writes
-    it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10, `NamesPagesV2b2.test.tsx` V2b.1 (red once under load, 2026-12-04).
+    it), `NodeNav.test.tsx` ~211 (a read count), `SignInOnly.test.tsx` S1a.10, `NamesPagesV2b.test.tsx` and `NamesPagesV2b2.test.tsx` 28 V2b.1 (red under load, green alone, 2026-12-04).
     **Create and delete model profiles from the web** (user, 2026-11-22): a model profile can be deleted
     only when it is switched off (in `models.ini.disabled`) and assigned to no instance; otherwise the
     manager refuses with a keyed refusal naming the reason (the instances it is assigned to). The web

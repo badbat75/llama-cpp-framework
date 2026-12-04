@@ -1122,6 +1122,9 @@ const SHELL = [
   en('nav-server-profiles'),
   en('nav-model-profiles'),
   en('nav-settings-network'),
+  // Brief 36 (NS3b.1): System and Gateway follow Network.
+  en('nav-settings-system'),
+  en('nav-settings-gateway'),
   // Slice 13: About is the nav's last entry, so it precedes the page.
   en('nav-about'),
 ]

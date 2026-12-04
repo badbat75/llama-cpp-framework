@@ -128,8 +128,10 @@ STATE = {
     # Brief 36 NS3 (the states `settings-network*` of check.js): GET
     # /api/settings as `ok` (a gateway on a loopback address and the range at
     # its default), `nogateway` (not installed), `refused` (a range the
-    # manager refuses: no effective value and its reason), `down` (503) or
-    # `failed` (500).
+    # manager refuses: no effective value and its reason), `modelsdir` (a
+    # models folder the manager refuses: the default shown, the reason
+    # noted), `gwactive` (a running gateway on a non-loopback address), `down`
+    # (503) or `failed` (500).
     "settings": "ok",
 }
 
@@ -663,6 +665,22 @@ SETTINGS_NO_GATEWAY = {
     "settings": {**SETTINGS["settings"], "gateway.listen": {"value": None, "effective": None, "reason": None}},
     "gateway": {"installed": False, "enabled": False, "state": "inactive"},
 }
+SETTINGS_MODELS_DIR = {
+    **SETTINGS,
+    "settings": {
+        **SETTINGS["settings"],
+        "node.models-dir": {
+            "value": "models",
+            "effective": "/var/lib/private-ai/models",
+            "reason": {"key": "node-models-dir-refused", "args": ["models"]},
+        },
+    },
+}
+SETTINGS_GATEWAY_ACTIVE = {
+    **SETTINGS,
+    "settings": {**SETTINGS["settings"], "gateway.listen": {"value": "0.0.0.0:23600", "effective": "0.0.0.0:23600", "reason": None}},
+    "gateway": {"installed": True, "enabled": True, "state": "active"},
+}
 SETTINGS_REFUSED = {
     **SETTINGS,
     "settings": {
@@ -894,6 +912,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, SETTINGS_NO_GATEWAY)
             if mode == "refused":
                 return self.json(200, SETTINGS_REFUSED)
+            if mode == "modelsdir":
+                return self.json(200, SETTINGS_MODELS_DIR)
+            if mode == "gwactive":
+                return self.json(200, SETTINGS_GATEWAY_ACTIVE)
             return self.json(200, SETTINGS)
         # The host and its GPUs (brief 13 and brief 18): only the node page
         # reads this one (18 AN.15), and `node=` sets its shape.

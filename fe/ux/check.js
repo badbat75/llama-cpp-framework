@@ -2046,13 +2046,14 @@ const STATES = [
   },
   {
     name: 'settings-network-nav',
-    // 36 NS3.1, NS3.2: the Settings group with its one entry, current on the
-    // page; below 960 px the menu is opened first.
+    // 36 NS3.1, NS3.2, NS3b.1: the Settings group with its three entries,
+    // Network current on the page; below 960 px the menu is opened first.
     set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     menu: true,
     expect: [
       { selector: '#nav-settings', text: S['nav-settings'] },
+      { selector: '#nav-settings + ul a', count: 3 },
       {
         selector: 'nav a[aria-current="page"][href="#/settings/network"]',
         count: 1,
@@ -2099,14 +2100,109 @@ const STATES = [
   {
     name: 'settings-network-refused',
     // 36 NS3.9: a refused range: Unknown for the value and the Notice, with
-    // the icon, after the list.
+    // the icon, after the list. NS3b.10: the Notice's gap under the list.
     set: 'session=admin&settings=refused',
     hash: '#/settings/network',
+    probe: 'notice-spacing',
     expect: [
       { selector: 'main h2', count: 3 },
       { selector: 'main .notice', count: 1 },
       { selector: 'main .notice svg.icon', count: 1 },
       { selector: 'main dd.muted', text: S['about-version-unknown'] },
+    ],
+  },
+  {
+    name: 'settings-system',
+    // 36 NS3b.4: the System page read: the models folder at its default, the
+    // (default) mark after the path, and no Notice.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/system',
+    expect: [
+      { selector: '#page-heading', text: S['settings-system-title'] },
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main h2', count: 1 },
+      { selector: 'main dd .muted', text: S['settings-default'], count: 1 },
+      { selector: 'main .notice', absent: true },
+    ],
+  },
+  {
+    name: 'settings-system-refused',
+    // 36 NS3b.5: a refused folder: the effective path with no (default), and
+    // the Notice with its icon, after the list (NS3b.10's gap).
+    set: 'session=admin&settings=modelsdir',
+    hash: '#/settings/system',
+    probe: 'notice-spacing',
+    expect: [
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main .notice', count: 1 },
+      { selector: 'main .notice svg.icon', count: 1 },
+      { selector: 'main dd .muted', text: S['settings-default'], absent: true },
+    ],
+  },
+  {
+    name: 'settings-system-failed',
+    // 36 NS3b.3: the manager did not answer 500: the failure and Read again.
+    set: 'session=admin&settings=failed',
+    hash: '#/settings/system',
+    expect: [
+      { selector: '#page-heading', text: S['settings-system-title'] },
+      { selector: 'main p', text: S['settings-failed'] },
+      { selector: `main button:has-text("${S['read-again']}")`, count: 1 },
+    ],
+  },
+  {
+    name: 'loading-settings-system',
+    // 36 NS3b.3: the read held: the h1, the hidden status and three lines.
+    set: 'session=admin&settings=ok&load=slow',
+    hash: '#/settings/system',
+    hold: true,
+    expect: [
+      { selector: '#page-heading', text: S['settings-system-title'] },
+      { selector: 'main .skeleton', count: 3 },
+      { selector: '[role="status"]' },
+      { selector: '.visually-hidden' },
+    ],
+  },
+  {
+    name: 'settings-gateway',
+    // 36 NS3b.6, NS3b.7, NS3b.8: the gateway stopped, not set to start at
+    // boot, the manager's source, and its loopback address with its note once.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main dt', count: 4 },
+      { selector: 'main dd .shape', count: 1 },
+      { selector: 'main dd', text: S['instance-state-inactive'] },
+      { selector: 'main dd', text: S['instances-boot-off'] },
+      { selector: 'main dd', text: S['settings-gateway-source-manager'] },
+      { selector: 'main p.intro', text: S['instance-address-local'], count: 1 },
+      { selector: 'main h2', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-active',
+    // 36 NS3b.7: a running gateway set to start at boot, on a non-loopback
+    // address, so no note.
+    set: 'session=admin&settings=gwactive',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main dd', text: S['instance-state-active'] },
+      { selector: 'main dd', text: S['instances-boot-on'] },
+      { selector: 'main p.intro', text: S['instance-address-local'], absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-no-gateway',
+    // 36 NS3b.9: the gateway not installed: its sentence, and no list.
+    set: 'session=admin&settings=nogateway',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: 'main p', text: S['settings-gateway-not-installed'] },
+      { selector: 'main dl', absent: true },
     ],
   },
 ]
@@ -2159,6 +2255,13 @@ async function rendered(page, state) {
       want.text === undefined
         ? page.locator(want.selector)
         : page.locator(want.selector).filter({ hasText: want.text })
+    // `absent: true` (36 NS3b): the marker is not on the page. It is read at
+    // once, so it follows the markers that prove the page has loaded.
+    if (want.absent === true) {
+      if ((await loc.count()) > 0)
+        return `present, not wanted: ${want.selector}${want.text === undefined ? '' : ` "${want.text}"`}`
+      continue
+    }
     const target =
       want.count === undefined ? loc.first() : loc.nth(want.count - 1)
     try {
@@ -3095,11 +3198,29 @@ async function draftQuants(page, width) {
   }, width)
 }
 
+/** 36 NS3b.10: every Notice that follows a value list starts 12 px (--space-3,
+ *  within 1 px) below the list's box. Element boxes, not Range rects: the
+ *  bottom of the dl, and the top of the notice's own box. */
+async function noticeSpacing(page) {
+  return page.evaluate(() => {
+    const found = []
+    for (const notice of document.querySelectorAll('main .notice')) {
+      const list = notice.previousElementSibling
+      if (!list || list.tagName !== 'DL' || !list.classList.contains('assets')) continue
+      const gap = notice.getBoundingClientRect().top - list.getBoundingClientRect().bottom
+      if (Math.abs(gap - 12) > 1)
+        found.push(`notice spacing: ${gap.toFixed(1)} px under its value list, wanted 12 (36 NS3b.10)`)
+    }
+    return found
+  })
+}
+
 const PROBES = {
   'draft-quants': draftQuants,
   'search-rows': searchRows,
   'search-opener': searchOpener,
   'picker-spacing': pickerSpacing,
+  'notice-spacing': noticeSpacing,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
   'nav-column': navColumn,

@@ -35,7 +35,9 @@ import { FocusRequest } from './PageHeading.tsx'
 import { currentEntryKey, holdScroll } from './ScrollKeep.ts'
 import ModelProfilePage from './ModelProfilePage.tsx'
 import NodePage from './NodePage.tsx'
+import SettingsGateway from './SettingsGateway.tsx'
 import SettingsNetwork from './SettingsNetwork.tsx'
+import SettingsSystem from './SettingsSystem.tsx'
 import { instanceHref, legacyHref, parseRoute, type Route } from './route.ts'
 import {
   readSession,
@@ -642,6 +644,28 @@ export default function App() {
                   {t('nav-settings-network')}
                 </a>
               </li>
+              <li>
+                <a
+                  href="#/settings/system"
+                  aria-current={
+                    route.page === 'settings-system' ? 'page' : undefined
+                  }
+                >
+                  <Icon name="hard-drive" />
+                  {t('nav-settings-system')}
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#/settings/gateway"
+                  aria-current={
+                    route.page === 'settings-gateway' ? 'page' : undefined
+                  }
+                >
+                  <Icon name="waypoints" />
+                  {t('nav-settings-gateway')}
+                </a>
+              </li>
             </ul>
             {/* The nav's last entry, in a list of its own with no label of its
                 own: one place, not a group of many (13 N.6, 20 N.9: the node
@@ -947,6 +971,14 @@ function Page({
   if (route.page === 'settings-network') {
     // The node's network settings, read at every arrival (brief 36, NS3.4).
     return <SettingsNetwork onSignedOut={onSignedOut} />
+  }
+  if (route.page === 'settings-system') {
+    // The node's models folder, read at every arrival (brief 36, NS3b.3).
+    return <SettingsSystem onSignedOut={onSignedOut} />
+  }
+  if (route.page === 'settings-gateway') {
+    // The gateway's state and address, read at every arrival (brief 36, NS3b.3).
+    return <SettingsGateway onSignedOut={onSignedOut} />
   }
   if (route.page === 'about') {
     // The versions of this host, read again at every arrival (13 N.7).

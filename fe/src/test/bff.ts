@@ -257,6 +257,9 @@ export const EN: Record<string, string> = {
     '{0} is not an address this service can listen on. Write an IP address and a port from 1024 to 65535, such as 0.0.0.0:23601.',
   'api-node-file-unreadable':
     'The manager could not read {0}, so the value in use is not known.',
+  // Brief 36 (NS3b.5): a refused models folder.
+  'api-node-models-dir-refused':
+    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or holds a ;, so the instances use the default models folder. Write an absolute path with no ;.',
   'api-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
   'api-bff-port-in-use':
@@ -1449,6 +1452,19 @@ export const EN: Record<string, string> = {
   'settings-address': 'Address',
   'settings-port-range': 'Port range',
   'settings-default': '(default)',
+  // Brief 36 (NS3b): the System and Gateway pages, read only.
+  'nav-settings-system': 'System',
+  'nav-settings-gateway': 'Gateway',
+  'settings-system-title': 'System',
+  'settings-models-dir-title': 'Models folder',
+  'settings-models-dir-intro':
+    'The folder the instances read model files from and downloads go to (ModelsDir in the [Node] section of manager.ini).',
+  'settings-folder': 'Folder',
+  'settings-gateway-page-intro':
+    'The OpenAI-compatible gateway in front of the instances: the service private-ai-gateway, set in gateway.ini.',
+  'settings-state': 'State',
+  'settings-source': 'Source',
+  'settings-gateway-source-manager': "This node's manager",
   'about-title': 'About',
   // Brief 24 (LIC2): the licence and the source on the About page.
   'about-license': 'License',

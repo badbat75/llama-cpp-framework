@@ -433,7 +433,7 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
   expect(links[0]!.current, 'the entry marks its own page only').toBeNull()
   expect(links[1]!.current).toBe('page')
   expect(
-    tabbableNames().slice(0, 14),
+    tabbableNames().slice(0, 16),
     'the shell in 20 N.10 order with Instance profiles before Server profiles',
   ).toEqual([
     en('skip-to-content'),
@@ -449,6 +449,9 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
     en('nav-server-profiles'),
     en('nav-model-profiles'),
     en('nav-settings-network'),
+    // Brief 36 (NS3b.1): System and Gateway follow Network.
+    en('nav-settings-system'),
+    en('nav-settings-gateway'),
     en('nav-about'),
   ])
 })
