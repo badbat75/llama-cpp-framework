@@ -99,7 +99,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
 the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: on this node the instances' ports (39740683 from 8581 to 23620, the stopped `e3c2f44b` from 8580 to 23621: the user's
 commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); a later polish (brief 35's review): the profile switch's `bff-port-in-use` and `gateway-port-in-use` could name the port
-and point to the Address section; two tests seen failing under a loaded whole-suite run on 2026-12-04, `ModelProfileDelete` and `Instances17c` (not reproduced; "30 N1.7" was fixed the same day).
+and point to the Address section; the web UI tests that read state after a fixed tick (`flushTasks()`, one `advanceTimersByTimeAsync`) instead of waiting for it: under a whole suite with 30 CPU spinners on 24 cores, 3 to 8 fail per run, a different set each time (2026-12-04: `ModelProfileSave2` to `5` 2h.140 to 151, `SaveAlertClean` 198d and 198g, `InstanceProfiles3` 26.11, `ModelProfileContent` 2d.75 and 2d.76, `ModelProfileIP5Review` IP5.7, `ModelProfilesNew5` 22 P.10, `ModelSource22E` E.6, `RestartOffer17d` 17d.4); "30 N1.7", `ModelProfileDelete` 22 D.3 and `Instances17c` 17c.6a were moved to `findBy`/`waitFor` the same day.
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
 

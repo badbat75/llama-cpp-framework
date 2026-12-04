@@ -1036,10 +1036,12 @@ test('16 17c.6a: Remove is switched off while the instance runs, with instance-r
   await act(async () => {
     await vi.advanceTimersByTimeAsync(6000)
   })
-  expect(
-    removeButton(main).getAttribute('aria-disabled'),
-    'stopped: it can act',
-  ).toBeNull()
+  await waitFor(() =>
+    expect(
+      removeButton(main).getAttribute('aria-disabled'),
+      'stopped: it can act',
+    ).toBeNull(),
+  )
   expect(
     described(remove),
     'the reason line is gone with the state',
@@ -1049,10 +1051,12 @@ test('16 17c.6a: Remove is switched off while the instance runs, with instance-r
   await act(async () => {
     await vi.advanceTimersByTimeAsync(6000)
   })
-  expect(
-    removeButton(main).getAttribute('aria-disabled'),
-    'failed: it can act',
-  ).toBeNull()
+  await waitFor(() =>
+    expect(
+      removeButton(main).getAttribute('aria-disabled'),
+      'failed: it can act',
+    ).toBeNull(),
+  )
 })
 
 test('16 17c.6a: removable false, or no removable at all, leaves no Remove on the page', async () => {

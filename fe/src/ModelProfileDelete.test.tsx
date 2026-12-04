@@ -218,8 +218,9 @@ async function signInInDialog(user: string) {
     { target: { value: 'hunter2' } },
   )
   fireEvent.click(within(d).getByRole('button', { name: en('signin-submit') }))
-  await flushTasks()
-  expect(screen.queryByRole('dialog'), 'the dialog closed').toBeNull()
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog'), 'the dialog closed').toBeNull(),
+  )
 }
 
 // ── 22 D.1: offered while switched off ──────────────────────────────────
@@ -320,12 +321,11 @@ test('22 D.3: confirm-delete sends DELETE /api/profiles/model/<id> once, the gro
     `/api/profiles/model/${encodeURIComponent(ID)}`,
   )
   gate.resolve(reply(204))
-  await flushTasks()
+  const done = await within(main).findByText(en('model-profile-deleted', ID))
   const h1 = within(main).getByRole('heading', { level: 1, name: ID })
-  const done = within(main).getByText(en('model-profile-deleted', ID))
   expect(done.tagName, 'one paragraph').toBe('P')
   expect(done.getAttribute('tabindex'), 'it takes the focus').toBe('-1')
-  expect(document.activeElement, 'and has it').toBe(done)
+  await waitFor(() => expect(document.activeElement, 'and has it').toBe(done))
   expect(before(h1, done), 'it is the page’s content after the h1').toBe(true)
   const back = within(main).getByRole('link', {
     name: en('model-profile-back'),
@@ -390,9 +390,12 @@ test('22 D.3: while the DELETE runs Cancel is aria-disabled and a click on it cl
   expect(bff.to('DELETE', ROUTE), 'and the click sent nothing').toHaveLength(1)
   // The delete that was already sent is answered as 22 D.3.
   gate.resolve(reply(204))
-  await flushTasks()
-  const done = within(main).getByText(en('model-profile-deleted', ID))
-  expect(document.activeElement, 'the focused paragraph of 22 D.3').toBe(done)
+  const done = await within(main).findByText(en('model-profile-deleted', ID))
+  await waitFor(() =>
+    expect(document.activeElement, 'the focused paragraph of 22 D.3').toBe(
+      done,
+    ),
+  )
   expect(
     within(main)
       .getByRole('link', { name: en('model-profile-back') })
