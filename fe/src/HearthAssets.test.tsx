@@ -487,7 +487,7 @@ test.each([
     ).toBe(false)
     const marked = [...main.querySelectorAll('[aria-invalid="true"]')]
     expect(marked, '38 F.9: the projector picker is the one marked').toEqual([
-      within(main).getByRole('combobox', { name: 'MMProj' }),
+      within(main).getByRole('combobox', { name: 'MMProj file' }),
     ])
     expect(document.activeElement, '38 F.9: the focus is on it').toBe(marked[0])
   },

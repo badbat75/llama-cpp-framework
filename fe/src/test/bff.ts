@@ -259,7 +259,7 @@ export const EN: Record<string, string> = {
     'The manager could not read {0}, so the value in use is not known.',
   // Brief 36 (NS3b.5): a refused models folder.
   'api-node-models-dir-refused':
-    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or holds a ;, so the instances use the default models folder. Write an absolute path with no ;.',
+    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or contains a semicolon, so the instances use the default models folder. Write an absolute path without a semicolon.',
   'api-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
   'api-bff-port-in-use':
@@ -812,6 +812,9 @@ export const EN: Record<string, string> = {
   'model-profile-hf-repo': 'Hugging Face repo',
   // 38 F (amended): the draft's repo textbox.
   'model-profile-draft-hf-repo': 'Draft model Hugging Face repo',
+  // Brief 39 (DL1.1): the projector's and the draft's combobox names.
+  'model-profile-mmproj-file': 'MMProj file',
+  'model-profile-draft-model-file': 'Draft model file',
   'model-profile-hf-repo-hint':
     "The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on this node's page; private repos cannot be listed.",
   // Brief 33, slice E1 (section 4): the Hugging Face account section of Node info.

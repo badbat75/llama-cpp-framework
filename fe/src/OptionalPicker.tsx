@@ -6,7 +6,7 @@
 // the page reads it once. The hook owns what a picker holds and what it sends;
 // the page owns the save. Every text is in strings/en_US.json.
 import { useId, useState, type ReactNode } from 'react'
-import { ChangedText, fieldClass } from './Field.tsx'
+import { ChangedText } from './Field.tsx'
 import {
   ModelSourceFields,
   useModelSource,
@@ -180,14 +180,22 @@ export type OptionalPicker = ReturnType<typeof useOptionalPicker>
 export function OptionalPickerView({
   picker,
   label,
+  fileLabel,
+  fileWords,
   hfLabel,
+  hfWords,
   note,
   onSignIn,
   openSignIn,
 }: {
   picker: OptionalPicker
+  /** The legend: the question the choices answer. */
   label: string
+  /** The file field's name, and its visible words when they differ (39 DL1.1). */
+  fileLabel: string
+  fileWords?: string
   hfLabel?: string
+  hfWords?: string
   note?: ReactNode
   /** The folder's Sign in. */
   onSignIn: () => void
@@ -208,9 +216,9 @@ export function OptionalPickerView({
     </label>
   )
   return (
-    <>
+    <div className={picker.dirty ? 'source-picker changed' : 'source-picker'}>
       <fieldset
-        className={fieldClass(picker.dirty)}
+        className="field"
         aria-labelledby={`${ids.file}-label`}
         aria-describedby={picker.dirty ? `${ids.file}-changed` : undefined}
       >
@@ -240,8 +248,10 @@ export function OptionalPickerView({
         hfNote={picker.hfKept ? t('hf-repo-kept') : undefined}
         hideCount={picker.fileKept && ctl.folder.state === 'ready'}
         onSignIn={onSignIn}
-        fileLabel={label}
+        fileLabel={fileLabel}
+        fileWords={fileWords}
         hfLabel={hfLabel}
+        hfWords={hfWords}
         noHf={!hasHf}
         about={false}
       />
@@ -263,6 +273,6 @@ export function OptionalPickerView({
           {t('session-sign-in')}
         </button>
       )}
-    </>
+    </div>
   )
 }

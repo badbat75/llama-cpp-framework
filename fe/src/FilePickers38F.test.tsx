@@ -8,8 +8,9 @@
 //
 // Assumptions the brief leaves open (named in the report): the three pickers are
 // told apart by their order (F.1: model, projector, draft), the projector's
-// combobox is named `MMProj` and the draft file's `Draft model` (F.10), the
-// draft's repo field is named `Draft model Hugging Face repo` (amended brief),
+// combobox is named `MMProj file` and the draft file's `Draft model file`
+// (F.10, renamed by brief 39 DL1.1), the draft's repo field is named
+// `Draft model Hugging Face repo` (amended brief),
 // and a picker's refusal and focus are judged by document position between the
 // picker's first radio and the next picker's.
 import {
@@ -48,8 +49,8 @@ const T = {
   mmFile: 'A projector file',
   hf: 'A Hugging Face repo',
   browseModel: 'Browse files for Model file',
-  browseMm: 'Browse files for MMProj',
-  browseDraft: 'Browse files for Draft model',
+  browseMm: 'Browse files for MMProj file',
+  browseDraft: 'Browse files for Draft model file',
   titleMm: 'Choose the projector file',
   titleDraft: 'Choose the draft model file',
   titleSearch: 'Search Hugging Face',
@@ -189,10 +190,12 @@ const draft = () => ({
   hf: radiosNamed(T.hf)[1]!,
 })
 const mmBox = () =>
-  within(body()).getByRole('combobox', { name: 'MMProj' }) as HTMLInputElement
+  within(body()).getByRole('combobox', {
+    name: 'MMProj file',
+  }) as HTMLInputElement
 const draftBox = () =>
   within(body()).getByRole('combobox', {
-    name: 'Draft model',
+    name: 'Draft model file',
   }) as HTMLInputElement
 /** The draft's repo field, named by `model-profile-draft-hf-repo`. */
 const draftRepo = () =>
@@ -918,7 +921,7 @@ for (const [what, field, pick, box, line] of [
 
 // ── 38 F.10 ─────────────────────────────────────────────────────────────────
 
-test('38 F.10: the three Browse buttons of the page have three names, in order: for Model file, for MMProj, for Draft model', async () => {
+test('38 F.10: the three Browse buttons of the page have three names, in order: for Model file, for MMProj file, for Draft model file (39 DL1.1)', async () => {
   await page()
   press(mm().file)
   press(draft().file)

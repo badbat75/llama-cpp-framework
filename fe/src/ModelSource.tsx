@@ -725,7 +725,9 @@ export function ModelSourceFields({
   hideCount,
   onSignIn,
   fileLabel = t('model-profile-model-file'),
+  fileWords,
   hfLabel = t('model-profile-hf-repo'),
+  hfWords,
   noHf = false,
   about = true,
 }: {
@@ -742,7 +744,11 @@ export function ModelSourceFields({
   /** The file field's and the repo field's labels: the main model's unless the
    * host is the projector's or the draft's (38 F). */
   fileLabel?: string
+  /** The file field's visible words, when its name is longer (39 DL1.1). */
+  fileWords?: string
   hfLabel?: string
+  /** The repo field's visible words, when its name is longer (39 DL1.1). */
+  hfWords?: string
   /** The projector has no Hugging Face choice (38 F.3). */
   noHf?: boolean
   /** The fields' About toggles and hints: the main model's only. */
@@ -766,6 +772,7 @@ export function ModelSourceFields({
       <CreateField
         id={ids.file}
         label={fileLabel}
+        words={fileWords}
         hint={about ? fileHintOf(ctl.folder) : undefined}
         error={errors.model}
         hidden={source !== 'file'}
@@ -871,6 +878,7 @@ export function ModelSourceFields({
           <CreateField
             id={ids.hf}
             label={hfLabel}
+            words={hfWords}
             hint={about ? t('model-profile-hf-repo-hint') : undefined}
             error={errors.hf}
             hidden={source !== 'hf'}
@@ -1017,6 +1025,7 @@ export function folderTextOf(folder: Folder, matching: number): string {
 export function CreateField({
   id,
   label,
+  words,
   hint,
   error,
   hidden = false,
@@ -1025,6 +1034,9 @@ export function CreateField({
 }: {
   id: string
   label: string
+  /** The words the label shows when they are not the name (39 DL1.1): the
+   * name stays whole in a visually hidden span beside them. */
+  words?: string
   /** The About text; the projector's and the draft's fields have none (38 F). */
   hint: string | undefined
   /** The refusal's text under the control, when there is one. */
@@ -1039,7 +1051,16 @@ export function CreateField({
   return (
     <div className="field" hidden={hidden}>
       <div className="field-label">
-        <label htmlFor={id}>{label}</label>
+        <label htmlFor={id}>
+          {words === undefined ? (
+            label
+          ) : (
+            <>
+              <span aria-hidden="true">{words}</span>{' '}
+              <span className="visually-hidden">{label}</span>
+            </>
+          )}
+        </label>
         {/* The toggle of Field.tsx's About, with its name built from the label
             as an `aria-label` instead of a hidden span: the form's field names
             the control and nothing else carries that text, so a reader and a

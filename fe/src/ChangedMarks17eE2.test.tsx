@@ -289,7 +289,7 @@ test('17 U17e.12: a saved page clears the Temperature mark', async () => {
 
 // ── 17 U17e.13: the Assets card's source ─────────────────────────────────
 
-test('17 U17e.13: picking another model file marks the source fieldset, and the closed Assets card reads "Assets 1 changed"', async () => {
+test('17 U17e.13 (39 DL1.2): picking another model file marks the source picker\'s div.source-picker, not its fieldset, and the closed Assets card reads "Assets 1 changed"', async () => {
   const { main } = await modelPage()
   const picker = await within(main).findByRole('group', { name: SOURCE })
   const box = within(main).getByRole('combobox', {
@@ -302,11 +302,24 @@ test('17 U17e.13: picking another model file marks the source fieldset, and the 
       name: /gemma-3-12b/,
     }),
   )
+  const wrap = picker.closest('div.source-picker')
+  expect(wrap, '39 DL1.2: the picker is in a div.source-picker').not.toBeNull()
+  expect(wrap!.classList.contains('changed'), 'the picker box is marked').toBe(
+    true,
+  )
   expect(
     picker.classList.contains('changed'),
-    'the source fieldset is marked',
-  ).toBe(true)
-  expect(marks(main), 'the only mark').toHaveLength(1)
+    '39 DL1.2: the fieldset is not',
+  ).toBe(false)
+  const described = (picker.getAttribute('aria-describedby') ?? '').split(' ')
+  expect(
+    document.getElementById(described.at(-1)!)?.textContent,
+    'the fieldset still says it is changed, last',
+  ).toBe(en('field-changed'))
+  expect(
+    main.querySelectorAll('.field.changed, .source-picker.changed'),
+    'the only mark',
+  ).toHaveLength(1)
   fireEvent.click(toggleNamed(main, ASSETS))
   expect(
     toggleNamed(main, `${ASSETS} ${words('card-changed', '1')}`),
@@ -314,16 +327,17 @@ test('17 U17e.13: picking another model file marks the source fieldset, and the 
   ).toBeTruthy()
 })
 
-test('17 U17e.13: the other source picked with nothing picked yet marks the source fieldset', async () => {
+test("17 U17e.13 (39 DL1.2): the other source picked with nothing picked yet marks the source picker's div.source-picker", async () => {
   const { main } = await modelPage()
   const picker = await within(main).findByRole('group', { name: SOURCE })
   fireEvent.click(
     within(picker).getByRole('radio', { name: en('model-source-hf') }),
   )
   expect(
-    picker.classList.contains('changed'),
+    picker.closest('div.source-picker')?.classList.contains('changed'),
     'marked with nothing picked',
   ).toBe(true)
+  expect(picker.classList.contains('changed'), 'not the fieldset').toBe(false)
 })
 
 // ── 17 U17e.14: the entry page's number, select and checkbox ─────────────

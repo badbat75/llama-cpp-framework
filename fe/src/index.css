@@ -1792,6 +1792,21 @@ fieldset {
   border-inline-start: var(--ring-w) solid var(--accent);
 }
 
+/* A changed source picker (39 DL1.2, decision 2): the same bar beside the whole
+   picker, its fieldset, fields, buttons and lines, not beside its radios only.
+   The fieldset is not marked: its description says so instead. */
+.source-picker.changed {
+  position: relative;
+}
+
+.source-picker.changed::before {
+  content: '';
+  position: absolute;
+  inset-block: var(--space-3);
+  inset-inline-start: calc(-1 * var(--space-3));
+  border-inline-start: var(--ring-w) solid var(--accent);
+}
+
 /* The count of a closed card's changed fields (17 U17e.7). */
 /* The count takes one line (17 U17e.17). */
 .card-changed {
@@ -1875,6 +1890,16 @@ fieldset {
   margin-top: calc((var(--lh) * var(--fs-body) - 1.25rem) / 2);
 }
 
+/* The Draft model picker's three choices stack, one per line, as the quants do
+   (39 DL1.4, decision 3). The two-choice groups keep their row. The quants
+   fieldset is no radio group of the picker. */
+.source-picker
+  > fieldset.field:not(.hf-quants)
+  > .field-control:has(> label:nth-child(3))
+  > label {
+  flex-basis: 100%;
+}
+
 /* The quants a listing gives (brief 22, 22 P.9, its 22C2 review A1): each label
    takes a line of its own, in the reply's order, at every width; the room
    between two of them is the field control's own `--space-2` row gap. The class
@@ -1933,6 +1958,14 @@ fieldset {
      the cells are placed by the flow. */
   .field > :not(.field-label) {
     grid-column: 2;
+  }
+
+  /* From 45em the legend sits beside the label's own column, so a picker's
+     radio row takes half the room a control row has over one body line: its
+     first choice lines up with the legend (39 DL1.5, decision 4). Only the
+     radio groups of a picker, not its quants. */
+  .source-picker > fieldset.field:not(.hf-quants) > .field-control {
+    padding-block: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
   }
 }
 
@@ -2049,7 +2082,8 @@ div:has(> [role='meter']) > p:first-child {
 
 /* The Read at row of Node info keeps --space-3 before the host list (24 A5
    R2). */
-p[role='status']:has(+ dl.assets) {
+p[role='status']:has(+ dl.assets),
+.source-picker:has(+ dl.assets) > p[role='status']:last-child {
   margin-bottom: var(--space-3);
 }
 
@@ -3499,6 +3533,13 @@ html:has(.save-bar) {
    the field's box: one wrapping row. */
 .field > div > .field-control:has(> button) {
   column-gap: var(--space-2);
+}
+
+/* The after-block's row of buttons sits --space-2 under the repo field, as
+   Browse sits under the combobox (39 DL1.6, decision 5): the grid's row gap
+   gives --space-1 and this margin the rest. */
+.field > div > .field-control {
+  margin-top: var(--space-1);
 }
 
 .field > div > .field-control > button {

@@ -1464,15 +1464,40 @@ const STATES = [
       },
       {
         click: `main fieldset:has(legend:has-text("Draft model")) label:has-text("${S['model-source-hf']}")`,
-        then: `main .field:has(label:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
+        then: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
       },
       {
-        fill: `main .field:has(label:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
+        fill: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
         value: 'unsloth/Qwen3-8B-GGUF',
       },
       {
-        click: `main .field:has(label:text-is("${S['model-profile-draft-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`,
+        click: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`,
         then: 'main .hf-quants input[type="radio"]:disabled',
+      },
+    ],
+  },
+  {
+    // Brief 39 (DL1.3 to DL1.6): the Assets card with the Hugging Face choice
+    // picked in the main model's picker and in the draft's, measured at rest:
+    // the changed bar beside the draft picker, its three choices stacked, the
+    // legends on their first choice's line, and the Show quants and Search rows.
+    name: 'model-profile-picker-geometry',
+    probe: 'picker-geometry',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main fieldset:has(> legend :text-is("Draft model")) input[type="radio"]',
+      },
+      {
+        click: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
+        then: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`,
+      },
+      {
+        click: `main fieldset:has(> legend :text-is("Draft model")) label:has-text("${S['model-source-hf']}")`,
+        then: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
       },
     ],
   },
@@ -3093,6 +3118,125 @@ async function pickerSpacing(page, width) {
   )
 }
 
+/** 39 DL1.3 to DL1.6 (39 DL1, decisions 2 to 5), element boxes only. The draft
+ *  picker's bar is its box's ::before: its top, bottom and left as computed, read
+ *  against the box. At 1280 px the Model and MMProj rows are 40 px high, their
+ *  first choices share a top, and each legend's centre is its first choice's
+ *  centre. The draft's three choices are one per line, 8 px apart, at one left.
+ *  Show quants is 8 px under each Hugging Face repo field, and Search is 8 px
+ *  under Show quants or 8 px to its right on the same top. */
+async function pickerGeometry(page, width) {
+  return page.evaluate(
+    ([w, mainLegend, mmLegend, draftLegend, showText, searchText]) => {
+      const found = []
+      const body = document.getElementById('model-profile-assets-body')
+      if (!body) return ['picker geometry: no Assets body (39 DL1)']
+      const legend = (text) =>
+        [...body.querySelectorAll('legend')].find((l) => l.textContent.trim() === text)?.querySelector('.field-label')
+      const named = { Model: legend(mainLegend), MMProj: legend(mmLegend), 'Draft model': legend(draftLegend) }
+      const missing = Object.keys(named).filter((n) => !named[n])
+      if (missing.length) return [`picker geometry: missing the legend of ${missing.join(', ')} (39 DL1)`]
+      const visible = (el) => {
+        const r = el.getBoundingClientRect()
+        return r.height > 0 && r.width > 0 && getComputedStyle(el).visibility !== 'hidden'
+      }
+      const rect = (el) => el.getBoundingClientRect()
+      const centre = (r) => r.top + r.height / 2
+      const space3 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-3'))
+      const pickerOf = (name) => named[name].closest('.source-picker')
+      const choicesOf = (picker) => [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) > .field-control > label')]
+
+      // DL1.3: the draft's bar beside the whole picker.
+      const draft = pickerOf('Draft model')
+      if (!draft) found.push('picker geometry: the draft picker is in no div.source-picker (39 DL1.2)')
+      else if (!draft.classList.contains('changed')) found.push(`picker geometry: the draft picker is not marked changed at ${w} px (39 DL1.2)`)
+      else {
+        const cs = getComputedStyle(draft, '::before')
+        const r = rect(draft)
+        const barTop = r.top + parseFloat(cs.top)
+        const barBottom = r.bottom - parseFloat(cs.bottom)
+        const barLeft = r.left + parseFloat(cs.left)
+        const legendTop = rect(named['Draft model']).top
+        if (Math.abs(barTop - legendTop) > 1)
+          found.push(`picker geometry: the draft bar starts at ${barTop.toFixed(1)}, its legend at ${legendTop.toFixed(1)}, at ${w} px (39 DL1.3)`)
+        let low = -Infinity
+        for (const n of draft.querySelectorAll('input[type="text"], button, p, label')) if (visible(n)) low = Math.max(low, rect(n).bottom)
+        if (low === -Infinity) found.push(`picker geometry: no visible line in the draft picker at ${w} px (39 DL1.3)`)
+        else if (Math.abs(barBottom - low) > 1)
+          found.push(`picker geometry: the draft bar ends at ${barBottom.toFixed(1)}, its lowest line at ${low.toFixed(1)}, at ${w} px (39 DL1.3)`)
+        const want = r.left - space3
+        if (Math.abs(barLeft - want) > 1)
+          found.push(`picker geometry: the draft bar starts at x ${barLeft.toFixed(1)}, wanted ${want.toFixed(1)} at ${w} px (39 DL1.3)`)
+      }
+
+      // DL1.4: the draft's three choices, one per line; the two-choice groups share a row at 1280 px.
+      if (draft) {
+        const three = choicesOf(draft)
+        if (three.length !== 3) found.push(`picker geometry: the draft has ${three.length} choices, wanted 3 (39 DL1.4)`)
+        else {
+          const lefts = three.map((l) => rect(l).left)
+          if (Math.max(...lefts) - Math.min(...lefts) > 1) found.push(`picker geometry: the draft choices start at different x at ${w} px (39 DL1.4)`)
+          for (let i = 0; i < 2; i++) {
+            const gap = rect(three[i + 1]).top - rect(three[i]).bottom
+            if (Math.abs(gap - 8) > 1) found.push(`picker geometry: ${gap.toFixed(1)} px between the draft choices ${i + 1} and ${i + 2}, wanted 8 at ${w} px (39 DL1.4)`)
+          }
+        }
+      }
+      if (w === 1280) {
+        for (const name of ['Model', 'MMProj']) {
+          const pair = choicesOf(pickerOf(name))
+          if (pair.length !== 2 || Math.abs(rect(pair[1]).top - rect(pair[0]).top) > 1)
+            found.push(`picker geometry: the two ${name} choices do not share a top at 1280 px (39 DL1.4)`)
+        }
+        // DL1.5: the legend centred on its first choice; DL1.5: Model and MMProj rows 40 px high.
+        for (const name of ['Model', 'MMProj', 'Draft model']) {
+          const first = choicesOf(pickerOf(name))[0]
+          if (!first) { found.push(`picker geometry: no first choice in ${name} (39 DL1.5)`); continue }
+          const gap = Math.abs(centre(rect(named[name])) - centre(rect(first)))
+          if (gap > 1) found.push(`picker geometry: the ${name} legend centre is ${gap.toFixed(1)} px off its first choice at 1280 px (39 DL1.5)`)
+        }
+        for (const name of ['Model', 'MMProj']) {
+          const row = pickerOf(name).querySelector(':scope > fieldset:not(.hf-quants) > .field-control')
+          if (!row) found.push(`picker geometry: no choice row in ${name} (39 DL1.5)`)
+          else if (Math.abs(rect(row).height - 40) > 1) found.push(`picker geometry: the ${name} choice row is ${rect(row).height.toFixed(1)} px high, wanted 40 at 1280 px (39 DL1.5)`)
+        }
+      }
+
+      // DL1.6: the Show quants and Search rows of each Hugging Face choice.
+      for (const name of ['Model', 'Draft model']) {
+        const picker = pickerOf(name)
+        const repo = [...picker.querySelectorAll('input[type="text"]:not([role])')].find(visible)
+        const buttons = [...picker.querySelectorAll('button')].filter(visible)
+        const show = buttons.find((b) => b.textContent.trim() === showText)
+        const search = buttons.find((b) => b.textContent.trim().startsWith(searchText))
+        if (!repo) { found.push(`picker geometry: the ${name} Hugging Face repo field is not shown (39 DL1.6)`); continue }
+        if (!show) { found.push(`picker geometry: no Show quants button under ${name} (39 DL1.6)`); continue }
+        if (!search) { found.push(`picker geometry: no Search button under ${name} (39 DL1.6)`); continue }
+        const gap = rect(show).top - rect(repo).bottom
+        if (Math.abs(gap - 8) > 1) found.push(`picker geometry: Show quants ${gap.toFixed(1)} px under the ${name} repo field, wanted 8 at ${w} px (39 DL1.6)`)
+        const s = rect(search)
+        const h = rect(show)
+        if (Math.abs(s.top - h.top) <= 1) {
+          const across = s.left - h.right
+          if (Math.abs(across - 8) > 1) found.push(`picker geometry: ${across.toFixed(1)} px from Show quants to Search in the ${name} row, wanted 8 at ${w} px (39 DL1.6)`)
+        } else {
+          const below = s.top - h.bottom
+          if (Math.abs(below - 8) > 1) found.push(`picker geometry: Search ${below.toFixed(1)} px under Show quants in the ${name} row, wanted 8 at ${w} px (39 DL1.6)`)
+        }
+      }
+      return found
+    },
+    [
+      width,
+      S['model-source-legend'],
+      'MMProj',
+      S['model-profile-draft-model'],
+      S['hf-show-quants'],
+      S['hf-search-open'],
+    ],
+  )
+}
+
 /** 38 S.12 (opener row): Show quants and Search Hugging Face share one wrapping
  *  flex row; at every width they are one row 8 px apart (tops within 1 px) or
  *  wrapped with 8 px between them. Search Hugging Face centres its icon with an
@@ -3220,6 +3364,7 @@ const PROBES = {
   'search-rows': searchRows,
   'search-opener': searchOpener,
   'picker-spacing': pickerSpacing,
+  'picker-geometry': pickerGeometry,
   'notice-spacing': noticeSpacing,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,

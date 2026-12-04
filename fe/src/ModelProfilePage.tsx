@@ -41,7 +41,7 @@ import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import Card, { ChangedCount } from './Card.tsx'
-import { ChangedText, fieldClass } from './Field.tsx'
+import { ChangedText } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import { ModelSourceFields, useModelSource } from './ModelSource.tsx'
@@ -2049,83 +2049,92 @@ function Content({
             </dl>
             {/* 22 E.1: the Model file row is the source picker, right after the
                 Engine row; the other rows stay read-only. */}
-            <fieldset
-              className={fieldClass(pickerDirty)}
-              aria-labelledby={`${pickId}-label`}
-              aria-describedby={pickerDirty ? `${pickId}-changed` : undefined}
+            {/* 39 DL1.2: the picker's box, marked when changed, holds its
+                fieldset, its fields, its status line and its alert. */}
+            <div
+              className={
+                pickerDirty ? 'source-picker changed' : 'source-picker'
+              }
             >
-              <legend>
-                <span className="field-label" id={`${pickId}-label`}>
-                  {t('model-source-legend')}
-                </span>
-              </legend>
-              {source === null && otherSource !== null && (
-                <p className="notice">
-                  {t('model-source-other', otherSource[0], otherSource[1])}
+              <fieldset
+                className="field"
+                aria-labelledby={`${pickId}-label`}
+                aria-describedby={pickerDirty ? `${pickId}-changed` : undefined}
+              >
+                <legend>
+                  <span className="field-label" id={`${pickId}-label`}>
+                    {t('model-source-legend')}
+                  </span>
+                </legend>
+                {source === null && otherSource !== null && (
+                  <p className="notice">
+                    {t('model-source-other', otherSource[0], otherSource[1])}
+                  </p>
+                )}
+                <div className="field-control">
+                  <label>
+                    <input
+                      type="radio"
+                      name={`${pickId}-source`}
+                      checked={source === 'file'}
+                      onChange={() => {
+                        ctl.invalidate()
+                        chooseSource('file')
+                      }}
+                    />
+                    {t('model-source-file')}
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name={`${pickId}-source`}
+                      checked={source === 'hf'}
+                      onChange={() => {
+                        ctl.invalidate()
+                        chooseSource('hf')
+                      }}
+                    />
+                    {t('model-source-hf')}
+                  </label>
+                </div>
+                {pickerDirty && <ChangedText id={pickId} />}
+              </fieldset>
+              <ModelSourceFields
+                ctl={ctl}
+                source={source}
+                errors={pickErrors}
+                fileNote={fileKept ? t('model-file-kept') : undefined}
+                hfNote={hfKept ? t('hf-repo-kept') : undefined}
+                hideCount={fileKept && ctl.folder.state === 'ready'}
+                onSignIn={() => {
+                  signInTo.current = 'folder'
+                  askSignIn.open()
+                }}
+              />
+              <p role="status" className="save-status" aria-live="polite">
+                {pickStatus}
+              </p>
+              {pickAlert !== null && (
+                <p role="alert" className="save-alert">
+                  {pickAlert.text}
                 </p>
               )}
-              <div className="field-control">
-                <label>
-                  <input
-                    type="radio"
-                    name={`${pickId}-source`}
-                    checked={source === 'file'}
-                    onChange={() => {
-                      ctl.invalidate()
-                      chooseSource('file')
-                    }}
-                  />
-                  {t('model-source-file')}
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name={`${pickId}-source`}
-                    checked={source === 'hf'}
-                    onChange={() => {
-                      ctl.invalidate()
-                      chooseSource('hf')
-                    }}
-                  />
-                  {t('model-source-hf')}
-                </label>
-              </div>
-              {pickerDirty && <ChangedText id={pickId} />}
-            </fieldset>
-            <ModelSourceFields
-              ctl={ctl}
-              source={source}
-              errors={pickErrors}
-              fileNote={fileKept ? t('model-file-kept') : undefined}
-              hfNote={hfKept ? t('hf-repo-kept') : undefined}
-              hideCount={fileKept && ctl.folder.state === 'ready'}
-              onSignIn={() => {
-                signInTo.current = 'folder'
-                askSignIn.open()
-              }}
-            />
-            <p role="status" className="save-status" aria-live="polite">
-              {pickStatus}
-            </p>
-            {pickAlert !== null && (
-              <p role="alert" className="save-alert">
-                {pickAlert.text}
-              </p>
-            )}
-            {pickAlert?.signIn && (
-              <button
-                type="button"
-                id={`${pickIds.hf}-sign-in`}
-                className="secondary"
-                onClick={() => askSignIn.open()}
-              >
-                {t('session-sign-in')}
-              </button>
-            )}
+              {pickAlert?.signIn && (
+                <button
+                  type="button"
+                  id={`${pickIds.hf}-sign-in`}
+                  className="secondary"
+                  onClick={() => askSignIn.open()}
+                >
+                  {t('session-sign-in')}
+                </button>
+              )}
+            </div>
             {/* 38 F: the projector, then the draft model. */}
             <OptionalPickerView
               picker={mm}
               label={MMPROJ}
+              fileLabel={t('model-profile-mmproj-file')}
               note={
                 source === 'hf' && (
                   <p className="muted">
@@ -2145,7 +2154,10 @@ function Content({
             <OptionalPickerView
               picker={draftPick}
               label={t('model-profile-draft-model')}
+              fileLabel={t('model-profile-draft-model-file')}
+              fileWords={t('model-profile-model-file')}
               hfLabel={t('model-profile-draft-hf-repo')}
+              hfWords={t('model-profile-hf-repo')}
               onSignIn={() => {
                 signInTo.current = 'folder'
                 signInFor.current = 'draft'

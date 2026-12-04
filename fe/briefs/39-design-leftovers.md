@@ -116,8 +116,9 @@ apply: the UX check measures it (section 5).
    `.field.changed::before` with `inset-block: var(--space-3)` (the fieldset's top padding and the
    last field's bottom padding, with the empty status line taking no margin, 38 F.11).
 4. **DL1.4 Three choices stack** (UX check). The draft's three radio labels share one left x (within 1
-   px), each on its own line, the gap between two label boxes 8 px (within 1 px), at 1280 and 320. The
-   Model and MMProj radios at 1280 share one top (within 1 px).
+   px), each on its own line, the gap between two label boxes 8 px (within 1 px), at 1280 and 320. At
+   1280 the two choices of the Model group share one top (within 1 px), and so do the two of the
+   MMProj group (each group one row; the two groups are not compared with each other).
 5. **DL1.5 The legend on the first line** (UX check). At 1280, for each of the three pickers, the
    centre y of the legend's `span.field-label` box equals the centre y of its first radio label's box
    within 1 px. The Model and MMProj control rows stay 40 px high (within 1 px).
