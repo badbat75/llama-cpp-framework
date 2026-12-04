@@ -746,3 +746,36 @@ fn n1_apply_models_names_a_section_at_its_id_with_no_name() {
         "a section at its id with no name did not take the old name: {after}"
     );
 }
+
+/// Defect 19d (b): the manager's name-key pass on a models.ini write (`keep_names`,
+/// run by `check_and_write` before the bytes go to disk) leaves every section's
+/// bytes as the caller wrote them, the next section of an edited one included,
+/// on a file the app writes: comments above headers, blank lines, CRLF.
+#[test]
+fn defect19d_b_keep_names_leaves_another_section_as_written() {
+    let held = "; The presets llama-server is offered.\r\n\
+[alpha]\r\n\
+model = /models/a.gguf\r\n\
+ctx-size = 4096 ; the context\r\n\
+\r\n\
+; url = https://example.org/qwen\r\n\
+; placement = the GPUs of the instance profile\r\n\
+[Qwen]\r\n\
+model = /models/q.gguf\r\n\
+temp = 0.7\r\n\
+\r\n\
+[mistral]\r\n\
+model = /models/m.gguf\r\n";
+    // The bff's text for a save of alpha: its ctx-size rewritten.
+    let written = ini::text::set_key(held, "alpha", "ctx-size", "8192");
+    let kept = keep_names(&written, held, Kind::Model);
+    assert_eq!(
+        kept, written,
+        "keep_names changes nothing of a save of alpha"
+    );
+    assert_eq!(
+        ini::text::section_text(&kept, "Qwen"),
+        ini::text::section_text(held, "Qwen"),
+        "Qwen's bytes are the ones the file held"
+    );
+}

@@ -27,17 +27,18 @@
 //!   `pai-core` `ini` so the web and the GUI read one URL the same way
 //!   (`crates/core/src/ini.rs`, the `project_url_of` tests).
 //! - `revision`: the section's identity, the `If-Match` pair of the save (the
-//!   `PUT` on this path): 16 lowercase hex digits, SipHash-2-4 under the
-//!   router's key over `<file name> LF <the section's lines, from its header
+//!   `PUT` on this path): 64 lowercase hex digits, SHA-256 over `<file name>
+//!   LF <the section's lines, from its header
 //!   through its last non-blank line, as the file holds them, without that
 //!   last line's own ending>`: the section's own text, the endings between its
 //!   lines kept, its trailing blank lines and the ending of its last line cut.
 //!   So a final line break added to the file's last section, and a section
 //!   appended after it, leave its revision where it was. The same function as
 //!   the server read's revision
-//!   (`tests/server.rs`), over a section instead of a whole file, keyed on
-//!   the file the section sits in. It does not move when another section of
-//!   the file changes, and it is another for another file and for another key.
+//!   (`tests/server.rs`, keyed; the section's is not, B1), over a section
+//!   instead of a whole file, and it names the file the section sits in. It
+//!   does not move when another section of the file changes, it is another
+//!   for another file, and it is the same under another router's key.
 //! - llama-server's global `[*]` section is not a model profile, and an id that is
 //!   no section is nothing to read: 404 `no-model-profile-named`, the id echoed as
 //!   the only arg when it is a name a model profile can carry at all, as the list's
@@ -69,6 +70,7 @@ use pai_core::client::{
     ClientError, InstanceProfileInfo, InstanceState, ManagerClient, ManagerFile,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -86,8 +88,8 @@ const CLIENT: &str = "127.0.0.1:51000";
 /// The signed-in user of these tests.
 const USER: &str = "alice";
 
-/// The revision secret of the router under test, and another one: the
-/// revision is keyed, so a router built with other bytes answers another one.
+/// The revision secret of the router under test, and another one: the section
+/// revision is not keyed (B1), so a router built with other bytes answers the same.
 const KEY_A: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 const KEY_B: [u8; 16] = [
     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
@@ -185,42 +187,39 @@ const ALPHA_PLUS_ZETA_LF: &str =
     "[alpha]\nmodel = /models/a.gguf\nn-gpu-layers = 99\n\n[Zeta]\nmodel = /models/z.gguf\n";
 const ALPHA_VALUE_LF: &str = "[alpha]\nmodel = /models/a.gguf\nn-gpu-layers = 100";
 
-/// The pinned revisions: SipHash-2-4 under the router's key over `<file
-/// name> LF <the section's lines from its header through its last non-blank
-/// line, without that line's own ending>`, the endings between the lines as the
-/// file holds them. Computed outside the repo over the fixtures above, from the
-/// published vectors `tests/server.rs` pins (the empty text, the shipped server
-/// file, the file with a key, and the second key); the same code is this file's
-/// `siphash_2_4`, which is pinned to those vectors by
-/// `the_helper_is_the_published_siphash_2_4` and is run against the same input
-/// wherever a revision is checked.
-const REV_ALPHA_ON: &str = "09ee97b65e5489ad";
-const REV_ALPHA_OFF: &str = "4cfe56c43964900e";
-const REV_ALPHA_KEY_B: &str = "6d45850887c27fd2";
-const REV_ALPHA_WITH_CTX: &str = "b22fe753f8fe10ec";
+/// The pinned revisions: SHA-256 (lowercase hex) over `<file name> LF <the
+/// section's lines from its header through its last non-blank line, without
+/// that line's own ending>`, the endings between the lines as the file holds
+/// them (B1, ARCHITECTURE.md "(a) The model profile revision"). Computed outside
+/// the repo with Python's `hashlib` over the fixtures above, so the expected
+/// values are not read from the code under test.
+const REV_ALPHA_ON: &str = "78f40b0a04ee5db325fc05a31fa2c4ca425876e491034e09cb3b57dc6ce08128";
+const REV_ALPHA_OFF: &str = "190088fa0a610294113ca7e8c1e6d8706a74125df0be27be706229c24c966d1b";
+const REV_ALPHA_WITH_CTX: &str = "695818125dc6980ec79dff9887ee45d185fbe9eda4045cf2ee220552a5f650c1";
 
 /// The digest of `ALPHA_NO_BREAK_CRLF` in `models.ini`: the section's text
 /// with no final break, the bytes the rule hashes for it. It is `REV_ALPHA_ON`,
 /// the same section with a final break: the last line's own ending is not in
 /// the digest.
-const REV_ALPHA_NO_BREAK: &str = "09ee97b65e5489ad";
+const REV_ALPHA_NO_BREAK: &str = "78f40b0a04ee5db325fc05a31fa2c4ca425876e491034e09cb3b57dc6ce08128";
 
 /// The digest of `ALPHA_NO_BREAK_LF` in `models.ini`, and of
 /// `ALPHA_VALUE_LF`: the same rule in an LF file, and the section with
 /// `n-gpu-layers` changed to 100.
-const REV_ALPHA_NO_BREAK_LF: &str = "c0e3488c6b9fcaa1";
-const REV_ALPHA_VALUE_LF: &str = "77a8e38aaab5cd07";
+const REV_ALPHA_NO_BREAK_LF: &str =
+    "e6c12aa4b53316f831665396b123a022057437bcd704368d0801ab6fd84d9b0c";
+const REV_ALPHA_VALUE_LF: &str = "069d734e050fa1304cc6fb26d603416387bf3fdfd3b05ed2903fb56213b54fbb";
 
 /// The same hash over the whole file, and over the `[Bigger]` section that
 /// sits below `ALPHA` in `FILE_ALPHA`: a revision that is one of those is
 /// caught. The whole file is not a section, so its text is hashed as it is.
-const REV_WHOLE_FILE: &str = "f61f68ec4c2ec783";
-const REV_NEIGHBOUR: &str = "c6cf323403eefba2";
+const REV_WHOLE_FILE: &str = "0317f7d7dee7ccbf438037df9174511e0c024f71bb67a4df38dd647218629612";
+const REV_NEIGHBOUR: &str = "4df42a23afd713792db2097713ef67505f40f9292f980ddc84063ed9ab090d4e";
 
 /// The same hash over `ZETA` in `models.ini`: the section both appended-file
 /// tests read, so their expected value is its own and not the one of a section
 /// of the file that does not hold it.
-const REV_ZETA: &str = "aa296521d7feb313";
+const REV_ZETA: &str = "ee75c89e95c2a3dddc76087b72b411dfe3faa04c7c7f718c8b55bd4b06ffdfd2";
 
 /// SipHash-2-4 of `s` under `key`, the reference implementation's own
 /// init (`v0 ^= k0`, `v1 ^= k1`, `v2 ^= k0`, `v3 ^= k1` over the four
@@ -299,22 +298,22 @@ fn hashed_section(section: &str) -> &str {
 
 /// The expected revision of a section: the file's name, a newline, the
 /// section's lines as `hashed_section` cuts them.
-fn revision_of(key: &[u8; 16], file: &str, section: &str) -> String {
-    format!(
-        "{:016x}",
-        siphash_2_4(
-            key,
-            format!("{file}\n{}", hashed_section(section)).as_bytes()
-        )
-    )
+fn revision_of(file: &str, section: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(format!("{file}\n{}", hashed_section(section)).as_bytes());
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The helper is the published algorithm, not a lookalike: the reference
 /// implementation's own vectors for the secret `00 01 .. 0f` (Appendix A of
 /// the SipHash paper, the list `tests/server.rs` pins the empty text of), for
-/// the empty input, one byte, a whole block and a block with a tail. Every
-/// pinned revision of this file is therefore a vector of SipHash-2-4, never a
-/// value taken from the code under test.
+/// the empty input, one byte, a whole block and a block with a tail. The
+/// server read's revision is still that keyed hash; the section pins of this
+/// file are SHA-256 values computed outside the code under test.
 #[test]
 fn the_helper_is_the_published_siphash_2_4() {
     let cases: [(&[u8], &str); 4] = [
@@ -356,7 +355,7 @@ fn alpha_document(file: &str, enabled: bool) -> Value {
         "enabled": enabled,
         "values": { "model": "C:\\Models\\alpha.gguf", "n-gpu-layers": "99" },
         "projectUrl": "",
-        "revision": revision_of(&KEY_A, file, ALPHA),
+        "revision": revision_of(file, ALPHA),
         "tags": [],
         "usedBy": [],
     })
@@ -827,9 +826,9 @@ struct Reply {
     body: String,
 }
 
-/// The revision's shape: 16 lowercase hex digits.
+/// The revision's shape: 64 lowercase hex digits (SHA-256, B1).
 fn assert_revision_shape(revision: &str) {
-    assert_eq!(revision.len(), 16, "{revision}");
+    assert_eq!(revision.len(), 64, "{revision}");
     assert!(
         revision
             .bytes()
@@ -1136,7 +1135,7 @@ async fn a_section_in_both_files_is_the_enabled_copy() {
     assert_eq!(doc["revision"], REV_ALPHA_ON, "the enabled file's revision");
     assert_ne!(
         doc["revision"],
-        json!(revision_of(&KEY_A, OFF, ALPHA)),
+        json!(revision_of(OFF, ALPHA)),
         "not the switched-off file's"
     );
 }
@@ -1152,7 +1151,7 @@ async fn a_section_that_is_only_disabled_is_answered_switched_off() {
     assert_eq!(doc["revision"], REV_ALPHA_OFF, "keyed on the file name");
     assert_ne!(
         doc["revision"],
-        json!(revision_of(&KEY_A, ON, ALPHA)),
+        json!(revision_of(ON, ALPHA)),
         "one text, two files, two sections"
     );
 }
@@ -1519,20 +1518,20 @@ async fn post_on_the_section_path_is_not_served() {
 /// expected value is computed here; it is neither the hash of the whole file,
 /// nor of the section text alone, nor of a neighbour, nor FNV-1a.
 #[tokio::test]
-async fn the_revision_is_the_keyed_hash_of_the_file_and_the_section() {
+async fn the_revision_is_the_hash_of_the_file_and_the_section() {
     let app = app_holding(FILE_ALPHA, "");
     let revision = app.read("alpha").await.token();
     assert_revision_shape(&revision);
     assert_eq!(revision, REV_ALPHA_ON, "the published vectors");
     assert_eq!(
         revision,
-        revision_of(&KEY_A, ON, ALPHA),
+        revision_of(ON, ALPHA),
         "the file's name, LF, the section's text"
     );
     assert_ne!(revision, REV_WHOLE_FILE, "not the hash of the whole file");
     assert_ne!(
         revision,
-        format!("{:016x}", siphash_2_4(&KEY_A, ALPHA.as_bytes())),
+        format!("{:x}", Sha256::digest(ALPHA.as_bytes())),
         "not the hash of the section text alone: the file it sits in counts"
     );
     assert_ne!(revision, REV_NEIGHBOUR, "not a neighbour section's");
@@ -1572,7 +1571,7 @@ async fn the_revision_is_stable_across_another_section() {
     );
     assert_eq!(
         appended["revision"],
-        json!(revision_of(&KEY_A, ON, ZETA)),
+        json!(revision_of(ON, ZETA)),
         "its own text, in the file it sits in"
     );
     assert_ne!(
@@ -1611,7 +1610,7 @@ async fn a_last_section_with_no_final_break_keeps_its_revision_in_a_crlf_file() 
     );
     assert_eq!(
         no_break.token(),
-        revision_of(&KEY_A, ON, ALPHA_NO_BREAK_CRLF),
+        revision_of(ON, ALPHA_NO_BREAK_CRLF),
         "the file's name, LF, the section without its last line's ending"
     );
     assert_eq!(
@@ -1632,7 +1631,7 @@ async fn a_last_section_with_no_final_break_keeps_its_revision_in_a_crlf_file() 
     );
     assert_eq!(
         neighbour.token(),
-        revision_of(&KEY_A, ON, ZETA),
+        revision_of(ON, ZETA),
         "the appended section is ZETA, the text REV_ZETA digests"
     );
 }
@@ -1654,7 +1653,7 @@ async fn a_last_section_with_no_final_break_keeps_its_revision_in_an_lf_file() {
     );
     assert_eq!(
         no_break.token(),
-        revision_of(&KEY_A, ON, ALPHA_NO_BREAK_LF),
+        revision_of(ON, ALPHA_NO_BREAK_LF),
         "the file's name, LF, the section without its last line's ending"
     );
     assert_eq!(
@@ -1688,7 +1687,7 @@ async fn a_value_changed_in_a_section_with_no_final_break_moves_its_revision() {
     );
     assert_eq!(
         after.token(),
-        revision_of(&KEY_A, ON, ALPHA_VALUE_LF),
+        revision_of(ON, ALPHA_VALUE_LF),
         "the section's lines, its last ending cut"
     );
     assert_ne!(
@@ -1715,20 +1714,19 @@ async fn the_revision_changes_with_the_section() {
     );
 }
 
-/// The revision is keyed: the same bytes through a router built with another
-/// secret answer another revision, and that one is the hash of the same input
-/// under the new key. The document's other fields do not move.
+/// The revision is not keyed (B1): the same bytes through a router built with
+/// another secret answer the same revision, so a bff restart leaves an open page
+/// current. The document's other fields do not move either.
 #[tokio::test]
-async fn the_revision_changes_with_the_key_of_the_router() {
+async fn the_revision_is_the_same_under_another_key() {
     let under_b = app_holding_key_b(FILE_ALPHA, "")
         .read("alpha")
         .await
         .document();
     assert_eq!(
-        under_b["revision"], REV_ALPHA_KEY_B,
-        "the secret 10 11 .. 1f"
+        under_b["revision"], REV_ALPHA_ON,
+        "the hash of the same input, whatever the router's key"
     );
-    assert_ne!(under_b["revision"], REV_ALPHA_ON, "two routers, one file");
     assert_eq!(
         under_b["values"],
         alpha_document(ON, true)["values"],

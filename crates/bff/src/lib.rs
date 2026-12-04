@@ -504,7 +504,7 @@ fn router_with_policy(
     let read_model_profile = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
         move |Path(id): Path<String>, headers: axum::http::HeaderMap| {
-            model_profiles::read(connect.clone(), timeout, sessions.clone(), id, headers, key)
+            model_profiles::read(connect.clone(), timeout, sessions.clone(), id, headers)
         }
     };
     let save_model_profile = {
@@ -521,7 +521,6 @@ fn router_with_policy(
                 hf.clone(),
                 id,
                 headers,
-                key,
                 body,
             )
         }

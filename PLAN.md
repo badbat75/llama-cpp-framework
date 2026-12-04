@@ -139,7 +139,9 @@ Reported by the user after 38F's deploy, to fix right after DL1 (two more that d
   after a 409 the page can only drop its edits. Design: ARCHITECTURE.md "Revisions that do not go stale
   on their own" (unkeyed SHA-256 for the model profile revision, one retry on `Changed` for the model
   and entry saves, a per-entry revision, the page rebasing on its own fresh GET). Slices: B1 (model
-  profile save), B2 (instance profile entry), F1 (both pages keep their edits; designer first). Red
+  profile save, built 2026-12-04), B2 (instance profile entry; also from B1's review: bound the retry's re-read
+  by what is left of the write limit, one shared hex SHA-256 helper, tests for a section moved or gone
+  between the Changed and the retry), F1 (both pages keep their edits; designer first). Red
   tests already in the tree from the reproduction.
 - **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) When the main model
   comes from a Hugging Face repo, the MMProj and Draft model pickers offer that repo's own files. User's

@@ -59,7 +59,7 @@ use crate::hf::{self, Hf};
 use crate::instance_pool::affected_of;
 use crate::names;
 use crate::origin::body_refusal;
-use crate::server::{revision, timeout_answer, WriteState};
+use crate::server::{timeout_answer, WriteState};
 use crate::session::{error, json_body, Sessions};
 use crate::{Client, Connect};
 use axum::body::Bytes;
@@ -71,6 +71,7 @@ use pai_core::client::{
 };
 use pai_core::{checks, ini, model_tags};
 use serde_json::{json, Map, Value};
+use sha2::{Digest as _, Sha256};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -812,7 +813,6 @@ pub(crate) async fn read(
     sessions: Arc<Sessions>,
     id: String,
     headers: HeaderMap,
-    key: [u8; 16],
 ) -> Response {
     let Some((session, identity)) = sessions.current(&headers) else {
         return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
@@ -826,7 +826,7 @@ pub(crate) async fn read(
         move |client| {
             let on = client.read_file(MODELS)?;
             let off = client.read_file(MODELS_DISABLED)?;
-            let Some(mut document) = document(&on, &off, &name, &key) else {
+            let Some(mut document) = document(&on, &off, &name) else {
                 // No section: the answer comes from the 404, and the pool is never
                 // read for it.
                 return Ok(None);
@@ -860,12 +860,7 @@ pub(crate) async fn read(
 /// `usedBy`, is empty here: the route fills it with the instance profiles that
 /// list the model ([`Client::used_by`]), asking the pool only for a section it
 /// found.
-fn document(
-    on: &Option<ManagerFile>,
-    off: &Option<ManagerFile>,
-    id: &str,
-    key: &[u8; 16],
-) -> Option<Value> {
+fn document(on: &Option<ManagerFile>, off: &Option<ManagerFile>, id: &str) -> Option<Value> {
     for (file, name, enabled) in [(on, MODELS, true), (off, MODELS_DISABLED, false)] {
         let Some(text) = file.as_ref().map(|file| file.text.as_str()) else {
             continue;
@@ -886,7 +881,7 @@ fn document(
                     .map(|(key, value)| (key, json!(value)))
                     .collect::<Map<_, _>>(),
                 "projectUrl": ini::project_url_of(&section.comments),
-                "revision": section_revision(name, text, &section.id, key),
+                "revision": section_revision(name, text, &section.id),
                 "usedBy": Vec::<Value>::new(),
             }));
         }
@@ -1008,11 +1003,15 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response {
     (status, axum::Json(json!({ "key": key, "args": args }))).into_response()
 }
 
-/// A section's revision: the server read's keyed hash (`server::revision`),
-/// over the file's name, a newline, and the section's own text as the file
-/// holds it: from its header through its last non-blank line, WITHOUT that last
-/// line's own ending (`\n`, `\r\n` or a lone `\r`). The endings BETWEEN the
-/// lines are the file's.
+/// A section's revision: the SHA-256 in lowercase hex of the file's name, a
+/// newline, and the section's own text as the file holds it: from its header
+/// through its last non-blank line, WITHOUT that last line's own ending (`\n`,
+/// `\r\n` or a lone `\r`). The endings BETWEEN the lines are the file's.
+///
+/// Unkeyed, so it is the same in every bff process: a restart leaves an open page
+/// current (defect 19d, ARCHITECTURE.md "Revisions that do not go stale on their
+/// own", (a)). A revision is a function of the section's text alone, which the
+/// signed-in user reads through the manager anyway.
 ///
 /// The file's name is in it, so the same text in the other file, the model profile
 /// switched off, is another model profile to the page. The section's text alone is in
@@ -1022,7 +1021,7 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response {
 /// they belong to no section: a file whose last section has no final break, the
 /// same file with that break added, and that file with a section appended below,
 /// all are the same model profile to the page.
-fn section_revision(file: &str, text: &str, id: &str, key: &[u8; 16]) -> String {
+fn section_revision(file: &str, text: &str, id: &str) -> String {
     let section = ini::text::section_text(text, id).unwrap_or_default();
     let mut end = section.len();
     for line in section.split_inclusive('\n').rev() {
@@ -1035,7 +1034,13 @@ fn section_revision(file: &str, text: &str, id: &str, key: &[u8; 16]) -> String 
     let body = body.strip_suffix("\r\n").unwrap_or(body);
     let body = body.strip_suffix('\n').unwrap_or(body);
     let body = body.strip_suffix('\r').unwrap_or(body);
-    revision(&format!("{file}\n{body}"), key)
+    let mut digest = Sha256::new();
+    digest.update(format!("{file}\n{body}").as_bytes());
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The section a save starts from: the file that holds it, the text of that
@@ -1195,8 +1200,12 @@ async fn list_models(
 /// ([`hf::Refused::save_response`]).
 ///
 /// The write is the compare and swap, expecting the text this request read, so
-/// the file is never changed under a card that read it earlier: 409
-/// `model-profile-changed-elsewhere` when the file moved in between. The manager's
+/// the file is never changed under a card that read it earlier. When the file
+/// moved in between, the save reads it once more and checks the section's
+/// revision on the fresh text: the same, the edits are applied to that text and
+/// checked and written again; another, 409 `model-profile-changed-elsewhere`. A
+/// second refusal of the compare is that same 409. Neither refused compare wrote
+/// anything, and the retry is inside the same write limit. The manager's
 /// check of the section is 422 ([`field_of`]). A refusal of the signed-in user,
 /// at the connect, the read or the write, is 403 and ends that session; the
 /// other answers keep it ([`switch_failure`]).
@@ -1226,7 +1235,6 @@ pub(crate) async fn save(
     hf: Arc<Hf>,
     id: String,
     headers: HeaderMap,
-    key: [u8; 16],
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let Some((session, identity)) = sessions.current(&headers) else {
@@ -1247,178 +1255,221 @@ pub(crate) async fn save(
         Err(BodyError::Refused { key, args, field }) => return refused(&key, &args, Some(&field)),
     };
     let user = identity.user;
-    let name = id.clone();
     let started = Instant::now();
-    let ask = tokio::task::spawn_blocking(move || read_section(&connect, &user, &name));
-    let found = match tokio::time::timeout(timeout, ask).await {
-        Err(_elapsed) => return error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
-        Ok(Err(_join)) => return error(StatusCode::BAD_GATEWAY, "client-other", &[]),
-        Ok(Ok(Err(failure))) => return switch_failure(&sessions, &session, failure, false),
-        Ok(Ok(Ok(found))) => found,
+    let mut found = match read_within(&connect, &user, &id, timeout, &sessions, &session).await {
+        Ok(found) => found,
+        Err(answer) => return *answer,
     };
-    let Read::Found { client, file, text } = found else {
-        return not_found(&id);
-    };
-    if section_revision(&file, &text, &id, &key) != sent {
-        return error(StatusCode::CONFLICT, "model-profile-changed-elsewhere", &[]);
-    }
-    let new_text = apply(&edits, &text, &id);
-    // The model source, as the save leaves the section (slice M3b): exactly one
-    // of the two, `hf-file` only beside a repo.
-    let (src_model, src_repo, src_file) = source_of(&new_text, &id);
-    let (was_model, was_repo, was_file) = source_of(&text, &id);
-    if usize::from(src_model.is_some()) + usize::from(src_repo.is_some()) != 1
-        || (src_file.is_some() && src_repo.is_none())
-    {
-        return refused(
-            "model-profile-bad-source",
-            std::slice::from_ref(&id),
-            Some("model"),
-        );
-    }
-    // The draft model is one source too: a file or a repository, never both.
-    // Judged only when the body touches a draft key.
-    let draft_touched = edits
-        .iter()
-        .any(|(key, _)| key == "model-draft" || key == "hf-repo-draft");
-    if draft_touched {
-        let (draft_file, draft_repo) = drafts_of(&new_text, &id);
-        if draft_file.is_some() && draft_repo.is_some() {
+    let mut retried = false;
+    loop {
+        let Read::Found { client, file, text } = found else {
+            return not_found(&id);
+        };
+        if section_revision(&file, &text, &id) != sent {
+            return error(StatusCode::CONFLICT, "model-profile-changed-elsewhere", &[]);
+        }
+        let new_text = apply(&edits, &text, &id);
+        // The model source, as the save leaves the section (slice M3b): exactly one
+        // of the two, `hf-file` only beside a repo.
+        let (src_model, src_repo, src_file) = source_of(&new_text, &id);
+        let (was_model, was_repo, was_file) = source_of(&text, &id);
+        if usize::from(src_model.is_some()) + usize::from(src_repo.is_some()) != 1
+            || (src_file.is_some() && src_repo.is_none())
+        {
             return refused(
                 "model-profile-bad-source",
                 std::slice::from_ref(&id),
-                Some("model-draft"),
+                Some("model"),
             );
         }
-    }
-    // The file keys the body changed, each a path the manager's one walk names.
-    let mut files: Vec<(&str, String)> = Vec::new();
-    if src_model != was_model {
-        if let Some(path) = src_model {
-            files.push(("model", path));
-        }
-    }
-    for key in ["mmproj", "model-draft"] {
-        let now = file_key_of(&new_text, &id, key);
-        if now != file_key_of(&text, &id, key) {
-            if let Some(path) = now {
-                files.push((key, path));
+        // The draft model is one source too: a file or a repository, never both.
+        // Judged only when the body touches a draft key.
+        let draft_touched = edits
+            .iter()
+            .any(|(key, _)| key == "model-draft" || key == "hf-repo-draft");
+        if draft_touched {
+            let (draft_file, draft_repo) = drafts_of(&new_text, &id);
+            if draft_file.is_some() && draft_repo.is_some() {
+                return refused(
+                    "model-profile-bad-source",
+                    std::slice::from_ref(&id),
+                    Some("model-draft"),
+                );
             }
         }
-    }
-    if !files.is_empty() {
-        let listed = match list_models(&sessions, &session, Arc::clone(&client), timeout).await {
-            Ok(listed) => listed,
-            Err(answer) => return *answer,
-        };
-        for (key, path) in files {
-            if !listed.contains(&path) {
-                return refused("model-profile-model-not-listed", &[path], Some(key));
+        // The file keys the body changed, each a path the manager's one walk names.
+        let mut files: Vec<(&str, String)> = Vec::new();
+        if src_model != was_model {
+            if let Some(path) = src_model {
+                files.push(("model", path));
             }
         }
-    }
-    // The draft repository: the id rule first (nothing fetched), then a
-    // candidate of the listing whose value names no file.
-    let (_, repo_now) = drafts_of(&new_text, &id);
-    let (_, repo_was) = drafts_of(&text, &id);
-    if repo_now != repo_was {
-        if let Some(sent) = repo_now {
-            let parsed = match pai_core::hf::parse_spec(&sent) {
-                Ok(parsed) => parsed,
-                Err(_) => {
-                    return refused(
-                        "hf-repo-invalid",
-                        std::slice::from_ref(&sent),
-                        Some("hf-repo-draft"),
-                    );
+        for key in ["mmproj", "model-draft"] {
+            let now = file_key_of(&new_text, &id, key);
+            if now != file_key_of(&text, &id, key) {
+                if let Some(path) = now {
+                    files.push((key, path));
                 }
+            }
+        }
+        if !files.is_empty() {
+            let listed = match list_models(&sessions, &session, Arc::clone(&client), timeout).await
+            {
+                Ok(listed) => listed,
+                Err(answer) => return *answer,
             };
-            match hf::repo_is_listed(&hf, &parsed.repo, &sent).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    return refused(
-                        "model-profile-file-not-listed",
-                        &[parsed.repo.clone(), parsed.tag.unwrap_or_default()],
-                        Some("hf-repo-draft"),
-                    )
-                }
-                Err(refused) => return refused.save_response(),
-            }
-        }
-    }
-    // The repo id rule runs before any listing is fetched, so a hostile id
-    // never reaches the network: it runs whenever the save has to look at the
-    // source, the tag `parse_spec` cuts off being no refusal.
-    let mut spec = None;
-    if src_repo != was_repo || src_file != was_file {
-        if let Some(sent) = &src_repo {
-            match pai_core::hf::parse_spec(sent) {
-                Ok(parsed) => spec = Some(parsed),
-                Err(_) => {
-                    return refused(
-                        "hf-repo-invalid",
-                        std::slice::from_ref(sent),
-                        Some("hf-repo"),
-                    );
+            for (key, path) in files {
+                if !listed.contains(&path) {
+                    return refused("model-profile-model-not-listed", &[path], Some(key));
                 }
             }
         }
-    }
-    // The file of the source the save is writing, checked against that source's
-    // listing: a file present in the section as the save leaves it, and the repo
-    // or the file changed. A file kept as it was beside a NEW repo proves
-    // nothing about the new repo: it was listed in the one the section named.
-    if src_repo != was_repo || src_file != was_file {
-        if let (Some(name), Some(spec)) = (src_file, spec.as_ref()) {
-            match hf::file_is_listed(&hf, &spec.repo, &name).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    return refused(
-                        "model-profile-file-not-listed",
-                        &[spec.repo.clone(), name],
-                        Some("hf-file"),
-                    )
+        // The draft repository: the id rule first (nothing fetched), then a
+        // candidate of the listing whose value names no file.
+        let (_, repo_now) = drafts_of(&new_text, &id);
+        let (_, repo_was) = drafts_of(&text, &id);
+        if repo_now != repo_was {
+            if let Some(sent) = repo_now {
+                let parsed = match pai_core::hf::parse_spec(&sent) {
+                    Ok(parsed) => parsed,
+                    Err(_) => {
+                        return refused(
+                            "hf-repo-invalid",
+                            std::slice::from_ref(&sent),
+                            Some("hf-repo-draft"),
+                        );
+                    }
+                };
+                match hf::repo_is_listed(&hf, &parsed.repo, &sent).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return refused(
+                            "model-profile-file-not-listed",
+                            &[parsed.repo.clone(), parsed.tag.unwrap_or_default()],
+                            Some("hf-repo-draft"),
+                        )
+                    }
+                    Err(refused) => return refused.save_response(),
                 }
-                Err(refused) => return refused.save_response(),
             }
         }
-    }
-    let written = section_revision(&file, &new_text, &id, &key);
-    let changed = new_text != text;
-    let state = Arc::new(WriteState::new());
-    let mine = state.clone();
-    let ask = tokio::task::spawn_blocking(move || -> Result<Affected, ClientError> {
-        let touched = if changed {
-            if !mine.may_write() {
-                return Ok(Affected::default());
+        // The repo id rule runs before any listing is fetched, so a hostile id
+        // never reaches the network: it runs whenever the save has to look at the
+        // source, the tag `parse_spec` cuts off being no refusal.
+        let mut spec = None;
+        if src_repo != was_repo || src_file != was_file {
+            if let Some(sent) = &src_repo {
+                match pai_core::hf::parse_spec(sent) {
+                    Ok(parsed) => spec = Some(parsed),
+                    Err(_) => {
+                        return refused(
+                            "hf-repo-invalid",
+                            std::slice::from_ref(sent),
+                            Some("hf-repo"),
+                        );
+                    }
+                }
             }
-            let touched = client.write_file_if(&file, &new_text, &text)?;
-            mine.landed();
-            touched
-        } else {
-            // Nothing to write, the text the body asked for is the text the
-            // file holds: the save is settled there, so a limit that runs out
-            // on what follows finds it done, as a write that landed does. The
-            // manager answered no write, so it names no instance.
-            mine.nothing_to_write();
-            Affected::default()
+        }
+        // The file of the source the save is writing, checked against that source's
+        // listing: a file present in the section as the save leaves it, and the repo
+        // or the file changed. A file kept as it was beside a NEW repo proves
+        // nothing about the new repo: it was listed in the one the section named.
+        if src_repo != was_repo || src_file != was_file {
+            if let (Some(name), Some(spec)) = (src_file, spec.as_ref()) {
+                match hf::file_is_listed(&hf, &spec.repo, &name).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return refused(
+                            "model-profile-file-not-listed",
+                            &[spec.repo.clone(), name],
+                            Some("hf-file"),
+                        )
+                    }
+                    Err(refused) => return refused.save_response(),
+                }
+            }
+        }
+        let written = section_revision(&file, &new_text, &id);
+        let changed = new_text != text;
+        let state = Arc::new(WriteState::new());
+        let mine = state.clone();
+        let ask = tokio::task::spawn_blocking(move || -> Result<Affected, ClientError> {
+            let touched = if changed {
+                if !mine.may_write() {
+                    return Ok(Affected::default());
+                }
+                let touched = client.write_file_if(&file, &new_text, &text)?;
+                mine.landed();
+                touched
+            } else {
+                // Nothing to write, the text the body asked for is the text the
+                // file holds: the save is settled there, so a limit that runs out
+                // on what follows finds it done, as a write that landed does. The
+                // manager answered no write, so it names no instance.
+                mine.nothing_to_write();
+                Affected::default()
+            };
+            // The write's own answer is all the save reports: the instances the
+            // write left running, and the ones it could not bring round, are the
+            // manager's knowledge, carried by its answer of the write (IP4e).
+            Ok(touched)
+        });
+        let left = write_timeout.saturating_sub(started.elapsed());
+        return match tokio::time::timeout(left, ask).await {
+            Ok(Ok(Ok(touched))) => saved(&written, &touched),
+            Ok(Ok(Err(ClientError::Changed))) if !retried => {
+                // The compare found the file moved. Nothing was written, so the
+                // save reads the file once more and checks its own section again
+                // (the revision check at the top of the loop); a second `Changed`
+                // is the answer below.
+                retried = true;
+                found = match read_within(&connect, &user, &id, timeout, &sessions, &session).await
+                {
+                    Ok(fresh) => fresh,
+                    Err(answer) => return *answer,
+                };
+                continue;
+            }
+            Ok(Ok(Err(failure))) => switch_failure(&sessions, &session, failure, state.sent()),
+            Ok(Err(_join)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+            // A write never asked leaves the file the one that was read (503); a
+            // write asked has an unknown outcome (504). A write that landed, or a
+            // body that asked for the text the file already holds, leaves the model
+            // profile the one the body asked for: only the manager's answer stayed
+            // unknown, so the save names no instance.
+            Err(_elapsed) => {
+                timeout_answer(state.timed_out(), saved(&written, &Affected::default()))
+            }
         };
-        // The write's own answer is all the save reports: the instances the
-        // write left running, and the ones it could not bring round, are the
-        // manager's knowledge, carried by its answer of the write (IP4e).
-        Ok(touched)
-    });
-    let left = write_timeout.saturating_sub(started.elapsed());
-    match tokio::time::timeout(left, ask).await {
-        Ok(Ok(Ok(touched))) => saved(&written, &touched),
-        Ok(Ok(Err(failure))) => switch_failure(&sessions, &session, failure, state.sent()),
-        Ok(Err(_join)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
-        // A write never asked leaves the file the one that was read (503); a
-        // write asked has an unknown outcome (504). A write that landed, or a
-        // body that asked for the text the file already holds, leaves the model
-        // profile the one the body asked for: only the manager's answer stayed
-        // unknown, so the save names no instance.
-        Err(_elapsed) => timeout_answer(state.timed_out(), saved(&written, &Affected::default())),
+    }
+}
+
+/// The section's read for a save, within `timeout`: the answer of the failure
+/// when there is none to read (`switch_failure`, as the first read answers it).
+async fn read_within(
+    connect: &Connect,
+    user: &str,
+    id: &str,
+    timeout: Duration,
+    sessions: &Arc<Sessions>,
+    session: &str,
+) -> Result<Read, Box<Response>> {
+    let (connect, user, name) = (connect.clone(), user.to_string(), id.to_string());
+    let ask = tokio::task::spawn_blocking(move || read_section(&connect, &user, &name));
+    match tokio::time::timeout(timeout, ask).await {
+        Err(_elapsed) => Err(Box::new(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "client-unavailable",
+            &[],
+        ))),
+        Ok(Err(_join)) => Err(Box::new(error(
+            StatusCode::BAD_GATEWAY,
+            "client-other",
+            &[],
+        ))),
+        Ok(Ok(Err(failure))) => Err(Box::new(switch_failure(sessions, session, failure, false))),
+        Ok(Ok(Ok(found))) => Ok(found),
     }
 }
 

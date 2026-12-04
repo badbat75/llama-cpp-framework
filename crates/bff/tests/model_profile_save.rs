@@ -70,9 +70,11 @@
 //! long a released call is given to reach a write, and `GATE_LIMIT` lets an
 //! unreleased call through, so a test fails, it does not hang.
 //!
-//! The revision is computed in this file by an own SipHash-2-4, validated
-//! against the published vectors (`the_helper_is_the_published_siphash_2_4`),
-//! never read back from the code under test.
+//! The section revision is an unkeyed SHA-256 of `<file> LF <section text>` (B1,
+//! ARCHITECTURE.md), computed in this file by `revision_of`; the SipHash-2-4 the
+//! server read uses is validated against the published vectors
+//! (`the_helper_is_the_published_siphash_2_4`), never read back from the code
+//! under test.
 //!
 //! The last section is the model source of M3b of "Choosing the model file on
 //! the web" (`ARCHITECTURE.md`): the save of `model`, `hf-repo` and `hf-file`,
@@ -96,6 +98,7 @@ use pai_core::client::{
 };
 use pai_core::hf::{Fetch, HfError, Token};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -329,19 +332,19 @@ fn hashed_section(section: &str) -> &str {
 
 /// The expected revision of a section: the file's name, a newline, the
 /// section's lines as `hashed_section` cuts them.
-fn revision_of(key: &[u8; 16], file: &str, section: &str) -> String {
-    format!(
-        "{:016x}",
-        siphash_2_4(
-            key,
-            format!("{file}\n{}", hashed_section(section)).as_bytes()
-        )
-    )
+fn revision_of(file: &str, section: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(format!("{file}\n{}", hashed_section(section)).as_bytes());
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The revision of the section `id` of the file `file` holding the text `text`.
-fn rev(key: &[u8; 16], file: &str, text: &str, id: &str) -> String {
-    revision_of(key, file, &section_of(text, id))
+fn rev(file: &str, text: &str, id: &str) -> String {
+    revision_of(file, &section_of(text, id))
 }
 
 /// The helper is the published algorithm, not a lookalike: the reference
@@ -372,7 +375,7 @@ fn the_helper_is_the_published_siphash_2_4() {
 /// The revision of `[alpha]` of `FILE_ON` under this router's key: the one a
 /// page read from these fixtures sends back.
 fn alpha_revision() -> String {
-    rev(&KEY_A, MODELS, FILE_ON, ALPHA)
+    rev(MODELS, FILE_ON, ALPHA)
 }
 
 /// The body of a save: `{revision, values}`, the contract's shape.
@@ -1223,7 +1226,7 @@ impl HfApp {
 
     /// Signed in as `alice`, the save of `[alpha]` of `FILE_ON` with `values`.
     async fn save_alpha(&self, values: Value) -> Reply {
-        let revision = rev(&KEY_A, MODELS, FILE_ON, ALPHA);
+        let revision = rev(MODELS, FILE_ON, ALPHA);
         self.app.save_on_revision(ALPHA, &revision, values).await
     }
 }
@@ -1458,6 +1461,11 @@ impl App {
         *self.live.write_outcome.lock().unwrap() = Some(outcome);
     }
 
+    /// Answer the write at `position` (1-based) with `outcome`, the others land.
+    fn set_write_outcome_at(&self, position: usize, outcome: Outcome) {
+        *self.live.write_outcome_at.lock().unwrap() = Some((position, outcome));
+    }
+
     /// Refuse the write of `user`: the member of `pai` removed between the read
     /// and the write.
     fn set_write_refused(&self, user: &str) {
@@ -1609,7 +1617,7 @@ impl App {
     /// Signed in as `alice`, the save of `id` with `values` and the fresh
     /// revision of the section `id` of `FILE_ON`.
     async fn save_on(&self, id: &str, values: Value) -> Reply {
-        let revision = rev(&KEY_A, MODELS, FILE_ON, id);
+        let revision = rev(MODELS, FILE_ON, id);
         self.save_on_revision(id, &revision, values).await
     }
 
@@ -1689,7 +1697,7 @@ async fn save_is_served_to_every_signed_in_administrator() {
     let cookie = app.sign_in_as("root").await;
     let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
     app.save(ALPHA, &body, Some(&cookie)).await.assert_saved(
-        &rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA),
+        &rev(MODELS, ON_CTX_8192, ALPHA),
         &[],
         &[],
     );
@@ -1714,7 +1722,7 @@ async fn save_a_name_in_the_request_is_never_the_principal() {
         &[("x-user", "root")],
     )
     .await
-    .assert_saved(&rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA), &[], &[]);
+    .assert_saved(&rev(MODELS, ON_CTX_8192, ALPHA), &[], &[]);
     assert_eq!(
         principals_of(&app.principals),
         vec![Some("alice".to_string())],
@@ -1844,7 +1852,7 @@ async fn save_a_json_content_type_with_a_charset_is_served() {
         Some("application/json; charset=utf-8"),
     )
     .await
-    .assert_saved(&rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA), &[], &[]);
+    .assert_saved(&rev(MODELS, ON_CTX_8192, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_CTX_8192),
@@ -1861,7 +1869,6 @@ async fn save_a_json_content_type_with_a_charset_is_served() {
 async fn save_key_outside_the_web_list_is_400_and_reaches_no_manager() {
     let app = app_holding(FILE_ON, FILE_OFF);
     for key in [
-        "spec-type", // not web-editable yet
         "moe-cache-mib",
         "foo",            // a name no reader knows
         "CTX-SIZE",       // the right key, the wrong case
@@ -2037,7 +2044,7 @@ async fn save_of_a_path_below_the_section_is_the_routers_own_answer() {
 #[tokio::test]
 async fn save_unknown_id_is_404_with_the_id_and_writes_nothing() {
     let app = app_holding(FILE_ON, FILE_OFF);
-    let revision = rev(&KEY_A, MODELS, FILE_ON, ALPHA);
+    let revision = rev(MODELS, FILE_ON, ALPHA);
     let rep = app
         .save_on_revision("nope", &revision, json!({ "ctx-size": "8192" }))
         .await;
@@ -2134,11 +2141,11 @@ async fn save_a_switched_off_model_profile_is_written_to_the_disabled_file_and_a
 ) {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.set_state("default", InstanceState::Active);
-    let revision = rev(&KEY_A, DISABLED, FILE_OFF, MISTRAL);
+    let revision = rev(DISABLED, FILE_OFF, MISTRAL);
     let rep = app
         .save_on_revision(MISTRAL, &revision, json!({ "temp": "1.0" }))
         .await;
-    rep.assert_saved(&rev(&KEY_A, DISABLED, OFF_TEMP_1, MISTRAL), &[], &[]);
+    rep.assert_saved(&rev(DISABLED, OFF_TEMP_1, MISTRAL), &[], &[]);
     assert_eq!(
         app.writes(),
         vec![(
@@ -2176,7 +2183,7 @@ async fn save_a_switched_off_model_profile_is_written_to_the_disabled_file_and_a
 #[tokio::test]
 async fn save_matches_the_id_ignoring_case() {
     let app = app_holding(FILE_ON, FILE_OFF);
-    let revision = rev(&KEY_A, MODELS, FILE_ON, QWEN);
+    let revision = rev(MODELS, FILE_ON, QWEN);
     let rep = app
         .save_on_revision("qwen", &revision, json!({ "temp": "0.2" }))
         .await;
@@ -2192,7 +2199,7 @@ model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
 load-on-startup = 1\r\n\
 temp = 0.2\r\n\
 ";
-    rep.assert_saved(&rev(&KEY_A, MODELS, wanted, QWEN), &[], &[]);
+    rep.assert_saved(&rev(MODELS, wanted, QWEN), &[], &[]);
     assert_eq!(
         app.writes(),
         vec![(MODELS.to_string(), wanted.to_string(), FILE_ON.to_string())],
@@ -2219,7 +2226,7 @@ temp = 0.2\r\n\
 async fn save_fresh_revision_writes_the_file_and_answers_the_revision_the_read_returns() {
     let app = app_holding(FILE_ON, FILE_OFF);
     let rep = app.save_on(ALPHA, json!({ "ctx-size": "8192" })).await;
-    let written = rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA);
+    let written = rev(MODELS, ON_CTX_8192, ALPHA);
     rep.assert_saved(&written, &[], &[]);
     assert_eq!(
         app.writes(),
@@ -2274,7 +2281,7 @@ async fn save_the_written_text_changes_only_the_edited_lines() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "ctx-size": "8192" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_CTX_8192, ALPHA), &[], &[]);
     let text = app.file_text(MODELS).expect("models.ini");
     assert!(
         text.starts_with("; The presets llama-server is offered (--models-preset).\r\n"),
@@ -2298,7 +2305,7 @@ async fn save_the_written_text_changes_only_the_edited_lines() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "top-k": "40" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_TOPK_40, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_TOPK_40, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_TOPK_40),
@@ -2309,7 +2316,7 @@ async fn save_the_written_text_changes_only_the_edited_lines() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "n-gpu-layers": Value::Null }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_NO_NGPU, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_NO_NGPU, ALPHA), &[], &[]);
     assert_eq!(app.file_text(MODELS).as_deref(), Some(ON_NO_NGPU));
     assert!(
         !app.file_text(MODELS).unwrap().contains("n-gpu-layers = 99"),
@@ -2355,7 +2362,7 @@ async fn save_a_stale_revision_is_409_with_no_write() {
     for values in [json!({ "ctx-size": "8192" }), json!({})] {
         let app = app_holding(FILE_ON, FILE_OFF);
         // The revision of the text a first save wrote: the page is one save behind.
-        let stale = rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA);
+        let stale = rev(MODELS, ON_CTX_8192, ALPHA);
         let cookie = app.sign_in().await;
         let rep = app
             .save(ALPHA, &save_body(&stale, values.clone()), Some(&cookie))
@@ -2384,7 +2391,7 @@ async fn save_a_stale_revision_is_409_with_no_write() {
 async fn save_a_revision_taken_from_the_other_file_is_409() {
     let app = app_holding(FILE_ON, FILE_OFF);
     // The digest of the same section text under the disabled file's name.
-    let other = revision_of(&KEY_A, DISABLED, &section_of(FILE_ON, ALPHA));
+    let other = revision_of(DISABLED, &section_of(FILE_ON, ALPHA));
     let rep = app
         .save_on_revision(ALPHA, &other, json!({ "ctx-size": "8192" }))
         .await;
@@ -2394,18 +2401,23 @@ async fn save_a_revision_taken_from_the_other_file_is_409() {
     assert_eq!(app.file_text(DISABLED).as_deref(), Some(FILE_OFF));
 }
 
-/// A bff restart changes the key, so every open page is stale once: a revision
-/// computed under another router's key is the same 409, with no write.
+/// B1: the revision is unkeyed, so a bff restart (a new key) leaves an open page
+/// current: its save under another router is accepted and applied, 200 with the
+/// edit in the file (the restart rule, ARCHITECTURE.md "(a) The model profile
+/// revision").
 #[tokio::test]
-async fn save_a_revision_of_another_router_is_409() {
+async fn save_a_revision_of_another_router_is_applied() {
     let app = app_holding_key_b(FILE_ON, FILE_OFF);
     let from_a = alpha_revision();
     let rep = app
         .save_on_revision(ALPHA, &from_a, json!({ "ctx-size": "8192" }))
         .await;
-    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
-    assert!(app.no_write_asked(), "nothing written: {:?}", app.calls());
-    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        app.file_text(MODELS).as_deref(),
+        Some(ON_CTX_8192),
+        "the other router applied the edit"
+    );
 }
 
 /// The compare and swap found its file changed after the read: 409
@@ -2424,10 +2436,12 @@ async fn save_changed_at_the_write_is_409_and_leaves_the_file() {
         )
         .await;
     rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
+    // B1 (design "(b) One retry on `Changed`"): a second look at the fresh text
+    // is one retry, so the refused compare is asked twice before the 409.
     assert_eq!(
         app.writes().len(),
-        1,
-        "the write was asked, and refused: {:?}",
+        2,
+        "the write was asked, refused, retried once, and refused: {:?}",
         app.writes()
     );
     assert_eq!(
@@ -2924,7 +2938,7 @@ async fn save_a_write_that_outlasts_the_read_limit_is_not_cut_off() {
             Some(&cookie),
         )
         .await;
-    rep.assert_saved(&rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA), &[], &[]);
+    rep.assert_saved(&rev(MODELS, ON_CTX_8192, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_CTX_8192),
@@ -3005,7 +3019,7 @@ async fn the_save_answers_the_managers_affected_lists() {
     app.set_affected(&["default", "two"], &[("two", "restart-pending", &[])]);
     let rep = app.save_on(ALPHA, json!({ "ctx-size": "8192" })).await;
     rep.assert_saved(
-        &rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA),
+        &rev(MODELS, ON_CTX_8192, ALPHA),
         &["default", "two"],
         &[json!({ "instance": "two", "key": "restart-pending", "args": [] })],
     );
@@ -3030,7 +3044,7 @@ async fn the_save_answers_an_instance_the_manager_cannot_read_as_not_converged()
     app.set_affected(&[], &[("default", "server-not-responding", &[])]);
     let rep = app.save_on(ALPHA, json!({ "ctx-size": "8192" })).await;
     rep.assert_saved(
-        &rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA),
+        &rev(MODELS, ON_CTX_8192, ALPHA),
         &[],
         &[json!({
             "instance": "default",
@@ -3114,7 +3128,7 @@ async fn save_the_gpu_distribution_keys_lands_in_the_section() {
         }),
     )
     .await
-    .assert_saved(&rev(&KEY_A, MODELS, ON_GPU, ALPHA), &[], &[]);
+    .assert_saved(&rev(MODELS, ON_GPU, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_GPU),
@@ -3217,7 +3231,7 @@ async fn save_a_gpu_distribution_value_the_manager_refuses_marks_its_control() {
         let rep = app
             .save(
                 ALPHA,
-                &save_body(&rev(&KEY_A, MODELS, case.file, ALPHA), case.body.clone()),
+                &save_body(&rev(MODELS, case.file, ALPHA), case.body.clone()),
                 Some(&cookie),
             )
             .await;
@@ -3310,7 +3324,7 @@ async fn save_n_cpu_moe_lands_in_the_section() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "n-cpu-moe": "24" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_NCPU, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_NCPU, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_NCPU),
@@ -3391,7 +3405,7 @@ async fn save_override_tensor_lands_in_the_section() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "override-tensor": "blk\\.0\\.=CPU" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_OVERRIDE, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_OVERRIDE, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_OVERRIDE),
@@ -3413,7 +3427,7 @@ async fn save_a_device_the_probe_does_not_know_is_saved() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "device": "ROCm7" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_DEVICE_ROCM7, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_DEVICE_ROCM7, ALPHA), &[], &[]);
     assert!(
         app.file_text(MODELS)
             .expect("models.ini")
@@ -3535,14 +3549,14 @@ temp = 0.7\r\n\
 #[tokio::test]
 async fn save_a_listed_model_writes_it_and_drops_the_hf_keys() {
     let app = app_holding(FILE_ON_HF, FILE_OFF);
-    let revision = rev(&KEY_A, MODELS, FILE_ON_HF, ALPHA);
+    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
     app.save_on_revision(
         ALPHA,
         &revision,
         json!({ "model": LISTED_MODEL, "hf-repo": null, "hf-file": null }),
     )
     .await
-    .assert_saved(&rev(&KEY_A, MODELS, ON_MODEL_LISTED, ALPHA), &[], &[]);
+    .assert_saved(&rev(MODELS, ON_MODEL_LISTED, ALPHA), &[], &[]);
     assert_eq!(
         app.file_text(MODELS).as_deref(),
         Some(ON_MODEL_LISTED),
@@ -3570,7 +3584,7 @@ async fn save_a_listed_repo_and_file_writes_both_and_drops_the_model() {
         "hf-file": REPO_FILE,
     }))
     .await
-    .assert_saved(&rev(&KEY_A, MODELS, ON_HF_SOURCE, ALPHA), &[], &[]);
+    .assert_saved(&rev(MODELS, ON_HF_SOURCE, ALPHA), &[], &[]);
     assert_eq!(
         app.app.file_text(MODELS).as_deref(),
         Some(ON_HF_SOURCE),
@@ -3645,7 +3659,7 @@ async fn m3b_review_d2_a_changed_repo_checks_the_unchanged_file_against_the_new_
         FILE_OFF,
         vec![(200, refs_json()), (200, other_tree_json())],
     );
-    let revision = rev(&KEY_A, MODELS, FILE_ON_HF, ALPHA);
+    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
     app.app
         .save_on_revision(
             ALPHA,
@@ -3683,7 +3697,7 @@ async fn m3b_review_d2_a_changed_repo_checks_the_unchanged_file_against_the_new_
 #[tokio::test]
 async fn m3b_review_d2_a_changed_repo_whose_listing_holds_the_file_saves() {
     let app = app_with_hf(FILE_ON_HF, FILE_OFF, hf_answers());
-    let revision = rev(&KEY_A, MODELS, FILE_ON_HF, ALPHA);
+    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
     app.app
         .save_on_revision(
             ALPHA,
@@ -3691,7 +3705,7 @@ async fn m3b_review_d2_a_changed_repo_whose_listing_holds_the_file_saves() {
             json!({ "model": null, "hf-repo": "n/r:Q8_0", "hf-file": REPO_FILE }),
         )
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_HF_REPO_OTHER, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_HF_REPO_OTHER, ALPHA), &[], &[]);
     assert_eq!(
         app.app.file_text(MODELS).as_deref(),
         Some(ON_HF_REPO_OTHER),
@@ -3731,7 +3745,7 @@ async fn save_an_invalid_repo_is_refused_and_fetches_nothing() {
 #[tokio::test]
 async fn save_with_both_sources_is_refused_with_nothing_written() {
     let app = app_holding(FILE_ON_HF, FILE_OFF);
-    let revision = rev(&KEY_A, MODELS, FILE_ON_HF, ALPHA);
+    let revision = rev(MODELS, FILE_ON_HF, ALPHA);
     app.save_on_revision(
         ALPHA,
         &revision,
@@ -3775,7 +3789,7 @@ async fn save_leaving_an_out_of_folder_model_untouched_saves() {
     let app = app_holding(FILE_ON, FILE_OFF);
     app.save_on(ALPHA, json!({ "ctx-size": "8192" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, ON_CTX_8192, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, ON_CTX_8192, ALPHA), &[], &[]);
     assert_eq!(app.file_text(MODELS).as_deref(), Some(ON_CTX_8192));
     assert!(
         !app.calls().iter().any(|call| call == "model-files"),
@@ -3843,7 +3857,7 @@ async fn save_a_changed_hf_file_while_hf_redirects_is_refused() {
 async fn v2d_a_save_that_does_not_send_the_name_keeps_it_on_disk() {
     let file = "[alpha]\r\ndisplay-name = Alpha tuned\r\nmodel = C:\\Models\\alpha.gguf\r\n";
     let app = app_holding(file, "");
-    let revision = rev(&KEY_A, MODELS, file, ALPHA);
+    let revision = rev(MODELS, file, ALPHA);
     let reply = app
         .save_on_revision(ALPHA, &revision, json!({ "ctx-size": "8192" }))
         .await;
@@ -3880,7 +3894,7 @@ async fn k2_a_listed_mmproj_saves() {
     let want = on_with(&format!("mmproj = {LISTED_MMPROJ}\r\n"));
     app.save_on(ALPHA, json!({ "mmproj": LISTED_MMPROJ }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, &want, ALPHA), &[], &[]);
     assert_eq!(app.file_text(MODELS).as_deref(), Some(want.as_str()));
 }
 
@@ -3921,7 +3935,7 @@ async fn k2_a_listed_model_draft_saves() {
     let want = on_with(&format!("model-draft = {LISTED_MMPROJ}\r\n"));
     app.save_on(ALPHA, json!({ "model-draft": LISTED_MMPROJ }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, &want, ALPHA), &[], &[]);
     assert_eq!(app.file_text(MODELS).as_deref(), Some(want.as_str()));
 }
 
@@ -3968,7 +3982,7 @@ async fn k2_a_listed_model_does_not_excuse_an_unlisted_mmproj() {
 async fn k2_an_untouched_out_of_folder_mmproj_and_draft_are_not_checked() {
     let held = on_with("mmproj = /hand/mm.gguf\r\nmodel-draft = /hand/d.gguf\r\n");
     let app = app_holding(&held, FILE_OFF);
-    let revision = rev(&KEY_A, MODELS, &held, ALPHA);
+    let revision = rev(MODELS, &held, ALPHA);
     let rep = app
         .save_on_revision(ALPHA, &revision, json!({ "ctx-size": "8192" }))
         .await;
@@ -4002,7 +4016,7 @@ async fn k3_a_listed_draft_quant_saves_from_the_cache() {
     let want = on_with("hf-repo-draft = o/r:Q4_K_M\r\n");
     app.save_alpha(json!({ "hf-repo-draft": "o/r:Q4_K_M" }))
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, &want, ALPHA), &[], &[]);
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
     assert_eq!(app.hf_asked().len(), warmed);
 }
@@ -4080,7 +4094,7 @@ async fn k4_switching_the_draft_source_with_the_other_key_null_saves() {
     let app = app_with_hf(&held, FILE_OFF, hf_answers());
     app.warm_hf().await;
     let want = on_with("hf-repo-draft = o/r:Q4_K_M\r\n");
-    let revision = rev(&KEY_A, MODELS, &held, ALPHA);
+    let revision = rev(MODELS, &held, ALPHA);
     app.app
         .save_on_revision(
             ALPHA,
@@ -4088,7 +4102,7 @@ async fn k4_switching_the_draft_source_with_the_other_key_null_saves() {
             json!({ "model-draft": null, "hf-repo-draft": "o/r:Q4_K_M" }),
         )
         .await
-        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+        .assert_saved(&rev(MODELS, &want, ALPHA), &[], &[]);
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
 }
 
@@ -4097,9 +4111,247 @@ async fn k4_switching_the_draft_source_with_the_other_key_null_saves() {
 async fn k4_a_hand_written_draft_pair_does_not_block_other_saves() {
     let held = on_with("model-draft = /hand/d.gguf\r\nhf-repo-draft = o/r:Q4_K_M\r\n");
     let app = app_holding(&held, FILE_OFF);
-    let revision = rev(&KEY_A, MODELS, &held, ALPHA);
+    let revision = rev(MODELS, &held, ALPHA);
     let rep = app
         .save_on_revision(ALPHA, &revision, json!({ "ctx-size": "8192" }))
         .await;
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+}
+
+// ── Defect 19d: two model profile pages open at once ───────────────────
+
+/// 19d.1: page A saves `[alpha]`; page B, which read `[Qwen]` before that save,
+/// saves its own edit of `[Qwen]` with the revision it read. B's section did not
+/// change, so the save is 200, and the file holds A's edit AND B's.
+#[tokio::test]
+async fn defect19d_1_a_save_of_another_section_after_a_save_is_applied_on_top() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    let cookie = app.sign_in().await;
+    let qwen_read = app.get("/api/profiles/model/Qwen", Some(&cookie)).await;
+    assert_eq!(qwen_read.status, StatusCode::OK, "{}", qwen_read.body);
+    let qwen_revision = qwen_read.json()["revision"]
+        .as_str()
+        .expect("a revision")
+        .to_string();
+
+    // Page A saves `[alpha]` with the revision it read.
+    let a = app
+        .save(
+            ALPHA,
+            &save_body(&alpha_revision(), json!({ "ctx-size": "8192" })),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(a.status, StatusCode::OK, "A saves: {}", a.body);
+
+    // Page B saves `[Qwen]` with the revision it read before A's save.
+    let b = app
+        .save(
+            QWEN,
+            &save_body(&qwen_revision, json!({ "temp": "0.5" })),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(
+        b.status,
+        StatusCode::OK,
+        "B's own section is unchanged, so B is saved: {} (calls {:?})",
+        b.body,
+        app.calls()
+    );
+    let text = app.file_text(MODELS).expect("models.ini");
+    assert!(text.contains("ctx-size = 8192"), "A's edit is kept: {text}");
+    assert!(text.contains("temp = 0.5"), "B's edit is applied: {text}");
+    assert!(
+        !text.contains("temp = 0.7"),
+        "B's old value is gone: {text}"
+    );
+}
+
+/// 19d.1b: a real conflict stays one. `[Qwen]` changed elsewhere after B read it
+/// (another writer, not page A): B's save is 409 `model-profile-changed-elsewhere`,
+/// and nothing is written.
+#[tokio::test]
+async fn defect19d_1b_a_section_changed_elsewhere_is_409_and_nothing_is_written() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    let cookie = app.sign_in().await;
+    let qwen_read = app.get("/api/profiles/model/Qwen", Some(&cookie)).await;
+    assert_eq!(qwen_read.status, StatusCode::OK, "{}", qwen_read.body);
+    let qwen_revision = qwen_read.json()["revision"]
+        .as_str()
+        .expect("a revision")
+        .to_string();
+
+    // Someone else edits `[Qwen]` in models.ini after B read it.
+    let elsewhere = FILE_ON.replace("temp = 0.7", "temp = 0.9");
+    app.live
+        .files
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(MODELS.to_string(), elsewhere.clone());
+
+    let b = app
+        .save(
+            QWEN,
+            &save_body(&qwen_revision, json!({ "temp": "0.5" })),
+            Some(&cookie),
+        )
+        .await;
+    b.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
+    assert!(app.no_write_asked(), "nothing written: {:?}", app.calls());
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(elsewhere.as_str()));
+}
+
+/// 19d.1c: page A's save lands between B's read and B's compare and swap, in
+/// another section. B's own section did not change, so the bff re-reads the
+/// file and applies B's edit on top: 200 with both edits, the write asked twice.
+/// Today the first compare and swap is refused and the save answers 409
+/// `model-profile-changed-elsewhere`.
+#[tokio::test]
+async fn defect19d_1c_a_compare_refused_for_another_section_is_retried_on_top() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    // The first compare and swap finds the file moved: page A's save, in `[alpha]`.
+    app.set_write_outcome_at(1, Outcome::Changed);
+    let cookie = app.sign_in().await;
+    let qwen_read = app.get("/api/profiles/model/Qwen", Some(&cookie)).await;
+    let qwen_revision = qwen_read.json()["revision"]
+        .as_str()
+        .expect("a revision")
+        .to_string();
+    let rep = app
+        .save(
+            QWEN,
+            &save_body(&qwen_revision, json!({ "temp": "0.5" })),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(
+        rep.status,
+        StatusCode::OK,
+        "B's section is unchanged, so B re-applies its edit: {} (writes {:?})",
+        rep.body,
+        app.writes().len()
+    );
+    assert!(app
+        .file_text(MODELS)
+        .expect("models.ini")
+        .contains("temp = 0.5"));
+}
+
+// ── B1 (ARCHITECTURE.md "Revisions that do not go stale on their own") ──
+
+/// B1 (1): the same section read through two routers with different keys has
+/// the same revision, so a bff restart (a new key) leaves an open page current.
+#[tokio::test]
+async fn defect19d_b1_1_the_section_revision_is_the_same_under_another_key() {
+    let under_a = app_holding(FILE_ON, FILE_OFF);
+    let under_b = app_holding_key_b(FILE_ON, FILE_OFF);
+    let read_a = under_a.read(QWEN).await;
+    let read_b = under_b.read(QWEN).await;
+    assert_eq!(read_a.status, StatusCode::OK, "{}", read_a.body);
+    assert_eq!(read_b.status, StatusCode::OK, "{}", read_b.body);
+    assert_eq!(
+        read_a.json()["revision"],
+        read_b.json()["revision"],
+        "the revision of [Qwen] does not depend on the router's key"
+    );
+}
+
+/// B1 (2): a second `Changed` after the one retry is 409
+/// `model-profile-changed-elsewhere`, two writes asked, nothing landed.
+#[tokio::test]
+async fn defect19d_b1_2_a_second_changed_is_409_after_one_retry() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.set_write_outcome(Outcome::Changed);
+    let cookie = app.sign_in().await;
+    let rep = app
+        .save(
+            ALPHA,
+            &save_body(&alpha_revision(), json!({ "ctx-size": "8192" })),
+            Some(&cookie),
+        )
+        .await;
+    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
+    assert_eq!(
+        app.writes().len(),
+        2,
+        "one retry: two compare-and-swap writes asked: {:?}",
+        app.calls()
+    );
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}
+
+/// B1 (3): `Changed`, and the re-read shows the page's OWN section changed by
+/// another writer: 409 `model-profile-changed-elsewhere`, one write asked. The
+/// other writer lands between the bff's read and the compare, while the write
+/// is parked at the manager.
+#[tokio::test]
+async fn defect19d_b1_3_a_changed_whose_own_section_moved_is_409_with_one_write() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.arm_write_gate();
+    let cookie = app.sign_in().await;
+    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
+    let save = app.save(ALPHA, &body, Some(&cookie));
+    let other_writer = async {
+        let deadline = Instant::now() + DEADLINE;
+        while app.writes_gated() < 1 {
+            assert!(Instant::now() < deadline, "the write never parked");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let moved = FILE_ON.replace("ctx-size = 4096", "ctx-size = 2048");
+        app.live
+            .files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(MODELS.to_string(), moved);
+        app.release_write_gate();
+    };
+    let (rep, ()) = tokio::join!(save, other_writer);
+    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
+    assert_eq!(
+        app.writes().len(),
+        1,
+        "own section changed: no retry, one write asked: {:?}",
+        app.calls()
+    );
+}
+
+/// B1 (4): `Unavailable` is not retried: a write asked and answered unavailable
+/// is the save's unknown outcome, 504 `client-timeout` (as
+/// `save_when_the_write_answers_unavailable_is_504`), one write.
+#[tokio::test]
+async fn defect19d_b1_4a_an_unavailable_write_is_not_retried() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.set_write_outcome(Outcome::Unavailable);
+    let cookie = app.sign_in().await;
+    let rep = app
+        .save(
+            ALPHA,
+            &save_body(&alpha_revision(), json!({ "ctx-size": "8192" })),
+            Some(&cookie),
+        )
+        .await;
+    rep.assert_error(StatusCode::GATEWAY_TIMEOUT, "client-timeout");
+    assert_eq!(app.writes().len(), 1, "not retried: {:?}", app.calls());
+}
+
+/// B1 (4): `Invalid` (the manager's check of the edited section) is not retried:
+/// the 422 answer, one write.
+#[tokio::test]
+async fn defect19d_b1_4b_an_invalid_write_is_not_retried() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.set_write_outcome(Outcome::Invalid {
+        key: "not-whole-number-in-range",
+        values: vec!["ctx-size".into(), "8192".into(), "0".into(), "1024".into()],
+    });
+    let cookie = app.sign_in().await;
+    let rep = app
+        .save(
+            ALPHA,
+            &save_body(&alpha_revision(), json!({ "ctx-size": "8192" })),
+            Some(&cookie),
+        )
+        .await;
+    assert_eq!(rep.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", rep.body);
+    assert_eq!(app.writes().len(), 1, "not retried: {:?}", app.calls());
 }

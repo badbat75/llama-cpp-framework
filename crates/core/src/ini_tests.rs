@@ -1136,3 +1136,48 @@ fn replace_key_on_a_missing_file_creates_it() {
     replace_key(&path, "Settings", "ImportedDisabled", "abc").unwrap();
     assert_eq!(read_section(&path, "Settings")["ImportedDisabled"], "abc");
 }
+
+/// Defect 19d (a): a save of one model profile's section, through the same
+/// text edits the bff uses, leaves the next section's text byte for byte. The
+/// file is the shape the app writes: a `; url = ` and a `; placement = ` comment
+/// above a header, blank lines between sections, CRLF endings.
+#[test]
+fn defect19d_a_save_of_one_section_leaves_the_next_section_text_alone() {
+    let before = "; The presets llama-server is offered.\r\n\
+[alpha]\r\n\
+model = /models/a.gguf\r\n\
+ctx-size = 4096 ; the context\r\n\
+\r\n\
+; url = https://example.org/qwen\r\n\
+; placement = the GPUs of the instance profile\r\n\
+[Qwen]\r\n\
+model = /models/q.gguf\r\n\
+temp = 0.7\r\n\
+\r\n\
+[mistral]\r\n\
+model = /models/m.gguf\r\n";
+    let next_before = text::section_text(before, "Qwen").expect("Qwen");
+    let saves: [(&str, &str, &str); 3] = [
+        // An existing key: rewritten in place.
+        ("alpha", "ctx-size", "8192"),
+        // A new key: appended to alpha's section, above the comments of Qwen.
+        ("alpha", "n-gpu-layers", "99"),
+        // The last section before Qwen is alpha; Qwen itself is the one whose text is read.
+        ("alpha", "model", "/models/a2.gguf"),
+    ];
+    for (section, key, value) in saves {
+        let after = text::set_key(before, section, key, value);
+        assert_ne!(after, before, "{section}.{key} was written");
+        assert_eq!(
+            text::section_text(&after, "Qwen").expect("Qwen"),
+            next_before,
+            "Qwen's text after {section}.{key} = {value}: {after:?}"
+        );
+    }
+    let removed = text::remove_key(before, "alpha", "ctx-size");
+    assert_eq!(
+        text::section_text(&removed, "Qwen").expect("Qwen"),
+        next_before,
+        "Qwen's text after removing alpha.ctx-size: {removed:?}"
+    );
+}
