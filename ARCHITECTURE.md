@@ -7290,6 +7290,85 @@ director's node settings (step 14: the director forwards these verbs unchanged t
    but `web.listen` and the gateway's switch need the password typed again at the save: more friction for the two changes that open a port
    to the LAN.
 
+## Revisions that do not go stale on their own (defect 19d, `PLAN.md` step 19): designed 2026-12-04, not built
+
+**What exists** (read 2026-12-04 at 8ccc6d6b). Three revisions guard the web saves:
+
+- the server file and a server profile: `server::revision`, SipHash-2-4 of the whole text under a 16-byte key `getrandom` draws at
+  each bff start (`crates/bff/src/lib.rs` `system_service`, `server.rs` `revision`), keyed so a revision is no offline oracle on
+  `OpencodeApiKey`, which the text holds (commit ddaa95fc, "Saving the server file from the web" above, option A; the user accepted
+  then one 409 and a Reload after a bff restart);
+- a model profile: `model_profiles.rs` `section_revision`, the same keyed hash over `<file> LF <section text>` ((a) above);
+- an instance profile entry: `instance_pool.rs` `revision`, an UNKEYED SHA-256 of the whole profile's own sections (IP4c).
+
+Found by the tester's red tests: (1) the model save maps the manager's compare-and-swap `Changed` to 409 with no second look
+(`model_profiles.rs` 289, the write at ~1395), though the page's own section may be untouched (another section saved between the
+bff's read and its write: `defect19d_1c`); (2) the entry's revision covers every entry of its profile, so saving one entry makes
+its sibling entries' pages 409 `stale-revision` (`defect19d_sibling_*`); (3) after a 409 the page can only drop its edits. A save
+of ANOTHER section in sequence leaves a section's revision alone (`defect19d_1`, and `pai-core`'s `defect19d_a`/`_b`, all green).
+
+The bff restart is not what makes a page 409 today: sessions are in memory (`session.rs` 83, "a restart signs everyone out"), the
+save checks the session first, so the next save after a restart is 401 and the page gives way to the sign-in (`App.tsx` `signedOut`,
+the edits unmounted). A per-start key matters only once a page outlives its session, which (3) may bring; the step's done-when asks
+for a revision that survives a restart anyway.
+
+**(a) The model profile revision.**
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. Unkeyed SHA-256 of the same input, `<file> LF <section text>`, lowercase hex** (as the entry's revision already is) | `sha2` is already the bff's (`instance_pool.rs`); one function changed; tests drop the key from their `rev` helper | A revision is a public function of the section's text. Every holder of one is a signed-in `pai` member who can read the whole file through the manager anyway; `models.ini` holds no withheld value (the Hugging Face token is the manager's account record, not a key of the pool). A hand-written secret key in a section would be guessable offline only from a leaked revision AND every other byte of the section, and only if it is short | **Chosen** |
+| B. Keep the key, persist it (Linux `StateDirectory=private-ai-bff` 0700, a 0600 file; Windows an MSI folder writable by `NT SERVICE\private-ai-bff` only) | New writable state for a service that has none (`ProtectSystem=strict`), packaging on two OSes, Windows CI-only, backups carry the key, a rotation story | None for the oracle; more to build and to get wrong than the leak it closes | Rejected for the model pool; the way to go for the server file if ever needed (below) |
+| C. The manager hashes (a verb answering a keyed revision with its own persistent key) | A new verb across D-Bus and the pipe (four files) and manager state | Same as B, one hop further | Rejected |
+
+The server file and the server profiles keep their per-start keyed revision: they hold `OpencodeApiKey`, and a restart already ends
+the session that could have saved them. When a page is made to outlive its session (the designer's call), B is the change for them;
+nothing before.
+
+**(b) One retry on `Changed`, in the bff.** On the manager's `Changed` (the whole file differs from the text the bff read), the save
+reads the file again ONCE, recomputes the revision of its own section (model profile) or entry (instance profile) on the fresh text,
+and: if it still equals the body's revision, applies the body's edits to the fresh text and runs the same checks and the same
+`WriteFileIfAs` / `SetInstanceProfileModelAs` once more; if not, 409 as today (a real conflict). A second `Changed` is 409: the bound
+is one retry, inside the save's existing write limit, so the user never waits longer than today. Safe because `Changed` means nothing
+was written (the compare is the first thing under the manager's `writing` lock, `service.rs` `write_file_if`), so the retry is a
+fresh write, not a replay; a limit that runs out before the retry's write is sent answers what a never-sent write answers (503), one
+that runs out after it is sent what a sent one answers (504). Rejected: a section-scoped compare-and-swap in the manager (a new verb
+in four files for a window of milliseconds the retry covers). The server file's save gets no retry: its revision is the whole file,
+so a `Changed` there is always a real conflict.
+
+**(c) A revision per instance profile entry.** The entry's GET and PUT use the SHA-256 of that entry's own bytes only (the profile id,
+the model id and the entry's keys in the file's order: `own_bytes` cut to one entry), so a sibling entry's save, a server profile
+switch and an added entry leave it alone. The entry PUT answers the entry's revision of the text read back after the write (as
+today). The profile page keeps its whole-profile revision: none of its writes carries one (`InstanceProfilePage.tsx` 200), so nothing
+compares it.
+
+**(d) What the page gets to rebase.** Nothing new on the wire: a 409 stays `{key, args}`. The page that wants to keep its edits reads
+the profile again (the GET it already makes), takes the fresh `revision` and the fresh values as its new base, and keeps the user's
+edits on top; a key the user edited that also changed elsewhere is the designer's to show. Rejected: the fresh document inside the
+409 (the model GET answers `usedBy`, `tags`, `engineAvailable`, which the save does not read: a second document builder on the write
+path, for one round trip saved).
+
+**Trust boundaries.** Unchanged: browser to bff (session cookie, same-origin guard), bff to manager as the signed-in user (`As`
+methods). The retry is the same principal's same write, judged again by every manager check; it can only land what the body asked on a
+section the page read unchanged. An attacker in the browser gains nothing: a revision now reveals a hash of text the same session
+already reads. What fails closed: a re-read that fails, a changed own section, a second `Changed`, each a 409 or the read's own error,
+nothing written.
+
+**Slices (each test first).**
+
+1. **B1, the model profile save (bff).** Unkeyed `section_revision`; the retry on `Changed`. Tests pin: the same section read through
+   two routers with different keys gives the same revision (the restart); `defect19d_1c` (one `Changed`, own section unchanged: 200,
+   both edits in the file, two writes asked); `Changed` twice: 409 `model-profile-changed-elsewhere`, two writes asked; `Changed` and
+   the re-read shows the own section changed: 409, one write asked; another failure (`Unavailable`, `Invalid`) is not retried;
+   `defect19d_1`, `_1b` and `pai-core`'s `defect19d_a`/`_b` stay green; the server read's revision still differs between two keys.
+2. **B2, the instance profile entry (bff).** The per-entry revision and the same retry. Tests pin: `defect19d_sibling_*`; an entry's
+   revision unchanged by a sibling's save and by a server switch, changed by an edit of its own keys; one `Changed` with the own entry
+   unchanged retried to 200, twice 409 `stale-revision`; the 200's revision equals the next GET's.
+3. **F1, the pages (web, after the designer's brief).** The model profile page and the entry page keep their edits after a 409 and
+   rebase on a fresh read; `fe/src/Defect19d.test.tsx` plus the brief's criteria.
+
+Docs after B2: `crates/bff/README.md` (the model revision is no longer keyed; the entry revision is per entry; the retry),
+`fe/briefs/api-contract.md`.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,

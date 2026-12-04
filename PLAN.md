@@ -130,13 +130,17 @@ windows rather than a grace in `save-slots` (a 30 s, then 120 s, grace proposed 
 
 Reported by the user after 38F's deploy, to fix right after DL1 (two more that day: Save not enabled after a Hugging Face pick on the create form, the expected state of a just-created profile, user; 19b, the tag suggestions left open after a confirm, closed 2026-12-04):
 - **19d.** (User, 2026-12-04; before 19c's K2, since it loses work.) Two model profile pages open at once:
-  once one saves, the other can no longer save and loses its unsaved edits. Each save checks its own
-  section's revision, but the whole `models.ini` text goes to the manager as a compare and swap, so (suspected, to confirm) a
-  save of another section makes it fail. Done when a save of one profile does not refuse a save of
-  another whose own section did not change (re-read and re-apply), a real conflict (the same section
-  changed elsewhere) keeps the page's edits on screen with the refusal, and the same holds for the
-  instance profile entry pages (`instance-profiles.ini`). Tester reproduces first; designer for the
-  conflict state if the page changes.
+  once one saved, the other's Save answered "changed elsewhere" (`model-profile-changed-elsewhere`) and
+  its edits could only be dropped. Not reproduced: a save of another section leaves a section's bytes
+  and revision alone, and a bff restart signs the user out (401, sessions in memory) rather than
+  answering 409. Found on the way, the likely cause: the bff answers 409 on the manager's
+  compare-and-swap `Changed` with no retry, even when the page's own section did not change. Also: an
+  instance profile entry's revision hashes the whole profile, so one entry's save stales its siblings;
+  after a 409 the page can only drop its edits. Design: ARCHITECTURE.md "Revisions that do not go stale
+  on their own" (unkeyed SHA-256 for the model profile revision, one retry on `Changed` for the model
+  and entry saves, a per-entry revision, the page rebasing on its own fresh GET). Slices: B1 (model
+  profile save), B2 (instance profile entry), F1 (both pages keep their edits; designer first). Red
+  tests already in the tree from the reproduction.
 - **19c.** (A requirement change, user 2026-12-04, replacing 13g's "mmproj local only".) When the main model
   comes from a Hugging Face repo, the MMProj and Draft model pickers offer that repo's own files. User's
   choices (questionnaire, same day): projector None means really none (`no-mmproj = true`); a free pick
