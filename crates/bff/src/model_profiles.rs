@@ -1101,6 +1101,23 @@ fn source_of(text: &str, id: &str) -> (Option<String>, Option<String>, Option<St
     )
 }
 
+/// One key of the section `id` of `text`, as `ini::parse_sections` reads it.
+fn file_key_of(text: &str, id: &str, key: &str) -> Option<String> {
+    let section = ini::text::section_text(text, id).unwrap_or_default();
+    ini::parse_sections(&section)
+        .into_iter()
+        .next()
+        .and_then(|section| section.keys.get(key).cloned())
+}
+
+/// The draft model's two keys of the section: `model-draft`, `hf-repo-draft`.
+fn drafts_of(text: &str, id: &str) -> (Option<String>, Option<String>) {
+    (
+        file_key_of(text, id, "model-draft"),
+        file_key_of(text, id, "hf-repo-draft"),
+    )
+}
+
 /// The node's model files, as the manager walks its one models folder, asked in
 /// a save over the connect its section was read with (slice M3b of "Choosing the
 /// model file on the web"): the paths the picker offers, the only ones a changed
@@ -1259,15 +1276,73 @@ pub(crate) async fn save(
             Some("model"),
         );
     }
+    // The draft model is one source too: a file or a repository, never both.
+    // Judged only when the body touches a draft key.
+    let draft_touched = edits
+        .iter()
+        .any(|(key, _)| key == "model-draft" || key == "hf-repo-draft");
+    if draft_touched {
+        let (draft_file, draft_repo) = drafts_of(&new_text, &id);
+        if draft_file.is_some() && draft_repo.is_some() {
+            return refused(
+                "model-profile-bad-source",
+                std::slice::from_ref(&id),
+                Some("model-draft"),
+            );
+        }
+    }
+    // The file keys the body changed, each a path the manager's one walk names.
+    let mut files: Vec<(&str, String)> = Vec::new();
     if src_model != was_model {
         if let Some(path) = src_model {
-            let listed = match list_models(&sessions, &session, Arc::clone(&client), timeout).await
-            {
-                Ok(listed) => listed,
-                Err(answer) => return *answer,
-            };
+            files.push(("model", path));
+        }
+    }
+    for key in ["mmproj", "model-draft"] {
+        let now = file_key_of(&new_text, &id, key);
+        if now != file_key_of(&text, &id, key) {
+            if let Some(path) = now {
+                files.push((key, path));
+            }
+        }
+    }
+    if !files.is_empty() {
+        let listed = match list_models(&sessions, &session, Arc::clone(&client), timeout).await {
+            Ok(listed) => listed,
+            Err(answer) => return *answer,
+        };
+        for (key, path) in files {
             if !listed.contains(&path) {
-                return refused("model-profile-model-not-listed", &[path], Some("model"));
+                return refused("model-profile-model-not-listed", &[path], Some(key));
+            }
+        }
+    }
+    // The draft repository: the id rule first (nothing fetched), then a
+    // candidate of the listing whose value names no file.
+    let (_, repo_now) = drafts_of(&new_text, &id);
+    let (_, repo_was) = drafts_of(&text, &id);
+    if repo_now != repo_was {
+        if let Some(sent) = repo_now {
+            let parsed = match pai_core::hf::parse_spec(&sent) {
+                Ok(parsed) => parsed,
+                Err(_) => {
+                    return refused(
+                        "hf-repo-invalid",
+                        std::slice::from_ref(&sent),
+                        Some("hf-repo-draft"),
+                    );
+                }
+            };
+            match hf::repo_is_listed(&hf, &parsed.repo, &sent).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    return refused(
+                        "model-profile-file-not-listed",
+                        &[parsed.repo.clone(), parsed.tag.unwrap_or_default()],
+                        Some("hf-repo-draft"),
+                    )
+                }
+                Err(refused) => return refused.save_response(),
             }
         }
     }

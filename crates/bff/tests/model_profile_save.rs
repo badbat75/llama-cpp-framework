@@ -1861,7 +1861,7 @@ async fn save_a_json_content_type_with_a_charset_is_served() {
 async fn save_key_outside_the_web_list_is_400_and_reaches_no_manager() {
     let app = app_holding(FILE_ON, FILE_OFF);
     for key in [
-        "mmproj", // the Assets card, not web-editable
+        "spec-type", // not web-editable yet
         "moe-cache-mib",
         "foo",            // a name no reader knows
         "CTX-SIZE",       // the right key, the wrong case
@@ -3857,4 +3857,249 @@ async fn v2d_a_save_that_does_not_send_the_name_keeps_it_on_disk() {
         text.contains("ctx-size = 8192\r\n"),
         "the edited key is written: {text:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 38K: the save takes `mmproj`, `model-draft` and `hf-repo-draft`
+// (ARCHITECTURE.md "(10) Searching Hugging Face and the optional file fields",
+// fe/briefs/38-file-pickers.md 38 K.1 to K.4)
+// ---------------------------------------------------------------------------
+
+/// [`FILE_ON`] with `extra` lines (each already ended by CRLF) added to
+/// `[alpha]` after its last real line.
+fn on_with(extra: &str) -> String {
+    let anchor = "n-gpu-layers = 99\r\n";
+    assert_eq!(FILE_ON.matches(anchor).count(), 1);
+    FILE_ON.replace(anchor, &format!("{anchor}{extra}"))
+}
+
+/// 38 K.1/K.2: a listed `mmproj` is written (the key was off the web before).
+#[tokio::test]
+async fn k2_a_listed_mmproj_saves() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    let want = on_with(&format!("mmproj = {LISTED_MMPROJ}\r\n"));
+    app.save_on(ALPHA, json!({ "mmproj": LISTED_MMPROJ }))
+        .await
+        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(want.as_str()));
+}
+
+/// 38 K.2: a `mmproj` the walk does not list is 422 naming the path, field the key.
+#[tokio::test]
+async fn k2_an_unlisted_mmproj_is_refused_with_nothing_written() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.save_on(ALPHA, json!({ "mmproj": "/somewhere/mm.gguf" }))
+        .await
+        .assert_refused(
+            "model-profile-model-not-listed",
+            &["/somewhere/mm.gguf"],
+            "mmproj",
+        );
+    assert!(app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}
+
+/// 38 K.2: the same for `model-draft`, field `model-draft`.
+#[tokio::test]
+async fn k2_an_unlisted_model_draft_is_refused_with_nothing_written() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.save_on(ALPHA, json!({ "model-draft": "/somewhere/d.gguf" }))
+        .await
+        .assert_refused(
+            "model-profile-model-not-listed",
+            &["/somewhere/d.gguf"],
+            "model-draft",
+        );
+    assert!(app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}
+
+/// 38 K.2: a listed `model-draft` saves.
+#[tokio::test]
+async fn k2_a_listed_model_draft_saves() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    let want = on_with(&format!("model-draft = {LISTED_MMPROJ}\r\n"));
+    app.save_on(ALPHA, json!({ "model-draft": LISTED_MMPROJ }))
+        .await
+        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(want.as_str()));
+}
+
+/// 38 K.2: `model`, `mmproj` and `model-draft` all changed ask the manager's
+/// walk once, and the save lands.
+#[tokio::test]
+async fn k2_three_changed_file_keys_ask_the_walk_once() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    let rep = app
+        .save_on(
+            ALPHA,
+            json!({
+                "model": LISTED_MODEL,
+                "mmproj": LISTED_MMPROJ,
+                "model-draft": LISTED_MMPROJ,
+            }),
+        )
+        .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let walks = app.calls().iter().filter(|c| *c == "model-files").count();
+    assert_eq!(walks, 1, "one walk per save: {:?}", app.calls());
+}
+
+/// 38 K.2: with `model` listed and `mmproj` not, the refusal names the mmproj.
+#[tokio::test]
+async fn k2_a_listed_model_does_not_excuse_an_unlisted_mmproj() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.save_on(
+        ALPHA,
+        json!({ "model": LISTED_MODEL, "mmproj": "/somewhere/mm.gguf" }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-model-not-listed",
+        &["/somewhere/mm.gguf"],
+        "mmproj",
+    );
+    assert!(app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 38 K.2: a `mmproj` and a `model-draft` the body leaves alone are not
+/// checked: a hand-written path stays saveable and the walk is not asked.
+#[tokio::test]
+async fn k2_an_untouched_out_of_folder_mmproj_and_draft_are_not_checked() {
+    let held = on_with("mmproj = /hand/mm.gguf\r\nmodel-draft = /hand/d.gguf\r\n");
+    let app = app_holding(&held, FILE_OFF);
+    let revision = rev(&KEY_A, MODELS, &held, ALPHA);
+    let rep = app
+        .save_on_revision(ALPHA, &revision, json!({ "ctx-size": "8192" }))
+        .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert!(
+        !app.calls().iter().any(|c| c == "model-files"),
+        "{:?}",
+        app.calls()
+    );
+}
+
+/// 38 K.3: a draft repo that fails `parse_spec` is 422 `hf-repo-invalid`,
+/// field `hf-repo-draft`, with nothing fetched.
+#[tokio::test]
+async fn k3_an_invalid_draft_repo_is_refused_and_fetches_nothing() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.save_alpha(json!({ "hf-repo-draft": "not-a-repo" }))
+        .await
+        .assert_refused("hf-repo-invalid", &["not-a-repo"], "hf-repo-draft");
+    assert!(app.hf_asked().is_empty(), "{:?}", app.hf_asked());
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 38 K.3: a draft quant of the listing (a candidate with no `hf-file`) saves
+/// from the warm cache, Hugging Face asked for nothing more.
+#[tokio::test]
+async fn k3_a_listed_draft_quant_saves_from_the_cache() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.warm_hf().await;
+    let warmed = app.hf_asked().len();
+    let want = on_with("hf-repo-draft = o/r:Q4_K_M\r\n");
+    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q4_K_M" }))
+        .await
+        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
+    assert_eq!(app.hf_asked().len(), warmed);
+}
+
+/// 38 K.3: a tag naming no candidate is 422 `model-profile-file-not-listed`
+/// `[repo, tag]`, field `hf-repo-draft`.
+#[tokio::test]
+async fn k3_an_unlisted_draft_tag_is_refused_with_nothing_written() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q8_0" }))
+        .await
+        .assert_refused(
+            "model-profile-file-not-listed",
+            &[REPO, "Q8_0"],
+            "hf-repo-draft",
+        );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}
+
+/// 38 K.3: a tag shared by two files has an `hf-file` in its listing value, so
+/// the repo key alone does not name it: refused the same way.
+#[tokio::test]
+async fn k3_a_draft_tag_shared_by_two_files_is_refused() {
+    let tree = json!([
+        {"type": "file", "path": "a-Q4_K_M.gguf",
+         "lfs": {"oid": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "size": 1000}},
+        {"type": "file", "path": "b-Q4_K_M.gguf",
+         "lfs": {"oid": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", "size": 1000}}
+    ])
+    .to_string();
+    let app = app_with_hf(FILE_ON, FILE_OFF, vec![(200, refs_json()), (200, tree)]);
+    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q4_K_M" }))
+        .await
+        .assert_refused(
+            "model-profile-file-not-listed",
+            &[REPO, "Q4_K_M"],
+            "hf-repo-draft",
+        );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 38 K.3: Hugging Face unreachable answers the listing's key at 503, nothing written.
+#[tokio::test]
+async fn k3_a_draft_repo_while_hf_is_unreachable_is_503() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.fetch.fail_next(1);
+    app.save_alpha(json!({ "hf-repo-draft": "o/r:Q4_K_M" }))
+        .await
+        .assert_error(StatusCode::SERVICE_UNAVAILABLE, "hf-unreachable");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 38 K.4: both draft keys set by one save is 422 `model-profile-bad-source`
+/// naming the profile, field `model-draft`, before anything is written.
+#[tokio::test]
+async fn k4_both_draft_sources_in_one_save_are_refused() {
+    let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    app.warm_hf().await;
+    app.save_alpha(json!({
+        "model-draft": LISTED_MMPROJ,
+        "hf-repo-draft": "o/r:Q4_K_M",
+    }))
+    .await
+    .assert_refused("model-profile-bad-source", &[ALPHA], "model-draft");
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(FILE_ON));
+}
+
+/// 38 K.4: a section holding a draft file, the save setting the repo and
+/// sending the file `null`, leaves one source (the file line is dropped).
+#[tokio::test]
+async fn k4_switching_the_draft_source_with_the_other_key_null_saves() {
+    let held = on_with(&format!("model-draft = {LISTED_MMPROJ}\r\n"));
+    let app = app_with_hf(&held, FILE_OFF, hf_answers());
+    app.warm_hf().await;
+    let want = on_with("hf-repo-draft = o/r:Q4_K_M\r\n");
+    let revision = rev(&KEY_A, MODELS, &held, ALPHA);
+    app.app
+        .save_on_revision(
+            ALPHA,
+            &revision,
+            json!({ "model-draft": null, "hf-repo-draft": "o/r:Q4_K_M" }),
+        )
+        .await
+        .assert_saved(&rev(&KEY_A, MODELS, &want, ALPHA), &[], &[]);
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
+}
+
+/// 38 K.4: a hand-written pair does not block a save that touches neither draft key.
+#[tokio::test]
+async fn k4_a_hand_written_draft_pair_does_not_block_other_saves() {
+    let held = on_with("model-draft = /hand/d.gguf\r\nhf-repo-draft = o/r:Q4_K_M\r\n");
+    let app = app_holding(&held, FILE_OFF);
+    let revision = rev(&KEY_A, MODELS, &held, ALPHA);
+    let rep = app
+        .save_on_revision(ALPHA, &revision, json!({ "ctx-size": "8192" }))
+        .await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
 }

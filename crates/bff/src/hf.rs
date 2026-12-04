@@ -695,6 +695,25 @@ pub(crate) async fn file_is_listed(hf: &Arc<Hf>, repo: &str, file: &str) -> Resu
     Ok(tree.files.iter().any(|kept| kept.path == file))
 }
 
+/// The save's check of a `hf-repo-draft`: `true` when `sent` is the `hf-repo`
+/// value of a candidate of `repo`'s listing that needs no `hf-file`, read through
+/// this cache. A tag naming no candidate is `false`, as is a shared tag.
+pub(crate) async fn repo_is_listed(hf: &Arc<Hf>, repo: &str, sent: &str) -> Result<bool, Refused> {
+    let tree = hf.tree(repo).await?;
+    let Ok(spec) = pai_core::hf::parse_spec(repo) else {
+        return Ok(false);
+    };
+    let doc = match document(&tree, &spec) {
+        Ok(doc) => doc,
+        Err(_) => return Ok(false),
+    };
+    Ok(doc["files"].as_array().is_some_and(|files| {
+        files
+            .iter()
+            .any(|file| file["value"]["hf-repo"] == sent && file["value"].get("hf-file").is_none())
+    }))
+}
+
 /// The answer to `GET /api/hf/files?repo=<id>`: 401 `session-required` with
 /// no live session and nothing fetched (an anonymous visitor cannot make the
 /// node call out); 400 `hf-repo-invalid` for an id `parse_spec` refuses, also

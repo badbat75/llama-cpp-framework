@@ -177,6 +177,8 @@ pub struct ModelProfile {
     // forced to the layer split even under an inherited `split-mode = tensor`.
     // Up to v0.4.0 the key had to be written for the pin to reach the draft.
     pub model_draft: String,
+    // The draft model's Hugging Face repository (--hf-repo-draft).
+    pub hf_repo_draft: String,
     pub spec_type: String,
     pub spec_draft_n_max: Option<i32>,
     /// Confidence floor for drafted tokens (--spec-draft-p-min, alias
@@ -699,6 +701,7 @@ impl Default for ModelProfile {
             image_min_tokens: None,
             image_max_tokens: None,
             model_draft: String::new(),
+            hf_repo_draft: String::new(),
             spec_type: String::new(),
             spec_draft_n_max: None,
             spec_draft_p_min: None,
@@ -805,6 +808,7 @@ impl ModelProfile {
             image_min_tokens: k.get("image-min-tokens").and_then(|v| ini::parse_int(v)),
             image_max_tokens: k.get("image-max-tokens").and_then(|v| ini::parse_int(v)),
             model_draft: get("model-draft"),
+            hf_repo_draft: get("hf-repo-draft"),
             spec_type: get("spec-type"),
             spec_draft_n_max: k.get("spec-draft-n-max").and_then(|v| ini::parse_int(v)),
             spec_draft_p_min: k.get("spec-draft-p-min").and_then(|v| ini::parse_float(v)),
@@ -1863,6 +1867,7 @@ pub fn render_section(p: &ModelProfile) -> String {
     emit_i32(&mut out, "image-min-tokens", p.image_min_tokens);
     emit_i32(&mut out, "image-max-tokens", p.image_max_tokens);
     emit_str(&mut out, "model-draft", &p.model_draft);
+    emit_str(&mut out, "hf-repo-draft", &p.hf_repo_draft);
 
     out.push_str("\r\n; Speculative decoding / Multi-Token Prediction / DFlash\r\n");
     out.push_str("; spec-type pairs model-draft with a speculator: draft-mtp (MTP head),\r\n");

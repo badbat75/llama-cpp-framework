@@ -758,6 +758,7 @@ fn full_model_profile() -> ModelProfile {
         image_min_tokens: Some(1024),
         image_max_tokens: Some(2048),
         model_draft: r"E:\dflashs\model-dflash.gguf".into(),
+        hf_repo_draft: "org/draft-repo:Q4_K_M".into(),
         spec_type: "draft-dflash".into(),
         spec_draft_n_max: Some(15),
         spec_draft_p_min: Some(0.35),

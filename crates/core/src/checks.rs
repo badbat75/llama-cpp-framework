@@ -349,6 +349,10 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
     "model",
     "hf-repo",
     "hf-file",
+    // The Assets card's file picks and the draft's repository.
+    "mmproj",
+    "model-draft",
+    "hf-repo-draft",
     // Resource and context card.
     "ctx-size",
     "parallel",
@@ -439,9 +443,6 @@ pub const WEB_MODEL_PROFILE_KEYS: &[&str] = &[
 /// key here is refused like an unknown one. A slice that enables one moves the key
 /// to [`WEB_MODEL_PROFILE_KEYS`], in the same commit as its control.
 pub const MODEL_PROFILE_KEYS_NOT_ON_WEB: &[&str] = &[
-    // The Assets card's file picks, until it exists.
-    "mmproj",
-    "model-draft",
     "spec-type",
     // The MoE keys: they need the model's facts.
     "moe-cache-mib",
@@ -516,6 +517,8 @@ pub const MODEL_PROFILE_STAY_KEYS: &[&str] = &[
     "mmproj",
     // The draft model file: what is loaded, not where.
     "model-draft",
+    // The draft model's repository: what is loaded, not where.
+    "hf-repo-draft",
     // Sampling overrides card: the model's voice, the same in every instance.
     "temp",
     "top-k",
@@ -598,7 +601,7 @@ pub fn model_profile_int_range(key: &str) -> Option<RangeInclusive<i32>> {
 /// The model profile keys whose value is free text: a `;` or `#` in one would be cut
 /// off as an inline comment on reload, here and by llama-server alike. `hf-repo`
 /// and `hf-file` carry a repository and a file name, so they are here too.
-const MODEL_PROFILE_TEXT_KEYS: [&str; 9] = [
+const MODEL_PROFILE_TEXT_KEYS: [&str; 10] = [
     "model",
     "mmproj",
     "model-draft",
@@ -608,6 +611,7 @@ const MODEL_PROFILE_TEXT_KEYS: [&str; 9] = [
     "fit-target",
     "hf-repo",
     "hf-file",
+    "hf-repo-draft",
 ];
 
 /// The server.ini keys whose value is free text (paths, a URL, a key, the GPU

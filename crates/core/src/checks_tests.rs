@@ -840,6 +840,40 @@ fn hf_repo_and_hf_file_take_no_comment_marker() {
     }
 }
 
+/// 38 K.1 and K.5: `mmproj` and `model-draft` are web keys, `hf-repo-draft`
+/// is a web key that stays in the model profile.
+#[test]
+fn k1_the_draft_and_projector_keys_are_on_the_web_and_stay() {
+    for key in ["mmproj", "model-draft", "hf-repo-draft"] {
+        assert!(
+            WEB_MODEL_PROFILE_KEYS.contains(&key),
+            "{key} not on the web"
+        );
+        assert!(
+            !MODEL_PROFILE_KEYS_NOT_ON_WEB.contains(&key),
+            "{key} still listed as off the web"
+        );
+        assert!(
+            MODEL_PROFILE_STAY_KEYS.contains(&key),
+            "{key} not a stay key"
+        );
+    }
+}
+
+/// 38 K.5: `hf-repo-draft` takes no comment marker.
+#[test]
+fn k5_hf_repo_draft_takes_no_comment_marker() {
+    for hostile in ["org/d#q8", "org/d;q8"] {
+        assert_eq!(
+            model_profiles(&format!(
+                "[m]\nmodel = /m.gguf\nhf-repo-draft = {hostile}\n"
+            )),
+            Err(refusal("comment-markers", &["hf-repo-draft"])),
+            "{hostile:?}"
+        );
+    }
+}
+
 /// The keys of the two new model profile verbs (MP1, `ARCHITECTURE.md`
 /// "Errors and keys"): each is a keyed `Invalid` refusal, a key of [`KEYS`],
 /// in BOTH strings files with as many placeholders as the verb passes, and
@@ -1245,7 +1279,8 @@ fn web_model_profile_keys_exclude_the_four_and_hold_the_named_ones() {
     // `override_tensor_is_on_the_web`; `model` with M3b of "Choosing the
     // model file on the web", pinned by
     // `the_model_source_keys_are_on_the_web`).
-    for key in ["mmproj", "model-draft", "spec-type", "moe-cache-mib"] {
+    // `mmproj` and `model-draft` moved with 38K (38 K.1: `k1_...`).
+    for key in ["spec-type", "moe-cache-mib"] {
         assert!(
             !WEB_MODEL_PROFILE_KEYS.contains(&key),
             "{key} is the configurator's to write, not the web's"
