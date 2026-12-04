@@ -12,8 +12,8 @@ Criteria are numbered **38 X.n**; test names cite them so (`38 B.4`). No `38 ` i
 
 | Sub-slice | Criteria | Holds | Needs |
 |---|---|---|---|
-| **38H** (bff) | 38 H.1 to 38 H.10 | `GET /api/hf/search` | the architect's check (section 5) |
-| **38K** (bff, core) | 38 K.1 to 38 K.7 | the save takes `mmproj`, `model-draft`, `hf-repo-draft` | the architect's check (section 5) |
+| **38H** (bff) | 38 H.1 to 38 H.10 | `GET /api/hf/search` | nothing: checked by the architect, `ARCHITECTURE.md` (10) |
+| **38K** (bff, core, app) | 38 K.1 to 38 K.7 | the save takes `mmproj`, `model-draft`, `hf-repo-draft` | nothing: checked by the architect, `ARCHITECTURE.md` (10) |
 | **38B** | 38 B.1 to 38 B.12 | the Browse dialog, on the main model field (create form and Assets card) | nothing: the folder read is served |
 | **38S** | 38 S.1 to 38 S.12 | the Search dialog, on the main model's Hugging Face choice | 38H (the tester stubs section 5's shape meanwhile) |
 | **38F** | 38 F.1 to 38 F.11 | the projector and the draft model as editable fields with the same picker | 38K, 38B, 38S |
@@ -51,11 +51,14 @@ sections 0 to 4 and its own criteria.
   `classify_input`: a text `parse_spec` accepts is a repo, not a query; `parse_query`: trimmed, spaces
   folded, at most 200 characters, no control character. It lives in `pai-app`, which `pai-bff` does not
   link.
-- **llama.cpp's keys** (`common/arg.cpp` on master, read 2026-12-04,
-  https://github.com/ggml-org/llama.cpp/blob/master/common/arg.cpp): `--hf-repo` "mmproj is also
+- **llama.cpp's keys** (`common/arg.cpp` at the release tag **v1.1.0**, the engine's clone, as
+  `ARCHITECTURE.md` "(10) Searching Hugging Face and the optional file fields" reads it): `--hf-repo` "mmproj is also
   downloaded automatically if available. to disable, add --no-mmproj"; `--mmproj` "note: if -hf is used,
   this argument can be omitted"; `--mmproj-url URL`; `--hf-repo-draft` (`-hfd`) "Same as --hf-repo, but
-  for the draft model", with **no** `--hf-file-draft`; `--model-draft FNAME`.
+  for the draft model" (alias of `--spec-draft-hf`), with **no** `--hf-file-draft`; `--model-draft FNAME`
+  (alias of `--spec-draft-model`) sets the draft's path **and** its `hf_file`, "used if --spec-draft-hf is
+  set" (`arg.cpp` 4336 to 4342). Every spelling of an option, dashes removed, is a `--models-preset` key
+  (`common/preset.cpp` 251 to 261), so `mmproj`, `model-draft` and `hf-repo-draft` are accepted keys.
 - **The Hugging Face search API**, measured 2026-12-04 with curl against huggingface.co (the list route
   is not in the Hub's OpenAPI file, https://huggingface.co/.well-known/openapi.json, so this is a real run,
   not a documented contract): `sort=downloads`, `likes`, `lastModified` and `trendingScore` each answer
@@ -76,7 +79,8 @@ sections 0 to 4 and its own criteria.
    **Browse** button after its combobox; each Hugging Face choice gets a **Search Hugging Face** button
    after Show quants. The combobox and the repo field stay: typing part of a known name, or pasting a
    repo address, is still the fastest path (two clicks fewer than a dialog); the dialogs are for looking.
-   Better than replacing the combobox: no test of 22P is lost and keyboard users keep the quick path.
+   Better than replacing the combobox: no test of 22P is lost and keyboard users keep the quick path
+   (user, 2026-12-04: keep the typing fields beside the dialogs).
 2. **What each kind lists, and what a pick writes.**
 
    | Kind | Folder files offered | Hugging Face | Keys a pick writes |
@@ -86,11 +90,13 @@ sections 0 to 4 and its own criteria.
    | `mmproj` | names holding `mmproj` | **no** (below) | `mmproj` |
 
    A draft quant whose `value` carries `hf-file` (several files share its tag) is shown disabled with
-   the reason `hf-quant-draft-ambiguous`: llama.cpp has no `--hf-file-draft` (section 0), so the pick
-   could not be written. The projector has no Hugging Face search: llama.cpp has no repo key for it, and
+   the reason `hf-quant-draft-ambiguous`: here a repo draft is named by its tag alone. llama.cpp has no
+   `--hf-file-draft`; `model-draft` doubles as the draft's `hf_file` when a draft repo is set (section 0),
+   but one key with two meanings would also fail the walk check of `model-draft` (38 K.2), so the web
+   never writes that pair (38 K.4) and the ambiguous quant stays disabled. The projector has no Hugging Face search: llama.cpp has no repo key for it, and
    with a Hugging Face main model it downloads the repo's projector by itself (section 0). Its field says
    so when the main model is a repo (`mmproj-from-repo`, naming `sidecars.mmproj` when the listing gave
-   one). `--mmproj-url` would allow it; left out (question 2).
+   one). `--mmproj-url` would allow it; left out (user, 2026-12-04: the projector is local only).
 3. **The projector and the draft model are optional.** Their picker adds a first choice **None**
    (`model-source-none`), checked when the profile names neither key; saving None removes the keys
    (`mmproj`; `model-draft` and `hf-repo-draft`). The main model has no None (a profile needs a model,
@@ -105,15 +111,17 @@ sections 0 to 4 and its own criteria.
 5. **The Search dialog has two steps in one dialog**: results, then the chosen repo's quants, with
    **Back** between them; Choose closes it. One dialog, not two stacked, so Escape always means "leave
    with nothing changed" and the focus has one place to return to. Text that `parse_spec` accepts
-   (`owner/name`, a huggingface.co address) skips the search and opens step 2 at once, as `pai`'s
-   `classify_input` does.
+   (`owner/name`, a huggingface.co address) skips the result list and opens step 2 at once, as `pai`'s
+   `classify_input` does: the bff judges it (38 H.1 `spec`, nothing fetched), so the page holds no
+   copy of the repo rule for the query.
 6. **The sort is a select of three** (Most downloaded, Most liked, Recently updated), sent with the
    query. Changing it while results show searches again, **500 ms after the last change** (a closed
    `select` fires `change` on each arrow key: designer playbook), the answer of an older search dropped.
    Server-side sort, not a re-sort of 30 rows in the page: the top 30 by likes is a different set.
 7. **30 results, no paging.** The bff asks Hugging Face for 31 and answers `more: true` when it got 31:
    the page then says to add words. Paging through HF's cursor would pass a remote token through the
-   browser for little: a search that needs page 2 needs better words. Matches `pai`'s `SEARCH_LIMIT`.
+   browser for little: a search that needs page 2 needs better words. Matches `pai`'s `SEARCH_LIMIT`
+   (user, 2026-12-04: 30 results, no paging).
 8. **The dialogs keep their state for the page's life**: reopening Search shows the last query, sort,
    results and step; reopening Browse keeps its filter. A session that ends closes the dialog and the
    field shows its sign-in line (22P's); after signing in, the reopened dialog still holds the query
@@ -196,9 +204,9 @@ sections 0 to 4 and its own criteria.
 **Search.**
 - Focus on open: the query (step 1), or the step 2 heading when it reopens there.
 - Search with an empty query: the field error `field-error-search-empty` under the query, focus stays
-  ([3.3.1](https://www.w3.org/TR/WCAG22/#error-identification)). A text `repoOf` accepts goes to step 2
-  (decision 5). Otherwise `GET /api/hf/search?q=&sort=`; Search `aria-disabled` while it runs, a second
-  press ignored.
+  ([3.3.1](https://www.w3.org/TR/WCAG22/#error-identification)). Otherwise `GET /api/hf/search?q=&sort=`;
+  Search `aria-disabled` while it runs, a second press ignored. An answer whose `spec` is set opens step
+  2 on that repo (decision 5).
 - Step 1 states (status line, polite): idle `hf-search-idle`; running `hf-search-running` naming the
   query; done `hf-search-count` / `hf-search-count-one`, and `hf-search-more` when `more`; nothing
   `hf-search-none`. Refusals in the alert (`role="alert"`), focus on the query:
@@ -273,7 +281,7 @@ the dialogs get their own `dialog-cancel`.
 | `mmproj-from-repo` | `With a Hugging Face model, llama.cpp downloads the repo's projector by itself ({0}), so this can stay None.` |
 | `mmproj-from-repo-unnamed` | `With a Hugging Face model, llama.cpp downloads the repo's projector by itself when it has one, so this can stay None.` |
 | `api-hf-search-invalid` | `The search must be 1 to 200 characters, with no control characters.` |
-| `api-hf-rate-limited` | `Hugging Face is limiting this machine's requests. Try again in a few minutes.` (`pai`'s `hf-rate-limited` says "retry in a minute"; HF's window is 300 s, section 0) |
+| `api-hf-rate-limited` | `Too many searches have reached Hugging Face from this machine. Try again in a few minutes.` (both the node's window of 38 H.7 and HF's own 429; `pai`'s `hf-rate-limited` says "retry in a minute", but both windows are 300 s) |
 
 `+N` after the quant tags is a number, written by the code, not a key (`AGENTS.md` "Key conventions").
 Labels of 38F: the Assets card's existing `MMProj` and `model-profile-draft-model`
@@ -284,12 +292,15 @@ Labels of 38F: the Assets card's existing `MMProj` and `model-profile-draft-mode
 **38H, `GET /api/hf/search?q=<text>&sort=downloads|likes|updated`**, behind a session like
 `/api/hf/files`:
 
-1. **38 H.1** 200 `{"query", "sort", "more": bool, "repos": [{"repo", "downloads", "likes", "updated",
-   "gated": bool, "params": n|null, "kind": "moe"|"dense"|null, "quants": [tag...], "mmproj": bool}]}`,
-   in Hugging Face's order, at most 30.
+1. **38 H.1** 200 `{"query", "sort", "spec": string|null, "more": bool, "repos": [{"repo", "downloads",
+   "likes", "updated": string|null, "gated": bool, "params": n|null, "kind": "moe"|"dense"|null,
+   "quants": [tag...], "mmproj": bool}]}`, in Hugging Face's order, at most 30. `updated` is the RFC 3339
+   time Hugging Face gave, `null` when it does not parse as one. A `q` that `parse_spec` accepts answers
+   `"spec": "<owner>/<name>"`, `repos` empty, nothing fetched; every other answer has `"spec": null`.
 2. **38 H.2** One request: `api/models?search=<q>&filter=gguf&sort=<downloads|likes|lastModified>&
-   direction=-1&limit=31&expand[]=downloads,likes,lastModified,gated,siblings,gguf` (brackets
-   percent-encoded), from the fixed endpoint; `more` is 31 rows got, the 31st dropped.
+   direction=-1&limit=31` with one `expand%5B%5D=<field>` per field (`downloads`, `likes`, `lastModified`,
+   `gated`, `siblings`, `gguf`; no `private`, since no token is sent), as `pai`'s `search_url` sends them,
+   from the fixed endpoint; `q` percent-encoded byte by byte; `more` is 31 rows got, the 31st dropped.
 3. **38 H.3** `q` held to `pai`'s `parse_query` rule (trimmed, spaces folded, 1 to 200 characters, no
    control character) and `sort` to the three words; else 400 `hf-search-invalid`, nothing fetched.
 4. **38 H.4** Every row's `id` held to `valid_repo_id`, a row that fails dropped (the remote's data).
@@ -297,40 +308,48 @@ Labels of 38F: the Assets card's existing `MMProj` and `model-profile-draft-mode
    20 s total, 16 MiB; the whole read on `HF_TIMEOUT`.
 6. **38 H.6** **No token** (preference: the node's token is scoped to gated repos and adds no result;
    an invalid token is ignored by this endpoint, `hf.rs` header), so no 401 path.
-7. **38 H.7** Cache per `(q, sort)` 10 min, a small cap (proposal 32); at most 2 searches at once,
-   apart from the 2 listings (a search must not block the quant read that follows it): the third 429
-   `hf-busy`.
-8. **38 H.8** HF 429 is 429 `hf-rate-limited`; no answer 504 `hf-unreachable`; not JSON, not an array,
+7. **38 H.7** A cache of the answered rows per `(q, sort)`, 10 min, 32 entries; at most 2 searches at
+   once, apart from the 2 listings (a search must not block the quant read that follows it); and a
+   node-wide window of **100 searches per 300 s** that reach Hugging Face (cache hits not counted),
+   leaving the node's per-IP budget of 500 calls room for listings.
+8. **38 H.8** The 101st search in the window is 429 `hf-rate-limited`, nothing fetched; a third
+   concurrent search 429 `hf-busy`; HF's own 429 is 429 `hf-rate-limited`; no answer 504 `hf-unreachable`; not JSON, not an array,
    over the cap 502 `hf-bad-answer`; no curl 503 `hf-tool-missing`; no session 401, nothing fetched.
 9. **38 H.9** The search code moves from `pai-app` to `pai_core::hf` (`search_url`, `hits_from_search`,
    `quants_of`, `model_kind`, `parse_query`): the bff links `pai-core` only (designer playbook).
 10. **38 H.10** `crates/bff/README.md` and `fe/briefs/api-contract.md` name the route.
 
-The architect checks: the trust boundary is the listing's (a browser text reaching a URL query string,
-encoded; the answer is remote data held to `valid_repo_id`); whether `gguf` is worth 5x the bytes for
-the marker (319 KB against 58 KB, section 0; dropping it drops `params` and `kind`); the separate
-concurrency pool; HF's 500 per 300 s budget shared by every administrator of the node.
+Checked by the architect (`ARCHITECTURE.md` "(10) Searching Hugging Face and the optional file
+fields"): the trust boundary is the listing's, the search answer display only (a pick goes through
+`/api/hf/files` and the save's check); `gguf` kept for `params` and `kind`; the separate pool and the
+node-wide window as above.
 
 **38K, the save takes the two optional file fields** (`crates/core/src/checks.rs`,
 `fe/briefs/api-contract.md` "Accepted keys"):
 
 1. **38 K.1** `mmproj` and `model-draft` move from `MODEL_PROFILE_KEYS_NOT_ON_WEB` to
-   `WEB_MODEL_PROFILE_KEYS`; `hf-repo-draft` joins `WEB_MODEL_PROFILE_KEYS` (a new key: the writer
-   schema's union test names it).
-2. **38 K.2** A `mmproj` or `model-draft` the body changed must be a row of the models walk, as `model`
-   is: else 422 with `field` the key (`model-profile-model-not-listed` with the key in its args, or a key
-   of its own: the architect decides).
+   `WEB_MODEL_PROFILE_KEYS`; `hf-repo-draft` joins `WEB_MODEL_PROFILE_KEYS`, `MODEL_PROFILE_STAY_KEYS` and
+   `MODEL_PROFILE_TEXT_KEYS`, and `pai-app`'s `ModelProfile` gains its field, read in `from_keys` and
+   written by `render_section` beside `model-draft` (else a `pai` save drops it; the pin test
+   `web_key_lists_are_exactly_what_render_section_writes` names it).
+2. **38 K.2** A `mmproj` or `model-draft` the body changed must be a path of the models walk (asked once
+   per save, however many of `model`, `mmproj`, `model-draft` changed), else 422
+   `model-profile-model-not-listed` `[path]` with `field` the key. A value the body leaves alone is not
+   checked.
 3. **38 K.3** A `hf-repo-draft` must pass `parse_spec`: 422 `hf-repo-invalid` `field` `hf-repo-draft`;
    and its tag must name exactly one candidate of the cached listing (no `hf-file` exists for it): else
-   422 `model-profile-file-not-listed` `field` `hf-repo-draft`.
-4. **38 K.4** `model-draft` and `hf-repo-draft` are exclusive as `model` and `hf-repo` are: a save that
-   sets one removes the other; an empty value removes the key (None).
+   422 `model-profile-file-not-listed` `[repo, tag]` `field` `hf-repo-draft`.
+4. **38 K.4** The draft has at most one source: `model-draft` and `hf-repo-draft` both set is 422
+   `model-profile-bad-source` `field` `model-draft`, judged only when the body touches a draft key (a
+   hand-written pair does not block other saves). So the page, switching the draft's source, sends the
+   other key empty; an empty value removes the key (None).
 5. **38 K.5** The text keys' `;`/`#` rule covers the new key.
-6. **38 K.6** The draft gates (the web's `rule: 'file', key: 'model-draft'`, the manager's checks that
-   read `model-draft`, the entry's `FROM_MODEL`) count `hf-repo-draft` as a draft named.
-7. **38 K.7** Unverified, the architect checks: llama-server's `--models-preset` reads `hf-repo-draft`
-   as `--hf-repo-draft` (the preset keys are the long argument names; not run here), and the manager's
-   model-file check skips a remote draft as `FETCH_KEYS` does for the model.
+6. **38 K.6** No manager check reads `model-draft` (its model-file check and memory estimate read
+   `model` only: verified by the architect, 2026-12-04), so the manager needs no draft skip. The web's
+   draft gates (the `rule: 'file', key: 'model-draft'` rows, the entry's `FROM_MODEL`) count
+   `hf-repo-draft` as a draft named (38 F.8).
+7. **38 K.7** `--models-preset` accepts `hf-repo-draft` (section 0, `preset.cpp`); not yet run with a
+   real draft repo.
 
 ## 6. Acceptance criteria (web)
 
@@ -377,8 +396,8 @@ concurrency pool; HF's 500 per 300 s budget shared by every administrator of the
 7. **38 S.7** A result opens step 2: focus on the repo heading, one `GET /api/hf/files?repo=`, the quants
    as radios with the checked rule of section 3; its refusals are 22P's, `hf-repo-unavailable` with 33
    E3.2's links.
-8. **38 S.8** A query `parse_spec` accepts (`owner/name`, a huggingface.co address) goes straight to step
-   2 with no search request.
+8. **38 S.8** A search answer with `spec` set (`owner/name`, a huggingface.co address typed) opens step 2
+   on that repo and its one `/api/hf/files` read, showing no result list.
 9. **38 S.9** Back shows the results unchanged with no request, focus on that repo's button.
 10. **38 S.10** Choose fills the field (source `A Hugging Face repo`, repo text the `value['hf-repo']`,
     the quant radios with the chosen one checked), closes, focus on the opener, status `quant-picked`;
@@ -400,7 +419,8 @@ concurrency pool; HF's 500 per 300 s budget shared by every administrator of the
 5. **38 F.5** A draft quant whose `value` has `hf-file` is disabled with `hf-quant-draft-ambiguous`, in
    the field and in step 2.
 6. **38 F.6** Saving sends only what changed: `mmproj`; `model-draft`; `hf-repo-draft` = the quant's
-   `value['hf-repo']`; None sends the key(s) empty (38 K.4).
+   `value['hf-repo']`; switching the draft's source also sends the other draft key empty, and None sends
+   the keys the profile held empty (38 K.4).
 7. **38 F.7** A saved value the lists cannot show is kept (22's decision 3, `model-file-kept`,
    `hf-repo-kept`) and saved unchanged.
 8. **38 F.8** The Vision card's gate follows the projector field's value as edited; the draft rows'
@@ -439,7 +459,7 @@ concurrency pool; HF's 500 per 300 s budget shared by every administrator of the
 ## 8. Out of scope
 
 Downloading a model from the web (the instance downloads at its first load); paging HF results; the
-`mmproj-url` key and a projector from another repo (question 2); `--no-mmproj` (switching off the
+`mmproj-url` key and a projector from another repo (user, 2026-12-04); `--no-mmproj` (switching off the
 repo's automatic projector); the drafter files of `spec-type` (MTP, DFlash: the `mtps`, `dflashs`
 folders) and `model-vocoder`; a folder tree; uploading a file; the instance profile entry page (it reads
 the two files from the model, it does not edit them).
