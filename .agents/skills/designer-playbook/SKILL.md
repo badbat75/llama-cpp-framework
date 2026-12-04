@@ -60,7 +60,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
 - Text at 200 %: inject `html { font-size: 200% !important }` (every size is in `rem`; equals Firefox's
   real 32 px default, `font.size.variable.x-western`).
 - The UX check runs 180 states per browser, its three browsers in parallel, in about 5 minutes (it took 12 one after another): near the 600 s foreground
-  limit, so run it in the background with `timeout 1500` and wait for its notification (a `timeout 590`
+  limit, so run it in the background with `timeout 3300` (15 to 20 min while a model server loads the CPUs; 1500 s killed one run) and wait for its notification (a `timeout 590`
   killed it during WebKit). Send it to a file (`> build/ux-review/<slice>/check.txt`) and read the lines
   without a leading space (the stub's BrokenPipe tracebacks are noise).
 - Stop every stub or server you start before you report (`kill <pid>` of the one you launched, never by
@@ -183,7 +183,7 @@ Rules are in `AGENTS.md` and the role in `.opencode/agents/designer.md`. Format 
   `GET /api/profiles/server` rows' `tags`; an icon-only button keeps its words in a visually hidden span.
 - A tile's chips take no Tab stop because its link leads to a page showing every tag whole: chips
   elsewhere need that page too, or text.
-- Fixtures that leave a new field out keep the tests that find a link by its old name green.
+- UX-check selectors: `:text-is`/`:has-text` match the deepest element with the text, so `legend:text-is("X")` finds nothing when the legend wraps a span (`fieldset:has(> legend :text-is("X"))`); a picker's textbox and its buttons sit in sibling `.field` blocks, not in the radio fieldset (`.field:has(label:text-is(...))`); spacing probes read element boxes, never `Range` rects (half-leading adds ~2 px).
 - Before making a model profile key editable, check the save's accepted list (`api-contract.md`
   "Accepted keys", `WEB_MODEL_PROFILE_KEYS`): a key outside it is 400, so the brief names the bff
   change first. The profile document has no `assignments`; only the list rows do.
