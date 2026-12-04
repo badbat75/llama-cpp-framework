@@ -612,11 +612,11 @@ with the 5 s limit of a read.
 - `projectUrl`: the section's `; url =` comment (`pai-core` `ini::project_url_of`), `""` when the
   section has none.
 - `revision`: opaque, sent back by the save (`PUT`, below); required from 2h on (a read without a
-  string `revision` is a failed read). A keyed SipHash-2-4 over the name of the file holding the
-  section and the section's raw text (trailing blank lines and the last line's ending cut), so it
+  string `revision` is a failed read). An unkeyed SHA-256 (hex) over the name of the file holding the
+  section, a newline and the section's raw text (trailing blank lines and the last line's ending cut), so it
   differs per file, another model profile's edit does not change it, and switching the model profile on or off,
-  or editing a comment in it, does; the key is drawn at each bff start, so it does not survive a
-  restart.
+  or editing a comment in it, does; nothing in it is drawn at a start, so it survives a bff restart (19d B1;
+  the server file's and the server profile's revisions stay keyed).
 - **`usedBy`** (IP4e, served since IP8, c828957d): as in the list, the instance profiles that list
   this model, pool order; the page's Used by row reads it.
 - **`tags`** (MT2): as in the list; not part of `values` nor of `revision`.
@@ -730,10 +730,14 @@ then 422 `comment-markers`), with no manager call; the read (403, 503, 502); 404
   for `tensor-split-format` (value); neither is judged against the probed GPUs; **no `field`** for
   `invalid-model-profile-id` and `model-profile-name-taken` (id). `bind-all-with-others` cannot come from a
   model profile. Nothing is written.
-- 409 `model-profile-changed-elsewhere`, `args: []`: the revision is stale (the section changed, it was
-  switched on or off, or the bff restarted since the read), or the compare-and-swap write found
-  the file changed after the bff's read. A save of **another** model profile in the same file gives no
-  409. Nothing is written.
+- 409 `model-profile-changed-elsewhere`, `args: []`: the revision is stale (the section changed or it was
+  switched on or off since the read), or the compare-and-swap write found the file changed after the bff's
+  read and the section with it. A restart of the bff alone gives no 409. On the compare's `Changed` the bff
+  reads the file once more, within the write limit: a section unchanged on that read is written again, a
+  changed one is this 409, a removed one 404 `no-model-profile-named`, a read that fails or a limit before
+  the second write 503, and a second `Changed` this 409. A save of **another** model profile in the same
+  file gives no 409. Nothing is written. The page reads again on this 409 and keeps the user's edits
+  (brief 41).
 - Errors, each `{"key", "args"}`: 401 `session-required`; 403 `session-not-administrator` (at the
   read or the write; the session is ended; `client-not-authorized` is not sent, the fe still
   handles it); 404 `no-model-profile-named` (`args` as the read's) for an id neither file holds and for
@@ -920,9 +924,13 @@ instance's profile and address". Brief 26's pages call them. IP4a, IP4b and IP4c
   "Convergence"). It is the answer of the entry add, the remove, the entry save (with its
   `revision`), the server switch, the instance's profile and its address. The profile create answers
   `{"id"}` (no instance runs the new profile, so it renders nowhere) and its delete answers 204.
-- **Revisions.** Only the entry's save carries one on the wire: a SHA-256 hex of the profile's own
-  sections (`[<p>]` and its `[<p>/*]`), so an edit of another profile leaves it alone, and the save
-  answers the new hash, so a second save needs no re-read. Every other write here acts at once with
+- **Revisions.** Only the entry's save carries one on the wire: a SHA-256 hex of the profile's id and
+  that entry's own bytes (19d B2), so a sibling entry's save, an added entry, a server switch and an edit
+  of another profile leave it alone, and the save answers the new hash, so a second save needs no re-read.
+  The profile's `GET` keeps its whole-profile hash, which no write compares. On the manager's `Changed`
+  the save reads the pool once more and writes again when the entry is unchanged there; a changed entry
+  or a second `Changed` is 409 `stale-revision`, a removed one 404, a failed read or a limit before the
+  second write 503, and the page reads again on a 409 and keeps the user's edits (brief 41). Every other write here acts at once with
   no revision: each is one set-like change refused on its own conflict, and a revision would only
   turn a concurrent unrelated edit into a 409. The bff hands the manager the text it has just read
   and the manager compares it under its own lock, so a change in that short window is a 409
