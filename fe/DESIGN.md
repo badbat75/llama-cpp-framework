@@ -80,15 +80,17 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Results | `#/results` | The benchmark portal: published campaigns from `bench.db`, read-only | anyone (to decide) | later |
 | Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
-| Gateway | `#/gateway` | The OpenAI-compatible endpoint in front of the instances: keys, routing | administrator | later |
-| Settings | `#/settings` | The web user's own preferences | administrator | later, **open** (below) |
+| Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4, NS5 (`fe/briefs/36-settings.md`) |
+| Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b or NS6 (brief 36) |
+| Settings > Gateway | `#/settings/gateway` | The gateway on or off with its state beside it, its Source read only; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b or NS7 (brief 36) |
 
 Deliberate moves from the GUI:
 
 - **Start at boot is on the instance header, not in Settings.** It is the instance service's state
   (manager `BootEnabled` / `SetBootEnabled`), not a preference of the user, and each instance has its
   own.
-- **No Settings page.** The removed configurator's per-user settings (start at login, start
+- **No per-user settings.** The Settings group holds the node's framework components (brief 36),
+  never a user's preferences. The removed configurator's per-user settings (start at login, start
   minimized, window sizes, "start llama-server when pai-config launches") have no meaning on the
   web. Log rotation applies only where `pai` spawns llama-server itself (macOS), and the bff does not
   run on macOS: dropped.
@@ -98,8 +100,8 @@ Deliberate moves from the GUI:
 and database choice) and `opencode.json` are per OS user and live in the
 user's home, which the bff's account cannot reach (`ProtectHome`; inventory section 4.1). The Hugging
 Face account is not among them: it is the node's, on the node's page (brief 33). Until the
-user decides where a web user's state lives, Downloads, Benchmarks, Integrations and Settings stay
-out of the nav. Integrations can ship earlier as read-only snippets (copy, no write).
+user decides where a web user's state lives, Downloads, Benchmarks and Integrations stay out of the
+nav, and the Settings group holds no per-user setting. Integrations can ship earlier as read-only snippets (copy, no write).
 
 ### 2.2 Engines and instances
 
@@ -174,6 +176,8 @@ Decided with the user on 2026-11-14.
   only. The same name heads the Overview tile and the instance page. It sits in `span.nav-instance`, which
   keeps `overflow-wrap: anywhere` beside the icon. Then the **Profiles** group: a `p.nav-label` and a `ul` labelled by it, with "Server
   profiles" (`server` icon, from slice 17a, which builds its page) then "Model profiles" (`layers`).
+  Then the **Settings** group (brief 36): a `p.nav-label` and a `ul` labelled by it, with "Network"
+  (`network`), then "System" (`hard-drive`) and "Gateway" (`waypoints`) once their pages exist.
   Last, in a `ul` of its own with no label, **About** (`info` icon), one for the framework. Each
   group label is text, not a link; nested labelled lists take the same indent and rule, one level
   deeper. Routes stay `#/instances/<id>` and `#/node` with one host. Signed out, or while the
