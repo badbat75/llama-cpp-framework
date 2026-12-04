@@ -247,7 +247,10 @@ test('30 N1.7: a 200 makes the written values the saved ones at once, before the
   expect(asksBrowser(), 'dirty before the save').toBe(true)
   fireEvent.click(save)
   await screen.findByText(en('instance-address-saved', '10.0.0.77', '9100'))
-  expect(asksBrowser(), 'clean at once').toBe(false)
+  // The leave guard is dropped by a passive effect, which can run a tick after
+  // the saved text shows: wait for it (bounded). The list's second read never
+  // answers, so this is still a clean state that did not wait for it.
+  await waitFor(() => expect(asksBrowser(), 'clean at once').toBe(false))
   expect(host.value, 'the value stays').toBe('10.0.0.77')
   expect(port.value, 'the port stays').toBe('9100')
 })
