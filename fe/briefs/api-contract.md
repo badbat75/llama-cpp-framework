@@ -676,6 +676,20 @@ then 422 `comment-markers`), with no manager call; the read (403, 503, 502); 404
   leaves alone is never checked, so one the configurator wrote outside the lists stays saveable. A
   listing that never reached Hugging Face is 503 `hf-unreachable` or `hf-tool-missing`. Nothing is
   written.
+- **Repo assets** (19c-K3, b607b459; `mmproj`, `mmproj-url`, `no-mmproj`, `model-draft`, `hf-repo-draft`
+  and `spec-type` are accepted keys now, only `moe-cache-mib` is not). A `mmproj-url` must be a `url` of
+  the main repo's `projectors`: 422 `model-profile-projector-not-in-repo` (`args: [repo, file]`, `field`
+  `mmproj`); the save writes `mmproj` beside it (`<models dir>/mmprojs/<org>/<repo>/<file>`) and a
+  cleared URL clears it; a URL that is no `resolve/main` file is `model-profile-bad-projector-url`
+  (`args: [url]`); a body `mmproj` beside a URL, or `no-mmproj = true` beside either, is
+  `model-profile-bad-source` (`field` `mmproj`); the manager also answers `model-profile-projector-off`
+  (`args: [value]`). A `model-draft` beside `hf-repo-draft` must be a `drafters` entry or a `files` row of
+  the draft repo (`model-profile-draft-not-in-repo`, `args: [repo, file]`), not the main model's own file
+  when the repos are the same (`model-profile-draft-is-model`, `args: [file]`), and the `draft-*` entries
+  of `spec-type` must be exactly that drafter's `specType` (`draft-simple` for a plain row, n-gram
+  entries kept): `model-profile-draft-spec-type` (`args: [spec-type, expected]`); all three `field`
+  `model-draft`. A draft repo equal to the main repo with no file is `model-profile-draft-needs-file`
+  (`args: [repo]`, `field` `hf-repo-draft`).
 - **400 `model-profiles-malformed`**, `args: []`: a non-JSON body or another content type; `revision` not
   a string or `values` not an object; a key outside the list; a value neither a string nor `null`;
   a value empty after trimming spaces and tabs (clearing a key is `null`); a value holding a
@@ -793,15 +807,25 @@ so an id it refuses fetches nothing. The listing sends the account's access toke
 it, so a gated, a private and a missing repository answer the same without one. 200:
 
     {"source": "hf", "repo": "org/model", "revision": "<commit>",
+     "projectors": [{"file": "mmproj-F16.gguf", "size": 1, "sha256": "<oid>",
+                     "url": "https://huggingface.co/org/model/resolve/main/mmproj-F16.gguf"}],
+     "drafters": [{"file": "<path>", "kind": "MTP", "specType": "draft-mtp", "shards": 1,
+                   "size": 1, "sha256": "<oid>"}],
      "files": [{"tag": "Q8_0", "file": "model-Q8_0.gguf", "shards": 1,
                 "size": 529433600, "sha256": "<oid>",
-                "sidecars": {"mmproj": "mmproj-F16.gguf" | null},
+                "sidecars": {"mmproj": "mmproj-F16.gguf" | null,
+                             "drafter": {"kind": "MTP", "file": "<path>"} | null},
                 "value": {"hf-repo": "org/model:Q8_0", "hf-file"?: "<path>"},
                 "default": <bool>}]}
 
 One row per quantization: `file` is the first shard, `shards` the shard count, `size` the total,
 `sha256` the first shard's, `sidecars.mmproj` the vision projector beside it when the repository
-carries one. `value` is the source a model profile save sends: `hf-repo` is `<repo>:<tag>`, and
+carries one, `sidecars.drafter` the drafter llama.cpp would pair at that tag (MTP > DSpark > DFlash >
+Eagle3), `null` when none or when the pick is no `drafters` entry. `projectors` (19c-K2, 6fdb1405) is
+every unsplit `.gguf` whose name holds `mmproj`, by path, with its `resolve/main` `url`; `drafters` the
+MTP, DSpark, DFlash and Eagle3 files by name, one entry per split (`shards`, `size` the total), `specType`
+`draft-<kind>`. Each file is in exactly one of the two lists or a `files` row; a small separate model
+stays a row the user may pick as a draft. `value` is the source a model profile save sends: `hf-repo` is `<repo>:<tag>`, and
 `hf-file` is in it only when several candidates share the tag or the tag is empty. `default` marks the row the
 picker opens on. The listing is cached per repository (the tag of the request is applied to the cached
 tree, never read out of it): 10 minutes, 64 repositories, at most 2 calls running at once. Errors, each
