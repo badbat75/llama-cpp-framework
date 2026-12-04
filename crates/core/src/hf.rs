@@ -1157,7 +1157,7 @@ pub fn bff_curl_post_config(
 pub fn form_body(pairs: &[(&str, &str)]) -> String {
     pairs
         .iter()
-        .map(|(k, v)| format!("{}={}", form_encode(k), form_encode(v)))
+        .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
         .collect::<Vec<_>>()
         .join("&")
 }
@@ -1186,18 +1186,397 @@ fn bff_profile(url: &str) -> Result<String, HfError> {
     ))
 }
 
-/// One form component, percent-encoded: unreserved bytes as they are, every
-/// other byte as `%XX`.
-fn form_encode(s: &str) -> String {
+// ── The search helpers (moved from pai-app, 38H1) ────────────────────────
+
+/// The longest query sent: a model name is a few words, and the HF search
+/// is a substring match, so anything longer finds nothing anyway.
+const QUERY_MAX: usize = 200;
+
+/// A search query as sent: trimmed, runs of whitespace folded to one space,
+/// at most `QUERY_MAX` characters, no control characters.
+pub fn parse_query(text: &str) -> Result<String, HfError> {
+    let q = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if q.is_empty() {
+        return Err(HfError::InvalidSpec(strings::t("enter-a-search")));
+    }
+    if q.chars().any(char::is_control) {
+        return Err(HfError::InvalidSpec(strings::t(
+            "search-control-characters",
+        )));
+    }
+    if q.chars().count() > QUERY_MAX {
+        return Err(HfError::InvalidSpec(strings::fill(
+            "search-too-long",
+            &[&QUERY_MAX],
+        )));
+    }
+    Ok(q)
+}
+
+/// One repository a search found, with what its file names promise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchHit {
+    /// `org/repo`.
+    pub repo: String,
+    /// Downloads over the last 30 days (what the model page shows).
+    pub downloads: u64,
+    /// The likes the model page shows; 0 when absent or not a count.
+    pub likes: u64,
+    /// `lastModified` as the API wrote it, kept only when it is RFC 3339.
+    pub updated: Option<String>,
+    /// Gated: the conditions must be accepted on the model page, and the
+    /// download needs a token (`"auto"` or `"manual"` in the API).
+    pub gated: bool,
+    pub private: bool,
+    /// The quant tags of its main-model GGUFs (`quants_of`).
+    pub quants: Vec<String>,
+    /// It holds an mmproj file.
+    pub mmproj: bool,
+    /// The drafter kinds its file names show (a separate MTP / DFlash / DSpark
+    /// file; MTP heads embedded in the model are not visible from a name).
+    pub drafters: Vec<Sidecar>,
+    /// Dense or MoE, when the API's `gguf.architecture` (or the repo name)
+    /// actually tells (`model_kind`).
+    pub kind: ModelKind,
+    /// `gguf.total`: the parameter count of the model the repo's GGUFs hold.
+    pub params: Option<u64>,
+}
+
+/// Whether a model is a mixture of experts, as far as the search answer can
+/// tell without a GGUF header. See `model_kind` for what is trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelKind {
+    Dense,
+    Moe,
+    /// The architecture name serves both (`llama` also carries Mixtral), or is
+    /// one this build does not know, and the repo name has no MoE pattern.
+    Unknown,
+}
+
+/// The architectures (`general.architecture`) llama.cpp implements as
+/// mixtures of experts and that carry no `moe` in their name, which already
+/// counts (`qwen3moe`, `glm4moe`, `bailingmoe2`, ...). From `src/llama-arch.cpp`
+/// (v0.9.0): each of these sets `expert_count`. Re-check on a bump; a missing
+/// one only reads as "unknown".
+const MOE_ARCHS: [&str; 23] = [
+    "deepseek",
+    "deepseek2",
+    "dbrx",
+    "arctic",
+    "grok",
+    "gpt-oss",
+    "llama4",
+    "jamba",
+    "qwen3next",
+    "minimax-m2",
+    "dots1",
+    "smallthinker",
+    "kimi-linear",
+    "step35",
+    "beam",
+    "deepseek41",
+    "flint",
+    "kolibri1",
+    "laguna",
+    "mellum",
+    "metis16",
+    "mistral-large4",
+    "muse-spark",
+];
+
+/// The architectures llama.cpp implements as DENSE only (their MoE siblings
+/// are separate archs, `qwen3` vs `qwen3moe`), so the name alone settles it.
+/// `llama`, `mistral3`, `minicpm`, `granite` and the like are NOT here: one
+/// arch name serves both a dense and an MoE model there (Mixtral is `llama`,
+/// MiniCPM-MoE is `minicpm`), so they read as unknown unless the repo name
+/// says more.
+const DENSE_ARCHS: [&str; 24] = [
+    "qwen2",
+    "qwen3",
+    "qwen2vl",
+    "qwen3vl",
+    "gemma",
+    "gemma2",
+    "gemma3",
+    "gemma3n",
+    "gemma-embedding",
+    "phi2",
+    "phi3",
+    "starcoder2",
+    "falcon",
+    "gpt2",
+    "stablelm",
+    "command-r",
+    "cohere2",
+    "internlm2",
+    "exaone",
+    "exaone4",
+    "olmo2",
+    "smollm3",
+    "seed_oss",
+    "glm4",
+];
+
+/// Dense or MoE from the search answer's `gguf.architecture` and the repo
+/// name (pure). In order: an arch with `moe` in its name, or in `MOE_ARCHS`,
+/// is MoE; a repo name with an MoE size pattern (`30B-A3B`, an active-
+/// parameter `A<n>B` token, or `8x7B`) is MoE; an arch in `DENSE_ARCHS` is
+/// dense; everything else is `Unknown`, shown as such rather than guessed.
+pub fn model_kind(arch: Option<&str>, repo: &str) -> ModelKind {
+    let arch = arch.map(str::to_ascii_lowercase).unwrap_or_default();
+    if arch.contains("moe") || MOE_ARCHS.contains(&arch.as_str()) {
+        return ModelKind::Moe;
+    }
+    if name_says_moe(repo) {
+        return ModelKind::Moe;
+    }
+    if DENSE_ARCHS.contains(&arch.as_str()) {
+        return ModelKind::Dense;
+    }
+    ModelKind::Unknown
+}
+
+/// The repo NAME's MoE size patterns: a token `a<digits>[.<digits>]b` (the
+/// active parameters, `Qwen3-30B-A3B`) or `<n>x<m>b` (`Mixtral-8x7B`), the
+/// name split into tokens at `-` and `_` (a `.` stays inside, `A1.5B`).
+fn name_says_moe(repo: &str) -> bool {
+    let name = repo.rsplit('/').next().unwrap_or(repo).to_ascii_lowercase();
+    name.split(['-', '_']).any(|tok| {
+        let active = tok
+            .strip_prefix('a')
+            .and_then(|r| r.strip_suffix('b'))
+            .is_some_and(|n| {
+                !n.is_empty()
+                    && n.chars().all(|c| c.is_ascii_digit() || c == '.')
+                    && n.starts_with(|c: char| c.is_ascii_digit())
+            });
+        let experts = tok
+            .strip_suffix('b')
+            .and_then(|r| r.split_once('x'))
+            .is_some_and(|(a, b)| {
+                !a.is_empty()
+                    && !b.is_empty()
+                    && a.chars().all(|c| c.is_ascii_digit())
+                    && b.chars().all(|c| c.is_ascii_digit() || c == '.')
+            });
+        active || experts
+    })
+}
+
+/// How a search is ordered (the API's `sort` field, most first).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchSort {
+    Downloads,
+    Likes,
+    LastModified,
+}
+
+impl SearchSort {
+    fn field(self) -> &'static str {
+        match self {
+            SearchSort::Downloads => "downloads",
+            SearchSort::Likes => "likes",
+            SearchSort::LastModified => "lastModified",
+        }
+    }
+}
+
+/// The search request: `GET api/models` with the query, `filter=gguf`, the
+/// sort, `direction=-1`, the limit and one `expand[]` per field read.
+pub fn search_url(endpoint: &str, query: &str, limit: usize, sort: SearchSort) -> String {
+    let mut url = format!(
+        "{endpoint}api/models?search={}&filter=gguf&sort={}&direction=-1&limit={}",
+        percent_encode(query),
+        sort.field(),
+        limit.max(1)
+    );
+    for field in [
+        "downloads",
+        "likes",
+        "lastModified",
+        "gated",
+        "private",
+        "siblings",
+        "gguf",
+    ] {
+        url.push_str("&expand%5B%5D=");
+        url.push_str(field);
+    }
+    url
+}
+
+/// RFC 3986 percent-encoding of everything but the unreserved characters
+/// (so a space is `%20`, never `+`); also the form components of a POST body.
+pub fn percent_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(b));
+            out.push(b as char);
         } else {
             out.push_str(&format!("%{b:02X}"));
         }
     }
     out
+}
+
+/// The rows of a search answer, in its order (most downloaded first). An
+/// answer that is not an array is a protocol change, reported as such; an
+/// entry without an `id`, or with one `valid_repo_id` refuses (the id is the
+/// remote's data and becomes a `RepoSpec`, a URL and a folder name), is
+/// skipped. `gguf.total` and `gguf.architecture` give the model marker; only
+/// those two fields of the (large: it carries the whole chat template)
+/// `gguf` object are read.
+pub fn hits_from_search(v: &Value) -> Result<Vec<SearchHit>, HfError> {
+    let items = v.as_array().ok_or_else(|| HfError::Http {
+        status: 200,
+        message: strings::t("search-not-a-list"),
+    })?;
+    Ok(items
+        .iter()
+        .filter_map(|m| {
+            let repo = m
+                .get("id")?
+                .as_str()
+                .filter(|id| valid_repo_id(id))?
+                .to_string();
+            let gguf = m.get("gguf");
+            let arch = gguf
+                .and_then(|g| g.get("architecture"))
+                .and_then(Value::as_str);
+            let kind = model_kind(arch, &repo);
+            let params = gguf
+                .and_then(|g| g.get("total"))
+                .and_then(Value::as_u64)
+                .filter(|&n| n > 0);
+            let files: Vec<&str> = m
+                .get("siblings")
+                .and_then(Value::as_array)
+                .map(|s| {
+                    s.iter()
+                        .filter_map(|f| f.get("rfilename")?.as_str())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let ggufs = || files.iter().filter(|f| f.ends_with(".gguf"));
+            Some(SearchHit {
+                downloads: m.get("downloads").and_then(Value::as_u64).unwrap_or(0),
+                likes: m.get("likes").and_then(Value::as_u64).unwrap_or(0),
+                updated: m
+                    .get("lastModified")
+                    .and_then(Value::as_str)
+                    .filter(|s| is_rfc3339(s))
+                    .map(str::to_string),
+                // `false`, or the gating mode as a string.
+                gated: m
+                    .get("gated")
+                    .is_some_and(|g| g.as_bool().unwrap_or(!g.is_null())),
+                private: m.get("private").and_then(Value::as_bool).unwrap_or(false),
+                quants: quants_of(&files),
+                mmproj: ggufs().any(|f| f.contains("mmproj")),
+                drafters: Sidecar::ALL
+                    .into_iter()
+                    .filter(|s| ggufs().any(|f| f.contains(s.keyword())))
+                    .collect(),
+                kind,
+                params,
+                repo,
+            })
+        })
+        .collect())
+}
+
+/// The quant tags of a repo's main-model GGUFs, from its file paths: one per
+/// model file (a split's first shard only), the tag llama.cpp reads off the
+/// name (`split_info`), else the file name without `.gguf`; deduplicated and
+/// ordered by bit count (tags without one last), then by name.
+pub fn quants_of(paths: &[&str]) -> Vec<String> {
+    // (sort key, tag): a file name standing in for a tag sorts last.
+    let mut tags: Vec<(i64, String)> = Vec::new();
+    for p in paths.iter().filter(|p| is_model_file(p)) {
+        let s = split_info(p);
+        if s.count > 1 && s.index != 1 {
+            continue;
+        }
+        let entry = if s.tag.is_empty() {
+            let name = p.rsplit('/').next().unwrap_or(p);
+            (
+                i64::MAX,
+                name.strip_suffix(".gguf").unwrap_or(name).to_string(),
+            )
+        } else {
+            let bits = bits_of_tag(&s.tag);
+            (if bits == 0 { i64::MAX } else { bits }, s.tag)
+        };
+        if !tags.iter().any(|t| t.1 == entry.1) {
+            tags.push(entry);
+        }
+    }
+    tags.sort();
+    tags.into_iter().map(|t| t.1).collect()
+}
+
+/// Whether `s` is an RFC 3339 date-time: `YYYY-MM-DDTHH:MM:SS`, optional
+/// fraction, then `Z` or `+HH:MM` / `-HH:MM`.
+fn is_rfc3339(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| -> Option<u32> {
+        let d = b.get(r)?;
+        if d.iter().all(u8::is_ascii_digit) {
+            Some(d.iter().fold(0, |n, c| n * 10 + u32::from(c - b'0')))
+        } else {
+            None
+        }
+    };
+    let (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(sec)) = (
+        digits(0..4),
+        digits(5..7),
+        digits(8..10),
+        digits(11..13),
+        digits(14..16),
+        digits(17..19),
+    ) else {
+        return false;
+    };
+    if b.get(4) != Some(&b'-')
+        || b.get(7) != Some(&b'-')
+        || !matches!(b.get(10), Some(b'T' | b't'))
+        || b.get(13) != Some(&b':')
+        || b.get(16) != Some(&b':')
+    {
+        return false;
+    }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days = match mo {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    if d < 1 || d > days || h > 23 || mi > 59 || sec > 60 {
+        return false;
+    }
+    let mut i = 19;
+    if b.get(i) == Some(&b'.') {
+        let start = i + 1;
+        i = start;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == start {
+            return false;
+        }
+    }
+    match b.get(i) {
+        Some(b'Z' | b'z') => i + 1 == b.len(),
+        Some(b'+' | b'-') => {
+            i + 6 == b.len()
+                && b[i + 3] == b':'
+                && digits(i + 1..i + 3).is_some_and(|h| h < 24)
+                && digits(i + 4..i + 6).is_some_and(|m| m < 60)
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

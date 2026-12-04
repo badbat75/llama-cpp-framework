@@ -447,6 +447,8 @@ fn search_report_prints_repo_downloads_and_quants_per_row() {
         crate::hf::SearchHit {
             repo: repo.into(),
             downloads,
+            likes: 0,
+            updated: None,
             gated,
             private: false,
             quants: quants.iter().map(|q| q.to_string()).collect(),

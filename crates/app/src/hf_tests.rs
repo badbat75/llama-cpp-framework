@@ -504,23 +504,6 @@ fn refs_pick_main_else_the_first_valid_branch() {
 
 // ── search ──
 
-/// A real `/api/models?search=...&expand[]=...` answer (huggingface.co,
-/// 2026-10-27), trimmed: four repos from three searches, file lists cut
-/// to what the rules read (tinygemma3 also carries ~100 test PNGs).
-const SEARCH_FIXTURE: &str = r#"[
-        {"_id":"681881ef3319aedbfd81dc51","id":"Qwen/Qwen3-0.6B-GGUF","gated":false,"private":false,"downloads":231589,
-         "siblings":[{"rfilename":".gitattributes"},{"rfilename":"LICENSE"},{"rfilename":"Qwen3-0.6B-Q8_0.gguf"},{"rfilename":"README.md"},{"rfilename":"params"}]},
-        {"_id":"6a01d228550577cadfac8843","id":"unsloth/Qwen3.6-35B-A3B-MTP-GGUF","gated":false,"private":false,"downloads":1251077,
-         "siblings":[{"rfilename":"BF16/Qwen3.6-35B-A3B-BF16-00001-of-00002.gguf"},{"rfilename":"BF16/Qwen3.6-35B-A3B-BF16-00002-of-00002.gguf"},
-                     {"rfilename":"Qwen3.6-35B-A3B-MXFP4_MOE.gguf"},{"rfilename":"Qwen3.6-35B-A3B-Q8_0.gguf"},{"rfilename":"Qwen3.6-35B-A3B-UD-IQ2_M.gguf"},
-                     {"rfilename":"Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"},{"rfilename":"Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"},{"rfilename":"imatrix_unsloth.gguf_file"},
-                     {"rfilename":"mmproj-BF16.gguf"},{"rfilename":"mmproj-F16.gguf"}]},
-        {"_id":"67d1f1f08dbf13ec3de1e1fd","id":"google/gemma-3-4b-it-qat-q4_0-gguf","gated":"manual","trendingScore":4,"private":false,"downloads":3330,
-         "siblings":[{"rfilename":".gitattributes"},{"rfilename":"README.md"},{"rfilename":"gemma-3-4b-it-q4_0.gguf"},{"rfilename":"mmproj-model-f16-4B.gguf"}]},
-        {"_id":"681a7471f403e658abe3f32f","id":"ggml-org/tinygemma3-GGUF","gated":false,"downloads":73988,
-         "siblings":[{"rfilename":"README.md"},{"rfilename":"mmproj-tinygemma3.gguf"},{"rfilename":"test/0_cat.png"},{"rfilename":"tinygemma3-Q8_0.gguf"}]}
-    ]"#;
-
 #[test]
 fn input_is_a_spec_when_it_parses_else_a_query_unless_it_is_a_mistyped_spec() {
     assert_eq!(classify_input("   ").unwrap(), None);
@@ -562,91 +545,19 @@ fn input_is_a_spec_when_it_parses_else_a_query_unless_it_is_a_mistyped_spec() {
 }
 
 #[test]
-fn the_search_url_carries_every_verified_parameter_encoded() {
-    let u = search_url("https://hf.test/", "qwen3 8b/ü&x", 30);
-    assert_eq!(
-        u,
-        "https://hf.test/api/models?search=qwen3%208b%2F%C3%BC%26x&filter=gguf&sort=downloads&direction=-1\
-             &limit=30&expand%5B%5D=downloads&expand%5B%5D=gated&expand%5B%5D=private&expand%5B%5D=siblings\
-             &expand%5B%5D=gguf"
-    );
-    assert!(
-        !u.contains('[') && !u.contains(' ') && !u.contains('"'),
-        "nothing curl globs or the config quotes"
-    );
-    assert!(search_url("e/", "q", 0).contains("&limit=1&"));
-}
-
-#[test]
-fn search_answers_parse_into_rows_with_quants_and_sidecars() {
+fn search_goes_through_the_core_url_sorted_by_downloads_and_maps_errors() {
     let e = "https://hf.test/";
+    let body = r#"[{"id":"o/r","downloads":5,"likes":2,"siblings":[{"rfilename":"m-Q8_0.gguf"}]}]"#;
     let canned = Canned(HashMap::from([(
-        search_url(e, "qwen3", 30),
-        (200, SEARCH_FIXTURE.to_string()),
+        search_url(e, "qwen3", 30, SearchSort::Downloads),
+        (200, body.to_string()),
     )]));
     let hits = search_with(&canned, e, " qwen3 ", 30, None).unwrap();
-    let repos: Vec<&str> = hits.iter().map(|h| h.repo.as_str()).collect();
-    assert_eq!(
-        repos,
-        [
-            "Qwen/Qwen3-0.6B-GGUF",
-            "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
-            "google/gemma-3-4b-it-qat-q4_0-gguf",
-            "ggml-org/tinygemma3-GGUF"
-        ],
-        "the API's order (most downloaded first) is kept"
-    );
-    let q = &hits[0];
-    assert_eq!(
-        (q.downloads, q.gated, q.private, q.mmproj),
-        (231589, false, false, false)
-    );
-    assert_eq!(q.quants, ["Q8_0"]);
-    let moe = &hits[1];
-    assert_eq!(
-        moe.quants,
-        ["IQ2_M", "MXFP4_MOE", "Q4_K_M", "Q4_K_XL", "Q8_0", "BF16"],
-        "a split once, UD- read as upstream reads it"
-    );
-    assert!(moe.mmproj && moe.drafters.is_empty());
-    let gated = &hits[2];
-    assert!(gated.gated, "\"manual\" is gated");
-    assert_eq!(gated.quants, ["Q4_0"]);
-    assert!(!hits[3].private, "a missing field is not private");
-    assert_eq!(hits[3].quants, ["Q8_0"]);
-    // Drafter files by their prefix; an entry without an id is skipped.
-    let v = serde_json::json!([
-        {"id": "o/r", "siblings": [{"rfilename": "m-Q4_K_M.gguf"}, {"rfilename": "mtp-Q8_0.gguf"}, {"rfilename": "x-dflash-Q4.gguf"}]},
-        {"siblings": []}
-    ]);
-    let h = hits_from_search(&v).unwrap();
-    assert_eq!(h.len(), 1);
-    assert_eq!(h[0].drafters, [Sidecar::Mtp, Sidecar::Dflash]);
-    assert_eq!(
-        (h[0].downloads, h[0].gated, h[0].quants.as_slice()),
-        (0, false, &["Q4_K_M".to_string()][..])
-    );
-
-    // Ids are the remote's data: one `parse_spec` would refuse is dropped.
-    let v = serde_json::json!([
-        {"id": "../evil", "siblings": [{"rfilename": "m-Q4_K_M.gguf"}]},
-        {"id": "o/r\nx", "siblings": []},
-        {"id": "a/b/c", "siblings": []},
-        {"id": "o/ok", "siblings": []}
-    ]);
-    let h = hits_from_search(&v).unwrap();
-    assert_eq!(
-        h.iter().map(|h| h.repo.as_str()).collect::<Vec<_>>(),
-        ["o/ok"]
-    );
-
-    let empty = Canned(HashMap::from([(
-        search_url(e, "zzz", 5),
-        (200, "[]".to_string()),
-    )]));
-    assert_eq!(search_with(&empty, e, "zzz", 5, None).unwrap(), []);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].repo, "o/r");
+    assert_eq!(hits[0].quants, ["Q8_0"]);
     let odd = Canned(HashMap::from([(
-        search_url(e, "zzz", 5),
+        search_url(e, "zzz", 5, SearchSort::Downloads),
         (200, "{\"error\":\"x\"}".to_string()),
     )]));
     assert!(matches!(
@@ -656,60 +567,16 @@ fn search_answers_parse_into_rows_with_quants_and_sidecars() {
 }
 
 #[test]
-fn the_gguf_summary_gives_kind_and_parameter_count() {
-    // Shapes of real `expand[]=gguf` answers (2026-10-27), template cut.
-    let v = serde_json::json!([
-        {"id": "unsloth/Qwen3-30B-A3B-GGUF", "gguf": {"total": 30532122624u64, "architecture": "qwen3moe", "context_length": 40960, "chat_template": "{%...%}"}},
-        {"id": "Qwen/Qwen3-8B-GGUF", "gguf": {"total": 8190735360u64, "architecture": "qwen3"}},
-        {"id": "TheBloke/Mixtral-8x7B-v0.1-GGUF", "gguf": {"total": 46702792704u64, "architecture": "llama"}},
-        {"id": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF", "gguf": {"total": 8030261312u64, "architecture": "llama"}},
-        {"id": "o/no-summary"}
-    ]);
-    let h = hits_from_search(&v).unwrap();
-    let labels: Vec<Option<String>> = h.iter().map(|h| kind_label(h.kind, h.params)).collect();
+fn the_kind_label_reads_kind_and_parameters() {
     assert_eq!(
-        labels,
-        [
-            Some("MoE 30.5B".to_string()),
-            Some("dense 8.2B".to_string()),
-            Some("MoE 46.7B".to_string()),
-            Some("8.0B, dense/MoE unknown".to_string()),
-            None
-        ]
-    );
-}
-
-#[test]
-fn model_kind_trusts_the_arch_then_the_name_and_never_guesses() {
-    assert_eq!(model_kind(Some("qwen3moe"), "o/x"), ModelKind::Moe);
-    assert_eq!(model_kind(Some("deepseek2"), "o/x"), ModelKind::Moe);
-    assert_eq!(model_kind(Some("gpt-oss"), "o/x"), ModelKind::Moe);
-    assert_eq!(model_kind(Some("mistral-large4"), "o/x"), ModelKind::Moe);
-    assert_eq!(model_kind(Some("qwen3"), "o/Qwen3-8B"), ModelKind::Dense);
-    assert_eq!(model_kind(Some("gemma3"), "o/x"), ModelKind::Dense);
-    // `llama` serves Mixtral too: only the name can tell.
-    assert_eq!(
-        model_kind(Some("llama"), "o/Llama-3.1-8B"),
-        ModelKind::Unknown
+        kind_label(ModelKind::Unknown, Some(8_030_261_312)).as_deref(),
+        Some("8.0B, dense/MoE unknown")
     );
     assert_eq!(
-        model_kind(Some("llama"), "o/Mixtral-8x22B-v0.1"),
-        ModelKind::Moe
+        kind_label(ModelKind::Moe, Some(30_532_122_624)).as_deref(),
+        Some("MoE 30.5B")
     );
-    assert_eq!(
-        model_kind(None, "o/Qwen3-Coder-30B-A3B-Instruct-GGUF"),
-        ModelKind::Moe
-    );
-    assert_eq!(model_kind(None, "o/Ling-A1.5B"), ModelKind::Moe);
-    assert_eq!(model_kind(None, "o/Qwen3-8B"), ModelKind::Unknown);
-    // Words that merely look alike are not size patterns.
-    for name in ["o/alpha-b", "o/ab", "o/AWQ-8B", "o/x-7b", "o/max-8b"] {
-        assert_eq!(
-            model_kind(Some("llama"), name),
-            ModelKind::Unknown,
-            "{name}"
-        );
-    }
+    assert_eq!(kind_label(ModelKind::Unknown, None), None);
 }
 
 #[test]
@@ -746,23 +613,6 @@ fn search_errors_name_no_repository() {
         search_error(404, "", false),
         HfError::Http { status: 404, .. }
     ));
-}
-
-#[test]
-fn quants_come_one_per_model_file_ordered_by_bits() {
-    let paths = [
-        "m-Q8_0.gguf",
-        "m-Q4_K_M.gguf",
-        "Q4_K_M/m-Q4_K_M.gguf",
-        "BF16/m-BF16-00002-of-00002.gguf",
-        "BF16/m-BF16-00001-of-00002.gguf",
-        "mtp-Q8_0.gguf",
-        "mmproj-F16.gguf",
-        "model.gguf",
-        "README.md",
-    ];
-    assert_eq!(quants_of(&paths), ["Q4_K_M", "Q8_0", "BF16", "model"]);
-    assert!(quants_of(&["mmproj-F16.gguf"]).is_empty());
 }
 
 #[test]
