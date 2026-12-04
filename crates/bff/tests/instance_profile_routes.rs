@@ -57,6 +57,7 @@ use pai_core::client::{
 use pai_core::ini;
 use pai_core::instance_profiles;
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -132,6 +133,17 @@ fn pool() -> String {
             ("alpha", "alpha2", &[]),
             ("beta", "beta1", &[("device", "cuda1")]),
         ],
+    )
+}
+
+/// `text` with the sibling `alpha2` given `n-gpu-layers = 5`: a change the page
+/// that saved `alpha1` never made.
+fn with_sibling_moved(text: &str) -> String {
+    write_entry_in_place(
+        text,
+        "alpha",
+        "alpha2",
+        &[("n-gpu-layers".to_string(), "5".to_string())],
     )
 }
 
@@ -243,6 +255,16 @@ struct Fixture {
     add: Result<Affected, ClientError>,
     remove_entry: Result<Affected, ClientError>,
     set_entry: Result<Affected, ClientError>,
+    /// The answers `set_instance_profile_model` gives in turn, before `set_entry` (the B2 retry tests).
+    set_entry_script: Arc<Mutex<VecDeque<Result<Affected, ClientError>>>>,
+    /// What `instance_profile` answers once a write was asked (the B2 retry's re-read).
+    read_fails_after_write: Option<ClientError>,
+    /// The writes `set_instance_profile_model` was asked, across connects.
+    writes_asked: Arc<AtomicUsize>,
+    /// The pool text the manager holds once a scripted `Changed` is answered (the moved file).
+    pool_after_changed: Option<String>,
+    /// How long `instance_profile` sleeps once a write was asked (the retry's re-read).
+    read_sleeps_after_write: Duration,
     /// How long every write call sleeps: the write that outlives the limit.
     write_delay: Duration,
     /// The last entry save the fake was handed.
@@ -284,6 +306,11 @@ impl Default for Fixture {
             add: Ok(affected()),
             remove_entry: Ok(affected()),
             set_entry: Ok(affected()),
+            set_entry_script: Arc::new(Mutex::new(VecDeque::new())),
+            read_fails_after_write: None,
+            writes_asked: Arc::new(AtomicUsize::new(0)),
+            pool_after_changed: None,
+            read_sleeps_after_write: Duration::ZERO,
             write_delay: Duration::ZERO,
             last_save: LastSave::default(),
             missing_reads_as_text: false,
@@ -401,6 +428,33 @@ impl Fixture {
         self
     }
 
+    /// `set_instance_profile_model` answers `answers` in turn, then `set_entry`.
+    fn set_entry_answers(self, answers: Vec<Result<Affected, ClientError>>) -> Fixture {
+        *self
+            .set_entry_script
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = answers.into();
+        self
+    }
+
+    /// The pool the manager holds after a scripted `Changed` is answered.
+    fn pool_moves_on_changed(mut self, text: String) -> Fixture {
+        self.pool_after_changed = Some(text);
+        self
+    }
+
+    /// `instance_profile` sleeps `delay` once a write was asked.
+    fn read_sleeps_after_write(mut self, delay: Duration) -> Fixture {
+        self.read_sleeps_after_write = delay;
+        self
+    }
+
+    /// `instance_profile` answers `fail` once a write was asked.
+    fn read_fails_after_write(mut self, fail: ClientError) -> Fixture {
+        self.read_fails_after_write = Some(fail);
+        self
+    }
+
     /// `set_instance_profile_model` answers `fail`.
     fn set_entry_fails(mut self, fail: ClientError) -> Fixture {
         self.set_entry = Err(fail);
@@ -450,6 +504,11 @@ impl FakeManager {
                 add: fixture.add.clone(),
                 remove_entry: fixture.remove_entry.clone(),
                 set_entry: fixture.set_entry.clone(),
+                set_entry_script: fixture.set_entry_script.clone(),
+                read_fails_after_write: fixture.read_fails_after_write.clone(),
+                writes_asked: fixture.writes_asked.clone(),
+                pool_after_changed: fixture.pool_after_changed.clone(),
+                read_sleeps_after_write: fixture.read_sleeps_after_write,
                 write_delay: fixture.write_delay,
                 last_save: fixture.last_save.clone(),
                 missing_reads_as_text: fixture.missing_reads_as_text,
@@ -589,6 +648,12 @@ impl ManagerClient for FakeManager {
         if let Err(fail) = &self.fixture.profile {
             return Err(fail.clone());
         }
+        if self.fixture.writes_asked.load(Ordering::SeqCst) > 0 {
+            std::thread::sleep(self.fixture.read_sleeps_after_write);
+            if let Some(fail) = &self.fixture.read_fails_after_write {
+                return Err(fail.clone());
+            }
+        }
         let text = self.pool();
         match instance_profiles::parse(&text)
             .into_iter()
@@ -683,6 +748,7 @@ impl ManagerClient for FakeManager {
         revision: &str,
     ) -> Result<Affected, ClientError> {
         self.record(format!("set-entry {profile} {model}"));
+        self.fixture.writes_asked.fetch_add(1, Ordering::SeqCst);
         *self
             .fixture
             .last_save
@@ -693,7 +759,24 @@ impl ManagerClient for FakeManager {
             values.to_vec(),
             revision.to_string(),
         ));
-        let answer = self.answered(&self.fixture.set_entry);
+        let scripted = self
+            .fixture
+            .set_entry_script
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front();
+        if matches!(scripted, Some(Err(ClientError::Changed))) {
+            if let Some(text) = &self.fixture.pool_after_changed {
+                self.set_pool(text);
+            }
+        }
+        let answer = match scripted {
+            Some(answer) => {
+                std::thread::sleep(self.fixture.write_delay);
+                answer
+            }
+            None => self.answered(&self.fixture.set_entry),
+        };
         if answer.is_ok() {
             // The manager's own shape, so the text the bff's answered hash is
             // built from is not the text the write leaves.
@@ -935,6 +1018,14 @@ fn without_revision(doc: &Value) -> Value {
 }
 
 impl App {
+    /// How many `set-entry` calls the manager received.
+    fn set_entry_asked(&self) -> usize {
+        self.calls()
+            .iter()
+            .filter(|call| call.starts_with("set-entry "))
+            .count()
+    }
+
     fn calls(&self) -> Vec<String> {
         self.log.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -2061,9 +2152,10 @@ async fn the_add_to_a_profile_that_is_not_there_is_404() {
 /// `GET /api/profiles/instance/{p}/models/{m}` answers `{profile, server,
 /// model, values, revision}`: the entry's keys as the file holds them, the
 /// profile's server profile, and the same revision the page answers for the
-/// profile, both read from the same text.
+/// profile, both read from the same text. The entry's revision is its own
+/// bytes (ARCHITECTURE.md (c)), not the page's whole-profile revision.
 #[tokio::test]
-async fn the_entry_read_answers_the_entry_and_the_profiles_revision() {
+async fn the_entry_read_answers_the_entry_and_its_own_revision() {
     let app = app_for(Fixture::default().with_pool());
     let (page, _) = app.page("alpha").await;
     let (reply, _) = app.entry("alpha", "alpha1").await;
@@ -2081,10 +2173,10 @@ async fn the_entry_read_answers_the_entry_and_the_profiles_revision() {
         "{}",
         reply.body
     );
-    assert_eq!(
+    assert_ne!(
         reply.revision(),
         page.revision(),
-        "the entry's hash and the page's are of the same profile's sections"
+        "the entry's hash is its own bytes, the page's the whole profile's"
     );
     app.assert_no_call("read ", "the entry comes from GetInstanceProfile's text");
 }
@@ -2282,7 +2374,7 @@ async fn saving_an_entry_the_profile_lists_not_is_404_with_a_stale_revision() {
 /// the profile's own sections of the text the write left, not of the text the
 /// bff computed (IP4c review N3).
 #[tokio::test]
-async fn the_page_after_a_save_answers_the_revision_the_save_answered() {
+async fn the_entry_after_a_save_answers_the_revision_the_save_answered() {
     let app = app_for(Fixture::default().with_pool());
     let (entry, _) = app.entry("alpha", "alpha1").await;
     let (saved, _) = app
@@ -2298,19 +2390,19 @@ async fn the_page_after_a_save_answers_the_revision_the_save_answered() {
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
     let written = saved.revision();
     assert_hash(&written, "the revision the save answers");
-    let (page, _) = app.page("alpha").await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let (next, _) = app.entry("alpha", "alpha1").await;
+    assert_eq!(next.status, StatusCode::OK, "{}", next.body);
     assert_eq!(
-        page.revision(),
+        next.revision(),
         written,
-        "the page hashes the text the write left: {}",
+        "the entry hashes the text the write left: {}",
         app.pool()
     );
     let (again, _) = app
         .save_entry(
             "alpha",
             "alpha1",
-            &json!({ "values": { "device": "cuda8" }, "revision": page.revision() }),
+            &json!({ "values": { "device": "cuda8" }, "revision": next.revision() }),
         )
         .await;
     assert_eq!(
@@ -2342,8 +2434,8 @@ async fn a_pool_that_moved_under_the_save_is_409_stale_revision() {
 }
 
 /// An edit of another profile leaves a profile's hash alone: the hash is of
-/// that profile's own sections, so the page and the entry of `beta` answer the
-/// same hash before and after `alpha`'s entry is saved.
+/// that profile's own sections, so the entry of `beta` and the page of `beta`
+/// answer the same hashes before and after `alpha`'s entry is saved.
 #[tokio::test]
 async fn an_edit_of_another_profile_leaves_the_hash_alone() {
     let app = app_for(Fixture::default().with_pool());
@@ -2359,8 +2451,13 @@ async fn an_edit_of_another_profile_leaves_the_hash_alone() {
     );
     let beta_page = app.get("/api/profiles/instance/beta", Some(&cookie)).await;
     let before = beta_entry.revision();
+    let beta_page_before = beta_page.revision();
     assert_hash(&before, "beta's revision");
-    assert_eq!(beta_page.revision(), before, "the page and the entry agree");
+    assert_ne!(
+        beta_page.revision(),
+        before,
+        "the page's revision is the whole profile's, the entry's its own bytes"
+    );
     let alpha_entry = app
         .get("/api/profiles/instance/alpha/models/alpha1", Some(&cookie))
         .await;
@@ -2381,24 +2478,24 @@ async fn an_edit_of_another_profile_leaves_the_hash_alone() {
     let (page, _) = app.page("beta").await;
     assert_eq!(
         page.revision(),
-        before,
-        "beta's hash is untouched by an edit of alpha: {} -> {}",
-        before,
+        beta_page_before,
+        "beta's page hash is untouched by an edit of alpha: {} -> {}",
+        beta_page_before,
         page.revision()
     );
     let (entry, _) = app.entry("beta", "beta1").await;
-    assert_eq!(entry.revision(), before, "and the entry's with it");
+    assert_eq!(entry.revision(), before, "and beta's entry's with it");
     assert_ne!(
         saved.revision(),
         alpha_before,
         "alpha's own hash moved: {}",
         saved.body
     );
-    let (alpha_page, _) = app.page("alpha").await;
+    let (alpha_entry_after, _) = app.entry("alpha", "alpha1").await;
     assert_eq!(
-        alpha_page.revision(),
+        alpha_entry_after.revision(),
         saved.revision(),
-        "and the page sees the new one"
+        "and the entry read sees the new one"
     );
 }
 
@@ -2835,5 +2932,397 @@ async fn v2d_an_entry_values_hold_no_name_key() {
         json!({ "device": "cuda0" }),
         "{}",
         reply.body
+    );
+}
+
+/// Defect 19d (the instance side): two entries of one instance profile open at
+/// once. Entry `alpha1` is saved; entry `alpha2`, which nobody changed, is then
+/// saved with the revision its page read before that save. Its own entry did not
+/// change, so the save should be 200 with both entries' edits in the pool. The
+/// entry's revision covers its own bytes only (ARCHITECTURE.md (c)), so today's
+/// whole-profile revision answers 409 `stale-revision` before any write is asked.
+#[tokio::test]
+async fn defect19d_sibling_entry_saved_after_another_entry_of_its_profile_is_applied() {
+    let app = app_for(Fixture::default().with_pool());
+    let (alpha1_read, _) = app.entry("alpha", "alpha1").await;
+    let (alpha2_read, _) = app.entry("alpha", "alpha2").await;
+    let before = alpha2_read.revision();
+
+    let (first, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": alpha1_read.revision() }),
+        )
+        .await;
+    assert_eq!(first.status, StatusCode::OK, "alpha1 saved: {}", first.body);
+
+    let (second, _) = app
+        .save_entry(
+            "alpha",
+            "alpha2",
+            &json!({ "values": { "n-gpu-layers": "9" }, "revision": before }),
+        )
+        .await;
+    assert_eq!(
+        second.status,
+        StatusCode::OK,
+        "alpha2 is unchanged, so its save is applied on top of alpha1's: {} (calls {:?})",
+        second.body,
+        app.calls()
+    );
+    let pool = app.pool();
+    assert!(
+        pool.contains("device = cuda1"),
+        "alpha1's edit kept: {pool}"
+    );
+    assert!(
+        pool.contains("n-gpu-layers = 9"),
+        "alpha2's edit applied: {pool}"
+    );
+}
+
+/// Defect 19d (B2, ARCHITECTURE.md "(c) A revision per instance profile
+/// entry"): an entry's revision covers its own bytes only, so a sibling entry's
+/// save leaves it alone. Today the revision hashes the whole profile, so the
+/// sibling's revision moves.
+#[tokio::test]
+async fn defect19d_b2_1_an_entry_revision_is_unchanged_by_a_sibling_save() {
+    let app = app_for(Fixture::default().with_pool());
+    let (alpha1, _) = app.entry("alpha", "alpha1").await;
+    let (alpha2, _) = app.entry("alpha", "alpha2").await;
+    let before = alpha2.revision();
+    let (saved, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": alpha1.revision() }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "alpha1 saved: {}", saved.body);
+    let (after, _) = app.entry("alpha", "alpha2").await;
+    assert_eq!(
+        after.revision(),
+        before,
+        "alpha2's revision is its own bytes: alpha1's save leaves it: {}",
+        app.pool()
+    );
+}
+
+/// Defect 19d (B2 (c)): a server profile switch of the entry's profile leaves
+/// the entry's revision alone: the server is not one of the entry's bytes.
+#[tokio::test]
+async fn defect19d_b2_2_an_entry_revision_is_unchanged_by_a_server_switch() {
+    let app = app_for(Fixture::default().with_pool());
+    let (before, _) = app.entry("alpha", "alpha1").await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.body);
+    let (switched, _) = app.set_server("alpha", r#"{"server": "big"}"#).await;
+    assert_eq!(switched.status, StatusCode::OK, "{}", switched.body);
+    let (after, _) = app.entry("alpha", "alpha1").await;
+    assert_eq!(
+        after.revision(),
+        before.revision(),
+        "the entry's revision does not move with its profile's server: {}",
+        after.body
+    );
+}
+
+/// Defect 19d (B2 (c)): an edit of the entry's own keys moves its revision, so
+/// a page saved over the old one is refused. This pins the other half of (c).
+#[tokio::test]
+async fn defect19d_b2_3_an_entry_revision_changes_with_its_own_keys() {
+    let app = app_for(Fixture::default().with_pool());
+    let (before, _) = app.entry("alpha", "alpha1").await;
+    let (saved, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": before.revision() }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "saved: {}", saved.body);
+    assert_ne!(
+        saved.revision(),
+        before.revision(),
+        "the entry's own edit moves its revision: {}",
+        saved.body
+    );
+}
+
+/// Defect 19d (B2, the retry of ARCHITECTURE.md (b) on the entry save): one
+/// `Changed` from the manager, the entry itself unchanged, is retried once and
+/// the save is 200, the manager asked twice.
+#[tokio::test]
+async fn defect19d_b2_4_one_changed_with_the_own_entry_unchanged_is_retried_to_200() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed), Ok(affected())])
+            .pool_moves_on_changed(with_sibling_moved(&pool())),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "the own entry did not change: the save is retried on the fresh text: {} (calls {:?})",
+        reply.body,
+        app.calls()
+    );
+    let asked = app
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("set-entry "))
+        .count();
+    assert_eq!(asked, 2, "one retry: two writes asked: {:?}", app.calls());
+    assert!(
+        app.pool().contains("device = cuda1"),
+        "the retried edit landed: {}",
+        app.pool()
+    );
+    assert!(
+        app.pool().contains("n-gpu-layers = 5"),
+        "the retry sends the fresh text: the sibling's change is kept: {}",
+        app.pool()
+    );
+}
+
+/// Defect 19d (B2 (b)): a second `Changed` after the one retry is 409
+/// `stale-revision`, and the manager was asked twice.
+#[tokio::test]
+async fn defect19d_b2_5_a_second_changed_is_409_after_one_retry() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed), Err(ClientError::Changed)]),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_error(StatusCode::CONFLICT, "stale-revision", &[]);
+    let asked = app
+        .calls()
+        .iter()
+        .filter(|call| call.starts_with("set-entry "))
+        .count();
+    assert_eq!(asked, 2, "one retry, then 409: {:?}", app.calls());
+}
+
+/// Defect 19d (B2): the 200 of a retried entry save answers the revision the
+/// next GET of that entry answers, so the page's next save is current.
+#[tokio::test]
+async fn defect19d_b2_6_the_retried_save_answers_the_revision_the_next_get_answers() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed), Ok(affected())])
+            .pool_moves_on_changed(with_sibling_moved(&pool())),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (saved, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "retried: {}", saved.body);
+    let (next, _) = app.entry("alpha", "alpha1").await;
+    assert_eq!(
+        saved.revision(),
+        next.revision(),
+        "the save's answer is the revision of the text it left: {}",
+        app.pool()
+    );
+}
+
+/// Defect 19d (B2 review): `Changed`, then the retry's re-read of the pool
+/// answers `Unavailable`. Nothing was written, so the answer is 503
+/// `client-unavailable` (as a read that never reached the manager), not the 504
+/// a write asked answers: today the failure maps through `write_failure` with
+/// the write asked.
+#[tokio::test]
+async fn defect19d_b2_9_a_retry_read_that_answers_unavailable_is_503_with_nothing_written() {
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed)])
+            .read_fails_after_write(ClientError::Unavailable),
+    );
+    let before = app.pool();
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]);
+    assert_eq!(app.pool(), before, "nothing was written: {:?}", app.calls());
+}
+
+/// Defect 19d (B2e, ARCHITECTURE.md (b)): the own entry changed between the bff's
+/// read and the retry's read: the retry's compare is 409 `stale-revision`, one
+/// set asked, and the moved text is left as it is.
+#[tokio::test]
+async fn defect19d_b2e_1_the_own_entry_changed_before_the_retry_is_409_with_one_set() {
+    let moved = pool().replacen("device = cuda0", "device = cuda9", 1);
+    assert_ne!(moved, pool(), "the fixture holds alpha1's device");
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed)])
+            .pool_moves_on_changed(moved.clone()),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_error(StatusCode::CONFLICT, "stale-revision", &[]);
+    assert_eq!(app.set_entry_asked(), 1, "one set asked: {:?}", app.calls());
+    assert_eq!(app.pool(), moved, "nothing written");
+}
+
+/// Defect 19d (B2e): the entry removed before the retry's read: 404
+/// `no-instance-profile-model` naming the profile and the model, one set asked.
+#[tokio::test]
+async fn defect19d_b2e_2_the_entry_removed_before_the_retry_is_404_with_one_set() {
+    let moved = drop_section(pool(), "alpha/alpha1");
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed)])
+            .pool_moves_on_changed(moved.clone()),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_error(
+        StatusCode::NOT_FOUND,
+        "no-instance-profile-model",
+        &["alpha", "alpha1"],
+    );
+    assert_eq!(app.set_entry_asked(), 1, "one set asked: {:?}", app.calls());
+    assert_eq!(app.pool(), moved, "nothing written");
+}
+
+/// Defect 19d (B2e): the profile deleted before the retry's read: 404
+/// `no-instance-profile-named` naming the profile, one set asked.
+#[tokio::test]
+async fn defect19d_b2e_3_the_profile_deleted_before_the_retry_is_404_with_one_set() {
+    let moved = drop_section(
+        drop_section(drop_section(pool(), "alpha/alpha1"), "alpha/alpha2"),
+        "alpha",
+    );
+    let app = app_for(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed)])
+            .pool_moves_on_changed(moved.clone()),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_error(
+        StatusCode::NOT_FOUND,
+        "no-instance-profile-named",
+        &["alpha"],
+    );
+    assert_eq!(app.set_entry_asked(), 1, "one set asked: {:?}", app.calls());
+    assert_eq!(app.pool(), moved, "nothing written");
+}
+
+/// Defect 19d (B2e, the outer write limit): `Changed`, then the retry's re-read
+/// runs past the write limit. Nothing was written after the `Changed`, so the
+/// answer is 503 `client-unavailable`, not the 504 a write asked answers, one
+/// set asked, and the answer comes well before the re-read's delay runs out.
+#[tokio::test]
+async fn defect19d_b2e_4_the_write_limit_running_out_in_the_retry_read_is_503() {
+    let app = app_for_write_timeout(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed)])
+            .read_sleeps_after_write(Duration::from_millis(1500)),
+        Duration::from_millis(400),
+    );
+    let before = app.pool();
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let started = Instant::now();
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    let elapsed = started.elapsed();
+    reply.assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]);
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "answered at {elapsed:?}, not after the re-read's delay"
+    );
+    assert_eq!(app.set_entry_asked(), 1, "one set asked: {:?}", app.calls());
+    assert_eq!(app.pool(), before, "nothing written");
+}
+
+/// Defect 19d (B2, ARCHITECTURE.md (b): "a save whose answer is already given
+/// sends no retry"): the first set is held past the write limit and answers
+/// `Changed` afterwards. The client has its 504, so the abandoned save must not
+/// send a second set: exactly one set is ever asked. Today the task re-reads and
+/// sends a second set after the 504.
+#[tokio::test]
+async fn defect19d_b2e_5_a_changed_after_the_limit_ran_out_sends_no_second_set() {
+    let app = app_for_write_timeout(
+        Fixture::default()
+            .with_pool()
+            .set_entry_answers(vec![Err(ClientError::Changed)])
+            .write_delay(Duration::from_millis(600)),
+        Duration::from_millis(200),
+    );
+    let (entry, _) = app.entry("alpha", "alpha1").await;
+    let (reply, _) = app
+        .save_entry(
+            "alpha",
+            "alpha1",
+            &json!({ "values": { "device": "cuda1" }, "revision": entry.revision() }),
+        )
+        .await;
+    reply.assert_error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]);
+    // Bounded wait for the abandoned task: it stops early if a second set shows up.
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while app.set_entry_asked() < 2 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        app.set_entry_asked(),
+        1,
+        "the 504 was already answered: no retry is sent after it: {:?}",
+        app.calls()
     );
 }

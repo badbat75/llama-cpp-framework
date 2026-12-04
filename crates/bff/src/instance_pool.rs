@@ -58,7 +58,7 @@
 use crate::model_profiles::not_administrator;
 use crate::names;
 use crate::origin::body_refusal;
-use crate::server::{timeout_answer, TimedOut, WriteState};
+use crate::server::{sha256_hex, timeout_answer, TimedOut, WriteState};
 use crate::session::{error, json_body, Sessions};
 use crate::Connect;
 use axum::body::Bytes;
@@ -69,9 +69,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use pai_core::checks::Refusal;
 use pai_core::client::{Affected, ClientError, InstanceInfo, InstanceProfileInfo, ManagerClient};
-use pai_core::instance_profiles::{self, Profile};
+use pai_core::instance_profiles::{self, Entry, Profile};
 use serde_json::{json, Map, Value};
-use sha2::{Digest as _, Sha256};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -336,7 +335,7 @@ async fn page(
 
 /// `GET /api/profiles/instance/{p}/models/{m}`: the entry's page, `{profile,
 /// server, model, values, revision}`, the entry's keys as the file holds them
-/// and the same hash the profile's page answers, both read out of one text. An
+/// and the entry's own revision ([`entry_revision`]), both read out of one text. An
 /// entry the profile lists nowhere is 404 `no-instance-profile-model`, the
 /// manager's key of the same fact.
 async fn entry(
@@ -374,7 +373,7 @@ async fn entry(
                     .filter(|(key, _)| !pai_core::profile_ids::is_name_key(key))
                     .map(|(key, value)| (key.clone(), json!(value)))
                     .collect::<Map<_, _>>(),
-                "revision": revision(&info.revision, &id),
+                "revision": entry_revision(&found.id, held),
             }))
         },
     )
@@ -717,13 +716,16 @@ async fn delete_entry(
 /// `model-profiles-malformed`) reach no manager. The pool text is read on the
 /// connect of the write: the profile and its entry are looked up in it first (a
 /// missing one is the same 404 the read of it answers, with no write asked),
-/// then the hash of the profile's own sections is compared with the one sent: a
+/// then the revision of the entry's own bytes is compared with the one sent: a
 /// stale edit is 409 `stale-revision` with no write asked. The manager is handed
-/// that same text, so the manager's own compare answers the same 409 for a pool
-/// that moved between the two. The save answers the hash of the profile's
-/// sections of the text the write LEFT, read back off the manager: the manager
-/// rewrites the entry where it sits, and the page hashes that same text, so the
-/// page can save again without reading again.
+/// that same text, so the manager's own compare answers `Changed` for a pool
+/// that moved between the two. On `Changed` the pool is read again once, within
+/// the write limit, and the entry's revision is checked on that fresh text: an
+/// entry that did not change is written again on top of it, a second `Changed`
+/// or an entry that moved is 409 `stale-revision`. The save answers the
+/// revision of the entry in the text the write LEFT, read back off the manager:
+/// the manager rewrites the entry where it sits, and the page hashes that same
+/// text, so the page can save again without reading again.
 async fn save_entry(
     connect: Connect,
     write_timeout: Duration,
@@ -767,32 +769,47 @@ async fn save_entry(
     let mine = state.clone();
     let task = tokio::task::spawn_blocking(move || -> Result<Value, ClientError> {
         let client = connect(Some(user.as_str()))?;
-        let text = client.instance_profile(&id)?.revision;
-        // The profile and its entry are looked up in the text read, before the
-        // revision is compared: the revision guards a write to an entry there
-        // IS one, so a missing one stays missing whatever revision is sent.
-        let found = own_profile(&text, &id).ok_or_else(|| not_there(&id))?;
-        if !found
-            .entries
-            .iter()
-            .any(|entry| entry.model.eq_ignore_ascii_case(&model))
-        {
-            return Err(no_entry(&id, &model));
-        }
-        if revision(&text, &id) != sent {
-            return Err(ClientError::Changed);
-        }
-        // Lost to a handler that already ran out of time, no call is sent: the
-        // 503 it answered stands, and this value is never read.
-        if !mine.may_write() {
-            return Ok(save_answer("", &Affected::default()));
-        }
-        let touched = client.set_instance_profile_model(&id, &model, &values, &text)?;
+        let mut text = client.instance_profile(&id)?.revision;
+        let mut retried = false;
+        let touched = loop {
+            // The profile and its entry are looked up in the text read, before the
+            // revision is compared: the revision guards a write to an entry there
+            // IS one, so a missing one stays missing whatever revision is sent.
+            let found = own_profile(&text, &id).ok_or_else(|| not_there(&id))?;
+            if !found
+                .entries
+                .iter()
+                .any(|entry| entry.model.eq_ignore_ascii_case(&model))
+            {
+                return Err(no_entry(&id, &model));
+            }
+            if entry_revision_in(&text, &id, &model) != sent {
+                return Err(ClientError::Changed);
+            }
+            // Lost to a handler that already ran out of time, no call is sent: the
+            // 503 it answered stands, and this value is never read.
+            if !mine.may_write() {
+                return Ok(save_answer("", &Affected::default()));
+            }
+            match client.set_instance_profile_model(&id, &model, &values, &text) {
+                // Nothing was written: the pool is read again once and the entry's
+                // revision checked on the fresh text by the loop's top.
+                Err(ClientError::Changed) if !retried => {
+                    retried = true;
+                    // The write was refused with nothing written: the state goes
+                    // back to not asked, so a limit or a failure of the re-read
+                    // answers 503 and not 504.
+                    mine.unsent();
+                    text = client.instance_profile(&id)?.revision;
+                }
+                landed => break landed?,
+            }
+        };
         mine.landed();
         // The revision is hashed from the text the write left, read back: the
         // manager rewrites the entry where it sits, which is not the text the
         // bff's own writer leaves.
-        let after = revision(&client.instance_profile(&id)?.revision, &id);
+        let after = entry_revision_in(&client.instance_profile(&id)?.revision, &id, &model);
         *shared.lock().unwrap_or_else(|e| e.into_inner()) = after.clone();
         Ok(save_answer(&after, &touched))
     });
@@ -896,21 +913,37 @@ fn own_profile(text: &str, profile: &str) -> Option<Profile> {
         .find(|found| found.id.eq_ignore_ascii_case(profile))
 }
 
-/// The profile's revision: SHA-256 in lowercase hex of its OWN sections, the
-/// `[<p>]` and the `[<p>/*]` of it, so an edit of another profile of the same
-/// file leaves the hash alone. The bytes are the parsed profile as the manager's
-/// own parser reads it, so the text a write leaves hashes to what the write
-/// answers.
+/// The profile's revision (the profile page's): SHA-256 in lowercase hex of its
+/// OWN sections, the `[<p>]` and the `[<p>/*]` of it, so an edit of another
+/// profile of the same file leaves the hash alone. The bytes are the parsed
+/// profile as the manager's own parser reads it.
 fn revision(text: &str, profile: &str) -> String {
-    let mut digest = Sha256::new();
-    if let Some(found) = own_profile(text, profile) {
-        digest.update(own_bytes(&found));
-    }
-    digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    let bytes = own_profile(text, profile)
+        .map(|found| own_bytes(&found))
+        .unwrap_or_default();
+    sha256_hex(bytes.as_bytes())
+}
+
+/// The entry's revision: SHA-256 in lowercase hex of the entry's OWN bytes, the
+/// profile's id and the entry (see [`entry_bytes`]), so a sibling entry's save, a
+/// server switch of the profile and an added entry leave it alone. The entry
+/// save answers it of the text its write left, so the page's next save is current.
+fn entry_revision(profile: &str, entry: &Entry) -> String {
+    sha256_hex(format!("{profile}\n{}", entry_bytes(entry)).as_bytes())
+}
+
+/// The entry's revision of the text `text` for the entry `model` of `profile`,
+/// or `""` when the text holds no such entry.
+fn entry_revision_in(text: &str, profile: &str, model: &str) -> String {
+    own_profile(text, profile)
+        .and_then(|found| {
+            found
+                .entries
+                .iter()
+                .find(|entry| entry.model.eq_ignore_ascii_case(model))
+                .map(|entry| entry_revision(&found.id, entry))
+        })
+        .unwrap_or_default()
 }
 
 /// The bytes a profile's revision covers: its id, its server profile, and each
@@ -922,14 +955,22 @@ fn own_bytes(profile: &Profile) -> String {
     text.push_str(profile.server_profile.as_deref().unwrap_or_default());
     text.push('\n');
     for entry in &profile.entries {
-        text.push_str(&entry.model);
+        text.push_str(&entry_bytes(entry));
+    }
+    text
+}
+
+/// The bytes of one entry: its model, then its keys, one line each, in the
+/// file's own order.
+fn entry_bytes(entry: &Entry) -> String {
+    let mut text = String::new();
+    text.push_str(&entry.model);
+    text.push('\n');
+    for (key, value) in &entry.keys {
+        text.push_str(key);
+        text.push('=');
+        text.push_str(value);
         text.push('\n');
-        for (key, value) in &entry.keys {
-            text.push_str(key);
-            text.push('=');
-            text.push_str(value);
-            text.push('\n');
-        }
     }
     text
 }

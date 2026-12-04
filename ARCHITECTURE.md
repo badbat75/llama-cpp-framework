@@ -7331,7 +7331,8 @@ and: if it still equals the body's revision, applies the body's edits to the fre
 is one retry, inside the save's existing write limit, so the user never waits longer than today. Safe because `Changed` means nothing
 was written (the compare is the first thing under the manager's `writing` lock, `service.rs` `write_file_if`), so the retry is a
 fresh write, not a replay; a limit that runs out before the retry's write is sent answers what a never-sent write answers (503), one
-that runs out after it is sent what a sent one answers (504). Rejected: a section-scoped compare-and-swap in the manager (a new verb
+that runs out after it is sent what a sent one answers (504). A save whose answer is already given (the limit ran out while the first
+write was in flight: 504) sends no retry: no write leaves the bff after its answer. Rejected: a section-scoped compare-and-swap in the manager (a new verb
 in four files for a window of milliseconds the retry covers). The server file's save gets no retry: its revision is the whole file,
 so a `Changed` there is always a real conflict.
 

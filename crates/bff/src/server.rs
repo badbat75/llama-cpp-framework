@@ -13,6 +13,7 @@ use pai_core::client::{ClientError, InstanceState, ManagerClient, ManagerFile};
 use pai_core::server_cfg::{self, ServerConfig};
 use pai_core::{checks, net_ifaces, paths};
 use serde_json::{json, Map, Value};
+use sha2::{Digest as _, Sha256};
 use siphasher::sip::SipHasher;
 use std::hash::Hasher;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -509,6 +510,16 @@ pub(crate) fn revision(text: &str, key: &[u8; 16]) -> String {
     format!("{hash:016x}")
 }
 
+/// SHA-256 of `bytes` in lowercase hex: the unkeyed revision of a model profile's
+/// section and of an instance profile's entry (ARCHITECTURE.md "Revisions that do
+/// not go stale on their own").
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// The state of the write of one request, in one atomic shared by the handler
 /// and its blocking task: `WRITE_IDLE` while no write has been asked,
 /// `WRITE_ASKED` from the moment the task sends one, `WRITE_DONE` once EVERY
@@ -538,7 +549,7 @@ impl WriteState {
             .compare_exchange(WRITE_IDLE, WRITE_ASKED, Ordering::SeqCst, Ordering::SeqCst)
         {
             Ok(_) => true,
-            Err(WRITE_CANCELLED) => false,
+            Err(WRITE_CANCELLED | WRITE_GONE) => false,
             Err(_) => true,
         }
     }
@@ -561,6 +572,16 @@ impl WriteState {
                 .compare_exchange(WRITE_ASKED, WRITE_DONE, Ordering::SeqCst, Ordering::SeqCst);
     }
 
+    /// The task's word that the write asked was refused with nothing written
+    /// (the manager's `Changed`): Asked back to Idle, so a time limit or a
+    /// failure before the next write is answered as a write never asked. A
+    /// state already Cancelled or Done is left alone.
+    pub(crate) fn unsent(&self) {
+        let _ =
+            self.0
+                .compare_exchange(WRITE_ASKED, WRITE_IDLE, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
     /// The task's word that the call needs no write at all, the text it was
     /// asked for being the text the file holds. Idle to Done is the only move,
     /// so a handler that already settled the state (Cancelled: the limit ran
@@ -573,28 +594,28 @@ impl WriteState {
     }
 
     /// The handler's answer when its time limit ran out and its task is still
-    /// running. Idle to Cancelled settles it with the task: won, no write was
-    /// ever asked and the task will never ask one, so [`TimedOut::Cancelled`];
-    /// lost, the task settled the state itself: [`TimedOut::Asked`] while a
-    /// write's outcome is unknown, [`TimedOut::Done`] once the call is over,
-    /// every write of it landed or none needed.
+    /// running. Idle to Cancelled: no write was ever asked and the task will
+    /// never ask one, so [`TimedOut::Cancelled`]. Asked to Gone: a write is in
+    /// flight, its outcome unknown, and the task may not send another write
+    /// once the handler answered, so [`TimedOut::Asked`] (`unsent` and
+    /// `may_write` then find Gone, not Asked). Done is [`TimedOut::Done`]: every
+    /// write of the call landed or none was needed.
     pub(crate) fn timed_out(&self) -> TimedOut {
-        if self
-            .0
-            .compare_exchange(
-                WRITE_IDLE,
-                WRITE_CANCELLED,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            )
-            .is_ok()
-        {
-            return TimedOut::Cancelled;
-        }
-        if self.0.load(Ordering::SeqCst) == WRITE_DONE {
-            TimedOut::Done
-        } else {
-            TimedOut::Asked
+        loop {
+            let current = self.0.load(Ordering::SeqCst);
+            let (next, answer) = match current {
+                WRITE_IDLE => (WRITE_CANCELLED, TimedOut::Cancelled),
+                WRITE_ASKED => (WRITE_GONE, TimedOut::Asked),
+                WRITE_DONE => return TimedOut::Done,
+                _ => return TimedOut::Asked,
+            };
+            if self
+                .0
+                .compare_exchange(current, next, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                return answer;
+            }
         }
     }
 }
@@ -618,6 +639,9 @@ const WRITE_IDLE: u8 = 0;
 const WRITE_ASKED: u8 = 1;
 const WRITE_CANCELLED: u8 = 2;
 const WRITE_DONE: u8 = 3;
+/// The handler's time limit ran out while a write was asked: the answer is
+/// given, and no further write may leave the bff for this request.
+const WRITE_GONE: u8 = 4;
 
 /// The answer every write route makes of what its time limit found
 /// ([`WriteState::timed_out`]): 503 `client-unavailable` while no write was

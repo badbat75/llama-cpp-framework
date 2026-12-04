@@ -4355,3 +4355,147 @@ async fn defect19d_b1_4b_an_invalid_write_is_not_retried() {
     assert_eq!(rep.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", rep.body);
     assert_eq!(app.writes().len(), 1, "not retried: {:?}", app.calls());
 }
+
+// ── B2 review (ARCHITECTURE.md (b)): the retry's re-read ───────────────
+
+/// The `[alpha]` block of `FILE_ON`, as the moved-section tests cut it out of
+/// one file and append it to the other.
+const ALPHA_BLOCK: &str = "\
+[alpha]\r\n\
+model = C:\\Models\\alpha.gguf\r\n\
+ctx-size = 4096 ; the context the page shows\r\n\
+n-gpu-layers = 99\r\n\
+\r\n";
+
+/// The write limit of the retry test. Above the read limit `TIMEOUT`, so a retry
+/// read bounded by the read limit answers at `TIMEOUT`, not at this limit.
+const RETRY_WRITE_LIMIT: Duration = Duration::from_millis(600);
+
+/// Waits until `count` is at least one, bounded by `DEADLINE`. Async, so the
+/// save it is joined with keeps running on this task.
+async fn wait_for(what: &str, count: impl Fn() -> usize) {
+    let deadline = Instant::now() + DEADLINE;
+    while count() < 1 {
+        assert!(Instant::now() < deadline, "{what} never happened");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Defect 19d (B2 review, a): `Changed`, then the page's section moved from
+/// `models.ini` to `models.ini.disabled` while the compare-and-swap was parked.
+/// The retry's re-read finds the section in the other file, whose revision
+/// names that file, so the save is 409 `model-profile-changed-elsewhere` with
+/// one write asked and nothing written. (Green before the retry: today's
+/// `Changed` is the 409 with no re-read.)
+#[tokio::test]
+async fn defect19d_b2_6_a_section_moved_to_disabled_before_the_retry_is_409_with_one_write() {
+    assert!(FILE_ON.contains(ALPHA_BLOCK), "the fixture holds [alpha]");
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.arm_write_gate();
+    let cookie = app.sign_in().await;
+    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
+    let save = app.save(ALPHA, &body, Some(&cookie));
+    let moved = async {
+        wait_for("the write parked", || app.writes_gated()).await;
+        let on = FILE_ON.replace(ALPHA_BLOCK, "");
+        let off = format!("{FILE_OFF}{ALPHA_BLOCK}");
+        {
+            let mut files = app.live.files.lock().unwrap_or_else(|e| e.into_inner());
+            files.insert(MODELS.to_string(), on);
+            files.insert(DISABLED.to_string(), off);
+        }
+        app.release_write_gate();
+    };
+    let (rep, ()) = tokio::join!(save, moved);
+    rep.assert_error(StatusCode::CONFLICT, "model-profile-changed-elsewhere");
+    assert_eq!(
+        app.writes().len(),
+        1,
+        "the section moved: the retry reads it in the other file and asks no second write: {:?}",
+        app.calls()
+    );
+}
+
+/// Defect 19d (B2 review, b): `Changed`, then the page's section gone from both
+/// files before the retry's re-read: 404 `no-model-profile-named` naming the
+/// profile, one write asked, nothing written.
+#[tokio::test]
+async fn defect19d_b2_7_a_section_gone_before_the_retry_is_404_with_one_write() {
+    let app = app_holding(FILE_ON, FILE_OFF);
+    app.arm_write_gate();
+    let cookie = app.sign_in().await;
+    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
+    let save = app.save(ALPHA, &body, Some(&cookie));
+    let gone = async {
+        wait_for("the write parked", || app.writes_gated()).await;
+        let on = FILE_ON.replace(ALPHA_BLOCK, "");
+        {
+            let mut files = app.live.files.lock().unwrap_or_else(|e| e.into_inner());
+            files.insert(MODELS.to_string(), on.clone());
+            files.insert(DISABLED.to_string(), FILE_OFF.to_string());
+        }
+        app.release_write_gate();
+    };
+    let (rep, ()) = tokio::join!(save, gone);
+    rep.assert_error_with_args(StatusCode::NOT_FOUND, "no-model-profile-named", &[ALPHA]);
+    assert_eq!(
+        app.writes().len(),
+        1,
+        "the section is gone: no second write: {:?}",
+        app.calls()
+    );
+}
+
+/// Defect 19d (B2 review, c): the retry's re-read is bounded by what is left of
+/// the write limit, not by the read limit. `Changed` (another section moved, the
+/// page's own unchanged), then the retry's read is parked past the write limit:
+/// the answer comes at the write limit, as 503 (the retry's write was never
+/// sent) or 504, never at the read limit `TIMEOUT`, and one write is asked.
+/// Today there is no re-read, so the 409 comes at once.
+#[tokio::test]
+async fn defect19d_b2_8_the_retry_read_is_bounded_by_the_write_limit() {
+    let app = app_holding_write_timeout(FILE_ON, FILE_OFF, RETRY_WRITE_LIMIT);
+    app.arm_write_gate();
+    let cookie = app.sign_in().await;
+    let body = save_body(&alpha_revision(), json!({ "ctx-size": "8192" }));
+    let started = Instant::now();
+    let save = async {
+        let rep = app.save(ALPHA, &body, Some(&cookie)).await;
+        (rep, started.elapsed())
+    };
+    let other_writer = async {
+        wait_for("the write parked", || app.writes_gated()).await;
+        // Another section moves: the compare fails, the page's own section does not.
+        let moved = FILE_ON.replace("temp = 0.7", "temp = 0.9");
+        app.live
+            .files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(MODELS.to_string(), moved);
+        app.arm_read_gate();
+        app.release_write_gate();
+    };
+    let ((rep, elapsed), ()) = tokio::join!(save, other_writer);
+    // Let the parked read finish, so no thread outlives the test.
+    app.release_read_gate();
+    assert!(
+        rep.status == StatusCode::SERVICE_UNAVAILABLE || rep.status == StatusCode::GATEWAY_TIMEOUT,
+        "the retry read ran out of the write limit: 503 or 504, got {} {}",
+        rep.status,
+        rep.body
+    );
+    assert!(
+        elapsed + Duration::from_millis(100) >= RETRY_WRITE_LIMIT,
+        "answered at {elapsed:?}: the retry read was cut off by the read limit {TIMEOUT:?}, not the write limit {RETRY_WRITE_LIMIT:?}"
+    );
+    assert!(
+        elapsed < RETRY_WRITE_LIMIT + Duration::from_millis(400),
+        "answered at {elapsed:?}, past the write limit {RETRY_WRITE_LIMIT:?}"
+    );
+    assert_eq!(
+        app.writes().len(),
+        1,
+        "the retry's write was never sent: {:?}",
+        app.calls()
+    );
+}

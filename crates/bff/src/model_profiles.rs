@@ -59,7 +59,7 @@ use crate::hf::{self, Hf};
 use crate::instance_pool::affected_of;
 use crate::names;
 use crate::origin::body_refusal;
-use crate::server::{timeout_answer, WriteState};
+use crate::server::{sha256_hex, timeout_answer, WriteState};
 use crate::session::{error, json_body, Sessions};
 use crate::{Client, Connect};
 use axum::body::Bytes;
@@ -71,7 +71,6 @@ use pai_core::client::{
 };
 use pai_core::{checks, ini, model_tags};
 use serde_json::{json, Map, Value};
-use sha2::{Digest as _, Sha256};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -1034,13 +1033,7 @@ fn section_revision(file: &str, text: &str, id: &str) -> String {
     let body = body.strip_suffix("\r\n").unwrap_or(body);
     let body = body.strip_suffix('\n').unwrap_or(body);
     let body = body.strip_suffix('\r').unwrap_or(body);
-    let mut digest = Sha256::new();
-    digest.update(format!("{file}\n{body}").as_bytes());
-    digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha256_hex(format!("{file}\n{body}").as_bytes())
 }
 
 /// The section a save starts from: the file that holds it, the text of that
@@ -1214,8 +1207,11 @@ async fn list_models(
 /// [`WriteState`]): the reads answer within `timeout` and a time limit that runs
 /// out while no write was asked is 503 `client-unavailable`; from the moment a
 /// write was sent its outcome is unknown, and the answer is 504
-/// `client-timeout`, within `write_timeout`. A write only starts while the
-/// answer is still wanted, so a task left behind by a deadline writes nothing.
+/// `client-timeout`, within `write_timeout`. The retry's re-read (on `Changed`)
+/// is bounded by what is left of `write_timeout`, so it answers 503 at that
+/// limit when it runs out, never at the read's own `timeout`. A write only
+/// starts while the answer is still wanted, so a task left behind by a deadline
+/// writes nothing.
 /// Once the write landed the model profile is the one the body asked for, so a limit
 /// that runs out on the answer that follows is the 200 with the manager's
 /// answer empty: the safe answer for an answer the bff never got. A
@@ -1424,7 +1420,15 @@ pub(crate) async fn save(
                 // (the revision check at the top of the loop); a second `Changed`
                 // is the answer below.
                 retried = true;
-                found = match read_within(&connect, &user, &id, timeout, &sessions, &session).await
+                found = match read_within(
+                    &connect,
+                    &user,
+                    &id,
+                    write_timeout.saturating_sub(started.elapsed()),
+                    &sessions,
+                    &session,
+                )
+                .await
                 {
                     Ok(fresh) => fresh,
                     Err(answer) => return *answer,
