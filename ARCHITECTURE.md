@@ -6834,6 +6834,212 @@ Nothing else learns a port: the shortcuts and the desktop file run `pai web`, wh
 5. **P5, the web UI's text** `instance-new-note` (designer): no number ("the node's engine range").
 6. **P6, docs**: README, `crates/README.md`, `crates/bff/README.md`, `docs/build-packaging.md`, `installer/`, `AGENTS.md`, the generated `docs/architecture` pages, the playbook's :8590 checks; one page with the table above. Tests that use 8581 or 8590 only as a number stay.
 
+## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): designed 2026-12-04, not built
+
+The web UI gets a Settings menu where an administrator sets the framework's own files, not the engines': Network (the web UI's
+address `bff.ini` `[Bff] Listen`, the gateway's `gateway.ini` `[Gateway] Listen`, the engines' range `manager.ini` `[Node] EnginePorts`),
+System (`manager.ini` `[Node] ModelsDir`) and Gateway (on or off). A move of the web UI asks for confirmation, restarts the web service
+and shows a link to the new address (user, 2026-12-04).
+
+### What exists (read 2026-12-04, at 0c8fd879)
+
+- **The three files are root's, and no client writes them.** `bff.ini` is written once by a first install (deb postinst, rpm `%post`,
+  MSI `BffConfigFile` with its own DACL: SYSTEM and Administrators full, Users and `ALL SERVICES` read) and holds `[Bff] Listen`, `[Bff] Hosts`
+  and `[Hf] ClientId`; the bff reads it at its start only (`crates/bff/src/listen.rs`, `serve.rs`). `gateway.ini` is the `-gateway`
+  package's conffile (`xtask/src/linux/system_files.rs` `GATEWAY_CONFIG`), `[Gateway]` `Listen` and `Source`, nothing else
+  (`gateway_cfg::parse` refuses any other key, and `Source` takes `manager` alone until step 14). `manager.ini` is shipped by nobody; the
+  manager writes only the `[Node] ModelsDir` fill of the migration (`rekey.rs`), and `[Node]` has no key but `ModelsDir` and `EnginePorts`
+  (`node_config::node_key`'s two callers). So "the other node keys the manager reads" are none today: System is `ModelsDir` alone.
+- **The manager serves only the engine's folder.** `ReadFile`/`WriteFile` resolve a name in `paths::engine_config_dir()` and nothing
+  else (`service.rs` `file_path`); the framework's folder is `paths::system_config_dir()`. Its writes are temp plus `rename` under the
+  `writing` mutex (`write_served_file`), which on Windows gives the new file the folder's inherited DACL: for `bff.ini` that would drop the
+  Users read the MSI put on it, and break `pai web` and the Start Menu for every user (`web-unreadable-bff`).
+- **Readers.** `EnginePorts` is read at each create (`proposed_port`); `ModelsDir` at each models listing and at each instance launch
+  (`launch.rs` 316, as `LLAMA_CACHE`), so running instances keep the old folder until restarted; the bff reads `Listen` at its start; the
+  gateway reads `gateway.ini` at its start. The address checks already judge both services' files (`check_binding`, `proposed_port`,
+  `AddressInUse` naming `private-ai-bff` or `private-ai-gateway`).
+- **Service control is instance-shaped.** `ServiceControl` formats `llama.cpp@<id>.service` (`dbus.rs` `SystemdService`) and
+  `llama.cpp_<id>` (`scm.rs`); nothing in the manager names the bff's or the gateway's unit. The gateway has no Windows service (GW8).
+- **Stops.** The bff serves under `with_graceful_shutdown` on SIGTERM (`serve.rs`): systemd's stop lets an answer in flight finish.
+
+### Who writes the files and how a client asks
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Serve the three files through `ReadFile`/`WriteFileIf` (whole text) | No new verb; compare-and-swap exists | Each client builds INI text; every rule of each file's grammar must be judged on a whole-file write (`[Hf] ClientId`, `Hosts`, `Source`); a restart is a side effect a file write cannot express; the name space of `file_path` grows into a second folder |
+| **B. Typed verbs over a closed list of settings (recommended)** | The manager edits one key line (`ini::text::set_key`, comments kept), knows what each change needs (a probe, a restart), and logs the setting by name | A new verb pair and a protocol step |
+| C. The bff gets write rights on `bff.ini` | No manager change | The bff, the one service facing the network, writes a root file and can no longer be the account that "writes no file"; Windows ACL change; nothing for `gateway.ini` or `manager.ini` |
+
+**B.** The bff stays without rights; the manager stays the one writer, as for every other file.
+
+- **`NodeSettings() -> json`**, no `As` form, no right asked: addresses, ports and a path are not secrets, and the route is behind a
+  session anyway (`/api/version`'s precedent). Answer, per setting, the value as the file writes it (or `null`), the effective value and the
+  keyed reason when the file's value is refused (`node-models-dir-refused`, `engine-ports-invalid`, an unreadable or unparsable file); plus
+  `gateway: {installed, enabled, state}` (state as `InstanceState`'s words; Windows `installed: false` until GW8) and `gatewaySource`
+  (read only: `manager`).
+- **`SetNodeSetting(s key, s value, s expected) -> json`** and **`SetNodeSettingAs(s principal, ...)`**. `key` is one of a closed list,
+  each bound to one file, section and key in the manager, never taken from the caller:
+
+  | Setting | File, key | Applied by | Check (keys in `checks.rs`, texts in `cli.toml` and `en_US.json`) |
+  | --- | --- | --- | --- |
+  | `web.listen` | `bff.ini` `[Bff] Listen` | the manager restarts `private-ai-bff` after a grace (below) | the address rule, the port rule, the probe |
+  | `gateway.listen` | `gateway.ini` `[Gateway] Listen` | `try-restart` of `private-ai-gateway` (a stopped one stays stopped) | the same; refused `gateway-not-installed` when there is no `gateway.ini` (no file is written for an absent package) |
+  | `node.engine-ports` | `manager.ini` `[Node] EnginePorts` | nothing: read at the next create | `node_config::engine_ports`; the range may not hold the bff's or the gateway's port (`engine-ports-hold-component`, range, service, port); instances outside the new range stay where they are |
+  | `node.models-dir` | `manager.ini` `[Node] ModelsDir` | the running instances, at their next restart: the answer lists them (`running`) | `models_dir_setting`'s rule (absolute, no `;`) and an existing folder (`node-models-dir-missing`); nothing is created, moved or chowned |
+
+  `expected` is the value the page read (the file's value, empty for none): another value now is `Changed`, nothing written, so two
+  administrators do not overwrite each other blind. An empty `value` removes the line (`ini::text::remove_key`), the default then applying;
+  for `web.listen` that is 8590 (`DEFAULT_LISTEN`), which the page says. A missing section is appended; `set_key` already collapses a key
+  repeated in the section onto its first line, so the manager's readers (first line) and the bff's (`parse_sections`, last line) agree
+  after any save.
+- **`SetGatewayEnabled(b on)`** and **`SetGatewayEnabledAs(s principal, b on)`**: on is `ResetFailedUnit`, `EnableUnitFiles`, `Reload`,
+  `StartUnit` (a unit `failed` by the start limit after a bad file starts again); off is `StopUnit`, `DisableUnitFiles`, `Reload`
+  (systemd's D-Bus API, as `SystemdService::set_boot_enabled` and `remove` use it today). Not installed (`LoadState` `not-found`):
+  `gateway-not-installed`. The answer is the new state; a start that fails is the unit's `failed`, which the page shows with the journal's
+  name.
+- **Gate**: `configure`, as every write: polkit `org.privateai.manager.configure` for a desktop caller (`pai` members, `auth_self_keep`),
+  the `pai` token on Windows, and for `As` the bff's account vouching for a current `pai` member ("Acting for a signed-in user"). Every
+  call, done or refused, is an action record (`set_node_setting`, the setting's name as target; `set_gateway_enabled`), never the value of
+  a refused address beyond what the key's text shows. `is_gateway` is refused first, as everywhere.
+- **Seam**: a new `ComponentControl` trait (`restart`, `try_restart`, `state`, `enabled`, `set_enabled`) over a closed
+  `enum Component { Bff, Gateway }` that maps to `private-ai-bff.service` / `private-ai-gateway.service` and to the SCM names
+  `private-ai-bff` / `private-ai-gateway`. `ServiceControl` stays instance-only, so no instance verb can be pointed at a framework
+  unit, and no unit name ever comes from a caller.
+- **Protocol 6** (additive; an older manager answers `UnknownMethod` / `BadRequest`, a skew only a broken install has).
+
+### The checks of an address
+
+One function in `pai-core` (`checks::component_listen`), used by the manager, so the CLI and the web are judged alike:
+
+1. `ip:port`, never a host name (`bff_cfg::parse_listen`'s form); else `node-listen-invalid`.
+2. Port 1024 to 65535: neither service has a capability (both units: `CapabilityBoundingSet=`); else `node-listen-invalid`.
+3. Not inside the engines' range (`node-port-in-engine-range`, port, range): the range is the engines'; a file already holding such a port
+   by hand is still read as today (P2 skips it), only a save refuses it.
+4. Not the other component's port, not any instance's port in `instances.ini`, whatever the address (13e's rule): `AddressInUse` naming
+   the holder (the instance by label or `<engine> :<port>`, or the service).
+5. **The probe**, by the manager, before writing: bind a TCP listener on the new address and close it at once. When the new port equals
+   the component's current port, bind the new IP with port 0 instead: on Linux a listening `127.0.0.1:23601` makes a bind of
+   `0.0.0.0:23601` fail, and the holder is the component itself. A failure is `node-listen-unavailable` (the address): the IP is not this
+   machine's, or something else holds the port. It is racy (a program may take the port after it) and says nothing about whether the
+   administrator's browser can reach the address; it catches the likely mistakes (a typed IP, a busy port) before the web UI goes away.
+
+Rejected: probing nothing (as instance ports do). An instance that fails to bind shows its failure on the page that started it; the web
+UI that fails to bind has no page left to show it on.
+
+### Moving the web UI (`web.listen`)
+
+The order, each step's failure leaving the earlier ones as they were:
+
+1. The fe's confirmation names the new address (designer). The fe warns when its own page's host is not a loopback name and the new
+   address is a loopback one: this browser will lose the web UI.
+2. The bff calls `SetNodeSettingAs(user, "web.listen", value, expected)`. The manager judges (above), writes `bff.ini` atomically under
+   `writing`, records the action, **answers**, and only then starts a thread that waits **2 s** and asks for the bff's restart
+   (`RestartUnit` `replace`; on Windows stop, wait for `SERVICE_STOPPED` with a bound, start). A refusal writes nothing and restarts
+   nothing.
+3. The bff answers the browser 200 `{url}` within that grace. The url is `http://` plus: the new IP literal when the address names one;
+   the browser's own `Host` name with the new port when it is the wildcard (the new bff accepts the machine's names and literals there);
+   IPv6 in brackets. A name or literal the new bff's `Host` guard accepts in each case (`crates/bff/README.md`: IP literals always,
+   machine names and `localhost` by its rules).
+4. systemd's SIGTERM reaches the bff after the answer; `with_graceful_shutdown` lets an answer still in flight finish. The new process
+   binds the new address. Sessions are in memory, so the administrator signs in again at the link (the cookie is per host, not per port,
+   and dead anyway).
+
+| Option for the restart | For | Against |
+| --- | --- | --- |
+| **A. The manager restarts the bff after a grace (recommended)** | One call; the same on systemd and the SCM; the CLI's `pai node set web-listen` uses it as is | A fixed 2 s wait in production code (not a test); the manager gains the right to restart one more fixed unit, which it already has as root |
+| B. The bff exits on its own after the answer drains, the unit restarting it (`RestartForceExitStatus=`, systemd.service(5)) | No timer: the drain decides | On Windows the SCM runs failure actions on a clean stop only with `FailureActionsOnNonCrashFailures`, so it needs a crash or a new MSI flag; the CLI's change would still need a restart from someone |
+| C. The fe asks for the restart in a second call | Explicit | The second call can be lost (tab closed): the file says one address and the service listens at another until a reboot |
+
+**What fails.** The new bff cannot bind (the probe passed, then the address went away): the unit restarts it on failure, then stops
+(`failed`); the web UI is gone until someone on the machine fixes it: `pai node set web-listen <addr>` (polkit `configure`) or an edit of
+`bff.ini` and a restart. That is the price of no automatic rollback: user decision 1 below. A manager that dies between the write and the
+restart leaves the new file and the old process: the next restart of the bff (boot, upgrade) applies it; the page told the user to follow
+the link, which then does not answer, and `pai node show` tells the two apart (file vs `ss`), accepted as rare.
+
+### What `pai` gets
+
+- `pai node show`: the four settings (value, effective, reason) and the gateway's installed, enabled, state.
+- `pai node set web-listen|gateway-listen|engine-ports|models-dir <value>` (an empty string removes the line), through
+  `SetNodeSetting`, refusals as `cli.toml` texts; `web-listen` prints that the web service restarts and the new url.
+- `pai gateway on|off`, through `SetGatewayEnabled`. `pai key` stays as it is.
+
+The CLI is also the recovery path of a web UI moved where its administrator cannot reach it.
+
+### Trust boundaries
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Browser to bff (`PUT /api/settings/...`) | The session cookie, `Host` and `Origin` guards | With a stolen session: move the web UI (to the wildcard, onto the LAN in clear), turn the gateway on, point the models folder at any existing folder | 401 / 403 |
+| bff to manager (`...As`) | The bff's uid / SID, the principal's `pai` membership at each call | A compromised bff: the same as a `pai` member, as for every `As` verb; no unit name, file or key outside the closed list | `NotAuthorized`, session ended |
+| `pai` to manager | polkit `configure` / the `pai` token | A `pai` member: the same | refused, recorded |
+| Manager to systemd / SCM | root / LocalSystem | Fixed unit names only | the call's error, the file already written (reported, not rolled back) |
+
+**What this grants that did not exist.** Until now `bff.ini`, `gateway.ini` and `manager.ini` were edited by root or an Administrators
+member only. With this step a `pai` member can expose the web UI and the gateway on the LAN (plain HTTP, as the administrator already
+accepted for the web UI, 2026-11-17) and choose the folder the manager (root) walks for `.gguf` names and the instances read as
+`private-ai` / their virtual accounts. A `pai` member already chooses every llama-server flag and model path, so the folder adds no read
+the instance account lacked; the walk returns only `.gguf` names under the bounds of `ModelFilesAs`. `[Hf] ClientId`, `[Bff] Hosts`,
+`gateway-keys.ini` and `hf.ini` are outside the list: a setting joins it only by a design change.
+
+### Files on disk
+
+- **Linux**: `0644 root:root` for all three (what the packages give `bff.ini` and `gateway.ini`); the manager writes them in place by
+  temp plus `rename` in `/etc/private-ai/` (its `ConfigurationDirectory=`). `gateway.ini` is a conffile: once the manager edits it, a
+  package upgrade that changes the shipped file meets dpkg's conffile prompt, as after any administrator's edit (the shipped file changes
+  rarely: accepted, said in the docs).
+- **Windows**: `bff.ini` keeps its own DACL: the manager writes the temp file and swaps it in with `ReplaceFileW`, which keeps the replaced
+  file's DACLs ([ReplaceFileW remarks](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew)); a missing
+  `bff.ini` (deleted by hand) is created with the MSI's SDDL set explicitly, never by inheritance. `MoveFileExW`'s page says nothing on whose
+  DACL survives a same-volume replace, so it is not relied on. `manager.ini` inherits `config\`'s DACL (services read, users none), as
+  the migration's fill does today. `gateway.ini` waits for GW8.
+- A new models folder's rights are the administrator's: Linux, readable by `private-ai` (and writable for downloads); Windows, by
+  `ALL SERVICES`. The manager does not set them: a root `chown` on a path a `pai` member names is a lever onto any folder.
+
+### Slices (each test first; Windows type-checked, CI where named)
+
+1. **NS1, pai-core, pure.** `checks::component_listen` (rules 1 to 4 over the record's ports, the range and the other component's port)
+   and `node_settings` (the closed list, `apply(text, setting, value) -> String` over `ini::text::set_key`/`remove_key`, a missing section
+   appended). Done when: `0.0.0.0:23601`, `[::1]:23601` pass; `host:1`, `:80`, `1.2.3.4:80`, `1.2.3.4:23620` (inside the range), the
+   gateway's port, an instance's port on another IP are refused with their keys; a range holding the bff's port is refused; a file with a
+   comment, a repeated `Listen` and no `[Node]` section each come back with one effective line and every other byte kept.
+2. **NS2, `NodeSettings` on both transports, the `ComponentControl` seam (state, enabled), the client.** Done when, with fakes: the four
+   values with a refused `ModelsDir` and `EnginePorts` answered with their reasons; no `gateway.ini` and a `not-found` unit answer
+   `installed: false`; any local caller is answered, the gateway's account refused.
+3. **NS3, the shell and Network, read** (designer's brief first): `GET /api/settings` (session-gated, `peek`, connects as the bff), the
+   Settings entry with its three submenus, the Network page showing the three values read only. Done when: 401 with no session and no
+   manager call; the page renders the three values and a refused one's reason. **The first slice the coordinator asked for.**
+4. **NS4, `SetNodeSetting(As)` for `gateway.listen` and `node.engine-ports`**, protocol 6, the probe behind a seam, `try_restart`, the
+   action record, `PUT /api/settings/{setting}` `{value, expected}`, the two Network saves, `pai node show|set`. Done when: a non-member and
+   the gateway are refused with nothing written; a stale `expected` is `Changed`; a busy port (a listener the test holds) is
+   `node-listen-unavailable`, the same port at its current holder passes; no `gateway.ini` is `gateway-not-installed` with no file created;
+   a gateway `active` is restarted once and an inactive one not; refusals reach the page as 422 with `field`.
+5. **NS5, `web.listen`.** The grace thread over `ComponentControl::restart`, `ReplaceFileW` on Windows, the bff's `url`, the fe's confirm and
+   link. Done when: with a fake control, the manager's answer is sent before `restart` is called and `restart` is called once, after the
+   grace; a refused value calls nothing; the url is the IP literal for `192.168.1.5:23601`, the request's host for `0.0.0.0:23601`,
+   bracketed for IPv6; Windows: CI moves the address, then a plain user runs `pai web` and reads it (the DACL kept). On this node the real
+   move is a real effect: the user's go-ahead.
+6. **NS6, System: `node.models-dir`.** Done when: a relative path, a `;` and a missing folder are refused; a save answers the running
+   instances; an empty value removes the line and the default applies at the next listing.
+7. **NS7, Gateway: `SetGatewayEnabled(As)`**, the page (on/off, state, `Source` shown read only), `pai gateway on|off`. Done when: on calls
+   reset-failed, enable, reload, start in that order and off stop, disable, reload (a fake recording calls); `not-found` is
+   `gateway-not-installed`; refused to a non-member. On this node: the user's go-ahead (it opens 23600).
+8. Docs (README, `crates/README.md` contract, `crates/bff/README.md`, `fe/briefs/api-contract.md`, `installer/AGENTS.md`), the drawn views
+   (the manager's new arrow to the bff's and the gateway's units).
+
+Waiting until asked: `[Bff] Hosts` and `[Hf] ClientId` on these pages, an automatic rollback, the gateway's Windows service (GW8), a
+director's node settings (step 14 pushes them as its own verbs).
+
+### Decisions for the user (answered 2026-12-04: (a) to both)
+
+1. **A move that leaves the web UI unreachable.** (a) **The probe before the write, no automatic rollback; the way back is `pai node set
+   web-listen` on the machine (recommended)**: smallest, catches a wrong IP and a busy port. (b) Plus a revert by the manager when the new
+   bff is not accepting on its address 15 s after the restart: catches a bind that fails late; one more thread and state in the manager.
+   (c) A move confirmed from the new address: the manager reverts unless the new web UI is opened and confirmed within 60 s (as a display
+   resolution dialog): also catches an address the browser cannot reach; a new verb and a timer across a restart.
+2. **Who may change these settings.** (a) **`pai` members, as every other write (recommended; what the step asks)**. (b) `pai` members,
+   but `web.listen` and the gateway's switch need the password typed again at the save: more friction for the two changes that open a port
+   to the LAN.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,
