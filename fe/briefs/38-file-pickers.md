@@ -146,7 +146,8 @@ sections 0 to 4 and its own criteria.
 
 - **Buttons on the field.** Browse sits after the combobox, Search Hugging Face after Show quants, in the
   same `.field-control` row, `--space-2` apart; the input `flex: 1 1 12rem`, each button `flex: none`, so
-  at 320 px the buttons wrap under the input (one row of two buttons, Show quants then Search). Both are
+  at 320 px the buttons wrap under the input (amended by brief 39, DL1.6: Show quants and Search need
+  358 px and wrap one under the other at 1280 and 320, each `--space-2` below the box above it). Both are
   secondary buttons with an icon (`folder-open`, `search`, Lucide, as `Icon.tsx` copies them) and their
   word. Visible words `Browse` and `Search Hugging Face`; the accessible name adds the field in a
   visually hidden span, `Browse files for {label}` and `Search Hugging Face for {label}` (three of each

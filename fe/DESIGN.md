@@ -899,7 +899,7 @@ Each is one React component, reused by every page.
   size, and is centred on its text's first line (brief 32 L3.1). The radio and its text sit `--space-2` apart inside the label, and a
   wrapped text keeps to the right of the radio (brief 22, "22C2 review A2"). A short group of a few
   words each runs in a row and wraps (Start from). A list the visitor picks from by scanning (the
-  quants) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
+  quants, and a picker's three source choices, brief 39) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
   24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
 - **Model source picker** (`ModelSource`, brief 22: the New model profile form and the Assets card):
   a `fieldset` of radios, "A model file" and "A Hugging Face repo" (the create form adds "A copy of
@@ -916,7 +916,14 @@ Each is one React component, reused by every page.
   holding `mmproj`, no Hugging Face choice, its file choice reading "A projector file") and `draft`
   (draft model); the two optional kinds start with a **None** choice. Pickers stacked in one card are
   `--space-5` apart, from one picker's last line to the next one's legend: a status line with no text
-  takes no margin there (still rendered, so it keeps announcing). Each file choice has **Browse** after its combobox and each Hugging Face choice
+  takes no margin there (still rendered, so it keeps announcing). Each stacked picker is one box
+  (`div.source-picker`: its radios, fields, status and alert) that carries the changed bar, so the bar
+  runs beside the whole picker; the changed text stays in the radio fieldset's description. In the
+  label column its legend sits on the first radio line (the radio row padded to `--control-h`). A
+  control names what it holds and the legend the question: `Model` over `Model file`, `MMProj` over
+  `MMProj file`, `Draft model` over `Model file` and `Hugging Face repo`, whose names add `Draft model`
+  in a visually hidden span (brief 39). Show quants and Search sit `--space-2` under the repo field, as
+  Browse under the combobox. Each file choice has **Browse** after its combobox and each Hugging Face choice
   **Search Hugging Face** after Show quants, opening a wide Dialog; a choice there fills the field as
   the manual path would, with no second request.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
