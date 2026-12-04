@@ -244,6 +244,9 @@ export type SourceHost = {
   onEdit?: (which: 'file' | 'hf') => void
   /** The folder read landed. */
   onFolder?: (folder: Folder) => void
+  /** A Show quants listing landed for `repo` (the repo id, tag dropped): the
+   * page keeps its projectors and drafters (40 F.2, one read for both pickers). */
+  onListing?: (repo: string, body: Record<string, unknown>) => void
   /** The `hf-file` the quants' pick should land on first, when the host has one
    * saved (22 E.2). */
   preferFile?: () => string | undefined
@@ -556,6 +559,7 @@ export function useModelSource(
         return
       }
       setQuants(files)
+      host.onListing?.(parsed.repo, reply.body as Record<string, unknown>)
       host.onEdit?.('hf')
       const saved = host.preferFile?.()
       const savedAt =
@@ -738,7 +742,7 @@ export function ModelSourceFields({
   elsewhere,
 }: {
   ctl: ModelSource
-  source: 'file' | 'hf' | null
+  source: 'file' | 'hf' | 'repo' | null
   errors: { model?: string; hf?: string; quants?: string }
   /** A line the file field is described by, such as the kept value's. */
   fileNote?: string

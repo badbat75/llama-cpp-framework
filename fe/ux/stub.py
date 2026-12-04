@@ -77,6 +77,15 @@ STATE = {
     # The Hugging Face listing of the New model profile form (brief 33 E3): `refused`
     # answers the repo as not shown (the state `hf-repo-refused` of check.js).
     "hffiles": "ok",
+    # Brief 40 (19c-Fa, the states `model-profile-repo-*` of check.js): `main=repo`
+    # makes the model profile's main model the Hugging Face repo `HF_REPO` (no
+    # `model`, no `mmproj`), so both optional pickers offer From the model's repo
+    # and the page reads the listing's `projectors`. `projector=empty` answers no
+    # projector; `projector=urlkept` saves a `mmproj-url` the listing lacks,
+    # `projector=url` one it has (40 F.4a); `main=file&projector=none` drops the
+    # file main model's `mmproj` (a repo typed in the edit).
+    "main": "file",
+    "projector": "rows",
     "hfsearch": "ok",
     # The models folder of the Browse dialog (38 B.12a): `many` answers 300 rows,
     # so the list scrolls inside the dialog (state `model-browse-many`).
@@ -374,7 +383,9 @@ HF_REPO = "ggml-org/gemma-3-1b-it-GGUF"
 HF_OID = "a" * 40
 
 
-def hf_quant(tag, size, shards=1, default=False, mmproj=None, hf_file=None):
+def hf_quant(
+    tag, size, shards=1, default=False, mmproj=None, hf_file=None, drafter=None
+):
     value = {"hf-repo": f"{HF_REPO}:{tag}"}
     if hf_file:
         value["hf-file"] = hf_file
@@ -384,7 +395,7 @@ def hf_quant(tag, size, shards=1, default=False, mmproj=None, hf_file=None):
         "shards": shards,
         "size": size,
         "sha256": HF_OID,
-        "sidecars": {"mmproj": mmproj},
+        "sidecars": {"mmproj": mmproj, "drafter": drafter},
         "value": value,
         "default": default,
     }
@@ -470,6 +481,7 @@ HF_FILES = {
             2_400_000_000,
             default=True,
             mmproj="mmproj-F16.gguf",
+            drafter={"kind": "mtp", "file": "mtp/gemma-3-1b-it-MTP-Q8_0.gguf"},
         ),
         hf_quant("Q4_K_XL", 2_600_000_000),
         hf_quant("Q5_K_S", 2_700_000_000),
@@ -482,6 +494,31 @@ HF_FILES = {
             5_300_000_000,
             hf_file="gemma-3-1b-it-BF16-00001-of-00002.gguf",
         ),
+    ],
+    # Brief 40 (40 F.3): the repo's projectors, one with a 64-character name
+    # so the Repo file label wraps at 320 px, and its drafters (19c-Fb).
+    "projectors": [
+        {
+            "file": name,
+            "size": size,
+            "sha256": HF_OID,
+            "url": f"https://huggingface.co/{HF_REPO}/resolve/main/{name}",
+        }
+        for name, size in [
+            ("mmproj-BF16.gguf", 851_000_000),
+            ("mmproj-F16.gguf", 851_000_000),
+            ("mmproj-" + "c" * 50 + "-F32.gguf", 1_700_000_000),
+        ]
+    ],
+    "drafters": [
+        {
+            "file": "mtp/gemma-3-1b-it-MTP-Q8_0.gguf",
+            "kind": "mtp",
+            "specType": "draft-mtp",
+            "shards": 1,
+            "size": 120_000_000,
+            "sha256": HF_OID,
+        }
     ],
 }
 
@@ -1170,6 +1207,8 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 33 E3 (the state `hf-repo-refused`): the repo is not shown.
             if STATE["hffiles"] == "refused":
                 return self.json(404, {"key": "hf-repo-unavailable", "args": [HF_REPO]})
+            if STATE["projector"] == "empty":
+                return self.json(200, dict(HF_FILES, projectors=[]))
             return self.json(200, HF_FILES)
         # The facts of a model file (brief 19, section 0): the block counts and the
         # experts, read by the manager from the GGUF.
@@ -1198,6 +1237,31 @@ class Handler(SimpleHTTPRequestHandler):
                     values = dict(doc["values"])
                     values["override-tensor"] = OT_RULES
                     doc["values"] = values
+                if STATE["main"] == "repo":
+                    # Brief 40: the main model from the repo, its own projector.
+                    values = {
+                        k: v
+                        for k, v in doc["values"].items()
+                        if k not in ("model", "mmproj")
+                    }
+                    values["hf-repo"] = f"{HF_REPO}:Q4_K_M"
+                    if STATE["projector"] == "urlkept":
+                        values["mmproj-url"] = (
+                            f"https://huggingface.co/{HF_REPO}/resolve/main/old/mmproj-Q8_0.gguf"
+                        )
+                    doc["values"] = values
+                if STATE["main"] == "repo" and STATE["projector"] == "url":
+                    # 40 F.4a: a saved URL of a listed projector, its bound path.
+                    values = dict(doc["values"])
+                    values["mmproj-url"] = HF_FILES["projectors"][0]["url"]
+                    values["mmproj"] = "/m/derived/mmproj-BF16.gguf"
+                    doc["values"] = values
+                if STATE["main"] == "file" and STATE["projector"] == "none":
+                    # 40 F.2 (advice 1): a file main model with no projector,
+                    # for the repo typed in the edit.
+                    doc["values"] = {
+                        k: v for k, v in doc["values"].items() if k != "mmproj"
+                    }
                 if STATE["used"] == "1":
                     # Brief 22 slice IP5 (IP5.6): the profile an instance profile
                     # lists, the page whose Delete is switched off.

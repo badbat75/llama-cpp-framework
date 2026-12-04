@@ -818,7 +818,7 @@ const SHARED: HfFileRow[] = [
     ...HF_FILES[2]!,
     file: 'gemma-3-1b-it-Q4_K_M-other.gguf',
     default: false,
-    sidecars: { mmproj: null },
+    sidecars: { mmproj: null, drafter: null },
     value: {
       'hf-repo': `${HF_REPO}:Q4_K_M`,
       'hf-file': 'gemma-3-1b-it-Q4_K_M-other.gguf',

@@ -37,15 +37,35 @@ import {
   useState,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { apiError, call, isRecord, sessionRevoked } from './api.ts'
+import {
+  apiError,
+  call,
+  isRecord,
+  sessionEnded,
+  sessionRevoked,
+  type Reply,
+} from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import Card, { ChangedCount } from './Card.tsx'
 import { ChangedText } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
-import { ModelSourceFields, useModelSource } from './ModelSource.tsx'
-import { OptionalPickerView, useOptionalPicker } from './OptionalPicker.tsx'
+import {
+  HF_REFUSALS,
+  isHfFile,
+  ModelSourceFields,
+  repoOf,
+  useModelSource,
+  type HfFile,
+} from './ModelSource.tsx'
+import {
+  OptionalPickerView,
+  RepoFileList,
+  useOptionalPicker,
+  type ProjectorSide,
+  type RepoProjector,
+} from './OptionalPicker.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
   applied,
@@ -95,7 +115,7 @@ import {
   modelProfileInUse,
   modelProfileInUseReason,
 } from './modelProfileDelete.ts'
-import { useFieldErrors, type RefusalTable } from './refusal.ts'
+import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
 import { deleteRow } from './RowDelete.tsx'
 import { RestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
@@ -827,6 +847,38 @@ type Loaded = { revision: string; values: Record<string, string> }
  * key. */
 /** The refusals of a model profile save (28 V2b.5): the instance id of the
  * three render refusals is said by the instance's name. */
+/** The repo's listing as the page keeps it (40 F.3, F.9): its projectors and its
+ * quant rows, or null for an answer that is not one. */
+type RepoFiles = {
+  repo: string
+  state: 'loading' | 'ready' | 'failed'
+  projectors: RepoProjector[]
+  files: HfFile[]
+}
+
+function isProjector(value: unknown): value is RepoProjector {
+  return (
+    isRecord(value) &&
+    typeof value.file === 'string' &&
+    typeof value.size === 'number' &&
+    typeof value.url === 'string'
+  )
+}
+
+function listingOf(
+  body: unknown,
+): { projectors: RepoProjector[]; files: HfFile[] } | null {
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.projectors) ||
+    !Array.isArray(body.files) ||
+    !body.projectors.every(isProjector) ||
+    !body.files.every(isHfFile)
+  )
+    return null
+  return { projectors: body.projectors, files: body.files }
+}
+
 function refusalsFor(instance: (id: string) => string): RefusalTable {
   return {
     text: (key, args, field) => {
@@ -862,6 +914,13 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
           return field === 'model-draft'
             ? t('api-model-profile-bad-draft-source', ...args)
             : t('api-model-profile-bad-source', ...args)
+        // Brief 40 (40 F.6): the projector's refusals, under its list.
+        case 'model-profile-projector-not-in-repo':
+          return t('api-model-profile-projector-not-in-repo', ...args)
+        case 'model-profile-bad-projector-url':
+          return t('api-model-profile-bad-projector-url', ...args)
+        case 'model-profile-projector-off':
+          return t('api-model-profile-projector-off', ...args)
         case 'hf-repo-invalid':
           return t('api-hf-repo-invalid', ...args)
         case 'override-no-pattern':
@@ -1197,6 +1256,15 @@ function Content({
     show: `${pickId}-show`,
     quant: `${pickId}-quant`,
   }
+  // 40 F.2: the repo's projectors and quants, read once for both optional
+  // pickers (or taken from the main picker's Show quants answer for the same
+  // repo id). The read is keyed by the repo id, the tag dropped.
+  const [repoFiles, setRepoFiles] = useState<RepoFiles | null>(null)
+  const [readTick, setReadTick] = useState(0)
+  const repoReadFor = useRef<string | null>(null)
+  const repoListing = useRef(0)
+  const savedHf = (loaded.values['hf-repo'] ?? '').trim()
+  const repoId = repoOf(savedHf)?.repo ?? ''
   const ctl = useModelSource(
     pickIds,
     {
@@ -1214,6 +1282,16 @@ function Content({
       },
       openSignIn: () => askSignIn.open(),
       onEdit: (which) => setTouched((t) => ({ ...t, [which]: true })),
+      // 40 F.2: the main picker's Show quants answer is the repo's listing too,
+      // The list follows the repo as edited: its answer is kept for that repo id,
+      // and the page's own read stays for the saved one.
+      onListing: (repo, body) => {
+        const listing = listingOf(body)
+        if (listing === null) return
+        // The saved repo's answer is the page's read too: no second read for it.
+        if (repo === repoId) repoReadFor.current = repo
+        setRepoFiles({ repo, state: 'ready', ...listing })
+      },
       // A folder that lists a saved file has that option picked (22 E.2), for
       // the model, the projector and the draft.
       onFolder: (folder) => {
@@ -1232,15 +1310,38 @@ function Content({
     memory.isOpen('assets') && source === 'file',
     { text: doc.values['model'] ?? '', hfText: doc.values['hf-repo'] ?? '' },
   )
+  // The repo the main picker holds, as edited: the list and its lines follow it
+  // (40 F.2, round 4). A typed repo other than the saved one is not read.
+  const editedId = repoOf(ctl.hfText)?.repo ?? ''
+  const repoView =
+    repoFiles !== null && repoFiles.repo === editedId ? repoFiles : null
   // 38 F: the projector and the draft model, read through the same folder.
-  const savedMmproj = (loaded.values['mmproj'] ?? '').trim()
+  // A saved `mmproj-url` is the projector's source (40 F.4): its bound `mmproj`
+  // is the bff's own write, not a file the picker holds.
+  const heldUrl = (loaded.values['mmproj-url'] ?? '').trim()
+  const savedMmproj =
+    heldUrl !== '' ? '' : (loaded.values['mmproj'] ?? '').trim()
   const savedDraft = (loaded.values['model-draft'] ?? '').trim()
   const savedDraftRepo = (loaded.values['hf-repo-draft'] ?? '').trim()
+  /** The main row: the checked quant's, else the read's default (40 F.3). */
+  const mainRow =
+    ctl.quantAt !== null && ctl.quants !== null
+      ? ctl.quants[ctl.quantAt]
+      : repoView?.files.find((r) => r.default)
+  const projectorSide: ProjectorSide = {
+    repo: repoView?.repo ?? '',
+    projectors: repoView?.state === 'ready' ? repoView.projectors : null,
+    paired: mainRow?.sidecars?.mmproj ?? null,
+    heldUrl,
+    noMmproj: (loaded.values['no-mmproj'] ?? '') === 'true',
+  }
   const mm = useOptionalPicker({
     kind: 'mmproj',
     parent: ctl,
     savedFile: savedMmproj,
     savedRepo: '',
+    mainRepo: source === 'hf',
+    projector: projectorSide,
     open: memory.isOpen('assets'),
     onSession: (to) => {
       signInTo.current = to
@@ -1253,6 +1354,7 @@ function Content({
     parent: ctl,
     savedFile: savedDraft,
     savedRepo: savedDraftRepo,
+    mainRepo: source === 'hf',
     open: memory.isOpen('assets'),
     onSession: (to) => {
       signInTo.current = to
@@ -1262,16 +1364,75 @@ function Content({
   })
   const pickers = [mm, draftPick]
   const anyPickerDirty = pickers.some((p) => p.dirty)
-  /** The projector the checked quant's listing names (38 F.3). */
-  const sidecarOf =
-    ctl.quantAt === null
-      ? undefined
-      : ctl.quants?.[ctl.quantAt]?.sidecars?.mmproj
+  // 40 F.2 (brief 1.4): the listing is read while the card is open and the main
+  // model is a repo, and either picker has From the model's repo checked.
+  const wantsRepo =
+    memory.isOpen('assets') &&
+    source === 'hf' &&
+    repoId !== '' &&
+    editedId === repoId &&
+    (mm.source === 'repo' || draftPick.source === 'repo')
+  const { setAlert: setMmAlert, setStatus: setMmStatus } = mm
+  useEffect(() => {
+    // Edited away from the saved repo, its read is no longer the page's: a
+    // return to it reads again.
+    if (!wantsRepo) {
+      if (editedId !== repoId) repoReadFor.current = null
+      return
+    }
+    if (repoReadFor.current === repoId) return
+    repoReadFor.current = repoId
+    const mine = ++repoListing.current
+    setRepoFiles({ repo: repoId, state: 'loading', projectors: [], files: [] })
+    setMmAlert(null)
+    setMmStatus(t('hf-quants-loading', repoId))
+    void (async () => {
+      let reply: Reply | undefined
+      try {
+        reply = await call(`/api/hf/files?repo=${encodeURIComponent(savedHf)}`)
+      } catch {
+        reply = undefined
+      }
+      if (repoListing.current !== mine) return
+      setMmStatus('')
+      const listing = reply?.ok === true ? listingOf(reply.body) : null
+      if (listing !== null) {
+        setRepoFiles({ repo: repoId, state: 'ready', ...listing })
+        return
+      }
+      setRepoFiles({ repo: repoId, state: 'failed', projectors: [], files: [] })
+      if (reply !== undefined && sessionEnded(reply)) {
+        signInTo.current = 'folder'
+        signInFor.current = 'mmproj'
+        setMmAlert({ text: t('session-ended-retry'), signIn: true, list: true })
+        return
+      }
+      if (reply !== undefined && sessionRevoked(reply)) {
+        setMmAlert({ text: t('session-revoked'), signIn: false, list: true })
+        return
+      }
+      const cause =
+        reply === undefined
+          ? t('request-failed')
+          : (refusalOf(reply.body, HF_REFUSALS)?.text ?? t('api-hf-bad-answer'))
+      setMmAlert({
+        text: t('repo-files-failed', repoId, cause),
+        signIn: false,
+        list: true,
+      })
+    })()
+  }, [wantsRepo, repoId, editedId, savedHf, readTick, setMmAlert, setMmStatus])
+  // The projector's list is not drawn while its read runs; the gate stays open
+  // until the read answers (40 F.7).
+  const repoPending =
+    mm.source === 'repo' &&
+    editedId !== '' &&
+    (repoView === null || repoView.state === 'loading')
   // The rules of the Vision card and the draft rows follow the values as
   // edited, before Save (38 F.8).
   const gateValues = {
     ...loaded.values,
-    mmproj: mm.file,
+    mmproj: repoPending ? 'read' : mm.file,
     'model-draft': draftPick.file,
     'hf-repo-draft': draftPick.repo,
   }
@@ -1672,7 +1833,10 @@ function Content({
     const pickFails =
       pickMarks.model !== undefined ||
       pickMarks.hf !== undefined ||
-      optionalMarks.some((m) => m.model !== undefined || m.hf !== undefined)
+      optionalMarks.some(
+        (m) =>
+          m.model !== undefined || m.hf !== undefined || m.list !== undefined,
+      )
     if (failures.length > 0 || pickFails) {
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
@@ -1688,7 +1852,8 @@ function Content({
         // The picker is the Assets card's: opened before the focus lands.
         memory.open('assets')
         const at = optionalMarks.findIndex(
-          (m) => m.model !== undefined || m.hf !== undefined,
+          (m) =>
+            m.model !== undefined || m.hf !== undefined || m.list !== undefined,
         )
         const marked =
           pickMarks.model !== undefined || pickMarks.hf !== undefined
@@ -1698,7 +1863,9 @@ function Content({
             : pickIds.hf
           : optionalMarks[at]!.model !== undefined
             ? pickers[at]!.ids.file
-            : pickers[at]!.ids.hf
+            : optionalMarks[at]!.list !== undefined
+              ? pickers[at]!.checkedId()
+              : pickers[at]!.ids.hf
         document.getElementById(target)?.focus()
         return
       }
@@ -1779,7 +1946,12 @@ function Content({
               ? draftPick
               : null
         if (optional !== null) {
-          const slot = answer.field === 'hf-repo-draft' ? 'hf' : 'model'
+          const slot =
+            optional === mm && mm.source === 'repo'
+              ? 'list'
+              : answer.field === 'hf-repo-draft'
+                ? 'hf'
+                : 'model'
           flushSync(() => {
             alerts.setAlert({ text: t('save-refused', answer.text) })
             optional.setErrors({ [slot]: answer.text })
@@ -1787,7 +1959,13 @@ function Content({
           })
           memory.open('assets')
           document
-            .getElementById(slot === 'hf' ? optional.ids.hf : optional.ids.file)
+            .getElementById(
+              slot === 'list'
+                ? optional.checkedId()
+                : slot === 'hf'
+                  ? optional.ids.hf
+                  : optional.ids.file,
+            )
             ?.focus()
           if (answer.key === 'model-profile-model-not-listed')
             void ctl.readFolder()
@@ -2273,14 +2451,27 @@ function Content({
               picker={mm}
               label={MMPROJ}
               fileLabel={t('model-profile-mmproj-file')}
-              note={
-                source === 'hf' && (
-                  <p className="muted">
-                    {sidecarOf !== undefined && sidecarOf !== null
-                      ? t('mmproj-from-repo', sidecarOf)
-                      : t('mmproj-from-repo-unnamed')}
-                  </p>
-                )
+              repoList={
+                <RepoFileList
+                  picker={mm}
+                  label={MMPROJ}
+                  repo={repoId}
+                  state={
+                    repoView !== null
+                      ? repoView.state === 'loading'
+                        ? null
+                        : repoView.state
+                      : editedId !== repoId && editedId !== ''
+                        ? 'typed'
+                        : null
+                  }
+                  paired={projectorSide.paired}
+                  onRead={() => {
+                    repoReadFor.current = null
+                    setReadTick((n) => n + 1)
+                  }}
+                  openSignIn={() => askSignIn.open()}
+                />
               }
               onSignIn={() => {
                 signInTo.current = 'folder'

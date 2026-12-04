@@ -202,8 +202,15 @@ type Beside = {
 }
 
 /** The keys of the model profile that the entry's rules follow: its model
- * file's companions. Read, shown to those rules and never sent. */
-const FROM_MODEL = ['mmproj', 'model-draft', 'hf-repo-draft']
+ * file's companions. Read, shown to those rules and never sent. `hf-repo` and
+ * `no-mmproj` decide whether llama.cpp loads the repo's own projector (40 F.7). */
+const FROM_MODEL = [
+  'mmproj',
+  'model-draft',
+  'hf-repo-draft',
+  'hf-repo',
+  'no-mmproj',
+]
 
 /** The two keys of the model profile document, `{}` when it cannot be read: the
  * rules that follow them then read the file as without them. */
@@ -217,6 +224,14 @@ async function readFromModel(model: string): Promise<Record<string, string>> {
       const value = body.values[key]
       if (typeof value === 'string') values[key] = value
     }
+    // 40 F.7: a repo model with no `no-mmproj = true` loads the repo's own
+    // projector, so the Vision rows read the projector as held.
+    if (
+      (values.mmproj ?? '') === '' &&
+      (values['hf-repo'] ?? '') !== '' &&
+      values['no-mmproj'] !== 'true'
+    )
+      values.mmproj = values['hf-repo']
     return values
   } catch {
     return {}

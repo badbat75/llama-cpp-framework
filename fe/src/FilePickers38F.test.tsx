@@ -400,15 +400,17 @@ test('38 F.3: the projector has no Hugging Face choice and no Search button: two
   expect(searches.map(accName)).toHaveLength(2)
 })
 
-test('38 F.3: with the model source a repo the projector says mmproj-from-repo naming the listing sidecar of the checked quant, else the unnamed line', async () => {
+// Amended by 40 F.8 (brief 40, 19c-Fa): the mmproj-from-repo note is gone, so
+// the sentences T.fromRepo and T.fromRepoUnnamed must not show, before or after
+// a quant is checked. The From the model's repo choice is pinned in SameRepo40a.
+test('38 F.3 (40 F.8): with the model source a repo no mmproj-from-repo note shows, before or after a quant is checked', async () => {
   await page({ model: '', 'hf-repo': `${HF_REPO}:Q4_K_M` })
-  expect(body().textContent).toContain(T.fromRepoUnnamed)
+  expect(body().textContent).not.toContain(T.fromRepoUnnamed)
   press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
   await within(body()).findByRole('group', { name: en('hf-quant-legend') })
-  expect(body().textContent).toContain(T.fromRepo('mmproj-F16.gguf'))
-  press(quantRadio(body(), 'Q8_0'))
-  expect(body().textContent).toContain(T.fromRepoUnnamed)
   expect(body().textContent).not.toContain(T.fromRepo('mmproj-F16.gguf'))
+  press(quantRadio(body(), 'Q8_0'))
+  expect(body().textContent).not.toContain(T.fromRepoUnnamed)
 })
 
 test('38 F.3: with the model source a file the projector line is not shown', async () => {

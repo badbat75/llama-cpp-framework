@@ -181,6 +181,7 @@ default`, so the safe choice is visible without explaining the engine's rules.
 | `mmproj-url-kept` (new) | `Kept as saved: {0} is not among this repo's projectors. Pick one to change it.` ({0} the URL) |
 | `draft-repo-unfiled` (new) | `Saved with no file, so llama.cpp could load the whole model again as the draft. Pick a file.` |
 | `draft-repo-file-kept` (new) | `Kept as saved: {1} of {0}. Show quants to pick a quant instead.` |
+| `mmproj-url-dropped` (new, review of Fa) | `{0} comes from the model's repo, so Save drops it with a model file. Pick a projector file to keep a projector.` ({0} the file of the held `mmproj-url`, its last path segment) |
 | `repo-files-failed` (new) | `The files of {0} could not be read: {1}` |
 | `mmproj-from-repo`, `mmproj-from-repo-unnamed` | removed |
 | `model-profile-assets-read-only` (changed) | `The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.` |
@@ -230,6 +231,23 @@ Sizes through `fileSize`; `MMProj` stays the code's acronym.
 7. **40 F.7 The gates.** The Vision card follows section 1.8 (open on a checked row and before the
    read answers, closed on None and on `mmproj-repo-empty`). On the entry page the vision rows open
    for a model profile with `hf-repo` and no `mmproj`, and stay closed with `no-mmproj = true`.
+7a. **40 F.7a The gate before any read** (designer's decision (b), review of Fa). With the Assets card
+   closed, a repo main model and no projector key, the page sends no `GET /api/hf/files` and the
+   Vision rows are enabled (no `model-profile-vision-off`); opening the card with `projectors: []`
+   sends one read, then shows `mmproj-repo-empty` and the Vision note, its rows disabled. Accepted on
+   purpose: the read is a Hugging Face round trip the page makes only on demand, and a gate wrongly
+   open leaves inert rows enabled while one wrongly closed would hide rows the profile uses ((11)(f)
+   accepts the same on the entry page).
+4a. **40 F.4a A held URL under a file main model** (designer's decision (a), review of Fa). A profile
+   with `hf-repo` and an `mmproj-url` of a listed row, the main model switched to A model file in the
+   same edit: the projector shows None checked of `None`, `A projector file`; no Repo file list is
+   rendered; the picker is marked changed (`Changed, not saved.`), and `mmproj-url-dropped` with the
+   URL's file sits in the radios' control column 16 px under the last radio, in the radio fieldset's
+   `aria-describedby`. Save sends `mmproj-url: null` and neither `mmproj` nor `no-mmproj` (the bff
+   clears the bound `mmproj`; it refuses a URL beside a file main model, `model_profiles.rs` 1377 to
+   1489). Switching the main model back to the repo, or Discard, shows From the model's repo with the
+   saved row checked, unchanged, the line gone. The one move where re-deriving changes what is saved,
+   so it shows as a change, not silently (3.2.2).
 8. **40 F.8 Layout** (UX check). The projector's three choices stack per DL1.4 (one x, 8 px gaps);
    the Repo file legend's centre y equals its first radio label's within 1 px at 1280 (DL1.5); every
    line of section 2 starts at the radios' left x within 1 px at 1280 (section 1.11), and a line after

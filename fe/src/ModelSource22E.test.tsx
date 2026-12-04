@@ -173,7 +173,7 @@ test('22 E.1: the card’s intro reads the changed model-profile-assets-read-onl
     within(
       document.getElementById('model-profile-card-assets')!.closest('section')!,
     ).getByText(
-      'The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.',
+      'The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.',
     ),
   ).not.toBeNull()
   expect(
@@ -234,7 +234,11 @@ test('22 E.2: a folder that cannot be read keeps the saved path, with the kept l
   await within(body()).findByText(en('model-files-failed'))
 })
 
-test('22 E.2: an hf-repo alone is the repo choice with the saved text and hf-repo-kept, and no listing is fetched until Show quants; the quant of the saved hf-file is then checked and the kept line goes', async () => {
+// Amended by 40 F.2 and F.4 (brief 40, 19c-Fa): with a repo main model and no
+// projector key, From the model's repo is checked by default, so the card reads
+// the repo's files once on open (the old rule "no listing until Show quants" is
+// superseded). The quant of the saved hf-file is still checked by Show quants.
+test('22 E.2 (40 F.2, 40 F.4): an hf-repo alone is the repo choice with the saved text and hf-repo-kept, and one listing is fetched on open for the projector; the quant of the saved hf-file is then checked by Show quants and the kept line goes', async () => {
   const BF16 = HF_FILES.find((f) => f.tag === 'BF16')!
   const { bff } = await page({
     'hf-repo': BF16.value['hf-repo'],
@@ -244,7 +248,10 @@ test('22 E.2: an hf-repo alone is the repo choice with the saved text and hf-rep
   expect(radio('model-source-hf').checked).toBe(true)
   expect(repoBox().value).toBe(`${HF_REPO}:BF16`)
   within(body()).getByText('Kept as saved. Show quants to pick another quant.')
-  expect(hfReads(bff), 'nothing fetched yet').toHaveLength(0)
+  await waitFor(() => expect(hfReads(bff)).toHaveLength(1))
+  expect(hfReads(bff)[0]!.path, 'the hf-repo value, tag kept').toBe(
+    `/api/hf/files?repo=${encodeURIComponent(BF16.value['hf-repo'])}`,
+  )
   press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
   const quants = await within(body()).findByRole('group', {
     name: en('hf-quant-legend'),

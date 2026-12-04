@@ -242,7 +242,9 @@ test('39 DL1.2: the model picker box holds its combobox, Browse, its repo field,
   w.getByRole('button', { name: /^Search Hugging Face/ })
 })
 
-test('39 DL1.2: the projector box holds its combobox, Browse, its status line and, with a Hugging Face model, the mmproj-from-repo note', async () => {
+// Amended by 40 F.8 (brief 40, 19c-Fa): the mmproj-from-repo note leaves the
+// projector box; with a Hugging Face model the box offers From the model's repo.
+test("39 DL1.2 (40 F.8): the projector box holds its combobox, Browse, its status line and, with a Hugging Face model, From the model's repo and no mmproj-from-repo note", async () => {
   await page()
   press(radio(MM, 'A projector file'))
   const box = pickerOf(MM)
@@ -250,7 +252,8 @@ test('39 DL1.2: the projector box holds its combobox, Browse, its status line an
   within(box).getByRole('button', { name: 'Browse files for MMProj file' })
   expect(box.querySelector(':scope > p[role="status"]')).not.toBeNull()
   press(radio(MAIN, 'A Hugging Face repo'))
-  expect(box.textContent).toContain(
+  radio(MM, "From the model's repo")
+  expect(box.textContent).not.toContain(
     "With a Hugging Face model, llama.cpp downloads the repo's projector by itself",
   )
 })

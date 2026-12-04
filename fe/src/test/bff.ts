@@ -990,7 +990,27 @@ export const EN: Record<string, string> = {
   'api-model-profile-bad-draft-source':
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
   'model-profile-assets-read-only':
-    'The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.',
+    'The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.',
+  // Brief 40 section 3 (19c-Fa): the projector's repo choice, its lines and
+  // the refusals of the projector, as the brief words them.
+  'model-source-from-repo': "From the model's repo",
+  'model-profile-repo-file': 'Repo file',
+  'mmproj-repo-empty': '{0} has no projector file, so none is loaded.',
+  'mmproj-repo-unpaired':
+    'llama.cpp pairs none of these with this model by itself, so none is loaded until you pick one.',
+  'mmproj-url-kept':
+    "Kept as saved: {0} is not among this repo's projectors. Pick one to change it.",
+  'repo-files-failed': 'The files of {0} could not be read: {1}',
+  'mmproj-url-dropped':
+    "{0} comes from the model's repo, so Save drops it with a model file. Pick a projector file to keep a projector.",
+  'mmproj-repo-show-quants':
+    "Show quants above to list this repo's projectors.",
+  'api-model-profile-projector-not-in-repo':
+    '{1} is not a projector of {0}, the repo the model comes from. Pick a projector from the list, a projector file, or None.',
+  'api-model-profile-bad-projector-url':
+    '{0} is not a projector this page can save. Pick the projector again from the list.',
+  'api-model-profile-projector-off':
+    'None takes no projector, but this model profile still names {0}. Pick None again, or a projector.',
   'model-profile-jump-label': 'On this page',
   // Slice 2e.1 (fe/briefs/02e-model-profile-cards.md, criterion 95): the Resource /
   // context and Embeddings cards, and the pooling options the shared texts of
@@ -2431,7 +2451,10 @@ export type HfFileRow = {
   shards: number
   size: number
   sha256: string
-  sidecars: { mmproj: string | null }
+  sidecars: {
+    mmproj: string | null
+    drafter: { kind: string; file: string } | null
+  }
   value: { 'hf-repo': string; 'hf-file'?: string }
   default: boolean
 }
@@ -2459,7 +2482,7 @@ function hfFile(
     shards,
     size,
     sha256: HF_OID,
-    sidecars: { mmproj: null },
+    sidecars: { mmproj: null, drafter: null },
     value: { 'hf-repo': `${HF_REPO}:${tag}` },
     default: false,
     ...extra,
@@ -2477,7 +2500,7 @@ export const HF_FILES: HfFileRow[] = [
   hfFile('Q2_K', 52_943_360),
   hfFile('Q4_K_S', 2_200_000_000),
   hfFile('Q4_K_M', 2_400_000_000, 1, {
-    sidecars: { mmproj: 'mmproj-F16.gguf' },
+    sidecars: { mmproj: 'mmproj-F16.gguf', drafter: null },
     default: true,
   }),
   hfFile('Q8_0', 4_100_000_000),
@@ -2491,10 +2514,65 @@ export const HF_FILES: HfFileRow[] = [
   }),
 ]
 
+/** One `projectors` entry of GET /api/hf/files (brief 40, 40 F.3): the file,
+ * its size, its first shard's sha256 and the resolve URL the save takes back. */
+export type HfProjectorRow = {
+  file: string
+  size: number
+  sha256: string
+  url: string
+}
+
+/** One `drafters` entry of GET /api/hf/files (brief 40, 40 F.9): the drafter's
+ * first shard, its kind, the `draft-<kind>` spec type, shards, size and sha256. */
+export type HfDrafterRow = {
+  file: string
+  kind: string
+  specType: string
+  shards: number
+  size: number
+  sha256: string
+}
+
+const hfResolve = (file: string) =>
+  `https://huggingface.co/${HF_REPO}/resolve/main/${file}`
+
 /**
- * One GET /api/hf/files answer (brief 22, 22 P.8 to P.10a): `files` the rows,
+ * The projectors of `HF_REPO` (brief 40, 40 F.3): two unsplit `mmproj` files,
+ * sorted by path. `mmproj-F16.gguf` is the one `HF_FILES`' default row pairs.
+ */
+export const HF_PROJECTORS: HfProjectorRow[] = [
+  {
+    file: 'mmproj-BF16.gguf',
+    size: 1_100_000_000,
+    sha256: HF_OID,
+    url: hfResolve('mmproj-BF16.gguf'),
+  },
+  {
+    file: 'mmproj-F16.gguf',
+    size: 800_000_000,
+    sha256: HF_OID,
+    url: hfResolve('mmproj-F16.gguf'),
+  },
+]
+
+/** The drafters of `HF_REPO` (brief 40, 40 F.9): one MTP first shard. */
+export const HF_DRAFTERS: HfDrafterRow[] = [
+  {
+    file: 'gemma-3-1b-it-mtp-draft.gguf',
+    kind: 'mtp',
+    specType: 'draft-mtp',
+    shards: 1,
+    size: 300_000_000,
+    sha256: HF_OID,
+  },
+]
+
+/**
+ * One GET /api/hf/files answer (brief 22, 22 P.8 to P.10a; brief 40, 40 F.3:
+ * the answer also carries `projectors` and `drafters`): `files` the rows,
  * `extra` replacing the top-level members (a body spelling `repo` or `files`
- * otherwise).
+ * otherwise, or `projectors: []` for a repo with none).
  */
 export function hfFilesBody(
   files: HfFileRow[] = HF_FILES,
@@ -2504,6 +2582,8 @@ export function hfFilesBody(
     source: 'hf',
     repo: HF_REPO,
     revision: HF_OID,
+    projectors: HF_PROJECTORS,
+    drafters: HF_DRAFTERS,
     files,
     ...extra,
   }

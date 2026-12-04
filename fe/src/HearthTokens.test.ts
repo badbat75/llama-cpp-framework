@@ -913,6 +913,10 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // below its min-content and a 32-character label breaks inside 320 px at
     // 200 % text. Last: the rule sits after .tag-new button in the sheet.
     '.tag-options: min-width: 0',
+    // Brief 40 (19c-Fa, the designer's round 4 review): the paragraph of a
+    // list line in the Repo file list takes min-width 0 in the flex column, so
+    // a long file name wraps inside 320 px (40 section 5, 1.4.10).
+    '.hf-quants .field-control > p: min-width: 0',
     // Brief 16, slice 17e (17e.4, the 17e check) reserved a line for the
     // section's status so the table under it would not jump; the 17e amendment
     // 17e.12 moved that status AFTER the table and took the `min-height` away,

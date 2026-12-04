@@ -50,8 +50,9 @@ const KV = en('model-profile-kv-cache')
 const SPEC = TITLES[TITLES.length - 1]!
 /** 198 as H10.5 rewords it: the label the nav, the label p and the toggle share. */
 const JUMP_LABEL = 'On this page'
+// Amended by brief 40 (19c-Fa, section 3): the Drafter now follows the draft model.
 const ASSETS_INTRO =
-  'The Project URL, Drafter and N-gram drafters cannot be changed here yet; they stay as the file has them.'
+  'The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.'
 const REFUSED_AT = 'Not saved: {0}. The field is {1}, on the card {2}.'
 /** 198's change (193): the draft group's line names the Assets row as the page
  * labels it, "Draft model". */
