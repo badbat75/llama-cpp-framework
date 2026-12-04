@@ -68,6 +68,11 @@ pub const KEYS: &[&str] = &[
     "no-instance-profile-model",
     "no-free-port",
     "engine-ports-invalid",
+    "node-listen-invalid",
+    "node-port-in-engine-range",
+    "engine-ports-hold-component",
+    "node-models-dir-refused",
+    "node-models-dir-missing",
     "profile-bad-name",
     "profile-name-taken",
     "hf-token-invalid",
@@ -187,6 +192,15 @@ impl Refusal {
             }
             "no-free-port" => strings::fill("no-free-port", &[&v(0), &v(1)]),
             "engine-ports-invalid" => strings::fill("engine-ports-invalid", &[&v(0)]),
+            "node-listen-invalid" => strings::fill("node-listen-invalid", &[&v(0)]),
+            "node-port-in-engine-range" => {
+                strings::fill("node-port-in-engine-range", &[&v(0), &v(1)])
+            }
+            "engine-ports-hold-component" => {
+                strings::fill("engine-ports-hold-component", &[&v(0), &v(1), &v(2)])
+            }
+            "node-models-dir-refused" => strings::fill("node-models-dir-refused", &[&v(0)]),
+            "node-models-dir-missing" => strings::fill("node-models-dir-missing", &[&v(0)]),
             "profile-bad-name" => strings::fill("profile-bad-name", &[&v(0)]),
             "profile-name-taken" => strings::fill("profile-name-taken", &[&v(0)]),
             "hf-token-invalid" => strings::t("hf-token-invalid"),
@@ -1462,6 +1476,104 @@ pub fn model_profile_placement(text: &str) -> Result<(), Refusal> {
 /// an instance profile's entry and not to the model profile.
 pub fn placement_key(key: &str) -> bool {
     PLACEMENT_KEYS.contains(&key)
+}
+
+/// What a component's address may not collide with (NS1): the engines' port
+/// range, the other component's port and the instances' ports, each with the
+/// name a refusal shows.
+pub struct ListenTaken<'a> {
+    pub engine_ports: RangeInclusive<u16>,
+    pub other: (&'a str, u16),
+    pub instances: &'a [(&'a str, u16)],
+}
+
+/// Why a component's address is not taken: a keyed refusal, or the name of
+/// the holder of its port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListenError {
+    Refused(Refusal),
+    InUse(String),
+}
+
+/// A component's `ip:port` (an address, never a host name, a port from 1024),
+/// checked against `taken`: the syntax, then the engines' range, then the other
+/// component, then the instances.
+pub fn component_listen(
+    value: &str,
+    taken: &ListenTaken,
+) -> Result<std::net::SocketAddr, ListenError> {
+    let invalid = || {
+        ListenError::Refused(Refusal {
+            key: "node-listen-invalid",
+            values: vec![value.to_string()],
+        })
+    };
+    let addr: std::net::SocketAddr = value.parse().map_err(|_| invalid())?;
+    let port = addr.port();
+    if port < 1024 {
+        return Err(invalid());
+    }
+    if taken.engine_ports.contains(&port) {
+        return Err(ListenError::Refused(Refusal {
+            key: "node-port-in-engine-range",
+            values: vec![
+                port.to_string(),
+                format!(
+                    "{}-{}",
+                    taken.engine_ports.start(),
+                    taken.engine_ports.end()
+                ),
+            ],
+        }));
+    }
+    if taken.other.1 == port {
+        return Err(ListenError::InUse(taken.other.0.to_string()));
+    }
+    match taken.instances.iter().find(|(_, p)| *p == port) {
+        Some((name, _)) => Err(ListenError::InUse((*name).to_string())),
+        None => Ok(addr),
+    }
+}
+
+/// The engines' range checked against the components' ports: refused, naming
+/// the range, the service and the port, when it holds one of them.
+pub fn engine_ports_hold_component(
+    range: &RangeInclusive<u16>,
+    components: &[(&str, u16)],
+) -> Result<(), Refusal> {
+    match components.iter().find(|(_, port)| range.contains(port)) {
+        Some((name, port)) => Err(Refusal {
+            key: "engine-ports-hold-component",
+            values: vec![
+                format!("{}-{}", range.start(), range.end()),
+                (*name).to_string(),
+                port.to_string(),
+            ],
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The node's models folder: an absolute path with no `;` that is an existing
+/// folder. Nothing is created.
+pub fn node_models_dir(value: &str) -> Result<std::path::PathBuf, Refusal> {
+    let refusal = |key| Refusal {
+        key,
+        values: vec![value.to_string()],
+    };
+    let path = std::path::PathBuf::from(value);
+    if value.trim() != value
+        || value.is_empty()
+        || value.contains([';', '#'])
+        || value.chars().any(char::is_control)
+        || !path.is_absolute()
+    {
+        return Err(refusal("node-models-dir-refused"));
+    }
+    if !path.is_dir() {
+        return Err(refusal("node-models-dir-missing"));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

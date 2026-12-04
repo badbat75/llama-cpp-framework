@@ -684,3 +684,10 @@ gateway-driver-stopped = "the gateway's pulls and probes stopped before a stop w
 # The engines' port range (ARCHITECTURE.md "Default TCP ports"): the value of
 # `[Node] EnginePorts` in manager.ini that is not two ports joined by a dash.
 engine-ports-invalid = "EnginePorts in manager.ini is not a port range: {0} (write two ports from 1024 to 65535, as 23620-23699)."
+
+# Settings for the framework's own components (NS1, ARCHITECTURE.md "Settings for
+# PAI's own components"): a component's address, the engines' range and the folder.
+node-listen-invalid = "{0} is not an address: write an IP address and a port from 1024, as 127.0.0.1:8590."
+node-port-in-engine-range = "Port {0} is inside the engines' range {1}: pick a port outside it."
+engine-ports-hold-component = "The range {0} holds the port {2} of {1}: pick a range that does not."
+node-models-dir-missing = "The models folder {0} does not exist or is not a folder: create it first."

@@ -2790,3 +2790,269 @@ fn p2_no_free_port_text_names_the_range_and_the_key() {
         "the text names the key that sets the range: {shown:?}"
     );
 }
+
+// ── NS1: the checks of a component's address, the range and the folder ──
+
+mod ns1 {
+    use super::refusal;
+    use crate::checks::{
+        component_listen, engine_ports_hold_component, node_models_dir, ListenError, ListenTaken,
+        Refusal, KEYS,
+    };
+    use std::net::SocketAddr;
+
+    /// The engines' range 23620-23699, the gateway on 23600 (the component
+    /// being set is the web UI), one instance on 23650.
+    fn taken() -> ListenTaken<'static> {
+        ListenTaken {
+            engine_ports: 23620..=23699,
+            other: ("private-ai-gateway", 23600),
+            instances: &[("llama.cpp :23650", 23650)],
+        }
+    }
+
+    fn refused(value: &str) -> Refusal {
+        match component_listen(value, &taken()) {
+            Err(ListenError::Refused(r)) => r,
+            other => panic!("{value:?}: expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_new_keys_are_known_to_the_wire_and_have_a_text() {
+        for key in [
+            "node-listen-invalid",
+            "node-port-in-engine-range",
+            "node-models-dir-missing",
+            "engine-ports-hold-component",
+        ] {
+            assert!(KEYS.contains(&key), "{key} not in KEYS");
+            let r = Refusal {
+                key: KEYS.iter().find(|k| **k == key).unwrap(),
+                values: vec!["a".into(), "b".into(), "c".into()],
+            };
+            assert_eq!(Refusal::decode(&r.encode()), Some(r.clone()));
+            let text = r.text();
+            assert!(text != key && !text.contains("{0}"), "{key}: {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_wildcard_and_a_v6_loopback_pass() {
+        let a: SocketAddr = "0.0.0.0:23601".parse().unwrap();
+        assert_eq!(component_listen("0.0.0.0:23601", &taken()).unwrap(), a);
+        let b: SocketAddr = "[::1]:23601".parse().unwrap();
+        assert_eq!(component_listen("[::1]:23601", &taken()).unwrap(), b);
+    }
+
+    #[test]
+    fn the_range_edges_are_outside_the_range_by_one() {
+        assert!(component_listen("127.0.0.1:23619", &taken()).is_ok());
+        assert!(component_listen("127.0.0.1:23700", &taken()).is_ok());
+    }
+
+    #[test]
+    fn a_host_name_or_a_missing_part_is_node_listen_invalid_with_the_value() {
+        for v in [
+            "host:1",
+            "localhost:8590",
+            ":80",
+            "127.0.0.1",
+            "127.0.0.1:",
+            "",
+            "1.2.3:5000",
+            "127.0.0.1:99999",
+            "127.0.0.1:abc",
+        ] {
+            assert_eq!(refused(v), refusal("node-listen-invalid", &[v]), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_port_below_1024_is_node_listen_invalid() {
+        for v in ["1.2.3.4:80", "127.0.0.1:1023", "127.0.0.1:0"] {
+            assert_eq!(refused(v), refusal("node-listen-invalid", &[v]), "{v:?}");
+        }
+        assert!(component_listen("127.0.0.1:1024", &taken()).is_ok());
+    }
+
+    #[test]
+    fn a_port_inside_the_engines_range_names_the_port_and_the_range() {
+        for (v, port) in [("1.2.3.4:23620", "23620"), ("1.2.3.4:23699", "23699")] {
+            assert_eq!(
+                refused(v),
+                refusal("node-port-in-engine-range", &[port, "23620-23699"]),
+                "{v}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_components_port_is_in_use_on_any_address() {
+        for v in [
+            "127.0.0.1:23600",
+            "0.0.0.0:23600",
+            "[::1]:23600",
+            "192.168.1.5:23600",
+        ] {
+            match component_listen(v, &taken()) {
+                Err(ListenError::InUse(holder)) => assert_eq!(holder, "private-ai-gateway", "{v}"),
+                other => panic!("{v}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_instances_port_is_in_use_whatever_the_address_naming_the_instance() {
+        // 23650 is inside the range too: the instance's port is judged by the
+        // holder only when the range does not already hold it, so use a
+        // range that excludes it.
+        let t = ListenTaken {
+            engine_ports: 23700..=23799,
+            other: ("private-ai-gateway", 23600),
+            instances: &[("llama.cpp :23650", 23650)],
+        };
+        for v in ["127.0.0.1:23650", "10.0.0.9:23650", "0.0.0.0:23650"] {
+            match component_listen(v, &t) {
+                Err(ListenError::InUse(holder)) => assert_eq!(holder, "llama.cpp :23650", "{v}"),
+                other => panic!("{v}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_syntax_refusal_comes_before_a_holder() {
+        let r = component_listen("host:23600", &taken());
+        assert!(matches!(r, Err(ListenError::Refused(_))), "{r:?}");
+    }
+
+    #[test]
+    fn a_range_holding_a_components_port_names_range_service_and_port() {
+        let comps = [("private-ai-bff", 8590), ("private-ai-gateway", 23600)];
+        assert_eq!(
+            engine_ports_hold_component(&(23620..=23699), &comps),
+            Ok(())
+        );
+        assert_eq!(
+            engine_ports_hold_component(&(8000..=9000), &comps),
+            Err(refusal(
+                "engine-ports-hold-component",
+                &["8000-9000", "private-ai-bff", "8590"]
+            ))
+        );
+        assert_eq!(
+            engine_ports_hold_component(&(23600..=23600), &comps),
+            Err(refusal(
+                "engine-ports-hold-component",
+                &["23600-23600", "private-ai-gateway", "23600"]
+            ))
+        );
+        // The edges count.
+        assert!(engine_ports_hold_component(&(8591..=8600), &comps).is_ok());
+        assert!(engine_ports_hold_component(&(8500..=8590), &comps).is_err());
+    }
+
+    #[test]
+    fn a_relative_empty_or_semicolon_folder_is_refused_with_the_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let with_semi = format!("{};x", dir.path().display());
+        for v in ["models", "./models", "", "  ", with_semi.as_str()] {
+            assert_eq!(
+                node_models_dir(v),
+                Err(refusal("node-models-dir-refused", &[v])),
+                "{v:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_absolute_folder_that_does_not_exist_is_missing_and_nothing_is_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("not-there");
+        let v = gone.to_string_lossy().to_string();
+        assert_eq!(
+            node_models_dir(&v),
+            Err(refusal("node-models-dir-missing", &[&v]))
+        );
+        assert!(!gone.exists());
+    }
+
+    #[test]
+    fn a_file_is_not_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f.gguf");
+        std::fs::write(&file, b"x").unwrap();
+        let v = file.to_string_lossy().to_string();
+        assert_eq!(
+            node_models_dir(&v),
+            Err(refusal("node-models-dir-missing", &[&v]))
+        );
+    }
+
+    #[test]
+    fn an_existing_absolute_folder_passes_and_is_answered_as_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = dir.path().to_string_lossy().to_string();
+        assert_eq!(node_models_dir(&v), Ok(dir.path().to_path_buf()));
+    }
+
+    /// A real folder named `name` under a tempdir, with the value that names it.
+    #[cfg(unix)]
+    fn folder_named(name: &str) -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join(name);
+        std::fs::create_dir(&p).unwrap();
+        let v = p.to_string_lossy().to_string();
+        (dir, v)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_folder_whose_name_holds_a_line_break_or_hash_is_refused() {
+        for name in ["x\n[Node]\nEnginePorts = 1024-65535", "x\ry", "x#y"] {
+            let (_guard, v) = folder_named(name);
+            assert_eq!(
+                node_models_dir(&v),
+                Err(refusal("node-models-dir-refused", &[&v])),
+                "{name:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_folder_with_edge_whitespace_in_the_value_is_refused() {
+        let (_guard, v) = folder_named("tail ");
+        assert_eq!(
+            node_models_dir(&v),
+            Err(refusal("node-models-dir-refused", &[&v]))
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let lead = format!(" {}", dir.path().display());
+        assert_eq!(
+            node_models_dir(&lead),
+            Err(refusal("node-models-dir-refused", &[&lead]))
+        );
+    }
+
+    #[test]
+    fn each_new_text_carries_every_value_its_key_takes() {
+        for (key, arity) in [
+            ("node-listen-invalid", 1),
+            ("node-port-in-engine-range", 2),
+            ("engine-ports-hold-component", 3),
+            ("node-models-dir-refused", 1),
+            ("node-models-dir-missing", 1),
+        ] {
+            let values: Vec<String> = (0..arity).map(|i| format!("VAL{i}")).collect();
+            let r = Refusal {
+                key: KEYS.iter().find(|k| **k == key).unwrap(),
+                values: values.clone(),
+            };
+            let text = r.text();
+            for v in &values {
+                assert!(text.contains(v.as_str()), "{key}: {text:?} lacks {v}");
+            }
+        }
+    }
+}
