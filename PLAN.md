@@ -115,6 +115,14 @@ the menu and its pages), then slices per category. Built: NS1 (checks, key write
 systemd and the SCM, wired into the manager). Next: NS3. Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
+### 13g. Browse the models folder and search Hugging Face from the web UI (user, 2026-12-04)
+
+Creating a model profile gets two dialogs: Browse, over the model files in the node's models folder (`GET /api/node/model-files`), and a
+Hugging Face search: a query lists GGUF repositories (downloads, likes, updated), picking one shows the existing quant list to choose the
+file (user's choice: repositories, then quants), through a new bff search route on the existing `curl` profile. Placed right after
+NS3 (user's choice), before the rest of 13f. Designer first, the architect checks the new outgoing route. Done when both dialogs fill
+the create form, keyboard and 320 px included, and the search's failures are keyed.
+
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
 (17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
