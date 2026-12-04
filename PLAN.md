@@ -98,8 +98,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
 the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: on this node the instances' ports (39740683 from 8581 to 23620, the stopped `e3c2f44b` from 8580 to 23621: the user's
-commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); the Windows CI run of P4 (the MSI compiles, `bff.ini` read as a plain
-user); a later polish (brief 35's review): the profile switch's `bff-port-in-use` and `gateway-port-in-use` could name the port
+commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); a later polish (brief 35's review): the profile switch's `bff-port-in-use` and `gateway-port-in-use` could name the port
 and point to the Address section; a test that fails under load only, `fe/src/InstanceAddressDirty30.test.tsx` "30 N1.7".
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step, in this order:
