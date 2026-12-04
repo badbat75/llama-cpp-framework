@@ -239,7 +239,8 @@ pub(crate) fn router_with(
 /// removal `DELETE /api/profiles/model/{id}`, its display name
 /// `PUT /api/profiles/model/{id}/name` (V1bc), and its layer facts
 /// `GET /api/profiles/model/{id}/model-info`, its tags
-/// `PUT /api/profiles/model/{id}/tags` (MT2). The boot read
+/// `PUT /api/profiles/model/{id}/tags` (MT2), and the node's settings
+/// `GET /api/settings` (NS3, `node::routes`). The boot read
 /// `GET /api/instances/{id}/boot` is gated by a session too, and reads the
 /// flag as the bff's own account (`control::routes`). One sign-in's check is given
 /// [`session::SIGN_IN_TIMEOUT`] to answer (the session routes' seam

@@ -20,6 +20,11 @@
 //! amended by "One models folder for every engine" (3)). A page read like the
 //! device list, asked as the signed-in user, on a read's bound: the manager
 //! walks the folder, so no engine starts.
+//!
+//! `GET /api/settings` (NS3, `fe/briefs/36-settings.md` section 2): the manager's
+//! `NodeSettings` passed through as [`pai_core::client::node_settings_json`]. A
+//! page read (the idle deadline moves) asked as the bff itself, on a read's
+//! bound.
 
 use crate::session::Sessions;
 use crate::Connect;
@@ -147,6 +152,13 @@ pub(crate) fn routes(
             model_files(connect, sessions, timeout, headers)
         }
     };
+    let settings = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: HeaderMap| {
+            let (connect, sessions) = (connect.clone(), sessions.clone());
+            settings(connect, sessions, timeout, headers)
+        }
+    };
     axum::Router::new()
         .route(
             "/api/node",
@@ -158,6 +170,34 @@ pub(crate) fn routes(
         )
         .route("/api/node/devices", axum::routing::get(devices))
         .route("/api/node/model-files", axum::routing::get(model_files))
+        .route("/api/settings", axum::routing::get(settings))
+}
+
+/// The answer to `GET /api/settings`: 401 `session-required` with no live
+/// session, the manager not asked at all; the node's settings as the manager
+/// reads them, asked as the bff itself (`connect(None)`), in one blocking task
+/// under a read's bound. 503 `client-unavailable` when there is no manager or
+/// it answers past the bound, 502 `client-other` for anything else, with no
+/// detail.
+async fn settings(
+    connect: Connect,
+    sessions: Arc<Sessions>,
+    timeout: std::time::Duration,
+    headers: HeaderMap,
+) -> Response<Body> {
+    use axum::response::IntoResponse;
+    if sessions.current(&headers).is_none() {
+        return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    }
+    let ask = tokio::task::spawn_blocking(move || connect(None)?.node_settings());
+    match tokio::time::timeout(timeout, ask).await {
+        Ok(Ok(Ok(reply))) => {
+            axum::Json(pai_core::client::node_settings_json(&reply)).into_response()
+        }
+        Ok(Ok(Err(failure))) => crate::manager_errors::manager_failure(failure, false),
+        Ok(Err(_)) => crate::session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+        Err(_) => crate::session::error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
+    }
 }
 
 /// The answer to `GET /api/node`: 401 `session-required` with no live session,

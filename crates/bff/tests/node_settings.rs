@@ -1,0 +1,393 @@
+//! `GET /api/settings` (NS3, `fe/briefs/36-settings.md` section 2): the manager's
+//! `NodeSettings` passed through, via `pai_bff::router_with_session` with a fake
+//! manager and a fake authenticator, never the bus, pipe or PAM.
+//!
+//! The contract:
+//! - A session is needed: with none, 401 `session-required` and the manager is
+//!   not connected to at all.
+//! - The read is a page read: `Sessions::current`, the idle deadline moves.
+//! - The manager is asked as the bff itself (`connect(None)`, no `As` form),
+//!   one call, `node_settings`.
+//! - 200 is `pai_core::client::node_settings_json` of the reply, as is.
+//! - No manager (or past the bound) is 503 `client-unavailable`; any other
+//!   failure 502 `client-other`, without the manager's words.
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use pai_bff::session::{AuthError, Authenticator, Identity};
+use pai_bff::{Client, Connect};
+use pai_core::client::{
+    node_settings_json, ClientError, GatewayUnit, InstanceState, ManagerClient, ManagerFile,
+    NodeSettingRow, NodeSettingsReply, Reason,
+};
+use serde_json::{json, Value};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tower::ServiceExt;
+
+const TIMEOUT: Duration = Duration::from_millis(200);
+const DEADLINE: Duration = Duration::from_secs(5);
+const CLIENT: &str = "127.0.0.1:51003";
+const REVISION_KEY: [u8; 16] = [0; 16];
+const SHORT: Duration = Duration::from_secs(30 * 60 - 60);
+const PAST: Duration = Duration::from_secs(30 * 60 + 1);
+
+type Log = Arc<Mutex<Vec<String>>>;
+
+/// Values no default produces, one refused row with a reason, a gateway that
+/// is installed and failed: a document carrying them carries the fake's answer.
+fn reply() -> NodeSettingsReply {
+    let row = |name: &str, value: Option<&str>, effective: Option<&str>, reason| NodeSettingRow {
+        name: name.into(),
+        value: value.map(str::to_string),
+        effective: effective.map(str::to_string),
+        reason,
+    };
+    NodeSettingsReply {
+        settings: vec![
+            row(
+                "web.listen",
+                Some("0.0.0.0:24601"),
+                Some("0.0.0.0:24601"),
+                None,
+            ),
+            row("gateway.listen", None, Some("127.0.0.1:23600"), None),
+            row(
+                "node.engine-ports",
+                Some("99-10"),
+                None,
+                Some(Reason {
+                    key: "engine-ports-invalid".into(),
+                    args: vec!["99-10".into()],
+                }),
+            ),
+            row(
+                "node.models-dir",
+                Some("/srv/models"),
+                Some("/srv/models"),
+                None,
+            ),
+        ],
+        gateway: GatewayUnit {
+            installed: true,
+            enabled: true,
+            state: "failed".into(),
+        },
+        gateway_source: "manager".into(),
+    }
+}
+
+struct FakeManager {
+    log: Log,
+    answer: Arc<Mutex<Result<NodeSettingsReply, ClientError>>>,
+    delay: Arc<Mutex<Duration>>,
+}
+
+impl ManagerClient for FakeManager {
+    fn list_instances(&self) -> Result<Vec<String>, ClientError> {
+        self.record("list");
+        Ok(vec![])
+    }
+    fn status(&self, _id: &str) -> Result<InstanceState, ClientError> {
+        self.record("status");
+        Ok(InstanceState::Active)
+    }
+    fn instances(&self) -> Result<Vec<pai_core::client::InstanceInfo>, ClientError> {
+        self.record("instances");
+        Ok(vec![])
+    }
+    fn start(&self, _id: &str) -> Result<(), ClientError> {
+        self.record("start");
+        Ok(())
+    }
+    fn stop(&self, _id: &str) -> Result<(), ClientError> {
+        self.record("stop");
+        Ok(())
+    }
+    fn restart(&self, _id: &str) -> Result<(), ClientError> {
+        self.record("restart");
+        Ok(())
+    }
+    fn read_file(&self, _name: &str) -> Result<Option<ManagerFile>, ClientError> {
+        self.record("read");
+        Ok(None)
+    }
+    fn write_file(&self, _n: &str, _c: &str, _k: bool) -> Result<(), ClientError> {
+        self.record("write");
+        Ok(())
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, ClientError> {
+        self.record("boot_enabled");
+        Ok(false)
+    }
+    fn set_boot_enabled(&self, _id: &str, _e: bool) -> Result<(), ClientError> {
+        self.record("set_boot_enabled");
+        Ok(())
+    }
+    fn authenticate(&self, _u: &str, _p: &str) -> Result<(bool, bool), ClientError> {
+        Ok((true, true))
+    }
+    fn node_settings(&self) -> Result<NodeSettingsReply, ClientError> {
+        self.record("node_settings");
+        std::thread::sleep(*self.delay.lock().unwrap_or_else(|e| e.into_inner()));
+        self.answer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+impl FakeManager {
+    fn record(&self, call: &str) {
+        self.log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(call.to_string());
+    }
+}
+
+struct FakeAuth;
+
+impl Authenticator for FakeAuth {
+    fn authenticate(&self, user: &str, password: &str) -> Result<Identity, AuthError> {
+        if password == "correct horse" && user == "alice" {
+            Ok(Identity {
+                user: user.to_string(),
+            })
+        } else {
+            Err(AuthError::BadCredentials)
+        }
+    }
+}
+
+struct App {
+    router: Router,
+    now: Arc<Mutex<Instant>>,
+    log: Log,
+    connects: Arc<AtomicUsize>,
+    principals: Arc<Mutex<Vec<Option<String>>>>,
+    answer: Arc<Mutex<Result<NodeSettingsReply, ClientError>>>,
+    delay: Arc<Mutex<Duration>>,
+}
+
+fn app() -> App {
+    let log = Log::default();
+    let connects = Arc::new(AtomicUsize::new(0));
+    let principals = Arc::new(Mutex::new(Vec::new()));
+    let answer = Arc::new(Mutex::new(Ok(reply())));
+    let delay = Arc::new(Mutex::new(Duration::ZERO));
+    let (l, c, p, a, d) = (
+        log.clone(),
+        connects.clone(),
+        principals.clone(),
+        answer.clone(),
+        delay.clone(),
+    );
+    let connect: Connect = Arc::new(move |principal: Option<&str>| {
+        c.fetch_add(1, Ordering::SeqCst);
+        p.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(principal.map(str::to_string));
+        Ok(Box::new(FakeManager {
+            log: l.clone(),
+            answer: a.clone(),
+            delay: d.clone(),
+        }) as Client)
+    });
+    let now = Arc::new(Mutex::new(Instant::now()));
+    let n = now.clone();
+    let clock: pai_bff::session::Clock =
+        Arc::new(move || *n.lock().unwrap_or_else(|e| e.into_inner()));
+    let router =
+        pai_bff::router_with_session(connect, TIMEOUT, Arc::new(FakeAuth), clock, REVISION_KEY);
+    App {
+        router,
+        now,
+        log,
+        connects,
+        principals,
+        answer,
+        delay,
+    }
+}
+
+struct Reply {
+    status: StatusCode,
+    body: String,
+}
+
+impl Reply {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body)
+            .unwrap_or_else(|e| panic!("not JSON ({e}): {:?}", self.body))
+    }
+    fn assert_error(&self, status: StatusCode, key: &str) {
+        assert_eq!(self.status, status, "{}", self.body);
+        assert_eq!(
+            self.json(),
+            json!({"key": key, "args": []}),
+            "{}",
+            self.body
+        );
+    }
+}
+
+impl App {
+    fn calls(&self) -> Vec<String> {
+        self.log.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    fn advance(&self, by: Duration) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) += by;
+    }
+    async fn sign_in(&self) -> String {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/api/session")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"username": "alice", "password": "correct horse"}).to_string(),
+            ))
+            .expect("request");
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(CLIENT.parse::<SocketAddr>().expect("address")));
+        let response = tokio::time::timeout(DEADLINE, self.router.clone().oneshot(request))
+            .await
+            .expect("sign-in in time")
+            .expect("infallible");
+        assert_eq!(response.status(), StatusCode::OK);
+        response
+            .headers()
+            .get(header::SET_COOKIE)
+            .expect("cookie")
+            .to_str()
+            .expect("ascii")
+            .split(';')
+            .next()
+            .expect("name=value")
+            .trim()
+            .to_string()
+    }
+    /// `GET /api/settings`, the route under test.
+    async fn settings(&self, cookie: Option<&str>) -> Reply {
+        let mut builder = Request::builder().method(Method::GET).uri("/api/settings");
+        if let Some(c) = cookie {
+            builder = builder.header(header::COOKIE, c);
+        }
+        let response = tokio::time::timeout(
+            DEADLINE,
+            self.router
+                .clone()
+                .oneshot(builder.body(Body::empty()).expect("request")),
+        )
+        .await
+        .expect("answered in time")
+        .expect("infallible");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        Reply {
+            status,
+            body: String::from_utf8_lossy(&bytes).to_string(),
+        }
+    }
+}
+
+/// No session: 401 `session-required`, and the manager is not connected to.
+#[tokio::test]
+async fn settings_without_a_session_is_401_and_the_manager_is_not_asked() {
+    let app = app();
+    app.settings(None)
+        .await
+        .assert_error(StatusCode::UNAUTHORIZED, "session-required");
+    assert_eq!(app.connects.load(Ordering::SeqCst), 0, "connected");
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+/// The manager's answer goes through as `node_settings_json` writes it, asked
+/// as the bff itself (no principal), in one call.
+#[tokio::test]
+async fn settings_passes_the_managers_answer_through_as_the_bff() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(rep.json(), node_settings_json(&reply()));
+    // The fixture is not vacuous: values no default produces came through.
+    assert_eq!(
+        rep.json()["settings"]["node.engine-ports"]["reason"]["key"],
+        "engine-ports-invalid"
+    );
+    assert_eq!(rep.json()["gateway"]["state"], "failed");
+    assert_eq!(app.calls(), vec!["node_settings".to_string()]);
+    assert_eq!(
+        *app.principals.lock().unwrap_or_else(|e| e.into_inner()),
+        vec![None::<String>],
+        "asked as the bff's own account, not as the user"
+    );
+}
+
+#[tokio::test]
+async fn settings_with_no_manager_is_503() {
+    let app = app();
+    *app.answer.lock().unwrap_or_else(|e| e.into_inner()) = Err(ClientError::Unavailable);
+    let cookie = app.sign_in().await;
+    app.settings(Some(&cookie))
+        .await
+        .assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable");
+}
+
+/// A manager that answers past the bff's bound is the same 503.
+#[tokio::test]
+async fn settings_answered_past_the_bound_is_503() {
+    let app = app();
+    *app.delay.lock().unwrap_or_else(|e| e.into_inner()) = TIMEOUT + Duration::from_millis(800);
+    let cookie = app.sign_in().await;
+    app.settings(Some(&cookie))
+        .await
+        .assert_error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable");
+}
+
+#[tokio::test]
+async fn settings_of_a_manager_that_failed_is_502_without_its_detail() {
+    let app = app();
+    *app.answer.lock().unwrap_or_else(|e| e.into_inner()) = Err(ClientError::Other(
+        "NodeSettings: cannot read /etc/secret".into(),
+    ));
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    rep.assert_error(StatusCode::BAD_GATEWAY, "client-other");
+    assert!(!rep.body.contains("secret"), "{}", rep.body);
+}
+
+/// `current`, not `peek`: two SHORT steps are past the sign-in's deadline and
+/// inside the one the first read moved; one PAST after the last read ends it.
+#[tokio::test]
+async fn settings_moves_the_sessions_idle_deadline() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    app.advance(SHORT);
+    assert_eq!(app.settings(Some(&cookie)).await.status, StatusCode::OK);
+    app.advance(SHORT);
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(
+        rep.status,
+        StatusCode::OK,
+        "deadline not moved: {}",
+        rep.body
+    );
+    app.advance(PAST);
+    app.settings(Some(&cookie))
+        .await
+        .assert_error(StatusCode::UNAUTHORIZED, "session-required");
+    assert_eq!(app.calls().len(), 2, "the ended session asks nothing");
+}
