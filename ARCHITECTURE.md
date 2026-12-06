@@ -7548,6 +7548,150 @@ acting on the node before each run. Not built; it stays additive to A if wanted 
 Docs after AU2 and AU4: `AGENTS.md` "Key conventions" (the group beside `pai`), `docs/build-packaging.md`, `installer/AGENTS.md`,
 `crates/README.md` "Through the manager" (the third action and its verbs).
 
+## A download the instance cannot write (`PLAN.md` bugs, user 2026-12-06): designed 2026-12-06, not built
+
+**The bug.** The instance on :8580 serves a model profile with `hf-repo` (Qwen4-35B-A3B). Its load answered 500, the journal
+reading `get_repo_commit: error: failed to write file: /mnt/data/llama.cpp/models--ggml-org--Qwen4-35B-A3B-GGUF/refs/main`, then
+`failed to load model ''`. The node's models folder (`manager.ini` `[Node] ModelsDir = /mnt/data/llama.cpp`, an ntfs3 mount then
+owned by uid 1000 with umask 022) was not writable by the instance account `private-ai`. The save landed and only the load failed,
+with a text no administrator can act on. The user has since remounted it group `pai` writable (`dmask=0002`, gid 970), and
+`private-ai` is a member of `pai` on this node (`id private-ai`, read 2026-12-06; the shipped sysusers entry does not add it).
+
+**What exists** (read at 89812d55).
+- `LLAMA_CACHE` is the node's folder (`launch.rs`, "One models folder for every engine" (6), (7)). llama.cpp v1.1.1 puts every
+  repository download under it as `models--<user>--<model>/{refs,blobs,snapshots}` (`common/hf-cache.cpp` `get_cache_directory`,
+  `get_repo_path`) and every URL download (`model-url`, `mmproj-url`, `docker-repo`) as a file at its top (`common/common.cpp`
+  `fs_get_cache_file`).
+- **A cached repository is no pass.** Online, every load of a repository first asks the hub for the branch and writes its commit to
+  `refs/<branch>` with a temporary file and a rename (`hf-cache.cpp` `get_repo_files` 302 calling `get_repo_commit` 228-292, which
+  calls `fs_write_atomic`, `common.cpp` 920-941); a failed write answers an empty commit, so no file is listed and the load fails,
+  even when every blob is already on disk. That is this bug's first line.
+- The manager's render-based checks already skip a section holding a `FETCH_KEYS` key in `missing_model_files` (`service.rs`
+  7473-7500): the engine downloads it, so the "file present" check has nothing to look at. That is where the new check goes.
+- The router's `GET /models` row marks a failed load only with `status.failed = true` and `status.exit_code`
+  (`tools/server/server-models.cpp` 2242-2245): the cause is in the journal only. Nothing in the manager or the bff reads `/models`.
+- The manager is root on Linux and resolves an account's groups with `getgrouplist` (`accounts.rs` 238-251). The instance unit runs
+  `User=private-ai`, `Group=private-ai`, `SupplementaryGroups=render video` and no file-system sandboxing (`system_files.rs` 226-232);
+  systemd starts it with the user's groups from the group database plus those (systemd.exec(5), `User=` and `SupplementaryGroups=`).
+  On Windows each instance is the virtual account `NT SERVICE\llama.cpp_<id>`, whose token exists only in its own service process.
+
+**Where the check runs.** In the manager, the one party that knows the account, the folder and the render; the bff and `pai` relay
+its keyed refusal and its instance state as they relay every other. A client check would know neither the account nor the folder's
+real rights (the bff's unit is sandboxed, `ProtectSystem=strict`).
+
+**How "the instance account can write" is tested.**
+
+| Option | What it sees | Cost and risk | Verdict |
+| --- | --- | --- | --- |
+| A. The manager reads `stat`, the ACL and the account's groups and computes the answer | Mode bits and, if parsed, POSIX ACLs | Misses a read-only mount, NFS root squash and id mapping, FUSE, LSMs; re-implements the kernel; two rules to drift | Rejected |
+| B. `access(W_OK\|X_OK)` in a child switched to the account | The kernel's permission check (modes, ACLs, read-only mount, LSM hooks) | access(2) itself warns that NFS may answer differently from the real call; still needs the child | Rejected for C, same cost |
+| **C. A probe: a child switched to the account creates a file with `O_CREAT\|O_EXCL\|O_NOFOLLOW` and removes it** | What llama.cpp's first write meets, on any file system | One fork, two metadata operations, a 5 s bound; a killed child can leave one dot file | **Recommended (Linux)** |
+| D. Windows: `AuthzAccessCheck` over a context built from the service SID plus a fixed list of groups (`AuthzInitializeContextFromSid` with `AUTHZ_SKIP_TOKEN_GROUPS`, then `AuthzAddSidsToContext`) | The DACL for the groups we guess the token holds | Microsoft calls a SID-built context less accurate than a token one ([AuthzInitializeContextFromSid](https://learn.microsoft.com/en-us/windows/win32/api/authz/nf-authz-authzinitializecontextfromsid), Remarks); the group list is unverified | Not now (below) |
+| E. Windows: the same probe in `run-instance` at the launch, the virtual account itself, recorded in its state folder | Exact, but only at a start | A second mechanism, no answer at a save | Not now (below) |
+
+**The probe (Linux).** `pai-manager probe-write <dir>...` is a hidden subcommand, like `save-slots`. For each folder in order it
+creates `.pai-write-probe-<pid>-<n>` with `O_CREAT|O_EXCL|O_NOFOLLOW`, closes and unlinks it; it exits 0, or 1 printing the first
+folder that refused and the errno. The manager spawns its own executable with a cleared environment, cwd `/`, and a `pre_exec` that
+calls `setgroups(<getgrouplist(private-ai) plus render and video>)`, `setgid`, `setuid` in that order, the list computed before the
+spawn so the closure only makes system calls. `Command::uid`/`gid` are not used: with `uid` set and no groups std calls
+`setgroups(0, NULL)`, `CommandExt::groups` is nightly-only, and std runs the `pre_exec` closures after its own setuid
+([CommandExt](https://doc.rust-lang.org/std/os/unix/process/trait.CommandExt.html); `do_exec` in
+[library/std/src/sys/process/unix/unix.rs](https://github.com/rust-lang/rust/blob/master/library/std/src/sys/process/unix/unix.rs)),
+too late for `setgroups`. The probe is bounded at 5 s and killed after it. **It fails closed**: a spawn error, a timeout, a missing
+`private-ai` account or a non-zero exit all read "not writable", the manager logging the cause (errno, timeout) on its journal. The
+child mirrors the unit's credentials, not a future sandbox: a unit change that adds `ProtectSystem=`/`ReadOnlyPaths=` must change the
+probe too (one line in the unit's comment).
+
+**What it probes.** For every model profile in a render holding a non-blank download key, the folders llama.cpp writes first:
+
+- the node's folder itself (every download key);
+- for `hf-repo` and `hf-repo-draft`, the nearest existing of `<folder>/models--<user>--<model>/refs`, `.../models--<user>--<model>`
+  and the folder, the repository id taken from the value up to `:` and only when it passes llama.cpp's own shape (one `/`, no `..`,
+  the `is_valid_repo_id` rule of `hf-cache.cpp`); a value that fails it probes the folder alone. This catches a repository folder an
+  earlier download left owned by another user, while the top folder is writable.
+
+`DOWNLOAD_KEYS = ["hf-repo", "hf-repo-draft", "model-url", "mmproj-url", "docker-repo"]` goes in `pai_core::checks` beside
+`FETCH_KEYS` (which stays: the keys that replace `model`). The long spellings only, as the configurator writes them; llama.cpp also
+takes `hf`, `hfr`, `hfd`, `hfrd`, `spec-draft-hf`, `mu`, `mmu`, `dr` as keys (`common/arg.cpp` 2573, 3062-3078, 4058), which no reader
+of ours models (the same limit as every other key rule here). `hf-file` names a file inside `hf-repo` and is no source of its own.
+
+**When, and refuse or warn.**
+
+| Moment | What happens | Why |
+| --- | --- | --- |
+| A write that ADDS a download source to an instance's render (a model profile save, create or copy; an instance profile entry added; an instance's profile switched): a (model profile, key, value) triple in the new render that today's render lacks | **Refused** with `models-dir-not-writable`, nothing written | The save would only produce a load that fails; the same "adds" rule as `model-profile-model-missing`, a node fact, intrinsic (Convergence, "Model files present stay an intrinsic check") |
+| A write that adds none (another profile's save, a key the download does not read) | Not probed, not refused, even when the folder is unwritable | A save beside a broken source is never blocked by it, as with a missing file |
+| The manager's start render, every write's render, and each `Start`/`Restart` before the service manager is asked | Each instance whose render holds a download source is probed; a failure sets the instance's **`warning`** `{key: "models-dir-not-writable", args}`, a pass clears it | A folder becomes unwritable (a remount) or writable later; the start is NOT refused, since a router serves its other model profiles |
+
+Already downloaded is no pass (llama.cpp writes `refs/` at each online load, above). `warning` is derived and kept in memory like
+`converged`, never stored; it is not `converged = false`, because the render on disk is the one the profiles give. One probe per
+distinct folder set per write.
+
+**How the cause reaches the instance page.**
+
+| Option | What the page learns | Cost | Verdict |
+| --- | --- | --- | --- |
+| **a. The instance's `warning`, from the check** | The cause, keyed, naming the folder and the account, before the load fails | One additive field on the state row | **Recommended, this fix** |
+| b. The router's `/models` `status.failed` and `exit_code`, read by the manager | Which model profile failed, not why | An HTTP read of each instance with its API key, and a poll | Not now |
+| c. The journal's tail matched against llama.cpp's texts | The cause of known failures | Breaks at each llama.cpp release that rewords a line | Rejected |
+| d. The instance's log lines shown to an administrator | Every cause, raw | The log consultation of "Monitoring and log consultation" (13d), accepted, not built | The general answer, later |
+
+So the page shows this class of failure by its cause, and other load failures wait for 13d's log consultation (or b, if the user
+wants which-model-failed sooner: a question below).
+
+**Windows.** Not in this fix. The default folder `%ProgramData%\private-ai\models` grants ALL SERVICES (`S-1-5-80-0`, every
+instance's virtual account) modify through the framework MSI ("One models folder" F4a), so only a folder the administrator names in
+`manager.ini` can lack the right, and no Windows install has met a real machine. The check answers "writable" there (`cfg(unix)` probe),
+type-checked. When needed, E is the honest one (the account itself), at the cost of answering only at a start; D is quicker but
+guesses the token's groups.
+
+**Trust boundaries.**
+- The probe runs as `private-ai`, never as root: it can create only what the instance could, so it is no lever for a caller to write
+  as root. Its paths are the node setting (root's file) and, under it, names built from a repository id that passed llama.cpp's shape
+  rule, so a `..` in a model profile cannot point it elsewhere; its file name is the manager's, never a caller's, opened with
+  `O_EXCL|O_NOFOLLOW`.
+- Who can trigger it: whoever may write a model profile or an instance profile (`configure`, `tune`), and `control` through `Start`.
+  Each call spawns at most one child per distinct folder set, bounded at 5 s, so a caller gains no more than a save already costs.
+- The refusal and the warning name the folder and the account, which an administrator may read; the manager reads no file content.
+- Fails closed: a probe that cannot run refuses the save and sets the warning.
+
+**Strings.** One key for the rule, `models-dir-not-writable`, args `[model profile, instance, folder, account]`, in `checks.rs`'s list,
+`Refusal::text`, `crates/core/strings/cli.toml` and `fe/src/strings/en_US.json` (`api-models-dir-not-writable`). The text names the
+folder and the account and says what to do (give that account write access to the folder; on Linux, through the group `pai`), and
+reads for both uses (a refused save, an instance that will fail to download). Wording: the designer's for the web, the coder's for the
+CLI.
+
+**Slices** (each test first; Linux; Windows type-checked).
+
+1. **DW1 (`pai-core`).** `DOWNLOAD_KEYS`; a pure `download_targets(render, folder) -> Vec<(model profile, PathBuf)>` choosing the
+   folders above (nearest existing ancestor, the repository shape rule); the key in the list, `Refusal::text` and both strings files.
+   Done when: a section with each download key yields the folder; `hf-repo = a/b:Q4_K_M` yields `models--a--b/refs` when it exists,
+   `models--a--b` when only that exists, the folder otherwise; `hf-repo = ../x` yields the folder alone; a section with only `model` or
+   only `hf-file` yields nothing; the strings lint passes.
+2. **DW2 (`pai-manager`).** The `probe-write` subcommand and the spawner behind a seam (`WriteProbe`, a fake in tests), the group list a
+   pure function. Done when: the subcommand exits 0 on a writable temporary folder leaving no file, and 1 naming the folder on a 0555 one
+   (skipped when the test runs as root); the group list is `getgrouplist` plus `render` and `video`, deduplicated; a spawn error and a
+   timeout read not writable; no `Command::uid`/`gid` in the spawner.
+3. **DW3 (`pai-manager`).** The refusal on both write paths (`check_contents` and `set_model_profile`, which renders from the new
+   record text), the instance profile entry add and the profile switch. Done when, with the fake probe refusing: an e2e
+   `set_model_profile` adding `hf-repo` is refused `models-dir-not-writable` with the four args and every file is byte-identical; a save
+   of another profile while that source already stands lands; with the probe passing the same save lands; a write that adds no
+   download source never calls the probe.
+4. **DW4 (`pai-manager`, `pai-core` client, both transports).** The instance's `warning` (computed at the start render, after each
+   write and in `Start`/`Restart`), on the pipe's `ListInstances` row and the bus's `InstanceStates()` row, `null`/empty when none, and
+   `None` from a manager without it. Done when: an instance whose render holds `hf-repo` reads the warning while the fake refuses and
+   none after it passes and a `Start`; the `Start` still reaches the service control; both transports carry it.
+5. **DW5 (`pai-bff`).** The instance rows answer `warning` (additive). Done when the list and the row carry it, null when none.
+6. **DW6 (`fe`, the designer's brief first).** The Overview tile and the instance page show the warning's text beside the state. Done
+   when the brief's tests pass and the UX check is green.
+7. **DW7 (`pai-cli`).** `pai instance list` prints the warning under the row (a save's refusal already prints through the keyed text).
+   Done when the fake manager's row with a warning prints that text.
+
+**Deploy check** (coordinator, after DW4's standing deploy, self-undoing, no GPU): `stat` of `/mnt/data/llama.cpp` and
+`sudo -u private-ai test -w` agree with `pai instance list` showing no warning; the journal shows no `probe-write` failure.
+
+No drawn view changes: the probe is a child of the manager, no new component, port or account.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,
