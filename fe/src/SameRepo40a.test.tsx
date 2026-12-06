@@ -486,21 +486,32 @@ test('40 F.5: None under a file main model from a held mmproj-url sends mmproj-u
   expect([undefined, null, ''], 'no mmproj path').toContain(values.mmproj)
 })
 
-test("40 F.5: a From the model's repo draft choice sends no draft key in Fa", async () => {
-  const { bff, main } = await repo()
+// Amended by 19c-Fb (brief 40, 40 F.11): this Fa test said a From the model's
+// repo draft sent no draft key, which Fb supersedes. Fb lists the repo's
+// drafters, so a drafter picked from the list is saved.
+test("40 F.11 (amends the Fa test of 40 F.5, superseded by 19c-Fb): a From the model's repo draft with its drafter picked sends the draft keys", async () => {
+  const { bff, main } = await repo({ 'spec-type': '' })
   await waitFor(() => expect(row('mmproj-F16.gguf')).toBeDefined())
   press(within(group('Draft model')).getByRole('radio', { name: T.fromRepo }))
+  const drafter = await waitFor(() => {
+    const el = within(group('Draft model Repo file'))
+      .getAllByRole('radio')
+      .find((r) =>
+        labelOf(r as HTMLInputElement).startsWith(
+          'MTP drafter: gemma-3-1b-it-mtp-draft.gguf',
+        ),
+      )
+    expect(el, 'the MTP drafter row').toBeDefined()
+    return el as HTMLInputElement
+  })
+  press(drafter)
   press(mm(T.none))
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   const values = sentValues(bff)
-  for (const k of Object.keys(values))
-    expect(
-      k.startsWith('model-draft') ||
-        k.startsWith('hf-repo-draft') ||
-        k === 'spec-type',
-      `${k} is not a draft key`,
-    ).toBe(false)
+  expect(values['model-draft']).toBe('gemma-3-1b-it-mtp-draft.gguf')
+  expect(values['hf-repo-draft']).toBe(HF_REPO)
+  expect(values['spec-type']).toBe('draft-mtp')
 })
 
 // Review D1 (19c-Fa round 3), amended by the designer's advice 1 (round 4): the

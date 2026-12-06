@@ -13,6 +13,8 @@ export type ElsewhereProp = {
   /** The fresh value as the file holds it, null when the key is gone. */
   value: string | null
   onUse: () => void
+  /** The name the Use button carries, when it is not the line's field's (40 F.14). */
+  label?: string
 }
 
 type Common = {
@@ -117,13 +119,19 @@ function ElsewhereValue({ value }: { value: string }) {
 export function ElsewhereLine({
   label,
   elsewhere,
+  className,
 }: {
   label: string
   elsewhere: ElsewhereProp
+  /** An extra class for the line, such as `after-radios` in a radio group. */
+  className?: string
 }) {
   return (
     <>
-      <p id={elsewhere.id} className="field-hint field-elsewhere">
+      <p
+        id={elsewhere.id}
+        className={`field-hint field-elsewhere${className === undefined ? '' : ` ${className}`}`}
+      >
         {elsewhere.value === null ? (
           t('field-changed-elsewhere-unset')
         ) : (
@@ -133,7 +141,7 @@ export function ElsewhereLine({
       <button
         type="button"
         className="secondary field-elsewhere-use"
-        aria-label={t('field-use-elsewhere-for', label)}
+        aria-label={t('field-use-elsewhere-for', elsewhere.label ?? label)}
         onClick={elsewhere.onUse}
       >
         {t('field-use-elsewhere')}

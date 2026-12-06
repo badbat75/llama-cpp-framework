@@ -123,8 +123,14 @@ export type HfValue = { 'hf-repo': string; 'hf-file'?: string }
  * it the default, and the pair the create sends. */
 export type HfFile = {
   tag: string
-  /** The projector the repo carries beside the quant, when the reply says. */
-  sidecars?: { mmproj?: string | null }
+  /** The file the quant's first shard is (40 F.9: a draft's row names it). */
+  file?: string
+  /** The projector the repo carries beside the quant, and the drafter llama.cpp
+   * would pair with it, when the reply says. */
+  sidecars?: {
+    mmproj?: string | null
+    drafter?: { kind: string; file: string } | null
+  }
   shards: number
   size: number
   default: boolean
@@ -740,6 +746,7 @@ export function ModelSourceFields({
   noHf = false,
   about = true,
   elsewhere,
+  hfElsewhere,
 }: {
   ctl: ModelSource
   source: 'file' | 'hf' | 'repo' | null
@@ -765,6 +772,8 @@ export function ModelSourceFields({
   about?: boolean
   /** Brief 41 (D1): the file's pick changed elsewhere; its line sits under the field. */
   elsewhere?: ElsewhereProp
+  /** Brief 41 (F1.7): the repo's pick changed elsewhere; its line sits under the repo field (40 F.13). */
+  hfElsewhere?: ElsewhereProp
 }) {
   const { ids } = ctl
   const describes = (
@@ -905,6 +914,9 @@ export function ModelSourceFields({
             hidden={source !== 'hf'}
             after={
               <>
+                {hfElsewhere === undefined ? null : (
+                  <ElsewhereLine label={hfLabel} elsewhere={hfElsewhere} />
+                )}
                 {hfNote !== undefined && (
                   <p id={`${ids.hf}-note`} className="muted">
                     {hfNote}
@@ -949,7 +961,7 @@ export function ModelSourceFields({
               autoComplete="off"
               value={ctl.hfText}
               onChange={(e) => ctl.onHfChange(e.target.value)}
-              {...describes(ids.hf, errors.hf, hfNote)}
+              {...describes(ids.hf, errors.hf, hfNote, hfElsewhere?.id)}
             />
           </CreateField>
           {ctl.quants !== null && (

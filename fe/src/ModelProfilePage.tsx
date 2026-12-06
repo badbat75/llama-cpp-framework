@@ -48,7 +48,7 @@ import {
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import Card, { ChangedCount } from './Card.tsx'
-import { ChangedText } from './Field.tsx'
+import { ChangedText, type ElsewhereProp } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import {
@@ -60,10 +60,15 @@ import {
   type HfFile,
 } from './ModelSource.tsx'
 import {
+  draftListRows,
   OptionalPickerView,
+  radioId,
   RepoFileList,
   useOptionalPicker,
+  type DraftSide,
+  type OptionalPicker,
   type ProjectorSide,
+  type RepoDrafter,
   type RepoProjector,
 } from './OptionalPicker.tsx'
 import { DiscardDialog } from './Dialog.tsx'
@@ -842,17 +847,31 @@ function Body({
  * against now, and what the bar says about it. */
 type Loaded = { revision: string; values: Record<string, string> }
 
+/** The keys of the three pickers (40 F.13): the repo field's, the projector's and the draft's. */
+const HF_KEYS = ['hf-repo', 'hf-file']
+const MM_KEYS = ['mmproj-url', 'mmproj', 'no-mmproj']
+const DRAFT_KEYS = ['model-draft', 'hf-repo-draft', 'spec-type']
+
+/** The clash map without the keys given (40 F.14: a Use takes them back). */
+function withoutKeys(
+  clash: Record<string, string | null>,
+  keys: string[],
+): Record<string, string | null> {
+  const next = { ...clash }
+  for (const key of keys) delete next[key]
+  return next
+}
+
 /** The check keys a model profile save answers (2h's 150): the text of each,
  * and the field each names when the reply does not. One literal t() call per
  * key. */
-/** The refusals of a model profile save (28 V2b.5): the instance id of the
- * three render refusals is said by the instance's name. */
 /** The repo's listing as the page keeps it (40 F.3, F.9): its projectors and its
  * quant rows, or null for an answer that is not one. */
 type RepoFiles = {
   repo: string
   state: 'loading' | 'ready' | 'failed'
   projectors: RepoProjector[]
+  drafters: RepoDrafter[]
   files: HfFile[]
 }
 
@@ -865,9 +884,22 @@ function isProjector(value: unknown): value is RepoProjector {
   )
 }
 
-function listingOf(
-  body: unknown,
-): { projectors: RepoProjector[]; files: HfFile[] } | null {
+function isDrafter(value: unknown): value is RepoDrafter {
+  return (
+    isRecord(value) &&
+    typeof value.file === 'string' &&
+    typeof value.kind === 'string' &&
+    typeof value.specType === 'string' &&
+    typeof value.shards === 'number' &&
+    typeof value.size === 'number'
+  )
+}
+
+function listingOf(body: unknown): {
+  projectors: RepoProjector[]
+  drafters: RepoDrafter[]
+  files: HfFile[]
+} | null {
   if (
     !isRecord(body) ||
     !Array.isArray(body.projectors) ||
@@ -876,9 +908,14 @@ function listingOf(
     !body.files.every(isHfFile)
   )
     return null
-  return { projectors: body.projectors, files: body.files }
+  // The drafters are the listing's own (40 F.9); an answer with none is no list of them.
+  const drafters = Array.isArray(body.drafters) ? body.drafters : []
+  if (!drafters.every(isDrafter)) return null
+  return { projectors: body.projectors, drafters, files: body.files }
 }
 
+/** The refusals of a model profile save (28 V2b.5): the instance id of the
+ * three render refusals is said by the instance's name. */
 function refusalsFor(instance: (id: string) => string): RefusalTable {
   return {
     text: (key, args, field) => {
@@ -921,6 +958,15 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
           return t('api-model-profile-bad-projector-url', ...args)
         case 'model-profile-projector-off':
           return t('api-model-profile-projector-off', ...args)
+        // Brief 40 (40 F.12): the draft's refusals, under its list.
+        case 'model-profile-draft-not-in-repo':
+          return t('api-model-profile-draft-not-in-repo', ...args)
+        case 'model-profile-draft-is-model':
+          return t('api-model-profile-draft-is-model', ...args)
+        case 'model-profile-draft-spec-type':
+          return t('api-model-profile-draft-spec-type', ...args)
+        case 'model-profile-draft-needs-file':
+          return t('api-model-profile-draft-needs-file', ...args)
         case 'hf-repo-invalid':
           return t('api-hf-repo-invalid', ...args)
         case 'override-no-pattern':
@@ -1328,6 +1374,16 @@ function Content({
     ctl.quantAt !== null && ctl.quants !== null
       ? ctl.quants[ctl.quantAt]
       : repoView?.files.find((r) => r.default)
+  /** The Repo file list's state (40 F.2): the read's answer, `typed` while a
+   * repo is edited and not read. */
+  const listState =
+    repoView !== null
+      ? repoView.state === 'loading'
+        ? null
+        : repoView.state
+      : editedId !== repoId && editedId !== ''
+        ? ('typed' as const)
+        : null
   const projectorSide: ProjectorSide = {
     repo: repoView?.repo ?? '',
     projectors: repoView?.state === 'ready' ? repoView.projectors : null,
@@ -1349,12 +1405,32 @@ function Content({
     },
     openSignIn: () => askSignIn.open(),
   })
+  /** The draft's list side (40 F.9 to F.11): the rows of the repo as edited, the
+   * drafter the main row pairs, and whether the saved draft names the saved
+   * main repo. */
+  const mainPaired = mainRow?.sidecars?.drafter?.file ?? null
+  const draftList: DraftSide = {
+    repo: repoView?.repo ?? '',
+    rows:
+      repoView?.state === 'ready'
+        ? draftListRows(
+            repoView.drafters,
+            repoView.files,
+            mainRow ?? null,
+            mainPaired,
+          )
+        : null,
+    paired: mainPaired,
+    sameRepo: repoId !== '' && repoOf(savedDraftRepo)?.repo === repoId,
+    held: draft['spec-type'] ?? '',
+  }
   const draftPick = useOptionalPicker({
     kind: 'draft',
     parent: ctl,
     savedFile: savedDraft,
     savedRepo: savedDraftRepo,
     mainRepo: source === 'hf',
+    list: draftList,
     open: memory.isOpen('assets'),
     onSession: (to) => {
       signInTo.current = to
@@ -1373,7 +1449,13 @@ function Content({
     editedId === repoId &&
     (mm.source === 'repo' || draftPick.source === 'repo')
   const { setAlert: setMmAlert, setStatus: setMmStatus } = mm
+  const { setAlert: setDraftAlert } = draftPick
   useEffect(() => {
+    // The read's status and alert show in the projector's box and the draft's.
+    const setRepoAlert = (a: Parameters<typeof setMmAlert>[0]) => {
+      setMmAlert(a)
+      setDraftAlert(a)
+    }
     // Edited away from the saved repo, its read is no longer the page's: a
     // return to it reads again.
     if (!wantsRepo) {
@@ -1383,8 +1465,14 @@ function Content({
     if (repoReadFor.current === repoId) return
     repoReadFor.current = repoId
     const mine = ++repoListing.current
-    setRepoFiles({ repo: repoId, state: 'loading', projectors: [], files: [] })
-    setMmAlert(null)
+    setRepoFiles({
+      repo: repoId,
+      state: 'loading',
+      projectors: [],
+      drafters: [],
+      files: [],
+    })
+    setRepoAlert(null)
     setMmStatus(t('hf-quants-loading', repoId))
     void (async () => {
       let reply: Reply | undefined
@@ -1400,42 +1488,68 @@ function Content({
         setRepoFiles({ repo: repoId, state: 'ready', ...listing })
         return
       }
-      setRepoFiles({ repo: repoId, state: 'failed', projectors: [], files: [] })
+      setRepoFiles({
+        repo: repoId,
+        state: 'failed',
+        projectors: [],
+        drafters: [],
+        files: [],
+      })
       if (reply !== undefined && sessionEnded(reply)) {
         signInTo.current = 'folder'
         signInFor.current = 'mmproj'
-        setMmAlert({ text: t('session-ended-retry'), signIn: true, list: true })
+        setRepoAlert({
+          text: t('session-ended-retry'),
+          signIn: true,
+          list: true,
+        })
         return
       }
       if (reply !== undefined && sessionRevoked(reply)) {
-        setMmAlert({ text: t('session-revoked'), signIn: false, list: true })
+        setRepoAlert({ text: t('session-revoked'), signIn: false, list: true })
         return
       }
       const cause =
         reply === undefined
           ? t('request-failed')
           : (refusalOf(reply.body, HF_REFUSALS)?.text ?? t('api-hf-bad-answer'))
-      setMmAlert({
+      setRepoAlert({
         text: t('repo-files-failed', repoId, cause),
         signIn: false,
         list: true,
       })
     })()
-  }, [wantsRepo, repoId, editedId, savedHf, readTick, setMmAlert, setMmStatus])
+  }, [
+    wantsRepo,
+    repoId,
+    editedId,
+    savedHf,
+    readTick,
+    setMmAlert,
+    setMmStatus,
+    setDraftAlert,
+  ])
   // The projector's list is not drawn while its read runs; the gate stays open
   // until the read answers (40 F.7).
   const repoPending =
     mm.source === 'repo' &&
     editedId !== '' &&
     (repoView === null || repoView.state === 'loading')
-  // The rules of the Vision card and the draft rows follow the values as
-  // edited, before Save (38 F.8).
+  // The rules of the Vision card, the draft rows and the Speculative card's
+  // groups follow the values as edited, before Save (38 F.8, 40 F.12).
+  const draftSpec = draftPick.specEdited()
   const gateValues = {
     ...loaded.values,
     mmproj: repoPending ? 'read' : mm.file,
     'model-draft': draftPick.file,
     'hf-repo-draft': draftPick.repo,
+    ...(draftSpec === undefined ? {} : { 'spec-type': draftSpec ?? '' }),
   }
+  // The Drafter row shows the spec-type the draft picker writes, as edited (40 F.12).
+  const assetDoc =
+    draftSpec === undefined
+      ? doc
+      : { ...doc, values: { ...doc.values, 'spec-type': draftSpec ?? '' } }
   /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
   const chooseSource = (next: 'file' | 'hf') => {
     setSource(next)
@@ -1488,6 +1602,7 @@ function Content({
   // value became, is no change. The number fields count the same way, so the
   // dirtiness and the body of the save come from one function (157).
   const changes = changed()
+  // 40 F.12: the Drafter row shows the spec-type the draft picker writes, as edited.
   const dirty = Object.keys(changes).length > 0 || pickerDirty || anyPickerDirty
   // 22 E.7: the summary follows the saved values: the model's file name, or the
   // Hugging Face repo when there is no model.
@@ -1705,9 +1820,15 @@ function Content({
     // Clean: edits were there and every one now equals the fresh value (F1.9).
     const clean =
       Object.keys(mine).length > 0 && !stillEdited(a.doc.values, mine)
-    // The model file picker's line comes first: it sits above the cards.
+    // The pickers' keys follow the model file's, in page order (41 F1.5, 40 F.13).
     const rows = [
       { key: 'model', label: t('model-profile-model-file') },
+      ...HF_KEYS.map((key) => ({ key, label: t('model-profile-hf-repo') })),
+      ...MM_KEYS.map((key) => ({ key, label: MMPROJ })),
+      ...DRAFT_KEYS.map((key) => ({
+        key,
+        label: t('model-profile-draft-model'),
+      })),
       ...rowsOf(pageCards()),
     ]
     const first = rows.find((row) => row.key in clash)
@@ -1729,9 +1850,23 @@ function Content({
               },
       )
     })
-    if (first?.key === 'model') {
+    // The first clash of a picker takes the focus on its control: the repo field,
+    // or the checked radio of the projector or the draft (40 F.13).
+    const pickerFocus =
+      first === undefined
+        ? null
+        : first.key === 'model'
+          ? pickIds.file
+          : HF_KEYS.includes(first.key)
+            ? pickIds.hf
+            : MM_KEYS.includes(first.key)
+              ? radioId(mm.ids, mm.source)
+              : DRAFT_KEYS.includes(first.key)
+                ? radioId(draftPick.ids, draftPick.source)
+                : null
+    if (pickerFocus !== null) {
       memory.open('assets')
-      document.getElementById(pickIds.file)?.focus()
+      document.getElementById(pickerFocus)?.focus()
     } else if (first !== undefined) {
       reveal(first.key)
       focusField(first.key)
@@ -1759,7 +1894,7 @@ function Content({
 
   /** Brief 41 (F1.7, D1): "Use this value" on the model file: the picker goes
    * back to the fresh file, so the next Save does not send the pick. */
-  function useModelElsewhere() {
+  function takeMainElsewhere(focusId: string = pickIds.file) {
     flushSync(() => {
       setSource(savedKind)
       setTouched({ file: false, hf: false })
@@ -1770,13 +1905,38 @@ function Content({
         text: loaded.values['model'] ?? '',
         hfText: loaded.values['hf-repo'] ?? '',
       })
-      setClashes((c) => {
-        const next = { ...c }
-        delete next['model']
-        return next
-      })
+      setClashes((c) => withoutKeys(c, ['model', 'hf-repo', 'hf-file']))
     })
-    document.getElementById(pickIds.file)?.focus()
+    document.getElementById(focusId)?.focus()
+  }
+
+  /** "Use this value" on a projector or a draft (40 F.14): the picker goes back
+   * to the fresh values, its keys leave the clash, the checked radio takes the
+   * focus. */
+  function takeOptionalElsewhere(keys: string[], picker: OptionalPicker) {
+    flushSync(() => {
+      picker.reset()
+      setClashes((c) => withoutKeys(c, keys))
+    })
+    document.getElementById(radioId(picker.ids, picker.savedKind))?.focus()
+  }
+
+  /** A line under a field or a picker while one of its keys clashed (40 F.13):
+   * the fresh values of its keys the file holds, `key = value`, or none. */
+  function clashLine(
+    keys: string[],
+    id: string,
+    onUse: () => void,
+  ): ElsewhereProp | undefined {
+    if (!keys.some((key) => key in clashes)) return undefined
+    const held = keys.flatMap((key) =>
+      loaded.values[key] ? [`${key} = ${loaded.values[key]}`] : [],
+    )
+    return {
+      id,
+      value: held.length === 0 ? null : held.join(', '),
+      onUse,
+    }
   }
 
   /** The model file's line under its picker while the pick clashes (D1). */
@@ -1786,9 +1946,24 @@ function Content({
       ? {
           id: `${pickIds.file}-elsewhere`,
           value: modelFresh ?? null,
-          onUse: useModelElsewhere,
+          onUse: () => takeMainElsewhere(),
         }
       : undefined
+  /** The repo field's line (40 F.13, F.14). */
+  const hfElsewhere = clashLine(
+    ['hf-repo', 'hf-file'],
+    `${pickIds.hf}-elsewhere`,
+    () => takeMainElsewhere(pickIds.hf),
+  )
+  /** The projector's and the draft's lines (40 F.13, F.14). */
+  const mmElsewhere = clashLine(MM_KEYS, `${mm.ids.file}-elsewhere`, () =>
+    takeOptionalElsewhere(MM_KEYS, mm),
+  )
+  const draftElsewhere = clashLine(
+    DRAFT_KEYS,
+    `${draftPick.ids.file}-elsewhere`,
+    () => takeOptionalElsewhere(DRAFT_KEYS, draftPick),
+  )
 
   /** Save changes: the bar of 135 to 149. */
   async function save() {
@@ -1947,7 +2122,7 @@ function Content({
               : null
         if (optional !== null) {
           const slot =
-            optional === mm && mm.source === 'repo'
+            optional.source === 'repo'
               ? 'list'
               : answer.field === 'hf-repo-draft'
                 ? 'hf'
@@ -2416,6 +2591,7 @@ function Content({
               </fieldset>
               <ModelSourceFields
                 elsewhere={pickElsewhere}
+                hfElsewhere={hfElsewhere}
                 ctl={ctl}
                 source={source}
                 errors={pickErrors}
@@ -2456,16 +2632,7 @@ function Content({
                   picker={mm}
                   label={MMPROJ}
                   repo={repoId}
-                  state={
-                    repoView !== null
-                      ? repoView.state === 'loading'
-                        ? null
-                        : repoView.state
-                      : editedId !== repoId && editedId !== ''
-                        ? 'typed'
-                        : null
-                  }
-                  paired={projectorSide.paired}
+                  state={listState}
                   onRead={() => {
                     repoReadFor.current = null
                     setReadTick((n) => n + 1)
@@ -2473,6 +2640,7 @@ function Content({
                   openSignIn={() => askSignIn.open()}
                 />
               }
+              elsewhere={mmElsewhere}
               onSignIn={() => {
                 signInTo.current = 'folder'
                 signInFor.current = 'mmproj'
@@ -2487,6 +2655,25 @@ function Content({
               fileWords={t('model-profile-model-file')}
               hfLabel={t('model-profile-draft-hf-repo')}
               hfWords={t('model-profile-hf-repo')}
+              status={
+                repoView?.state === 'loading' && draftPick.source === 'repo'
+                  ? t('hf-quants-loading', repoId)
+                  : undefined
+              }
+              repoList={
+                <RepoFileList
+                  picker={draftPick}
+                  label={t('model-profile-draft-model')}
+                  repo={repoId}
+                  state={listState}
+                  onRead={() => {
+                    repoReadFor.current = null
+                    setReadTick((n) => n + 1)
+                  }}
+                  openSignIn={() => askSignIn.open()}
+                />
+              }
+              elsewhere={draftElsewhere}
               onSignIn={() => {
                 signInTo.current = 'folder'
                 signInFor.current = 'draft'
@@ -2494,7 +2681,9 @@ function Content({
               }}
               openSignIn={() => askSignIn.open()}
             />
-            <dl className="assets">{assetRows(doc).slice(1).map(AssetItem)}</dl>
+            <dl className="assets">
+              {assetRows(assetDoc).slice(1).map(AssetItem)}
+            </dl>
           </div>
         </section>
         {/* 196: the jump targets are the card headings: every card of the page

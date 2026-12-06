@@ -8,15 +8,22 @@
 //
 // Brief 40 (19c-Fa): with a Hugging Face main model the projector also offers
 // From the model's repo, a Repo file list of the repo's projectors (the page
-// reads them, once for both pickers). The draft's From the model's repo choice
-// is shown here; its list and its save are 19c-Fb's.
+// reads them, once for both pickers). Brief 40 (19c-Fb): the draft's From the
+// model's repo lists the repo's drafters and model rows, and its save writes
+// the repo draft (hf-repo-draft bare, model-draft the file, spec-type).
 import { useId, useState, type ReactNode } from 'react'
-import { ChangedText, FieldError } from './Field.tsx'
+import {
+  ChangedText,
+  ElsewhereLine,
+  FieldError,
+  type ElsewhereProp,
+} from './Field.tsx'
 import {
   ModelSourceFields,
   fileSize,
   useModelSource,
   type FolderOwner,
+  type HfFile,
 } from './ModelSource.tsx'
 import { t } from './strings.ts'
 
@@ -31,6 +38,42 @@ type Slot = { model?: string; hf?: string; quants?: string; list?: string }
 /** One `projectors` entry of the listing (40 F.3): its file, bytes and the
  * resolve URL the save takes back. */
 export type RepoProjector = { file: string; size: number; url: string }
+
+/** One `drafters` entry of the listing (40 F.9): a drafter llama.cpp runs, its
+ * kind, the spec-type it writes and its bytes. */
+export type RepoDrafter = {
+  file: string
+  kind: string
+  specType: string
+  shards: number
+  size: number
+  sha256: string
+}
+
+/** One row of a picker's Repo file list (40 F.3, F.9): the key the pick names,
+ * its text, the row the main model pairs (`paired`), the main model's own row
+ * (`disabled`) and the spec-type a draft row runs as. */
+export type ListRow = {
+  key: string
+  text: string
+  paired?: boolean
+  disabled?: boolean
+  /** The muted reason after the row's text (40 F.9: the main model's own row). */
+  note?: string
+  specType?: string
+}
+
+/** What a draft's From the model's repo reads from the page (40 F.9 to F.11):
+ * the repo the list is of, its rows (null until read), the drafter the main row
+ * pairs, whether the saved hf-repo-draft names the main model's repo, and the
+ * spec-type the page holds. */
+export type DraftSide = {
+  repo: string
+  rows: ListRow[] | null
+  paired: string | null
+  sameRepo: boolean
+  held: string
+}
 
 /** What the projector's From the model's repo reads from the page (40 F.4 to
  * F.6): the read's projectors (null until it answers), the file the main row
@@ -69,6 +112,93 @@ function savedProjectorSource(
   return mainRepo ? 'repo' : null
 }
 
+/** The source a saved draft means (40 F.10): a repo with a same-repo main model
+ * is From the model's repo, another repo is A Hugging Face repo, else a file. */
+function savedDraftSource(
+  sameRepo: boolean,
+  file: string,
+  repo: string,
+): Source {
+  if (repo !== '') return sameRepo ? 'repo' : 'hf'
+  return file !== '' ? 'file' : null
+}
+
+/** The names llama.cpp's kinds are written as (40 F.9); an unknown kind is shown as the listing gives it. */
+const KIND_NAMES: Record<string, string> = {
+  mtp: 'MTP',
+  dflash: 'DFlash',
+  dspark: 'DSpark',
+  eagle3: 'Eagle3',
+}
+
+/** The entries of a spec-type value (`draft-mtp,ngram-mod`). */
+function specEntries(specType: string): string[] {
+  return specType
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '')
+}
+
+/** The spec-type with its draft entries replaced by `draft` (first, the n-gram
+ * entries after it in their order, `none` dropped), or removed when `draft` is
+ * null (40 F.11: a held same-repo file leaves). */
+function specWith(held: string, draft: string | null): string {
+  const rest = specEntries(held).filter((e) => !e.startsWith('draft-'))
+  return (
+    draft === null ? rest : [draft, ...rest.filter((e) => e !== 'none')]
+  ).join(',')
+}
+
+/** The rows of a projector's Repo file list (40 F.3): one per projector, the
+ * row the main model pairs marked. */
+function projectorRows(
+  projectors: RepoProjector[],
+  paired: string | null,
+): ListRow[] {
+  return projectors.map((p) => ({
+    key: p.url,
+    text: `${p.file}, ${fileSize(p.size)}${p.file === paired ? `, ${t('hf-quant-default')}` : ''}`,
+    paired: p.file === paired,
+  }))
+}
+
+/** The rows of a draft's Repo file list (40 F.9): the drafters first in the
+ * listing's order, then every model row smallest first. The main model's own
+ * row is disabled; the row the main row pairs carries llama.cpp's default. */
+export function draftListRows(
+  drafters: RepoDrafter[],
+  files: HfFile[],
+  main: HfFile | null,
+  paired: string | null,
+): ListRow[] {
+  const parts = (shards: number) =>
+    shards > 1 ? `, ${t('model-file-parts', String(shards))}` : ''
+  const isMain = (f: HfFile) =>
+    main !== null && f.value['hf-repo'] === main.value['hf-repo']
+  const drafterRows = drafters.map((d): ListRow => ({
+    key: d.file,
+    text: `${t('draft-repo-drafter-row', KIND_NAMES[d.kind.toLowerCase()] ?? d.kind, d.file)}, ${fileSize(d.size)}${parts(d.shards)}${d.file === paired ? `, ${t('hf-quant-default')}` : ''}`,
+    paired: d.file === paired,
+    specType: d.specType,
+  }))
+  const fileRows = [...files]
+    .sort((a, b) => a.size - b.size)
+    .flatMap((f): ListRow[] =>
+      f.file === undefined
+        ? []
+        : [
+            {
+              key: f.file,
+              text: `${t('draft-repo-model-row', f.file)}, ${fileSize(f.size)}${parts(f.shards)}`,
+              disabled: isMain(f),
+              note: isMain(f) ? t('draft-repo-main') : undefined,
+              specType: 'draft-simple',
+            },
+          ],
+    )
+  return [...drafterRows, ...fileRows]
+}
+
 /** The radio's id: the group's name and the choice, so the page can focus it. */
 export function radioId(ids: { file: string }, source: Source): string {
   return `${ids.file}-${source ?? 'none'}`
@@ -84,12 +214,14 @@ export function useOptionalPicker(a: {
   mainRepo: boolean
   /** The projector's own side (the projector picker only). */
   projector?: ProjectorSide
+  /** The draft's own side (the draft picker only). */
+  list?: DraftSide
   /** Whether the card is open: the file choice then wants the folder. */
   open: boolean
   onSession: (to: 'folder' | 'quants') => void
   openSignIn: () => void
 }) {
-  const { kind, parent, savedFile, savedRepo, mainRepo, projector } = a
+  const { kind, parent, savedFile, savedRepo, mainRepo, projector, list } = a
   const keys = KEYS[kind]
   const baseId = useId()
   const ids = {
@@ -102,11 +234,13 @@ export function useOptionalPicker(a: {
   const savedKind: Source =
     kind === 'mmproj' && projector !== undefined
       ? savedProjectorSource(projector, savedFile, mainRepo)
-      : savedFile !== ''
-        ? 'file'
-        : savedRepo !== ''
-          ? 'hf'
-          : null
+      : kind === 'draft' && list !== undefined
+        ? savedDraftSource(list.sameRepo && mainRepo, savedFile, savedRepo)
+        : savedFile !== ''
+          ? 'file'
+          : savedRepo !== ''
+            ? 'hf'
+            : null
   const [source, setSource] = useState<Source>(savedKind)
   // A picker the visitor has not changed follows the saved source, so a switch
   // of the main model's source re-derives it with no changed mark (40 F.4).
@@ -133,12 +267,13 @@ export function useOptionalPicker(a: {
       setForcedNone(false)
     }
   }
-  // The projector row the visitor picked; undefined: the row the saved values
-  // and the listing give (40 F.4, F.5).
-  // The pick names the repo id of the list it was made in: a pick under another
-  // repo is no pick of this one (40 F.4, round 6).
-  const [pickedUrl, setPickedUrl] = useState<
-    { url: string; repo: string } | undefined
+  // The row the visitor picked; undefined: the row the saved values and the
+  // listing give (40 F.4, F.5, F.10). The pick names the repo id of the list it
+  // was made in: a pick under another repo is no pick of this one (40 F.4,
+  // round 6). A null key is none (a draft's From the model's repo with no
+  // drafter the main row pairs, 40 F.9).
+  const [pickedKey, setPickedKey] = useState<
+    { key: string | null; repo: string } | undefined
   >(undefined)
   const [touched, setTouched] = useState({ file: false, hf: false })
   const [errors, setErrors] = useState<Slot>({})
@@ -163,39 +298,78 @@ export function useOptionalPicker(a: {
     { text: savedFile, hfText: savedRepo },
     { kind, parent },
   )
+  /** The Repo file list's rows: the projectors, or the draft's rows. */
   const projectors = projector?.projectors ?? null
-  /** The row the saved values name, or the listing's default (40 F.4). */
-  const derivedUrl: string | null =
-    projectors === null || projector === undefined
-      ? null
-      : projector.heldUrl !== ''
-        ? (projectors.find((p) => p.url === projector.heldUrl)?.url ?? null)
-        : (projectors.find((p) => p.file === projector.paired)?.url ?? null)
-  const listRepo = projector?.repo ?? ''
-  const checkedUrl: string | null =
-    pickedUrl === undefined
-      ? derivedUrl
-      : pickedUrl.repo !== listRepo
-        ? derivedUrl
-        : projectors?.some((p) => p.url === pickedUrl.url)
-          ? pickedUrl.url
+  const rows: ListRow[] | null =
+    kind === 'mmproj'
+      ? projectors === null
+        ? null
+        : projectorRows(projectors, projector?.paired ?? null)
+      : (list?.rows ?? null)
+  const listRepo =
+    kind === 'mmproj' ? (projector?.repo ?? '') : (list?.repo ?? '')
+  const paired =
+    kind === 'mmproj' ? (projector?.paired ?? null) : (list?.paired ?? null)
+  /** The row the saved values name, or the listing's default (40 F.4, F.10). */
+  const savedBare = savedRepo.replace(/:.*$/, '')
+  const pairedRow =
+    paired !== null && (rows?.some((r) => r.key === paired) ?? false)
+      ? paired
+      : null
+  const derivedKey: string | null =
+    kind === 'draft'
+      ? // The saved repo's own draft file; any other repo's default is the
+        // drafter the main row pairs (40 F.9, F.10).
+        savedKind === 'repo' && listRepo === savedBare
+        ? savedFile !== '' && (rows?.some((r) => r.key === savedFile) ?? false)
+          ? savedFile
+          : null
+        : pairedRow
+      : projectors === null || projector === undefined
+        ? null
+        : projector.heldUrl !== ''
+          ? (projectors.find((p) => p.url === projector.heldUrl)?.url ?? null)
+          : (projectors.find((p) => p.file === projector.paired)?.url ?? null)
+  const checkedKey: string | null =
+    pickedKey === undefined
+      ? derivedKey
+      : pickedKey.repo !== listRepo
+        ? derivedKey
+        : (rows?.some((r) => r.key === pickedKey.key) ?? false)
+          ? pickedKey.key
           : null
   const sameQuant = ctl.hfPick !== null && ctl.hfPick['hf-repo'] === savedRepo
-  // The draft's From the model's repo has no list or save yet (19c-Fb).
   const dirty =
-    kind === 'draft' && source === 'repo'
-      ? false
-      : source !== savedKind ||
-        (source === 'file'
-          ? touched.file && ctl.picked !== savedFile
-          : source === 'hf'
-            ? touched.hf && !sameQuant
-            : source === 'repo'
-              ? // A pick made under another repo still differs from the saved
-                // row, whatever row the new list checks (40 F.2, round 7).
-                pickedUrl !== undefined &&
-                (pickedUrl.repo !== listRepo || checkedUrl !== derivedUrl)
-              : false)
+    source !== savedKind ||
+    (source === 'file'
+      ? touched.file && ctl.picked !== savedFile
+      : source === 'hf'
+        ? touched.hf && !sameQuant
+        : source === 'repo'
+          ? // A pick made under another repo still differs from the saved
+            // row, whatever row the new list checks (40 F.2, round 7).
+            (pickedKey !== undefined &&
+              (pickedKey.repo !== listRepo || checkedKey !== derivedKey)) ||
+            // A draft's From the model's repo on another repo than the saved
+            // one differs even unpicked: its default is the new repo's (40 F.11).
+            (kind === 'draft' && listRepo !== '' && listRepo !== savedBare)
+          : false)
+  /** The draft's line for its saved repo (40 F.10): the same-repo draft with no
+   * file, or another repo's kept file. */
+  const draftLine: string | null =
+    kind !== 'draft'
+      ? null
+      : savedKind === 'repo' &&
+          savedFile === '' &&
+          source === 'repo' &&
+          checkedKey === null
+        ? t('draft-repo-unfiled')
+        : savedKind === 'hf' &&
+            savedFile !== '' &&
+            source === 'hf' &&
+            !touched.hf
+          ? t('draft-repo-file-kept', savedRepo.replace(/:.*$/, ''), savedFile)
+          : null
   const listedSaved =
     ctl.folder.state === 'ready' &&
     ctl.folder.rows.some((r) => r.path === savedFile)
@@ -210,7 +384,7 @@ export function useOptionalPicker(a: {
     projectors !== null &&
     projector !== undefined &&
     projector.heldUrl !== '' &&
-    derivedUrl === null
+    derivedKey === null
 
   /** The file and the repo as edited (a field not edited holds the saved
    * value): what the page's gates read. */
@@ -220,14 +394,16 @@ export function useOptionalPicker(a: {
         ? ctl.picked
         : savedFile
       : source === 'repo'
-        ? (checkedUrl ?? '')
+        ? (checkedKey ?? '')
         : ''
   const repo =
     source === 'hf'
       ? touched.hf
         ? (ctl.hfPick?.['hf-repo'] ?? '')
         : savedRepo
-      : ''
+      : source === 'repo' && kind === 'draft'
+        ? listRepo
+        : ''
 
   /** The keys a save sends (38 F.6): only while the picker is dirty; None and a
    * switch of the source send the key left behind empty. A projector's From the
@@ -255,13 +431,43 @@ export function useOptionalPicker(a: {
         if (noMmproj) out['no-mmproj'] = null
       }
     } else if (source === 'repo' && projector !== undefined) {
-      if (checkedUrl !== null) out['mmproj-url'] = checkedUrl
+      if (checkedKey !== null) out['mmproj-url'] = checkedKey
       if (noMmproj) out['no-mmproj'] = null
+    } else if (source === 'repo' && list !== undefined) {
+      // A drafter or a model row of the repo (40 F.11): the bare repo, the file,
+      // and the spec-type with its draft entry replaced.
+      const row = rows?.find((r) => r.key === checkedKey)
+      if (row !== undefined) {
+        out['hf-repo-draft'] = listRepo
+        out['model-draft'] = row.key
+      }
     } else if (source === 'hf' && ctl.hfPick !== null && keys.repo !== null) {
       out[keys.repo] = ctl.hfPick['hf-repo']
       if (savedFile !== '') out[keys.file] = null
     }
+    const spec = specEdited()
+    if (spec !== undefined) out['spec-type'] = spec
     return out
+  }
+
+  /** The spec-type the draft's choice gives, as edited (40 F.11, F.12): the held
+   * value with the checked row's draft entry, or without its draft entries when
+   * a held same-repo file leaves; undefined when it is the held value. The gates
+   * read it whether or not the picker is dirty. */
+  function specEdited(): string | null | undefined {
+    if (list === undefined) return undefined
+    if (source === 'repo') {
+      const row = rows?.find((r) => r.key === checkedKey)
+      if (row === undefined) return undefined
+      const spec = specWith(list.held, row.specType ?? 'draft-simple')
+      return spec === list.held ? undefined : spec
+    }
+    if (savedKind === 'repo') {
+      const rest = specWith(list.held, null)
+      if (rest === list.held) return undefined
+      return rest === '' ? null : rest
+    }
+    return undefined
   }
 
   /** What Save says of a dirty picker with nothing picked (22 E.5, 40 F.6). */
@@ -271,20 +477,15 @@ export function useOptionalPicker(a: {
       out.model = t('field-error-pick-file')
     if (dirty && source === 'hf' && ctl.hfPick === null)
       out.hf = t('field-error-pick-quant')
-    if (
-      dirty &&
-      source === 'repo' &&
-      checkedUrl === null &&
-      projectors !== null
-    )
+    if (dirty && source === 'repo' && checkedKey === null && rows !== null)
       out.list = t('field-error-pick-file')
     return out
   }
 
   /** The id of the radio that is checked now, the one a refusal focuses. */
   function checkedId(): string {
-    if (source === 'repo' && projectors !== null && checkedUrl !== null) {
-      const at = projectors.findIndex((p) => p.url === checkedUrl)
+    if (source === 'repo' && rows !== null && checkedKey !== null) {
+      const at = rows.findIndex((r) => r.key === checkedKey)
       if (at >= 0) return `${ids.file}-row-${at}`
     }
     return radioId(ids, source)
@@ -294,7 +495,7 @@ export function useOptionalPicker(a: {
   function reset() {
     setSource(savedKind)
     setForcedNone(false)
-    setPickedUrl(undefined)
+    setPickedKey(undefined)
     setTouched({ file: false, hf: false })
     setErrors({})
     setStatus('')
@@ -316,16 +517,24 @@ export function useOptionalPicker(a: {
     source,
     mainRepo,
     dropped,
-    projectors,
+    rows,
     urlKept,
     heldUrl: projector?.heldUrl ?? '',
-    checkedUrl,
-    pickUrl: (url: string) => setPickedUrl({ url, repo: listRepo }),
+    savedKind,
+    checkedKey,
+    draftLine,
+    pickKey: (key: string) => setPickedKey({ key, repo: listRepo }),
     choose: (next: Source) => {
       ctl.invalidate()
       setForcedNone(false)
       setSource(next)
-      setPickedUrl(undefined)
+      // The drafter the main row pairs is the pick once the list answered: a
+      // pick kept across a rebase (40 F.13), never a key on an empty repo (40 F.9).
+      setPickedKey(
+        kind === 'draft' && next === 'repo' && rows !== null
+          ? { key: derivedKey, repo: listRepo }
+          : undefined,
+      )
       ctl.dropGated()
     },
     errors,
@@ -340,6 +549,7 @@ export function useOptionalPicker(a: {
     file,
     repo,
     changes,
+    specEdited,
     marks,
     checkedId,
     reset,
@@ -347,15 +557,15 @@ export function useOptionalPicker(a: {
     saved: () => {
       setTouched({ file: false, hf: false })
       setErrors({})
-      setPickedUrl(undefined)
+      setPickedKey(undefined)
     },
   }
 }
 
 export type OptionalPicker = ReturnType<typeof useOptionalPicker>
 
-/** The projector's Repo file list (40 F.3, F.6): one radio per projector of the
- * repo, the default one marked, with the lines a read without a usable list
+/** A picker's Repo file list (40 F.3, F.6, F.9): one radio per row of the
+ * picker, the default one marked, with the lines a read without a usable list
  * gives. Nothing shows while the read runs (the picker's status line says so).
  * `typed`: the main repo is edited and not read yet (40 F.2 round 4). */
 export function RepoFileList({
@@ -363,7 +573,6 @@ export function RepoFileList({
   label,
   repo,
   state,
-  paired,
   onRead,
   openSignIn,
 }: {
@@ -374,13 +583,15 @@ export function RepoFileList({
   repo: string
   /** The read's answer: null while it runs or has not begun. */
   state: 'ready' | 'failed' | 'typed' | null
-  paired: string | null
   onRead: () => void
   /** The alert's Sign in. */
   openSignIn: () => void
 }) {
-  const { ids, projectors } = picker
+  const { ids, rows } = picker
   if (state === null) return null
+  // The draft's list is only in the page while From the model's repo is checked
+  // (40 F.9), so one Read again is in view when the projector's is not.
+  if (picker.kind === 'draft' && picker.source !== 'repo') return null
   const alert = picker.alert?.list === true ? picker.alert : null
   // Hidden unless From the model's repo is checked, as the quants list is; a
   // failed read's alert stays in view whichever choice is checked.
@@ -418,20 +629,21 @@ export function RepoFileList({
         </div>
       </div>
     )
-  if (projectors === null) return null
-  if (projectors.length === 0)
-    return (
+  if (rows === null) return null
+  if (rows.length === 0)
+    return picker.kind === 'mmproj' ? (
       <div hidden={hidden} className="field hf-quants">
         <div className="field-control">
           <p className="muted">{t('mmproj-repo-empty', repo)}</p>
         </div>
       </div>
-    )
+    ) : null
   const kept = picker.urlKept ? `${ids.file}-list-kept` : undefined
   const unpaired =
-    picker.checkedUrl === null &&
+    picker.kind === 'mmproj' &&
+    picker.checkedKey === null &&
     !picker.urlKept &&
-    !projectors.some((p) => p.file === paired)
+    !rows.some((r) => r.paired === true)
       ? `${ids.file}-list-unpaired`
       : undefined
   const error =
@@ -448,16 +660,22 @@ export function RepoFileList({
         <span className="field-label">{t('model-profile-repo-file')}</span>
       </legend>
       <div className="field-control">
-        {projectors.map((p, at) => (
-          <label key={p.url}>
+        {rows.map((r, at) => (
+          <label key={r.key}>
             <input
               type="radio"
               id={`${ids.file}-row-${at}`}
               name={`${ids.file}-list`}
-              checked={picker.checkedUrl === p.url}
-              onChange={() => picker.pickUrl(p.url)}
+              checked={picker.checkedKey === r.key}
+              disabled={r.disabled === true}
+              onChange={() => picker.pickKey(r.key)}
             />
-            {`${p.file}, ${fileSize(p.size)}${p.file === paired ? `, ${t('hf-quant-default')}` : ''}`}
+            <span>
+              {r.text}
+              {r.note !== undefined && (
+                <span className="muted">{`, ${r.note}`}</span>
+              )}
+            </span>
           </label>
         ))}
         {kept !== undefined && (
@@ -488,6 +706,8 @@ export function OptionalPickerView({
   hfLabel,
   hfWords,
   repoList,
+  elsewhere,
+  status,
   onSignIn,
   openSignIn,
 }: {
@@ -500,6 +720,10 @@ export function OptionalPickerView({
   hfLabel?: string
   hfWords?: string
   repoList?: ReactNode
+  /** The line a key of the picker changed elsewhere (40 F.13, F.14). */
+  elsewhere?: ElsewhereProp
+  /** The status line's text when the host shows the repo's read (40 F.6), else the picker's. */
+  status?: string
   /** The folder's Sign in. */
   onSignIn: () => void
   /** The alert's Sign in. */
@@ -507,6 +731,10 @@ export function OptionalPickerView({
 }) {
   const { ctl, ids, source } = picker
   const hasHf = picker.kind === 'draft'
+  // The line names the picker and sits in the field of the checked choice
+  // (40 F.13, F.14): None in this group, the file or the repo field of
+  // ModelSourceFields, the rows of the list for From the model's repo.
+  const inline = elsewhere === undefined ? undefined : { ...elsewhere, label }
   const radio = (value: Source, text: string) => (
     <label>
       <input
@@ -527,7 +755,9 @@ export function OptionalPickerView({
         aria-describedby={
           [
             picker.dirty ? `${ids.file}-changed` : undefined,
+            elsewhere?.id,
             picker.dropped !== null ? `${ids.file}-dropped` : undefined,
+            picker.draftLine !== null ? `${ids.file}-draft-line` : undefined,
           ]
             .filter((id) => id !== undefined)
             .join(' ') || undefined
@@ -553,6 +783,18 @@ export function OptionalPickerView({
               {t('mmproj-url-dropped', picker.dropped)}
             </p>
           )}
+          {picker.draftLine !== null && (
+            <p id={`${ids.file}-draft-line`} className="muted after-radios">
+              {picker.draftLine}
+            </p>
+          )}
+          {inline !== undefined && (source === null || source === 'repo') && (
+            <ElsewhereLine
+              label={label}
+              elsewhere={inline}
+              className="after-radios"
+            />
+          )}
         </div>
         {picker.dirty && <ChangedText id={ids.file} />}
       </fieldset>
@@ -564,6 +806,8 @@ export function OptionalPickerView({
         fileNote={picker.fileKept ? t('model-file-kept') : undefined}
         hfNote={picker.hfKept ? t('hf-repo-kept') : undefined}
         hideCount={picker.fileKept && ctl.folder.state === 'ready'}
+        elsewhere={source === 'file' ? inline : undefined}
+        hfElsewhere={source === 'hf' ? inline : undefined}
         onSignIn={onSignIn}
         fileLabel={fileLabel}
         fileWords={fileWords}
@@ -573,7 +817,7 @@ export function OptionalPickerView({
         about={false}
       />
       <p role="status" className="save-status" aria-live="polite">
-        {picker.status}
+        {status ?? picker.status}
       </p>
       {picker.alert !== null && picker.alert.list !== true && (
         <p role="alert" className="save-alert">

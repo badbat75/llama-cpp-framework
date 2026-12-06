@@ -1003,14 +1003,29 @@ export const EN: Record<string, string> = {
   'repo-files-failed': 'The files of {0} could not be read: {1}',
   'mmproj-url-dropped':
     "{0} comes from the model's repo, so Save drops it with a model file. Pick a projector file to keep a projector.",
-  'mmproj-repo-show-quants':
-    "Show quants above to list this repo's projectors.",
+  'mmproj-repo-show-quants': "Show quants above to list this repo's files.",
   'api-model-profile-projector-not-in-repo':
     '{1} is not a projector of {0}, the repo the model comes from. Pick a projector from the list, a projector file, or None.',
   'api-model-profile-bad-projector-url':
     '{0} is not a projector this page can save. Pick the projector again from the list.',
   'api-model-profile-projector-off':
     'None takes no projector, but this model profile still names {0}. Pick None again, or a projector.',
+  // Brief 40 section 3 (19c-Fb): the draft's list, its lines and its refusals.
+  'draft-repo-drafter-row': '{0} drafter: {1}',
+  'draft-repo-model-row': 'Model: {0}',
+  'draft-repo-main': 'the main model, not a draft',
+  'draft-repo-unfiled':
+    'Saved with no file, so llama.cpp could load the whole model again as the draft. Pick a file.',
+  'draft-repo-file-kept':
+    'Kept as saved: {1} of {0}. Show quants to pick a quant instead.',
+  'api-model-profile-draft-not-in-repo':
+    '{1} is not a file of {0}. Pick the draft model again from the list.',
+  'api-model-profile-draft-is-model':
+    '{0} is the main model itself, so it cannot be its own draft. Pick a drafter or a smaller model.',
+  'api-model-profile-draft-spec-type':
+    'The draft model picked runs as {1}, and spec-type does not name exactly that drafter. Pick the draft model again so this page writes it.',
+  'api-model-profile-draft-needs-file':
+    "A draft model from {0}, the model's own repo, must name a file, or llama.cpp could load the whole model again as the draft. Pick a file from the list.",
   'model-profile-jump-label': 'On this page',
   // Slice 2e.1 (fe/briefs/02e-model-profile-cards.md, criterion 95): the Resource /
   // context and Embeddings cards, and the pooling options the shared texts of

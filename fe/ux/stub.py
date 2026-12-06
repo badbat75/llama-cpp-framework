@@ -86,6 +86,13 @@ STATE = {
     # file main model's `mmproj` (a repo typed in the edit).
     "main": "file",
     "projector": "rows",
+    # Brief 40 (19c-Fb, the states `model-profile-repo-draft*` of check.js):
+    # with `main=repo`, `draft=repo` saves the draft as the repo's MTP drafter
+    # (hf-repo-draft, model-draft, spec-type), `draft=unfiled` the repo alone;
+    # `draftput=<key>` answers a model profile save 422 with that key, field
+    # `model-draft` (`hf-repo-draft` for draft-needs-file).
+    "draft": "file",
+    "draftput": "none",
     "hfsearch": "ok",
     # The models folder of the Browse dialog (38 B.12a): `many` answers 300 rows,
     # so the list scrolls inside the dialog (state `model-browse-many`).
@@ -1250,6 +1257,16 @@ class Handler(SimpleHTTPRequestHandler):
                             f"https://huggingface.co/{HF_REPO}/resolve/main/old/mmproj-Q8_0.gguf"
                         )
                     doc["values"] = values
+                if STATE["main"] == "repo" and STATE["draft"] in ("repo", "unfiled"):
+                    # 40 F.10: the draft from the main model's own repo.
+                    values = {
+                        k: v for k, v in doc["values"].items() if k != "model-draft"
+                    }
+                    values["hf-repo-draft"] = HF_REPO
+                    if STATE["draft"] == "repo":
+                        values["model-draft"] = HF_FILES["drafters"][0]["file"]
+                        values["spec-type"] = "draft-mtp"
+                    doc["values"] = values
                 if STATE["main"] == "repo" and STATE["projector"] == "url":
                     # 40 F.4a: a saved URL of a listed projector, its bound path.
                     values = dict(doc["values"])
@@ -1266,7 +1283,21 @@ class Handler(SimpleHTTPRequestHandler):
                     # Brief 22 slice IP5 (IP5.6): the profile an instance profile
                     # lists, the page whose Delete is switched off.
                     doc["usedBy"] = ["default"]
-                if STATE["conflict"] == "1" and STATE["moved"] == "1":
+                if (
+                    STATE["conflict"] == "1"
+                    and STATE["moved"] == "1"
+                    and STATE["main"] == "repo"
+                ):
+                    # 40 F.13: the repo, the projector and the draft changed there.
+                    values = dict(doc["values"])
+                    values["hf-repo"] = f"{HF_REPO}:Q8_0"
+                    values["mmproj-url"] = HF_FILES["projectors"][1]["url"]
+                    values["hf-repo-draft"] = HF_REPO
+                    values["model-draft"] = "gemma-3-1b-it-Q3_K_S.gguf"
+                    values["spec-type"] = "draft-simple"
+                    doc["values"] = values
+                    doc["revision"] = "r2"
+                elif STATE["conflict"] == "1" and STATE["moved"] == "1":
                     # Brief 41: the profile as another page saved it.
                     values = dict(doc["values"])
                     values["model"] = "/m/qwen/Qwen3-27B-Q6_K.gguf"
@@ -1296,6 +1327,21 @@ class Handler(SimpleHTTPRequestHandler):
                 else "stale-revision"
             )
             return self.json(409, {"key": key, "args": []})
+        # Brief 40 (40 F.12): a draft refusal of the model profile save.
+        if (
+            STATE["draftput"] != "none"
+            and p.startswith("/api/profiles/model/")
+            and p.count("/") == 4
+        ):
+            key = STATE["draftput"]
+            field = "hf-repo-draft" if key == "model-profile-draft-needs-file" else "model-draft"
+            args = {
+                "model-profile-draft-not-in-repo": [HF_REPO, "x.gguf"],
+                "model-profile-draft-is-model": ["gemma-3-1b-it-Q4_K_M.gguf"],
+                "model-profile-draft-spec-type": ["", "draft-simple"],
+                "model-profile-draft-needs-file": [HF_REPO],
+            }.get(key, [])
+            return self.json(422, {"key": key, "args": args, "field": field})
         # Brief 28 V2f.7 (the state `server-profile-rename-taken` of check.js):
         # the server profile's name is refused 409 for the name `fast` and saved
         # (204) otherwise; the model profile's name is saved with nothing

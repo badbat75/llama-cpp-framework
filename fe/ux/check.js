@@ -1543,6 +1543,36 @@ const STATES = [
       ...(name === 'model-profile-repo-typed' ? [{ wait: `main p:has-text("${(S['mmproj-repo-show-quants'] ?? '').slice(0, 20)}")` }] : more),
     ],
   })),
+  // Brief 40 (19c-Fb, 40 F.16): the draft from the main model's repo
+  // (stub.py `draft=repo`, `draft=unfiled`), a draft refusal under its list
+  // (`draftput`), and the clash lines of the three pickers after a 409
+  // (`conflict=1` with `main=repo`).
+  ...[
+    ['model-profile-repo-draft', '&draft=repo', []],
+    ['model-profile-repo-draft-unfiled', '&draft=unfiled', [{ wait: `main p:has-text("${(S['draft-repo-unfiled'] ?? '').slice(0, 24)}")` }]],
+    ['model-profile-repo-draft-refused', '&draft=repo&draftput=model-profile-draft-is-model', [
+      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("Q2_K")`, then: 'main .save-bar button.primary' },
+      { click: 'main .save-bar button.primary', then: `main p:has-text("${(S['api-model-profile-draft-is-model'] ?? '').slice(-30)}")` },
+    ]],
+    ['model-profile-repo-rebased', '&draft=repo&conflict=1&moved=0', [
+      { click: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`, then: `main fieldset:has(legend :text-is("${S['hf-quant-legend']}")) label:has-text("F16")` },
+      { click: `main fieldset:has(legend :text-is("${S['hf-quant-legend']}")) label:has-text("F16")`, then: 'main .save-bar button.primary' },
+      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("MMProj")) label:has-text("-F32")`, then: 'main .save-bar button.primary' },
+      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("Q2_K")`, then: 'main .save-bar button.primary' },
+      { click: 'main .save-bar button.primary', then: 'main .field-elsewhere' },
+      { wait: 'main .save-bar [role="alert"]' },
+    ]],
+  ].map(([name, extra, more]) => ({
+    name,
+    probe: 'repo-draft',
+    set: `session=admin&main=repo${extra}`,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) input[type="radio"]` },
+      ...more,
+    ],
+  })),
   {
     name: 'model-profile-repo-url-dropped',
     probe: 'repo-assets',
@@ -3353,6 +3383,93 @@ async function pickerGeometry(page, width) {
   )
 }
 
+/** 40 F.16 (brief 40, 19c-Fb), element boxes only, in the Draft model picker:
+ *  its four choices one per line at one x, 8 px apart; at 1280 px the Repo file
+ *  legend's centre on its first radio label's and every visible line, button and
+ *  clash line at the radios' x; a line after the list or the choices 16 px under
+ *  the last label; the main row disabled, and at 320 px its wrapped words
+ *  starting right of its radio; every picker's clash line and Use button inside
+ *  its picker box at the radios' x. */
+async function repoDraft(page, width) {
+  return page.evaluate(
+    ([w, repoFile, fromRepo, mainWords]) => {
+      const found = []
+      const body = document.getElementById('model-profile-assets-body')
+      if (!body) return ['repo draft: no Assets body (40 F.16)']
+      const rect = (el) => el.getBoundingClientRect()
+      const visible = (el) => { const r = rect(el); return r.width > 0 && r.height > 0 }
+      const centre = (r) => r.top + r.height / 2
+      const pickers = [...body.querySelectorAll('.source-picker')]
+      for (const picker of pickers) {
+        const name = picker.querySelector(':scope > fieldset:not(.hf-quants) > legend')?.textContent.trim() ?? '?'
+        const choices = [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) > .field-control > label')]
+        const list = [...picker.querySelectorAll('fieldset.hf-quants')].find((f) => f.querySelector('legend .field-label')?.textContent.trim() === repoFile && visible(f))
+        const rows = list ? [...list.querySelectorAll(':scope > .field-control > label')] : []
+        const x = rows.length ? rect(rows[0]).left : choices.length ? rect(choices[0]).left : null
+        const box = rect(picker)
+        // Every picker's clash line and its button (40 F.16).
+        for (const el of [...picker.querySelectorAll('.field-elsewhere, .field-elsewhere-use')].filter(visible)) {
+          const r = rect(el)
+          if (r.left < box.left - 1 || r.right > box.right + 1) found.push(`repo draft: ${name}'s clash ${el.tagName} leaves its box at ${w} px (40 F.16)`)
+          if (w === 1280 && x !== null && Math.abs(r.left - x) > 1) found.push(`repo draft: ${name}'s clash ${el.tagName} starts ${(r.left - x).toFixed(1)} px from the radios' x at 1280 px (40 F.16)`)
+        }
+        if (name !== 'Draft model') continue
+        if (choices.length !== 4 || choices[1].textContent.trim() !== fromRepo) found.push(`repo draft: ${choices.length} draft choices, wanted 4 with From the model's repo second (40 F.1)`)
+        else {
+          const lefts = choices.map((l) => rect(l).left)
+          if (Math.max(...lefts) - Math.min(...lefts) > 1) found.push(`repo draft: the draft choices start at different x at ${w} px (40 F.16)`)
+          for (let i = 0; i < 3; i++) {
+            const gap = rect(choices[i + 1]).top - rect(choices[i]).bottom
+            if (Math.abs(gap - 8) > 1) found.push(`repo draft: ${gap.toFixed(1)} px between draft choices ${i + 1} and ${i + 2} at ${w} px (40 F.16)`)
+          }
+        }
+        if (!list) { found.push(`repo draft: no visible draft Repo file list at ${w} px (40 F.9)`); continue }
+        if (w === 1280) {
+          const lab = list.querySelector('legend .field-label')
+          // A first row may wrap: its radio's centre is its first line's.
+          const gap = Math.abs(centre(rect(lab)) - centre(rect(rows[0].querySelector('input'))))
+          if (gap > 1) found.push(`repo draft: the Repo file legend centre is ${gap.toFixed(1)} px off its first radio at 1280 px (40 F.16)`)
+          const lines = [...picker.querySelectorAll('p, button')].filter(visible).filter((el) => !el.closest('label'))
+          for (const el of lines) {
+            const d = rect(el).left - x
+            if (Math.abs(d) > 1) found.push(`repo draft: "${el.textContent.trim().slice(0, 40)}" starts ${d.toFixed(1)} px from the radios' x at 1280 px (40 F.16, 1.11)`)
+          }
+        }
+        const after = (last, what) => {
+          const next = [...picker.querySelectorAll('p, [role="alert"], button')].filter(visible).filter((el) => !el.closest('label')).find((p) => rect(p).top >= last.bottom - 1)
+          if (next) {
+            const gap = rect(next).top - last.bottom
+            if (Math.abs(gap - 16) > 1) found.push(`repo draft: "${next.textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last ${what}, wanted 16 at ${w} px (40 F.16, 1.11)`)
+          }
+        }
+        after(rect(rows[rows.length - 1]), 'Repo file label')
+        const lastChoice = rect(choices[choices.length - 1])
+        const between = [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) p')].filter(visible)
+        if (between.length) {
+          const gap = rect(between[0]).top - lastChoice.bottom
+          if (Math.abs(gap - 16) > 1) found.push(`repo draft: "${between[0].textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last draft choice, wanted 16 at ${w} px (40 F.16, 1.11)`)
+        }
+        const main = rows.find((l) => l.textContent.includes(mainWords))
+        if (!main) found.push('repo draft: no main row (40 F.9)')
+        else {
+          if (!main.querySelector('input').disabled) found.push('repo draft: the main row is enabled (40 F.9)')
+          const radio = rect(main.querySelector('input'))
+          const range = document.createRange()
+          range.selectNodeContents(main)
+          range.setStartAfter(main.querySelector('input'))
+          const lefts = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.left)
+          if (Math.min(...lefts) < radio.right) found.push(`repo draft: the main row's words wrap under its radio at ${w} px (40 F.16)`)
+          // Brief 40 section 1.2: the reason is muted, as 38 F.5's.
+          const reason = [...main.querySelectorAll('.muted')].find((m) => m.textContent.includes(mainWords))
+          if (!reason) found.push(`repo draft: the main row's "${mainWords}" is not muted (40 F.9)`)
+        }
+      }
+      return found
+    },
+    [width, S['model-profile-repo-file'], S['model-source-from-repo'], S['draft-repo-main']],
+  )
+}
+
 /** 40 F.8 (brief 40, 19c-Fa), element boxes only, in the MMProj picker: its
  *  three choices one per line at one x, 8 px apart; at 1280 px the Repo file
  *  legend's centre on its first radio label's; every visible line (`p`) and the
@@ -3560,6 +3677,7 @@ const PROBES = {
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
   'repo-assets': repoAssets,
+  'repo-draft': repoDraft,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText }
@@ -3588,7 +3706,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
