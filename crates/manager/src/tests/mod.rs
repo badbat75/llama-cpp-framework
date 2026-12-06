@@ -274,6 +274,54 @@ fn dw4_7_bus_client_reads_the_warning() {
 }
 
 #[test]
+fn dw4b_1_restart_is_not_refused_by_the_warning() {
+    isolated(
+        "tests::dw4b_1_restart_is_not_refused_by_the_warning",
+        dw4_warning::dw4b_1_restart_is_not_refused_by_the_warning,
+    );
+}
+
+#[test]
+fn dw4b_2_restart_clears_the_warning_once_the_probe_passes() {
+    isolated(
+        "tests::dw4b_2_restart_clears_the_warning_once_the_probe_passes",
+        dw4_warning::dw4b_2_restart_clears_the_warning_once_the_probe_passes,
+    );
+}
+
+#[test]
+fn dw4b_3_write_leaving_the_pair_standing_asks_no_probe() {
+    isolated(
+        "tests::dw4b_3_write_leaving_the_pair_standing_asks_no_probe",
+        dw4_warning::dw4b_3_write_leaving_the_pair_standing_asks_no_probe,
+    );
+}
+
+#[test]
+fn dw4b_4_removing_the_download_source_drops_the_warning() {
+    isolated(
+        "tests::dw4b_4_removing_the_download_source_drops_the_warning",
+        dw4_warning::dw4b_4_removing_the_download_source_drops_the_warning,
+    );
+}
+
+#[test]
+fn dw4b_5_start_up_asks_the_probe_nothing() {
+    isolated(
+        "tests::dw4b_5_start_up_asks_the_probe_nothing",
+        dw4_warning::dw4b_5_start_up_asks_the_probe_nothing,
+    );
+}
+
+#[test]
+fn dw4b_6_warning_step_fills_the_warnings_after_start() {
+    isolated(
+        "tests::dw4b_6_warning_step_fills_the_warnings_after_start",
+        dw4_warning::dw4b_6_warning_step_fills_the_warnings_after_start,
+    );
+}
+
+#[test]
 fn manager_devices_e2e() {
     // ── Manager core: the node's device list (Devices and DevicesAs) ──────
     isolated(

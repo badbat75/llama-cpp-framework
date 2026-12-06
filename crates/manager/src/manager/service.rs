@@ -1941,8 +1941,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// replacing the row when the probe refuses and taking it away when it
     /// passes. The probe runs outside the [`Self::warnings`] lock, which is
     /// taken only to store the answer. The caller holds the `writing` lock
-    /// (every write's render pass and `Start`/`Restart` do), or runs it at the
-    /// manager's start, before any other caller.
+    /// (every write's render pass, `Start`/`Restart` and the warning refresh
+    /// do), so a recompute asks one probe per changed instance that holds a
+    /// download source, each bounded by the probe's timeout, under the
+    /// `writing` lock.
     fn recompute_warning(&self, id: &str) {
         let warning = self.download_warning(id);
         let mut warnings = self.warnings.lock().unwrap_or_else(|e| e.into_inner());
@@ -1953,12 +1955,28 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// DW4: every instance's warning over, [`Self::recompute_warning`] for each
-    /// id of the record: the manager's start render, which answers instances
-    /// whose pair stands too (a manager restarted over a stable tree probes
-    /// them all, a remount or a repair having moved no file).
-    fn refresh_warnings(&self) {
-        for id in crate::paths::instance_ids() {
-            self.recompute_warning(&id);
+    /// id of the record, and the rows of instances the record no longer lists
+    /// dropped. It runs once the bus name is owned (Linux) or the service
+    /// reports running (Windows), in a thread nothing joins: the probe's bound
+    /// never delays the service's start, and until it runs the warning list is
+    /// empty. The `writing` lock is taken here, as every recompute's caller
+    /// holds it.
+    pub(crate) fn refresh_warnings(&self) {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        self.refresh_warnings_locked();
+    }
+
+    /// [`Self::refresh_warnings`] under the `writing` lock its caller holds:
+    /// the rows of instances the record no longer lists dropped, then every id
+    /// of the record recomputed.
+    fn refresh_warnings_locked(&self) {
+        let ids = crate::paths::instance_ids();
+        {
+            let mut warnings = self.warnings.lock().unwrap_or_else(|e| e.into_inner());
+            warnings.retain(|(row, _)| ids.contains(row));
+        }
+        for id in &ids {
+            self.recompute_warning(id);
         }
     }
 
@@ -4141,7 +4159,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // carrying the record's address. Every other instance's pair stands
             // and is left byte for byte; a pair the pass cannot write is the
             // create's own failure.
-            let pass = self.render_all_locked();
+            let pass = self.render_all_locked(true);
             if let Some(err) = self.write_failure(&pass) {
                 return Err(err);
             }
@@ -4488,9 +4506,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// Writes the render of every instance and answers with the instances
     /// whose render did not land, in id order, each with the failure that
-    /// stopped it: empty when every render landed. The manager's start calls
-    /// this and hands the result to [`Self::report_render_failures`], so a
-    /// render that failed at the start is not silent.
+    /// stopped it: empty when every render landed. The warnings answer over the
+    /// render too (DW4b): [`Self::refresh_warnings`] runs after it, so a re-key
+    /// that moved the record's ids or a read after a write answers the warnings
+    /// the files give now. [`Self::rekey_instances`] hands the result to
+    /// [`Self::report_render_failures`], so a render that failed is not silent.
     ///
     /// Every instance the record lists is rendered, an instance given no model
     /// profile included: its render is the pool's global section and no model
@@ -4498,14 +4518,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// (`ARCHITECTURE.md`, "Instance profiles", the placement and memory
     /// amendment).
     pub fn render_failures(&self) -> Vec<(String, ManagerError)> {
-        // The same lock a write holds, so a render never mixes with a write.
+        let failures = self.render_locked();
+        self.refresh_warnings();
+        failures
+    }
+
+    /// The render of every instance under the `writing` lock a write holds, so
+    /// it never mixes with one. Every instance is rendered against the pair on
+    /// disk, its last good pair: sources that grew while the manager was away
+    /// keep their bytes and are reported, a pair that stands is skipped, so a
+    /// render over a tree that stands writes no byte and asks the GPUs for
+    /// nothing (IP3c, IP2 review D1). The render asks the write probe nothing
+    /// (DW4b): [`Self::render_failures`] answers the warnings over it, and the
+    /// manager's start fills them once the name is owned or the service reports
+    /// running ([`Self::refresh_warnings`]).
+    fn render_locked(&self) -> Vec<(String, ManagerError)> {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-        // The start renders every instance against the pair on disk, its last
-        // good pair: sources that grew while the manager was away keep their
-        // bytes and are reported, a pair that stands is skipped, so a start over
-        // a tree that stands writes no byte and asks the GPUs for nothing
-        // (IP3c, IP2 review D1).
-        self.render_all_locked()
+        self.render_all_locked(false)
     }
 
     /// One record per render that did not land, in the action log's own
@@ -4531,7 +4560,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// and the stray `assignments.ini` rule), reporting what did not land, then
     /// write the render of every instance and answer with the ones that did not
     /// land, for the caller to report as it logs (Linux `dbus::serve`, Windows
-    /// `windows::entry`).
+    /// `windows::entry`). The start asks the write probe nothing (DW4b): the
+    /// warnings fill once the bus name is owned or the service reports running,
+    /// in a thread nothing joins ([`Self::refresh_warnings`]).
     pub fn start_up(&self) -> Vec<(String, ManagerError)> {
         let migrated = self.migrate_model();
         self.report_migrations(&migrated);
@@ -4543,15 +4574,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             true
         };
-        let failures = if renders {
-            self.render_failures()
+        if renders {
+            self.render_locked()
         } else {
             Vec::new()
-        };
-        // DW4: the start render computes every instance's warning, over the
-        // pairs that stand too.
-        self.refresh_warnings();
-        failures
+        }
     }
 
     /// M8 (`ARCHITECTURE.md`, UL0 step 19): the re-key of the instances, run by
@@ -4881,8 +4908,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// The render of every instance, taken under the `writing` lock by
-    /// [`Self::render_failures`] and by a write: a render is the pool as it
-    /// is on disk, so it belongs with the write that changed it. One record
+    /// [`Self::render_locked`] and by a write: a render is the pool as it
+    /// is on disk, so it belongs with the write that changed it. `warn` decides
+    /// whether an instance whose render changed recomputes its warning: a
+    /// write's pass does (DW4), the start's asks nothing (DW4b). One record
     /// comes back per instance whose pair did not land, in the record's order:
     /// the fit check that refused it (`ManagerError::Invalid`) or the IO error
     /// that stopped the write; a render that cannot be written does not stop
@@ -4900,7 +4929,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// its bytes and is reported not converged. The pass's keyed refusals are
     /// kept in memory, the rows a read answers until the next pass measures the
     /// tree again (IP3c review 8).
-    fn render_all_locked(&self) -> Vec<(String, ManagerError)> {
+    fn render_all_locked(&self, warn: bool) -> Vec<(String, ManagerError)> {
         let dir = crate::paths::engine_config_dir();
         let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
@@ -4934,10 +4963,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 continue;
             }
             // DW4: the warning of this instance recomputes from the render the
-            // pass gives. An instance whose pair stands is skipped above and
-            // keeps its last row, so a write that changes no render of an
-            // instance never asks the probe about it (DW3's rule, kept).
-            self.recompute_warning(&id);
+            // pass gives, when the pass answers warnings (`warn`): a write's
+            // pass does, the start's asks nothing (DW4b). An instance whose
+            // pair stands is skipped above and keeps its last row, so a write
+            // that changes no render of an instance never asks the probe about
+            // it (DW3's rule, kept).
+            if warn {
+                self.recompute_warning(&id);
+            }
             // The fit checks of this one instance's pair: a render that does not
             // fit on this instance's cards keeps its bytes, and the instance is
             // not converged. The same write lands on the instance that fits
@@ -5099,7 +5132,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// instance's fit checks measure the render against its pair on disk
     /// ([`Self::render_all_locked`]).
     fn render_pass(&self) -> RenderPass {
-        let pass = self.render_all_locked();
+        let pass = self.render_all_locked(true);
         match self.write_failure(&pass) {
             Some(err) => Err(err),
             None => Ok(pass

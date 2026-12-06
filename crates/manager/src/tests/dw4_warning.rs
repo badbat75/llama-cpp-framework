@@ -121,6 +121,18 @@ pub(crate) fn alice() -> Caller {
 /// counter is reset after the start, so a call counted is a call of the phase's
 /// own write or start.
 pub(crate) fn boot(answer: Answer) -> Booted {
+    let (m, answer, calls) = fresh(answer);
+    m.start_up();
+    assert!(
+        m.render_failures().is_empty(),
+        "DW4: the seeded install renders"
+    );
+    calls.store(0, Ordering::SeqCst);
+    (m, answer, calls)
+}
+
+/// The manager over the tree, not started, with the probe answering `answer`.
+pub(crate) fn fresh(answer: Answer) -> Booted {
     let answer = Arc::new(Mutex::new(answer));
     let calls = Arc::new(AtomicUsize::new(0));
     let probe = Flip {
@@ -135,12 +147,6 @@ pub(crate) fn boot(answer: Answer) -> Booted {
     )
     .with_group(FakeGroup::new())
     .with_write_probe(probe);
-    m.start_up();
-    assert!(
-        m.render_failures().is_empty(),
-        "DW4: the seeded install renders"
-    );
-    calls.store(0, Ordering::SeqCst);
     (m, answer, calls)
 }
 
@@ -282,5 +288,141 @@ pub(crate) fn dw4_6_start_after_probe_passes_clears_the_warning() {
         warning_of(&m),
         None,
         "DW4 6: the start recomputes the warning away once the probe passes"
+    );
+}
+
+/// E2E phase: DW4b 1 (failure path first). `Restart` is not refused by a
+/// standing warning: the restart reaches the service control, with the probe
+/// still refusing.
+pub(crate) fn dw4b_1_restart_is_not_refused_by_the_warning() {
+    let _tree = tree(&hf_pool("0.7"));
+    let (m, _answer, _calls) = boot(Answer::Refuse);
+    assert_eq!(
+        warning_of(&m),
+        expected(&node_folder()),
+        "DW4b 1: the warning stands while the probe refuses"
+    );
+    let restarted = m.restart(&alice(), "lab");
+    assert!(
+        restarted.is_ok(),
+        "DW4b 1: a restart is not refused by a standing warning: {restarted:?}"
+    );
+    assert!(
+        m.service()
+            .calls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|call| matches!(call, crate::manager::service::fakes::Call::Restart(id) if id == "lab")),
+        "DW4b 1: the restart reached the service control"
+    );
+}
+
+/// E2E phase: DW4b 2. `Restart` clears a standing warning once the probe
+/// passes: the restart recomputes the instance's warning.
+pub(crate) fn dw4b_2_restart_clears_the_warning_once_the_probe_passes() {
+    let _tree = tree(&hf_pool("0.7"));
+    let (m, answer, _calls) = boot(Answer::Refuse);
+    assert_eq!(
+        warning_of(&m),
+        expected(&node_folder()),
+        "DW4b 2: the warning stands while the probe refuses"
+    );
+    *answer.lock().unwrap_or_else(|e| e.into_inner()) = Answer::Pass;
+    let restarted = m.restart(&alice(), "lab");
+    assert!(
+        restarted.is_ok(),
+        "DW4b 2: the restart lands: {restarted:?}"
+    );
+    assert_eq!(
+        warning_of(&m),
+        None,
+        "DW4b 2: the restart recomputes the warning away once the probe passes"
+    );
+}
+
+/// E2E phase: DW4b 3. A write that leaves the instance's pair standing (its
+/// render does not change) keeps the warning and asks the probe nothing.
+pub(crate) fn dw4b_3_write_leaving_the_pair_standing_asks_no_probe() {
+    let _tree = tree(&hf_pool("0.7"));
+    let (m, _answer, calls) = boot(Answer::Refuse);
+    let before = calls.load(Ordering::SeqCst);
+    // Only the section of `d4e5f6a7`, which lab does not run, changes.
+    let d4 = format!("model = {}\ntemp = 0.6", _tree.alpha);
+    let saved = m.write_file(
+        &alice(),
+        POOL,
+        &pool(&format!("{HF}\ntemp = 0.7"), &d4),
+        false,
+    );
+    assert!(saved.is_ok(), "DW4b 3: the save lands: {saved:?}");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        before,
+        "DW4b 3: a write that leaves lab's pair standing asks the probe nothing"
+    );
+    assert_eq!(
+        warning_of(&m),
+        expected(&node_folder()),
+        "DW4b 3: the warning of lab stands through that write"
+    );
+}
+
+/// E2E phase: DW4b 4. A write that removes the download source from the
+/// profile (drops `hf-repo`) drops the warning.
+pub(crate) fn dw4b_4_removing_the_download_source_drops_the_warning() {
+    let _tree = tree(&hf_pool("0.7"));
+    let (m, _answer, _calls) = boot(Answer::Refuse);
+    assert_eq!(
+        warning_of(&m),
+        expected(&node_folder()),
+        "DW4b 4: the warning stands while the source is in the render"
+    );
+    let saved = m.write_file(
+        &alice(),
+        POOL,
+        &pool(
+            &format!("model = {}\ntemp = 0.7", _tree.alpha),
+            &format!("model = {}\ntemp = 0.5", _tree.alpha),
+        ),
+        false,
+    );
+    assert!(saved.is_ok(), "DW4b 4: the save lands: {saved:?}");
+    assert_eq!(
+        warning_of(&m),
+        None,
+        "DW4b 4: a render with no download source has no warning"
+    );
+}
+
+/// E2E phase: DW4b 5. The manager's start does not ask the probe: `start_up`
+/// returns with the warnings unfilled, the probe asked nothing.
+pub(crate) fn dw4b_5_start_up_asks_the_probe_nothing() {
+    let _tree = tree(&hf_pool("0.7"));
+    let (m, _answer, calls) = fresh(Answer::Refuse);
+    m.start_up();
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "DW4b 5: start_up does not ask the probe (the warnings are filled after the name is owned)"
+    );
+    assert_eq!(
+        warning_of(&m),
+        None,
+        "DW4b 5: start_up leaves the warnings unfilled"
+    );
+}
+
+/// E2E phase: DW4b 6. The step that runs after the name is owned fills the
+/// warnings of the instances whose render holds a download source.
+pub(crate) fn dw4b_6_warning_step_fills_the_warnings_after_start() {
+    let _tree = tree(&hf_pool("0.7"));
+    let (m, _answer, _calls) = fresh(Answer::Refuse);
+    m.start_up();
+    m.refresh_warnings();
+    assert_eq!(
+        warning_of(&m),
+        expected(&node_folder()),
+        "DW4b 6: the step after the start fills lab's warning"
     );
 }

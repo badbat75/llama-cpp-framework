@@ -2227,11 +2227,19 @@ pub fn serve() -> zbus::Result<Connection> {
     // nothing joins: a stop's wait of up to 620 s never holds the service's
     // exit. A SIGTERM mid-way ends the thread with the process; the next start
     // reads the record's `Rekey*` keys and resumes (`rekey_instance`).
+    let rekey = core.clone();
     if !core.rekey_failed() {
         std::thread::spawn(move || {
-            core.rekey_instances();
+            rekey.rekey_instances();
         });
     }
+    // DW4b: the warnings fill once the name is owned, in a thread nothing
+    // joins: the probe's bound never delays the service's start, and until the
+    // refresh runs the warning list answers empty (`refresh_warnings`).
+    let warnings = core;
+    std::thread::spawn(move || {
+        warnings.refresh_warnings();
+    });
     Ok(connection)
 }
 
