@@ -167,7 +167,7 @@ run stays the agents' rule.
 
 The user's choices (2026-12-06): their own account `emiliano` joins `pai-automation`; `tune` is widened
 to creating, copying and deleting model profiles and adding or removing a model in an instance profile
-(the architect amends the design before AU1); no lease for now.
+(design amended 0d0d5a45); no lease for now; agents tune copies of model profiles and delete only what they created (a working rule, not enforced by the manager); agents keep the account's `pai` file rights over the models folder.
 
 Done when AU1 to AU5 pass their tests and the deploy check passes on this node.
 
