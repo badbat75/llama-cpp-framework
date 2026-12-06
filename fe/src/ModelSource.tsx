@@ -81,10 +81,26 @@ export const NOT_A_MODEL = /mmproj|imatrix|mtp-|eagle3-|dflash-|dspark-/
  * decides which names its list and its Browse dialog offer. */
 export type FileKind = 'model' | 'mmproj' | 'draft'
 
+/** The drafter markers of brief 46 (19e-A), in the order `drafter_kind` in
+ * `crates/core/src/hf.rs` tries them; a name with two is the first of them. */
+const DRAFTER_MARKERS = ['mtp-', 'dflash-', 'dspark-', 'eagle3-'] as const
+
+/** The drafter kind a file's own name carries (brief 46, 46.1), or null: the
+ * marker it holds in the order above, letter case kept, so `MTP-` is no
+ * marker. */
+export function drafterKindOf(name: string): string | null {
+  for (const marker of DRAFTER_MARKERS)
+    if (name.includes(marker)) return marker.slice(0, -1)
+  return null
+}
+
 /** Whether the kind's name rule offers a file (38 decision 2): the projector
- * names hold `mmproj`, the model and the draft are the model kind's rule. */
+ * names hold `mmproj`, the model is the model kind's rule, and the draft
+ * offers the drafters only (brief 46, 46.1). */
 export function offersName(kind: FileKind, name: string): boolean {
-  return kind === 'mmproj' ? name.includes('mmproj') : !NOT_A_MODEL.test(name)
+  if (kind === 'mmproj') return name.includes('mmproj')
+  if (kind === 'draft') return drafterKindOf(name) !== null
+  return !NOT_A_MODEL.test(name)
 }
 
 /** The path as the folder's own `dir` spells it, what the typed text filters
@@ -411,7 +427,7 @@ export function useModelSource(
 
   /** The folder's one state line (22 P.6): one text at a time, the walk's own
    * truncation said after the count. */
-  const folderText = folderTextOf(folder, shown.length)
+  const folderText = folderTextOf(folder, shown.length, kind)
 
   /** A pick writes the row's whole path and closes the list (22 P.3). */
   function pick(row: ModelFile) {
@@ -1024,8 +1040,13 @@ export function fileHintOf(folder: Folder): string {
 }
 
 /** The folder's one state line's text (22 P.6): one of the states, the walk's
- * own truncation said after the count. */
-export function folderTextOf(folder: Folder, matching: number): string {
+ * own truncation said after the count. A draft's field with nothing matching
+ * says the folder holds no drafter at all when it does (brief 46, 46.4). */
+export function folderTextOf(
+  folder: Folder,
+  matching: number,
+  kind: FileKind = 'model',
+): string {
   switch (folder.state) {
     case 'loading':
       return t('model-files-loading')
@@ -1038,13 +1059,19 @@ export function folderTextOf(folder: Folder, matching: number): string {
     case 'session':
       return t('session-ended-retry')
     case 'ready': {
+      const noDrafter =
+        kind === 'draft' &&
+        matching === 0 &&
+        !folder.rows.some((r) => drafterKindOf(fileBaseName(r.path)) !== null)
       const one =
         matching > OPTION_MAX
           ? t('model-files-more', String(OPTION_MAX), String(matching))
           : matching === 1
             ? t('model-files-count-one')
             : matching === 0
-              ? t('model-files-no-match')
+              ? noDrafter
+                ? t('model-files-no-drafter')
+                : t('model-files-no-match')
               : t('model-files-count', String(matching))
       return folder.truncated ? `${one} ${t('model-files-truncated')}` : one
     }

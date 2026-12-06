@@ -73,7 +73,9 @@ const LISTED = `${MODELS_DIR}/qwen/Qwen3-27B-Q8_0.gguf`
 const OUTSIDE = '/elsewhere/odd-model.gguf'
 const MM_TOP = `${MODELS_DIR}/Qwen3-27B-Q8_0-mmproj-BF16.gguf`
 const MM_SUB = `${MODELS_DIR}/vision/mmproj-gemma-F16.gguf`
-const DRAFT_FILE = `${MODELS_DIR}/gemma/gemma-3-12b-it-Q4_K_M.gguf`
+// AMENDED by 46.4 (19e-A): the draft offers drafters only, so the draft file
+// is a drafter of the folder. Was: gemma/gemma-3-12b-it-Q4_K_M.gguf (a plain model).
+const DRAFT_FILE = `${MODELS_DIR}/qwen/Qwen3-27B-mtp-draft.gguf`
 const DRAFT_REPO = `${HF_REPO}:Q4_K_M`
 const SEARCH_REPO = 'unsloth/Qwen3-8B-GGUF'
 
@@ -420,17 +422,25 @@ test('38 F.3: with the model source a file the projector line is not shown', asy
 
 // ── 38 F.4 ──────────────────────────────────────────────────────────────────
 
-test('38 F.4: the draft file choice has Browse "Choose the draft model file" with the model kind rule (no projector, imatrix, MTP, eagle3, dflash or dspark names)', async () => {
+// AMENDED by 46.5 (19e-A): Browse on the draft lists the drafters (the names
+// holding mtp-, dflash-, dspark- or eagle3-) and no plain model, so the
+// projector and imatrix names stay out. Was: the model kind rule, which listed
+// the plain models and hid every drafter.
+test('38 F.4: the draft file choice has Browse "Choose the draft model file" listing the drafters only, with no Show every .gguf file (46.5)', async () => {
   const { bff } = await page()
   press(draft().file)
   const before = bff.calls.length
   const d = await openBrowse(T.browseDraft, T.titleDraft)
   expect(bff.calls.length, 'no request on open').toBe(before)
   const names = dlgNames(d).join('|')
-  expect(names).toContain('gemma-3-12b-it-Q4_K_M.gguf')
-  for (const hidden of ['mmproj', 'imatrix', 'mtp-draft', 'eagle3', 'dflash'])
+  expect(names).toContain('Qwen3-27B-mtp-draft.gguf')
+  for (const hidden of ['mmproj', 'imatrix', 'gemma-3-12b', 'qwen2.5'])
     expect(names).not.toContain(hidden)
-  press(within(d).getByRole('radio', { name: /^gemma-3-12b/ }))
+  expect(
+    within(d).queryByRole('checkbox', { name: T.showAll }),
+    'no Show every .gguf file on the draft',
+  ).toBeNull()
+  press(within(d).getByRole('radio', { name: /^Qwen3-27B-mtp-draft/ }))
   press(within(d).getByRole('button', { name: T.choose }))
   await waitFor(() =>
     expect(screen.queryByRole('dialog', { name: T.titleDraft })).toBeNull(),
@@ -620,7 +630,7 @@ test('38 F.6: a picked projector is saved as mmproj alone: no draft key rides al
 test('38 F.6: a picked draft file is saved as model-draft, and a held hf-repo-draft is sent empty (the source switch)', async () => {
   const { bff, main } = await page({ 'hf-repo-draft': DRAFT_REPO })
   press(draft().file)
-  await pickIn(draftBox(), 'gemma-3-12b')
+  await pickIn(draftBox(), 'mtp-draft')
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   const values = sentValues(bff)
@@ -702,7 +712,9 @@ test('38 F.7: a draft file outside the folder and a draft repo are kept the same
     'top-k': '20',
   })
   expect(draftBox().value).toBe(OUTSIDE)
-  expect(body().textContent).toContain(en('model-file-kept'))
+  // AMENDED by 46.9 (19e-A): the draft's kept file reads draft-plain-kept with
+  // its base name, in place of model-file-kept. Was: en('model-file-kept').
+  expect(body().textContent).toContain(en('draft-plain-kept', 'odd-model.gguf'))
   fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
     target: { value: '7' },
   })
@@ -776,7 +788,7 @@ const REFUSALS: Refusal[] = [
     `${DRAFT_FILE} is no longer in the models folder. Read the folder again and pick a file.`,
     async () => {
       press(draft().file)
-      await pickIn(draftBox(), 'gemma-3-12b')
+      await pickIn(draftBox(), 'mtp-draft')
     },
     () => draftBox(),
     'draft',
@@ -788,7 +800,7 @@ const REFUSALS: Refusal[] = [
     'Model profile Qwen3-27B names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
     async () => {
       press(draft().file)
-      await pickIn(draftBox(), 'gemma-3-12b')
+      await pickIn(draftBox(), 'mtp-draft')
     },
     () => draftBox(),
     'draft',
@@ -894,10 +906,10 @@ for (const [what, field, pick, box, line] of [
     'model-draft',
     async () => {
       press(draft().file)
-      await pickIn(draftBox(), 'gemma-3-12b')
+      await pickIn(draftBox(), 'mtp-draft')
     },
     () => draftBox(),
-    'gemma-3-12b-it-Q4_K_M.gguf picked.',
+    'Qwen3-27B-mtp-draft.gguf picked.',
   ],
 ] as const) {
   test(`38 F.9 (38F review): a refusal of the ${what} field clears that picker's picked line`, async () => {

@@ -1609,15 +1609,16 @@ const STATES = [
   ...[
     ['model-profile-repo-draft', '&draft=repo', []],
     ['model-profile-repo-draft-unfiled', '&draft=unfiled', [{ wait: `main p:has-text("${(S['draft-repo-unfiled'] ?? '').slice(0, 24)}")` }]],
-    ['model-profile-repo-draft-refused', '&draft=repo&draftput=model-profile-draft-is-model', [
-      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("Q2_K")`, then: 'main .save-bar button.primary' },
+    // The saved draft is the plain row, so clicking the MTP drafter is a real change (draft=repo saves that drafter already).
+    ['model-profile-repo-draft-refused', '&draft=plainrow&draftput=model-profile-draft-is-model', [
+      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("MTP drafter")`, then: 'main .save-bar button.primary' },
       { click: 'main .save-bar button.primary', then: `main p:has-text("${(S['api-model-profile-draft-is-model'] ?? '').slice(-30)}")` },
     ]],
     ['model-profile-repo-rebased', '&draft=repo&conflict=1&moved=0', [
       { click: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`, then: `main fieldset:has(legend :text-is("${S['hf-quant-legend']}")) label:has-text("F16")` },
       { click: `main fieldset:has(legend :text-is("${S['hf-quant-legend']}")) label:has-text("F16")`, then: 'main .save-bar button.primary' },
       { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("MMProj")) label:has-text("-F32")`, then: 'main .save-bar button.primary' },
-      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("Q2_K")`, then: 'main .save-bar button.primary' },
+      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("MTP drafter")`, then: 'main .save-bar button.primary' },
       { click: 'main .save-bar button.primary', then: 'main .field-elsewhere' },
       { wait: 'main .save-bar [role="alert"]' },
     ]],
@@ -1633,15 +1634,40 @@ const STATES = [
     ],
   })),
   {
-    // Brief 43 (fe/briefs/43-ngram-card-follow-ups.md, section 5): the Draft
-    // model file list of a repo with a shared quant tag and an empty one (42 DR.6).
-    name: 'model-profile-repo-draft-tags',
-    probe: 'draft-rows',
-    set: 'session=admin&main=repo&draft=repo&draftlist=shared',
+    // Brief 46 (19e-A, 46.3): From the model's repo over a repo with no drafter
+    // shows the empty line and refuses Save. No repo-draft probe: it needs the
+    // Repo file list, which the empty line replaces.
+    name: 'model-profile-repo-draft-empty',
+    set: 'session=admin&main=repo&draftlist=none-drafters',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main fieldset:has(> legend .field-label:text-is("Draft model")) input[type=radio]' },
+      { click: `main fieldset:has(> legend .field-label:text-is("Draft model")) label:has-text("${S['model-source-from-repo']}")`, then: `main p:has-text("${(S['draft-repo-empty'] ?? '').slice(4, 23)}")` },
+      { click: 'main .save-bar button.primary', then: `main p:has-text("${(S['field-error-no-drafter'] ?? '').slice(0, 24)}")` },
+    ],
+  },
+  {
+    // Brief 46 (19e-A, 46.10): the saved plain row of the repo, its kept row
+    // probed at 320 px (repo-draft-kept), in place of the removed main-row check.
+    name: 'model-profile-repo-draft-kept',
+    probe: 'repo-draft-kept',
+    set: 'session=admin&main=repo&draft=plainrow',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
     opens: [
       { click: '#model-profile-assets-toggle', then: 'main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) input[type="radio"]' },
+    ],
+  },
+  {
+    // Brief 46 (19e-A, 46.9): the default profile's plain draft, kept as saved;
+    // its line sits under the draft's box, the Assets card opened by its toggle.
+    name: 'model-profile-draft-plain-kept',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main fieldset:has(> legend .field-label:text-is("Draft model")) input[type=radio]' },
     ],
   },
   {
@@ -3505,12 +3531,12 @@ async function pickerGeometry(page, width) {
  *  its four choices one per line at one x, 8 px apart; at 1280 px the Repo file
  *  legend's centre on its first radio label's and every visible line, button and
  *  clash line at the radios' x; a line after the list or the choices 16 px under
- *  the last label; the main row disabled, and at 320 px its wrapped words
- *  starting right of its radio; every picker's clash line and Use button inside
- *  its picker box at the radios' x. */
+ *  the last label; every picker's clash line and Use button inside its picker
+ *  box at the radios' x. The Repo file list holds drafters only (46.2), so no
+ *  main-row check. */
 async function repoDraft(page, width) {
   return page.evaluate(
-    ([w, repoFile, fromRepo, mainWords]) => {
+    ([w, repoFile, fromRepo]) => {
       const found = []
       const body = document.getElementById('model-profile-assets-body')
       if (!body) return ['repo draft: no Assets body (40 F.16)']
@@ -3567,24 +3593,38 @@ async function repoDraft(page, width) {
           const gap = rect(between[0]).top - lastChoice.bottom
           if (Math.abs(gap - 16) > 1) found.push(`repo draft: "${between[0].textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last draft choice, wanted 16 at ${w} px (40 F.16, 1.11)`)
         }
-        const main = rows.find((l) => l.textContent.includes(mainWords))
-        if (!main) found.push('repo draft: no main row (40 F.9)')
-        else {
-          if (!main.querySelector('input').disabled) found.push('repo draft: the main row is enabled (40 F.9)')
-          const radio = rect(main.querySelector('input'))
-          const range = document.createRange()
-          range.selectNodeContents(main)
-          range.setStartAfter(main.querySelector('input'))
-          const lefts = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.left)
-          if (Math.min(...lefts) < radio.right) found.push(`repo draft: the main row's words wrap under its radio at ${w} px (40 F.16)`)
-          // Brief 40 section 1.2: the reason is muted, as 38 F.5's.
-          const reason = [...main.querySelectorAll('.muted')].find((m) => m.textContent.includes(mainWords))
-          if (!reason) found.push(`repo draft: the main row's "${mainWords}" is not muted (40 F.9)`)
-        }
       }
       return found
     },
-    [width, S['model-profile-repo-file'], S['model-source-from-repo'], S['draft-repo-main']],
+    [width, S['model-profile-repo-file'], S['model-source-from-repo']],
+  )
+}
+
+/** 46.10 (19e-A): repoDraft, and at 320 px the kept row (the saved plain
+ *  model of the repo) is a real radio, checked, its words starting right of
+ *  its radio and its note muted: the main row's check, pointed at the kept row. */
+async function repoDraftKept(page, width) {
+  const found = await repoDraft(page, width)
+  if (width !== 320) return found
+  return found.concat(
+    await page.evaluate((note) => {
+      const found = []
+      const body = document.getElementById('model-profile-assets-body')
+      const row = body && [...body.querySelectorAll('fieldset.hf-quants label')].find((l) => l.textContent.includes(note))
+      if (!row) return ['repo draft kept: no kept row at 320 px (46.10)']
+      const input = row.querySelector('input')
+      if (input.type !== 'radio') found.push('repo draft kept: the kept row is not a radio (46.12)')
+      if (!input.checked) found.push('repo draft kept: the kept row is not checked (46.10)')
+      const radio = input.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(row)
+      range.setStartAfter(input)
+      const lefts = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.left)
+      if (lefts.length > 0 && Math.min(...lefts) < radio.right) found.push("repo draft kept: the kept row's words wrap under its radio at 320 px (40 F.16)")
+      const muted = [...row.querySelectorAll('.muted')].find((m) => m.textContent.includes(note))
+      if (!muted) found.push("repo draft kept: the kept row's note is not muted (46.10)")
+      return found
+    }, S['draft-repo-kept-row']),
   )
 }
 
@@ -3917,6 +3957,7 @@ const PROBES = {
   'browse-scroll': browseScroll,
   'repo-assets': repoAssets,
   'repo-draft': repoDraft,
+  'repo-draft-kept': repoDraftKept,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText }

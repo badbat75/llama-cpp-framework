@@ -9,8 +9,9 @@
 // Brief 40 (19c-Fa): with a Hugging Face main model the projector also offers
 // From the model's repo, a Repo file list of the repo's projectors (the page
 // reads them, once for both pickers). Brief 40 (19c-Fb): the draft's From the
-// model's repo lists the repo's drafters and model rows, and its save writes
-// the repo draft (hf-repo-draft bare, model-draft the file, spec-type).
+// model's repo lists the repo's drafters, and its save writes the repo draft
+// (hf-repo-draft bare, model-draft the file, spec-type). Brief 46 (19e-A): the
+// list holds the drafters only; a held plain model is kept as one last row.
 import { useId, useState, type ReactNode } from 'react'
 import {
   ChangedText,
@@ -20,6 +21,8 @@ import {
 } from './Field.tsx'
 import {
   ModelSourceFields,
+  drafterKindOf,
+  fileBaseName,
   fileSize,
   useModelSource,
   type FolderOwner,
@@ -162,56 +165,40 @@ function projectorRows(
   }))
 }
 
-/** The rows of a draft's Repo file list (40 F.9): the drafters first in the
- * listing's order, then every model row smallest first. The main model's own
- * row is disabled; the row the main row pairs carries llama.cpp's default. */
+/** The rows of a draft's Repo file list (40 F.9): the drafters in the listing's
+ * order, the row the main row pairs carrying llama.cpp's default, and one last
+ * kept row when the saved draft names a plain model (brief 46, 46.2 and 46.10:
+ * no model row is offered, a held one stays listed as it is). */
 export function draftListRows(
   drafters: RepoDrafter[],
   files: HfFile[],
-  main: HfFile | null,
   paired: string | null,
+  savedFile: string,
 ): ListRow[] {
   const parts = (shards: number) =>
     shards > 1 ? `, ${t('model-file-parts', String(shards))}` : ''
-  const isMain = (f: HfFile) =>
-    main !== null && f.value['hf-repo'] === main.value['hf-repo']
   const drafterRows = drafters.map((d): ListRow => ({
     key: d.file,
     text: `${t('draft-repo-drafter-row', KIND_NAMES[d.kind.toLowerCase()] ?? d.kind, d.file)}, ${fileSize(d.size)}${parts(d.shards)}${d.file === paired ? `, ${t('hf-quant-default')}` : ''}`,
     paired: d.file === paired,
     specType: d.specType,
   }))
-  // 42 DR.2: a tag two model rows share (without case) reads with its file.
-  const shared = (f: HfFile) =>
-    f.tag !== '' &&
-    files.some(
-      (g) =>
-        g !== f &&
-        g.file !== undefined &&
-        g.tag.toLowerCase() === f.tag.toLowerCase(),
-    )
-  const modelWords = (f: HfFile, file: string): string =>
-    f.tag === ''
-      ? t('draft-repo-model-row', file)
-      : shared(f)
-        ? t('draft-repo-model-row-file', f.tag, file)
-        : t('draft-repo-model-row', f.tag)
-  const fileRows = [...files]
-    .sort((a, b) => a.size - b.size)
-    .flatMap((f): ListRow[] =>
-      f.file === undefined
-        ? []
-        : [
-            {
-              key: f.file,
-              text: `${modelWords(f, f.file)}, ${fileSize(f.size)}${parts(f.shards)}`,
-              disabled: isMain(f),
-              note: isMain(f) ? t('draft-repo-main') : undefined,
-              specType: 'draft-simple',
-            },
-          ],
-    )
-  return [...drafterRows, ...fileRows]
+  // A saved plain model (46.10): the row the listing holds for it with its tag
+  // and size, the base name alone when the listing has no such file.
+  if (savedFile === '' || drafterKindOf(savedFile) !== null) return drafterRows
+  const listed = files.find((f) => f.file === savedFile)
+  const listedFile = listed?.file
+  return [
+    ...drafterRows,
+    {
+      key: savedFile,
+      text:
+        listed === undefined || listedFile === undefined
+          ? t('draft-repo-model-row', fileBaseName(savedFile))
+          : `${t('draft-repo-model-row', listed.tag === '' ? listedFile : listed.tag)}, ${fileSize(listed.size)}${parts(listed.shards)}`,
+      note: t('draft-repo-kept-row'),
+    },
+  ]
 }
 
 /** The radio's id: the group's name and the choice, so the page can focus it. */
@@ -394,6 +381,16 @@ export function useOptionalPicker(a: {
     !listedSaved &&
     ctl.folder.state !== 'loading'
   const hfKept = !touched.hf && savedRepo !== '' && ctl.quants === null
+  /** A saved plain draft the page no longer offers (brief 46, 46.9), of a saved
+   * file source only: kept under the file choice, its line names it as a plain
+   * model in place of the kept value's, and nothing about it is a change. */
+  const plainDraftKept =
+    kind === 'draft' &&
+    source === 'file' &&
+    savedKind === 'file' &&
+    !touched.file &&
+    savedFile !== '' &&
+    drafterKindOf(fileBaseName(savedFile)) === null
   /** The row the saved `mmproj-url` names is not in the listing (40 F.4). */
   const urlKept =
     projectors !== null &&
@@ -466,9 +463,11 @@ export function useOptionalPicker(a: {
   }
 
   /** The spec-type the draft's choice gives, as edited (40 F.11, F.12): the held
-   * value with the checked row's draft entry, or without its draft entries when
-   * a held same-repo file leaves; undefined when it is the held value. The gates
-   * read it whether or not the picker is dirty. */
+   * value with the checked row's draft entry, or with a folder drafter's own
+   * entry once the visitor picks one (brief 46, 46.6), or without its draft
+   * entries when the draft leaves for None or a held same-repo file leaves;
+   * undefined when it is the held value. The gates read it whether or not the
+   * picker is dirty. */
   function specEdited(): string | null | undefined {
     if (list === undefined) return undefined
     if (source === 'repo') {
@@ -480,7 +479,17 @@ export function useOptionalPicker(a: {
       const spec = specWith(list.held, row.specType ?? 'draft-simple')
       return spec === list.held ? undefined : spec
     }
-    if (savedKind === 'repo') {
+    // A folder drafter the visitor picked runs as draft-<kind> (46.6): only an
+    // edit composes it, a held file the page did not touch stays as it is.
+    if (source === 'file' && touched.file && ctl.picked !== '') {
+      const kind = drafterKindOf(fileBaseName(ctl.picked))
+      if (kind === null) return undefined
+      const spec = specWith(list.held, `draft-${kind}`)
+      return spec === list.held ? undefined : spec
+    }
+    // A held draft leaves: None drops its entries too (brief 46, 46.7), as a
+    // same-repo file does when the picker moves off the repo (40 F.11).
+    if ((source === null && savedKind !== null) || savedKind === 'repo') {
       const rest = specWith(list.held, null)
       if (rest === list.held) return undefined
       return rest === '' ? null : rest
@@ -488,7 +497,9 @@ export function useOptionalPicker(a: {
     return undefined
   }
 
-  /** What Save says of a dirty picker with nothing picked (22 E.5, 40 F.6). */
+  /** What Save says of a dirty picker with nothing picked (22 E.5, 40 F.6): a
+   * draft's repo list without a single drafter says there is none to pick
+   * (brief 46, 46.3). */
   function marks(): Slot {
     const out: Slot = {}
     if (dirty && source === 'file' && ctl.picked === '')
@@ -496,7 +507,10 @@ export function useOptionalPicker(a: {
     if (dirty && source === 'hf' && ctl.hfPick === null)
       out.hf = t('field-error-pick-quant')
     if (dirty && source === 'repo' && checkedKey === null && rows !== null)
-      out.list = t('field-error-pick-file')
+      out.list =
+        kind === 'draft' && rows.length === 0
+          ? t('field-error-no-drafter')
+          : t('field-error-pick-file')
     return out
   }
 
@@ -541,6 +555,13 @@ export function useOptionalPicker(a: {
     savedKind,
     checkedKey,
     draftLine,
+    /** Whether the draft's Repo file list shows its empty line (brief 46,
+     * 46.3): From the model's repo checked over a read with no drafter. */
+    listEmpty:
+      kind === 'draft' &&
+      source === 'repo' &&
+      rows !== null &&
+      rows.length === 0,
     pickKey: (key: string) => setPickedKey({ key, repo: listRepo }),
     choose: (next: Source) => {
       ctl.invalidate()
@@ -564,6 +585,10 @@ export function useOptionalPicker(a: {
     dirty,
     fileKept,
     hfKept,
+    /** The kept plain draft's line (46.9), null when the rule does not hold. */
+    plainDraftNote: plainDraftKept
+      ? t('draft-plain-kept', fileBaseName(savedFile))
+      : null,
     file,
     repo,
     changes,
@@ -648,14 +673,32 @@ export function RepoFileList({
       </div>
     )
   if (rows === null) return null
-  if (rows.length === 0)
-    return picker.kind === 'mmproj' ? (
+  if (rows.length === 0) {
+    if (picker.kind === 'mmproj')
+      return (
+        <div hidden={hidden} className="field hf-quants">
+          <div className="field-control">
+            <p className="muted">{t('mmproj-repo-empty', repo)}</p>
+          </div>
+        </div>
+      )
+    // A repo with no drafter (brief 46, 46.3): the empty line says so, and a
+    // refusal reads under it, named by the group. The group names the line too.
+    const noDrafter =
+      picker.errors.list !== undefined ? `${ids.file}-list-error` : undefined
+    return (
       <div hidden={hidden} className="field hf-quants">
         <div className="field-control">
-          <p className="muted">{t('mmproj-repo-empty', repo)}</p>
+          <p id={`${ids.file}-list-empty`} className="muted">
+            {t('draft-repo-empty', repo)}
+          </p>
         </div>
+        {noDrafter !== undefined && picker.errors.list !== undefined && (
+          <FieldError id={noDrafter} text={picker.errors.list} />
+        )}
       </div>
-    ) : null
+    )
+  }
   const kept = picker.urlKept ? `${ids.file}-list-kept` : undefined
   const unpaired =
     picker.kind === 'mmproj' &&
@@ -776,6 +819,12 @@ export function OptionalPickerView({
             elsewhere?.id,
             picker.dropped !== null ? `${ids.file}-dropped` : undefined,
             picker.draftLine !== null ? `${ids.file}-draft-line` : undefined,
+            // The repo list's empty line and a refusal on it name the group
+            // too (brief 46, 46.3).
+            picker.listEmpty ? `${ids.file}-list-empty` : undefined,
+            picker.errors.list !== undefined
+              ? `${ids.file}-list-error`
+              : undefined,
           ]
             .filter((id) => id !== undefined)
             .join(' ') || undefined
@@ -821,7 +870,10 @@ export function OptionalPickerView({
         ctl={ctl}
         source={source}
         errors={picker.errors}
-        fileNote={picker.fileKept ? t('model-file-kept') : undefined}
+        fileNote={
+          picker.plainDraftNote ??
+          (picker.fileKept ? t('model-file-kept') : undefined)
+        }
         hfNote={picker.hfKept ? t('hf-repo-kept') : undefined}
         hideCount={picker.fileKept && ctl.folder.state === 'ready'}
         elsewhere={source === 'file' ? inline : undefined}

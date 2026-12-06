@@ -95,7 +95,9 @@ already names one keeps it and shows it, with a line that says so; nothing clear
      counts them. With the folder read, no drafter in it and nothing typed, the line reads
      `model-files-no-drafter` (not `model-files-no-match`; `model-files-empty`, `-unreadable`,
      `-failed` stay as they are for their states). A typed text that matches no drafter keeps
-     `model-files-no-match`.
+     `model-files-no-match` while the folder holds a drafter; in a folder with none the line stays
+     `model-files-no-drafter` whatever is typed (the coder's reading, kept at review: it names the
+     real cause).
 
 46.5 **Browse lists drafters only.** On the draft, the dialog offers the files of 46.1 and has no
      `browse-show-all` checkbox (the main model's and the projector's keep it). No drafter in the

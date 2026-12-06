@@ -22,7 +22,6 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
-import { fileSize } from './ModelSource.tsx'
 import strings from './strings/en_US.json'
 import {
   HF_FILES,
@@ -40,7 +39,6 @@ import {
 const ID = 'Qwen3-27B'
 const HF_VALUE = `${HF_REPO}:Q4_K_M`
 const DRAFTER = 'gemma-3-1b-it-mtp-draft.gguf'
-const Q2 = 'gemma-3-1b-it-Q2_K.gguf'
 const T = { fromRepo: "From the model's repo", none: 'None' }
 
 /** The text of an en_US.json key, its `{n}` filled. A missing key fails by name. */
@@ -195,100 +193,71 @@ const DRAFTER_PREFIX = (): string => S('draft-repo-drafter-row', 'MTP', DRAFTER)
 
 // ── 42 DR.1 ─────────────────────────────────────────────────────────────────
 
-test('42 DR.1: every model row of the Draft Repo file list reads Model: <tag>, <size>, a split row with its parts, and no row shows a file or the default mark', async () => {
+// AMENDED by 46.2 (19e-A): the list holds no model row. Was: six "Model: <tag>,
+// <size>" rows with the main row's reason. The kept-row label is pinned in 46.10.
+test('42 DR.1: the Draft Repo file list holds no model row, only the drafter (46.2)', async () => {
   await repo({ 'spec-type': '' })
   press(draftRadio(T.fromRepo))
   await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
   const labels = draftRows().map(labelOf)
-  const models = labels.filter((l) => !l.startsWith(DRAFTER_PREFIX()))
-  expect(models, 'six model rows').toHaveLength(6)
-  const expected = [
-    `${S('draft-repo-model-row', 'Q2_K')}, ${fileSize(52_943_360)}`,
-    `${S('draft-repo-model-row', 'Q4_K_S')}, ${fileSize(2_200_000_000)}`,
-    `${S('draft-repo-model-row', 'Q4_K_M')}, ${fileSize(2_400_000_000)}, ${S('draft-repo-main')}`,
-    `${S('draft-repo-model-row', 'Q8_0')}, ${fileSize(4_100_000_000)}`,
-    `${S('draft-repo-model-row', 'F16')}, ${fileSize(5_300_000_000)}, ${S('model-file-parts', '4')}`,
-    `${S('draft-repo-model-row', 'BF16')}, ${fileSize(5_300_000_000)}`,
-  ]
-  expect([...models].sort()).toEqual([...expected].sort())
-  for (const l of models) {
-    expect(l, 'no file name on a row with a unique tag').not.toContain('.gguf')
-    expect(l, 'no default mark on a model row').not.toContain(
-      S('hf-quant-default'),
-    )
-  }
+  expect(labels).toHaveLength(1)
+  expect(labels[0]!.startsWith(DRAFTER_PREFIX())).toBe(true)
+  expect(
+    labels.some((l) => l.startsWith('Model: ')),
+    'no Model: row',
+  ).toBe(false)
 })
 
 // ── 42 DR.2 ─────────────────────────────────────────────────────────────────
 
-test('42 DR.2: two model rows whose tags match without case read Model: <tag> (<file>), the others Model: <tag>, and an empty tag reads Model: <file>', async () => {
-  const rows: HfFileRow[] = [
-    HF_FILES[0]!, // Q2_K, the main model: its row is not the case under test
-    quant('Q4_K_M', 'gemma-3-1b-it-Q4_K_M.gguf', 2_400_000_000),
-    quant('q4_k_m', 'gemma-3-1b-it-q4_k_m.gguf', 2_300_000_000, {
-      value: {
-        'hf-repo': `${HF_REPO}:q4_k_m`,
-        'hf-file': 'gemma-3-1b-it-q4_k_m.gguf',
-      },
-    }),
-    quant('Q8_0', 'gemma-3-1b-it-Q8_0.gguf', 4_100_000_000),
-    quant('', 'gemma-3-1b-it-untagged.gguf', 1_000_000_000, {
-      value: {
-        'hf-repo': HF_REPO,
-        'hf-file': 'gemma-3-1b-it-untagged.gguf',
-      },
-    }),
-  ]
+const rows: HfFileRow[] = [
+  HF_FILES[0]!, // Q2_K, the main model: its row is not the case under test
+  quant('Q4_K_M', 'gemma-3-1b-it-Q4_K_M.gguf', 2_400_000_000),
+  quant('q4_k_m', 'gemma-3-1b-it-q4_k_m.gguf', 2_300_000_000, {
+    value: {
+      'hf-repo': `${HF_REPO}:q4_k_m`,
+      'hf-file': 'gemma-3-1b-it-q4_k_m.gguf',
+    },
+  }),
+  quant('Q8_0', 'gemma-3-1b-it-Q8_0.gguf', 4_100_000_000),
+  quant('', 'gemma-3-1b-it-untagged.gguf', 1_000_000_000, {
+    value: {
+      'hf-repo': HF_REPO,
+      'hf-file': 'gemma-3-1b-it-untagged.gguf',
+    },
+  }),
+]
+// AMENDED by 46.2 (19e-A): the tag-sharing rule of the model rows left with
+// them (draft-repo-model-row-file is retired); the list holds the drafter alone.
+// Was: each model row labelled by its tag, its file, or its file name.
+test('42 DR.2: with tags that share a case or are empty, the list still holds the drafter alone, no model row (46.2)', async () => {
   await repo({ 'hf-repo': `${HF_REPO}:Q2_K`, 'spec-type': '' }, rows)
   press(draftRadio(T.fromRepo))
   await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
   const labels = draftRows().map(labelOf)
-  expect(labels).toContain(
-    `${S('draft-repo-model-row-file', 'Q4_K_M', 'gemma-3-1b-it-Q4_K_M.gguf')}, ${fileSize(2_400_000_000)}`,
-  )
-  expect(labels).toContain(
-    `${S('draft-repo-model-row-file', 'q4_k_m', 'gemma-3-1b-it-q4_k_m.gguf')}, ${fileSize(2_300_000_000)}`,
-  )
-  expect(labels).toContain(
-    `${S('draft-repo-model-row', 'Q8_0')}, ${fileSize(4_100_000_000)}`,
-  )
-  expect(labels).toContain(
-    `${S('draft-repo-model-row', 'gemma-3-1b-it-untagged.gguf')}, ${fileSize(1_000_000_000)}`,
-  )
+  expect(labels).toHaveLength(1)
+  expect(labels[0]!.startsWith(DRAFTER_PREFIX())).toBe(true)
 })
 
 // ── 42 DR.3 ─────────────────────────────────────────────────────────────────
 
-test('42 DR.3: the list keeps its order (drafters, then models smallest first), the main row disabled with its muted reason, and picking a model row saves model-draft with draft-simple', async () => {
+// AMENDED by 46.2 and 46.6 (19e-A): the order by size and the disabled main row
+// are gone; the drafter pick saves draft-mtp, never draft-simple.
+// Was: the order by size, the disabled main row, and a model-row pick saving draft-simple.
+test("42 DR.3: the list is the drafter alone, From the model's repo checked, and picking it saves draft-mtp, never draft-simple (46.2, 46.6, 46.8)", async () => {
   const { bff, main } = await repo({ 'spec-type': '' })
   press(draftRadio(T.fromRepo))
   expect(draftRadio(T.fromRepo).checked, "From the model's repo checked").toBe(
     true,
   )
   await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
-  const labels = draftRows().map(labelOf)
-  expect(labels[0]!.startsWith(DRAFTER_PREFIX())).toBe(true)
-  // The order by size: the words of a row are DR.1's, so the size (the second part) is read.
-  expect(labels.slice(1, 5).map((l) => l.split(', ')[1])).toEqual([
-    fileSize(52_943_360),
-    fileSize(2_200_000_000),
-    fileSize(2_400_000_000),
-    fileSize(4_100_000_000),
-  ])
-  const mainRow = draftRows().find((r) =>
-    labelOf(r).includes(S('draft-repo-main')),
-  )!
-  expect(mainRow.disabled, 'the main row is disabled').toBe(true)
-  press(
-    draftRows().find(
-      (r) => labelOf(r).split(', ')[1] === fileSize(52_943_360),
-    )!,
-  )
+  expect(draftRows()).toHaveLength(1)
+  press(draftRows()[0]!)
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   const values = sentValues(bff)
-  expect(values['model-draft']).toBe(Q2)
-  expect(values['spec-type']).toBe('draft-simple')
+  expect(values['model-draft']).toBe(DRAFTER)
+  expect(values['spec-type']).toBe('draft-mtp')
 })
 
 // ── 42 DR.4 ─────────────────────────────────────────────────────────────────

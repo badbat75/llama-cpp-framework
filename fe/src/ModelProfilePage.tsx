@@ -1418,6 +1418,10 @@ function Content({
    * drafter the main row pairs, and whether the saved draft names the saved
    * main repo. */
   const mainPaired = mainRow?.sidecars?.drafter?.file ?? null
+  // Whether the saved draft names the main model's repo (40 F.10): only a
+  // same-repo draft keeps a row in this list (brief 46, 46.10), so a local or
+  // another repo's plain draft adds none.
+  const draftSameRepo = repoId !== '' && repoOf(savedDraftRepo)?.repo === repoId
   const draftList: DraftSide = {
     repo: repoView?.repo ?? '',
     rows:
@@ -1425,12 +1429,12 @@ function Content({
         ? draftListRows(
             repoView.drafters,
             repoView.files,
-            mainRow ?? null,
             mainPaired,
+            draftSameRepo ? savedDraft : '',
           )
         : null,
     paired: mainPaired,
-    sameRepo: repoId !== '' && repoOf(savedDraftRepo)?.repo === repoId,
+    sameRepo: draftSameRepo,
     // The file's spec-type, not the draft's: a rebase keeps the user's composed
     // value in the draft, and a Use this value must take the fresh one (40 F.12).
     held: loaded.values['spec-type'] ?? '',

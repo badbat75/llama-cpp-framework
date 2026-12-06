@@ -19,7 +19,6 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { fieldId } from './ModelProfileCards.tsx'
-import { fileSize } from './ModelSource.tsx'
 import { instanceProfileModelHref } from './route.ts'
 import strings from './strings/en_US.json'
 import {
@@ -628,9 +627,10 @@ test('42 NG.9 (d): the user picks another draft row, the file changes only the n
           name: 'Draft model Repo file',
         }),
       ).getAllByRole('radio') as HTMLInputElement[]
+      // AMENDED by 46.2 (19e-A): the list holds drafters only, so the Q2_K model row is gone; pick the drafter row.
       fireEvent.click(
         rows.find((r) =>
-          (r.labels?.[0]?.textContent ?? '').includes(fileSize(52_943_360)),
+          (r.labels?.[0]?.textContent ?? '').includes(DFLASH.file),
         )!,
       )
     },

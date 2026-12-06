@@ -185,9 +185,12 @@ function BrowseDialog({
     .find((e) => e.row.path === selected)?.row
 
   const status = (() => {
-    if (folder.state !== 'ready') return folderTextOf(folder, 0)
+    if (folder.state !== 'ready') return folderTextOf(folder, 0, kind)
     if (kept.length === 0 && query === '' && !all)
-      return t('browse-none-of-kind')
+      // A draft's folder with no drafter says so (brief 46, 46.5).
+      return kind === 'draft'
+        ? t('browse-none-drafter')
+        : t('browse-none-of-kind')
     const count =
       kept.length > SHOWN_MAX
         ? t('browse-more', String(SHOWN_MAX), String(kept.length))
@@ -239,14 +242,18 @@ function BrowseDialog({
             autoComplete="off"
             onChange={(e) => setFilter(e.target.value)}
           />
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={all}
-              onChange={(e) => setAll(e.target.checked)}
-            />
-            {t('browse-show-all')}
-          </label>
+          {/* The draft lists the drafters only, so there is nothing to show
+              every file for (brief 46, 46.5). */}
+          {kind !== 'draft' && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={(e) => setAll(e.target.checked)}
+              />
+              {t('browse-show-all')}
+            </label>
+          )}
         </div>
         <div className="browse-list">
           <fieldset>

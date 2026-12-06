@@ -509,8 +509,10 @@ test('43.9 (b): after the read again, a group the file no longer lists (ngram-mo
 test('43.10: the three keys of brief section 3 have the brief texts in en_US.json, and Draft model is the heading text', () => {
   const table = strings as Record<string, string>
   expect(table['model-profile-draft-model-group']).toBe('Draft model')
+  // AMENDED by 46.11 (19e-A): the intro's first sentence names the drafters.
+  // Was: "...the draft model or drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-simple)."
   expect(table['model-profile-speculative-intro']).toBe(
-    'Draft model applies to the draft model or drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-simple). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
+    'Draft model applies to the drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-eagle3). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
   )
   expect(table['model-profile-ngram-unknown-hint']).toBe(
     'llama.cpp knows no speculative type of this name, so the model cannot load while spec-type lists it. Untick it and save to remove it.',

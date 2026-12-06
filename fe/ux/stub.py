@@ -93,9 +93,9 @@ STATE = {
     # `model-draft` (`hf-repo-draft` for draft-needs-file).
     "draft": "file",
     "draftput": "none",
-    # Brief 43 (section 5, the UX check's states): `draftlist=shared` adds two
-    # drafter-less files to the repo's list (the shared and the empty quant tag
-    # of 42 DR.2); `spec=unknown` lists an unknown n-gram entry in spec-type,
+    # Brief 43 (section 5, the UX check's states): `draftlist=none-drafters`
+    # empties the repo's drafters (46.3, brief 46); `spec=unknown` lists an
+    # unknown n-gram entry in spec-type,
     # and `specput=1` answers a model profile save 422 not-one-of on spec-type.
     "draftlist": "none",
     "spec": "default",
@@ -357,6 +357,13 @@ MODEL_FILES = {
         {
             "path": f"{MODELS_DIR}/qwen/qwen2.5-coder-7b-q5_k_m.gguf",
             "size": 5_300_000_000,
+            "shards": 1,
+            "category": "qwen",
+        },
+        {
+            # 46.1 (19e-A): a drafter of the folder, the only kind the draft picker offers.
+            "path": f"{MODELS_DIR}/qwen/Qwen3-27B-mtp-Q8_0.gguf",
+            "size": 1_200_000_000,
             "shards": 1,
             "category": "qwen",
         },
@@ -1239,32 +1246,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(404, {"key": "hf-repo-unavailable", "args": [HF_REPO]})
             if STATE["projector"] == "empty":
                 return self.json(200, dict(HF_FILES, projectors=[]))
-            if STATE["draftlist"] == "shared":
-                # Brief 43 section 5: a quant tag shared with another file, and a
-                # file with no tag at all (built with hf_quant's shape).
-                shared = [
-                    {
-                        "tag": "q4_k_s",
-                        "file": "alt/gemma-3-1b-it-" + "x" * 40 + "-q4_k_s.gguf",
-                        "shards": 1,
-                        "size": 2_250_000_000,
-                        "sha256": HF_OID,
-                        "sidecars": {"mmproj": None, "drafter": None},
-                        "value": {"hf-repo": f"{HF_REPO}:q4_k_s-alt"},
-                        "default": False,
-                    },
-                    {
-                        "tag": "",
-                        "file": "plain/model-without-tag.gguf",
-                        "shards": 1,
-                        "size": 2_300_000_000,
-                        "sha256": HF_OID,
-                        "sidecars": {"mmproj": None, "drafter": None},
-                        "value": {"hf-repo": f"{HF_REPO}:plain"},
-                        "default": False,
-                    },
-                ]
-                return self.json(200, dict(HF_FILES, files=HF_FILES["files"] + shared))
+            if STATE["draftlist"] == "none-drafters":
+                return self.json(200, dict(HF_FILES, drafters=[]))
             return self.json(200, HF_FILES)
         # The facts of a model file (brief 19, section 0): the block counts and the
         # experts, read by the manager from the GGUF.
@@ -1308,6 +1291,12 @@ class Handler(SimpleHTTPRequestHandler):
                         values["mmproj-url"] = (
                             f"https://huggingface.co/{HF_REPO}/resolve/main/old/mmproj-Q8_0.gguf"
                         )
+                    doc["values"] = values
+                if STATE["main"] == "repo" and STATE["draft"] == "plainrow":
+                    # 46.10 (19e-A): a saved plain model of the repo, not a drafter.
+                    values = dict(doc["values"])
+                    values["hf-repo-draft"] = HF_REPO
+                    values["model-draft"] = "gemma-3-1b-it-Q3_K_S.gguf"
                     doc["values"] = values
                 if STATE["main"] == "repo" and STATE["draft"] in ("repo", "unfiled"):
                     # 40 F.10: the draft from the main model's own repo.

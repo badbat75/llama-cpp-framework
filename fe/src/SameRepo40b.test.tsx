@@ -313,33 +313,32 @@ const described = (el: Element) =>
 
 // ── 40 F.9 ──────────────────────────────────────────────────────────────────
 
-test("40 F.9: the draft's Repo file list shows the drafter first, then every model row smallest first, the main row among them", async () => {
+// AMENDED by 46.2 (19e-A): the list holds drafters only, so the seven-row
+// list of 40 F.9 is one drafter row. Was: the drafter plus six model rows.
+test("40 F.9: the draft's Repo file list shows the drafter alone, no model row (46.2)", async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
   await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
   const labels = draftRows().map(labelOf)
-  expect(labels, 'seven rows: one drafter, six models').toHaveLength(7)
-  expect(labels.slice(0, 5)).toEqual([
+  expect(labels, 'one row: the drafter').toEqual([
     `${drafterLabel(DRAFTER, 300_000_000)}, ${en('hf-quant-default')}`,
-    `${model('Q2_K')}, ${fileSize(52_943_360)}`,
-    `${model('Q4_K_S')}, ${fileSize(2_200_000_000)}`,
-    `${model('Q4_K_M')}, ${fileSize(2_400_000_000)}, ${en('draft-repo-main')}`,
-    `${model('Q8_0')}, ${fileSize(4_100_000_000)}`,
   ])
-  // F16 and BF16 are both 5.3 GB: their order between them is not pinned.
-  expect([...labels.slice(5)].sort()).toEqual(
-    [
-      `${model('F16')}, ${fileSize(5_300_000_000)}, ${en('model-file-parts', '4')}`,
-      `${model('BF16')}, ${fileSize(5_300_000_000)}`,
-    ].sort(),
-  )
 })
 
-test("40 F.9: the main model's own row is listed disabled", async () => {
+// AMENDED by 46.2 (19e-A): the main model's own row is no longer listed, so
+// the disabled row and its reason go. Was: "the main row is listed disabled".
+test("40 F.9: the main model's own row is not listed, so no row reads the main-model reason (46.2)", async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
-  const main = await draftRowOf(model('Q4_K_M'))
-  expect(main.disabled, 'the main row is disabled').toBe(true)
+  await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
+  expect(
+    draftRows().some((r) => labelOf(r).includes('the main model, not a draft')),
+    'no main-model row',
+  ).toBe(false)
+  expect(
+    draftRows().some((r) => labelOf(r).startsWith(model('Q4_K_M'))),
+    'no Q4_K_M row',
+  ).toBe(false)
 })
 
 test("40 F.9: From the model's repo checks the drafter the main row pairs", async () => {
@@ -489,15 +488,20 @@ test('40 F.11: a DFlash drafter replaces draft-mtp and keeps the n-gram entry af
   expect(values['spec-type']).toBe('draft-dflash,ngram-mod')
 })
 
-test('40 F.11: a model row of the repo saves as draft-simple', async () => {
+// AMENDED by 46.2 and 46.8 (19e-A): the list holds no model row, so no pick
+// of the repo's models writes draft-simple; the drafter pick writes draft-mtp.
+// Was: "a model row of the repo saves as draft-simple".
+test('40 F.11: the drafter of the repo saves as draft-mtp, and no model row of the repo is offered to save as draft-simple (46.2, 46.8)', async () => {
   const { bff, main } = await repo({ 'spec-type': '' }, listing())
   press(draftRadio(T.fromRepo))
-  await pickDraftRow(model('Q2_K'))
+  await pickDraftRow(drafterName(DRAFTER))
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   const values = sentValues(bff)
-  expect(values['model-draft']).toBe(Q2)
-  expect(values['spec-type']).toBe('draft-simple')
+  expect(values['spec-type']).toBe('draft-mtp')
+  expect(draftRows().some((r) => labelOf(r).startsWith(model('Q2_K')))).toBe(
+    false,
+  )
 })
 
 test('40 F.11: None on a held same-repo file sends spec-type without its draft entry, the n-gram entry kept', async () => {
@@ -837,7 +841,6 @@ test('40 F.15: en_US.json holds the texts of brief 40 section 3 that 19c-Fb adds
   const TEXTS: Record<string, string> = {
     'draft-repo-drafter-row': '{0} drafter: {1}',
     'draft-repo-model-row': 'Model: {0}',
-    'draft-repo-main': 'the main model, not a draft',
     'draft-repo-unfiled':
       'Saved with no file, so llama.cpp could load the whole model again as the draft. Pick a file.',
     'draft-repo-file-kept':
@@ -845,7 +848,7 @@ test('40 F.15: en_US.json holds the texts of brief 40 section 3 that 19c-Fb adds
     'api-model-profile-draft-not-in-repo':
       '{1} is not a file of {0}. Pick the draft model again from the list.',
     'api-model-profile-draft-is-model':
-      '{0} is the main model itself, so it cannot be its own draft. Pick a drafter or a smaller model.',
+      '{0} is the main model itself, so it cannot be its own draft. Pick a drafter.',
     'api-model-profile-draft-spec-type':
       'The draft model picked runs as {1}, and spec-type does not name exactly that drafter. Pick the draft model again so this page writes it.',
     'api-model-profile-draft-needs-file':
@@ -855,6 +858,8 @@ test('40 F.15: en_US.json holds the texts of brief 40 section 3 that 19c-Fb adds
   }
   for (const [key, text] of Object.entries(TEXTS))
     expect(file[key], `strings/en_US.json ${key}`).toBe(text)
+  // AMENDED by 46.11 (19e-A): draft-repo-main is retired (no user left).
+  expect(file['draft-repo-main'], 'retired by 46.11').toBeUndefined()
   expect(file['mmproj-from-repo'], 'removed').toBeUndefined()
   expect(file['mmproj-from-repo-unnamed'], 'removed').toBeUndefined()
 })
@@ -1094,15 +1099,19 @@ test('40 F.13 (designer D3): after a 409 and the read again with the repo, proje
   expect(document.activeElement, 'focus on the repo field').toBe(repoBoxOf())
 })
 
-test('40 F.9 (designer D5): the main row\'s reason ", the main model, not a draft" sits inside a muted span of its label', async () => {
+// AMENDED by 46.2 (19e-A): the main row and its muted reason are gone; the
+// test now pins that no muted reason is listed. Was: the reason in a span.muted.
+test('40 F.9 (designer D5): the draft list has no muted main-model reason, since the main row is not listed (46.2)', async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
-  const mainRow = await draftRowOf(model('Q4_K_M'))
-  const muted = [...mainRow.labels![0]!.querySelectorAll('span.muted')]
+  await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
+  const muted = [...draftList().querySelectorAll('span.muted')]
   expect(
-    muted.some((s) => (s.textContent ?? '').includes(en('draft-repo-main'))),
-    'the reason in a span.muted',
-  ).toBe(true)
+    muted.some((s) =>
+      (s.textContent ?? '').includes('the main model, not a draft'),
+    ),
+    'no main-model reason in a span.muted',
+  ).toBe(false)
 })
 
 test("40 F.12 (designer D6): after a 409, the read again and Use this value on Draft model, the Drafter row shows the fresh spec-type's drafter, not the first read's", async () => {
@@ -1308,19 +1317,13 @@ test('40 F.13 (reviewer round 7): a held mmproj-url not in the listing, the proj
 
 // ── Designer rerun (19c-Fb round 9) ─────────────────────────────────────────
 
-test("40 F.16 (designer round 9): the disabled main draft row's label holds its text and its muted reason in one wrapper span", async () => {
+// AMENDED by 46.2 (19e-A): no disabled main row, so no wrapper span holds its
+// reason. Was: the disabled main row's label holds its text and reason in one span.
+test('40 F.16 (designer round 9): no draft row is disabled, since the list holds no main-model row (46.2)', async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
-  const mainRow = await draftRowOf(model('Q4_K_M'))
-  const label = mainRow.labels![0]!
-  const wrapper = [...label.children].find(
-    (c) => c.tagName === 'SPAN' && c.querySelector('span.muted') !== null,
-  )
-  expect(wrapper, 'one wrapper span holds the muted reason').toBeDefined()
-  expect(wrapper!.textContent).toContain(model('Q4_K_M'))
-  expect(wrapper!.querySelector('span.muted')!.textContent).toContain(
-    en('draft-repo-main'),
-  )
+  await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
+  expect(draftRows().some((r) => r.disabled)).toBe(false)
 })
 
 test("40 F.13 (designer round 9): the MMProj clash line drawn in the radio group's control carries the after-radios class", async () => {

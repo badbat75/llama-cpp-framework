@@ -1021,7 +1021,6 @@ export const EN: Record<string, string> = {
   // Brief 40 section 3 (19c-Fb): the draft's list, its lines and its refusals.
   'draft-repo-drafter-row': '{0} drafter: {1}',
   'draft-repo-model-row': 'Model: {0}',
-  'draft-repo-main': 'the main model, not a draft',
   'draft-repo-unfiled':
     'Saved with no file, so llama.cpp could load the whole model again as the draft. Pick a file.',
   'draft-repo-file-kept':
@@ -1029,11 +1028,22 @@ export const EN: Record<string, string> = {
   'api-model-profile-draft-not-in-repo':
     '{1} is not a file of {0}. Pick the draft model again from the list.',
   'api-model-profile-draft-is-model':
-    '{0} is the main model itself, so it cannot be its own draft. Pick a drafter or a smaller model.',
+    '{0} is the main model itself, so it cannot be its own draft. Pick a drafter.',
   'api-model-profile-draft-spec-type':
     'The draft model picked runs as {1}, and spec-type does not name exactly that drafter. Pick the draft model again so this page writes it.',
   'api-model-profile-draft-needs-file':
     "A draft model from {0}, the model's own repo, must name a file, or llama.cpp could load the whole model again as the draft. Pick a file from the list.",
+  // Brief 46 section A (19e-A): the Draft model picker lists only drafters.
+  'draft-repo-empty': '{0} has no drafter (MTP, DFlash, DSpark or Eagle3).',
+  'field-error-no-drafter':
+    'There is no drafter to pick here: choose None or another source.',
+  'model-files-no-drafter':
+    'No drafter in the models folder: llama.cpp knows one by mtp-, dflash-, dspark- or eagle3- in its file name.',
+  'browse-none-drafter':
+    'No drafter in the models folder: llama.cpp knows one by mtp-, dflash-, dspark- or eagle3- in its file name.',
+  'draft-plain-kept':
+    'Kept as saved: {0} is a plain model, not a drafter, and this page no longer offers one. It still loads; pick a drafter or None to change it.',
+  'draft-repo-kept-row': 'kept as saved, a plain model, not a drafter',
   'model-profile-jump-label': 'On this page',
   // Slice 2e.1 (fe/briefs/02e-model-profile-cards.md, criterion 95): the Resource /
   // context and Embeddings cards, and the pooling options the shared texts of
@@ -1480,7 +1490,7 @@ export const EN: Record<string, string> = {
   'model-profile-ngram-use-toggle': 'draft with {0}',
   // Brief 43 1.1: the card's intro says this once, above every group.
   'model-profile-speculative-intro':
-    'Draft model applies to the draft model or drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-simple). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
+    'Draft model applies to the drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-eagle3). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
   'model-profile-ngram-cache-hint':
     "Drafts tokens from the text already in the context through llama.cpp's n-gram cache. It has no settings, and this page sets no cache files, so it learns from the context only.\nDefault: off.\nFlag: --spec-type ngram-cache",
   'model-profile-ngram-unknown-hint':
