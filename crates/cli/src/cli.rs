@@ -2234,6 +2234,11 @@ fn run_instance(c: InstanceCmd) -> Result<()> {
                     cells.push(reason_text(&r.key, &r.args));
                 }
                 println!("{}", cells.join("  "));
+                // The row's download warning (DW7), on its own line after the
+                // row when it has one.
+                if let Some(w) = &i.warning {
+                    println!("{}", reason_text(&w.key, &w.args));
+                }
             }
             Ok(())
         }
