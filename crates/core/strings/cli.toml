@@ -704,3 +704,15 @@ model-profile-bad-projector-url = "{0} is not a projector this model profile can
 # the folder llama.cpp writes a model into is not writable by the instance's account. {0} is the
 # model profile, {1} the instance, {2} the folder, {3} the account the instance runs as.
 models-dir-not-writable = "Model profile {0} cannot be downloaded by instance {1}: its account {3} cannot write {2}, so the engine cannot fetch the model there. Give {3} write access to {2} and start the instance again."
+
+# The manager's model downloads (CM3, ARCHITECTURE.md "An instance serves only its own model
+# profiles"): the refusals of the four verbs and of the job child. The verbs answer
+# `not-on-this-os` on Windows until the jobs are designed there (decision 13).
+not-on-this-os = "this action is not available on this operating system"
+download-busy = "a download is already running on this node: wait for it to finish before starting another"
+download-running = "the download is still running: cancel it before dropping its partials"
+download-placed-path-refused = "the download did not place {0} as a regular file under the models, mmprojs, mtps or dflashs folders: no model profile was created"
+download-account-unusable = "a download cannot run as the instance account: the account is missing or is root"
+download-job-not-started = "the download job could not be started: {0}"
+download-job-no-result = "the download job ended without reporting a result"
+download-child-not-wired = "no download child is wired into this manager"

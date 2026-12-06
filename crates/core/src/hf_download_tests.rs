@@ -84,6 +84,7 @@ fn job(models_dir: &Path, idx: usize, mmproj: bool, sidecar: Option<Sidecar>) ->
         mmproj,
         sidecar,
         models_dir: models_dir.to_path_buf(),
+        staging: models_dir.to_path_buf().join(STAGING_DIR),
         token: Some(Token::new("hf_tok").unwrap()),
         server_exe: PathBuf::from("llama-server"),
     }

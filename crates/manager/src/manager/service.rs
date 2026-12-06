@@ -1321,6 +1321,20 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// never stored. Written under the `writing` lock, and read by
     /// [`Self::warning`].
     warnings: std::sync::Mutex<Vec<(String, pai_core::checks::Refusal)>>,
+    /// CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"):
+    /// the download child this manager runs its jobs with
+    /// ([`super::download::DownloadChild`]); `None` until a daemon wires one
+    /// with [`super::download::Manager::with_download_child`], which refuses
+    /// [`super::download::Manager::start_download`] without it. Memory only:
+    /// a job's state is derived, a file would add a second truth.
+    #[cfg(not(windows))]
+    pub(super) download_child: Option<std::sync::Arc<dyn super::download::DownloadChild>>,
+    /// CM3: the download jobs, in the order they started, each with its state,
+    /// its progress in bytes, the profile a done job created and the error of
+    /// a failed one. Memory only, like [`Self::warnings`]: one job at a time
+    /// on the node, and every job shares its own state behind an `Arc`.
+    #[cfg(not(windows))]
+    pub(super) download_jobs: std::sync::Mutex<Vec<super::download::Job>>,
 }
 
 impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
@@ -1348,6 +1362,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             not_converged: std::sync::Mutex::new(Vec::new()),
             warnings: std::sync::Mutex::new(Vec::new()),
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
+            #[cfg(not(windows))]
+            download_child: None,
+            #[cfg(not(windows))]
+            download_jobs: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -2263,6 +2281,26 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     fn draw_model_profile_id(&self) -> Result<String, ManagerError> {
         let pool = read_models_pool()?;
         self.draw_id(|id| pai_core::ini::text::section_text(&pool, id).is_some())
+    }
+
+    /// The write a finished download's job makes (CM3, decision 4): a model
+    /// profile drawn over the pool's sections and written with the display name
+    /// and the values the placement gives, as [`Self::create_model_profile_named`]
+    /// writes one. No gate of its own: the job runs on the `configure` right its
+    /// start asked, and a second polkit ask at the end of a gigabyte transfer
+    /// would prompt again for a write the start already judged. The answer is
+    /// the drawn id.
+    #[cfg(not(windows))]
+    pub(super) fn write_downloaded_profile(
+        &self,
+        name: &str,
+        values: &[(String, String)],
+    ) -> Result<String, ManagerError> {
+        // A poisoned lock is taken over: it guards no data of its own.
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let drawn = self.draw_model_profile_id()?;
+        self.write_model_profile(&drawn, Some(name), "", values)?;
+        Ok(drawn)
     }
 
     /// Removes the model profile `profile` from `models.ini`, the one pool: only

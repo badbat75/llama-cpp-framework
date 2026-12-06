@@ -29,6 +29,9 @@ pub mod windows;
 // DW2 (ARCHITECTURE.md "A download the instance cannot write"): the probe child
 // `probe-write` and its spawner as the instance account.
 pub mod write_probe;
+// CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"): the
+// manager's model downloads, the job's placement, profile and origin row.
+pub mod download;
 
 /// A parsed `pai-manager` command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -61,6 +64,11 @@ pub enum ManagerCommand {
     /// each folder and prints the first refused one on stderr (DW2). Nobody
     /// types it, so the usage text does not name it.
     ProbeWrite(Vec<std::path::PathBuf>),
+    /// `download-job <repo> <file> <sidecars> <models_dir>`: the hidden child
+    /// `download::DownloadSpawner` runs as the instance account (CM3). It
+    /// fetches the files and prints its progress and its result on stdout.
+    /// Nobody types it, so the usage text does not name it.
+    DownloadJob(String, String, String, std::path::PathBuf),
 }
 
 /// Why a command line was refused.
@@ -74,7 +82,7 @@ pub enum ArgsError {
     MissingId,
     /// The first argument past a complete command.
     ExtraArgument(String),
-    /// `probe-write` without a folder.
+    /// `probe-write` or `download-job` without its arguments.
     MissingFolder,
 }
 
@@ -105,6 +113,23 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
         }
         return Ok(ManagerCommand::ProbeWrite(
             rest.iter().map(std::path::PathBuf::from).collect(),
+        ));
+    }
+    if command == "download-job" {
+        let mut args = rest.iter();
+        let (Some(repo), Some(file), Some(sidecars), Some(models_dir)) =
+            (args.next(), args.next(), args.next(), args.next())
+        else {
+            return Err(ArgsError::MissingFolder);
+        };
+        if let Some(arg) = args.next() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::DownloadJob(
+            repo.clone(),
+            file.clone(),
+            sidecars.clone(),
+            std::path::PathBuf::from(models_dir),
         ));
     }
     if command == "save-slots" {
@@ -581,6 +606,25 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
                     1
                 }
             });
+        }
+        // The hidden child `download::DownloadSpawner` spawns (CM3): it runs
+        // as the instance account, fetches the files and prints its progress
+        // and its result on stdout. Exit 0 after the result line, 1 after the
+        // error line. On Windows the four download verbs answer
+        // `not-on-this-os` before any child runs (decision 13).
+        ManagerCommand::DownloadJob(repo, file, sidecars, models_dir) => {
+            #[cfg(unix)]
+            return Ok(download::run_download_job(
+                &repo,
+                &file,
+                &sidecars,
+                &models_dir,
+            ));
+            #[cfg(not(unix))]
+            {
+                let _ = (repo, file, sidecars, models_dir);
+                return Err((1, strings::t("not-on-this-os")));
+            }
         }
         ManagerCommand::RunInstance(id) => id,
         // The helper `wait-ready` starts: it restores the snapshots of the

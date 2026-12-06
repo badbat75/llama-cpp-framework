@@ -3458,6 +3458,33 @@ fn dw1_models_dir_not_writable_is_a_refusal_key() {
 
 /// The text names the folder and the account the instance runs as, and reads
 /// as a sentence: no placeholder left, no em-dash.
+/// CM3 (review D2 to D5, the manager's download refusals): the five keys the
+/// manager answers are keyed refusals of [`KEYS`], round trip through their
+/// wire form and have their own text arm.
+#[test]
+fn cm3_the_download_refusal_keys_decode_and_have_their_text() {
+    let cases: [(&str, Vec<String>); 5] = [
+        ("download-busy", vec![]),
+        ("download-running", vec![]),
+        (
+            "download-placed-path-refused",
+            vec!["/ModelsDir/x.gguf".into()],
+        ),
+        ("download-child-not-wired", vec![]),
+        ("not-on-this-os", vec![]),
+    ];
+    for (key, values) in cases {
+        assert!(KEYS.contains(&key), "CM3: {key} missing from checks::KEYS");
+        let r = Refusal { key, values };
+        assert_eq!(
+            Refusal::decode(&r.encode()),
+            Some(r.clone()),
+            "CM3: {key} decodes from its wire form"
+        );
+        assert_ne!(r.text(), key, "CM3: {key} has no text arm");
+    }
+}
+
 #[test]
 fn dw1_models_dir_not_writable_names_the_folder_and_the_account() {
     let r = refusal(

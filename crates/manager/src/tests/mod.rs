@@ -80,6 +80,10 @@ mod instance_profile_entries;
 // write that adds a download source when the write probe refuses. Every phase redirects the
 // data root, so each runs as an isolated test below.
 mod dw3_write_probe;
+// CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"): the
+// download verbs against a fake child. Every phase redirects the data root, so
+// each runs as an isolated test at the end of this file.
+mod cm3_download;
 
 // DW4 (ARCHITECTURE.md, "A download the instance cannot write", slice 4): the
 // warning of an instance whose download source the probe refuses. Each phase
@@ -2846,4 +2850,131 @@ fn ns2b_a_repeated_listen_in_bff_ini_answers_the_last_line() {
         "tests::ns2b_a_repeated_listen_in_bff_ini_answers_the_last_line",
         crate::tests::ns2b_components::ns2b_a_repeated_listen_in_bff_ini_answers_the_last_line_phase,
     )
+}
+
+// CM3 (ARCHITECTURE.md "An instance serves only its own model profiles", slice CM3).
+#[test]
+#[cfg(not(windows))]
+fn cm3_1_progress_is_reported_while_the_job_runs() {
+    isolated(
+        "tests::cm3_1_progress_is_reported_while_the_job_runs",
+        cm3_download::cm3_1_progress_is_reported_while_the_job_runs,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_2_a_second_job_is_refused_while_one_runs() {
+    isolated(
+        "tests::cm3_2_a_second_job_is_refused_while_one_runs",
+        cm3_download::cm3_2_a_second_job_is_refused_while_one_runs,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_3_success_places_the_files_and_the_profile_names_them() {
+    isolated(
+        "tests::cm3_3_success_places_the_files_and_the_profile_names_them",
+        cm3_download::cm3_3_success_places_the_files_and_the_profile_names_them,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_4_the_created_profile_has_mmproj_draft_and_spec_type() {
+    isolated(
+        "tests::cm3_4_the_created_profile_has_mmproj_draft_and_spec_type",
+        cm3_download::cm3_4_the_created_profile_has_mmproj_draft_and_spec_type,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_5_success_writes_the_origin_row_keyed_by_the_placed_file() {
+    isolated(
+        "tests::cm3_5_success_writes_the_origin_row_keyed_by_the_placed_file",
+        cm3_download::cm3_5_success_writes_the_origin_row_keyed_by_the_placed_file,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_6_a_path_outside_the_subfolders_creates_nothing() {
+    isolated(
+        "tests::cm3_6_a_path_outside_the_subfolders_creates_nothing",
+        cm3_download::cm3_6_a_path_outside_the_subfolders_creates_nothing,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_7_a_cancel_keeps_the_partial() {
+    isolated(
+        "tests::cm3_7_a_cancel_keeps_the_partial",
+        cm3_download::cm3_7_a_cancel_keeps_the_partial,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_8_a_discard_drops_a_stopped_jobs_partials() {
+    isolated(
+        "tests::cm3_8_a_discard_drops_a_stopped_jobs_partials",
+        cm3_download::cm3_8_a_discard_drops_a_stopped_jobs_partials,
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn cm3_9_on_windows_the_verbs_answer_not_on_this_os() {
+    isolated(
+        "tests::cm3_9_on_windows_the_verbs_answer_not_on_this_os",
+        cm3_download::cm3_9_on_windows_the_verbs_answer_not_on_this_os,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_10_a_result_with_a_newline_or_bracket_creates_nothing() {
+    isolated(
+        "tests::cm3_10_a_result_with_a_newline_or_bracket_creates_nothing",
+        cm3_download::cm3_10_a_result_with_a_newline_or_bracket_creates_nothing,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_11_a_failed_origin_write_creates_no_profile() {
+    isolated(
+        "tests::cm3_11_a_failed_origin_write_creates_no_profile",
+        cm3_download::cm3_11_a_failed_origin_write_creates_no_profile,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_12_a_start_with_no_child_wired_leaves_no_running_job() {
+    isolated(
+        "tests::cm3_12_a_start_with_no_child_wired_leaves_no_running_job",
+        cm3_download::cm3_12_a_start_with_no_child_wired_leaves_no_running_job,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_13_a_panicking_child_ends_its_job_and_frees_the_node() {
+    isolated(
+        "tests::cm3_13_a_panicking_child_ends_its_job_and_frees_the_node",
+        cm3_download::cm3_13_a_panicking_child_ends_its_job_and_frees_the_node,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start() {
+    isolated(
+        "tests::cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start",
+        cm3_download::cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start,
+    );
 }

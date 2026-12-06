@@ -87,6 +87,11 @@ pub const KEYS: &[&str] = &[
     "api-key-no-account",
     "no-id-space",
     "models-dir-not-writable",
+    "download-busy",
+    "download-running",
+    "download-placed-path-refused",
+    "download-child-not-wired",
+    "not-on-this-os",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -223,6 +228,13 @@ impl Refusal {
             "models-dir-not-writable" => {
                 strings::fill("models-dir-not-writable", &[&v(0), &v(1), &v(2), &v(3)])
             }
+            "download-busy" => strings::t("download-busy"),
+            "download-running" => strings::t("download-running"),
+            "download-placed-path-refused" => {
+                strings::fill("download-placed-path-refused", &[&v(0)])
+            }
+            "download-child-not-wired" => strings::t("download-child-not-wired"),
+            "not-on-this-os" => strings::t("not-on-this-os"),
             other => other.to_string(),
         }
     }

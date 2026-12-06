@@ -190,6 +190,11 @@ pub const CHILD_STATE_PREFIX: &str = "cmd_child_to_router:state:";
 pub const CHILD_EXIT_CMD: &str = "cmd_router_to_child:exit";
 /// The staging cache under ModelsDir (see the module header).
 pub const STAGING_DIR: &str = ".hf-staging";
+/// The staging folder of a job the manager runs, beside pai's
+/// [`STAGING_DIR`]: inside ModelsDir like it, so the move is a rename, and its
+/// own folder, so the manager drops a failed or cancelled job's partials
+/// without touching pai's staging (the manager names it `PARTIALS_DIR`).
+pub const PARTIALS_DIR: &str = ".pai-downloads";
 
 /// The file name a downloaded mmproj gets (pure), from the model's first
 /// shard's file name and the mmproj's Hugging Face file name: the model's
@@ -270,6 +275,12 @@ pub struct DownloadJob {
     pub sidecar: Option<Sidecar>,
     /// The ModelsDir the server reads (`server_cfg::models_dir`).
     pub models_dir: PathBuf,
+    /// Where the job stages its partials (the module header): pai's
+    /// [`STAGING_DIR`] for a job built with [`DownloadJob::new`], the manager's
+    /// [`PARTIALS_DIR`] for one built with [`DownloadJob::for_server`], so the
+    /// manager's discard drops a stopped job's partials and never pai's
+    /// (decision 2).
+    pub staging: PathBuf,
     pub token: Option<Token>,
     pub server_exe: PathBuf,
 }
@@ -312,14 +323,26 @@ impl DownloadJob {
     ) -> Result<DownloadJob, HfError> {
         let server_exe = crate::paths::llama_server_exe()
             .ok_or_else(|| HfError::MissingTool(strings::t("server-not-found-for-download")))?;
-        DownloadJob::for_server(
-            listing, index, mmproj, sidecar, models_dir, token, server_exe,
-        )
+        let mut job = DownloadJob::for_server(
+            listing,
+            index,
+            mmproj,
+            sidecar,
+            models_dir.clone(),
+            token,
+            server_exe,
+        )?;
+        // pai stages under its own folder; `for_server`'s jobs stage where the
+        // manager discards (CM3 D5).
+        job.staging = models_dir.join(STAGING_DIR);
+        Ok(job)
     }
 
     /// `new` with the child's executable given: a caller that found it
     /// elsewhere passes that, and the tests pass a stand-in, since no test
-    /// starts a child.
+    /// starts a child. The job stages in [`PARTIALS_DIR`], where the manager
+    /// drops a stopped job's partials (CM3 D5); `new` sets pai's own folder
+    /// over it.
     pub fn for_server(
         listing: &Listing,
         index: usize,
@@ -350,6 +373,7 @@ impl DownloadJob {
             mmproj: mmproj && candidate.mmproj.is_some(),
             candidate,
             sidecar,
+            staging: models_dir.join(PARTIALS_DIR),
             models_dir,
             token,
             server_exe,
@@ -432,8 +456,14 @@ impl DownloadJob {
         Ok(out)
     }
 
+    /// Where the job stages its partials (its `staging` field): the folder a
+    /// resume reads and, for the manager's jobs, the one it drops.
+    pub fn staging_dir(&self) -> PathBuf {
+        self.staging.clone()
+    }
+
     fn staging(&self) -> PathBuf {
-        self.models_dir.join(STAGING_DIR)
+        self.staging.clone()
     }
 }
 

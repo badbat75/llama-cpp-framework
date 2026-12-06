@@ -2203,6 +2203,13 @@ pub fn build_manager(
         super::service::INSTANCE_GROUP,
         super::write_probe::PROBE_BOUND,
     ))
+    // CM3: the download child, the manager's own executable run as the
+    // instance account with the same privilege drop as the probe, without a
+    // bound: a download runs as long as the transfer takes.
+    .with_download_child(super::download::DownloadSpawner::new(
+        std::env::current_exe().unwrap_or_default(),
+        super::service::INSTANCE_GROUP,
+    ))
 }
 
 /// The system-bus service: [`ManagerInterface`] over systemd and polkit
