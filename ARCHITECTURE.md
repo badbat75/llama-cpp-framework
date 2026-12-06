@@ -7548,7 +7548,7 @@ acting on the node before each run. Not built; it stays additive to A if wanted 
 Docs after AU2 and AU4: `AGENTS.md` "Key conventions" (the group beside `pai`), `docs/build-packaging.md`, `installer/AGENTS.md`,
 `crates/README.md` "Through the manager" (the third action and its verbs).
 
-## A download the instance cannot write (`PLAN.md` bugs, user 2026-12-06): designed 2026-12-06, not built
+## A download the instance cannot write (`PLAN.md` bugs, user 2026-12-06): designed 2026-12-06, built (DW1 ea9c5aee, DW2 d7a8d963, DW3 da686c83, DW4 c6ad4bde, DW4b 528444ba, DW5 9fee209e, DW6 2297869f, DW7 93687fb7; DW6b and DW6c planned in `PLAN.md`; Windows type-checked only)
 
 **The bug.** The instance on :8580 serves a model profile with `hf-repo` (Qwen4-35B-A3B). Its load answered 500, the journal
 reading `get_repo_commit: error: failed to write file: /mnt/data/llama.cpp/models--ggml-org--Qwen4-35B-A3B-GGUF/refs/main`, then
@@ -7690,8 +7690,12 @@ CLI.
 7. **DW7 (`pai-cli`).** `pai instance list` prints the warning under the row (a save's refusal already prints through the keyed text).
    Done when the fake manager's row with a warning prints that text.
 
-**Deploy check** (coordinator, after DW4's standing deploy, self-undoing, no GPU): `stat` of `/mnt/data/llama.cpp` and
-`sudo -u private-ai test -w` agree with `pai instance list` showing no warning; the journal shows no `probe-write` failure.
+**Deploy check** (coordinator, after DW4's standing deploy, self-undoing, no GPU): a real exclusive create and remove as the account,
+`sudo -u private-ai sh -c 'set -C; f=/mnt/data/llama.cpp/.pai-deploy-check-$$; : > "$f" && rm "$f"'` (or the engine's own download
+result on a load), agrees with `pai instance list` showing no warning; the journal shows no `probe-write` failure. Not `test -w`:
+it asks access(2), which on this node's ntfs3 mount with `acl` answered "not writable" for `/mnt/data/llama.cpp` (emiliano:pai
+`drwxrwxr-x`, `private-ai` in `pai`) while the probe's real create and the engine's earlier downloads there succeeded (seen
+2026-12-06; access(2) itself warns the answer can differ from the real call, [access(2)](https://man7.org/linux/man-pages/man2/access.2.html) NOTES).
 
 No drawn view changes: the probe is a child of the manager, no new component, port or account.
 
