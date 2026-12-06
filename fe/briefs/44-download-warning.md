@@ -117,6 +117,12 @@ Tests that change: none expected (fixtures without `warning` read as none, 44.2)
   and copy, the entry add and the instance's profile switch shows `api-other` until each page's refusal
   table knows the key. Recommended as **DW6b** (next): each table maps the key to
   `api-models-dir-not-writable` with the instance by name, shown as that page's alert, no field marked.
-  44.1 already gives it the text.
+  44.1 already gives it the text. Amended in the DW6b review: the folder is a path with few break
+  points, so each alert holding it breaks a long folder inside its box with no sideways scroll
+  ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow)). The Save bar's `p.save-alert` is an item of the
+  column flex `.save-messages` (`align-items: flex-start`), whose min-content stays at the longest
+  word under the body's `break-word`: it needs `overflow-wrap: anywhere` (measured: a 125-character
+  folder scrolled the page to 1432 px at 1280 and 1160 px at 320, none with it, in the three engines).
+  The form and section alerts are block `p`s and break as they are.
 - A link to the model profile, a "check again" button (Start or Restart is the check), the nav, the
   Instance profile pages, Windows.

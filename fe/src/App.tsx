@@ -890,6 +890,7 @@ function Page({
         onFilterText={onFilterText}
         sort={sort}
         onSort={onSort}
+        nameOf={nameOf}
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
       />

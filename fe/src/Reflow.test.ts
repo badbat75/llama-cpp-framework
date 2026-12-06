@@ -165,7 +165,7 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
   // these that sets it is a break no brief asked for.
   expect(
     sets('overflow-wrap'),
-    'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, the rest are unchanged',
+    'the rules that set overflow-wrap, each with its value: R1.1 adds body, R1.2 adds .notice, 12 section 3 adds .tile-facts dd, 15 section 10 R3 adds the chip span inside its 15em block, R5 adds the expanded pill and 15 section 11 D2 adds the option line, 16 17a review D1 adds the three cells of the Server profiles table, 16 17f2 review D2 adds the display name form’s hint, 21 TP3 adds the coverage line of a rule, brief 26 IP6a review R3 adds the heads and the Used by cell of the Instance profiles table, brief 26 IP6b review R7 adds the heads and cells of one instance profile’s Model profiles table, 24 A4b R5 adds the instance page’s address link, brief 44 DW6b adds the save alert, the rest are unchanged',
   ).toEqual(
     [
       'body = break-word',
@@ -250,6 +250,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 41, the designer's round 3 (fe/DESIGN.md 5.2 "Clash line"): the
       // clash line's value, a span.mono inside it, breaks anywhere at 320 px.
       '.field-elsewhere .mono = anywhere',
+      // Brief 44, slice DW6b (the DW6b defect, 2026-12-06): the save bar's
+      // refusal is a flex item of .save-messages, so a long folder in its words
+      // wraps inside the bar and does not scroll the page sideways (1.4.10).
+      '.save-alert = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))

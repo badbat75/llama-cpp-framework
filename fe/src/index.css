@@ -3223,6 +3223,7 @@ html:has(.save-bar) {
 .save-alert {
   color: var(--danger);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* The row of the bar's buttons (07-hearth-h5-shell.md H5c.7): it shrinks with

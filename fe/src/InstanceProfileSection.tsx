@@ -17,7 +17,7 @@ import { NotConvergedRows } from './NotConverged.tsx'
 import { useNames } from './names.ts'
 import { instanceProfileHref } from './route.ts'
 import { t } from './strings.ts'
-import { rowsOf, type NotConvergedRow } from './unfit.ts'
+import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
 
 /** A write's answer: the instances that run the new profile now, or the text of
  * the refusal and whether a Sign in belongs to it. */
@@ -26,8 +26,14 @@ type Written =
   | { ok: false; text: string; signIn: boolean }
 
 /** The refusal's text by its key (26.13, as 26.6): the instance profile that is
- * gone, the record's own refusals, and a 422 key the fe has no text for. */
-function refusalText(status: number, key: string, args: string[]): string {
+ * gone, the record's own refusals, and a 422 key the fe has no text for.
+ * `nameOf` names the instance a download warning's args carry (brief 44, DW6b). */
+function refusalText(
+  status: number,
+  key: string,
+  args: string[],
+  nameOf: (id: string) => string,
+): string {
   switch (key) {
     case 'no-instance-profile-named':
       return t('api-no-instance-profile-named', ...args)
@@ -48,13 +54,21 @@ function refusalText(status: number, key: string, args: string[]): string {
     // A 504 reached the manager: the write may have happened (16 17f.10).
     case 'client-timeout':
       return t('write-timeout')
+    // Brief 44 (DW6b): a switch that asks for a download the instance cannot
+    // write: the model profile, the instance by name, the folder, the account.
+    case 'models-dir-not-writable':
+      return reasonWords({ key, args }, nameOf)
     default:
       return status === 422 ? t('api-other', key) : t('request-failed')
   }
 }
 
 /** Writes the switch: `profile` is the id chosen. */
-async function writeSwitch(id: string, profile: string): Promise<Written> {
+async function writeSwitch(
+  id: string,
+  profile: string,
+  nameOf: (id: string) => string,
+): Promise<Written> {
   try {
     const reply = await call(
       `/api/instances/${encodeURIComponent(id)}/profile`,
@@ -84,7 +98,12 @@ async function writeSwitch(id: string, profile: string): Promise<Written> {
     const refusal = apiError(reply.body)
     return {
       ok: false,
-      text: refusalText(reply.status, refusal?.key ?? '', refusal?.args ?? []),
+      text: refusalText(
+        reply.status,
+        refusal?.key ?? '',
+        refusal?.args ?? [],
+        nameOf,
+      ),
       signIn: false,
     }
   } catch {
@@ -172,7 +191,7 @@ export function InstanceProfileSection({
     setAlert(null)
     setStatus('')
     setUnfit([])
-    const result = await writeSwitch(id, profile)
+    const result = await writeSwitch(id, profile, appNameOf)
     if (result.ok) {
       setChosen('')
       // Its own row is not shown: the status and the header's notice say it

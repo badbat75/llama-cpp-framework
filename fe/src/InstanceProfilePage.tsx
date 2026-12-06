@@ -55,7 +55,7 @@ import { SignInDialog } from './SignIn.tsx'
 import { LoadingText } from './Skeleton.tsx'
 import type { Session, SignedOut } from './session.ts'
 import { t } from './strings.ts'
-import { rowsOf, type NotConvergedRow } from './unfit.ts'
+import { reasonWords, rowsOf, type NotConvergedRow } from './unfit.ts'
 
 /** One model entry of the profile: its id, and how many placement keys it has
  *  (26.7's Placement column). */
@@ -967,6 +967,14 @@ function ModelSection({
           // The review: the 409 says the entry is on the manager after all, so
           // the read shows the file and the open form stops listing it.
           reread: true,
+        },
+        // Brief 44 (DW6b): a write that asks for a download the instance cannot
+        // write: the model profile, the instance by name, the folder, the
+        // account. The section's alert shows it; no field is marked.
+        'models-dir-not-writable': {
+          words: (args) =>
+            reasonWords({ key: 'models-dir-not-writable', args }, nameOf),
+          field: '',
         },
       },
     )

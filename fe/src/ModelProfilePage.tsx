@@ -126,7 +126,7 @@ import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
 import { deleteRow } from './RowDelete.tsx'
 import { RestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
-import type { NotConvergedRow } from './unfit.ts'
+import { reasonWords, type NotConvergedRow } from './unfit.ts'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
 import {
   applyEdits,
@@ -1011,6 +1011,10 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
             instance(args[1] ?? ''),
             ...args.slice(2),
           )
+        // Brief 44 (DW6b): a save that asks for a download the instance cannot
+        // write: the model profile, the instance by name, the folder, the account.
+        case 'models-dir-not-writable':
+          return reasonWords({ key, args }, instance)
         case 'tensor-split-format':
           return t('api-tensor-split-format', ...args)
         // Brief 22, IP5.7: the setting is the instance profile entry's, so the

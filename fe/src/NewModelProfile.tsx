@@ -17,6 +17,7 @@ import {
 } from './api.ts'
 import Dialog from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
+import { type NameOf } from './Instances.tsx'
 import {
   CreateField,
   ModelSourceFields,
@@ -30,34 +31,42 @@ import type { Session } from './session.ts'
 import { copyOptions } from './StartFrom.tsx'
 import SignIn from './SignIn.tsx'
 import { t } from './strings.ts'
+import { reasonWords } from './unfit.ts'
 
 /* ── The New model profile form (brief 22, slice 22C1) ─────────────────── */
 
 /** The create answers with the words of its own keys; each key is one literal
- * t() call, as every page's table is. The field a refusal marks is the one the
- * reply names, except the taken name: the manager's 409 names no field and it
- * is Name's (22 C.6). */
-const CREATE_REFUSALS: RefusalTable = {
-  text: (key, args) => {
-    switch (key) {
-      case 'invalid-model-profile-id':
-        return t('api-invalid-model-profile-id', ...args)
-      case 'model-profile-name-taken':
-        return t('api-model-profile-name-taken', ...args)
-      case 'no-model-profile-named':
-        return t('api-no-model-profile-named', ...args)
-      case 'comment-markers':
-        return t('api-comment-markers', ...args)
-      case 'model-profile-no-model':
-        return t('api-model-profile-no-model', ...args)
-      // 28 V2b.6: the name is changed with the pencil, never as a setting.
-      case 'model-profile-name-key':
-        return t('api-model-profile-name-key', ...args)
-      default:
-        return undefined
-    }
-  },
-  field: (key) => (key === 'model-profile-name-taken' ? 'id' : undefined),
+ * t() call, as every page's table is, but the download warning's (brief 44,
+ * DW6b), whose `reasonWords` fills with the instance by name. The field a
+ * refusal marks is the one the reply names, except the taken name: the
+ * manager's 409 names no field and it is Name's (22 C.6). */
+function createRefusals(nameOf: NameOf): RefusalTable {
+  return {
+    text: (key, args) => {
+      switch (key) {
+        case 'invalid-model-profile-id':
+          return t('api-invalid-model-profile-id', ...args)
+        case 'model-profile-name-taken':
+          return t('api-model-profile-name-taken', ...args)
+        case 'no-model-profile-named':
+          return t('api-no-model-profile-named', ...args)
+        case 'comment-markers':
+          return t('api-comment-markers', ...args)
+        case 'model-profile-no-model':
+          return t('api-model-profile-no-model', ...args)
+        // 28 V2b.6: the name is changed with the pencil, never as a setting.
+        case 'model-profile-name-key':
+          return t('api-model-profile-name-key', ...args)
+        // Brief 44 (DW6b): a create that asks for a download the instance cannot
+        // write: the model profile, the instance by name, the folder, the account.
+        case 'models-dir-not-writable':
+          return reasonWords({ key, args }, nameOf)
+        default:
+          return undefined
+      }
+    },
+    field: (key) => (key === 'model-profile-name-taken' ? 'id' : undefined),
+  }
 }
 
 /**
@@ -67,10 +76,14 @@ const CREATE_REFUSALS: RefusalTable = {
  */
 export function NewProfile({
   rows,
+  nameOf,
   onRenewed,
   onRefresh,
 }: {
   rows: ModelProfile[]
+  /** The name of an instance by its id, for the download warning's words
+   * (brief 44, DW6b). */
+  nameOf: NameOf
   onRenewed: (session: Session) => boolean
   onRefresh: () => void
 }) {
@@ -104,6 +117,7 @@ export function NewProfile({
       {open && (
         <NewProfileForm
           rows={rows}
+          nameOf={nameOf}
           sendingRef={sendingRef}
           onClose={close}
           onRenewed={onRenewed}
@@ -122,12 +136,16 @@ export function NewProfile({
  */
 function NewProfileForm({
   rows,
+  nameOf,
   sendingRef,
   onClose,
   onRenewed,
   onRefresh,
 }: {
   rows: ModelProfile[]
+  /** The name of an instance by its id, for the download warning's words
+   * (brief 44, DW6b). */
+  nameOf: NameOf
   /** Set while the POST runs, read by the close (17b review R1). */
   sendingRef: { current: boolean }
   onClose: () => void
@@ -332,7 +350,7 @@ function NewProfileForm({
       onRefresh()
       return
     }
-    const refusal = refusalOf(reply.body, CREATE_REFUSALS)
+    const refusal = refusalOf(reply.body, createRefusals(nameOf))
     // The name is changed with the pencil, so its refusal marks no field (28 V2b.6).
     const field = key === 'model-profile-name-key' ? undefined : refusal?.field
     // The field the reply names, as this form's own key: the two Hugging Face

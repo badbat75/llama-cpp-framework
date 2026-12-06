@@ -20,6 +20,7 @@ import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import Dialog from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
+import { type NameOf } from './Instances.tsx'
 import { NewProfile } from './NewModelProfile.tsx'
 import { useNames, type NamesView } from './names.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
@@ -160,6 +161,7 @@ export default function ModelProfiles({
   onFilterText,
   sort,
   onSort,
+  nameOf,
   onSignedOut,
   onRenewed,
 }: {
@@ -169,6 +171,9 @@ export default function ModelProfiles({
   /** The sort kept by the shell for the tab's life, as the filter is (U17c). */
   sort: Sort | null
   onSort: (sort: Sort | null) => void
+  /** The name of an instance by its id, for the create form's download warning
+   * (brief 44, DW6b). */
+  nameOf: NameOf
   onSignedOut: (reason: SignedOut) => void
   onRenewed: (session: Session) => boolean
 }) {
@@ -239,7 +244,12 @@ export default function ModelProfiles({
           onReadAgain={readAgain}
         />
         {Array.isArray(answer) && (
-          <NewProfile rows={answer} onRenewed={onRenewed} onRefresh={refresh} />
+          <NewProfile
+            rows={answer}
+            nameOf={nameOf}
+            onRenewed={onRenewed}
+            onRefresh={refresh}
+          />
         )}
       </section>
     </>
