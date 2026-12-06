@@ -1367,3 +1367,67 @@ fn parallel_of_reads_models_ini_on_direct() {
     let got = crate::server_control::fake::scoped(Backend::Direct, || parallel_of(&profile));
     assert_eq!(got, Ok(Some(3)));
 }
+
+// ── Bug (2026-12-06): the fit comment stays when its unset `fit` line is dropped ──
+
+/// A model-key save under the manager drops the `fit` line the file's section did
+/// not carry (`without_unset_fit`). The comment that introduces `fit` ("Always
+/// written: ...") describes that line, so it goes with it: the saved section has
+/// no "Always written" claim for a key that is not there.
+#[test]
+fn placement_an_unset_fit_drops_its_comment_too() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = placement_fake(&log);
+    let files = c.files.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Qwen", "spec-draft-n-max", "8").expect("the model key is written")
+    });
+    let written = files
+        .lock()
+        .unwrap()
+        .get("models.ini")
+        .cloned()
+        .expect("models.ini is written");
+    assert!(
+        !emits(&written, "fit"),
+        "the unset fit line is dropped: {written}"
+    );
+    assert!(
+        !written.contains("Always written"),
+        "the comment of a dropped fit line goes with it: {written}"
+    );
+    assert!(
+        !written.contains("; fit = on lets llama.cpp"),
+        "the fit comment's first line goes with it: {written}"
+    );
+}
+
+/// The other half: a `fit` the file already carries stays, and its comment with it.
+#[test]
+fn placement_a_set_fit_keeps_its_line_and_comment() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = placement_fake(&log).with_file(
+        "models.ini",
+        "[Qwen]\nmodel = /models/Qwen.gguf\nfit = on\nspec-draft-n-max = 6\n",
+    );
+    let files = c.files.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Qwen", "spec-draft-n-max", "8").expect("the model key is written")
+    });
+    let written = files
+        .lock()
+        .unwrap()
+        .get("models.ini")
+        .cloned()
+        .expect("models.ini is written");
+    assert!(
+        emits(&written, "fit") && written.contains("fit = on"),
+        "the fit the file carried stays: {written}"
+    );
+    assert!(
+        written.contains("; fit = on lets llama.cpp") && written.contains("Always written"),
+        "its comment stays with it: {written}"
+    );
+}

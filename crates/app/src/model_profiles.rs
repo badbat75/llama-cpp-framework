@@ -1571,15 +1571,27 @@ pub(crate) fn validate_for_save(model_profile: &ModelProfile) -> io::Result<()> 
     Ok(())
 }
 
+/// The comment block `render_section` writes before the `fit` line:
+/// `without_unset_fit` drops the block with the line under the manager, so a
+/// section without the key carries no "Always written" claim.
+const FIT_COMMENT: &str = concat!(
+    "; fit = on lets llama.cpp shrink the arguments left unset (layers, context)\r\n",
+    "; to fit device memory. Always written: llama.cpp's own default is on, and\r\n",
+    "; an omitted n-gpu-layers here means every layer, which the fit would cut.\r\n",
+);
+
 /// Under the manager `models.ini` refuses a placement key (`checks::model_profile_placement`),
 /// and the placement is the instance profile's entry. `fit` is the one key `render_section`
 /// writes whatever the profile holds, so a section the file had without it would gain a
-/// refused line: that line is left out. A `fit` the file already carried stays, as it was.
+/// refused line: that line is left out, together with the comment block introducing it
+/// (`FIT_COMMENT`), which claims the key is "Always written". A `fit` the file already
+/// carried stays, as it was, comment and all.
 fn without_unset_fit(body: &str, text: &str, id: &str) -> String {
     if ini::section_keys(text, id).iter().any(|(k, _)| k == "fit") {
         return body.to_string();
     }
-    ini::text::remove_key(body, id, "fit")
+    let body = ini::text::remove_key(body, id, "fit");
+    body.replace(FIT_COMMENT, "")
 }
 
 /// A refusal of `pai_core::checks` as the error a save returns, its text in
@@ -2197,9 +2209,7 @@ pub fn render_section(p: &ModelProfile) -> String {
     );
     out.push_str("; auto (llama.cpp's default: mmap unless a device can't).\r\n");
     emit_str(&mut out, "load-mode", &p.load_mode);
-    out.push_str("; fit = on lets llama.cpp shrink the arguments left unset (layers, context)\r\n");
-    out.push_str("; to fit device memory. Always written: llama.cpp's own default is on, and\r\n");
-    out.push_str("; an omitted n-gpu-layers here means every layer, which the fit would cut.\r\n");
+    out.push_str(FIT_COMMENT);
     out.push_str(&format!("fit = {}\r\n", if p.fit { "on" } else { "off" }));
     out.push_str("; fit-ctx = the smallest context the fit may cut down to (omit = 4096);\r\n");
     out.push_str("; fit-target = MiB the fit leaves free per device, one value or a list in\r\n");
