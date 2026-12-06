@@ -73,6 +73,26 @@ impl Endpoint {
     ) -> Result<Response, String> {
         request_host(&self.host, self.port, method, path, body, timeout)
     }
+
+    /// `request` bounded by SILENCE: it fails with `Failure::TimedOut` when no
+    /// byte arrives for `idle`, and a reply that keeps coming is read to its end
+    /// however long it takes. Same connect and same reply as `request`.
+    pub fn request_idle(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&str>,
+        idle: Duration,
+    ) -> Result<Response, Failure> {
+        exchange(
+            &self.host,
+            self.port,
+            method,
+            path,
+            body,
+            Bound::Silence(idle),
+        )
+    }
 }
 
 pub struct Response {
@@ -106,13 +126,36 @@ pub fn request_host(
     body: Option<&str>,
     timeout: Duration,
 ) -> Result<Response, String> {
-    let deadline = Instant::now() + timeout;
-    let connect = CONNECT_TIMEOUT.min(remaining(deadline).ok_or_else(timed_out)?);
+    exchange(
+        host,
+        port,
+        method,
+        path,
+        body,
+        Bound::Deadline(Instant::now() + timeout),
+    )
+    .map_err(|f| match f {
+        Failure::TimedOut => strings::t("request-timed-out"),
+        Failure::Other(e) => e,
+    })
+}
+
+/// The one exchange both bounds share: connect, write, read the reply to its
+/// end. `bound` says what the socket waits for at each step.
+fn exchange(
+    host: &str,
+    port: u16,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    bound: Bound,
+) -> Result<Response, Failure> {
+    let connect = CONNECT_TIMEOUT.min(bound.left().ok_or(Failure::TimedOut)?);
     let mut stream = connect_host(host, port, connect)
-        .map_err(|e| strings::fill("cannot-reach-server", &[&port, &e]))?;
+        .map_err(|e| Failure::Other(strings::fill("cannot-reach-server", &[&port, &e])))?;
     stream
-        .set_write_timeout(Some(remaining(deadline).ok_or_else(timed_out)?))
-        .map_err(err_str)?;
+        .set_write_timeout(Some(bound.left().ok_or(Failure::TimedOut)?))
+        .map_err(Failure::io)?;
 
     let payload = body.unwrap_or("");
     // The `Host:` header of an IPv6 address carries brackets (the URL form of
@@ -132,8 +175,8 @@ pub fn request_host(
         payload.len()
     );
     req.push_str(payload);
-    stream.write_all(req.as_bytes()).map_err(err_str)?;
-    stream.flush().map_err(err_str)?;
+    stream.write_all(req.as_bytes()).map_err(Failure::io)?;
+    stream.flush().map_err(Failure::io)?;
 
     // The body is read in a loop, never with `read_to_end`: that gives the whole
     // body ONE read timeout, so a server that drips an answer byte by byte is
@@ -143,8 +186,8 @@ pub fn request_host(
     let mut buf = [0u8; 8 * 1024];
     loop {
         stream
-            .set_read_timeout(Some(remaining(deadline).ok_or_else(timed_out)?))
-            .map_err(err_str)?;
+            .set_read_timeout(Some(bound.left().ok_or(Failure::TimedOut)?))
+            .map_err(Failure::io)?;
         match stream.read(&mut buf) {
             // The server has answered all it has: `Connection: close` means its
             // side ends the body.
@@ -154,12 +197,12 @@ pub fn request_host(
                 // The read was cut short by something that is not the deadline;
                 // the timeout set above still bounds the loop.
                 ReadStep::Retry => continue,
-                ReadStep::TimedOut => return Err(timed_out()),
-                ReadStep::Fail => return Err(err_str(e)),
+                ReadStep::TimedOut => return Err(Failure::TimedOut),
+                ReadStep::Fail => return Err(Failure::io(e)),
             },
         }
     }
-    parse_response(&String::from_utf8_lossy(&raw))
+    parse_response(&String::from_utf8_lossy(&raw)).map_err(Failure::Other)
 }
 
 /// The dial of one request: every address `host` names, tried in order, each
@@ -208,13 +251,37 @@ fn read_error_step(kind: std::io::ErrorKind) -> ReadStep {
     }
 }
 
-/// The report for a request whose deadline passed before the answer arrived.
-fn timed_out() -> String {
-    strings::t("request-timed-out")
+/// Why a request failed: its bound ran out, or something else went wrong.
+#[derive(Debug)]
+pub enum Failure {
+    /// The deadline passed, or the engine was silent for the whole idle bound.
+    TimedOut,
+    /// Any other failure, as its report.
+    Other(String),
 }
 
-fn err_str(e: std::io::Error) -> String {
-    e.to_string()
+impl Failure {
+    fn io(e: std::io::Error) -> Self {
+        Failure::Other(e.to_string())
+    }
+}
+
+/// What bounds one request: `Deadline` is the whole request's clock, `Silence`
+/// the longest gap between two bytes (every byte restarts it).
+#[derive(Clone, Copy)]
+enum Bound {
+    Deadline(Instant),
+    Silence(Duration),
+}
+
+impl Bound {
+    /// What the next socket step may wait for, `None` once a deadline is spent.
+    fn left(self) -> Option<Duration> {
+        match self {
+            Bound::Deadline(at) => remaining(at),
+            Bound::Silence(idle) => Some(idle),
+        }
+    }
 }
 
 /// Split a raw HTTP response into its status code and decoded body.
@@ -538,6 +605,93 @@ mod tests {
                 want,
                 "the record's hostname {hostname:?} is dialled as {want:?}"
             );
+        }
+    }
+
+    /// The silence bound of `request_idle` under test, and the upper bound on the
+    /// test's wait for the call to return (a correct call returns within `IDLE_BOUND`).
+    const IDLE_BOUND: Duration = Duration::from_millis(300);
+    const WAIT_BOUND: Duration = Duration::from_secs(10);
+
+    /// Calls `request_idle` on its own thread and waits at most `WAIT_BOUND` for it,
+    /// so a bound that never fires fails the test instead of hanging it.
+    fn request_idle_bounded(port: u16, idle: Duration) -> Result<super::Response, super::Failure> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let ep = super::Endpoint {
+                host: "127.0.0.1".into(),
+                port,
+            };
+            let _ = tx.send(ep.request_idle("POST", "/v1/chat/completions", Some("{}"), idle));
+        });
+        rx.recv_timeout(WAIT_BOUND)
+            .expect("request_idle returns within its idle bound")
+    }
+
+    /// A loopback listener that reads one request and then keeps the socket open
+    /// without a byte. The returned sender keeps the listener alive until dropped.
+    fn silent_after_request_listener() -> (u16, std::sync::mpsc::Sender<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let port = listener.local_addr().expect("the port").port();
+        let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _addr)) = listener.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let _ = hold_rx.recv();
+            }
+        });
+        (port, hold_tx)
+    }
+
+    /// A loopback listener that answers the 5-byte body "hello" one byte every
+    /// 150 ms: 750 ms in all, longer than `IDLE_BOUND`, never a silence longer than it.
+    fn hello_trickle_listener() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let port = listener.local_addr().expect("the port").port();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _addr)) = listener.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
+                );
+                for byte in b"hello" {
+                    std::thread::sleep(Duration::from_millis(150));
+                    if stream.write_all(&[*byte]).is_err() || stream.flush().is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn idle_bound_fails_a_silent_engine_with_timed_out() {
+        // No byte for the whole idle bound: the request fails as `TimedOut`, the
+        // kind the warm-up and the repetitions map to "no answer".
+        let (port, _hold) = silent_after_request_listener();
+        match request_idle_bounded(port, IDLE_BOUND) {
+            Err(super::Failure::TimedOut) => {}
+            Err(super::Failure::Other(e)) => {
+                panic!("silence must fail as TimedOut, got Other({e:?})")
+            }
+            Ok(r) => panic!("silence must fail the request, got status {}", r.status),
+        }
+    }
+
+    #[test]
+    fn idle_bound_keeps_a_slow_engine_that_keeps_talking() {
+        // The reply runs past the idle bound in all, but never goes silent for it:
+        // it is read to its end.
+        let port = hello_trickle_listener();
+        match request_idle_bounded(port, IDLE_BOUND) {
+            Ok(r) => assert_eq!(
+                r.body, "hello",
+                "a reply that keeps coming must be read to its end"
+            ),
+            Err(f) => panic!("a reply that keeps coming must not be failed: {f:?}"),
         }
     }
 }

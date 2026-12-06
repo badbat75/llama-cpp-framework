@@ -51,6 +51,11 @@ use crate::{http, model_profiles, paths, proc, runstate, server_cfg};
 /// reported as a timeout.
 const LIVE_TIMEOUT: Duration = Duration::from_secs(900);
 
+/// The silence the warm-up may keep before the engine counts as hung. The warm-up
+/// is a tiny request whose wait is the model's load: a cold load of a large model
+/// can be silent for minutes, so this bound is long.
+const WARMUP_IDLE: Duration = Duration::from_secs(600);
+
 /// How often the synthetic runner looks up from the output pipe to notice a
 /// cancel. Short enough to feel immediate, long enough not to spin.
 const CANCEL_POLL: Duration = Duration::from_millis(200);
@@ -527,11 +532,14 @@ fn run_live(
             "loading-warm-up",
             &[&model_profile.name],
         )));
-        // Discarded on purpose, INCLUDING its error: a router that cannot warm
-        // the model will fail the first real repetition too, with a message
-        // about the actual request rather than about a warm-up.
+        // Discarded on purpose, its answer and its errors too (see `warm_up_outcome`):
+        // a router that cannot warm the model will fail the first real repetition
+        // too, with a message about the actual request rather than about a warm-up.
         let warm = warmup_body(&model_profile.name);
-        let _ = ep.request("POST", super::LIVE_PATH, Some(&warm), LIVE_TIMEOUT);
+        warm_up_outcome(
+            ep.request_idle("POST", super::LIVE_PATH, Some(&warm), WARMUP_IDLE),
+            WARMUP_IDLE,
+        )?;
 
         if plan.concurrency != super::Concurrency::Single {
             run_concurrent(run, &ep, model_profile, &plan, cancel, emit)?;
@@ -1195,3 +1203,26 @@ fn run_one(
     }
     Ok(())
 }
+
+/// The report of an engine silent for `idle`.
+fn no_answer(idle: Duration) -> String {
+    strings::fill("bench-engine-no-answer", &[&idle.as_secs()])
+}
+
+/// What the warm-up's request means for the leg. Its answer is discarded whatever
+/// its status, and so is every failure but a silence: a router that cannot warm
+/// the model fails the first repetition with a message about the real request. A
+/// silent engine is hung, not slow, and fails the leg here.
+pub(crate) fn warm_up_outcome(
+    r: Result<http::Response, http::Failure>,
+    idle: Duration,
+) -> Result<(), String> {
+    match r {
+        Err(http::Failure::TimedOut) => Err(no_answer(idle)),
+        Err(http::Failure::Other(_)) | Ok(_) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+#[path = "exec_tests.rs"]
+mod tests;
