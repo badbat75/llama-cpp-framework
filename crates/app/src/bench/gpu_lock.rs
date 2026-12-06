@@ -163,6 +163,17 @@ mod tests {
         let second = open_at(&file).unwrap();
         assert!(matches!(second.try_lock(), Err(TryLockError::WouldBlock)));
         drop(first);
-        assert!(second.try_lock().is_ok());
+        // The release is awaited, not expected at once: a child that another test
+        // of this binary spawns while `first` is open keeps the file description,
+        // and with it the flock, until the child execs (std opens with O_CLOEXEC).
+        // The bound is far above that window, so a drop that never releases still fails.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while second.try_lock().is_err() {
+            assert!(
+                Instant::now() < deadline,
+                "the lock is still held 5 s after its holder dropped it"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

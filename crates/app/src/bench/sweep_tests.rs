@@ -1281,3 +1281,89 @@ fn concurrency_scenarios_read_the_entry_parallel_under_the_manager() {
         "the entry says one slot: no concurrent scenario"
     );
 }
+
+// ── parallel_of: the entry's `parallel` under the manager (guards) ──────
+
+/// The fake of the manager with `prof` listing `Qwen` (the entry holds
+/// `keys`) and models.ini with no `parallel`: the only `parallel` a test
+/// can see is the entry's.
+fn parallel_fake(
+    log: &crate::server_control::fake::Log,
+    keys: &[(&str, &str)],
+) -> crate::server_control::fake::FakeClient {
+    use crate::server_control::fake::FakeClient;
+    use pai_core::client::InstanceState;
+    let mut c = FakeClient::new(log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file(
+            "models.ini",
+            "[Qwen]\nmodel = /models/Qwen.gguf\n[Other]\nmodel = /models/Other.gguf\n",
+        )
+        .with_profile_entry_keys("prof", "default", "Qwen", keys);
+    c.instances[0].instance_profile = Some("prof".into());
+    c
+}
+
+/// An entry `[prof/Qwen]` with `parallel = 3` gives 3 although models.ini has
+/// none: the value the concurrency scenarios are sized by.
+#[test]
+fn parallel_of_reads_the_entry_parallel_when_models_ini_has_none() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = parallel_fake(&log, &[("parallel", "3")]);
+    let got = fake::scoped(fake::backend(c), || {
+        let profile = load_one("Qwen")?;
+        parallel_of(&profile)
+    });
+    assert_eq!(got, Ok(Some(3)));
+}
+
+/// An entry without `parallel` gives None (llama-server's auto), not the
+/// models.ini value: here models.ini has none either.
+#[test]
+fn parallel_of_is_none_when_the_entry_has_no_parallel() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = parallel_fake(&log, &[("n-gpu-layers", "20")]);
+    let got = fake::scoped(fake::backend(c), || {
+        let profile = load_one("Qwen")?;
+        parallel_of(&profile)
+    });
+    assert_eq!(got, Ok(None));
+}
+
+/// A model the instance profile does not list is the keyed
+/// `no-instance-profile-model`, not a silent None from models.ini.
+#[test]
+fn parallel_of_refuses_a_model_the_instance_profile_does_not_list() {
+    use crate::server_control::fake;
+    let log = fake::log();
+    let c = parallel_fake(&log, &[("parallel", "3")]);
+    let got = fake::scoped(fake::backend(c), || {
+        let profile = load_one("Other")?;
+        parallel_of(&profile)
+    });
+    let err = got.expect_err("Other has no entry in prof");
+    assert!(
+        err.contains(&strings::fill(
+            "no-instance-profile-model",
+            &[&"prof", &"Other"]
+        )),
+        "{err}"
+    );
+}
+
+/// On `Direct` (macOS) `parallel` is the model profile's own field, read from
+/// models.ini; no instance profile is asked.
+#[test]
+fn parallel_of_reads_models_ini_on_direct() {
+    use crate::server_control::Backend;
+    let profile = model_profiles::ModelProfile {
+        id: "Qwen".into(),
+        name: "Qwen".into(),
+        parallel: Some(3),
+        ..Default::default()
+    };
+    let got = crate::server_control::fake::scoped(Backend::Direct, || parallel_of(&profile));
+    assert_eq!(got, Ok(Some(3)));
+}

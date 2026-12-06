@@ -67,3 +67,58 @@ fn repetition_deadline_grows_with_max_tokens() {
         live_timeout(&small)
     );
 }
+
+/// A live concurrent scenario on a model whose entry sets `parallel = 1`
+/// refuses before any request, and names the value it read: the entry's
+/// (the setting), not "the model profile", which under the manager is not
+/// where `parallel` lives.
+#[test]
+fn concurrency_refusal_names_the_setting_it_read() {
+    use crate::bench::{Concurrency, Plan, RunMeta};
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    use std::sync::{atomic::AtomicBool, Arc};
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n")
+        .with_profile_entry_keys("prof", "default", "Qwen", &[("parallel", "1")]);
+    c.instances[0].instance_profile = Some("prof".into());
+    let profile = crate::model_profiles::ModelProfile {
+        id: "Qwen".into(),
+        name: "Qwen".into(),
+        ..Default::default()
+    };
+    let plan = Plan {
+        concurrency: Concurrency::Prefill,
+        ..Plan::default()
+    };
+    let mut run = super::Run {
+        plan: plan.clone(),
+        meta: RunMeta::default(),
+        points: Vec::new(),
+        flash_attn: Default::default(),
+        rec: None,
+        resolved: Vec::new(),
+    };
+    let ep = http::Endpoint {
+        host: "127.0.0.1".into(),
+        port: 9,
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let err = fake::scoped(fake::backend(c), || {
+        super::run_concurrent(
+            &mut run,
+            &ep,
+            &profile,
+            &plan,
+            &cancel,
+            &|_: super::Event| {},
+        )
+    })
+    .expect_err("one slot cannot run a concurrent scenario");
+    assert_eq!(
+        err,
+        "Qwen: --concurrency prefill needs parallel >= 2, the setting is 1"
+    );
+}
