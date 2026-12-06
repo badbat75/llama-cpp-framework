@@ -116,7 +116,7 @@ systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Sett
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
-(17, the entry save refusing a cleared key, closed 2026-12-03) 18 (the download refusing the engine's first state), then
+(17, the entry save refusing a cleared key, closed 2026-12-03; 18, the download refusing the engine's first state, closed 2026-12-06) then
 the bench leg that waits forever on a hung engine (2026-12-06: at ctx-size 532480 Qwen4's llama-server hit `Hip error: 'out of memory'` in hipBLASLt on its first request and hung without exiting; `pai bench run`'s warm-up waited about 10 minutes until interrupted): bound the warm-up and each repetition's wait, failing the leg with a keyed reason that points at the engine's log. Then the bench's nits after the concurrency fix (2026-12-06): `concurrency-needs-parallel` in cli.toml still says "the model profile has {2}" though under the manager the value is the entry's (reviewer's wording: "{0}: --concurrency {1} needs parallel >= 2, the setting is {2}"); a unit test of `sweep::parallel_of` (entry with and without `parallel`, an unlisted model, Direct); and a `pai` save (a sweep's included) rewriting a hand-written models.ini section into pai's commented layout, same keys, other order. Then the Read again focus race (tester, 2026-12-06, found while fixing the focus flakes): `fe/src/Settings.tsx` sets its `refocus` flag in the Read again click and its `[read]` effect consumes it on any run, so an earlier commit's effect still pending when the click renders clears it and the focus is never moved after the new read (about a frame in a browser, seconds in jsdom); consume it only for the read that answers the click, with a test that clicks before the earlier effect flushed; the same check for `arrived()` in `fe/src/test/bff.ts` (22 callers, a bare waitFor) and the HfConnect33 cancel and NodeLink34 NL.6 tests, which got only the bounded re-render. Then the ROCm profiler that cannot attach (user, 2026-12-06: server profile 180f7be5 has `RocprofAttach = true`, so the instance on :8580 exports `ROCP_TOOL_ATTACH=1`, and every start logs `failed to load a library containing 'rocprofiler_attach_set_api_table'. Tried: librocprofiler-sdk-attach.so` and `Proxy queues for attachment are enabled, but the attach library was not found`): the `llama.cpp-rocm` package bundles `librocprofiler-register.so.0` in `/usr/lib/private-ai/lib` but not the rocprofiler-sdk attach libraries (`librocprofiler-sdk-attach.so*`, `librocprofiler-sdk-rocattach.so*`, in the TheRock dist's `lib\`), so `rocprofv3 --attach` can never trace the server. Bundle them (with their licence) in the ROCm package on Linux and Windows, and check what else `rocprofv3 --attach` needs of the target (ptrace rights over the instance account: unverified); installing it is a llama.cpp package, so it needs the user's go-ahead. Then the Hugging Face model the instance cannot download (user, 2026-12-06: the instance on :8580 with Qwen4-35B-A3B from a repo answered 500; its log: `get_repo_commit: error: failed to write file: /mnt/data/llama.cpp/models--ggml-org--Qwen4-35B-A3B-GGUF/refs/main`, then `failed to load model ''`: llama.cpp downloads into the node's models folder, here an ntfs3 mount owned by uid 1000 with umask 022, which the instance account `private-ai` cannot write; the user remounts it group `pai` writable). The framework saved the repo source and only the load failed, with an obscure error: a model profile save with a Hugging Face source (and the manager's render) should check that the instance account can write the node's models folder and refuse with a keyed reason naming the folder, and the instance page should show the load failure's cause; needs the architect (where the check runs: the manager knows the account and the folder). Also seen there: `llama_params_fit is not implemented for SPLIT_MODE_TENSOR`, a warning, not the cause, then
 the stop that hangs until SIGKILL (step 1, "A stop that hangs"; also the 2.99.2 order's item 3, before
 UL0's deploy); designed 2026-12-02 in ARCHITECTURE.md "Amendment: a stop that ends after
@@ -169,26 +169,6 @@ to creating, copying and deleting model profiles and adding or removing a model 
 (design amended 0d0d5a45); no lease for now; agents tune copies of model profiles and delete only what they created (a working rule, not enforced by the manager); agents keep the account's `pai` file rights over the models folder.
 
 Done when AU1 to AU5 pass their tests and the deploy check passes on this node.
-
-### 18. `pai model-profile download` refuses the engine's first state
-
-Built 2026-12-02: the cause was the child's role variable, not the state order. llama.cpp v1.1.0
-reads `LLAMA_SERVER_CHILD_ROLE` (`tools/server/server-common.h:800`), and `hf.rs` still set the
-retired `LLAMA_SERVER_CHILD_MODE`, so the download child started as an instance and reported
-`loading`. Open until the framework is deployed and a real download (the user's IQ4_NL of
-Inkling-2-Mini, on the user's word) creates its model profile.
-
-Found 2026-11-29, the user asking for the IQ4_NL quantization of Inkling-2-Mini: the command answers
-`llama-server download protocol error: unexpected child state 'loading'` before a byte, and no model
-profile is created. The installed engine (v1.1.0, build 12774) sends
-`cmd_child_to_router:state:{"state":"loading","payload":{"stages":["text_model"],...}}` first and the
-download state after it; `crates/app/src/hf.rs:1032` requires `state == "downloading"`, and
-`hf_tests.rs:1270` pins `loading` as an error, so the test changes with the fix. The engine's order is
-the protocol now: read `loading` as progress and keep reading until `downloading`, or skip a state the
-command does not know.
-
-Done when `pai model-profile download` fetches a quantization and creates its model profile against
-the installed engine, pinned by a test.
 
 ### 1. Run llama-server as a service under `private-ai-manager`
 
