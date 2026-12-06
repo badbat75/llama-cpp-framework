@@ -118,6 +118,10 @@ export function Notes({ setting }: { setting: Setting }) {
 /** The read's outcome: the body the page checked, or the one of two failures. */
 type Read<T> = { body: T } | { unavailable: boolean }
 
+/** A read's answer with the id of the read that produced it: the id tells the
+ * focus effect which answer a Read again click asked for. */
+type Answer<T> = { id: number; result: Read<T> }
+
 async function readPage<T>(
   check: (body: unknown) => T | null,
   onSignedOut: (reason: SignedOut) => void,
@@ -158,23 +162,29 @@ export function SettingsPage<T>({
   children: (body: T) => ReactNode
 }) {
   // undefined while the read is open.
-  const [read, setRead] = useState<Read<T> | undefined>(undefined)
+  const [read, setRead] = useState<Answer<T> | undefined>(undefined)
   const live = useRef(true)
   const box = useRef<HTMLDivElement>(null)
-  // Set by Read again: its button is gone while the read is open, so the focus
-  // is placed when the answer lands.
-  const refocus = useRef(false)
+  // The id of the read a Read again click started (0 when no click asked for
+  // one): its button is gone while the read is open, so the focus is placed
+  // when that answer lands, and no other read takes the flag.
+  const refocus = useRef(0)
+  const nextId = useRef(0)
 
+  /** Starts one read, answers it with its id; returns the id. */
   const load = () => {
+    const id = ++nextId.current
     void readPage(check, onSignedOut).then((r) => {
-      if (live.current && r !== null) setRead(r)
+      if (live.current && r !== null) setRead({ id, result: r })
     })
+    return id
   }
 
   useEffect(() => {
     live.current = true
+    const id = ++nextId.current
     void readPage(check, onSignedOut).then((r) => {
-      if (live.current && r !== null) setRead(r)
+      if (live.current && r !== null) setRead({ id, result: r })
     })
     return () => {
       live.current = false
@@ -182,10 +192,10 @@ export function SettingsPage<T>({
   }, [check, onSignedOut])
 
   useEffect(() => {
-    if (read === undefined || !refocus.current) return
-    refocus.current = false
+    if (read === undefined || read.id !== refocus.current) return
+    refocus.current = 0
     if (document.activeElement !== document.body) return
-    if ('body' in read) focusHeading()
+    if ('body' in read.result) focusHeading()
     else box.current?.querySelector('button')?.focus()
   }, [read])
 
@@ -194,21 +204,20 @@ export function SettingsPage<T>({
       <PageHeading text={title} />
       {read === undefined ? (
         <Loading text={t('settings-loading')} shape={<Lines n={3} />} />
-      ) : 'body' in read ? (
-        children(read.body)
+      ) : 'body' in read.result ? (
+        children(read.result.body)
       ) : (
         <>
           <p>
-            {read.unavailable
+            {read.result.unavailable
               ? t('api-client-unavailable')
               : t('settings-failed')}
           </p>
           <div ref={box}>
             <ReadAgain
               onRead={async () => {
-                refocus.current = true
                 setRead(undefined)
-                load()
+                refocus.current = load()
               }}
             />
           </div>
