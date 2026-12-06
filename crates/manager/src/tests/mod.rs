@@ -51,6 +51,10 @@ mod assignments_lint;
 // record. Every phase redirects the data root, so each runs as an isolated
 // test below.
 mod instance_profile_entries;
+// DW3 (ARCHITECTURE.md "A download the instance cannot write", slice 3): the refusal of a
+// write that adds a download source when the write probe refuses. Every phase redirects the
+// data root, so each runs as an isolated test below.
+mod dw3_write_probe;
 // K1 (ARCHITECTURE.md "(11) The projector and the draft from the main model's repo", (b)):
 // the manager binds `mmproj-url` to its derived `mmproj` on both model profile write paths.
 // The phase redirects the data root, so it runs as an isolated test below.
@@ -148,6 +152,62 @@ fn manager_model_file_check_e2e() {
     isolated(
         "tests::manager_model_file_check_e2e",
         crate::manager::service::manager_model_file_check_e2e,
+    );
+}
+
+#[test]
+fn dw3_1_save_adding_hf_repo_refused_nothing_written() {
+    isolated(
+        "tests::dw3_1_save_adding_hf_repo_refused_nothing_written",
+        dw3_write_probe::dw3_1_save_adding_hf_repo_refused_nothing_written,
+    );
+}
+
+#[test]
+fn dw3_2_save_of_other_profile_with_source_standing_lands() {
+    isolated(
+        "tests::dw3_2_save_of_other_profile_with_source_standing_lands",
+        dw3_write_probe::dw3_2_save_of_other_profile_with_source_standing_lands,
+    );
+}
+
+#[test]
+fn dw3_3_save_adding_hf_repo_lands_when_probe_passes() {
+    isolated(
+        "tests::dw3_3_save_adding_hf_repo_lands_when_probe_passes",
+        dw3_write_probe::dw3_3_save_adding_hf_repo_lands_when_probe_passes,
+    );
+}
+
+#[test]
+fn dw3_4_write_adding_no_source_never_calls_probe() {
+    isolated(
+        "tests::dw3_4_write_adding_no_source_never_calls_probe",
+        dw3_write_probe::dw3_4_write_adding_no_source_never_calls_probe,
+    );
+}
+
+#[test]
+fn dw3_5_probe_unable_to_answer_refuses_on_node_folder() {
+    isolated(
+        "tests::dw3_5_probe_unable_to_answer_refuses_on_node_folder",
+        dw3_write_probe::dw3_5_probe_unable_to_answer_refuses_on_node_folder,
+    );
+}
+
+#[test]
+fn dw3_6_entry_add_bringing_hf_repo_refused() {
+    isolated(
+        "tests::dw3_6_entry_add_bringing_hf_repo_refused",
+        dw3_write_probe::dw3_6_entry_add_bringing_hf_repo_refused,
+    );
+}
+
+#[test]
+fn dw3_7_profile_switch_bringing_hf_repo_refused() {
+    isolated(
+        "tests::dw3_7_profile_switch_bringing_hf_repo_refused",
+        dw3_write_probe::dw3_7_profile_switch_bringing_hf_repo_refused,
     );
 }
 

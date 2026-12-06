@@ -2174,6 +2174,16 @@ pub fn build_manager(
     .with_node_facts(HostNodeFacts::for_node())
     // The framework's own units (the web service and the gateway) over systemd.
     .with_components(SystemdComponents::new(client))
+    // The write probe of a download the instance cannot write (DW3): the
+    // manager's own executable, run as the instance account over the design's
+    // bound. A manager that cannot name its own executable fails closed: the
+    // probe cannot spawn, and every write that adds a download source is
+    // refused.
+    .with_write_probe(super::write_probe::ProbeSpawner::new(
+        std::env::current_exe().unwrap_or_default(),
+        super::service::INSTANCE_GROUP,
+        super::write_probe::PROBE_BOUND,
+    ))
 }
 
 /// The system-bus service: [`ManagerInterface`] over systemd and polkit

@@ -1241,6 +1241,18 @@ pub fn addresses_collide(a: &Binding, b: &Binding) -> bool {
     a.port == b.port && (wildcard(a) || wildcard(b) || a.ips.iter().any(|ip| b.ips.contains(ip)))
 }
 
+/// The default write probe (DW3): every folder answers writable, for a manager
+/// no daemon wires one into (the tests, and the Windows manager, whose own
+/// probe answers the same). The Linux daemon wires
+/// [`super::write_probe::ProbeSpawner`] in (`dbus.rs` `build_manager`).
+struct NoWriteProbe;
+
+impl super::write_probe::WriteProbe for NoWriteProbe {
+    fn check(&self, _dirs: &[std::path::PathBuf]) -> Result<(), Option<std::path::PathBuf>> {
+        Ok(())
+    }
+}
+
 /// The manager: the operations the D-Bus service / named pipe expose. It is
 /// shared by every caller at once: only writes run one at a time.
 pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
@@ -1253,6 +1265,10 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     passwords: Box<dyn PasswordChecker + Send + Sync>,
     /// The GPU totals the memory check of a model profile measure against.
     gpus: Box<dyn GpuTotals + Send + Sync>,
+    /// The write probe of a download the instance cannot write (DW3): asked by
+    /// the writes that add a download source to an instance's render, before
+    /// anything is written.
+    write_probe: Box<dyn super::write_probe::WriteProbe + Send + Sync>,
     /// The node's own facts the node-info read answers (AN3).
     node: Box<dyn NodeFacts + Send + Sync>,
     /// NS2: the framework's own units.
@@ -1307,6 +1323,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             group: Box::new(SystemGroup),
             passwords: Box::new(SystemPasswords),
             gpus: Box::new(NoGpus),
+            write_probe: Box::new(NoWriteProbe),
             node: Box::new(NoNodeFacts),
             components: Box::new(NoComponents),
             action_log: Box::new(NoActionLog),
@@ -1345,6 +1362,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`GpuTotals::gpus`] answers, in place of [`NoGpus`].
     pub fn with_gpus(mut self, gpus: impl GpuTotals + Send + Sync + 'static) -> Self {
         self.gpus = Box::new(gpus);
+        self
+    }
+
+    /// This manager asking `probe` whether the instance account can write a
+    /// download's folders, in place of [`NoWriteProbe`]. The daemon wires
+    /// [`super::write_probe::ProbeSpawner`]; a test wires its fake.
+    pub fn with_write_probe(
+        mut self,
+        probe: impl super::write_probe::WriteProbe + Send + Sync + 'static,
+    ) -> Self {
+        self.write_probe = Box::new(probe);
         self
     }
 
@@ -1759,6 +1787,84 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         )
     }
 
+    /// DW3 (ARCHITECTURE.md "A download the instance cannot write"): refuses a
+    /// write that ADDS a download source to an instance's render, before
+    /// anything is written. The three texts are the files these writes are, as
+    /// the write leaves them: the models pool, the record, the instance profile
+    /// pool; `None` is the file as it stands on disk. Every instance of
+    /// [`crate::paths::instance_ids`] renders from both states (the render
+    /// today from what is on disk), and a source the new render holds that
+    /// today's lacks is one the write adds: a write that adds none never asks
+    /// the probe, however unwritable the folder is. The probe is asked once
+    /// over the distinct folders of every added source; a refusal names that
+    /// folder, and an answer the probe cannot give (`Err(None)`) refuses too,
+    /// naming the node's models folder (fail closed). The refusal is
+    /// `models-dir-not-writable` with [model profile, instance, folder,
+    /// account], the first added source in id order whose folder was refused.
+    fn check_download_sources(
+        &self,
+        pool: Option<&str>,
+        record: Option<&str>,
+        profiles: Option<&str>,
+    ) -> Result<(), pai_core::checks::Refusal> {
+        let (disk_record, disk_profiles, assignments) = assignment_files();
+        let disk_pool = engine_file_text("models.ini");
+        let off = engine_file_text(MODELS_DISABLED_FILE);
+        let pool = pool.unwrap_or(disk_pool.as_str());
+        let record = record.unwrap_or(disk_record.as_str());
+        let profiles = profiles.unwrap_or(disk_profiles.as_str());
+        let names = format!("{pool}\n{off}");
+        // One entry per source the write adds, in id order then render order:
+        // the instance, the (model profile, key, value), and the folder the
+        // source's first download writes to.
+        let models_dir = std::path::PathBuf::from(self.models_dir());
+        let mut added: Vec<(String, (String, String, String), std::path::PathBuf)> = Vec::new();
+        for id in crate::paths::instance_ids() {
+            let was = download_sources(&render_of(&id, &disk_pool, &off));
+            let assignment = assignment_text(record, profiles, &assignments, &id);
+            let next = pai_core::assign::render(pool, &off, assignment.as_deref());
+            for source in download_sources(&next) {
+                if !was.contains(&source) {
+                    let folder = download_source_folder(&source, &models_dir);
+                    added.push((id.clone(), source, folder));
+                }
+            }
+        }
+        if added.is_empty() {
+            return Ok(());
+        }
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        for (_, _, folder) in &added {
+            if !dirs.contains(folder) {
+                dirs.push(folder.clone());
+            }
+        }
+        let (folder, at) = match self.write_probe.check(&dirs) {
+            Ok(()) => return Ok(()),
+            Err(Some(dir)) => {
+                let at = added
+                    .iter()
+                    .position(|(_, _, folder)| *folder == dir)
+                    .unwrap_or(0);
+                (dir, at)
+            }
+            // Fail closed: a probe that cannot answer refuses on the node's own
+            // models folder.
+            Err(None) => (models_dir, 0),
+        };
+        let (id, (profile, _, _), _) = &added[at];
+        Err(pai_core::checks::Refusal {
+            key: "models-dir-not-writable",
+            values: vec![
+                model_label(&names, profile),
+                id.clone(),
+                folder.display().to_string(),
+                // The account the instances run as, the refusal's last value.
+                INSTANCE_GROUP.to_string(),
+            ],
+        })
+    }
+
     fn check_and_write(
         &self,
         file: &ConfigFile,
@@ -1781,6 +1887,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         check_contents(file, contents, judge_model_files, judge_placement)
             .map_err(ManagerError::Invalid)?;
+        // DW3: a pool save that puts a download source into an instance's
+        // render meets the probe before a byte is written.
+        if matches!(file, ConfigFile::Models) {
+            self.check_download_sources(Some(contents), None, None)
+                .map_err(ManagerError::Invalid)?;
+        }
         if let ConfigFile::ServerProfile(id) = file {
             self.check_address(id, contents)?;
         }
@@ -3167,16 +3279,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     model,
                 ));
             }
+            // The pool the add leaves, and DW3: an entry that brings a download
+            // source into the render of an instance running this profile meets
+            // the probe before a byte is written.
+            let next = pai_core::instance_profiles::add_entry(&text, profile, model);
+            self.check_download_sources(None, None, Some(&next))
+                .map_err(ManagerError::Invalid)?;
             // The instances the write touches: the ones running this profile
             // whose pair the write moved off the pair their launch recorded, in
             // the record's own order, beside the instances whose pair the fit
             // check refused (IP3c). The list is read from what the write left, so
             // no unit is asked for a pair that moved.
-            self.write_pool(
-                &text,
-                &pai_core::instance_profiles::add_entry(&text, profile, model),
-            )
-            .and_then(|_| self.drift_running_using_profile(profile))
+            self.write_pool(&text, &next)
+                .and_then(|_| self.drift_running_using_profile(profile))
         };
         let answer = run();
         self.record_action("add_instance_profile_model", profile, Some(&who), &answer);
@@ -3394,6 +3509,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             let text =
                 pai_core::ini::text::set_key(&record, instance, INSTANCE_PROFILE_KEY, profile);
+            // DW3: a switch to a profile whose entries bring a download source
+            // into the instance's render meets the probe before the record is
+            // written.
+            self.check_download_sources(None, Some(&text), None)
+                .map_err(ManagerError::Invalid)?;
             // The record carries the instance profile and the address of every
             // instance, so the write re-renders them all: the answer is the
             // states it left (IP3c), read from the pass it ran.
@@ -7490,6 +7610,37 @@ fn missing_model_files(render: &str, cwd: &std::path::Path) -> Vec<(String, Stri
         }
     }
     missing
+}
+
+/// The download sources a render holds (DW3): the (model profile, key, value)
+/// of every section holding a not-blank key of [`pai_core::checks::DOWNLOAD_KEYS`],
+/// in the render's order, the rule [`pai_core::checks::download_targets`] reads.
+fn download_sources(render: &str) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for section in pai_core::ini::parse_sections(render) {
+        for key in pai_core::checks::DOWNLOAD_KEYS {
+            let Some(value) = section.keys.get(key).filter(|v| !v.trim().is_empty()) else {
+                continue;
+            };
+            out.push((section.id.clone(), key.to_string(), value.clone()));
+        }
+    }
+    out
+}
+
+/// The folder [`pai_core::checks::download_targets`] gives one download source:
+/// the render of its own section alone, so the folder is the one the engine's
+/// first write to that source meets (DW3).
+fn download_source_folder(
+    source: &(String, String, String),
+    models_dir: &std::path::Path,
+) -> std::path::PathBuf {
+    let render = format!("[{}]\n{} = {}\n", source.0, source.1, source.2);
+    pai_core::checks::download_targets(&render, models_dir)
+        .into_iter()
+        .next()
+        .map(|(_, folder)| folder)
+        .unwrap_or_default()
 }
 
 // ── The model profile memory check (ARCHITECTURE.md step 10, item 13) ──────
