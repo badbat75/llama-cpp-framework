@@ -434,9 +434,12 @@ tensor-split deny lists to `OUT_DIR`, from `llm_arch_is_recurrent`, `llm_arch_is
   default clone of the target OS, `build/<os>/llama.cpp`, unless that variable is set. The build script
   hardcodes that default, so a build under `--build-dir` needs it at `<root>/llama.cpp`. The Windows
   type check on Linux (`--target x86_64-pc-windows-gnu`) therefore looks for `build/windows/llama.cpp`
-  and stops; point it at the Linux clone with an absolute path, since the build script runs in
-  `crates/app`:
-  `PRIVATE_AI_LLAMA_CPP_DIR=$PWD/build/linux/llama.cpp cargo check -p pai-app --all-targets --target x86_64-pc-windows-gnu`.
+  and stops; point it at the Linux clone instead. Its path is the `llama_cpp_dir` value recorded by
+  `xtask configure` in `build/linux/config-build.toml`, always absolute (the repo's
+  `build/linux/llama.cpp` when no build root is recorded), and a relative one would resolve against
+  `crates/app`, where the build script runs. From the repo root, this form works with or without a
+  recorded build root:
+  `PRIVATE_AI_LLAMA_CPP_DIR="$(sed -n 's/^llama_cpp_dir = "\(.*\)"/\1/p' build/linux/config-build.toml)" cargo check -p pai-app --all-targets --target x86_64-pc-windows-gnu`.
 
 ## The web UI and pai-bff
 

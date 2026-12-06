@@ -196,7 +196,7 @@ Grep the old word, path, count and signature in every `.md` (counts in words too
 - Windows: the manager reads the client's TOKEN (a new group counts at the next logon), sign-in reads the group database (at once).
 - "As an administrator" in a test plan: a manager call needs `pai`, a hand edit of `%ProgramData%\llama.cpp\config\` an elevated Administrators member.
 - Per-user model files are `presets.ini`(`.disabled`), the manager's `models.ini`: the import is the rename point, and a machine can hold both.
-- `crates/app/build.rs` and `scripts\common.ps1` ignore the recorded build root: their docs keep the literal `build/<os>`.
+- `crates/app/build.rs` and `scripts\common.ps1` ignore the recorded build root, so a doc command naming the clone takes `llama_cpp_dir` from `build/linux/config-build.toml`, never a literal `build/linux/...` (one left: the `llama.cpp-cmake/bin/` copy path in `docs/build-compiling.md`).
 - A `](#slug)` to a bolded bullet resolves nowhere; a repeated heading's bare slug is the first (`### The list` in the bff README).
 - `grep` here is ugrep: a `.{0,120}` context regex fails ("exceeds complexity limits"); use Python.
 - `pgrep -f cargo` matches your own argv: use `pgrep -xc cargo`.
