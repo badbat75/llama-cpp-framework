@@ -114,10 +114,19 @@ fn instance_setting_refused_e2e() {
 
 #[test]
 fn instance_without_setting_e2e() {
-    // ── An instance's LLAMA_CACHE: the fallbacks, and launch_command ─────
+    // ── An instance's LLAMA_CACHE: the fallbacks ─────────────────────────
     isolated(
         "tests::instance_without_setting_e2e",
         node_models_dir::instance_without_setting_e2e,
+    );
+}
+
+#[test]
+fn launch_command_keeps_models_dir_e2e() {
+    // ── launch_command (pai's own spawn) keeps ModelsDir as LLAMA_CACHE ──
+    isolated(
+        "tests::launch_command_keeps_models_dir_e2e",
+        node_models_dir::launch_command_keeps_models_dir_e2e,
     );
 }
 

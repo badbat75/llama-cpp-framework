@@ -572,3 +572,42 @@ fn newest_version_none_when_nothing_version_shaped() {
     assert_eq!(newest_version(&names(&["bin", "docs"])), None);
     assert_eq!(newest_version(&[]), None);
 }
+
+// ── The instances' LLAMA_CACHE under the manager (CM1) ───────────────
+// A fixed folder that does not exist, under a parent only root (SYSTEM) can
+// write, so no router an instance runs sees a cache (ARCHITECTURE.md "An
+// instance serves only its own model profiles"). Pure paths, no redirect:
+// nothing reads or creates the folder.
+
+#[cfg(target_os = "linux")]
+#[test]
+fn instance_cache_dir_is_a_fixed_folder_under_the_root_owned_engine_folder() {
+    let dir = super::instance_cache_dir();
+    assert_eq!(
+        dir,
+        PathBuf::from("/var/lib/llama.cpp/no-cache"),
+        "the instances' LLAMA_CACHE on Linux"
+    );
+    assert_eq!(
+        dir.parent(),
+        Some(Path::new("/var/lib/llama.cpp")),
+        "the parent is the engine's root-owned folder (0755, tmpfiles)"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn instance_cache_dir_is_a_fixed_folder_under_the_machine_data_root() {
+    let program_data = PathBuf::from(std::env::var_os("ProgramData").expect("ProgramData"));
+    let dir = super::instance_cache_dir();
+    assert_eq!(
+        dir,
+        program_data.join("private-ai").join("no-cache"),
+        "the instances' LLAMA_CACHE on Windows"
+    );
+    assert_eq!(
+        dir.parent(),
+        Some(program_data.join("private-ai").as_path()),
+        "the parent is the machine data root (SYSTEM and Administrators only)"
+    );
+}

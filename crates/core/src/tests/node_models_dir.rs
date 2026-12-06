@@ -85,8 +85,9 @@ pub(crate) fn manager_ini_e2e() {
     );
 }
 
-/// F1b item 3: with `[Node] ModelsDir = /x` and the profile's `ModelsDir = /y`,
-/// the instance's `LLAMA_CACHE` is `/x`.
+/// F1b item 3, amended by CM1: with `[Node] ModelsDir = /x` and the profile's
+/// `ModelsDir = /y`, the instance's `LLAMA_CACHE` is the instance cache folder
+/// (`paths::instance_cache_dir`), not the node's folder nor the profile's.
 pub(crate) fn instance_setting_over_profile_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     redirect_for_tests(dir.path());
@@ -96,13 +97,13 @@ pub(crate) fn instance_setting_over_profile_e2e() {
     set_manager_ini(Some(&format!("[Node]\nModelsDir = {}\n", x.display())));
     assert_eq!(
         launch_cache(dir.path()),
-        Some(x.clone().into_os_string()),
-        "the node setting wins over the profile's folder"
+        Some(paths::instance_cache_dir().into_os_string()),
+        "an instance's LLAMA_CACHE is the instance cache folder, whatever the node setting"
     );
 }
 
-/// F1b item 6: a refused `[Node] ModelsDir` gives the default folder, not the
-/// profile's `ModelsDir` (`/y`, which the refusal must not fall through to).
+/// F1b item 6, amended by CM1: a refused `[Node] ModelsDir` gives the instance
+/// cache folder too, not the default folder nor the profile's `ModelsDir` (`/y`).
 pub(crate) fn instance_setting_refused_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     redirect_for_tests(dir.path());
@@ -113,38 +114,35 @@ pub(crate) fn instance_setting_refused_e2e() {
     set_manager_ini(Some("[Node]\nModelsDir = models\n"));
     assert_eq!(
         launch_cache(dir.path()),
-        Some(default.into_os_string()),
-        "a refused value gives paths::default_models_dir()"
+        Some(paths::instance_cache_dir().into_os_string()),
+        "a refused node setting: the instance cache folder, not the default folder"
     );
 }
 
-/// F1b items 4, 5 and 7, the rule's fallbacks and `launch_command`:
-/// - 4: no `manager.ini`, or one without the key, gives the default folder
-///   (F5: the profile's `/y` is not used under the manager);
-/// - 5: neither the file nor the profile's key gives the default folder;
-/// - 7: `launch_command` (what macOS's Direct uses) never reads `manager.ini`:
-///   the setting `/x` present and the profile's `/y` give `/y`.
+/// F1b items 4 and 5, amended by CM1: whatever the node's folder rule gives
+/// (no `manager.ini`, one without the key, neither the file nor the profile's
+/// key), an instance's `LLAMA_CACHE` is the instance cache folder.
 pub(crate) fn instance_without_setting_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     redirect_for_tests(dir.path());
-    let x = dir.path().join("x");
     let y = dir.path().join("y");
+    let cache = paths::instance_cache_dir().into_os_string();
 
     // 4a: no manager.ini at all.
     seed_instance(Some(&y));
     set_manager_ini(None);
     assert_eq!(
         launch_cache(dir.path()),
-        Some(paths::default_models_dir().into_os_string()),
-        "no manager.ini: the default folder"
+        Some(cache.clone()),
+        "no manager.ini: the instance cache folder"
     );
 
     // 4b: a manager.ini with no ModelsDir key.
     set_manager_ini(Some("[Node]\nNodeName = edge\n"));
     assert_eq!(
         launch_cache(dir.path()),
-        Some(paths::default_models_dir().into_os_string()),
-        "manager.ini without the key: the default folder"
+        Some(cache.clone()),
+        "manager.ini without the key: the instance cache folder"
     );
 
     // 5: no manager.ini and a profile with no ModelsDir line.
@@ -152,11 +150,20 @@ pub(crate) fn instance_without_setting_e2e() {
     set_manager_ini(None);
     assert_eq!(
         launch_cache(dir.path()),
-        Some(paths::default_models_dir().into_os_string()),
-        "neither the setting nor the profile's key: the default folder"
+        Some(cache),
+        "neither the setting nor the profile's key: the instance cache folder"
     );
+}
 
-    // 7: launch_command reads no manager.ini.
+/// CM1, the other side of the split: `launch_command` (what `pai`'s own spawn
+/// uses, on macOS) keeps the profile's ModelsDir as `LLAMA_CACHE`, and never
+/// reads `manager.ini` (F1b item 7): the setting `/x` present, the profile's
+/// `/y` wins.
+pub(crate) fn launch_command_keeps_models_dir_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    redirect_for_tests(dir.path());
+    let x = dir.path().join("x");
+    let y = dir.path().join("y");
     set_manager_ini(Some(&format!("[Node]\nModelsDir = {}\n", x.display())));
     let cfg = ServerConfig {
         models_dir: Some(y.display().to_string()),

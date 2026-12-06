@@ -258,7 +258,10 @@ pub fn instance_launch_ini(instance: &str) -> Option<std::path::PathBuf> {
 /// `paths::instances_ini()` names the server profile in its `ServerProfile`
 /// key, and `exe` is launched with `server_args()` of that profile's file
 /// `server@<profile>.ini`; the model profiles stay the render of the instance
-/// id, `models@<id>.ini`, with the cwd and env `start()` sets. Its slot-state
+/// id, `models@<id>.ini`, with the cwd and env `start()` sets, except
+/// `LLAMA_CACHE`, which is `paths::instance_cache_dir()`, a folder that does
+/// not exist under a root-owned folder (`ARCHITECTURE.md`, "An instance
+/// serves only its own model profiles"). Its slot-state
 /// folder, when its server profile leaves `StateDir` unset, is the folder of
 /// the instance below the engine's state folder, so one instance's snapshots
 /// never sit in another's. No log, no rotation: the service manager captures
@@ -331,6 +334,11 @@ pub fn instance_command(
         &crate::paths::data_root(),
         &crate::paths::instance_state_dir(),
     ));
+    // The instance sees no cache: LLAMA_CACHE names the fixed folder that
+    // does not exist under a root-owned folder, over the ModelsDir
+    // `launch_command` set from the config (`ARCHITECTURE.md`, "An instance
+    // serves only its own model profiles", decision 1). Nothing creates it.
+    cmd.env("LLAMA_CACHE", crate::paths::instance_cache_dir());
     // The environment only: the argv, the render and the shown command line
     // carry no token.
     // A clock before the epoch has no time to judge the expiry by: no token.
@@ -659,8 +667,8 @@ pub(crate) fn instance_launch_e2e() {
     let envs = envs_of(&cmd);
     assert_eq!(
         envs.get(&OsString::from("LLAMA_CACHE")),
-        Some(&Some(models.clone().into_os_string())),
-        "LLAMA_CACHE is the file's ModelsDir"
+        Some(&Some(crate::paths::instance_cache_dir().into_os_string())),
+        "an instance's LLAMA_CACHE is the instance cache folder, not the file's ModelsDir"
     );
     for (k, v) in &expected_env {
         assert_eq!(
@@ -771,8 +779,8 @@ pub(crate) fn instance_launch_e2e() {
     );
     assert_eq!(
         envs_of(&cmd).get(&OsString::from("LLAMA_CACHE")),
-        Some(&Some(models.into_os_string())),
-        "ModelsDir of server@default.ini"
+        Some(&Some(crate::paths::instance_cache_dir().into_os_string())),
+        "the instance cache folder, whatever ModelsDir server@default.ini names"
     );
     // And each id reads its own file, and its own render.
     std::fs::write(
@@ -922,21 +930,9 @@ pub(crate) fn instance_launch_e2e() {
         "[default]\nServerProfile = default\n\n[lan-2]\nServerProfile = lan-2\n",
     )
     .expect("instances.ini");
-    // Under the manager (Linux and Windows) a ModelsDir the node setting does
-    // not give is `paths::default_models_dir()` (F5): the folder the node's
-    // models are read from, not the launching account's home.
-    let user_models = crate::server_cfg::default_models_dir();
-    let node_models = crate::paths::default_models_dir();
-    assert_ne!(
-        node_models.to_string_lossy(),
-        user_models,
-        "fixture sanity: the two defaults differ"
-    );
-    let expected_models = if cfg!(any(windows, target_os = "linux")) {
-        node_models.into_os_string()
-    } else {
-        OsString::from(user_models)
-    };
+    // The ModelsDir an unset or blank key leaves is not what the instance
+    // exports as LLAMA_CACHE under the manager (CM1): the loop below pins that
+    // for both spellings of the unset key.
     for content in [
         "[Server]\nPort = 8083\n",
         "[Server]\nPort = 8083\nModelsDir =   \n",
@@ -945,7 +941,7 @@ pub(crate) fn instance_launch_e2e() {
         let cmd = instance_command("default", &exe).expect("launch with ModelsDir unset");
         assert_eq!(
             envs_of(&cmd).get(&OsString::from("LLAMA_CACHE")),
-            Some(&Some(expected_models.clone())),
+            Some(&Some(crate::paths::instance_cache_dir().into_os_string())),
             "LLAMA_CACHE for {content:?}"
         );
     }

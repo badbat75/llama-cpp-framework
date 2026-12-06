@@ -266,6 +266,34 @@ pub fn instance_state_dir() -> PathBuf {
     }
 }
 
+/// The `LLAMA_CACHE` of the instances the manager launches: a fixed folder
+/// that does not exist, under one only root (SYSTEM) can write, so no router
+/// an instance runs lists a cache entry and none can be created there
+/// (`ARCHITECTURE.md`, "An instance serves only its own model profiles",
+/// decision 1): `/var/lib/llama.cpp/no-cache` on Linux, the engine's
+/// root-owned folder, and `%ProgramData%\private-ai\no-cache` on Windows,
+/// the machine data root. Nothing here reads or creates the folder. macOS
+/// runs no instances under a manager, so there it is a folder of the user's
+/// own tree, never used. Under the test override it is `<override>/no-cache`
+/// on every OS.
+pub fn instance_cache_dir() -> PathBuf {
+    if let Some(p) = env_path(DATA_ROOT_VAR) {
+        return p.join("no-cache");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from("/var/lib/llama.cpp").join("no-cache")
+    }
+    #[cfg(windows)]
+    {
+        program_data().join(APP_DIR).join("no-cache")
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        data_root().join("no-cache")
+    }
+}
+
 /// `llama-server@<id>.log` in `system_log_dir()`, the output of instance
 /// `id`'s service on Windows; None for an invalid id.
 pub fn instance_log(id: &str) -> Option<PathBuf> {
