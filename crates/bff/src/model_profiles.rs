@@ -1108,6 +1108,19 @@ fn file_key_of(text: &str, id: &str, key: &str) -> Option<String> {
         .and_then(|section| section.keys.get(key).cloned())
 }
 
+/// The `spec-type` entries that are not n-gram ones, in file order: an n-gram entry
+/// names no drafter, so adding or removing one changes no draft (42 NG.10). A
+/// repeated entry stays, as `check_repo_draft` compares the list in order.
+fn drafter_entries_of(text: &str, id: &str) -> Vec<String> {
+    file_key_of(text, id, "spec-type")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty() && !entry.starts_with("ngram-"))
+        .map(str::to_string)
+        .collect()
+}
+
 /// The draft model's two keys of the section: `model-draft`, `hf-repo-draft`.
 fn drafts_of(text: &str, id: &str) -> (Option<String>, Option<String>) {
     (
@@ -1399,11 +1412,13 @@ pub(crate) async fn save(
             },
             None => None,
         };
-        // The draft model is judged when the body touches a draft key or the
-        // spec type: a repo draft's file is a file of that repo, not a node path.
+        // The draft model is judged when the body touches a draft key or a drafter
+        // entry of the spec type: a repo draft's file is a file of that repo, not a
+        // node path.
         let draft_touched = edits
             .iter()
-            .any(|(key, _)| matches!(key.as_str(), "model-draft" | "hf-repo-draft" | "spec-type"));
+            .any(|(key, _)| matches!(key.as_str(), "model-draft" | "hf-repo-draft"))
+            || drafter_entries_of(&new_text, &id) != drafter_entries_of(&text, &id);
         let (draft_file_now, draft_repo_now) = drafts_of(&new_text, &id);
         let (_, draft_repo_was) = drafts_of(&text, &id);
         // The main model's repo, parsed; a value `parse_spec` refuses matches no repo.

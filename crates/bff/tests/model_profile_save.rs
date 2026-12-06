@@ -5131,3 +5131,118 @@ async fn k3_a_draft_spec_type_keeps_its_ngram_entries() {
     );
     rep.assert_saved(&rev(MODELS, &written, ALPHA), &[], &[]);
 }
+
+// ── 42 NG.10: an n-gram-only spec-type edit asks no draft check ──────────
+
+/// The section of a same-repo draft: the main model's repo, the MTP drafter of it
+/// beside its `draft-mtp` entry.
+fn same_repo_draft_on() -> String {
+    repo_on("hf-repo-draft = o/r\r\nmodel-draft = mtp-Q8_0.gguf\r\nspec-type = draft-mtp\r\n")
+}
+
+/// 42 NG.10: a `spec-type` edit that only adds n-gram entries (`draft-mtp` to
+/// `draft-mtp,ngram-mod`) saves with no Hugging Face request: the drafter's entry
+/// did not change, so the draft check has nothing to judge.
+#[tokio::test]
+async fn ng10_an_ngram_only_spec_type_edit_reads_no_hf_and_saves() {
+    let base = same_repo_draft_on();
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(&app, &base, json!({ "spec-type": "draft-mtp,ngram-mod" })).await;
+    assert!(
+        app.hf_asked().is_empty(),
+        "an n-gram-only edit asked Hugging Face: {:?}",
+        app.hf_asked()
+    );
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let want = base.replace(
+        "spec-type = draft-mtp\r\n",
+        "spec-type = draft-mtp,ngram-mod\r\n",
+    );
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
+}
+
+/// 42 NG.10: the same n-gram-only edit saves while Hugging Face is unreachable:
+/// the save does not depend on a read it does not need.
+#[tokio::test]
+async fn ng10_an_ngram_only_spec_type_edit_saves_while_hf_is_unreachable() {
+    let base = same_repo_draft_on();
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    app.fetch.fail_next(10);
+    let rep = save_of(&app, &base, json!({ "spec-type": "draft-mtp,ngram-mod" })).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+}
+
+/// 42 NG.10 guard: a `spec-type` edit that changes the drafter's own entry still
+/// reads Hugging Face, and the listing refuses the kind the file is not.
+#[tokio::test]
+async fn ng10_a_draft_entry_change_still_reads_hf_and_is_judged() {
+    let base = same_repo_draft_on();
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(
+        &app,
+        &base,
+        json!({ "spec-type": "draft-dflash,ngram-mod" }),
+    )
+    .await
+    .assert_refused(
+        "model-profile-draft-spec-type",
+        &["draft-dflash,ngram-mod", "draft-mtp"],
+        "model-draft",
+    );
+    assert!(
+        !app.hf_asked().is_empty(),
+        "a draft-entry change asked Hugging Face nothing"
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 42 NG.10 round 2 (1): a `spec-type` with the drafter's own entry twice is
+/// judged like two different drafters: HF asked, 422, nothing written.
+#[tokio::test]
+async fn ng10_a_repeated_draft_entry_is_judged_and_refused() {
+    let base = same_repo_draft_on();
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    save_of(&app, &base, json!({ "spec-type": "draft-mtp,draft-mtp" }))
+        .await
+        .assert_refused(
+            "model-profile-draft-spec-type",
+            &["draft-mtp,draft-mtp", "draft-mtp"],
+            "model-draft",
+        );
+    assert!(
+        !app.hf_asked().is_empty(),
+        "a repeated draft entry asked Hugging Face nothing"
+    );
+    assert!(app.app.no_write_asked(), "no write of any kind was asked");
+}
+
+/// 42 NG.10 round 2 (2) guard: a `spec-type` that drops the drafter's entry
+/// (`draft-mtp` to `ngram-mod`) still reads Hugging Face and is judged.
+#[tokio::test]
+async fn ng10_dropping_the_drafter_entry_still_reads_hf_and_is_judged() {
+    let base = same_repo_draft_on();
+    let app = app_with_hf(&base, FILE_OFF, repo_answers());
+    let rep = save_of(&app, &base, json!({ "spec-type": "ngram-mod" })).await;
+    assert!(
+        !app.hf_asked().is_empty(),
+        "dropping the drafter entry asked Hugging Face nothing"
+    );
+    assert!(rep.status != StatusCode::OK, "{}", rep.body);
+}
+
+/// 42 NG.10 round 2 (3) guard: with no drafter in the section, an n-gram entry
+/// change (`ngram-mod` to `ngram-simple`) reads no Hugging Face and saves.
+#[tokio::test]
+async fn ng10_an_ngram_change_with_no_drafter_reads_no_hf_and_saves() {
+    let base = on_with("spec-type = ngram-mod\r\n");
+    let app = app_with_hf(&base, FILE_OFF, vec![]);
+    let rep = save_of(&app, &base, json!({ "spec-type": "ngram-simple" })).await;
+    assert!(
+        app.hf_asked().is_empty(),
+        "a drafter-less n-gram edit asked Hugging Face: {:?}",
+        app.hf_asked()
+    );
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let want = base.replace("spec-type = ngram-mod\r\n", "spec-type = ngram-simple\r\n");
+    assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
+}
