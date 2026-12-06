@@ -641,14 +641,15 @@ test('26.10 (38 F.8, reviewer): a model profile with only hf-repo-draft set swit
   ).toBe(false)
 })
 
-test('26.10, IP6c review R13 withdrawn: the entry draws the Draft model group label, its text unchanged, with its four rows under it', async () => {
+test('26.10, IP6c review R13 withdrawn: the entry draws the Draft model group label, its text of brief 43 1.2, with its four rows under it', async () => {
   // R13 withdrawn (2026-11-28): the label names the draft kinds that the four
   // rows of the group apply to, and that stays true of the entry, so the label
-  // stays here with its key `model-profile-draft-model-group` and its text.
+  // stays here with its key `model-profile-draft-model-group`, its text now `Draft model`.
   // The words are the literal, not `words(key)`: the page and this test read
   // the same file, so only a literal reddens a rewritten text.
-  const LABEL =
-    'Draft model (draft-mtp, draft-dflash, draft-dspark, draft-simple)'
+  // Brief 43 1.2: the heading is `Draft model`; the four drafter types moved
+  // into the card's intro.
+  const LABEL = 'Draft model'
   expect(
     words('model-profile-draft-model-group'),
     'the key of 26.10 keeps the text it has today',

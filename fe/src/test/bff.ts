@@ -1416,8 +1416,7 @@ export const EN: Record<string, string> = {
   // decoding card. Every English is the en_US.toml line the criterion names
   // (367 to 397), unchanged.
   'model-profile-speculative-decoding': 'Speculative decoding',
-  'model-profile-draft-model-group':
-    'Draft model (draft-mtp, draft-dflash, draft-dspark, draft-simple)',
+  'model-profile-draft-model-group': 'Draft model',
   'model-profile-draft-n-max': 'Draft n-max',
   'model-profile-draft-n-max-hint':
     "The most tokens a draft proposes per step. DFlash limits this to the size it was trained for, minus one (the Draft file row shows it).\nDefault: 3 (llama.cpp's own).\nFlag: --spec-draft-n-max",
@@ -1471,8 +1470,9 @@ export const EN: Record<string, string> = {
     'Used only with a draft: a Draft model or a Drafter, and this model profile has neither (Assets).',
   'model-profile-ngram-in-use': 'In use',
   'model-profile-ngram-use-toggle': 'draft with {0}',
-  'model-profile-ngram-use-hint':
-    'Drafts tokens from the text already in the context, with no draft model; it can run beside a Draft model. Unticked, the settings below stay in the file and do nothing.\nDefault: off.\nFlag: --spec-type {0}',
+  // Brief 43 1.1: the card's intro says this once, above every group.
+  'model-profile-speculative-intro':
+    'Draft model applies to the draft model or drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-simple). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
   'model-profile-ngram-cache-hint':
     "Drafts tokens from the text already in the context through llama.cpp's n-gram cache. It has no settings, and this page sets no cache files, so it learns from the context only.\nDefault: off.\nFlag: --spec-type ngram-cache",
   'model-profile-ngram-unknown-hint':

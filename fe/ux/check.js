@@ -1574,6 +1574,65 @@ const STATES = [
     ],
   })),
   {
+    // Brief 43 (fe/briefs/43-ngram-card-follow-ups.md, section 5): the Draft
+    // model file list of a repo with a shared quant tag and an empty one (42 DR.6).
+    name: 'model-profile-repo-draft-tags',
+    probe: 'draft-rows',
+    set: 'session=admin&main=repo&draft=repo&draftlist=shared',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-assets-toggle', then: 'main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) input[type="radio"]' },
+    ],
+  },
+  {
+    // Brief 43 section 5: the card's n-gram groups as read (42 NG.12, 43.4). The
+    // card is open by default (the cards' state starts open in each run).
+    name: 'model-profile-ngram',
+    probe: 'ngram',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [{ wait: '#model-profile-spec-type\\:ngram-mod-control' }],
+  },
+  {
+    name: 'model-profile-ngram-ticked',
+    probe: 'ngram',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-spec-type\\:ngram-simple-control', then: '#model-profile-group-ngram-simple-fields:not([hidden])' },
+    ],
+  },
+  {
+    // 43 3 and 43 8: an unknown entry's note and box, and the refusal of it.
+    name: 'model-profile-ngram-unknown',
+    probe: 'ngram',
+    set: 'session=admin&spec=unknown&specput=1',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-spec-type\\:ngram-simple-control', then: '#model-profile-group-ngram-simple-fields:not([hidden])' },
+      { click: 'main .save-bar button.primary', then: '#model-profile-spec-type\\:ngram-foo-error' },
+    ],
+  },
+  {
+    // 43 8: a range failure on a hidden field, its group shown, the focus on the box.
+    name: 'model-profile-ngram-hidden-error',
+    probe: 'ngram',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      { click: '#model-profile-spec-type\\:ngram-simple-control', then: '#model-profile-group-ngram-simple-fields:not([hidden])' },
+      { click: '#model-profile-spec-ngram-simple-size-n-box', then: '#model-profile-spec-ngram-simple-size-n-control:not(:disabled)' },
+      { fill: '#model-profile-spec-ngram-simple-size-n-control', value: '0', then: '#model-profile-spec-ngram-simple-size-n-control' },
+      { click: '#model-profile-spec-type\\:ngram-simple-control', then: '#model-profile-spec-type\\:ngram-simple-control[aria-expanded="false"]' },
+      { click: 'main .save-bar button.primary', then: '#model-profile-spec-ngram-simple-size-n-error' },
+    ],
+  },
+  {
     name: 'model-profile-repo-url-dropped',
     probe: 'repo-assets',
     set: 'session=admin&main=repo&projector=url',
@@ -3662,7 +3721,128 @@ async function noticeSpacing(page) {
   })
 }
 
+/** Brief 43 (42 DR.6): the Draft model file list of a repo, its radios' labels
+ *  and the two shared rows. */
+async function draftRows(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const list = [...document.querySelectorAll('main fieldset.hf-quants')].find(
+      (f) => f.querySelector('legend .visually-hidden')?.textContent.trim() === 'Draft model',
+    )
+    if (!list) return ['draft rows: no Draft model file list (42 DR.6)']
+    const rects = (node) => {
+      const r = document.createRange()
+      r.selectNodeContents(node)
+      return [...r.getClientRects()].filter((q) => q.width > 0)
+    }
+    const textNodes = (el) => {
+      const out = []
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode())
+        if (n.textContent.trim()) out.push(n)
+      return out
+    }
+    const labels = [...list.querySelectorAll(':scope > .field-control > label')]
+    for (const label of labels) {
+      const right = label.querySelector('input[type="radio"]').getBoundingClientRect().right
+      for (const n of textNodes(label))
+        for (const r of rects(n))
+          if (r.left < right - 1)
+            found.push(`draft rows: "${n.textContent.trim().slice(0, 40)}" starts left of its radio at ${w} px (42 DR.6)`)
+    }
+    for (const n of textNodes(list)) {
+      if (!n.textContent.includes('llama.cpp\u00a0default')) continue
+      const tops = rects(n).map((r) => r.top)
+      if (tops.length && Math.max(...tops) - Math.min(...tops) > 1)
+        found.push(`draft rows: "llama.cpp default" breaks across lines at ${w} px (42 DR.6)`)
+    }
+    if (document.querySelector('main').textContent.includes("llama.cpp's default"))
+      found.push("draft rows: \"llama.cpp's default\" with a plain space in main (42 DR.6)")
+    const texts = labels.map((l) => l.textContent)
+    if (!texts.some((t) => t.includes('Model: q4_k_s (alt/')))
+      found.push('draft rows: no row Model: q4_k_s (alt/...) (42 DR.2)')
+    if (!texts.some((t) => t.includes('Model: plain/model-without-tag.gguf')))
+      found.push('draft rows: no row Model: plain/model-without-tag.gguf (42 DR.2)')
+    return found
+  }, width)
+}
+
+/** Brief 43 (42 NG.12, 43.4, 43.8): the Speculative decoding card's n-gram groups. */
+async function ngramCard(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const body = document.getElementById('model-profile-card-speculative-decoding-body')
+    if (!body) return ['ngram: no Speculative decoding body (43 1)']
+    const first = body.querySelector('p')
+    if (!first || !first.classList.contains('intro'))
+      found.push('ngram: the first paragraph of the card is not p.intro (43 1)')
+    // The page's rhythm (42 NG.12): an n-gram group's h4 sits over its first
+    // box as the unchanged Draft model group's h4 does, within 1 px.
+    const draftH4 = [...body.querySelectorAll('h4')].find((x) => x.textContent.trim() === 'Draft model')
+    const draftField = draftH4?.closest('.subgroup')?.querySelector('fieldset')
+    const draftGap = draftH4 && draftField ? draftField.getBoundingClientRect().top - draftH4.getBoundingClientRect().bottom : NaN
+    if (Number.isNaN(draftGap)) found.push('ngram: no Draft model group to measure the h4 gap against (42 NG.12)')
+    for (const cb of body.querySelectorAll('input[type="checkbox"][id^="model-profile-spec-type:"][id$="-control"]')) {
+      const field = cb.closest('fieldset')
+      const group = cb.closest('.subgroup')
+      const h4 = group?.querySelector('h4')
+      if (!field || !group || !h4) continue
+      const label = field.querySelector('.field-label')
+      if (w === 1280 && label) {
+        const a = label.getBoundingClientRect()
+        const b = cb.getBoundingClientRect()
+        const dy = Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2)
+        if (dy > 1) found.push(`ngram: ${cb.id} label and checkbox ${dy.toFixed(1)} px apart at 1280 px (42 NG.12)`)
+      }
+      const note = group.querySelector('p.note')
+      if (note) {
+        if (!(h4.getBoundingClientRect().top < note.getBoundingClientRect().top && note.getBoundingClientRect().top < field.getBoundingClientRect().top))
+          found.push(`ngram: ${cb.id} order is not h4, note, box (43 3)`)
+      } else if (w === 1280 && !Number.isNaN(draftGap)) {
+        const dist = field.getBoundingClientRect().top - h4.getBoundingClientRect().bottom
+        if (Math.abs(dist - draftGap) > 1)
+          found.push(`ngram: ${cb.id} sits ${dist.toFixed(1)} px under its h4, not the Draft model group's ${draftGap.toFixed(1)} px (42 NG.12)`)
+      }
+    }
+    for (const el of body.querySelectorAll('[id$="-fields"]')) {
+      if (!el.hidden) continue
+      if (getComputedStyle(el).display !== 'none') found.push(`ngram: ${el.id} is hidden but displayed (43 4)`)
+      if (el.querySelector('[id^="model-profile-spec-type:"]')) found.push(`ngram: ${el.id} holds an In use box (43 4)`)
+    }
+    for (const box of body.querySelectorAll('input[type="checkbox"][aria-expanded]')) {
+      const target = document.getElementById(box.getAttribute('aria-controls') ?? '')
+      if (!target) {
+        found.push(`ngram: ${box.id} names no wrapper (43 4)`)
+        continue
+      }
+      const expanded = box.getAttribute('aria-expanded') === 'true'
+      if (target.hidden === expanded)
+        found.push(`ngram: ${box.id} is aria-expanded=${box.getAttribute('aria-expanded')} but its wrapper is ${target.hidden ? 'hidden' : 'shown'} (43 4)`)
+    }
+    if (document.getElementById('model-profile-spec-ngram-simple-size-n-error')) {
+      const box = document.getElementById('model-profile-spec-type:ngram-simple-control')
+      if (document.activeElement !== box) found.push('ngram: focus is not on draft with ngram-simple after its error (43 8)')
+      const bar = document.querySelector('main .save-bar')
+      if (box && bar) {
+        const a = box.getBoundingClientRect()
+        const b = bar.getBoundingClientRect()
+        if (a.bottom > b.top && a.top < b.bottom) found.push('ngram: the focused box is under the sticky Save bar (2.4.11)')
+      }
+    }
+    if (w === 320) {
+      const h = [...body.querySelectorAll('h4')].find((x) => x.textContent.trim() === 'Draft model')
+      const lh = parseFloat(h ? getComputedStyle(h).lineHeight : 'NaN')
+      if (!h) found.push('ngram: no Draft model h4 (43 1.2)')
+      else if (lh && h.getBoundingClientRect().height > 1.5 * lh)
+        found.push('ngram: the Draft model h4 wraps at 320 px (43 1.2)')
+    }
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'draft-rows': draftRows,
+  'ngram': ngramCard,
   'draft-quants': draftQuants,
   'search-rows': searchRows,
   'search-opener': searchOpener,
@@ -3706,7 +3886,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

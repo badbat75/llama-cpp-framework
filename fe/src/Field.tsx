@@ -3,7 +3,7 @@
 // error. The form owns the values; a field only shows them and reports
 // changes. Each field's elements take their ids from `id`: the main control
 // `<id>-control`, the default box `<id>-box`, the rows `<id>-row-<n>`.
-import { useState, type ReactNode } from 'react'
+import { useState, type AriaAttributes, type ReactNode } from 'react'
 import { Icon } from './Icon.tsx'
 import { t } from './strings.ts'
 
@@ -58,12 +58,15 @@ function describes(
     note?: string
     changed?: string
     hint?: string
+    /** The error lines of other fields this control speaks for too (43 7). */
+    extra?: string[]
   } = {},
 ) {
   const ids: string[] = []
   if (parts.unit !== undefined) ids.push(parts.unit)
   if (parts.note !== undefined) ids.push(parts.note)
   if (parts.error !== undefined) ids.push(`${id}-error`)
+  ids.push(...(parts.extra ?? []))
   if (parts.written !== undefined) ids.push(parts.written)
   if (parts.changed !== undefined) ids.push(parts.changed)
   if (parts.hint !== undefined) ids.push(parts.hint)
@@ -287,19 +290,21 @@ export function GroupField({
   changed,
   elsewhere,
   children,
-}: Common & { children: ReactNode }) {
+}: Omit<Common, 'hint'> & { hint?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <fieldset className={fieldClass(changed)} aria-labelledby={`${id}-label`}>
       <legend>
         <span className="field-label">
           <span id={`${id}-label`}>{label}</span>
-          <HintToggle
-            label={label}
-            open={open}
-            hintId={`${id}-hint`}
-            onToggle={() => setOpen((o) => !o)}
-          />
+          {hint !== undefined && (
+            <HintToggle
+              label={label}
+              open={open}
+              hintId={`${id}-hint`}
+              onToggle={() => setOpen((o) => !o)}
+            />
+          )}
         </span>
       </legend>
       <div className="field-control">{children}</div>
@@ -307,7 +312,7 @@ export function GroupField({
       {written !== undefined && (
         <WrittenValue id={written.id} text={written.text} />
       )}
-      <Hint id={`${id}-hint`} text={hint} open={open} />
+      {hint !== undefined && <Hint id={`${id}-hint`} text={hint} open={open} />}
       {elsewhere !== undefined && (
         <ElsewhereLine label={label} elsewhere={elsewhere} />
       )}
@@ -335,7 +340,7 @@ function Check({
   /** aria-disabled: focusable, the caller ignores changes. */
   inactive?: boolean
   onChange: (checked: boolean) => void
-  aria?: ReturnType<typeof describes>
+  aria?: AriaAttributes
 }) {
   return (
     <label className="check">
@@ -573,13 +578,24 @@ export function CheckboxField({
   disabled,
   inactive,
   hinted,
+  note,
+  controls,
+  extraErrors,
   onChange,
   children,
-}: Common & {
+}: Omit<Common, 'hint'> & {
+  /** Absent: the switch has no About (43 1.1, 1.2). */
+  hint?: string
   toggle: string
   checked: boolean
   /** The hint is the box's description too (42 NG.5: an In use box). */
   hinted?: boolean
+  /** A line of the page the switch's description names first (43 1.3). */
+  note?: string
+  /** The panel the switch shows or hides, and whether it is shown (43 1.4). */
+  controls?: { id: string; open: boolean }
+  /** The error lines of fields the switch speaks for, named after its own (43 1.7). */
+  extraErrors?: string[]
   /** Omitted: the switch is enabled. */
   disabled?: boolean
   inactive?: boolean
@@ -603,12 +619,19 @@ export function CheckboxField({
         disabled={disabled}
         inactive={inactive}
         onChange={onChange}
-        aria={describes(id, {
-          error,
-          written: written?.id,
-          changed: changedOf(id, changed, disabled, elsewhere?.id),
-          hint: hinted === true ? `${id}-hint` : undefined,
-        })}
+        aria={{
+          ...describes(id, {
+            error,
+            note,
+            extra: extraErrors,
+            written: written?.id,
+            changed: changedOf(id, changed, disabled, elsewhere?.id),
+            hint: hinted === true ? `${id}-hint` : undefined,
+          }),
+          ...(controls === undefined
+            ? {}
+            : { 'aria-expanded': controls.open, 'aria-controls': controls.id }),
+        }}
       />
       {children}
     </GroupField>

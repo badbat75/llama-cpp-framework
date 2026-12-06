@@ -93,6 +93,13 @@ STATE = {
     # `model-draft` (`hf-repo-draft` for draft-needs-file).
     "draft": "file",
     "draftput": "none",
+    # Brief 43 (section 5, the UX check's states): `draftlist=shared` adds two
+    # drafter-less files to the repo's list (the shared and the empty quant tag
+    # of 42 DR.2); `spec=unknown` lists an unknown n-gram entry in spec-type,
+    # and `specput=1` answers a model profile save 422 not-one-of on spec-type.
+    "draftlist": "none",
+    "spec": "default",
+    "specput": "0",
     "hfsearch": "ok",
     # The models folder of the Browse dialog (38 B.12a): `many` answers 300 rows,
     # so the list scrolls inside the dialog (state `model-browse-many`).
@@ -1216,6 +1223,32 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(404, {"key": "hf-repo-unavailable", "args": [HF_REPO]})
             if STATE["projector"] == "empty":
                 return self.json(200, dict(HF_FILES, projectors=[]))
+            if STATE["draftlist"] == "shared":
+                # Brief 43 section 5: a quant tag shared with another file, and a
+                # file with no tag at all (built with hf_quant's shape).
+                shared = [
+                    {
+                        "tag": "q4_k_s",
+                        "file": "alt/gemma-3-1b-it-" + "x" * 40 + "-q4_k_s.gguf",
+                        "shards": 1,
+                        "size": 2_250_000_000,
+                        "sha256": HF_OID,
+                        "sidecars": {"mmproj": None, "drafter": None},
+                        "value": {"hf-repo": f"{HF_REPO}:q4_k_s-alt"},
+                        "default": False,
+                    },
+                    {
+                        "tag": "",
+                        "file": "plain/model-without-tag.gguf",
+                        "shards": 1,
+                        "size": 2_300_000_000,
+                        "sha256": HF_OID,
+                        "sidecars": {"mmproj": None, "drafter": None},
+                        "value": {"hf-repo": f"{HF_REPO}:plain"},
+                        "default": False,
+                    },
+                ]
+                return self.json(200, dict(HF_FILES, files=HF_FILES["files"] + shared))
             return self.json(200, HF_FILES)
         # The facts of a model file (brief 19, section 0): the block counts and the
         # experts, read by the manager from the GGUF.
@@ -1229,6 +1262,9 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             if pid == MODEL_PROFILE_DOC["id"]:
                 doc = dict(MODEL_PROFILE_DOC)
+                # Brief 43 section 5: `spec=unknown` holds an unknown n-gram entry.
+                if STATE["spec"] == "unknown":
+                    doc["values"] = dict(doc["values"], **{"spec-type": "ngram-mod,ngram-foo,draft-mtp"})
                 doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid
                 doc["tags"] = model_tags(pid)
                 if STATE["split"] == "layer":
@@ -1342,6 +1378,24 @@ class Handler(SimpleHTTPRequestHandler):
                 "model-profile-draft-needs-file": [HF_REPO],
             }.get(key, [])
             return self.json(422, {"key": key, "args": args, "field": field})
+        # Brief 43 section 5: `specput=1` refuses an unknown n-gram entry on spec-type.
+        if (
+            STATE["specput"] == "1"
+            and p.startswith("/api/profiles/model/")
+            and p.count("/") == 4
+        ):
+            return self.json(
+                422,
+                {
+                    "key": "not-one-of",
+                    "args": [
+                        "spec-type",
+                        "ngram-mod,ngram-foo",
+                        "none, draft-mtp, draft-dflash, draft-dspark, draft-simple, ngram-mod, ngram-simple, ngram-map-k, ngram-map-k4v, ngram-cache",
+                    ],
+                    "field": "spec-type",
+                },
+            )
         # Brief 28 V2f.7 (the state `server-profile-rename-taken` of check.js):
         # the server profile's name is refused 409 for the name `fast` and saved
         # (204) otherwise; the model profile's name is saved with nothing

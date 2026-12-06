@@ -39,6 +39,7 @@ import {
   pageBottomTabStops,
   pageTopTabStops,
   specGroupEnabled,
+  specTypeEntries,
 } from './test/modelProfileCards.ts'
 
 const ID = 'Qwen3-27B'
@@ -385,13 +386,15 @@ function cardTabStops(values: Record<string, string>): string[] {
   const openUse = (type: string) => {
     if (opened.has(type)) return
     opened.add(type)
-    stops.push(
-      `${en('field-about')} ${en('model-profile-ngram-in-use')}`,
-      en('model-profile-ngram-use-toggle', type),
-    )
+    // 43 1.1, 43.2: a known box has no About of its own; ngram-cache keeps it.
+    if (type === 'ngram-cache')
+      stops.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
+    stops.push(en('model-profile-ngram-use-toggle', type))
   }
   for (const f of FIELDS) {
     if (IN_USE_BOXES.includes(f.group)) openUse(f.group)
+    // 43 1.4: a field of an unticked n-gram group is hidden: no stop at all.
+    if (NGRAMS.includes(f.group) && !groupOn(f, values)) continue
     stops.push(`${en('field-about')} ${f.label}`)
     if (!groupOn(f, values)) continue
     if (f.kind === 'select') stops.push(f.label)
@@ -402,6 +405,56 @@ function cardTabStops(values: Record<string, string>): string[] {
   }
   for (const type of IN_USE_BOXES) openUse(type)
   return stops
+}
+
+// ── The In use boxes of the n-gram groups (43 1.4) ──────────────────────
+
+/** The In use box of an n-gram group: the checkbox `draft with <type>`, in the
+ * group's In use fieldset. */
+function inUseBoxOf(main: HTMLElement, type: string): HTMLInputElement {
+  return within(
+    within(groupOf(card(main), type)).getByRole('group', {
+      name: en('model-profile-ngram-in-use'),
+    }),
+  ).getByRole('checkbox', {
+    name: en('model-profile-ngram-use-toggle', type),
+  }) as HTMLInputElement
+}
+
+/** Ticks the In use box of each n-gram group in `types` the read leaves
+ * unticked, as a user does, so the group's fields are shown (43 1.4). Other
+ * groups (the draft group, ngram-cache) have no such box. Returns the groups
+ * it ticked, for `hideGroups`. */
+function showGroups(main: HTMLElement, types: string[]): string[] {
+  const ticked: string[] = []
+  for (const type of types) {
+    if (!NGRAMS.includes(type)) continue
+    const box = inUseBoxOf(main, type)
+    if (box.checked) continue
+    fireEvent.click(box)
+    ticked.push(type)
+  }
+  return ticked
+}
+
+/** The read's values as the form holds them once the boxes `showGroups` ticked
+ * are ticked: each ticked type is listed in spec-type (42 NG.4). The rule of
+ * 191 holds on that form, so the fields it enables are the ones the user sees
+ * enabled. */
+function listed(
+  values: Record<string, string>,
+  types: string[],
+): Record<string, string> {
+  if (types.length === 0) return values
+  return {
+    ...values,
+    'spec-type': [...specTypeEntries(values), ...types].join(','),
+  }
+}
+
+/** Unticks the boxes `showGroups` ticked, so the form is the read again. */
+function hideGroups(main: HTMLElement, types: string[]): void {
+  for (const type of types) fireEvent.click(inUseBoxOf(main, type))
 }
 
 /** The 31 new strings of 116. */
@@ -592,10 +645,11 @@ function cardText(cardEl: HTMLElement): string {
   return text(open)
 }
 
-/** The note paragraphs of a card: a `p` outside any field (90). */
+/** The note paragraphs of a card: a `p` outside any field (90), and not the
+ * card's intro, the `p.intro` of 43 1.1. */
 function notesOf(cardEl: HTMLElement): HTMLElement[] {
   return [...cardEl.querySelectorAll('p')].filter(
-    (p) => p.closest('.field') === null,
+    (p) => p.closest('.field') === null && !p.classList.contains('intro'),
   )
 }
 
@@ -695,11 +749,14 @@ test.each(FIELDS)(
   async (f) => {
     const doc = docOf(SET)
     const { main } = await loaded({ modelProfile: () => reply(200, doc) })
+    // 43 1.4: a user ticks the group's In use box to reach its fields; the
+    // rule of 191 then holds on the form the user left (spec-type lists it).
+    const edited = listed(doc.values, showGroups(main, [f.group]))
     const group = rowGroup(main, f)
     const field = fieldIn(group, f.label)
-    // 190 / 191: the group's rule on this read, and what it leaves the control.
-    const on = groupOn(f, doc.values)
-    const live = controlOn(f, doc.values)
+    // 190 / 191: the group's rule on that form, and what it leaves the control.
+    const on = groupOn(f, edited)
+    const live = controlOn(f, edited)
     expect(
       card(main).contains(field),
       `${f.key}: its field is inside the ${en(CARD)} card`,
@@ -762,6 +819,7 @@ test.each(FIELDS)(
     const { main } = await loaded({
       modelProfile: () => reply(200, exactOf({})),
     })
+    showGroups(main, [f.group])
     expectAbsent(main, f)
   },
 )
@@ -772,6 +830,7 @@ test.each(FIELDS)(
     const { main } = await loaded({
       modelProfile: () => reply(200, docOf(SET)),
     })
+    showGroups(main, [f.group])
     const group = rowGroup(main, f)
     const lines = en(f.hint).split('\n')
     expect(lines.length, `${f.hint}: the hint has lines`).toBeGreaterThan(0)
@@ -866,16 +925,26 @@ test.each(CASES)(
   async (what, values, enabled) => {
     const doc = docOf({ ...SET, ...values })
     const { main } = await loaded({ modelProfile: () => reply(200, doc) })
+    // 43 1.4: the controls of an unticked group are inside its hidden wrapper,
+    // so they are read with its box ticked; the box is unticked again before
+    // the tab stops of the read are compared.
+    const ticked = showGroups(
+      main,
+      NGRAMS.filter((g) => !enabled.includes(g)),
+    )
+    const edited = listed(doc.values, ticked)
     for (const f of FIELDS) {
-      const want = enabled.includes(specGroupOf(f.group))
+      // The group the read enables, or the one the user ticked (its rule then
+      // holds on the form the user left).
+      const want =
+        enabled.includes(specGroupOf(f.group)) || ticked.includes(f.group)
       expect(
-        groupOn(f, doc.values),
+        groupOn(f, edited),
         `${f.key} (${what}): the rule of the ${specGroupOf(f.group)} group`,
       ).toBe(want)
       // 156: the box follows the group rule, the input follows the box, which
       // this read leaves unticked (it holds the key).
-      const states =
-        f.kind === 'number' ? [want, controlOn(f, doc.values)] : [want]
+      const states = f.kind === 'number' ? [want, controlOn(f, edited)] : [want]
       controlsOf(main, f).forEach((el, i) =>
         expect(
           el.disabled,
@@ -883,6 +952,7 @@ test.each(CASES)(
         ).toBe(!states[i]),
       )
     }
+    hideGroups(main, ticked)
     const stops = cardTabStops(doc.values)
     expect(
       mainTabbable(card(main)),
@@ -1035,6 +1105,7 @@ test('2e.112, 2e.114, 2e.90: the card is the five groups of 112 in the table ord
 test('2e.112, 2e.90: every field of 112 sits in the group its row names, in the row order, so each group holds exactly the fields of its rows and no field is outside a group', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   const el = card(main)
+  showGroups(main, NGRAMS)
   for (const g of GROUPS) {
     const group = groupOf(el, g.heading)
     const fields = [...group.querySelectorAll('.field')]
@@ -1108,6 +1179,7 @@ const SAME_LABELS = [
 test('2e.113: the three Lookup n-gram and the three Draft m-gram fields carry one label each, are told apart by their group, and each group shows the value of its own key', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   const el = card(main)
+  showGroups(main, NGRAMS)
   for (const key of SAME_LABELS)
     expect(
       within(el).getAllByRole('group', { name: en(key) }).length,
@@ -1136,6 +1208,7 @@ test('2e.113: the three Lookup n-gram and the three Draft m-gram fields carry on
 test('2e.113: the About toggles are About Lookup n-gram thrice and About Draft m-gram thrice, each controlling the hint of its own group, and opening one shows that group hint and no other', async () => {
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   const el = card(main)
+  showGroups(main, NGRAMS)
   for (const key of SAME_LABELS)
     expect(
       within(el).getAllByRole('button', {
@@ -1305,6 +1378,7 @@ test.each([
     const { main } = await loaded({
       modelProfile: () => reply(200, exactOf({ [key]: value })),
     })
+    showGroups(main, [f.group])
     const fieldGroup = fieldGroupIn(rowGroup(main, f), f.label)
     expect(
       inputOf(fieldGroup, f.label).value,
@@ -1322,6 +1396,7 @@ test.each(FIELDS)(
     const { main } = await loaded({
       modelProfile: () => reply(200, exactOf({ ...SET, [f.key]: '' })),
     })
+    showGroups(main, [f.group])
     expectAbsent(main, f)
   },
 )
@@ -1356,6 +1431,7 @@ test('2e.86, 2e.81: a key the page does not show adds no field, so the Speculati
       ),
   })
   const el = card(main)
+  showGroups(main, NGRAMS)
   const fields = [...el.querySelectorAll('.field')]
   expect(fields.length, `${en(CARD)}: one Field per row of its table`).toBe(
     FIELDS.length + IN_USE_BOXES.length,
@@ -1396,27 +1472,44 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
     mainTabbable(el),
     `${en(CARD)}: the tab stops of the card, in card and field order (91, 190, 191)`,
   ).toEqual(stops)
-  // The two groups this read enables add their seven boxes, seven inputs and
-  // two selects; the three groups the rule leaves off add no stop (91).
+  // 43 1.4: the fields of the three groups this read leaves unticked are
+  // hidden, so their About toggles are no stop. The shown ones are the draft
+  // group's three and ngram-mod's three: each with its About and, since SET
+  // holds every key, its default box and its input (12 stops). The In use
+  // boxes are six stops: four boxes with no About (43.2), and ngram-cache's
+  // About and box. Card toggle, 6 + 12 + 6 + 1 = 25.
   expect(
     stops.length,
-    `${en(CARD)}: the card's toggle (23 K.1), one toggle per field, and the box and the input of the six fields of the two enabled groups`,
-  ).toBe(1 + FIELDS.length + 12 + 2 * IN_USE_BOXES.length)
-  // The About toggles of the fields, not of the In use boxes (42 NG.1).
-  const fieldToggles = FIELDS.map((f) => `${en('field-about')} ${f.label}`)
+    `${en(CARD)}: the card's toggle (23 K.1), the About of the six shown fields, the box and the input of those six, and the In use boxes (43 1.1, 43 1.4)`,
+  ).toBe(25)
+  // The About toggles of the shown fields, in card and field order (91).
+  const shownFields = FIELDS.filter(
+    (f) => f.group === DRAFT || f.group === 'ngram-mod',
+  )
+  const fieldToggles = shownFields.map((f) => `${en('field-about')} ${f.label}`)
   expect(
     stops.filter(
       (n) =>
         n.startsWith(`${en('field-about')} `) &&
         !n.endsWith(en('model-profile-ngram-in-use')),
     ),
-    `${en(CARD)}: the About toggles in card and field order`,
+    `${en(CARD)}: the About toggles of the shown fields in card and field order`,
   ).toEqual(fieldToggles)
+  // A hidden field's About is no stop, so the thrice of 113 is none here.
   for (const key of SAME_LABELS)
     expect(
-      fieldToggles.filter((n) => n.endsWith(en(key))).length,
-      `About ${en(key)}: thrice`,
-    ).toBe(3)
+      stops.filter(
+        (n) => n.startsWith(`${en('field-about')} `) && n.endsWith(en(key)),
+      ).length,
+      `About ${en(key)}: none is a stop, its three fields sit in hidden groups (43 1.4)`,
+    ).toBe(0)
+  // 43.2: only ngram-cache's In use keeps an About.
+  expect(
+    stops.filter(
+      (n) => n === `${en('field-about')} ${en('model-profile-ngram-in-use')}`,
+    ).length,
+    "one About In use, ngram-cache's (43.2)",
+  ).toBe(1)
   // The whole page: the card's toggles are the tail of the tab order of 91,
   // which 2h.10's 197 starts with the back link and the ten jump buttons.
   const tabbed = mainTabbable(main)
@@ -1444,6 +1537,7 @@ test('2e.116, 2h.193: the card, its five group headings, every label, hint and n
     ).toBeGreaterThan(0)
   const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   const el = card(main)
+  showGroups(main, NGRAMS)
   expect(text(el.querySelector('h3')!), 'the h3 of 116').toBe(en(CARD))
   const h4s = [...el.querySelectorAll('h4')].map((h) => text(h))
   for (const g of GROUPS) {

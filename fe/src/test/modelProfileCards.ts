@@ -272,36 +272,36 @@ export function cardAboutToggle(card: Card): string | null {
 }
 
 /** The About toggles of a card's fields; the Speculative decoding card also
- *  holds each n-gram group's `About In use` (42 NG.1), before the group's
- *  fields, and ngram-cache's, last. */
-function cardFieldButtons(card: Card): string[] {
+ *  holds ngram-cache's `About In use` (43 1.1, 43.2: a known In use box has no
+ *  About of its own), last. A field of an n-gram group the read leaves
+ *  unticked is hidden with its About (43 1.4), so it is no button of the read. */
+function cardFieldButtons(
+  card: Card,
+  values: Record<string, string>,
+): string[] {
   const about = (field: Field) =>
     `${en('field-about')} ${labelText(fieldLabel(field))}`
   if (card.heading !== 'model-profile-speculative-decoding')
     return card.fields.map(about)
   const out: string[] = []
-  const seen = new Set<string>()
-  const markUse = (type: string) => {
-    if (seen.has(type)) return
-    seen.add(type)
-    out.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
-  }
   for (const field of card.fields) {
     const type = keyed(field) ? ngramTypeOf(field.key) : undefined
-    if (type !== undefined) markUse(type)
+    if (type !== undefined && !specGroupEnabled(type, values)) continue
     out.push(about(field))
   }
-  markUse('ngram-cache')
+  out.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
   return out
 }
 
 /** Every button a card holds, in card and field order: the About toggle of a
  * card with an intro panel (22 D4.31, right after the card's h3), the About
- * toggle of every field, then, at the end of its own card, the controls of the
- * card's `extraStops`. The page's own buttons (the jump disclosure and entries,
- * the Assets disclosure, the save bar) are no card's controls, so a test that
- * names every button of main puts them around this. */
-export function cardButtons(): string[] {
+ * toggle of every shown field, then, at the end of its own card, the controls
+ * of the card's `extraStops`. The page's own buttons (the jump disclosure and
+ * entries, the Assets disclosure, the save bar) are no card's controls, so a
+ * test that names every button of main puts them around this. `values` is the
+ * read the page shows (43 1.4: the fields of an unticked n-gram group are
+ * hidden). */
+export function cardButtons(values: Record<string, string>): string[] {
   return MODEL_PROFILE_CARDS.flatMap((card) => {
     const about = cardAboutToggle(card)
     return [
@@ -309,7 +309,7 @@ export function cardButtons(): string[] {
       // is the page's, listed by the caller).
       ...(card.heading === 'model-profile-assets' ? [] : [en(card.heading)]),
       ...(about === null ? [] : [about]),
-      ...cardFieldButtons(card),
+      ...cardFieldButtons(card, values),
       ...(card.extraStops ?? [])
         .map(extraStopButton)
         .filter((b): b is string => b !== null),
@@ -535,19 +535,24 @@ export function fieldTabStops(values: Record<string, string>): string[] {
     if (card.heading !== 'model-profile-assets') stops.push(en(card.heading))
     const about = cardAboutToggle(card)
     if (about !== null) stops.push(about)
-    // 42 NG.1: each n-gram group opens with its In use box (its About toggle,
-    // then the checkbox `draft with <type>`), before its fields; ngram-cache
-    // has no field, so its box is the last stop of the card.
+    // 42 NG.1, 43 1.1: each n-gram group opens with its In use box, the
+    // checkbox `draft with <type>` (43.2: a known box has no About of its
+    // own), before its fields; ngram-cache has no field, so its About and box
+    // are the last stops of the card.
     const isSpec = card.heading === 'model-profile-speculative-decoding'
     const inUse = new Set<string>()
     const inUseStops = (type: string) => {
       inUse.add(type)
-      stops.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
+      if (type === 'ngram-cache')
+        stops.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
       stops.push(en('model-profile-ngram-use-toggle', type))
     }
     for (const field of card.fields) {
       const type = isSpec && keyed(field) ? ngramTypeOf(field.key) : undefined
       if (type !== undefined && !inUse.has(type)) inUseStops(type)
+      // 43 1.4: a field of an n-gram group the read leaves unticked is hidden:
+      // neither its About nor its controls take a Tab stop.
+      if (type !== undefined && !specGroupEnabled(type, values)) continue
       const label = labelText(fieldLabel(field))
       stops.push(`${en('field-about')} ${label}`)
       if (!isEditableField(field)) continue

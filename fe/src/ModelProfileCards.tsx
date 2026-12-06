@@ -233,6 +233,8 @@ type FactsRow = { kind: 'facts'; key: string }
 type NoteRow = {
   kind: 'note'
   key: string
+  /** The id the note is named by: the n-gram box of an unknown entry (43 1.3). */
+  id?: string
   text: string
   shownWithout?: string
   /** Brief 19, 19 G.14: the note shows in this state of the model file's facts
@@ -272,8 +274,15 @@ type GroupRow = {
 }
 
 /** 42 NG.1: the In use box at the head of an n-gram group: the checkbox that
- * writes its type into `spec-type`. The page holds its state (`NgramBoxes`). */
-type NgramUseRow = RowBase & { kind: 'ngram'; type: string }
+ * writes its type into `spec-type`. The page holds its state (`NgramBoxes`).
+ * 43 1.1: a known box has no About (its `hint` absent); `note` is the id of the
+ * line the box names first (43 1.3). */
+type NgramUseRow = Omit<RowBase, 'hint'> & {
+  kind: 'ngram'
+  type: string
+  hint?: string
+  note?: string
+}
 
 /** The n-gram speculator names llama.cpp knows (42 NG), in the card's order. */
 export const NGRAM_TYPES = [
@@ -284,26 +293,60 @@ export const NGRAM_TYPES = [
   'ngram-cache',
 ]
 
-/** 42 NG.1: the In use box of an n-gram group, its label and hint the strings' own. */
-function ngramUse(type: string, hint: string): NgramUseRow {
+/** 42 NG.1: the In use box of an n-gram group, its label the strings' own. */
+function ngramUse(type: string, hint?: string, note?: string): NgramUseRow {
   return {
     kind: 'ngram',
     key: `spec-type:${type}`,
     type,
     label: t('model-profile-ngram-in-use'),
     hint,
+    note,
   }
 }
 
 /** 42 NG.8: an n-gram entry llama.cpp does not know gets its own group, with
- * only its box, after the known groups. */
+ * its note and only its box, after the known groups. 43 1.3: the note is on
+ * screen, the box names it first, and the box has no About. */
 function unknownNgramGroups(held: string[]): GroupRow[] {
-  return held.map((type) => ({
-    kind: 'group',
-    key: `ngram-unknown-${type}`,
-    title: type,
-    rows: [ngramUse(type, t('model-profile-ngram-unknown-hint'))],
-  }))
+  return held.map((type) => {
+    const noteId = `model-profile-group-${type}-note`
+    return {
+      kind: 'group',
+      key: `ngram-unknown-${type}`,
+      title: type,
+      rows: [
+        {
+          kind: 'note',
+          key: `ngram-unknown-${type}-note`,
+          id: noteId,
+          text: t('model-profile-ngram-unknown-hint'),
+        },
+        ngramUse(type, undefined, noteId),
+      ],
+    }
+  })
+}
+
+/** 43 1.4 to 1.7: the wrapper of an n-gram group's fields and its state. The
+ * wrapper shows while the box is ticked as edited or while one of its fields
+ * carries an error; `errorIds` are the error lines the box names too. */
+type GroupGate = { id: string; shown: boolean; errorIds: string[] }
+
+function ngramGate(
+  box: NgramUseRow,
+  fields: Row[],
+  ngram: NgramBoxes | null,
+  errors: Partial<Record<string, string>>,
+): GroupGate {
+  const errorIds = fields
+    .filter((one) => errors[one.key] !== undefined)
+    .map((one) => `${fieldId(one.key)}-error`)
+  return {
+    id: `model-profile-group-${box.type}-fields`,
+    shown: ngram?.on(box.type) === true || errorIds.length > 0,
+    errorIds,
+  }
 }
 
 /** The page's In use boxes (42 NG.1 to NG.3): `on` is a box's state as edited,
@@ -1103,6 +1146,8 @@ export const CARDS: CardFields[] = [
   {
     id: 'speculative-decoding',
     title: t('model-profile-speculative-decoding'),
+    // 43 1.1: the card's one intro, above every group, in place of the Abouts.
+    introLines: t('model-profile-speculative-intro').split('\n'),
     rows: [
       {
         kind: 'group',
@@ -1184,7 +1229,7 @@ export const CARDS: CardFields[] = [
         title: 'ngram-mod',
         enabledBy: 'ngram-mod',
         rows: [
-          ngramUse('ngram-mod', t('model-profile-ngram-use-hint', 'ngram-mod')),
+          ngramUse('ngram-mod'),
           {
             kind: 'number',
             integer: true,
@@ -1217,10 +1262,7 @@ export const CARDS: CardFields[] = [
         title: 'ngram-simple',
         enabledBy: 'ngram-simple',
         rows: [
-          ngramUse(
-            'ngram-simple',
-            t('model-profile-ngram-use-hint', 'ngram-simple'),
-          ),
+          ngramUse('ngram-simple'),
           {
             kind: 'number',
             integer: true,
@@ -1245,10 +1287,7 @@ export const CARDS: CardFields[] = [
         title: 'ngram-map-k',
         enabledBy: 'ngram-map-k',
         rows: [
-          ngramUse(
-            'ngram-map-k',
-            t('model-profile-ngram-use-hint', 'ngram-map-k'),
-          ),
+          ngramUse('ngram-map-k'),
           {
             kind: 'number',
             integer: true,
@@ -1273,10 +1312,7 @@ export const CARDS: CardFields[] = [
         title: 'ngram-map-k4v',
         enabledBy: 'ngram-map-k4v',
         rows: [
-          ngramUse(
-            'ngram-map-k4v',
-            t('model-profile-ngram-use-hint', 'ngram-map-k4v'),
-          ),
+          ngramUse('ngram-map-k4v'),
           {
             kind: 'number',
             integer: true,
@@ -2187,7 +2223,11 @@ function ModelProfileField({
       return null
     // 181: a plain paragraph in reading order, never a live region and never a
     // control's description.
-    return <p className="note">{row.text}</p>
+    return (
+      <p className="note" id={row.id}>
+        {row.text}
+      </p>
+    )
   }
   if (row.kind === 'facts') {
     // Brief 19 (fe/briefs/19-layer-sliders.md), 19 G.2: what the model file is,
@@ -2502,6 +2542,7 @@ function ModelProfileRow({
   tensor,
   changes,
   elsewhere,
+  gate,
 }: {
   row: Row
   values: Record<string, string>
@@ -2515,9 +2556,14 @@ function ModelProfileRow({
   tensor?: TensorCardProps
   changes?: Changes
   elsewhere?: Elsewhere
+  /** 43 1.4: the wrapper of the n-gram group whose In use box this row is. */
+  gate?: GroupGate
 }) {
+  const ngram = useContext(NgramContext)
   if (row.kind === 'ngram')
-    return <NgramField row={row} errors={errors} changes={changes} />
+    return (
+      <NgramField row={row} errors={errors} changes={changes} gate={gate} />
+    )
   if (row.kind === 'group') {
     const heading = `model-profile-group-${row.key}`
     // 192: a group the rule of 190 or 191 leaves off says why, in a plain
@@ -2526,6 +2572,31 @@ function ModelProfileRow({
     // description of anything (181).
     const off =
       row.enabledBy !== undefined && !specGroupOn(row.enabledBy, loaded)
+    // 43 1.4: an n-gram group's box heads it and its fields sit in one wrapper
+    // the box shows or hides; a group with no field (ngram-cache) has none.
+    const [head, ...fields] = row.rows
+    const wrapped =
+      head?.kind === 'ngram' && fields.length > 0
+        ? { head, gate: ngramGate(head, fields, ngram, errors) }
+        : undefined
+    const rowOf = (nested: Row, nestedGate?: GroupGate) => (
+      <ModelProfileRow
+        key={nested.key}
+        row={nested}
+        values={values}
+        loaded={loaded}
+        onEdit={onEdit}
+        boxed={boxed}
+        onTick={onTick}
+        onBoxText={onBoxText}
+        errors={errors}
+        gpu={gpu}
+        tensor={tensor}
+        changes={changes}
+        elsewhere={elsewhere}
+        gate={nestedGate}
+      />
+    )
     return (
       <div className="subgroup">
         <h4 id={heading}>{row.title}</h4>
@@ -2533,23 +2604,16 @@ function ModelProfileRow({
           {off && row.offNote !== undefined && (
             <p className="note">{row.offNote}</p>
           )}
-          {row.rows.map((nested) => (
-            <ModelProfileRow
-              key={nested.key}
-              row={nested}
-              values={values}
-              loaded={loaded}
-              onEdit={onEdit}
-              boxed={boxed}
-              onTick={onTick}
-              onBoxText={onBoxText}
-              errors={errors}
-              gpu={gpu}
-              tensor={tensor}
-              changes={changes}
-              elsewhere={elsewhere}
-            />
-          ))}
+          {wrapped === undefined ? (
+            row.rows.map((nested) => rowOf(nested))
+          ) : (
+            <>
+              {rowOf(wrapped.head, wrapped.gate)}
+              <div id={wrapped.gate.id} hidden={!wrapped.gate.shown}>
+                {fields.map((nested) => rowOf(nested))}
+              </div>
+            </>
+          )}
         </div>
       </div>
     )
@@ -2848,10 +2912,12 @@ function NgramField({
   row,
   errors,
   changes,
+  gate,
 }: {
   row: NgramUseRow
   errors: Partial<Record<string, string>>
   changes?: Changes
+  gate?: GroupGate
 }) {
   const ngram = useContext(NgramContext)
   return (
@@ -2861,7 +2927,12 @@ function NgramField({
       hint={row.hint}
       error={errors[row.key]}
       changed={fieldChanged(row, changes)}
-      hinted
+      hinted={row.hint !== undefined}
+      note={row.note}
+      controls={
+        gate === undefined ? undefined : { id: gate.id, open: gate.shown }
+      }
+      extraErrors={gate?.errorIds}
       toggle={t('model-profile-ngram-use-toggle', row.type)}
       checked={ngram?.on(row.type) === true}
       onChange={() => ngram?.tick(row.type)}

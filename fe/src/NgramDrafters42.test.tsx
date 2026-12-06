@@ -363,11 +363,12 @@ test('42 NG.4: a tick then an untick sends no spec-type (an edited field of the 
 
 test('42 NG.5: a DFlash drafter picked from the repo with ngram-simple ticked saves one spec-type: the draft first, then the n-gram entries held and ticked', async () => {
   const { bff, main } = await repoForm({ 'spec-type': 'draft-mtp,ngram-mod' })
+  // Brief 43 1.2: the card's Draft model group shares this name; its radios
+  // are the Assets picker's, so the query is scoped to the Assets body.
   fireEvent.click(
-    within(within(main).getByRole('group', { name: 'Draft model' })).getByRole(
-      'radio',
-      { name: "From the model's repo" },
-    ),
+    within(
+      within(body()).getByRole('group', { name: 'Draft model' }),
+    ).getByRole('radio', { name: "From the model's repo" }),
   )
   const row = await waitFor(() => {
     const el = within(
@@ -396,11 +397,11 @@ test('42 NG.5: the draft moved to None and ngram-mod unticked, one save sends sp
     'model-draft': DRAFTER,
     'spec-type': 'draft-mtp,ngram-mod',
   })
+  // Brief 43 1.2: the Assets picker's radios, not the card's Draft model group.
   fireEvent.click(
-    within(within(main).getByRole('group', { name: 'Draft model' })).getByRole(
-      'radio',
-      { name: 'None' },
-    ),
+    within(
+      within(body()).getByRole('group', { name: 'Draft model' }),
+    ).getByRole('radio', { name: 'None' }),
   )
   tick(main, 'ngram-mod')
   const values = await saveOne(main, bff)
@@ -616,12 +617,11 @@ test('42 NG.9 (d): the user picks another draft row, the file changes only the n
       'model-draft': DRAFTER,
       'spec-type': 'draft-mtp,ngram-mod',
     },
-    (m) => {
+    () => {
       fireEvent.click(
-        within(within(m).getByRole('group', { name: 'Draft model' })).getByRole(
-          'radio',
-          { name: "From the model's repo" },
-        ),
+        within(
+          within(body()).getByRole('group', { name: 'Draft model' }),
+        ).getByRole('radio', { name: "From the model's repo" }),
       )
       const rows = within(
         within(document.body).getByRole('group', {
@@ -734,9 +734,11 @@ test('42 NG.11: the six new or changed texts are in en_US.json word for word', (
   const raw = (key: string) => (strings as Record<string, string>)[key]
   expect(raw('model-profile-ngram-in-use')).toBe('In use')
   expect(raw('model-profile-ngram-use-toggle')).toBe('draft with {0}')
-  expect(raw('model-profile-ngram-use-hint')).toBe(
-    'Drafts tokens from the text already in the context, with no draft model; it can run beside a Draft model. Unticked, the settings below stay in the file and do nothing.\nDefault: off.\nFlag: --spec-type {0}',
-  )
+  // Brief 43 1.1: the About of each known In use box is retired with its key.
+  expect(
+    raw('model-profile-ngram-use-hint'),
+    'retired by 43 1.1',
+  ).toBeUndefined()
   expect(raw('model-profile-ngram-cache-hint')).toBe(
     "Drafts tokens from the text already in the context through llama.cpp's n-gram cache. It has no settings, and this page sets no cache files, so it learns from the context only.\nDefault: off.\nFlag: --spec-type ngram-cache",
   )

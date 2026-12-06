@@ -161,10 +161,12 @@ its radio's right edge (wrapped lines and the main row's muted reason included);
 **Probe `ngram`** (42 NG.12 and 43.4), element boxes, in `#model-profile-card-speculative-decoding-body`:
 
 - the body's first visible element is `p.intro`;
-- at 1280 px each In use field's `.field-label` centre within 1 px of its checkbox's centre; each box's
-  fieldset top at the same distance under its group's `h4` as a first field elsewhere (`--space-5`,
-  within 1 px), except an unknown group, where the order is `h4`, `p.note`, box fieldset (tops
-  increasing);
+- at 1280 px each In use field's `.field-label` centre within 1 px of its checkbox's centre; in each known n-gram group
+  (`ngram-mod`, `ngram-simple`, `ngram-map-k`, `ngram-map-k4v`, `ngram-cache`) the gap from the
+  `h4`'s bottom to its first fieldset's top equals the Draft model group's gap from its `h4`'s bottom
+  to its first fieldset's top, within 1 px (both read in the same state and width; no token value is
+  assumed: every subgroup measured 4 px in the review of brief 43, not `--space-5`), except an unknown
+  group, where the order is `h4`, `p.note`, box fieldset (tops increasing);
 - every wrapper `[id$="-fields"]` with `hidden` has computed `display: none` and no box; every box
   with `aria-expanded="false"` controls a hidden wrapper, `"true"` a shown one;
 - in `model-profile-ngram-hidden-error`: the wrapper of `ngram-simple` shown, the focused element is
@@ -203,3 +205,24 @@ under an unticked box: now hidden), `fe/src/ModelProfileCards5.test.tsx`,
 `fe/src/ModelProfileSave15.test.tsx`, `fe/src/InstanceProfiles3.test.tsx` (the Draft model heading),
 `fe/src/test/bff.ts` (strings copy), any test that queries a field of an unticked n-gram group by role
 (now hidden): tick its box first.
+
+## Follow-ups (not in this brief)
+
+The designer's advice from the review of brief 43, for the coordinator to plan as a next slice; each
+is a preference until measured.
+
+1. **Fold In use into the heading.** Each n-gram group draws its `h4` and then an `In use` field whose
+   box says `draft with <type>`: two lines naming one switch. Put the box on the heading's line (the
+   checkbox before the group name, the `h4` text its label), dropping the `In use` legend row: one
+   line less per group, five fewer rows on the card, and the switch reads as the group's own.
+2. **Shorten the intro to at most 3 lines at 1280 px** (4 today). Proposed text for
+   `model-profile-speculative-intro`: `Draft model uses the drafter picked in Assets (draft-mtp,
+   draft-dflash, draft-dspark, draft-simple). An n-gram drafter drafts from the context and needs no
+   draft model: tick In use to run it and show its settings; unticked, they stay hidden and are saved
+   as they are.` Measure its line count at 1280 px before adopting it.
+3. **Show why the focus is on the box after a refused save** (43.7, 43.8). The focus lands on an
+   unticked checkbox while the error sits under a field below it; a sighted keyboard or mouse user sees
+   no link between them, and a script `focus()` may draw no ring (`:focus-visible` is the browser's
+   choice). Either a visible hint under the box naming the field in error, or the box forced to show
+   the focus ring (a class set with the focus) until it loses the focus
+   ([2.4.7](https://www.w3.org/TR/WCAG22/#focus-visible), [3.3.1](https://www.w3.org/TR/WCAG22/#error-identification)).

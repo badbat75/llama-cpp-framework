@@ -2322,7 +2322,10 @@ function Content({
         })
         if (field !== undefined) {
           reveal(field)
-          focusField(field)
+          // 43 1.7: a field of an unticked n-gram group is answered at its box.
+          const box = fieldTakesFocus(field) ? undefined : ngramBoxKeyOf(field)
+          if (box !== undefined) fieldControl(box)?.focus()
+          else focusField(field)
         }
         return
       }

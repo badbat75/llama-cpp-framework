@@ -1053,7 +1053,9 @@ test('2d.67: the model profile is read once on open and once on each route chang
     `${en('field-about')} ${en('model-profile-tags-own')}`,
     en('instance-tag-add'),
     en('model-profile-assets'),
-    ...cardButtons(),
+    // 43 1.4: the read of open() leaves ngram-mod and draft-mtp listed, so the
+    // fields of the other n-gram groups are hidden and take no About toggle.
+    ...cardButtons(modelProfileDoc().values),
     ...saveBarTabStops(),
   ])
   await advance(60_000)
