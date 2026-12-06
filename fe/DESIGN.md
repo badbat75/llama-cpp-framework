@@ -588,6 +588,16 @@ Each is one React component, reused by every page.
     [1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast); holding the value to 4.5:1 anyway is a
     **(preference)**, since the read-only cards exist to be read: `--muted` on `--surface` is 5.55:1
     light, 6.45:1 dark.
+    **One exception: a group whose own switch sits at its head hides its fields while the switch is
+    off** (user, 2026-12-06, brief 43: the Speculative decoding card's n-gram groups, about 2000 px
+    tall at 320 px with every unticked group drawn disabled). The fields sit in one wrapper with the
+    native `hidden` attribute (kept in the DOM); the switch, a native checkbox, carries
+    `aria-expanded` and `aria-controls` the wrapper. Hiding changes no value: the hidden fields keep
+    their values, are saved as they are and count in the card's changed count. Ticking shows them
+    again and moves no focus. A check or refusal on a hidden field shows the group while the error
+    stands, focuses the switch and names the field's error in the switch's `aria-describedby`. A group
+    whose switch is elsewhere (the Draft model group, enabled from Assets) keeps the rule above: its
+    disabled fields and its off note are what tell the user where to go.
   - **Disabled looks different from enabled** (2026-11-17, 02h 163a to 163g): every control with the
     native `disabled` attribute (`input`, `select`, `textarea`, a checkbox or switch, a button) is
     drawn **flat**: background `--surface` (slightly darker than the `--bg` card, so it reads as
