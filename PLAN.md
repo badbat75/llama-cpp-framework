@@ -165,8 +165,9 @@ run stays the agents' rule.
 - Deploy check, with the user's go-ahead to add the member: from an SSH session `pai instance list`
   answers, `pai server set --port` is refused, the journal shows `account=`.
 
-Open for the user: which account joins `pai-automation` (their own, or a dedicated one); a lease that
-expires the grant (recommended: not now); whether `tune`'s scope is enough.
+The user's choices (2026-12-06): their own account `emiliano` joins `pai-automation`; `tune` is widened
+to creating, copying and deleting model profiles and adding or removing a model in an instance profile
+(the architect amends the design before AU1); no lease for now.
 
 Done when AU1 to AU5 pass their tests and the deploy check passes on this node.
 
