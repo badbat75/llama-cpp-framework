@@ -1256,3 +1256,28 @@ fn all_failed_sweep_removes_its_marker_after_restoring() {
         },
     );
 }
+
+// ── Bug (2026-12-06): the concurrency scenarios ignore the entry's parallel ──
+
+/// The `--instance` of the report runs the instance profile `prof`, whose entry
+/// `[prof/Qwen]` carries `parallel = 1` (a placement key, moved out of models.ini
+/// by IP7). models.ini has no `parallel`, so the model profile reads none and the
+/// concurrency scenarios would size themselves at llama-server's auto 4.
+#[test]
+fn concurrency_scenarios_read_the_entry_parallel_under_the_manager() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let log = fake::log();
+    let mut c = FakeClient::new(&log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file("models.ini", "[Qwen]\nmodel = /models/Qwen.gguf\n")
+        .with_profile_entry_keys("prof", "default", "Qwen", &[("parallel", "1")]);
+    c.instances[0].instance_profile = Some("prof".into());
+    let scenarios =
+        fake::scoped(fake::backend(c), || all_scenarios("Qwen")).expect("the scenarios of Qwen");
+    assert_eq!(
+        scenarios,
+        vec![crate::bench::Concurrency::Single],
+        "the entry says one slot: no concurrent scenario"
+    );
+}

@@ -804,7 +804,7 @@ fn run_concurrent(
 ) -> Result<(), String> {
     let scenario = plan.concurrency;
     // One request per slot: with a single slot nothing runs concurrently.
-    let n = model_profile.parallel.unwrap_or(super::AUTO_PARALLEL);
+    let n = super::sweep::parallel_of(model_profile)?.unwrap_or(super::AUTO_PARALLEL);
     if n < 2 {
         return Err(strings::fill(
             "concurrency-needs-parallel",

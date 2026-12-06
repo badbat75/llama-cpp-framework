@@ -1221,10 +1221,25 @@ fn leg_plan(opts: &Opts, model_profile: &str) -> Plan {
 /// model profile has two slots or more (absent `parallel` = llama-server's auto 4),
 /// every concurrent scenario at N = its `parallel`.
 pub fn all_scenarios(model_profile: &str) -> Result<Vec<Concurrency>, String> {
-    let n = load_one(model_profile)?
-        .parallel
-        .unwrap_or(super::AUTO_PARALLEL);
+    let profile = load_one(model_profile)?;
+    let n = parallel_of(&profile)?.unwrap_or(super::AUTO_PARALLEL);
     Ok(scenarios_for(n))
+}
+
+/// The `parallel` a model profile runs with: under the manager the entry
+/// `[<profile>/<model>]` of the instance profile the instance runs (a placement
+/// key, so models.ini does not carry it), on `Direct` models.ini. `None` = absent.
+pub(super) fn parallel_of(
+    model_profile: &model_profiles::ModelProfile,
+) -> Result<Option<i32>, String> {
+    if matches!(server_control::backend(), server_control::Backend::Direct) {
+        return Ok(model_profile.parallel);
+    }
+    let (_, _, keys) = entry_of(&model_profile.id)?;
+    Ok(keys
+        .iter()
+        .find(|(k, _)| k == "parallel")
+        .and_then(|(_, v)| ini::parse_int(v)))
 }
 
 /// Whether the model profile loads an mmproj, so it can read an image prompt.
