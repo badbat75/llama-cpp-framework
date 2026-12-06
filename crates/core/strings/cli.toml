@@ -699,3 +699,8 @@ node-file-unreadable = "The file {0} cannot be read or is not valid."
 # `no-mmproj = true`.
 model-profile-projector-off = "no-mmproj = true takes no projector: clear {0} or no-mmproj"
 model-profile-bad-projector-url = "{0} is not a projector this model profile can take: a projector URL must be a huggingface.co file on resolve/main, with mmproj set to the path the node gives it, and no-mmproj = true takes none"
+
+# A download the instance cannot write (ARCHITECTURE.md, "A download the instance cannot write", DW1):
+# the folder llama.cpp writes a model into is not writable by the instance's account. {0} is the
+# model profile, {1} the instance, {2} the folder, {3} the account the instance runs as.
+models-dir-not-writable = "Model profile {0} cannot be downloaded by instance {1}: its account {3} cannot write {2}, so the engine cannot fetch the model there. Give {3} write access to {2} and start the instance again."

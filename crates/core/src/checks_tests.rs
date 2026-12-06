@@ -3292,3 +3292,182 @@ fn k1_a_projector_url_off_the_shape_is_a_bad_pair() {
         );
     }
 }
+
+// ── DW1: the download sources and the folders llama.cpp writes first ──
+
+/// The long spellings the configurator writes, in the record's order
+/// (`ARCHITECTURE.md`, "A download the instance cannot write", DW1).
+#[test]
+fn dw1_download_keys_are_the_five_long_spellings() {
+    assert_eq!(
+        DOWNLOAD_KEYS,
+        [
+            "hf-repo",
+            "hf-repo-draft",
+            "model-url",
+            "mmproj-url",
+            "docker-repo"
+        ]
+    );
+}
+
+/// `FETCH_KEYS` stays as it is: DW1 adds a list beside it, it does not grow it.
+#[test]
+fn dw1_fetch_keys_stay_as_they_were() {
+    assert_eq!(FETCH_KEYS, ["hf-repo", "model-url", "docker-repo"]);
+}
+
+/// A download that names no repository is a file at the top of the models
+/// folder (llama.cpp `fs_get_cache_file`), so the folder is the one to probe.
+#[test]
+fn dw1_url_and_docker_downloads_yield_the_models_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    for (key, value) in [
+        ("model-url", "https://example.com/m.gguf"),
+        ("mmproj-url", "https://example.com/mmproj.gguf"),
+        ("docker-repo", "ai/model:latest"),
+    ] {
+        let render = format!("[m1]\n{key} = {value}\n");
+        assert_eq!(
+            download_targets(&render, dir.path()),
+            vec![("m1".to_string(), dir.path().to_path_buf())],
+            "{key}"
+        );
+    }
+}
+
+/// With `models--a--b/refs` on disk, the nearest existing folder of the
+/// repository is `refs`: llama.cpp writes `refs/<branch>` at every load.
+#[test]
+fn dw1_hf_repo_with_its_refs_folder_yields_the_refs_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let refs = dir.path().join("models--a--b").join("refs");
+    std::fs::create_dir_all(&refs).unwrap();
+    let render = "[m1]\nhf-repo = a/b:Q4_K_M\n";
+    assert_eq!(
+        download_targets(render, dir.path()),
+        vec![("m1".to_string(), refs)]
+    );
+}
+
+/// Without `refs`, the repository folder is the nearest existing one.
+#[test]
+fn dw1_hf_repo_with_only_its_repository_folder_yields_that_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("models--a--b");
+    std::fs::create_dir_all(&repo).unwrap();
+    let render = "[m1]\nhf-repo = a/b:Q4_K_M\n";
+    assert_eq!(
+        download_targets(render, dir.path()),
+        vec![("m1".to_string(), repo)]
+    );
+}
+
+/// Nothing of the repository on disk: the models folder is the one to probe.
+#[test]
+fn dw1_hf_repo_with_no_repository_folder_yields_the_models_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let render = "[m1]\nhf-repo = a/b:Q4_K_M\n";
+    assert_eq!(
+        download_targets(render, dir.path()),
+        vec![("m1".to_string(), dir.path().to_path_buf())]
+    );
+}
+
+/// `hf-repo-draft` is a repository download too: the same nearest folder.
+#[test]
+fn dw1_hf_repo_draft_takes_the_same_nearest_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let refs = dir.path().join("models--a--b").join("refs");
+    std::fs::create_dir_all(&refs).unwrap();
+    let render = "[m1]\nhf-repo-draft = a/b:Q4_K_M\n";
+    assert_eq!(
+        download_targets(render, dir.path()),
+        vec![("m1".to_string(), refs)]
+    );
+}
+
+/// The repository id is the value up to the colon; with no colon, the whole
+/// value is the id.
+#[test]
+fn dw1_a_repository_id_without_a_tag_is_the_whole_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let refs = dir.path().join("models--a--b").join("refs");
+    std::fs::create_dir_all(&refs).unwrap();
+    let render = "[m1]\nhf-repo = a/b\n";
+    assert_eq!(
+        download_targets(render, dir.path()),
+        vec![("m1".to_string(), refs)]
+    );
+}
+
+/// A repository id that fails llama.cpp's shape rule (`../x`) probes the
+/// models folder alone, even when a `models--..--x/refs` folder exists: the
+/// rule keeps the probe inside the models folder's own names.
+#[test]
+fn dw1_a_repository_id_failing_the_shape_rule_yields_the_folder_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("models--..--x").join("refs")).unwrap();
+    let render = "[m1]\nhf-repo = ../x:Q4\n";
+    assert_eq!(
+        download_targets(render, dir.path()),
+        vec![("m1".to_string(), dir.path().to_path_buf())]
+    );
+}
+
+/// A section naming its model by `model` or by `hf-file` alone is no download
+/// source: `hf-file` names a file inside `hf-repo`, not a source of its own.
+#[test]
+fn dw1_a_section_with_only_model_or_hf_file_yields_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let render = "[m1]\nmodel = /models/m1.gguf\n[m2]\nhf-file = q4.gguf\n";
+    assert!(download_targets(render, dir.path()).is_empty());
+}
+
+/// A blank download key is no source, as a blank `model` is no model.
+#[test]
+fn dw1_a_blank_download_key_is_no_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let render = "[m1]\nhf-repo =\nmodel-url = \n";
+    assert!(download_targets(render, dir.path()).is_empty());
+}
+
+/// No input, no folders to probe: an empty render yields nothing.
+#[test]
+fn dw1_an_empty_render_yields_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(download_targets("", dir.path()).is_empty());
+}
+
+/// The refusal's key is in `KEYS`, has one text in `cli.toml` taking the four
+/// values (profile, instance, folder, account), and round trips the wire.
+#[test]
+fn dw1_models_dir_not_writable_is_a_refusal_key() {
+    assert!(KEYS.contains(&"models-dir-not-writable"));
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    let text = cli
+        .get("models-dir-not-writable")
+        .unwrap_or_else(|| panic!("models-dir-not-writable missing from cli.toml"));
+    assert_eq!(placeholders(text), 4, "{text:?}");
+    let r = refusal(
+        "models-dir-not-writable",
+        &["m1", "inst-1", "/mnt/models", "private-ai"],
+    );
+    assert_eq!(Refusal::decode(&r.encode()), Some(r.clone()));
+}
+
+/// The text names the folder and the account the instance runs as, and reads
+/// as a sentence: no placeholder left, no em-dash.
+#[test]
+fn dw1_models_dir_not_writable_names_the_folder_and_the_account() {
+    let r = refusal(
+        "models-dir-not-writable",
+        &["m1", "inst-1", "/mnt/models", "private-ai"],
+    );
+    let text = r.text();
+    assert_ne!(text, "models-dir-not-writable", "no arm for the key");
+    assert!(text.contains("/mnt/models"), "folder missing: {text:?}");
+    assert!(text.contains("private-ai"), "account missing: {text:?}");
+    assert!(!text.contains("{0}") && !text.contains("{3}"), "{text:?}");
+    assert!(!text.contains('\u{2014}'), "em-dash in {text:?}");
+}

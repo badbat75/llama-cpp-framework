@@ -86,6 +86,7 @@ pub const KEYS: &[&str] = &[
     "api-key-name-invalid",
     "api-key-no-account",
     "no-id-space",
+    "models-dir-not-writable",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -219,6 +220,9 @@ impl Refusal {
             "api-key-name-invalid" => strings::t("api-key-name-invalid"),
             "api-key-no-account" => strings::t("api-key-no-account"),
             "no-id-space" => strings::fill("no-id-space", &[&v(0)]),
+            "models-dir-not-writable" => {
+                strings::fill("models-dir-not-writable", &[&v(0), &v(1), &v(2), &v(3)])
+            }
             other => other.to_string(),
         }
     }
@@ -696,6 +700,86 @@ pub fn model_profile_source(id: &str, model: &str, hf_repo: &str) -> Result<(), 
 /// of these names its model without a `model` line, and its file is not on the
 /// node: the manager's model-file check skips it (`service.rs`).
 pub const FETCH_KEYS: [&str; 3] = ["hf-repo", "model-url", "docker-repo"];
+
+/// The keys that make llama.cpp write a download into the models folder
+/// (`LLAMA_CACHE`): the long spellings the configurator writes, `FETCH_KEYS`
+/// plus `hf-repo-draft` and `mmproj-url` (`ARCHITECTURE.md`, "A download the
+/// instance cannot write", DW1). `FETCH_KEYS` stays as it is.
+pub const DOWNLOAD_KEYS: [&str; 5] = [
+    "hf-repo",
+    "hf-repo-draft",
+    "model-url",
+    "mmproj-url",
+    "docker-repo",
+];
+
+/// Where each download of a render writes first, for the write probe
+/// (`ARCHITECTURE.md`, "A download the instance cannot write", DW1): one entry
+/// per section and [`DOWNLOAD_KEYS`] key held not blank, the section's name and
+/// the folder llama.cpp writes first. A URL or an image is a file at the top of
+/// `models_dir`. A repository (`hf-repo`, `hf-repo-draft`) is the nearest of
+/// `models--<user>--<model>/refs`, `models--<user>--<model>` and `models_dir`
+/// that exists; a repository id failing llama.cpp's shape rule gives
+/// `models_dir` alone.
+pub fn download_targets(
+    render: &str,
+    models_dir: &std::path::Path,
+) -> Vec<(String, std::path::PathBuf)> {
+    let mut out = Vec::new();
+    for section in ini::parse_sections(render) {
+        for key in DOWNLOAD_KEYS {
+            let Some(value) = section.keys.get(key).filter(|v| !v.trim().is_empty()) else {
+                continue;
+            };
+            let folder = if key.starts_with("hf-repo") {
+                repo_folder(value, models_dir)
+            } else {
+                models_dir.to_path_buf()
+            };
+            out.push((section.id.clone(), folder));
+        }
+    }
+    out
+}
+
+/// The nearest existing folder of a Hugging Face repository in `models_dir`
+/// (see [`download_targets`]); the value up to `:` is the repository id.
+fn repo_folder(value: &str, models_dir: &std::path::Path) -> std::path::PathBuf {
+    let repo = value.split(':').next().unwrap_or_default().trim();
+    if !valid_repo_id(repo) {
+        return models_dir.to_path_buf();
+    }
+    let repo_dir = models_dir.join(format!("models--{}", repo.replace('/', "--")));
+    [repo_dir.join("refs"), repo_dir]
+        .into_iter()
+        .find(|p| p.is_dir())
+        .unwrap_or_else(|| models_dir.to_path_buf())
+}
+
+/// llama.cpp's `is_valid_repo_id` (`common/hf-cache.cpp`): at most 256 bytes,
+/// base characters `[A-Za-z0-9_]`, the specials `/ . -` each between base
+/// characters, and exactly one `/`.
+fn valid_repo_id(repo: &str) -> bool {
+    if repo.is_empty() || repo.len() > 256 {
+        return false;
+    }
+    let mut slashes = 0;
+    let mut after_special = true;
+    for c in repo.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            after_special = false;
+        } else if matches!(c, '/' | '.' | '-') {
+            if after_special {
+                return false;
+            }
+            slashes += usize::from(c == '/');
+            after_special = true;
+        } else {
+            return false;
+        }
+    }
+    !after_special && slashes == 1
+}
 
 /// A model profile names its model: a not-blank `model`, or a not-blank key of
 /// [`FETCH_KEYS`] (the Hugging Face pick the web writes has no file of the
