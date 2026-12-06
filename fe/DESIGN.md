@@ -471,6 +471,10 @@ Each is one React component, reused by every page.
   (`fe/briefs/02e-model-profile-cards.md` 90, 90a). A subgroup has `--space-5` above it, more than the
   24 px between two fields, so a group heading sits with the fields under it; a subgroup right
   after the card's `h3` has none (the `h3`'s bottom margin parts them).
+  A subgroup that acts only while it is switched on carries its switch itself, as its first field,
+  never as a note pointing to another card: the Speculative card's n-gram groups each open with an
+  `In use` checkbox (`draft with <type>`), which enables the group's fields at once, before Save
+  (brief 42 NG). Its fields keep their values while it is off.
   - **Collapsed card** (the model profile page's Assets, 08 H11a): a card whose rows are reference,
     not settings, may close behind a disclosure in its own heading: the `h3` (`tabindex="-1"`, the
     jump target) holds only a `button` (`aria-expanded`, `aria-controls` the body) with the card's
@@ -938,7 +942,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   (a `.field` fieldset as the quants: legend in the label column, one radio per line) of the main
   repo's files, read once for both pickers from the listing (no search): the projector's
   `projectors`; the draft's `drafters`, then the repo's model rows smallest first, the main model's
-  own row disabled with its reason in words. The file llama.cpp would pair by itself carries
+  own row disabled with its reason in words. A model row speaks the Quant list's words
+  (`Model: <tag>, <size>`), its file shown only where two rows share a tag (brief 42 DR); a fixed mark
+  after a comma ("llama.cpp's default") keeps its words together with a no-break space. The file llama.cpp would pair by itself carries
   "llama.cpp's default", and a profile with no key checks it, so the page shows what loads today.
   A pick is written explicitly (`mmproj-url`; `hf-repo-draft` with `model-draft` and `spec-type`), so
   the engine guesses nothing (brief 40, defect 19c). A line inside a picker (kept, empty, failed)

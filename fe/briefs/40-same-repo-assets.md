@@ -300,8 +300,10 @@ Sizes through `fileSize`; `MMProj` stays the code's acronym.
 - Each Repo file list is a `fieldset` with a `legend` whose name carries the picker
   (`MMProj Repo file`, `Draft model Repo file`) and the visible words in order
   ([1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships),
-  [2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)); its lines (empty, unpaired, kept, unfiled)
-  are in the fieldset's `aria-describedby` ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)).
+  [2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)); its lines (empty, unpaired, kept) are in the fieldset's `aria-describedby`
+  ([4.1.2](https://www.w3.org/TR/WCAG22/#name-role-value)). `draft-repo-unfiled` speaks of the saved
+  choice, not of a row: it sits after the radios and is in the Draft model radio fieldset's
+  `aria-describedby`, as Fb built it (amended 2026-12-06, brief 42 DR.5).
 - The default mark and the main row's reason are words in the label, not colour or a tooltip
   ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color),
   [3.3.2](https://www.w3.org/TR/WCAG22/#labels-or-instructions)); a disabled radio is skipped by the
