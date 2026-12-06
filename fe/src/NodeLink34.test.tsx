@@ -35,6 +35,7 @@ import {
   navigate,
   quiet,
   reply,
+  settled,
   startAt,
   stubDialog,
   type BffOptions,
@@ -423,7 +424,8 @@ test('NL.6: before the host read answers the h1 and the title read "This node", 
   const h = held()
   startAt('#/node')
   fakeBff({ version: h.answer, node: NODE })
-  render(<App />)
+  const view = render(<App />)
+  const rerender = () => view.rerender(<App />)
   const before = (await screen.findByRole('heading', {
     level: 1,
     name: en('nav-this-node'),
@@ -445,7 +447,9 @@ test('NL.6: before the host read answers the h1 and the title read "This node", 
       en('page-title', NODE.name),
     ),
   )
-  expect(document.activeElement, 'the focus stays on the h1').toBe(after)
+  await settled(rerender, () =>
+    expect(document.activeElement, 'the focus stays on the h1').toBe(after),
+  )
 })
 
 test('NL.6: the name comes from the shell host read, not from GET /api/node, in the loading and the failed states', async () => {

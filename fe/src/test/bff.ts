@@ -3,7 +3,6 @@
 // The shapes are those of fe/briefs/api-contract.md.
 import { expect, test, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
-import { flushSync } from 'react-dom'
 
 /**
  * The English of the strings keys the tests read, as the design brief gives
@@ -3997,26 +3996,39 @@ export function fakeBff(options: BffOptions = {}) {
  * effects write, the way a visitor sees the page arrive.
  */
 export async function arrived(h1: HTMLElement, title: string): Promise<void> {
-  await settled(() => {
+  await waitFor(() => {
     expect(document.activeElement, 'the h1 takes the focus').toBe(h1)
     expect(document.title, 'the document title is the page').toBe(title)
   })
 }
 
 /**
- * Waits, bounded, until `check` passes, flushing React's pending passive
- * effects before each try.
- *
- * A focus move or a title is written by an effect that runs after the commit
- * that shows its text. Under load the jsdom scheduler can leave that effect
- * pending for seconds (a probe saw one in twelve runs still pending at 3 s,
- * solo), and only a later React update runs it. `flushSync` with no update
- * runs the pending effects at once, so the wait ends on the condition, not on
- * a clock.
+ * Runs the passive effects React still holds from the last commit, before an
+ * event whose handler sets a flag those effects read. A focus move is made by
+ * such an effect (Settings.tsx, the `[read]` effect), and a pending one that
+ * runs inside the click's render, after the handler set the flag, takes the
+ * flag without moving the focus. `rerender` is RTL's, given as
+ * `() => view.rerender(<App />)`: an act-wrapped render runs the pending
+ * effects first, and the page does not read again on a re-render (it reads on
+ * arrival only). `flushSync(() => {})` does not do it: with no update it
+ * renders nothing, so the effects stay pending.
  */
-export async function settled(check: () => void): Promise<void> {
+export function flushEffects(rerender: () => void): void {
+  rerender()
+}
+
+/**
+ * Waits, bounded, until `check` passes, re-rendering the root before each try
+ * (see flushEffects), so an effect still pending after the answer is run by
+ * the try that needs its focus move. The wait ends on the condition, not on a
+ * clock.
+ */
+export async function settled(
+  rerender: () => void,
+  check: () => void,
+): Promise<void> {
   await waitFor(() => {
-    flushSync(() => {})
+    rerender()
     check()
   })
 }

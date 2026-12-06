@@ -28,6 +28,8 @@ import {
   navigate,
   reply,
   serverProfileDoc,
+  flushEffects,
+  settled,
   startAt,
   type BffOptions,
   type InstanceProfile,
@@ -155,8 +157,9 @@ function open(hash: string, options: BffOptions = {}) {
     instances: [INSTANCE_ROW],
     ...options,
   })
-  render(<App />)
-  return { bff, main: screen.getByRole('main') }
+  const view = render(<App />)
+  const rerender = () => view.rerender(<App />)
+  return { bff, main: screen.getByRole('main'), rerender }
 }
 
 /** The instance list's row: the instance is labelled INSTANCE_NAME (28 V2b.3). */
@@ -764,7 +767,7 @@ test('28 V2b.2 (round 3 R2): the entry names-failed line is a role=status that w
 
 test('28 V2b.1 (round 3 R2): a successful Read again on the entry page moves the focus to the h1, never to body', async () => {
   let names = 0
-  const { main } = entryPage({
+  const { main, rerender } = entryPage({
     profileNames: () => {
       names += 1
       return reply(
@@ -778,18 +781,19 @@ test('28 V2b.1 (round 3 R2): a successful Read again on the entry page moves the
   const again = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  flushEffects(rerender)
   fireEvent.click(again)
   const h1 = await within(main).findByRole('heading', {
     level: 1,
     name: MODEL_NAME,
   })
   // The focus moves after the name is painted: wait for it, not a tick.
-  await waitFor(() => expect(document.activeElement).toBe(h1))
+  await settled(rerender, () => expect(document.activeElement).toBe(h1))
   expect(document.activeElement).not.toBe(document.body)
 })
 
 test('28 V2b.1 (round 3 R2): a successful Read again in the instance profile section never leaves the focus on body', async () => {
-  const { main } = instancePage({
+  const { main, rerender } = instancePage({
     profileNames: NO_NAMES,
     instanceProfiles: [
       { ...PROFILES[0]!, name: null },
@@ -806,9 +810,10 @@ test('28 V2b.1 (round 3 R2): a successful Read again in the instance profile sec
   const again = await within(section).findByRole('button', {
     name: en('read-again'),
   })
+  flushEffects(rerender)
   fireEvent.click(again)
   // The focus moves once the read answers: wait for that, not a tick.
-  await waitFor(() =>
+  await settled(rerender, () =>
     expect(document.activeElement, 'the focus is not on body').not.toBe(
       document.body,
     ),

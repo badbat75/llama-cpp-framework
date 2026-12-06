@@ -25,6 +25,8 @@ import {
   reply,
   SETTINGS,
   settingsWith,
+  flushEffects,
+  settled,
   startAt,
   type BffOptions,
 } from './test/bff.ts'
@@ -49,10 +51,11 @@ const nav = (): HTMLElement =>
 /** The app signed in, then moved to `hash` as a visitor moves. */
 async function open(options: BffOptions = {}, hash = HASH) {
   const bff = fakeBff({ settings: SETTINGS, ...options })
-  render(<App />)
+  const view = render(<App />)
   await screen.findByRole('button', { name: en('session-sign-out') })
   navigate(hash)
-  return { bff, main: screen.getByRole('main') }
+  const rerender = () => view.rerender(<App />)
+  return { bff, main: screen.getByRole('main'), rerender }
 }
 
 /** The page once its read landed: the first section heading is there. */
@@ -656,7 +659,7 @@ test('36 NS3.11: a read that is not answered within 15 s shows settings-failed a
 test('36 NS3.11: Read again sends one new GET, a second click while it is open sends nothing, the loading state shows, and on success the focus is on the h1', async () => {
   let n = 0
   const second = held()
-  const { bff, main } = await open({
+  const { bff, main, rerender } = await open({
     settings: (init) => {
       n += 1
       if (n === 1) return reply(503, { key: 'client-unavailable', args: [] })
@@ -666,6 +669,7 @@ test('36 NS3.11: Read again sends one new GET, a second click while it is open s
   const button = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  flushEffects(rerender)
   fireEvent.click(button)
   await within(main).findByText(en('settings-loading'))
   expect(bff.to('GET', GET), 'one new GET').toHaveLength(2)
@@ -679,14 +683,14 @@ test('36 NS3.11: Read again sends one new GET, a second click while it is open s
     level: 2,
     name: en('settings-web-title'),
   })
-  await waitFor(() =>
+  await settled(rerender, () =>
     expect(document.activeElement, 'the focus is on the h1').toBe(h1),
   )
 })
 
 test('36 NS3.11: a new failure after Read again leaves the focus on the button', async () => {
   let n = 0
-  const { bff, main } = await open({
+  const { bff, main, rerender } = await open({
     settings: () => {
       n += 1
       return n === 1
@@ -697,11 +701,14 @@ test('36 NS3.11: a new failure after Read again leaves the focus on the button',
   const button = await within(main).findByRole('button', {
     name: en('read-again'),
   })
+  flushEffects(rerender)
   button.focus()
   fireEvent.click(button)
   await within(main).findByText(en('settings-failed'))
   await quiet(bff)
   expect(bff.to('GET', GET)).toHaveLength(2)
   const again = within(main).getByRole('button', { name: en('read-again') })
-  expect(document.activeElement, 'the focus stays on the button').toBe(again)
+  await settled(rerender, () =>
+    expect(document.activeElement, 'the focus stays on the button').toBe(again),
+  )
 })

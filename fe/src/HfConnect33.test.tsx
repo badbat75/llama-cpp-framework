@@ -29,6 +29,7 @@ import {
   NODE,
   queryText,
   reply,
+  settled,
   startAt,
   type BffOptions,
 } from './test/bff.ts'
@@ -133,14 +134,15 @@ async function tick(ms: number) {
 /** The app at `#/node` with the account answered by `hfAccount`. Real timers. */
 async function open(over: BffOptions = {}) {
   const bff = fakeBff({ node: NODE, devices: DEVICES, ...over })
-  render(<App />)
+  const view = render(<App />)
   navigate('#/node')
   const main = screen.getByRole('main')
   const s = await within(main).findByRole('region', { name: en('hf-title') })
   await waitFor(() =>
     expect(within(s).queryByText(en('hf-account-loading'))).toBeNull(),
   )
-  return { bff, main }
+  const rerender = () => view.rerender(<App />)
+  return { bff, main, rerender }
 }
 
 /** The same, under the fake clock: the section is awaited by flushing, not by polling the DOM. */
@@ -1087,7 +1089,7 @@ test('33 E2.9: Cancel sends the DELETE of the flow; while it runs the status say
 })
 
 test('33 E2.9: a 204 closes the panel, says the cancelled words, reads again, and moves the focus to Connect', async () => {
-  const { bff, main } = await open({
+  const { bff, main, rerender } = await open({
     hfAccount: seq(
       () => acct(pending()),
       () => acct(null),
@@ -1100,14 +1102,16 @@ test('33 E2.9: a 204 closes the panel, says the cancelled words, reads again, an
   await within(s).findByRole('button', { name: en('hf-connect') })
   expect(statusOf(s).textContent).toBe(en('hf-cancelled'))
   expect(bff.to('GET', '/api/hf/account').length, 'the re-read').toBe(2)
-  expect(document.activeElement).toBe(connectOf(s))
+  await settled(rerender, () =>
+    expect(document.activeElement).toBe(connectOf(s)),
+  )
   expect(
     within(s).queryByRole('group', { name: en('hf-wait-title') }),
   ).toBeNull()
 })
 
 test('33 E2.9: with no Connect button after a cancel the focus goes to the section h2', async () => {
-  const { main } = await open({
+  const { main, rerender } = await open({
     hfAccount: seq(
       () => acct(pending(), { configured: false }),
       () => acct(null, { configured: false }),
@@ -1117,7 +1121,9 @@ test('33 E2.9: with no Connect button after a cancel the focus goes to the secti
   const s = await within(main).findByRole('region', { name: en('hf-title') })
   fireEvent.click(cancelOf(s))
   await within(s).findByText(en('hf-not-configured'))
-  expect(document.activeElement).toBe(headingOf(s))
+  await settled(rerender, () =>
+    expect(document.activeElement).toBe(headingOf(s)),
+  )
 })
 
 test('33 E2.9: when the re-read after a cancel says the account is connected, the connected words replace the cancelled words', async () => {
