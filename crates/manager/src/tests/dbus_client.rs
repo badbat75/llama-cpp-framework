@@ -2426,7 +2426,9 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
             .map(|id| {
                 (
                     id.to_string(),
-                    std::fs::read(sys.join(format!("models@{id}.ini"))).expect("render"),
+                    super::without_dedup_line(
+                        std::fs::read(sys.join(format!("models@{id}.ini"))).expect("render"),
+                    ),
                 )
             })
             .collect()

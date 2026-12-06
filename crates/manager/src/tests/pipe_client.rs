@@ -1172,7 +1172,7 @@ pub(crate) fn manager_pipe_client_e2e() {
         );
         assert_eq!(
             text_of(&format!("models@{id}.ini")),
-            pai_core::assign::render(&presets, "", None),
+            super::with_dedup_block(&pai_core::assign::render(&presets, "", None)),
             "the render is the pool with the new instance assigned nothing"
         );
         assert!(
@@ -2178,7 +2178,9 @@ pub(crate) fn manager_pipe_client_model_profiles_e2e() {
             .map(|id| {
                 (
                     id.to_string(),
-                    std::fs::read(sys.join(format!("models@{id}.ini"))).expect("render"),
+                    super::without_dedup_line(
+                        std::fs::read(sys.join(format!("models@{id}.ini"))).expect("render"),
+                    ),
                 )
             })
             .collect()

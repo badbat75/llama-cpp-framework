@@ -7002,12 +7002,14 @@ fn entry_models(profiles: &str, profile: &str) -> Vec<String> {
 /// (`ARCHITECTURE.md`, "Instance profiles", the placement and memory
 /// amendment). The render of a ROCm instance carries the load rule of
 /// `ARCHITECTURE.md` "ROCm instances load models with `load-mode = none`"
-/// (GT5a), added by [`with_rocm_load_mode`].
+/// (GT5a), added by [`with_rocm_load_mode`]. Every render carries
+/// `dedup-cache-models = true` in `[*]` (PLAN.md, "the duplicate cache model"),
+/// added by [`with_dedup_cache_models`].
 fn render_instance(id: &str, pool: &str, profiles: &str, profile: &str) -> String {
-    with_rocm_load_mode(
+    with_dedup_cache_models(with_rocm_load_mode(
         id,
         pai_core::assign::render_profile(pool, profiles, profile),
-    )
+    ))
 }
 
 /// The record is in the new shape: every section of it names its instance
@@ -7191,11 +7193,13 @@ fn server_profile_names() -> Vec<String> {
 /// file answers the instance's section as it stands. The render of a ROCm
 /// instance carries the load rule of `ARCHITECTURE.md` "ROCm instances load
 /// models with `load-mode = none`" (GT5a), added by [`with_rocm_load_mode`].
+/// Every render carries `dedup-cache-models = true` in `[*]` (PLAN.md, "the
+/// duplicate cache model"), added by [`with_dedup_cache_models`].
 fn render_of(id: &str, enabled: &str, disabled: &str) -> String {
-    with_rocm_load_mode(
+    with_dedup_cache_models(with_rocm_load_mode(
         id,
         pai_core::assign::render(enabled, disabled, assignment_of(id).as_deref()),
-    )
+    ))
 }
 
 /// The model list of instance `id`, spelled as `assignments.ini` spells it: a
@@ -7288,6 +7292,32 @@ fn with_rocm_load_mode(id: &str, text: String) -> String {
 #[cfg(not(target_os = "linux"))]
 fn with_rocm_load_mode(_id: &str, text: String) -> String {
     text
+}
+
+/// The render `text` of every instance, with `dedup-cache-models = true` in its
+/// `[*]` section (PLAN.md, "the duplicate cache model"): llama-server lists a
+/// profile with `hf-repo` twice, the preset entry and the HF cache entry its
+/// startup scan registers, and the preset-only key `dedup-cache-models` hides
+/// the duplicate; in `[*]` it applies to every preset. The key is the
+/// manager's, never a user setting: a pool's own value is replaced by it, and a
+/// render that already carries it comes back unchanged, so wrapping twice
+/// changes no byte. A pool with no `[*]` gets one the render opens after its
+/// header line, as [`with_rocm_load_mode`] opens one. Unlike the ROCm load
+/// rule this is no Linux rule: every OS's render carries the key.
+fn with_dedup_cache_models(text: String) -> String {
+    if pai_core::ini::text::section_text(&text, "*").is_some() {
+        return pai_core::ini::text::set_key(&text, "*", "dedup-cache-models", "true");
+    }
+    // The pool has no `[*]`: the render opens one after its header line, in the
+    // render's line ending and with the blank line that separates two sections,
+    // the way [`with_rocm_load_mode`] opens one.
+    let eol = pai_core::ini::detect_eol(&text);
+    let head = text.find('\n').map(|i| i + 1).unwrap_or(text.len());
+    format!(
+        "{}[*]{eol}dedup-cache-models = true{eol}{eol}{}",
+        &text[..head],
+        &text[head..]
+    )
 }
 
 /// Whether the render `text` carries a `load-mode` in its `[*]` section: the

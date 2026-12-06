@@ -13,6 +13,31 @@
 //! beside these tests, and the redirect of a phase's child is process-wide.
 use pai_core::isolated::isolated;
 
+/// `text`, a render of a pool with no `[*]`, with the `[*]` section the manager
+/// opens for `dedup-cache-models = true` (PLAN.md, "the duplicate cache model")
+/// after its header line: the expected text of a pin that compares a whole
+/// render with the one `pai_core` writes.
+pub(crate) fn with_dedup_block(text: &str) -> String {
+    let head = text.find('\n').map_or(text.len(), |i| i + 1);
+    format!(
+        "{}[*]\ndedup-cache-models = true\n\n{}",
+        &text[..head],
+        &text[head..]
+    )
+}
+
+/// The bytes of a render with the manager's `dedup-cache-models` line taken
+/// out, the `[*]` section it opened for a pool with none included. A pin that
+/// compares two renders of the manager's own takes both through it, so the
+/// comparison still holds every other byte.
+pub(crate) fn without_dedup_line(bytes: Vec<u8>) -> Vec<u8> {
+    String::from_utf8(bytes)
+        .expect("a render is UTF-8")
+        .replacen("[*]\ndedup-cache-models = true\n\n", "", 1)
+        .replacen("dedup-cache-models = true\n", "", 1)
+        .into_bytes()
+}
+
 // pai-core's D-Bus client against the interface (Linux only).
 #[cfg(target_os = "linux")]
 mod dbus_client;
@@ -734,6 +759,16 @@ fn k1_projector_stale_pair_e2e() {
     isolated(
         "tests::k1_projector_stale_pair_e2e",
         projector_binding::k1_projector_stale_pair_e2e,
+    );
+}
+
+#[test]
+fn dedup_cache_models_e2e() {
+    // ── DEDUP: every render's `[*]` carries `dedup-cache-models = true` ──
+    // (PLAN.md, "the duplicate cache model": the manager's key, never the user's.)
+    isolated(
+        "tests::dedup_cache_models_e2e",
+        instance_profile_entries::dedup_cache_models_e2e,
     );
 }
 

@@ -1255,3 +1255,45 @@ pub(crate) fn ip3b_pool_is_one_file_e2e() {
          renders nothing"
     );
 }
+
+/// E2E phase: DEDUP. The render of every instance carries `dedup-cache-models
+/// = true` in its `[*]`, also when the pool has no `[*]` of its own: the key is
+/// the manager's, never the pool's (`PLAN.md`, "the duplicate cache model").
+pub(crate) fn dedup_cache_models_e2e() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    let path = seed(dir.path(), &sys, "ctx-size = 1024\n");
+    // The pool with no `[*]` at all: the render must open one for the key.
+    std::fs::write(
+        sys.join(POOL),
+        format!("[b2c3d4e5]\nmodel = {path}\ntemp = 0.7\n"),
+    )
+    .expect("pool without a global section");
+    let m = manager(&["desk"], BIG_CARD);
+    m.start_up();
+    assert!(
+        m.render_failures().is_empty(),
+        "DEDUP e2e: the pool without `[*]` renders"
+    );
+    for id in ["desk", "lab"] {
+        let text = std::fs::read_to_string(sys.join(format!("models@{id}.ini")))
+            .unwrap_or_else(|e| panic!("DEDUP e2e: {id} has a render to read: {e}"));
+        let values: Vec<String> = pai_core::ini::parse_sections(&text)
+            .into_iter()
+            .filter(|s| s.id == "*")
+            .flat_map(|s| {
+                s.keys
+                    .iter()
+                    .filter(|(k, _)| k.eq_ignore_ascii_case("dedup-cache-models"))
+                    .map(|(_, v)| v.trim().to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(
+            values,
+            vec!["true".to_string()],
+            "DEDUP e2e: the render of {id} carries `dedup-cache-models = true` once in `[*]`: {text}"
+        );
+    }
+}
