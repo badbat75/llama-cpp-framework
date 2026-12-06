@@ -1128,3 +1128,131 @@ fn v3c_wait_ready_polls_the_endpoint_host() {
     };
     wait_ready(&ep).expect("the server on 127.0.0.2 answers the probe");
 }
+
+// ── Bug (2026-12-06): a model-key sweep refused by the entry's placement keys ──
+
+/// The node of the report: instance `default` runs the instance profile
+/// `prof`, whose entry `[prof/Qwen]` carries the placement keys (`fit = off`
+/// among them). models.ini holds the model profile's own keys only: no `fit`.
+fn placement_fake(
+    log: &crate::server_control::fake::Log,
+) -> crate::server_control::fake::FakeClient {
+    use crate::server_control::fake::FakeClient;
+    use pai_core::client::InstanceState;
+    let mut c = FakeClient::new(log, InstanceState::Inactive)
+        .with_instance("default", "default", 8080)
+        .with_file(
+            "models.ini",
+            "[Qwen]\nmodel = /models/Qwen.gguf\nspec-draft-n-max = 6\n",
+        )
+        .with_profile_entry_keys(
+            "prof",
+            "default",
+            "Qwen",
+            &[
+                ("fit", "off"),
+                ("split-mode", "layer"),
+                ("ctx-size", "4096"),
+                ("ubatch-size", "512"),
+                ("parallel", "2"),
+            ],
+        );
+    c.instances[0].instance_profile = Some("prof".into());
+    c
+}
+
+/// A sweep of a MODEL key writes models.ini a section the manager accepts: the
+/// manager refuses a model profile section that carries a placement key once
+/// the tree is migrated (`checks::model_profile_placement`, judged in
+/// `manager/service.rs`), and the section the save renders carries `fit` (rendered `fit = on`)
+/// although models.ini never had one. The entry is not touched.
+#[test]
+fn placement_a_model_key_sweep_writes_a_section_the_manager_accepts() {
+    use crate::server_control::fake;
+    use pai_core::checks;
+    let log = fake::log();
+    let c = placement_fake(&log);
+    let files = c.files.clone();
+    let entries = c.entries_set.clone();
+    fake::scoped(fake::backend(c), || {
+        set_key("Qwen", "spec-draft-n-max", "8").expect("the model key is written")
+    });
+    let written = files
+        .lock()
+        .unwrap()
+        .get("models.ini")
+        .cloned()
+        .expect("models.ini is written");
+    assert_eq!(
+        checks::model_profile_placement(&written)
+            .err()
+            .map(|r| r.key),
+        None,
+        "the manager refuses a placement key in the model section:\n{written}"
+    );
+    assert!(
+        emits(&written, "spec-draft-n-max") && written.contains("spec-draft-n-max = 8"),
+        "the swept key is written: {written}"
+    );
+    assert!(
+        ip7b_entry(&entries).is_none(),
+        "the entry is not written for a model key"
+    );
+}
+
+/// A sweep whose legs all fail and whose restore succeeds leaves no pending
+/// marker behind: the key is back on its original value, so nothing is
+/// interrupted. Legs fail on the start (`fail_actions`), so no llama-server or
+/// llama-bench runs. Isolated: the marker and bench.db live under the data root.
+#[test]
+fn all_failed_sweep_removes_its_marker_after_restoring() {
+    isolated(
+        "bench::sweep::tests::all_failed_sweep_removes_its_marker_after_restoring",
+        || {
+            use crate::server_control::fake::{self, FakeClient};
+            use pai_core::client::{ClientError, InstanceState};
+            let dir = tempfile::tempdir().expect("tempdir");
+            crate::paths::redirect_for_tests(dir.path());
+            let log = fake::log();
+            let mut c = FakeClient::new(&log, InstanceState::Inactive)
+                .with_instance("default", "default", 8080)
+                .with_file(
+                    "models.ini",
+                    "[Qwen]\nmodel = /models/Qwen.gguf\nspec-draft-n-max = 6\n",
+                );
+            c.fail_actions = Some(ClientError::Unavailable);
+            let files = c.files.clone();
+            let opts = Opts {
+                model_profile: "Qwen".into(),
+                key: Some("spec-draft-n-max".into()),
+                values: vec!["2".into(), "3".into()],
+                plan: Plan {
+                    prompt: "hello".into(),
+                    prompt_file: None,
+                    ..Plan::default()
+                },
+                apply: Apply::Original,
+                restore_to: None,
+                campaign: String::new(),
+                question: String::new(),
+            };
+            let result = fake::scoped(fake::backend(c), || run(&opts));
+            assert!(result.is_err(), "every leg failed: {result:?}");
+            let text = files
+                .lock()
+                .unwrap()
+                .get("models.ini")
+                .cloned()
+                .expect("models.ini");
+            assert!(
+                emits(&text, "spec-draft-n-max") && text.contains("spec-draft-n-max = 6"),
+                "the key is back on its original value: {text}"
+            );
+            assert_eq!(
+                ip7b_markers_on_disk(),
+                Vec::<std::path::PathBuf>::new(),
+                "the restored sweep leaves no pending marker"
+            );
+        },
+    );
+}

@@ -1450,8 +1450,11 @@ pub fn save(model_profile: &ModelProfile) -> io::Result<()> {
     if file == ConfigFile::Models {
         check_startup_for(model_profile)?;
     }
-    let body = render_section(model_profile);
     let text = files.read(file)?.unwrap_or_default();
+    let mut body = render_section(model_profile);
+    if files.kind() == server_control::Kind::Manager {
+        body = without_unset_fit(&body, &text, &model_profile.id);
+    }
     files.write(
         file,
         &ini::text::replace_section(&text, &model_profile.id, &body),
@@ -1566,6 +1569,17 @@ pub(crate) fn validate_for_save(model_profile: &ModelProfile) -> io::Result<()> 
         checks::model_profile_values(|key| section.keys.get(key).cloned()).map_err(refused)?;
     }
     Ok(())
+}
+
+/// Under the manager `models.ini` refuses a placement key (`checks::model_profile_placement`),
+/// and the placement is the instance profile's entry. `fit` is the one key `render_section`
+/// writes whatever the profile holds, so a section the file had without it would gain a
+/// refused line: that line is left out. A `fit` the file already carried stays, as it was.
+fn without_unset_fit(body: &str, text: &str, id: &str) -> String {
+    if ini::section_keys(text, id).iter().any(|(k, _)| k == "fit") {
+        return body.to_string();
+    }
+    ini::text::remove_key(body, id, "fit")
 }
 
 /// A refusal of `pai_core::checks` as the error a save returns, its text in
