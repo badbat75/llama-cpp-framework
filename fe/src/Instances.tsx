@@ -82,6 +82,9 @@ export type Instance = {
   unfit: boolean
   /** The reason the settings did not apply, null when the list names none. */
   reason: Reason | null
+  /** The download warning of the instance (brief 44, DW5 and DW6): the list's
+   * `warning`, null when no model download of it will fail. */
+  warning: Reason | null
 }
 
 /**
@@ -219,6 +222,7 @@ function instanceOf(item: Item): Instance {
     removable: removableIn(item),
     unfit: item.converged === false,
     reason: reasonOf(item.reason),
+    warning: reasonOf(item.warning),
   }
 }
 
@@ -640,7 +644,7 @@ function Tile({
   /** The app's list: the write settles on one fresh read of it (23 A1.2). */
   store: InstancesStore
 }) {
-  const { id, engine, state, port, tags, boot, unfit } = instance
+  const { id, engine, state, port, tags, boot, unfit, warning } = instance
   const name = instanceName(instance)
   // This tile's write (23 A1.2): one at a time, its answer under the verbs.
   const [busy, setBusy] = useState<Action | null>(null)
@@ -702,6 +706,15 @@ function Tile({
         <p className="notice">
           <Icon name="triangle-alert" />
           {t('unfit-tile')}
+        </p>
+      )}
+      {/* The download warning (brief 44, 44.3): the one line, no folder, after
+          the reason when there is one; the tile's name links to the page that
+          says why, and the notice is no link. */}
+      {warning !== null && (
+        <p className="notice download-warning">
+          <Icon name="triangle-alert" />
+          {t('download-warning-tile')}
         </p>
       )}
       {(port > 0 || tags.length > 0 || boot !== null) && (

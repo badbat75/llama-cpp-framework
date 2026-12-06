@@ -1367,6 +1367,11 @@ tr:last-child td {
   gap: var(--space-2);
 }
 
+/* The tile's flex gap alone spaces its notices, so they carry no margin (44 44.6). */
+.tile > .notice {
+  margin: 0;
+}
+
 /* The head row keeps the id and the badge at its two ends; on a tile narrower
    than both, the badge moves under the id. */
 .tile-head {

@@ -2,6 +2,9 @@
 // sections 0 to 3): the manager's `{key, args}` of an item whose `converged` is
 // false, the rows a write answers (`notConverged`), and the words they show. The
 // instance a reason names is shown by its name, never by its id (N1.4, N2.10).
+// The same `{key, args}` shape and the same words machinery serve the download
+// warning of brief 44 (fe/briefs/44-download-warning.md): `warningText` beside
+// `unfitText`, the key in the table below.
 import { isRecord } from './api.ts'
 import { t } from './strings.ts'
 
@@ -34,7 +37,7 @@ export function rowsOf(body: unknown): NotConvergedRow[] {
   })
 }
 
-/** The four keys `pair_fit` gives: the argument that names the instance (its
+/** The keys the manager gives: the argument that names the instance (its
  * index), how many arguments the key carries, and the text the key's `api-`
  * string fills. */
 const NAMED: Record<
@@ -61,6 +64,13 @@ const NAMED: Record<
     arity: 2,
     words: (a) => t('api-load-on-startup-unlimited', ...a),
   },
+  // Brief 44 (DW5): the manager's models-folder probe: the model profile, the
+  // instance, the folder and the account.
+  'models-dir-not-writable': {
+    instance: 1,
+    arity: 4,
+    words: (a) => t('api-models-dir-not-writable', ...a),
+  },
 }
 
 /** The words of a reason, the instance it names shown by `nameOf`. A key the
@@ -85,4 +95,14 @@ export function unfitText(
 ): string {
   if (reason === null) return t('unfit-instance', '').trim()
   return t('unfit-instance', reasonWords(reason, nameOf)).trim()
+}
+
+/** The sentence an instance with a download warning shows (44 44.4): the
+ * warning's words fill `{0}`, the instance it names shown by `nameOf`, as in
+ * `unfitText`. */
+export function warningText(
+  warning: Reason,
+  nameOf: (id: string) => string,
+): string {
+  return t('download-warning-instance', reasonWords(warning, nameOf))
 }

@@ -861,6 +861,10 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   A Notice may also follow a Value list, saying why a value read from a file is refused (Settings,
   brief 36): it starts `--space-3` below the list (`.assets + .notice`, 36 NS3b.10), never touching its
   last row.
+  An instance can carry two Notices, both `triangle-alert`: the not-applied reason first (what runs
+  now), the download warning second (`.download-warning`, brief 44). On the instance page they keep
+  the header's `--space-3` rhythm; in a tile (a flex column with gap `--space-2`) a Notice has no
+  margin of its own, so the gap alone spaces them (the global `p` margin would add `--space-3`).
 - **Dialog**: native `<dialog>` opened with `showModal()`: focus moves into it, Escape closes it,
   focus returns to the control that opened it; title as `h2`, named by `aria-labelledby`. Every
   dialog has a visible button that does what Escape does (Keep editing, Cancel), so touch and

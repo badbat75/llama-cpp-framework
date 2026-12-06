@@ -28,7 +28,7 @@ import { Icon } from './Icon.tsx'
 import { addressOf } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
 import { instanceProfileHref } from './route.ts'
-import { unfitText } from './unfit.ts'
+import { unfitText, warningText } from './unfit.ts'
 import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
   errorText,
@@ -459,6 +459,15 @@ export default function InstancePage({
                         </>
                       )}
                   </span>
+                </p>
+              )}
+              {/* The download warning (brief 44, 44.4): the whole text after the
+                  reason when there is one, no link, and the run buttons stay as
+                  they are. */}
+              {instance.warning !== null && (
+                <p className="notice download-warning">
+                  <Icon name="triangle-alert" />
+                  <span>{warningText(instance.warning, nameIn)}</span>
                 </p>
               )}
               <RunButtons

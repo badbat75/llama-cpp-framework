@@ -246,6 +246,14 @@ export const EN: Record<string, string> = {
   'save-saved-unfit': 'Saved, but not applied to this instance.',
   'unfit-bar': 'Not applied to: {0}.',
   'unfit-profile-link': 'Open its instance profile',
+  // Brief 44 (DW6): the download warning of an instance, its reason's words and
+  // the two notices' sentences (44.1). The page's sentence fills `{0}` with the
+  // reason's words.
+  'api-models-dir-not-writable':
+    'Instance {1} cannot download model profile {0}: its account {3} cannot write to the folder {2}. Give {3} write access to {2} on the server machine.',
+  'download-warning-tile': 'A model download will fail',
+  'download-warning-instance':
+    'A model download of this instance will fail. {0} It is checked again at the next Start or Restart.',
   'field-error-port': 'Enter a whole number from 1 to 65535.',
   'api-invalid-hostname': 'The host name {0} does not resolve to an address.',
   'api-address-in-use':
@@ -1715,6 +1723,10 @@ export type Instance = {
   /** Why the instance has not converged (brief 30 N1.2): `{key, args}`, or
    * `null` when the manager names no reason. The default fixtures leave it out. */
   reason?: unknown
+  /** The download warning of the instance (brief 44, DW5 and DW6): `{key, args}`,
+   * or `null` when no model download of it will fail. The default fixtures
+   * leave it out. */
+  warning?: unknown
 }
 
 /**
