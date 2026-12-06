@@ -57,6 +57,7 @@ function describes(
     written?: string
     note?: string
     changed?: string
+    hint?: string
   } = {},
 ) {
   const ids: string[] = []
@@ -65,6 +66,7 @@ function describes(
   if (parts.error !== undefined) ids.push(`${id}-error`)
   if (parts.written !== undefined) ids.push(parts.written)
   if (parts.changed !== undefined) ids.push(parts.changed)
+  if (parts.hint !== undefined) ids.push(parts.hint)
   return ids.length === 0
     ? {}
     : {
@@ -570,11 +572,14 @@ export function CheckboxField({
   checked,
   disabled,
   inactive,
+  hinted,
   onChange,
   children,
 }: Common & {
   toggle: string
   checked: boolean
+  /** The hint is the box's description too (42 NG.5: an In use box). */
+  hinted?: boolean
   /** Omitted: the switch is enabled. */
   disabled?: boolean
   inactive?: boolean
@@ -602,6 +607,7 @@ export function CheckboxField({
           error,
           written: written?.id,
           changed: changedOf(id, changed, disabled, elsewhere?.id),
+          hint: hinted === true ? `${id}-hint` : undefined,
         })}
       />
       {children}

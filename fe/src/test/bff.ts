@@ -3,6 +3,7 @@
 // The shapes are those of fe/briefs/api-contract.md.
 import { expect, test, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
+import { flushSync } from 'react-dom'
 
 /**
  * The English of the strings keys the tests read, as the design brief gives
@@ -900,7 +901,7 @@ export const EN: Record<string, string> = {
   'hf-show-quants': 'Show quants',
   'hf-quants-loading': 'Reading the files of {0} from Hugging Face…',
   'hf-quant-legend': 'Quant',
-  'hf-quant-default': "llama.cpp's default",
+  'hf-quant-default': "llama.cpp's default",
   'field-error-pick-quant': 'Show the quants of a repo, then pick one.',
   'field-error-hf-repo':
     'Enter the repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF.',
@@ -990,7 +991,7 @@ export const EN: Record<string, string> = {
   'api-model-profile-bad-draft-source':
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
   'model-profile-assets-read-only':
-    'The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.',
+    'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.',
   // Brief 40 section 3 (19c-Fa): the projector's repo choice, its lines and
   // the refusals of the projector, as the brief words them.
   'model-source-from-repo': "From the model's repo",
@@ -1469,8 +1470,14 @@ export const EN: Record<string, string> = {
   // rewords the draft one: the Assets row it points to is "Draft model".
   'model-profile-draft-group-off':
     'Used only with a draft: a Draft model or a Drafter, and this model profile has neither (Assets).',
-  'model-profile-ngram-off':
-    'Used only when N-gram drafters (Assets) includes {0}.',
+  'model-profile-ngram-in-use': 'In use',
+  'model-profile-ngram-use-toggle': 'draft with {0}',
+  'model-profile-ngram-use-hint':
+    'Drafts tokens from the text already in the context, with no draft model; it can run beside a Draft model. Unticked, the settings below stay in the file and do nothing.\nDefault: off.\nFlag: --spec-type {0}',
+  'model-profile-ngram-cache-hint':
+    "Drafts tokens from the text already in the context through llama.cpp's n-gram cache. It has no settings, and this page sets no cache files, so it learns from the context only.\nDefault: off.\nFlag: --spec-type ngram-cache",
+  'model-profile-ngram-unknown-hint':
+    'llama.cpp knows no speculative type of this name, so the model cannot load while spec-type lists it. Untick it and save to remove it.',
   // H11a.2 (fe/briefs/08-hearth-h10-h11.md, section 2): the line under the
   // model profile's h1, the engine and the model file it points at.
   'model-profile-summary': 'Engine {0}, model {1}',
@@ -3990,9 +3997,27 @@ export function fakeBff(options: BffOptions = {}) {
  * effects write, the way a visitor sees the page arrive.
  */
 export async function arrived(h1: HTMLElement, title: string): Promise<void> {
-  await waitFor(() => {
+  await settled(() => {
     expect(document.activeElement, 'the h1 takes the focus').toBe(h1)
     expect(document.title, 'the document title is the page').toBe(title)
+  })
+}
+
+/**
+ * Waits, bounded, until `check` passes, flushing React's pending passive
+ * effects before each try.
+ *
+ * A focus move or a title is written by an effect that runs after the commit
+ * that shows its text. Under load the jsdom scheduler can leave that effect
+ * pending for seconds (a probe saw one in twelve runs still pending at 3 s,
+ * solo), and only a later React update runs it. `flushSync` with no update
+ * runs the pending effects at once, so the wait ends on the condition, not on
+ * a clock.
+ */
+export async function settled(check: () => void): Promise<void> {
+  await waitFor(() => {
+    flushSync(() => {})
+    check()
   })
 }
 

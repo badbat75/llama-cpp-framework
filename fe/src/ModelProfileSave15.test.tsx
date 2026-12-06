@@ -23,6 +23,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
+import strings from './strings/en_US.json'
 import { t } from './strings.ts'
 import {
   before,
@@ -444,16 +445,13 @@ test.each(MATRIX)(
           el.disabled,
           `${el.id}: ${listed ? 'enabled: listed (191)' : 'disabled: not listed (191)'}`,
         ).toBe(!listed)
-      if (listed)
-        expect(
-          within(main).queryByText(offText(group.name)),
-          `192: no line for the enabled ${group.name}`,
-        ).toBeNull()
-      else
-        expect(
-          offLine(main, group.name).textContent,
-          `193: ${group.name}'s line names the group`,
-        ).toBe(offText(group.name))
+      // 42 NG.11: an n-gram group has no reason line, listed or not.
+      expect(
+        within(groupOf(main, group.name)).queryAllByText(
+          /^Used only when N-gram/,
+        ),
+        `${group.name}: no reason line (42 NG.11)`,
+      ).toHaveLength(0)
     }
     for (const el of controlsOf(GROUPS[0]!))
       expect(
@@ -474,7 +472,8 @@ test('2h.192: the reason line is a P inside the group role="group", right after 
   for (const group of GROUPS) {
     const listed =
       group.name === DRAFT ? draftOn(read('ngram-mod')) : group.name === MOD
-    if (listed) continue
+    // 42 NG.11: only the draft group keeps a reason line.
+    if (listed || group.name !== DRAFT) continue
     const g = groupOf(main, group.name)
     const line = offLine(main, group.name)
     expect(
@@ -521,7 +520,7 @@ test('2h.192: the lines are plain paragraphs: no role, no live region, and in no
   // carries a description.
   const { main } = await form(read(undefined, { jinja: 'yes' }))
   const texts: string[] = []
-  for (const group of GROUPS) {
+  for (const group of GROUPS.filter((g) => g.name === DRAFT)) {
     const line = offLine(main, group.name)
     texts.push(line.textContent ?? '')
     expect(line.tagName, `${group.name}: a paragraph`).toBe('P')
@@ -573,7 +572,7 @@ test('2h.190, 2h.176: a locked card with junk in its fields: no mark, nothing fo
   // disabled, and the junk is not checked.
   const locked: HTMLElement[] = []
   for (const group of GROUPS) {
-    offLine(main, group.name)
+    if (group.name === DRAFT) offLine(main, group.name)
     for (const el of controlsOf(group)) {
       expect(
         el.disabled,
@@ -786,14 +785,13 @@ test.each(RANGES)(
 
 // ── 193: the two new strings ──────────────────────────────────────────
 
-test('2h.193: the new strings model-profile-draft-group-off and model-profile-ngram-off are the briefs sentences, word for word', () => {
+test('2h.193 (42 NG.11): model-profile-draft-group-off is the brief sentence, and model-profile-ngram-off is gone from the strings file', () => {
   expect(en('model-profile-draft-group-off')).toBe(OFF_DRAFT)
-  expect(en('model-profile-ngram-off', 'ngram-mod')).toBe(offNgram('ngram-mod'))
   expect(t('model-profile-draft-group-off'), 'the fe strings file').toBe(
     OFF_DRAFT,
   )
   expect(
-    t('model-profile-ngram-off', 'ngram-map-k4v'),
-    'the fe strings file',
-  ).toBe(offNgram('ngram-map-k4v'))
+    (strings as Record<string, string>)['model-profile-ngram-off'],
+    'the retired n-gram line',
+  ).toBeUndefined()
 })

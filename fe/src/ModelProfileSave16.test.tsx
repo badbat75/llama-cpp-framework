@@ -52,7 +52,7 @@ const SPEC = TITLES[TITLES.length - 1]!
 const JUMP_LABEL = 'On this page'
 // Amended by brief 40 (19c-Fa, section 3): the Drafter now follows the draft model.
 const ASSETS_INTRO =
-  'The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.'
+  'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.'
 const REFUSED_AT = 'Not saved: {0}. The field is {1}, on the card {2}.'
 /** 198's change (193): the draft group's line names the Assets row as the page
  * labels it, "Draft model". */

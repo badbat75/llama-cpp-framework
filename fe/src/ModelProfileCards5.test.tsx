@@ -49,6 +49,9 @@ const DRAFT_MODEL =
   '/var/lib/private-ai/.llama.cpp/models/Qwen3-27B-Q8_0-draft-tinyllama.gguf'
 /** The four n-gram groups, by name (191). */
 const NGRAMS = ['ngram-mod', 'ngram-simple', 'ngram-map-k', 'ngram-map-k4v']
+/** 42 NG.1: each n-gram group opens with its In use box, a field of its own: the
+ * four groups of NGRAMS and ngram-cache. */
+const IN_USE_BOXES = [...NGRAMS, 'ngram-cache']
 
 /** The stub of criterion 115: every key of 112 set, each n-gram key a
  * distinct number, so the value a group shows names the group's own key. */
@@ -131,6 +134,8 @@ const GROUPS: Group[] = [
       'spec-ngram-map-k4v-min-hits',
     ],
   },
+  // 42 NG.1: ngram-cache holds only its In use box, no field.
+  { heading: 'ngram-cache', keys: [] },
 ]
 const DRAFT = GROUPS[0]!.heading
 /** The group headings, in page order (114). */
@@ -376,7 +381,17 @@ function controlsOf(
 function cardTabStops(values: Record<string, string>): string[] {
   // 23 K.1: the card's own toggle is the first stop of its section.
   const stops: string[] = [en(CARD)]
+  const opened = new Set<string>()
+  const openUse = (type: string) => {
+    if (opened.has(type)) return
+    opened.add(type)
+    stops.push(
+      `${en('field-about')} ${en('model-profile-ngram-in-use')}`,
+      en('model-profile-ngram-use-toggle', type),
+    )
+  }
   for (const f of FIELDS) {
+    if (IN_USE_BOXES.includes(f.group)) openUse(f.group)
     stops.push(`${en('field-about')} ${f.label}`)
     if (!groupOn(f, values)) continue
     if (f.kind === 'select') stops.push(f.label)
@@ -385,6 +400,7 @@ function cardTabStops(values: Record<string, string>): string[] {
       if (f.key in values) stops.push(f.label)
     }
   }
+  for (const type of IN_USE_BOXES) openUse(type)
   return stops
 }
 
@@ -421,10 +437,9 @@ const NEW_STRINGS = [
   'model-profile-ngram-map-draft-hint',
   'model-profile-ngram-map-values-lookup-hint',
   'model-profile-ngram-map-values-draft-hint',
-  // The two new strings of 2h.9's 193: the reason line of the draft group, and
-  // the one of an n-gram group, filled with the group's name.
+  // The new string of 2h.9's 193: the reason line of the draft group. The
+  // n-gram groups' line is gone (42 NG.11).
   'model-profile-draft-group-off',
-  'model-profile-ngram-off',
 ]
 
 /** The strings of 116, and the two of 2h.9's 193. */
@@ -877,10 +892,7 @@ test.each(CASES)(
       expect(
         stops,
         `${en(CARD)} (${what}): a read that enables no group leaves only the About toggles`,
-      ).toEqual([
-        en(CARD),
-        ...FIELDS.map((f) => `${en('field-about')} ${f.label}`),
-      ])
+      ).toEqual(cardTabStops(doc.values))
   },
 )
 
@@ -1026,21 +1038,22 @@ test('2e.112, 2e.90: every field of 112 sits in the group its row names, in the 
   for (const g of GROUPS) {
     const group = groupOf(el, g.heading)
     const fields = [...group.querySelectorAll('.field')]
+    const box = IN_USE_BOXES.includes(g.heading) ? 1 : 0
     expect(
       fields.length,
-      `${g.heading}: the fields of its ${g.keys.length} rows`,
-    ).toBe(g.keys.length)
+      `${g.heading}: its ${g.keys.length} rows and its In use box`,
+    ).toBe(g.keys.length + box)
     g.keys.forEach((key, i) => {
       const f = row(key)
       expect(
-        fields[i]!.contains(aboutIn(group, f.label)),
+        fields[i + box]!.contains(aboutIn(group, f.label)),
         `${key}: the ${i + 1}th field of the ${g.heading} group is ${f.label}`,
       ).toBe(true)
     })
   }
   const all = [...el.querySelectorAll('.field')]
   expect(all.length, `${en(CARD)}: as many fields as the table has rows`).toBe(
-    FIELDS.length,
+    FIELDS.length + IN_USE_BOXES.length,
   )
   for (const field of all)
     expect(
@@ -1052,121 +1065,37 @@ test('2e.112, 2e.90: every field of 112 sits in the group its row names, in the 
     ).toBeTruthy()
 })
 
-test('2e.112, 2e.90, 2h.192: the notes of the card in browse order are model-profile-draft-cache-note of the Draft model group, a muted paragraph after Draft n-ubatch and before Draft K-cache type, and one reason line per group the rule of 190 / 191 leaves off: this read lists ngram-mod and a draft-mtp drafter, so model-profile-ngram-off for ngram-simple, ngram-map-k and ngram-map-k4v, each right after its h4', async () => {
-  const doc = docOf(SET)
-  const { main } = await loaded({ modelProfile: () => reply(200, doc) })
+test('2e.112, 2e.90, 2h.192 (42 NG.11): no n-gram group shows a reason line: with the draft group on, the card has no note', async () => {
+  const { main } = await loaded({ modelProfile: () => reply(200, docOf(SET)) })
   const el = card(main)
-  // 190 / 191 on this read: the draft group (a draft-mtp drafter) and
-  // ngram-mod are on, the three other n-gram groups are off.
-  const off = GROUPS.filter(
-    (g) => !specGroupEnabled(specGroupOf(g.heading), doc.values),
-  ).map((g) => g.heading)
-  expect(off, `${en(CARD)}: the groups this read leaves off (193)`).toEqual([
-    'ngram-simple',
-    'ngram-map-k',
-    'ngram-map-k4v',
-  ])
-  const notes = notesOf(el)
-  // 22 IP5.5: `draft-cache-note` moves with the draft cache types, so the card
-  // shows no note of its own: the notes of 192, one per group the rule leaves
-  // off, are all of them.
   expect(
-    notes.map((p) => text(p)),
-    `${en(CARD)}: the notes of the card, in browse order (181, 192)`,
-  ).toEqual(off.map((g) => en('model-profile-ngram-off', g)))
-  // 192: each reason line sits inside the role=group division of its group,
-  // right after its h4 and before the group's first field, in the Card note
-  // style of D5.2, and carries no About toggle.
-  for (const heading of off) {
-    const div = groupOf(el, heading)
-    const h4 = within(el).getByRole('heading', { level: 4, name: heading })
-    const line = notes.find(
-      (p) => text(p) === en('model-profile-ngram-off', heading),
-    )!
-    expect(line, `${heading}: its reason line of 192 is shown`).toBeTruthy()
-    expect(line.tagName, `${heading}: the reason line is a paragraph`).toBe('P')
-    expect(line.className, `${heading}: the Card note style of 192`).toContain(
-      'note',
-    )
+    notesOf(el).map((p) => text(p)),
+    `${en(CARD)}: the notes of the card (42 NG.11: none for an n-gram group)`,
+  ).toEqual([])
+  for (const type of NGRAMS)
     expect(
-      line.closest('.field'),
-      `${heading}: the reason line is no field`,
-    ).toBeNull()
-    expect(
-      div.contains(line),
-      `${heading}: the reason line is inside its role=group division`,
-    ).toBe(true)
-    expect(before(h4, line), `${heading}: right after its h4 (192)`).toBe(true)
-    expect(
-      before(line, div.querySelector('.field')!),
-      `${heading}: before the group's first field (192)`,
-    ).toBe(true)
-    expect(
-      within(el).queryByRole('button', {
-        name: `${en('field-about')} ${en('model-profile-ngram-off', heading)}`,
-      }),
-      `${heading}: no About toggle for a reason line`,
-    ).toBeNull()
-  }
+      groupOf(el, type).textContent ?? '',
+      `${type}: no reason line`,
+    ).not.toContain('Used only')
 })
 
-test('2h.192, 2h.193: a group the rule enables shows no reason line and one it leaves off shows its own: model-profile-draft-group-off for the draft group, model-profile-ngram-off filled with the group name for each n-gram group, the five of them in browse order on a read of values {} and none of them on a read that names every group', async () => {
+test('2h.192, 2h.193 (42 NG.11): with no rule key only the draft group shows its reason line; no n-gram group has one', async () => {
   // 193: values {} (no key of the section), so every rule fails.
   const { main } = await loaded({ modelProfile: () => reply(200, exactOf({})) })
-  const notes = notesOf(card(main))
+  const el = card(main)
   expect(
-    notes.map((p) => text(p)),
-    `${en(CARD)}: a read with no rule key shows the five lines of 192 (22 IP5.5 leaves no card note)`,
-  ).toEqual([
-    en('model-profile-draft-group-off'),
-    ...NGRAMS.map((g) => en('model-profile-ngram-off', g)),
-  ])
-  for (const g of NGRAMS) {
-    const line = en('model-profile-ngram-off', g)
-    expect(line, `${g}: the line names its own group (192)`).toContain(g)
-    // The names are prefixes of one another (ngram-map-k of ngram-map-k4v), so
-    // the four lines are told apart by equality, not by a substring test.
-    expect(
-      new Set(NGRAMS.map((name) => en('model-profile-ngram-off', name))).size,
-      `${g}: one line per group name (192)`,
-    ).toBe(4)
-    const div = groupOf(card(main), g)
-    expect(
-      div.textContent ?? '',
-      `${g}: the line is inside the group it speaks of`,
-    ).toContain(line)
-  }
-  const draft = groupOf(card(main), DRAFT)
+    notesOf(el).map((p) => text(p)),
+    `${en(CARD)}: the draft group's line is the card's only note`,
+  ).toEqual([en('model-profile-draft-group-off')])
   expect(
-    draft.textContent ?? '',
-    'the draft group: model-profile-draft-group-off',
+    groupOf(el, DRAFT).textContent ?? '',
+    'the line is inside the draft group',
   ).toContain(en('model-profile-draft-group-off'))
-  cleanup()
-  vi.unstubAllGlobals()
-  // Every group named: the draft group by its model-draft, the four n-gram
-  // groups by their exact name. No line of 192 shows, only the card's note.
-  const { main: on } = await loaded({
-    modelProfile: () =>
-      reply(
-        200,
-        docOf({
-          ...SET,
-          'model-draft': DRAFT_MODEL,
-          'spec-type': 'ngram-mod,ngram-simple,ngram-map-k,ngram-map-k4v',
-        }),
-      ),
-  })
-  expect(
-    notesOf(card(on)).map((p) => text(p)),
-    `${en(CARD)}: every group enabled leaves no reason line, and 22 IP5.5 leaves no card note`,
-  ).toEqual([])
-  for (const g of GROUPS)
+  for (const type of NGRAMS)
     expect(
-      FIELDS.filter((f) => f.group === g.heading)
-        .flatMap((f) => controlsOf(on, f))
-        .every((el) => !el.disabled),
-      `${g.heading}: every control of an enabled group`,
-    ).toBe(true)
+      groupOf(el, type).textContent ?? '',
+      `${type}: no reason line`,
+    ).not.toContain('Used only')
 })
 
 // ── The same label in several groups (113) ──────────────────────────────
@@ -1185,7 +1114,7 @@ test('2e.113: the three Lookup n-gram and the three Draft m-gram fields carry on
       `${en(key)}: three fields of that label in the card`,
     ).toBe(3)
   // 113: the lookup of the brief, the field's group within the card group.
-  for (const g of GROUPS.slice(2)) {
+  for (const g of GROUPS.filter((g) => g.keys.length > 0).slice(2)) {
     const group = groupOf(el, g.heading)
     // The key of the group's own row of 112: the speculator name with its
     // `spec-` prefix, so the value it shows names the group.
@@ -1241,7 +1170,7 @@ test('2e.113: the About toggles are About Lookup n-gram thrice and About Draft m
       'model-profile-ngram-map-values-draft-hint',
     ],
   ])
-  for (const g of GROUPS.slice(2))
+  for (const g of GROUPS.filter((g) => g.keys.length > 0).slice(2))
     for (const labelKey of SAME_LABELS) {
       const hintKey = HINTS.get(`${g.heading} ${labelKey}`)!
       const group = groupOf(el, g.heading)
@@ -1288,7 +1217,7 @@ test('2e.114: the card has exactly five h4 whose texts are the GUI texts of 114:
   ).toBe(en('model-profile-draft-model-group'))
   // 114 and D7: the four names are INI values, not strings: each is a part of
   // every key of its group, and no strings text of the test's English is one.
-  for (const g of GROUPS.slice(1)) {
+  for (const g of GROUPS.filter((g) => g.keys.length > 0).slice(1)) {
     for (const key of g.keys)
       expect(
         key.includes(g.heading),
@@ -1406,7 +1335,7 @@ test('2e.89, 2e.112: no field of 112 carries a unit, so the card holds no unit e
   ).toBe(0)
   const labels = [...el.querySelectorAll('.field-label')].map((l) => text(l))
   expect(labels.length, `${en(CARD)}: every field has a label`).toBe(
-    FIELDS.length,
+    FIELDS.length + IN_USE_BOXES.length,
   )
   for (const label of labels)
     expect(label, `${label}: no unit in the label`).not.toContain('MiB')
@@ -1429,7 +1358,7 @@ test('2e.86, 2e.81: a key the page does not show adds no field, so the Speculati
   const el = card(main)
   const fields = [...el.querySelectorAll('.field')]
   expect(fields.length, `${en(CARD)}: one Field per row of its table`).toBe(
-    FIELDS.length,
+    FIELDS.length + IN_USE_BOXES.length,
   )
   // 81: the key adds no Field, so the card carries no id, no label and no
   // shown text for it. The ids are what a Field gives a control
@@ -1442,15 +1371,17 @@ test('2e.86, 2e.81: a key the page does not show adds no field, so the Speculati
         secret,
       )
   }
+  // 42 NG.1: each group's In use box is a field too, before its first row.
+  const keyed = fields.filter(
+    (f) => !f.textContent?.includes(en('model-profile-ngram-in-use')),
+  )
   for (let i = 0; i < FIELDS.length; i++)
     expect(
       // Scoped to the field's group of 112: "Lookup n-gram" and "Draft
       // m-gram" each name three fields of the card (113), so a card-wide
       // About query is ambiguous.
-      fields[i]!.contains(
-        aboutIn(rowGroup(main, FIELDS[i]!), FIELDS[i]!.label),
-      ),
-      `${FIELDS[i]!.key} is the ${i + 1}th field of ${en(CARD)}`,
+      keyed[i]!.contains(aboutIn(rowGroup(main, FIELDS[i]!), FIELDS[i]!.label)),
+      `${FIELDS[i]!.key} is the ${i + 1}th keyed field of ${en(CARD)}`,
     ).toBe(true)
 })
 
@@ -1470,15 +1401,20 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
   expect(
     stops.length,
     `${en(CARD)}: the card's toggle (23 K.1), one toggle per field, and the box and the input of the six fields of the two enabled groups`,
-  ).toBe(1 + FIELDS.length + 12)
-  const toggles = FIELDS.map((f) => `${en('field-about')} ${f.label}`)
+  ).toBe(1 + FIELDS.length + 12 + 2 * IN_USE_BOXES.length)
+  // The About toggles of the fields, not of the In use boxes (42 NG.1).
+  const fieldToggles = FIELDS.map((f) => `${en('field-about')} ${f.label}`)
   expect(
-    stops.filter((n) => n.startsWith(`${en('field-about')} `)),
+    stops.filter(
+      (n) =>
+        n.startsWith(`${en('field-about')} `) &&
+        !n.endsWith(en('model-profile-ngram-in-use')),
+    ),
     `${en(CARD)}: the About toggles in card and field order`,
-  ).toEqual(toggles)
+  ).toEqual(fieldToggles)
   for (const key of SAME_LABELS)
     expect(
-      toggles.filter((n) => n.endsWith(en(key))).length,
+      fieldToggles.filter((n) => n.endsWith(en(key))).length,
       `About ${en(key)}: thrice`,
     ).toBe(3)
   // The whole page: the card's toggles are the tail of the tab order of 91,
@@ -1497,7 +1433,7 @@ test('2e.91, 2h.190, 2h.191: Tab in the card reaches every About toggle of 112 i
 
 test('2e.116, 2h.193: the card, its five group headings, every label, hint and note show the English of the 31 strings of 116 and the 2 new strings of 193', async () => {
   expect(NEW_STRINGS.length, 'the strings of 116 and of 193').toBe(STRING_COUNT)
-  expect(STRING_COUNT, 'the 31 of 116 and the 2 new of 193').toBe(33)
+  expect(STRING_COUNT, 'the 31 of 116 and the 1 new of 193').toBe(32)
   expect(new Set(NEW_STRINGS).size, 'each of them named once').toBe(
     STRING_COUNT,
   )
@@ -1538,10 +1474,6 @@ test('2e.116, 2h.193: the card, its five group headings, every label, hint and n
   }
   expect(
     notesOf(el).map((p) => text(p)),
-    'the notes show the English of the three groups this read leaves off (192, 193; 22 IP5.5 leaves no card note)',
-  ).toEqual([
-    en('model-profile-ngram-off', 'ngram-simple'),
-    en('model-profile-ngram-off', 'ngram-map-k'),
-    en('model-profile-ngram-off', 'ngram-map-k4v'),
-  ])
+    'no n-gram group of this read has a reason line (42 NG.11; the draft group is on)',
+  ).toEqual([])
 })

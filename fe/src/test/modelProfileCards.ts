@@ -271,6 +271,30 @@ export function cardAboutToggle(card: Card): string | null {
     : null
 }
 
+/** The About toggles of a card's fields; the Speculative decoding card also
+ *  holds each n-gram group's `About In use` (42 NG.1), before the group's
+ *  fields, and ngram-cache's, last. */
+function cardFieldButtons(card: Card): string[] {
+  const about = (field: Field) =>
+    `${en('field-about')} ${labelText(fieldLabel(field))}`
+  if (card.heading !== 'model-profile-speculative-decoding')
+    return card.fields.map(about)
+  const out: string[] = []
+  const seen = new Set<string>()
+  const markUse = (type: string) => {
+    if (seen.has(type)) return
+    seen.add(type)
+    out.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
+  }
+  for (const field of card.fields) {
+    const type = keyed(field) ? ngramTypeOf(field.key) : undefined
+    if (type !== undefined) markUse(type)
+    out.push(about(field))
+  }
+  markUse('ngram-cache')
+  return out
+}
+
 /** Every button a card holds, in card and field order: the About toggle of a
  * card with an intro panel (22 D4.31, right after the card's h3), the About
  * toggle of every field, then, at the end of its own card, the controls of the
@@ -285,9 +309,7 @@ export function cardButtons(): string[] {
       // is the page's, listed by the caller).
       ...(card.heading === 'model-profile-assets' ? [] : [en(card.heading)]),
       ...(about === null ? [] : [about]),
-      ...card.fields.map(
-        (field) => `${en('field-about')} ${labelText(fieldLabel(field))}`,
-      ),
+      ...cardFieldButtons(card),
       ...(card.extraStops ?? [])
         .map(extraStopButton)
         .filter((b): b is string => b !== null),
@@ -513,7 +535,19 @@ export function fieldTabStops(values: Record<string, string>): string[] {
     if (card.heading !== 'model-profile-assets') stops.push(en(card.heading))
     const about = cardAboutToggle(card)
     if (about !== null) stops.push(about)
+    // 42 NG.1: each n-gram group opens with its In use box (its About toggle,
+    // then the checkbox `draft with <type>`), before its fields; ngram-cache
+    // has no field, so its box is the last stop of the card.
+    const isSpec = card.heading === 'model-profile-speculative-decoding'
+    const inUse = new Set<string>()
+    const inUseStops = (type: string) => {
+      inUse.add(type)
+      stops.push(`${en('field-about')} ${en('model-profile-ngram-in-use')}`)
+      stops.push(en('model-profile-ngram-use-toggle', type))
+    }
     for (const field of card.fields) {
+      const type = isSpec && keyed(field) ? ngramTypeOf(field.key) : undefined
+      if (type !== undefined && !inUse.has(type)) inUseStops(type)
       const label = labelText(fieldLabel(field))
       stops.push(`${en('field-about')} ${label}`)
       if (!isEditableField(field)) continue
@@ -524,9 +558,22 @@ export function fieldTabStops(values: Record<string, string>): string[] {
       const toggle = CHECKBOX_TOGGLES[fieldId(fieldLabel(field))]
       stops.push(toggle === undefined ? label : en(toggle))
     }
+    if (isSpec && !inUse.has('ngram-cache')) inUseStops('ngram-cache')
     for (const stop of card.extraStops ?? []) stops.push(extraStopTabStop(stop))
   }
   return stops
+}
+
+/** The n-gram group a `spec-ngram-*` key belongs to (42 NG.1), or undefined. */
+function ngramTypeOf(key: string): string | undefined {
+  for (const type of [
+    'ngram-mod',
+    'ngram-simple',
+    'ngram-map-k4v',
+    'ngram-map-k',
+  ])
+    if (key.startsWith(`spec-${type}-`)) return type
+  return undefined
 }
 
 /** The tab stops at the top of the page's main: the back link, then the state

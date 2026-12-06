@@ -158,7 +158,8 @@ function showButton(form: HTMLElement): HTMLElement {
 
 /** One text, whitespace collapsed. */
 function text(el: Node | null | undefined): string {
-  return (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  // A no-break space (42 DR.4) is kept: only the other white space collapses.
+  return (el?.textContent ?? '').replace(/[^\S\u00a0]+/g, ' ').trim()
 }
 
 /** The quants' fieldset, the one of the form whose legend is hf-quant-legend.

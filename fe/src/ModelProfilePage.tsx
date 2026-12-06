@@ -95,6 +95,8 @@ import ModelProfileCards, {
   checkboxError,
   checkboxSend,
   checkboxState,
+  NGRAM_TYPES,
+  ngramBoxKeyOf,
   deviceSend,
   deviceState,
   fieldPlace,
@@ -1209,6 +1211,9 @@ function Content({
   // Brief 41: the read again a save that met a change elsewhere makes, and the
   // fields it clashed on (their fresh value, null when gone).
   const [rebasing, setRebasing] = useState(false)
+  // 42 NG: the In use boxes the user ticked or unticked since the read (a type
+  // absent here follows the read).
+  const [ngramBox, setNgramBox] = useState<Record<string, boolean>>({})
   const [clashes, setClashes] = useState<Record<string, string | null>>({})
   // The instances the last save left needing a restart (16 17d.4a): the offer
   // of the Save bar names them, and the next edit or save takes it away.
@@ -1422,7 +1427,9 @@ function Content({
         : null,
     paired: mainPaired,
     sameRepo: repoId !== '' && repoOf(savedDraftRepo)?.repo === repoId,
-    held: draft['spec-type'] ?? '',
+    // The file's spec-type, not the draft's: a rebase keeps the user's composed
+    // value in the draft, and a Use this value must take the fresh one (40 F.12).
+    held: loaded.values['spec-type'] ?? '',
   }
   const draftPick = useOptionalPicker({
     kind: 'draft',
@@ -1537,19 +1544,53 @@ function Content({
     (repoView === null || repoView.state === 'loading')
   // The rules of the Vision card, the draft rows and the Speculative card's
   // groups follow the values as edited, before Save (38 F.8, 40 F.12).
-  const draftSpec = draftPick.specEdited()
+  const heldSpec = loaded.values['spec-type'] ?? ''
+  const heldEntries = specTypeEntries(heldSpec)
+  const unknownHeld = heldEntries.filter(
+    (e) => e.startsWith('ngram-') && !NGRAM_TYPES.includes(e),
+  )
+  const ngramOn = (type: string) =>
+    type in ngramBox ? ngramBox[type] === true : heldEntries.includes(type)
+  /** 42 NG.4, NG.5: the spec-type as edited, undefined while it is the read's:
+   * the draft picker's draft entries (40 F.11), then the held n-gram entries
+   * whose box is ticked in the held order, then the boxes ticked anew in the
+   * card's order; none left: null. */
+  function composedSpec(): string | null | undefined {
+    const fromPicker = draftPick.specEdited()
+    const base = fromPicker === undefined ? heldSpec : (fromPicker ?? '')
+    const draftPart = specTypeEntries(base).filter(
+      (e) => !e.startsWith('ngram-'),
+    )
+    const kept = heldEntries.filter((e) => e.startsWith('ngram-') && ngramOn(e))
+    const added = NGRAM_TYPES.filter(
+      (e) => ngramOn(e) && !heldEntries.includes(e),
+    )
+    const next = [...draftPart, ...kept, ...added]
+    const same =
+      [...next].sort().join(',') === [...heldEntries].sort().join(',')
+    if (same) return undefined
+    return next.length === 0 ? null : next.join(',')
+  }
+  const specNow = composedSpec()
   const gateValues = {
     ...loaded.values,
     mmproj: repoPending ? 'read' : mm.file,
     'model-draft': draftPick.file,
     'hf-repo-draft': draftPick.repo,
-    ...(draftSpec === undefined ? {} : { 'spec-type': draftSpec ?? '' }),
+    ...(specNow === undefined ? {} : { 'spec-type': specNow ?? '' }),
   }
-  // The Drafter row shows the spec-type the draft picker writes, as edited (40 F.12).
-  const assetDoc =
-    draftSpec === undefined
-      ? doc
-      : { ...doc, values: { ...doc.values, 'spec-type': draftSpec ?? '' } }
+  // The Drafter and N-gram drafters rows show the spec-type as edited (40 F.12, 42 NG.7).
+  // Unedited, the file's value: the read again of a rebase moves `loaded` only.
+  const assetDoc = {
+    ...doc,
+    values: {
+      ...doc.values,
+      'spec-type':
+        specNow === undefined
+          ? (loaded.values['spec-type'] ?? '')
+          : (specNow ?? ''),
+    },
+  }
   /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
   const chooseSource = (next: 'file' | 'hf') => {
     setSource(next)
@@ -1602,6 +1643,13 @@ function Content({
   // value became, is no change. The number fields count the same way, so the
   // dirtiness and the body of the save come from one function (157).
   const changes = changed()
+  // 42 NG.3: a box changed and not saved marks its row, as long as it differs
+  // from the file; the key is the box's own (42 NG.9: no line for a box).
+  const boxChanges: Record<string, string> = Object.fromEntries(
+    [...NGRAM_TYPES, ...unknownHeld]
+      .filter((type) => ngramOn(type) !== heldEntries.includes(type))
+      .map((type) => [`spec-type:${type}`, '']),
+  )
   // 40 F.12: the Drafter row shows the spec-type the draft picker writes, as edited.
   const dirty = Object.keys(changes).length > 0 || pickerDirty || anyPickerDirty
   // 22 E.7: the summary follows the saved values: the model's file name, or the
@@ -1698,6 +1746,15 @@ function Content({
     setPhase((p) => (p === 'saving' ? p : 'idle'))
   }
 
+  /** 42 NG.2: a box ticks its n-gram type. Its group follows at once; nothing is
+   * sent and the focus stays on the box. */
+  function tickNgram(type: string) {
+    const next = !ngramOn(type)
+    setNgramBox((p) => ({ ...p, [type]: next }))
+    fields.clear(`spec-type:${type}`)
+    setPhase((p) => (p === 'saving' ? p : 'idle'))
+  }
+
   /** A number field's box (156): the tick keeps the text the input held, and an
    * input that comes back empty takes the focus, so it is written before the
    * rest of the page is read (the mechanics in `boxed.ts`). */
@@ -1783,6 +1840,10 @@ function Content({
       if (savedModel !== '') values['model'] = null
     }
     for (const p of pickers) Object.assign(values, p.changes())
+    // 42 NG: the picker and the boxes share one spec-type, never two views.
+    const spec = composedSpec()
+    if (spec === undefined) delete values['spec-type']
+    else values['spec-type'] = spec
     return values
   }
 
@@ -1816,7 +1877,35 @@ function Content({
     }
     const { changed: edits, loaded: base } = view.current
     const mine: Edits = edits()
-    const clash = clashesOf(base.values, a.doc.values, mine)
+    const mineSpec = mine['spec-type']
+    // The generic clash is the keys but spec-type, which the two below split.
+    const others: Edits = { ...mine }
+    delete others['spec-type']
+    const clash = clashesOf(base.values, a.doc.values, others)
+    // 42 NG.9: the picker clashes on its draft entries only; each box that the
+    // user changed keeps its state, and clashes when the file changed its type.
+    const draftOnly = (v: string | null | undefined) =>
+      specTypeEntries(v ?? '')
+        .filter((e) => !e.startsWith('ngram-'))
+        .join(',')
+    // The picker clashes only when the user edited it: an untouched picker
+    // follows the fresh file (42 NG.9, round 2).
+    const pickEdited = draftPick.specEdited() !== undefined
+    const draftClash = clashesOf(
+      { 'spec-type': draftOnly(base.values['spec-type']) },
+      { 'spec-type': draftOnly(a.doc.values['spec-type']) },
+      pickEdited && mineSpec !== undefined
+        ? { 'spec-type': draftOnly(mineSpec) }
+        : {},
+    )
+    if ('spec-type' in draftClash)
+      clash['spec-type'] = a.doc.values['spec-type'] ?? null
+    // 42 NG.9: a box the user changed keeps its state; a box not changed
+    // follows the fresh file. No box shows a line, so none is named in the bar.
+    const baseEntries = specTypeEntries(base.values['spec-type'] ?? '')
+    const userTypes = [...NGRAM_TYPES, ...unknownHeld].filter(
+      (type) => ngramOn(type) !== baseEntries.includes(type),
+    )
     // Clean: edits were there and every one now equals the fresh value (F1.9).
     const clean =
       Object.keys(mine).length > 0 && !stillEdited(a.doc.values, mine)
@@ -1837,6 +1926,9 @@ function Content({
       setDraft(applyEdits(a.doc.values, mine))
       setBoxed(numberStates(applyEdits(a.doc.values, mine)))
       setClashes(clash)
+      setNgramBox(
+        Object.fromEntries(userTypes.map((type) => [type, ngramOn(type)])),
+      )
       fields.set({})
       setPhase(clean ? 'rebased-clean' : 'idle')
       alerts.setAlert(
@@ -1983,7 +2075,7 @@ function Content({
     const failures = checkRows()
       .filter(
         (row) =>
-          !ruleLocked(row, draft, loaded.values, boxed, factsRead(undefined)) ||
+          !ruleLocked(row, draft, gateValues, boxed, factsRead(undefined)) ||
           row.key in changes,
       )
       .map(
@@ -2045,10 +2137,17 @@ function Content({
         return
       }
       reveal(first[0].key)
-      focusFailure(
+      const locked = ruleLocked(
         first[0],
-        ruleLocked(first[0], draft, loaded.values, boxed, factsRead(undefined)),
+        draft,
+        gateValues,
+        boxed,
+        factsRead(undefined),
       )
+      // 42 NG.6: a field of an unticked n-gram group is answered at its box.
+      const box = locked ? ngramBoxKeyOf(first[0].key) : undefined
+      if (box !== undefined) fieldControl(box)?.focus()
+      else focusFailure(first[0], locked)
       return
     }
     if (!dirty) return
@@ -2083,6 +2182,7 @@ function Content({
       pickers.forEach((p) => p.saved())
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setClashes({})
+      setNgramBox({})
       setRestart(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
@@ -2110,6 +2210,21 @@ function Content({
         await rebase()
         return
       case 'refused': {
+        // 42 NG.8: a refusal of spec-type is the box's: the first unknown entry
+        // ticked, else the first ticked box, else ngram-mod's.
+        if (answer.field === 'spec-type') {
+          const box =
+            unknownHeld.find((e) => ngramOn(e)) ??
+            NGRAM_TYPES.find((e) => ngramOn(e)) ??
+            'ngram-mod'
+          flushSync(() => {
+            memory.open('speculative-decoding')
+            alerts.setAlert({ text: t('save-refused', answer.text) })
+            fields.set({ [`spec-type:${box}`]: answer.text })
+          })
+          fieldControl(`spec-type:${box}`)?.focus()
+          return
+        }
         // 22 E.6: a refusal that names the picker's field opens the Assets
         // card, marks that field with its text and says save-refused in the bar.
         // 38 F.9: the projector's and the draft's own fields, each under its
@@ -2698,8 +2813,9 @@ function Content({
           onBoxText={textBoxed}
           errors={fields.errors}
           cards={memory}
-          changes={changes}
+          changes={{ ...changes, ...boxChanges }}
           elsewhere={{ fresh: clashes, onUse: useElsewhere }}
+          ngram={{ on: ngramOn, tick: tickNgram, unknown: unknownHeld }}
         />
         {/* 22 L2.B1 (the user's ruling of 2026-11-26, reversing 22 D2.5 and
             D2.6): the Save bar is the settings section's last child, after

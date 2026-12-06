@@ -567,7 +567,7 @@ test('38 S.7: a result opens step 2: the focus on the repo h3, one GET /api/hf/f
   expect(radios).toHaveLength(HF_FILES.length)
   expect(
     radios.filter((r) => r.checked).map((r) => r.labels?.[0]?.textContent),
-  ).toEqual([expect.stringMatching(/^Q4_K_M, .*llama\.cpp's default$/)])
+  ).toEqual([expect.stringMatching(/^Q4_K_M, .*llama\.cpp's\u00a0default$/)])
   expect(
     within(d)
       .getByRole('button', { name: T.choose })

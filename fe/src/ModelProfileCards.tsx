@@ -38,7 +38,7 @@
 // Speculative decoding card (112) and, with it, the group row of 90: a card row
 // that is the GUI's bold sub-heading and the rows under it, so a card's rows
 // nest and the one renderer still shows them all.
-import { useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import { boxText, boxedFrom, type Boxed } from './boxed.ts'
 import Card from './Card.tsx'
 import type { CardMemory } from './CardControls.tsx'
@@ -271,6 +271,60 @@ type GroupRow = {
   offNote?: string
 }
 
+/** 42 NG.1: the In use box at the head of an n-gram group: the checkbox that
+ * writes its type into `spec-type`. The page holds its state (`NgramBoxes`). */
+type NgramUseRow = RowBase & { kind: 'ngram'; type: string }
+
+/** The n-gram speculator names llama.cpp knows (42 NG), in the card's order. */
+export const NGRAM_TYPES = [
+  'ngram-mod',
+  'ngram-simple',
+  'ngram-map-k',
+  'ngram-map-k4v',
+  'ngram-cache',
+]
+
+/** 42 NG.1: the In use box of an n-gram group, its label and hint the strings' own. */
+function ngramUse(type: string, hint: string): NgramUseRow {
+  return {
+    kind: 'ngram',
+    key: `spec-type:${type}`,
+    type,
+    label: t('model-profile-ngram-in-use'),
+    hint,
+  }
+}
+
+/** 42 NG.8: an n-gram entry llama.cpp does not know gets its own group, with
+ * only its box, after the known groups. */
+function unknownNgramGroups(held: string[]): GroupRow[] {
+  return held.map((type) => ({
+    kind: 'group',
+    key: `ngram-unknown-${type}`,
+    title: type,
+    rows: [ngramUse(type, t('model-profile-ngram-unknown-hint'))],
+  }))
+}
+
+/** The page's In use boxes (42 NG.1 to NG.3): `on` is a box's state as edited,
+ * `tick` flips it, `unknown` the held n-gram entries llama.cpp does not know. */
+export type NgramBoxes = {
+  on: (type: string) => boolean
+  tick: (type: string) => void
+  unknown: string[]
+}
+
+const NgramContext = createContext<NgramBoxes | null>(null)
+
+/** The key of the In use box of the n-gram group a field sits in (42 NG.6), or
+ * undefined for a field of another group. */
+export function ngramBoxKeyOf(key: string): string | undefined {
+  const group = specGroupRule(key)
+  return group === undefined || group === 'draft'
+    ? undefined
+    : `spec-type:${group}`
+}
+
 type Row =
   | NumberRow
   | SelectRow
@@ -281,6 +335,7 @@ type Row =
   | TensorCardRow
   | FactsRow
   | NoteRow
+  | NgramUseRow
   | GroupRow
 
 /** The rows that are a field or a note: what a group holds, and what
@@ -1128,8 +1183,8 @@ export const CARDS: CardFields[] = [
         key: 'ngram-mod',
         title: 'ngram-mod',
         enabledBy: 'ngram-mod',
-        offNote: t('model-profile-ngram-off', 'ngram-mod'),
         rows: [
+          ngramUse('ngram-mod', t('model-profile-ngram-use-hint', 'ngram-mod')),
           {
             kind: 'number',
             integer: true,
@@ -1161,8 +1216,11 @@ export const CARDS: CardFields[] = [
         key: 'ngram-simple',
         title: 'ngram-simple',
         enabledBy: 'ngram-simple',
-        offNote: t('model-profile-ngram-off', 'ngram-simple'),
         rows: [
+          ngramUse(
+            'ngram-simple',
+            t('model-profile-ngram-use-hint', 'ngram-simple'),
+          ),
           {
             kind: 'number',
             integer: true,
@@ -1186,8 +1244,11 @@ export const CARDS: CardFields[] = [
         key: 'ngram-map-k',
         title: 'ngram-map-k',
         enabledBy: 'ngram-map-k',
-        offNote: t('model-profile-ngram-off', 'ngram-map-k'),
         rows: [
+          ngramUse(
+            'ngram-map-k',
+            t('model-profile-ngram-use-hint', 'ngram-map-k'),
+          ),
           {
             kind: 'number',
             integer: true,
@@ -1211,8 +1272,11 @@ export const CARDS: CardFields[] = [
         key: 'ngram-map-k4v',
         title: 'ngram-map-k4v',
         enabledBy: 'ngram-map-k4v',
-        offNote: t('model-profile-ngram-off', 'ngram-map-k4v'),
         rows: [
+          ngramUse(
+            'ngram-map-k4v',
+            t('model-profile-ngram-use-hint', 'ngram-map-k4v'),
+          ),
           {
             kind: 'number',
             integer: true,
@@ -1238,6 +1302,12 @@ export const CARDS: CardFields[] = [
             editable: true,
           },
         ],
+      },
+      {
+        kind: 'group',
+        key: 'ngram-cache',
+        title: 'ngram-cache',
+        rows: [ngramUse('ngram-cache', t('model-profile-ngram-cache-hint'))],
       },
     ],
   },
@@ -2088,7 +2158,7 @@ function ModelProfileField({
   changes,
   elsewhere,
 }: {
-  row: FieldRow
+  row: Exclude<FieldRow, NgramUseRow>
   values: Record<string, string>
   loaded: Record<string, string>
   onEdit: (key: string, value: string) => void
@@ -2446,6 +2516,8 @@ function ModelProfileRow({
   changes?: Changes
   elsewhere?: Elsewhere
 }) {
+  if (row.kind === 'ngram')
+    return <NgramField row={row} errors={errors} changes={changes} />
   if (row.kind === 'group') {
     const heading = `model-profile-group-${row.key}`
     // 192: a group the rule of 190 or 191 leaves off says why, in a plain
@@ -2571,6 +2643,8 @@ const STAY_NOTES = ['output-budget-note', 'image-tokens-note']
 function stays(row: Row): boolean {
   if (row.kind === 'group')
     return row.rows.some((one) => stays(one) && one.kind !== 'note')
+  // 42 NG.1: the In use boxes are the page's, every one of them.
+  if (row.kind === 'ngram') return true
   if (row.kind === 'note') return STAY_NOTES.includes(row.key)
   if (row.kind === 'facts') return false
   return STAY_KEYS.includes(row.key)
@@ -2689,6 +2763,8 @@ function CardIntro({
 export type CardsProps = {
   values: Record<string, string>
   loaded: Record<string, string>
+  /** 42 NG: the In use boxes of the n-gram groups. */
+  ngram?: NgramBoxes
   onEdit: (key: string, value: string) => void
   boxed: Record<string, Boxed>
   onTick: (key: string, ticked: boolean) => void
@@ -2765,6 +2841,34 @@ export function fieldChanged(row: Row, changes?: Changes): boolean {
   return row.key in changes
 }
 
+/** 42 NG.1 to NG.3: the In use box of an n-gram group. Its state is the page's,
+ * so a tick enables the group's fields at once and moves no focus. A box never
+ * shows a line changed elsewhere (42 NG.9): the page takes the file's membership. */
+function NgramField({
+  row,
+  errors,
+  changes,
+}: {
+  row: NgramUseRow
+  errors: Partial<Record<string, string>>
+  changes?: Changes
+}) {
+  const ngram = useContext(NgramContext)
+  return (
+    <CheckboxField
+      id={fieldId(row.key)}
+      label={row.label}
+      hint={row.hint}
+      error={errors[row.key]}
+      changed={fieldChanged(row, changes)}
+      hinted
+      toggle={t('model-profile-ngram-use-toggle', row.type)}
+      checked={ngram?.on(row.type) === true}
+      onChange={() => ngram?.tick(row.type)}
+    />
+  )
+}
+
 /** The changed fields of a card's rows, a group's rows counted within it. */
 export function changedIn(rows: Row[], changes?: Changes): number {
   return rows.reduce(
@@ -2803,13 +2907,17 @@ export function ProfileCard({
     changes,
     elsewhere,
   } = page
+  const rows =
+    card.id === 'speculative-decoding'
+      ? [...card.rows, ...unknownNgramGroups(page.ngram?.unknown ?? [])]
+      : card.rows
   return (
     <Card
       title={card.title}
       // 23 K.1: a page that folds its cards gives each its toggle and body.
       open={cards?.isOpen(card.id)}
       onToggle={cards === undefined ? undefined : () => cards.toggle(card.id)}
-      changes={changedIn(card.rows, changes)}
+      changes={changedIn(rows, changes)}
       bodyId={`${headingId}-body`}
       // 196: the heading is this card's jump target, so it carries the id
       // and the tabindex -1 of the rule.
@@ -2846,7 +2954,7 @@ export function ProfileCard({
           open={open}
         />
       )}
-      {card.rows.map((row) => (
+      {rows.map((row) => (
         <ModelProfileRow
           key={row.key}
           row={row}
@@ -2875,10 +2983,10 @@ export function ProfileCard({
  * `errors` marks the fields a save refusal named (2h's 142), by key. */
 export default function ModelProfileCards(page: CardsProps) {
   return (
-    <>
+    <NgramContext.Provider value={page.ngram ?? null}>
       {pageCards().map((card) => (
         <ProfileCard key={card.title} card={card} page={page} />
       ))}
-    </>
+    </NgramContext.Provider>
   )
 }

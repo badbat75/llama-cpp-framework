@@ -275,7 +275,8 @@ async function pickDraftRow(prefix: string): Promise<HTMLInputElement> {
 }
 
 const drafterName = (file: string) => `MTP drafter: ${file}`
-const model = (file: string) => en('draft-repo-model-row', file)
+/** A model row's label: the tag alone (42 DR.1), the file only on a shared tag. */
+const model = (tag: string) => en('draft-repo-model-row', tag)
 const drafterLabel = (file: string, size: number) =>
   `${en('draft-repo-drafter-row', 'MTP', file)}, ${fileSize(size)}`
 
@@ -320,16 +321,16 @@ test("40 F.9: the draft's Repo file list shows the drafter first, then every mod
   expect(labels, 'seven rows: one drafter, six models').toHaveLength(7)
   expect(labels.slice(0, 5)).toEqual([
     `${drafterLabel(DRAFTER, 300_000_000)}, ${en('hf-quant-default')}`,
-    `${model(Q2)}, ${fileSize(52_943_360)}`,
-    `${model('gemma-3-1b-it-Q4_K_S.gguf')}, ${fileSize(2_200_000_000)}`,
-    `${model(MAIN)}, ${fileSize(2_400_000_000)}, ${en('draft-repo-main')}`,
-    `${model('gemma-3-1b-it-Q8_0.gguf')}, ${fileSize(4_100_000_000)}`,
+    `${model('Q2_K')}, ${fileSize(52_943_360)}`,
+    `${model('Q4_K_S')}, ${fileSize(2_200_000_000)}`,
+    `${model('Q4_K_M')}, ${fileSize(2_400_000_000)}, ${en('draft-repo-main')}`,
+    `${model('Q8_0')}, ${fileSize(4_100_000_000)}`,
   ])
   // F16 and BF16 are both 5.3 GB: their order between them is not pinned.
   expect([...labels.slice(5)].sort()).toEqual(
     [
-      `${model('gemma-3-1b-it-F16.gguf')}, ${fileSize(5_300_000_000)}, ${en('model-file-parts', '4')}`,
-      `${model('gemma-3-1b-it-BF16-00001-of-00002.gguf')}, ${fileSize(5_300_000_000)}`,
+      `${model('F16')}, ${fileSize(5_300_000_000)}, ${en('model-file-parts', '4')}`,
+      `${model('BF16')}, ${fileSize(5_300_000_000)}`,
     ].sort(),
   )
 })
@@ -337,7 +338,7 @@ test("40 F.9: the draft's Repo file list shows the drafter first, then every mod
 test("40 F.9: the main model's own row is listed disabled", async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
-  const main = await draftRowOf(model(MAIN))
+  const main = await draftRowOf(model('Q4_K_M'))
   expect(main.disabled, 'the main row is disabled').toBe(true)
 })
 
@@ -378,7 +379,7 @@ const DRAFT_CASES: DraftCase[] = [
     values: { 'hf-repo-draft': `${HF_REPO}:Q8_0`, 'model-draft': Q2 },
     main: 'repo',
     radio: T.fromRepo,
-    row: model(Q2),
+    row: model('Q2_K'),
   },
   {
     what: 'a same-repo pair with the drafter',
@@ -491,7 +492,7 @@ test('40 F.11: a DFlash drafter replaces draft-mtp and keeps the n-gram entry af
 test('40 F.11: a model row of the repo saves as draft-simple', async () => {
   const { bff, main } = await repo({ 'spec-type': '' }, listing())
   press(draftRadio(T.fromRepo))
-  await pickDraftRow(model(Q2))
+  await pickDraftRow(model('Q2_K'))
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   const values = sentValues(bff)
@@ -785,7 +786,9 @@ test('40 F.14: Use this value for Draft model resets the draft to the fresh keys
   const values = sentN(bff, 2)
   expect(values.temp, 'the other edit stays').toBe('0.5')
   for (const k of ['model-draft', 'hf-repo-draft', 'spec-type'])
-    expect(k in values, `${k} is not sent`).toBe(false)
+    expect(k in values, `${k} is not sent: ${JSON.stringify(values)}`).toBe(
+      false,
+    )
 })
 
 test('40 F.14: Use this value for MMProj resets the projector to the fresh URL: the line goes, the checked radio takes the focus, and the next Save sends no projector key', async () => {
@@ -805,7 +808,9 @@ test('40 F.14: Use this value for MMProj resets the projector to the fresh URL: 
   const values = sentN(bff, 2)
   expect(values.temp, 'the other edit stays').toBe('0.5')
   for (const k of ['mmproj-url', 'mmproj', 'no-mmproj'])
-    expect(k in values, `${k} is not sent`).toBe(false)
+    expect(k in values, `${k} is not sent: ${JSON.stringify(values)}`).toBe(
+      false,
+    )
 })
 
 test('40 F.14: Use this value for Hugging Face repo resets the repo field to the fresh value: the line goes, the field takes the focus, and the next Save sends no hf-repo', async () => {
@@ -846,7 +851,7 @@ test('40 F.15: en_US.json holds the texts of brief 40 section 3 that 19c-Fb adds
     'api-model-profile-draft-needs-file':
       "A draft model from {0}, the model's own repo, must name a file, or llama.cpp could load the whole model again as the draft. Pick a file from the list.",
     'model-profile-assets-read-only':
-      'The Project URL and N-gram drafters cannot be changed here yet; they stay as the file has them. The Drafter follows the draft model picked above.',
+      'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.',
   }
   for (const [key, text] of Object.entries(TEXTS))
     expect(file[key], `strings/en_US.json ${key}`).toBe(text)
@@ -1092,7 +1097,7 @@ test('40 F.13 (designer D3): after a 409 and the read again with the repo, proje
 test('40 F.9 (designer D5): the main row\'s reason ", the main model, not a draft" sits inside a muted span of its label', async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
-  const mainRow = await draftRowOf(model(MAIN))
+  const mainRow = await draftRowOf(model('Q4_K_M'))
   const muted = [...mainRow.labels![0]!.querySelectorAll('span.muted')]
   expect(
     muted.some((s) => (s.textContent ?? '').includes(en('draft-repo-main'))),
@@ -1306,13 +1311,13 @@ test('40 F.13 (reviewer round 7): a held mmproj-url not in the listing, the proj
 test("40 F.16 (designer round 9): the disabled main draft row's label holds its text and its muted reason in one wrapper span", async () => {
   await repo({}, listing())
   press(draftRadio(T.fromRepo))
-  const mainRow = await draftRowOf(model(MAIN))
+  const mainRow = await draftRowOf(model('Q4_K_M'))
   const label = mainRow.labels![0]!
   const wrapper = [...label.children].find(
     (c) => c.tagName === 'SPAN' && c.querySelector('span.muted') !== null,
   )
   expect(wrapper, 'one wrapper span holds the muted reason').toBeDefined()
-  expect(wrapper!.textContent).toContain(model(MAIN))
+  expect(wrapper!.textContent).toContain(model('Q4_K_M'))
   expect(wrapper!.querySelector('span.muted')!.textContent).toContain(
     en('draft-repo-main'),
   )

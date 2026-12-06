@@ -181,6 +181,21 @@ export function draftListRows(
     paired: d.file === paired,
     specType: d.specType,
   }))
+  // 42 DR.2: a tag two model rows share (without case) reads with its file.
+  const shared = (f: HfFile) =>
+    f.tag !== '' &&
+    files.some(
+      (g) =>
+        g !== f &&
+        g.file !== undefined &&
+        g.tag.toLowerCase() === f.tag.toLowerCase(),
+    )
+  const modelWords = (f: HfFile, file: string): string =>
+    f.tag === ''
+      ? t('draft-repo-model-row', file)
+      : shared(f)
+        ? t('draft-repo-model-row-file', f.tag, file)
+        : t('draft-repo-model-row', f.tag)
   const fileRows = [...files]
     .sort((a, b) => a.size - b.size)
     .flatMap((f): ListRow[] =>
@@ -189,7 +204,7 @@ export function draftListRows(
         : [
             {
               key: f.file,
-              text: `${t('draft-repo-model-row', f.file)}, ${fileSize(f.size)}${parts(f.shards)}`,
+              text: `${modelWords(f, f.file)}, ${fileSize(f.size)}${parts(f.shards)}`,
               disabled: isMain(f),
               note: isMain(f) ? t('draft-repo-main') : undefined,
               specType: 'draft-simple',
@@ -458,7 +473,10 @@ export function useOptionalPicker(a: {
     if (list === undefined) return undefined
     if (source === 'repo') {
       const row = rows?.find((r) => r.key === checkedKey)
-      if (row === undefined) return undefined
+      // The saved row is the file's choice: nothing to write, whatever the held
+      // spec-type says (40 F.14: a Use this value on the saved row sends nothing).
+      if (row === undefined || (savedKind === 'repo' && row.key === savedFile))
+        return undefined
       const spec = specWith(list.held, row.specType ?? 'draft-simple')
       return spec === list.held ? undefined : spec
     }
