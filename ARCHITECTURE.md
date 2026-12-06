@@ -75,7 +75,7 @@ Linux system files in `xtask/src/linux/system_files.rs`.
 | `private-ai-bff` / `NT SERVICE\private-ai-bff` | No file but `bff.ini`; the manager's unauthenticated reads; no right of its own | Reads; asking the manager to check a password (`Authenticate`); naming the signed-in user on guarded calls (the `As` methods), the manager re-checking that user's `pai` membership at each call. The manager answers both only to this account ("Acting for a signed-in user") |
 | A desktop user | Their own tree (`settings.ini`, `bench.db`) | `control` (start, stop, restart) in the active session without a password (Linux), as an interactive user (Windows) |
 | An administrator | | `configure` (write a file, start at boot, read the API key) |
-| A member of `pai-automation` (designed 2026-12-06, not built: "Unattended clients") | Nothing of its own | `control` and `tune` (a model profile's and an instance profile entry's keys) with no password, from any session |
+| A member of `pai-automation` (designed 2026-12-06, not built: "Unattended clients") | Nothing of its own | `control` and `tune` (model profiles: write, create, copy, delete the section; an instance profile's per-model entries: write, add, remove) with no password, from any session |
 
 **Who is an administrator** (user, 2026-11-15, `PLAN.md` step 10 slice 6): a member of the group `pai`,
 created empty by the packages, on every client. On Linux the shipped action `configure` defaults to
@@ -7385,6 +7385,9 @@ Docs after B2: `crates/bff/README.md` (the model revision is no longer keyed; th
 
 ## Unattended clients: the group `pai-automation` and the right `tune` (user, 2026-12-06): designed 2026-12-06, not built
 
+Amended 2026-12-06 with the user's choices (`PLAN.md` step 20): their own account `emiliano` joins `pai-automation`; `tune` widened to
+creating, copying and deleting model profiles and adding or removing a model in an instance profile; no lease.
+
 **The problem** (user, 2026-12-06). An agent or a CI job on the node runs `pai` from a session that is not the active local one
 (an SSH session, `loginctl` `Remote=yes`, as a member of `pai`) and every verb answers `NotAuthorized`: `control` is `yes` only in an
 active local session and `auth_admin` otherwise (`polkit_policy()` in `xtask/src/linux/system_files.rs`: polkit applies
@@ -7412,7 +7415,7 @@ Administrators or `pai` token and `configure` to `pai` or SYSTEM. The record of 
 | Option | Cost | Risk | Verdict |
 | --- | --- | --- | --- |
 | **A. A group `pai-automation`, shipped empty; its members get `control` and a new narrow right `tune` with no password, from any session** | One group (sysusers, the MSI), one polkit action, rules lines, one `Action` variant, the Windows `allowed` arms and one pipe ACE | Every process of a member account acts without a prompt: it can restart instances and rewrite model profiles. Bounded by `tune` (below), revoked by removing the member, recorded with the account | **Recommended** |
-| B. Option A with a dedicated account (`pai-agent`) as the only member | A's cost, plus an account the administrator makes and a way for the agents to run as it (`ssh pai-agent@localhost` with a key, or a sudoers line), and its own `settings.ini` and bench database | Only that account's processes get the rights, not the user's browser or editor; the key or sudoers line is itself a standing credential | A's code serves both: which account to add is the user's choice (question 1) |
+| B. Option A with a dedicated account (`pai-agent`) as the only member | A's cost, plus an account the administrator makes and a way for the agents to run as it (`ssh pai-agent@localhost` with a key, or a sudoers line), and its own `settings.ini` and bench database | Only that account's processes get the rights, not the user's browser or editor; the key or sudoers line is itself a standing credential | A's code serves both; the user chose A on their own account `emiliano` (2026-12-06) |
 | C. A bearer token the manager issues (`pai automation token create`), sent with each call | A new method family over every verb (as the `As` methods), a hashed record as the gateway keys, expiry, rotation | A third way to carry authority beside the transport's identity and the bff's principal; the token sits in a file the same account reads, so for the same account it adds nothing over A but expiry | Rejected now; expiry can come as the lease (below) |
 | D. The bff's HTTP API with a token | bff routes for every verb the bench uses; `pai bench run` lives in `pai-app`, which talks to the manager, not the bff | The token crosses plain HTTP; the bff is the administrators' web UI, and would hold a right of its own for the first time | Rejected |
 | E. Loosen the shipped defaults (`control` `yes` for `pai` in any session, `configure` without a password for `pai`) | Two lines | Every member, everywhere, loses the prompt for every write, server profiles and boot included | Rejected |
@@ -7422,28 +7425,60 @@ Administrators or `pai` token and `configure` to `pai` or SYSTEM. The record of 
 `configure` lets a caller write a server profile (address, port, `Devices`, the instance's API key read unwithheld), create and remove
 instances, switch boot, rewrite the web UI's and the manager's settings, the HF account and the gateway keys. A sweep or a preset tuning
 needs none of that: it reads the instance's files, writes keys of a model profile or of an instance profile's per-model entry, puts them
-back, and stops and starts the instance. So a third action, `org.privateai.manager.tune` (`Action::Tune`, defaults `no`/`no`/`no` like
-`configure`), gates exactly:
+back, makes and drops trial copies of a model profile, puts a model in an instance profile and takes it out, and stops and starts the
+instance (scope widened by the user, 2026-12-06). So a third action, `org.privateai.manager.tune` (`Action::Tune`, defaults `no`/`no`/`no`
+like `configure`), gates exactly these verbs of `service.rs`, on every transport (D-Bus, the pipe, `pai` and `pai-core`'s client reach
+them through the same methods):
 
 - `write_file` and `write_file_if` of `models.ini` (the file kind `config_file` resolves); every other file stays `configure`;
-- `set_instance_profile_model` (an existing entry's keys; adding or removing a model from an instance profile stays `configure`, since it
-  changes what an instance serves);
+- `create_model_profile` and `create_model_profile_named` (a new section, or a copy when `from` names a profile: a copy is a create);
+- `delete_model_profile` (the section only: see "Files on disk" below); its refusal while an instance profile lists the model
+  (`model-profile-assigned`) is unchanged;
+- `set_instance_profile_model` (an existing entry's keys), `add_instance_profile_model` and `remove_instance_profile_model`;
 - the reads `instance_profiles` and `instance_profile`, which move from `configure` to `tune`.
 
-Creating, copying, renaming, tagging or deleting a model profile stays `configure` (a later need, added the same way). `ReadFile` keeps
-asking `configure` quietly for the API key, so a `tune` caller sees `OpencodeApiKey` withheld. The `As` path is unchanged: a principal
-needs a current `pai` member and no right of the bff's.
+Everything else stays `configure`: server profiles (create, copy, delete, write, name), boot, creating and removing instances, an
+instance's address and its instance profile switch (`set_instance_address`, `set_instance_profile`, `set_instance_profile_server`),
+creating, copying and deleting instance profiles, every name and tag (`set_model_profile_name`, `set_model_profile_tags`, the instance's
+label and tags, the instance profile's name: labels an administrator reads, which a tuning needs not change, since a copy takes its name at
+its create), the HF account, the gateway keys and the components' settings. `ReadFile` keeps asking `configure` quietly for the API key,
+so a `tune` caller sees `OpencodeApiKey` withheld. The `As` path is unchanged: a principal needs a current `pai` member and no right of the
+bff's, so the web UI's create, delete and entry routes behave as today.
 
-Who gets `tune`: a member of `pai-automation` (`YES`), a member of `pai` (`AUTH_SELF_KEEP`, so a desktop member's model profile write
+**Files on disk.** `tune` deletes no file: no manager verb deletes a model file, and none is added. `pai model-profile delete
+--delete-files` asks the manager to delete the section and then deletes the linked files in the client itself, as the calling account,
+with that account's own rights on the folder (`run_model_profile_delete` in `crates/cli/src/cli.rs`, `linked_files::delete`): on Linux the
+node's models folder is `2775 private-ai:pai` with a default ACL `group:pai:rwx` (`xtask/src/linux/system_files.rs`), so a member of `pai`
+can delete there with or without `tune`, and a member of `pai-automation` alone cannot. A download likewise writes with the caller's own
+rights. Recommended: keep it so; a manager verb deleting files would be a root delete of a path a caller names, for a want no step has.
+`emiliano` is a member of `pai` (read 2026-12-06), so an agent on that account can already delete model files with plain `rm`; this
+design neither adds nor removes that. An agent that must never delete model files needs an account outside `pai` (option B).
+
+Who gets `tune`: a member of `pai-automation` (`YES`, checked first, so a member of both groups, as `emiliano` will be, gets no prompt), a member of `pai` (`AUTH_SELF_KEEP`, so a desktop member's model profile write
 prompts as today, for the action `tune` instead of `configure`: one more kept authorization, not one more kind of prompt), nobody else
 (`NO`). `control`: a member of `pai-automation` `YES`, everyone else the shipped defaults.
 
-**The risk `tune` keeps** (weighed as asked). A model profile is llama-server's argv: a `tune` caller can point `model` at any file the
-instance account `private-ai` (Windows: `NT SERVICE\llama.cpp_<id>`) reads, set any key the router accepts (it refuses unknown keys,
-415), and use every GPU; the device keys stay bounded by `model-profile-device-outside` and every content check of `checks.rs` runs as for
-a member. It cannot bind the instance to a new address, read the API key, create an instance, switch boot or touch another component. An
-attacker running as a member account gets the instance account's reach, the GPUs and denial of service by restarts. With A on the user's
-own account that is new only for writes and for remote sessions: `control` is already `yes` to every process of the active local session.
+**The risk `tune` keeps** (weighed again for the widened scope, 2026-12-06). A model profile is llama-server's argv: a `tune` caller can
+point `model` at any file the instance account `private-ai` (Windows: `NT SERVICE\llama.cpp_<id>`) reads, set any key the router accepts
+(it refuses unknown keys, 415), and use every GPU; the device keys stay bounded by `model-profile-device-outside` and every content check
+of `checks.rs` runs as for a member, creates and deletes included. The widening adds three things:
+
+- **What an instance serves.** Adding a model to an instance profile puts a new model name on the instance's address (re-rendered at
+  once, `affected`), and removing one takes a served model away. The address, port and API key stay out of reach, so the clients and
+  their key are unchanged; the new model is still bounded by the content checks. Taking every model out is denial of service, which
+  `control` (stop) already allows.
+- **Downloads.** A created profile naming `hf-repo`, once listed, makes the instance download it into the node's models folder with the
+  node's Hugging Face token (`launch.rs` sets `HF_TOKEN` for llama-server): disk fill and egress under the node's account, the token
+  itself never read.
+- **Loss of configuration.** A delete removes the section, and a remove the entry with its placement keys, with no copy kept: an
+  administrator's tuned profile can be lost (never its model files, above). The record names the account, the verb and the id (AU3),
+  not the text removed. Mitigation, a preference: the tuning agent copies a profile and tunes the copy, deleting only what it created; the
+  manager does not enforce it (that needs a record of who created what, which can wait for a need).
+
+It still cannot bind the instance to a new address, read the API key, create or remove an instance, switch boot, delete a file, or touch
+another component. An attacker running as a member account gets the instance account's reach, the GPUs, the node's Hugging Face downloads,
+denial of service by restarts and the loss of model profile sections. On the user's own account that is new only for writes and for remote
+sessions: `control` is already `yes` to every process of the active local session, and the account is in `pai`, whose writes prompt today.
 
 ### What each side can do, and what fails closed
 
@@ -7479,21 +7514,25 @@ node-local identity; a director's caller gets its rights by the director's desig
 the repo's public `benchmarks/bench.db` on this machine, so an unattended run without a per-run database lands in the published file.
 `--db <path>` overrides `BenchDb` for that run only and writes nothing to `settings.ini`. Not an architecture change; a `pai-cli` slice.
 
-**Later, if wanted (question 2): a lease.** `pai automation allow --for <hours>` (a `configure` write of `[Automation] Until` in
-`manager.ini`), the manager refusing `pai-automation` callers after it, the polkit rule then giving them `AUTH_SELF_KEEP` instead of `YES`
-and the manager deciding for them. It would make the go-ahead expire on its own, at the cost of the user acting on the node (the web UI)
-before each run, which is what the user wants to stop doing. Additive to A; not designed further now.
+**No lease** (user, 2026-12-06). A lease (`pai automation allow --for <hours>`, a `configure` write of `[Automation] Until` in
+`manager.ini`, the manager refusing `pai-automation` callers after it) would make the go-ahead expire on its own, at the cost of the user
+acting on the node before each run. Not built; it stays additive to A if wanted later.
 
 ### Slices (each test first; Linux checked, Windows type-checked and CI)
 
 1. **AU1, the right (manager).** `Action::Tune`, id `org.privateai.manager.tune`; the gates above. Done when `service_tests` with an
-   authority granting only `Tune` show: a `models.ini` write and `set_instance_profile_model` pass, `instance_profiles` reads; a
-   `server@<id>.ini` write, `set_boot_enabled`, `create_instance`, `add_instance_profile_model` and `set_hf_token` are `NotAuthorized` with
-   nothing written; an authority granting only `Configure` is refused the `models.ini` write (the action is `tune` now); `ReadFile` of a
-   server profile answers withheld.
+   authority granting only `Tune` show passing: a `models.ini` write and `write_file_if`, `create_model_profile_named` (new and with
+   `from`), `create_model_profile`, `delete_model_profile` of an unlisted profile, `add_instance_profile_model`,
+   `set_instance_profile_model`, `remove_instance_profile_model`, and the reads `instance_profiles` and `instance_profile`; and refused
+   `NotAuthorized` with nothing written: a `server@<id>.ini` write, `create_server_profile_named`, `delete_server_profile`,
+   `set_boot_enabled`, `create_instance`, `remove_instance`, `set_instance_address`, `set_instance_profile`,
+   `create_instance_profile_named`, `delete_instance_profile`, `set_model_profile_name`, `set_model_profile_tags`, `set_hf_token`; a
+   `delete_model_profile` of a listed profile is still `model-profile-assigned`; an authority granting only `Configure` is refused the
+   `models.ini` write, the model profile create and delete and the entry add, set and remove (the action is `tune` now); `ReadFile` of a
+   server profile answers withheld. The `As` forms of the create and delete still pass for a `pai` principal through the bff.
 2. **AU2, the shipped policy (xtask).** `polkit_policy()` adds `tune` (`no`, `no`, `no`); `polkit_rules()` answers `control` `YES` and
-   `tune` `YES` to `pai-automation`, `tune` `AUTH_SELF_KEEP` to `pai`, `NO` otherwise, `configure` unchanged; `sysusers()` adds
-   `g pai-automation -`. Done when the `system_files` tests pin the three texts and the `.deb`/`.rpm` stage carries them.
+   `tune` `YES` to `pai-automation`, `tune` `AUTH_SELF_KEEP` to `pai`, `NO` otherwise, the `pai-automation` test before the `pai` one, `configure` unchanged; `sysusers()` adds
+   `g pai-automation -`. Done when the `system_files` tests pin the three texts (the group order included) and the `.deb`/`.rpm` stage carries them.
 3. **AU3, the account in the record (manager).** Done when a record holds `account="alice"` for a caller the fake authority names, `-` when
    it names none, and a name with a quote or newline forges no second record.
 4. **AU4, Windows.** The MSI group, `TokenFacts.automation_member`, `allowed`, the pipe ACE built from the looked-up SID. Done when unit
@@ -7501,8 +7540,10 @@ before each run, which is what the user wants to stop doing. Additive to A; not 
    empty and kept by an uninstall.
 5. **AU5, `pai bench run --db` (pai-cli).** Done when a run with `--db <tmp>` writes its campaign there, the default database and
    `settings.ini` untouched.
-6. **Deploy check (coordinator, after the standing deploy).** With the user's go-ahead to add the member: from an SSH session of a member,
-   `pai instance list` and `pai server show` answer, `pai server set --port <n>` is refused, and the journal shows `account=` on each line.
+6. **Deploy check (coordinator, after the standing deploy).** The user adds their account (`sudo usermod -aG pai-automation emiliano`,
+   a machine-wide change the user runs). Then from an SSH session of `emiliano`, with no prompt: `pai instance list` and `pai server show`
+   answer; a copy of a model profile is created and deleted again (self-undoing, no instance profile lists it); `pai server set --port <n>`
+   is refused; the journal shows `account="emiliano"` on each line.
 
 Docs after AU2 and AU4: `AGENTS.md` "Key conventions" (the group beside `pai`), `docs/build-packaging.md`, `installer/AGENTS.md`,
 `crates/README.md` "Through the manager" (the third action and its verbs).
