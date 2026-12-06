@@ -538,6 +538,7 @@ const STATES = [
         count: 1,
         message: 'the warning of an instance (44.4)',
       },
+      { selector: 'main p.notice.download-warning .mono', count: 1, message: 'the folder in the warning of an instance (45.7)' },
       { selector: 'main p.notice', count: 1 },
     ],
   },
@@ -562,6 +563,7 @@ const STATES = [
       { selector: '#page-heading', text: DEFAULT_NAME },
       { selector: 'main p.notice', count: 2, message: 'the reason and the warning of an instance (44.6)' },
       { selector: 'main p.notice.download-warning', count: 1 },
+      { selector: 'main p.notice.download-warning .mono', count: 1, message: 'the folder in the warning of an instance (45.7)' },
     ],
   },
   {

@@ -60,11 +60,12 @@ const WARNING = {
   args: [MODEL, ID, FOLDER, ACCOUNT],
 }
 
-/** The page's sentence with the reason's words (44.4), written out. */
+/** The page's sentence (44.4 as brief 45.2 amends it), written out: the folder
+ * once, the instance not named. */
 const PAGE_TEXT =
-  'A model download of this instance will fail. Instance Edge cannot download model profile ' +
-  MODEL +
-  ': its account private-ai cannot write to the folder /var/lib/private-ai/models. Give private-ai write access to /var/lib/private-ai/models on the server machine. It is checked again at the next Start or Restart.'
+  `A model download will fail: model profile ${MODEL} cannot save its model file in ${FOLDER}, ` +
+  `because the account ${ACCOUNT} has no write access to it. Give ${ACCOUNT} write access to that ` +
+  'folder on the server machine. It is checked again at the next Start or Restart.'
 
 /** The tile's one line (44.3), written out. */
 const TILE_TEXT = 'A model download will fail'
@@ -232,8 +233,8 @@ test('44.4: the page has the download-warning notice after its state line and be
   expect(notice, 'the notice').not.toBeNull()
   expect(notice!.textContent, 'its words').toBe(PAGE_TEXT)
   expect(
-    notice!.querySelectorAll('span'),
-    'one span holds the words',
+    notice!.querySelectorAll(':scope > span'),
+    'one direct span holds the words',
   ).toHaveLength(1)
   expect(notice!.querySelector('span')!.textContent).toBe(PAGE_TEXT)
   expect(notice!.innerHTML, 'the triangle-alert icon').toContain(

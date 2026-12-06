@@ -220,6 +220,7 @@
   "api-models-dir-not-writable": "Instance {1} cannot download model profile {0}: its account {3} cannot write to the folder {2}. Give {3} write access to {2} on the server machine.",
   "download-warning-tile": "A model download will fail",
   "download-warning-instance": "A model download of this instance will fail. {0} It is checked again at the next Start or Restart.",
+  "download-warning-instance-page": "A model download will fail: model profile {0} cannot save its model file in {2}, because the account {3} has no write access to it. Give {3} write access to that folder on the server machine. It is checked again at the next Start or Restart.",
   "field-error-port": "Enter a whole number from 1 to 65535.",
   "api-invalid-hostname": "The host name {0} does not resolve to an address.",
   "api-address-in-use": "The instance {0} already listens on this address and port. Pick another port.",

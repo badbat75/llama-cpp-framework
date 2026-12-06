@@ -857,7 +857,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   beside it, never under it; a word longer than the text column breaks (`overflow-wrap: anywhere`,
   brief 10 R1.2). Since every child is a flex item, a Notice holds the icon and ONE run
   of text: a link, `strong` or button inside it would break the inline flow, so such text goes in a
-  `span` (all four Notices of 2026-11-19 hold plain text only).
+  `span` (all four Notices of 2026-11-19 hold plain text only). Inside that one span, a path may sit
+  in a nested inline `span.mono` (the instance page's download warning, brief 45): it stays in the
+  text's flow and inherits the Notice's `overflow-wrap: anywhere`.
   A Notice may also follow a Value list, saying why a value read from a file is refused (Settings,
   brief 36): it starts `--space-3` below the list (`.assets + .notice`, 36 NS3b.10), never touching its
   last row.
