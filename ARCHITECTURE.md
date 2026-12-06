@@ -7699,6 +7699,203 @@ it asks access(2), which on this node's ntfs3 mount with `acl` answered "not wri
 
 No drawn view changes: the probe is a child of the manager, no new component, port or account.
 
+## An instance serves only its own model profiles (`PLAN.md` bugs, "every instance lists every cached model"): designed 2026-12-06, option G chosen by the user 2026-12-06, not built
+
+**The bug** (seen 2026-12-06 after the `dedup-cache-models` restart, 239eb181). The embedder instance 39740683 on :8581 lists its
+own `Qwen3-Embedding-0.6B-Q8_0` and also `ggml-org/Qwen4-35B-A3B-GGUF:Q8_0`, a repository another instance downloaded. A request
+naming it makes that router load 49 GB onto GPUs another instance fills: an OOM, or an eviction of the other instance's model.
+**Also required** (user, 2026-12-06): deleting a model profile asks whether to delete its linked files too, on the web as `pai`
+does (`model-profile delete --delete-files`), since with no cache folder that is how a download's files go.
+
+**What exists** (read at c7c433dc, llama.cpp v1.1.1 in `build-linux/llama.cpp`).
+- Every instance's `LLAMA_CACHE` is the node's one models folder (`launch.rs` 211, "One models folder for every engine"); the
+  engine's `-hf` loads download there as `models--<org>--<repo>/{refs,blobs,snapshots}`. On this node one such folder exists,
+  `/mnt/data/llama.cpp/models--ggml-org--Qwen4-35B-A3B-GGUF` (49 GB: three model shards, `mmproj-...Q8_0.gguf`,
+  `mtp-...Q8_0.gguf`, snapshot links into `blobs/`, owner `private-ai`), used by the profile `1ffa699d` (`hf-repo =
+  ggml-org/Qwen4-35B-A3B-GGUF:Q8_0`, `hf-repo-draft = ggml-org/Qwen4-35B-A3B-GGUF` with `model-draft =
+  mtp-Qwen4-35B-A3B-Q8_0.gguf` as the draft's file name, no `mmproj` key: the engine pairs the projector itself).
+- The router builds its model list from the cache first, with no switch (`tools/server/server-models.cpp` `load_models` 740-790;
+  `tools/server/README.md` "Model sources"), at the start and at every reload. `dedup-cache-models` only marks an entry hidden
+  when a preset of the SAME router resolves to the same file (794-830), and a hidden entry is still loaded on request
+  (`server-models.h` 88).
+- The cache is read only where it exists: `hf_cache::get_cached_files` returns nothing for a missing folder (`common/hf-cache.cpp`
+  405-409), and `LLAMA_CACHE` is used only by downloads (`hf-cache.cpp` `get_cache_directory`, `common.cpp` `fs_get_cache_file`,
+  which creates the folder, 1017-1026).
+- The router's own download API writes the cache: `POST /models` downloads into it, `DELETE /models` deletes a cache entry, an
+  unfinished download or any repository's sidecar (`server-models.cpp` 2366-2437, 1526-1570, 723-734); `unfinished-downloads.json`
+  sits at the cache's top (579-581). Anyone who reaches an instance's port can use them; the framework never does.
+- `pai`'s own download (`crates/app/src/hf.rs`, header "The transfer" and "Where the files go") already does what option G needs:
+  llama-server's router download child (`LLAMA_SERVER_CHILD_ROLE=download`, progress lines on stdout, cancel by EOF keeping the
+  partial for a resume), a staging `LLAMA_CACHE` inside ModelsDir, and a move by rename into `models/`, `mmprojs/`, `mtps/`,
+  `dflashs/` under `<org>/<repo>/`. It is `pai-app`'s, which the manager cannot link. `linked_files.rs` (also `pai-app`) holds the
+  delete rules: keep by default, a file another profile links is refused unless `--even-if-shared`, a split model is one entry,
+  empty folders go only below the four subfolders.
+- The web's create from Hugging Face writes `hf-repo` (`ModelProfileSource::Hf`, `crates/core/src/client.rs` 383) and the engine
+  downloads at the first load; DW1 to DW7 ("A download the instance cannot write", above) warn when the instance account cannot
+  write where that download lands. `DELETE /api/profiles/model/{id}` removes the section only (`crates/bff/README.md` "The create
+  and the delete").
+- Nothing of ours surfaces the foreign entry: the gateway routes only rows with source `preset` that the manager lists for that
+  backend (`crates/gateway/src/probe.rs` 166-173); the manager, the bff and the fe never read an instance's `/models`.
+
+**Upstream** (checked 2026-12-06 with `gh`): no switch at v1.1.1; #20680 (`hidden`), #24434 (`--models-preset-only`: "will break
+the model download API"), #27510 (`no-cache-models`, "discussion first") were closed. Sources:
+https://github.com/ggml-org/llama.cpp/pull/24434, https://github.com/ggml-org/llama.cpp/pull/27510,
+https://github.com/ggml-org/llama.cpp/issues/18609.
+
+**Options.**
+
+| Option | Cost and risk | Verdict |
+| --- | --- | --- |
+| A. Patch `0008-router-cache-models`: a preset-only `cache-models = false` in `[*]` skips the cache source and refuses `POST`/`DELETE /models` | One small patch to keep; an unknown key fails the start on an unpatched engine, so `LLAMA_CPP_REVISION` 5 and a framework that requires it; keeps `hf-repo` and the engine's download | The architect's recommendation; **not chosen** (user, 2026-12-06, for G) |
+| B. A per-instance `LLAMA_CACHE` used for downloads | Each instance downloads its own copy; the models folder listing and the probe look at the wrong folder | Rejected |
+| C. `--offline`, `--models-dir` | Neither removes the cache source | Rejected |
+| D. A patch switched by an environment variable | Fails open on an unpatched engine | Rejected |
+| E. Hide instead of skip | A hidden entry still loads | Rejected |
+| F. Delete the cache's manifests before each start | Races every download | Rejected |
+| **G. The manager downloads into a staging folder and moves the files into the framework's layout; profiles name files (`model =`); every instance's `LLAMA_CACHE` is a folder that does not exist and that it cannot create** | The engine's own per-load download, its progress in `/models` and its following of a repository go; the manager rewrites `hf-repo` profiles once; `hf.rs`'s download moves into `pai-core`; DW3 to DW7 retire | **Chosen** (user, 2026-12-06) |
+
+**Decision (G).**
+
+1. **No instance sees a cache.** Under the manager, `run-instance` sets `LLAMA_CACHE` to a fixed path that does not exist, inside a
+   folder only root (SYSTEM) can write: `/var/lib/llama.cpp/no-cache` on Linux (`/var/lib/llama.cpp` is root's, 0755, by the
+   engine's tmpfiles), `%ProgramData%\private-ai\no-cache` on Windows (the protected DACL of `MachineDataRoot`: SYSTEM and
+   Administrators full, Users read). The router lists no cache entry whatever the models folder holds, so no `models--*` folder can
+   reach any instance, today's included. `POST /models` fails at its first write (the folder cannot be created) and `DELETE /models`
+   finds no cache entry: both closed without a patch. A section that still names a download key then fails its load (closed, the
+   journal naming the folder) instead of downloading. `paths::instance_cache_dir()`; `launch.rs` keeps `LLAMA_CACHE = ModelsDir`
+   for `pai`'s own spawn (macOS). Unverified until CM1's check: that a router with a model loaded by `model =` writes nothing to
+   `LLAMA_CACHE`.
+2. **The manager downloads.** The download child and the placement move from `hf.rs` into `pai-core` (`pai_core::hf_download`:
+   the child protocol, staging, resume, the move, the target-conflict rule, `mmproj_target_name`, `model_scan::Category`); `pai-app`
+   re-exports them, so `pai model-profile download` keeps working unchanged. The manager runs a job through a hidden subcommand
+   `pai-manager download-job`, started with DW2's privilege drop (`setgroups`/`setgid`/`setuid` to the instance account
+   `private-ai` in `pre_exec`, cleared environment plus `HF_TOKEN` when the node has one, M5g), so nothing root does ever writes
+   into the models folder, which `pai` members and the instance account can write (a planted link would otherwise turn a root
+   rename into a write anywhere). Its staging is `<ModelsDir>/.pai-downloads/` (inside ModelsDir so the move is a rename, dotted so
+   no scan lists it; not `pai`'s `.hf-staging`, which belongs to a desktop user). One job at a time on the node.
+3. **When the move happens.** In the job, after the download child has exited and before any profile names the files, so no process
+   holds them open or mapped: the Windows rename of a mapped file cannot arise.
+4. **The profile.** At the job's success the manager creates the model profile itself (the job carries its name), with
+   `model = <first shard>`, `mmproj = <placed projector>` when one was fetched, `model-draft = <placed drafter>` and `spec-type`
+   (`draft-mtp`, `draft-dflash` or `draft-dspark`, as `-hf` would set it) when one was fetched, absolute paths as today's sections
+   write them. It lands in the pool listed by no instance profile, as a create does today. Before writing, the manager checks each
+   path the job reports is a regular file (no link) below ModelsDir's four subfolders. A new profile is never written with `hf-repo`.
+5. **Where it came from.** The router refuses an unknown key, so the origin cannot be a key of the section. The manager keeps
+   `model-origins.ini` in the engine's config folder (written by the manager only, like `model-tags.ini`): one section per placed
+   model file, its path relative to ModelsDir, holding `repo`, `tag`, `commit` (the snapshot the job fetched) and `sidecars`.
+   Keyed by file, not by profile, so a rename, copy or delete of a profile needs no prune; a row whose file is gone is ignored on
+   read and dropped at the next write. A model profile's read answers `origin {repo, tag, commit}` when its `model` has a row
+   (additive). An update offer (a newer commit) is later work.
+6. **No more download keys in a write.** Every model profile write through the manager (create, save, entry) is refused when a
+   section holds a key of `checks::DOWNLOAD_KEYS` (`hf-repo`, `hf-repo-draft`, `model-url`, `mmproj-url`, `docker-repo`) or
+   `hf-file`, with the new keyed refusal `model-profile-download-key` ("download the model first"). It replaces DW3's
+   `models-dir-not-writable` refusal at a save. `ModelProfileSource::Hf` is refused the same way.
+7. **The one-time adoption** (the rewrite the user accepted). Under the manager, for each `models--<org>--<repo>` directly in
+   ModelsDir, run as the instance account through the same hidden subcommand (`pai-manager adopt-cache`): read `refs/main`, list
+   `snapshots/<commit>/`, resolve each link to its blob inside that repository's own `blobs/` (anything else refused), and rename
+   the blob to `<category>/<org>/<repo>/<snapshot name>` (the projector keeps its name: the per-repo folder already keeps two
+   repositories' projectors apart). A target already present at the same size counts as moved; any other size, a partial
+   (`.downloadInProgress`) or a failed rename leaves that repository whole and is logged. When every file is placed, the
+   repository's folder and its `.locks/` entry go. Then each pool section naming the repository is rewritten: `hf-repo = R:TAG`
+   becomes `model =` the first shard the tag selects (`pai_core::hf`'s mirror of llama.cpp's rules), plus `mmproj =` the projector
+   those rules pair, when the section has none; `hf-repo-draft` with `model-draft = <file>` becomes `model-draft = <placed path>`;
+   `hf-file` and `hf-repo-draft` go; an origin row is written. A section the rules cannot resolve stays and is logged. It runs at
+   the manager's start and before each `Start`/`Restart`, and only for repositories that no RUNNING instance's render names, so a
+   router never meets a moved file under an old preset (with `--models-max 1` a swap would reload it and download 49 GB again) and
+   Windows never renames a mapped file. Renames only: the 49 GB are not copied. On this node: the three shards to
+   `models/ggml-org/Qwen4-35B-A3B-GGUF/`, the projector to `mmprojs/...`, the drafter to `mtps/...`, `1ffa699d` rewritten.
+8. **Deleting a profile with its files.** A new verb `DeleteModelProfileWithFilesAs(principal, id, roles, even_if_shared)`
+   (`configure`; the plain `DeleteModelProfileAs` stays as it is), and a read `LinkedFilesAs(principal, id)` answering each file
+   the section links: role (`model` with every shard, `mmproj`, `draft`), path, size, the other profiles that link it, and whether
+   the manager may delete it. The rules are `linked_files.rs`'s, moved to `pai-core` over raw sections: keep by default; a file
+   another profile links is refused before anything is deleted unless `even_if_shared`; a split model is one entry; empty folders
+   go only below the four subfolders. One rule stricter than `pai`'s: the manager deletes only below ModelsDir's four subfolders; a
+   linked file elsewhere is kept and reported `outside`. Order: the existing refusals (`model-profile-assigned` while an instance
+   profile lists it), the shared check, the section, then the files, as the instance account through `pai-manager remove-files`
+   (the same drop, so root never deletes in a folder others can write); a file that fails is reported and does not bring the
+   section back. Its origin rows go with it. Download staging: a profile exists only after its job succeeded and the job removes
+   its staging then, so no staging belongs to a profile; a failed or cancelled job's partials are dropped with the job
+   (`DiscardDownloadAs`), not with a profile.
+9. **The bff.** `POST /api/downloads` (repo, the candidate's file, the sidecar kinds, the profile's name) answers 202 with the job;
+   `GET /api/downloads` the jobs (state, per-file bytes, total, the error key, the new profile's id when done); `DELETE
+   /api/downloads/{job}` cancels (the partial kept) or, with `?discard=1`, drops a stopped job's partials. `GET
+   /api/profiles/model/{id}/files` relays `LinkedFilesAs`; `DELETE /api/profiles/model/{id}?files=model,mmproj,draft` calls the new
+   verb when `files` is present (the plain verb otherwise), answering `{running, notConverged, removed, kept, failed}`; the web
+   never sends `even_if_shared`: a shared file is shown as in use by the profiles that link it and cannot be ticked (decided, user,
+   2026-12-06). All as the signed-in user's `As` methods, the session rules of the pool.
+10. **DW1 to DW7 and the dedup key.** No render carries a download source any more, so DW3's refusal is replaced by (6) and DW4 to
+   DW7's warning has nothing to report: they retire in CM8 (the bus's `InstanceWarnings` may go: the client already reads
+   `UnknownMethod` as no warnings). DW1's `DOWNLOAD_KEYS` stays (rule 6); `download_targets` and the `probe-write` subcommand go,
+   their privilege drop kept for the jobs. A job that cannot write its staging or a target fails with the existing key
+   `models-dir-not-writable`. `dedup-cache-models` has nothing left to hide (no instance sees a cache); it goes in CM8 too, with
+   the restart CM8 needs anyway, not before.
+11. **Security.** Before: any client of an instance's port could load any model in the models folder, download into it and delete
+   another instance's files. After: it loads only what its render names; `POST`/`DELETE /models` reach a folder that does not exist.
+   Downloads and deletions run as the instance account, never root; the manager writes only the pool and its records. The origin
+   record is the manager's alone; the bff reads it through the profile read.
+12. **What is lost** (accepted by the user): the engine's download at the first load and its progress in `/models` (replaced by the
+   job's progress), following a repository (an update offer is later work, from the origin's commit), a resume across a manager
+   restart only as `hf.rs` resumes (the partial in staging, a new job of the same files).
+13. **Windows.** Rule 1 applies (the no-cache folder), rule 6 too, so Windows instances list no cache entry and no section downloads.
+   The job, the adoption and the file deletion would run as LocalSystem in a folder every instance account can modify (`ALL
+   SERVICES`, `EngineDataModels`), where a planted junction turns a SYSTEM write or delete into one anywhere; dropping to an
+   instance's virtual account is not available outside its service. Decided (user, 2026-12-06): on Windows the three verbs answer
+   the keyed refusal `not-on-this-os` until designed (the "Windows not now" of DW), the section delete working as today.
+
+**Slices** (red first, in order; each a commit the coordinator plans test first).
+1. **CM1 (`pai-core`, `pai-manager` `run-instance`).** `paths::instance_cache_dir()` and `LLAMA_CACHE` set to it for instances
+   under the manager. Red: the instance's env names it on both OSes; `pai`'s own spawn still names ModelsDir. Done when: those pass,
+   and the built router (from the build tree, loopback, a temporary preset with one local `model =` entry, `LLAMA_CACHE` at a
+   missing path under a root-owned folder, a `models--a--b` folder elsewhere) lists only the preset entry, answers `POST /models`
+   with an error and creates nothing. **Must not deploy before CM5 has run on the node**: with it, `1ffa699d`'s next load fails.
+2. **CM2 (`pai-core`, `pai-app`).** Move the download child, staging, placement and `linked_files`' rules into `pai-core`, the
+   staging folder a parameter; `pai-app` re-exports. Red: the moved tests run in `pai-core`; `pai model-profile download` and
+   `delete --delete-files` tests unchanged and green. Done when: those pass, no behaviour change.
+3. **CM3 (`pai-manager`, both transports, `pai-core` client).** `pai-manager download-job` as the instance account; the verbs
+   `StartDownloadAs`, `DownloadsAs`, `CancelDownloadAs`, `DiscardDownloadAs` (`configure`); the profile created at success with its
+   origin row (`model-origins.ini`); one job at a time (`download-busy`). Red: against a fake download child, a job reports
+   progress, places the files, creates the profile with `model`/`mmproj`/`model-draft`/`spec-type` and the row; a path reported
+   outside the subfolders or a link creates nothing; a second job is refused; a cancel keeps the partial; the child runs with the
+   account's ids (the test skipped as root, as DW2's); on Windows the four verbs answer `not-on-this-os`. Done when: those pass on both
+   transports.
+   **CM3b (`pai-manager`, both transports, `pai-core` client)**, its own commit after CM3: `pai-manager remove-files` as the instance
+   account; the verbs `LinkedFilesAs` and `DeleteModelProfileWithFilesAs` (`configure`), decision (8). Red: the read answers each
+   linked file's role, path, size, users and deletable; the delete removes the picked files and the empty folders below the four
+   subfolders, its origin rows with them; a file another profile links is refused before anything goes unless `even_if_shared`; a
+   file outside the subfolders is kept as `outside`; `model-profile-assigned` still refuses first; a failed file is reported and the
+   section stays removed; on Windows both verbs answer `not-on-this-os`. Done when: those pass on both transports.
+4. **CM4 (`pai-manager`, `pai-core` `checks.rs`, strings).** Rule 6: `model-profile-download-key` on every model profile write and on
+   `ModelProfileSource::Hf`. Red: a create, a save and an entry save holding each key are refused, a section without them passes.
+   Done when: those pass. (`pai`'s and the web's HF create stop working until CM6 and CM7 land: plan CM4 to CM7 as one deploy.)
+5. **CM5 (`pai-manager`).** The adoption (`pai-manager adopt-cache`), at start and before `Start`/`Restart`, skipped for
+   repositories a running instance's render names; `not-on-this-os` on Windows. Red, on a temporary ModelsDir holding a fixture repository (links into
+   `blobs/`): the files land in the layout, the repository folder and its lock go, a section's `hf-repo`/`hf-repo-draft` become
+   paths, an origin row is written; a partial, a size conflict, a link outside `blobs/`, a running instance each leave the
+   repository and its sections whole; a second run changes nothing. Done when: those pass. Its deploy moves the user's 49 GB
+   folder (by rename) and rewrites `1ffa699d` (go-ahead given, user 2026-12-06); stop the instance on :8580 before it, or the adoption
+   waits for its next `Start` through the manager.
+6. **CM6 (`pai-bff`, the contract).** The download routes, the files read, the delete's `files` query, `origin` on the profile
+   read. Red: each route's statuses against the fake manager; the delete without `files` calls the plain verb. Done when: those pass.
+7. **CM7 (`fe`, the designer's brief first).** The New model profile form's Hugging Face pick starts a job and shows its progress
+   instead of saving `hf-repo`; the delete dialog lists the linked files (cleared ticks, a shared file shown in use and not
+   tickable, an outside file shown kept) and reports what went and what failed; the profile page shows the origin. Done when the
+   brief's tests pass and the UX check is green.
+8. **CM8 (`pai-manager`, `pai-core`, `pai-bff`, `fe`, `pai-cli`).** Retire DW3 to DW7's warning (rows, `InstanceWarnings`, the bff
+   field, the fe text, `pai instance list`'s line), `download_targets`, `probe-write`, and `dedup-cache-models` in the render. Red:
+   the pins of those behaviours replaced by their absence; the render's `[*]` holds no dedup key. Done when: those pass; every
+   instance reads pending restart (the restart: go-ahead given, user 2026-12-06).
+9. **CM9 (`pai-cli`, optional).** `pai model-profile delete --delete-files` under the manager calls the new verb instead of deleting
+   as the desktop user. Red: the fake manager receives the roles. Done when: it passes.
+
+**Deploy order and go-aheads.** Go-ahead given (user, 2026-12-06) for CM5's deploy (stop :8580, adopt, rewrite `1ffa699d`) and for
+the instance restarts after CM1 and CM8, each done when its slice is ready. CM2, CM3, CM6 deploy on the standing go-ahead. CM4 to CM7 together. CM5's deploy needs the user's
+go-ahead (the move, the profile rewrite); CM1 deploys only after the adoption has run (check: no `models--*` folder in
+`/mnt/data/llama.cpp`, `1ffa699d` reads `model =`), and takes effect at each instance's restart (go-ahead given). No
+llama.cpp package changes. Check at the end: `curl -s 127.0.0.1:8581/models` lists only `Qwen3-Embedding-0.6B-Q8_0`, :8580 only its
+own profiles, `POST /models` to either fails, the gateway's `/v1/models` is unchanged.
+
+No drawn view changes: no new component, port or account; the hidden subcommands are children of the manager.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,

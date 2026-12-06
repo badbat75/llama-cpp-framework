@@ -957,9 +957,12 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   then means none (`no-mmproj = true` for the projector). That choice shows a **Repo file** list
   (a `.field` fieldset as the quants: legend in the label column, one radio per line) of the main
   repo's files, read once for both pickers from the listing (no search): the projector's
-  `projectors`; the draft's `drafters`, then the repo's model rows smallest first, the main model's
-  own row disabled with its reason in words. A model row speaks the Quant list's words
-  (`Model: <tag>, <size>`), its file shown only where two rows share a tag (brief 42 DR); a fixed mark
+  `projectors`; the draft's `drafters` only. The draft offers drafters and nothing else, on every
+  choice (brief 46, user 2026-12-06): the repo's `drafters`, the folder's files named as llama.cpp
+  names a drafter (`mtp-`, `dflash-`, `dspark-`, `eagle3-`, the manager's `drafter_kind`), no Show
+  every .gguf file; each pick writes its `draft-<kind>` into `spec-type`. A saved plain draft model is
+  kept, checked where it was picked (a kept row at the end of a list), with a line saying it is no
+  drafter and still loads. A kept row speaks the Quant list's words (`Model: <tag>, <size>`); a fixed mark
   after a comma ("llama.cpp's default") keeps its words together with a no-break space. The file llama.cpp would pair by itself carries
   "llama.cpp's default", and a profile with no key checks it, so the page shows what loads today.
   A pick is written explicitly (`mmproj-url`; `hf-repo-draft` with `model-draft` and `spec-type`), so
