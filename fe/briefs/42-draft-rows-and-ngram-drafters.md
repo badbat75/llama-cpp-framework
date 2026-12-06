@@ -167,7 +167,9 @@ step.
    hint `model-profile-ngram-cache-hint` (no settings, no cache files). Offered because llama.cpp
    runs it from the context with no files and the user kept it selectable (2026-10-14); its files stay
    out.
-3. **The box enables its group at once.** The group's fields follow the box as edited, no save
+3. **The box enables its group at once** (the group's controls become operable as the rule allows:
+   a number field whose default box is ticked keeps its input disabled until that box is cleared, as
+   everywhere, Field.tsx 459; ticking In use clears no default box). The group's fields follow the box as edited, no save
    needed: `gateValues`' `spec-type` is the composed value of B.1.6, so `specGroupOn` reads it. The
    `model-profile-ngram-off` note is removed from the four groups: the unticked box right above the
    disabled fields says why. The Draft model group's note (`model-profile-draft-group-off`) stays.
@@ -204,15 +206,13 @@ step.
    refusal table, `api-not-one-of`) under the first ticked unknown entry's box if there is one, else
    under the first ticked In use box, else under `ngram-mod`'s; `aria-invalid` on that checkbox,
    focus on it; the bar `save-refused`.
-10. **The 409 clash** (DESIGN.md 5.2 "Clash line"). After the read again, each box the user did not
-    change follows the fresh file; each box the user changed keeps the user's state, and shows the
-    clash line only when the fresh file's membership of its type differs from the base's:
-    `field-changed-elsewhere` with `{0}` = `spec-type = <fresh value>`, or
-    `field-changed-elsewhere-unset` when the fresh section has no `spec-type`; then Use this value,
-    named `Use this value for <type>` (the group's name, since every box's legend is `In use`). It
-    sets the box to the fresh membership, removes the line and focuses the box. The bar's alert names
-    the type. **Amends brief 40 1.10**: the draft picker's clash reads only `spec-type`'s entries that
-    are not `ngram-*`, so a change of n-gram entries elsewhere never clashes with a draft edit.
+10. **The 409 clash** (DESIGN.md 5.2 "Clash line"; ruled 2026-12-06 after the build). After the read
+    again, each box the user did not change follows the fresh file, and each box the user changed keeps
+    the user's state, marked changed only while it differs from the fresh file. **An In use box never
+    shows a clash line**: a box has two states, so a box the user flipped and the file also flipped
+    elsewhere already equals the file, and there is nothing to choose; the bar's alert names no box.
+    **Amends brief 40 1.10**: the draft picker's clash reads only `spec-type`'s entries that are not
+    `ngram-*`, so a change of n-gram entries elsewhere never clashes with a draft edit.
 11. **The bff skips the repo draft check when only n-gram entries change** (`model_profiles.rs` 1403
     to 1406): `draft_touched` counts `spec-type` only when its non-`ngram-*` entries differ between the
     file and the body. So an n-gram edit costs no Hugging Face round trip and cannot be refused by an
@@ -231,7 +231,7 @@ step.
 | Save, 2xx | the marks clear; the read's `spec-type` is the composed value |
 | Save, 422 field `spec-type` | B.1.9 |
 | Save, 422 on a field of an unticked group | its text under that field, focus on its group's In use box |
-| Save, 409 | B.1.10 |
+| Save, 409 | B.1.10: boxes rebased, no clash line on them |
 | card loading | as the card today (skeleton); no box before the read |
 
 ### B.3 Texts (`fe/src/strings/en_US.json`)
@@ -246,8 +246,7 @@ step.
 | `model-profile-assets-read-only` (changed) | `The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.` |
 | `model-profile-ngram-off` | removed |
 
-Reused: `field-changed-elsewhere`, `field-changed-elsewhere-unset`, `field-use-elsewhere`,
-`field-use-elsewhere-for`, `api-not-one-of`, `save-refused`, `model-profile-value-none`,
+Reused: `api-not-one-of`, `save-refused`, `model-profile-value-none`,
 `model-profile-ngram-drafters`. The group titles stay literals (the type names).
 
 ### B.4 Acceptance criteria (NG)
@@ -257,8 +256,9 @@ Reused: `field-changed-elsewhere`, `field-changed-elsewhere-unset`, `field-use-e
    first field is a group named `In use` holding one checkbox named `draft with <type>`, described by
    its hint; `ngram-cache` has no other field. With `spec-type = ngram-mod,draft-mtp` only
    `draft with ngram-mod` is checked.
-2. **42 NG.2 Live enable.** Ticking `draft with ngram-simple` enables its two fields at once and
-   unticking disables them, with no request sent; the focus stays on the box; no field's value
+2. **42 NG.2 Live enable.** Ticking `draft with ngram-simple` enables its two fields at once (their
+   default boxes operable, each input still disabled while its default box is ticked) and unticking
+   disables them, with no request sent; the focus stays on the box; no field's value
    changes; no `model-profile-ngram-off` text is anywhere on the page; the Draft model group's note is
    unchanged.
 3. **42 NG.3 Changed mark.** A box differing from the read has the changed bar and
@@ -285,10 +285,10 @@ Reused: `field-changed-elsewhere`, `field-changed-elsewhere-unset`, `field-use-e
    `model-profile-ngram-unknown-hint`. Unticking it and saving sends `spec-type = ngram-mod`; a save
    with it ticked and the stub's 422 `not-one-of` field `spec-type` shows `api-not-one-of` under that
    box, `aria-invalid` on it, focus on it, the bar `save-refused`.
-9. **42 NG.9 Clash and Use this value** (B.1.10), the four cases (a) to (d) listed under this
-   list, each after a 409 and the read again: which boxes follow the file, which keep the user's
-   state, where the one clash line and its `Use this value for <type>` sit, what the button does, and
-   that a fresh file changing only n-gram entries puts no line on the Draft model picker.
+9. **42 NG.9 Rebase, no clash line** (B.1.10), the four cases (a) to (d) listed under this list,
+   each after a 409 and the read again: which boxes follow the file, which keep the user's state and
+   which stay marked; no clash line and no `Use this value` on any In use box, and none on the Draft
+   model picker when the fresh file changes only n-gram entries.
 10. **42 NG.10 bff: no draft check for n-gram edits** (`cargo test -p pai-bff`). A profile with a
     same-repo `hf-repo-draft` and `model-draft` and `spec-type = draft-mtp`; a PUT with
     `spec-type = draft-mtp,ngram-mod` is written with no Hugging Face request (the test's HF stub
@@ -306,11 +306,9 @@ The cases of 42 NG.9:
 (a) base `ngram-mod`, user ticks `ngram-simple`, fresh `ngram-mod,ngram-simple,ngram-map-k`: no line
 anywhere, `ngram-map-k` ticked and unmarked, `ngram-simple` ticked and unmarked (now equal to the
 file); (b) base `ngram-mod`, user unticks `ngram-mod`, fresh `ngram-mod,ngram-map-k`: no line,
-`ngram-mod` unticked and marked, `ngram-map-k` ticked; (c) base `ngram-mod,ngram-simple`, user unticks
-`ngram-simple`, fresh section with no `spec-type`: on `ngram-simple` the line
-`Changed elsewhere: removed, so the default applies.` and `Use this value for ngram-simple`;
-`ngram-mod` (unchanged by the user) follows the file, unticked; the bar's alert names `ngram-simple`;
-pressing the button leaves `ngram-simple` unticked and unmarked, removes the line, focuses the box;
+`ngram-mod` unticked and marked, `ngram-map-k` ticked; (c) base `ngram-mod,ngram-simple`, user unticks `ngram-simple`, fresh section with no `spec-type`:
+no line anywhere; `ngram-simple` unticked and unmarked (equal to the file); `ngram-mod` (unchanged
+by the user) follows the file, unticked; a save then sends no `spec-type`;
 (d) base `draft-mtp`, user picks another draft row, fresh `draft-mtp,ngram-mod`: no line on the Draft
 model picker, `ngram-mod` ticked.
 
@@ -324,8 +322,6 @@ model picker, `ngram-mod` ticked.
 - Ticking enables fields and moves nothing: no change of context
   ([3.2.2](https://www.w3.org/TR/WCAG22/#on-input)); the state is in the checkbox, not in colour
   ([1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color)).
-- Use this value names its group, since five legends read `In use`
-  ([2.4.6](https://www.w3.org/TR/WCAG22/#headings-and-labels), [2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)).
 - A refusal under the box with `aria-invalid` and the focus on it
   ([3.3.1](https://www.w3.org/TR/WCAG22/#error-identification)); the unknown entry's hint says what
   to do ([3.3.3](https://www.w3.org/TR/WCAG22/#error-suggestion)).
