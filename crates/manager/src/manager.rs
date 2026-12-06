@@ -26,6 +26,9 @@ pub mod service;
 pub mod vulkan_child;
 // The Windows side's decisions, OS-neutral (the Win32 glue is cfg(windows)).
 pub mod windows;
+// DW2 (ARCHITECTURE.md "A download the instance cannot write"): the probe child
+// `probe-write` and its spawner as the instance account.
+pub mod write_probe;
 
 /// A parsed `pai-manager` command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -53,6 +56,11 @@ pub enum ManagerCommand {
     /// and node info", AN2). A hidden subcommand: the manager runs it, nobody
     /// types it, so the usage text does not name it.
     VulkanProbe,
+    /// `probe-write <dir>...`: the hidden child `write_probe::ProbeSpawner`
+    /// runs as the instance account. It creates and removes a probe file in
+    /// each folder and prints the first refused one on stderr (DW2). Nobody
+    /// types it, so the usage text does not name it.
+    ProbeWrite(Vec<std::path::PathBuf>),
 }
 
 /// Why a command line was refused.
@@ -66,6 +74,8 @@ pub enum ArgsError {
     MissingId,
     /// The first argument past a complete command.
     ExtraArgument(String),
+    /// `probe-write` without a folder.
+    MissingFolder,
 }
 
 /// Parse the arguments after the program name.
@@ -88,6 +98,14 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             return Err(ArgsError::ExtraArgument(arg.clone()));
         }
         return Ok(ManagerCommand::VulkanProbe);
+    }
+    if command == "probe-write" {
+        if rest.is_empty() {
+            return Err(ArgsError::MissingFolder);
+        }
+        return Ok(ManagerCommand::ProbeWrite(
+            rest.iter().map(std::path::PathBuf::from).collect(),
+        ));
     }
     if command == "save-slots" {
         let (id, extra) = rest.split_first().ok_or(ArgsError::MissingId)?;
@@ -494,6 +512,7 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             ArgsError::UnknownCommand(c) => strings::fill("manager-unknown-command", &[&c]),
             ArgsError::MissingId => strings::t("manager-missing-id"),
             ArgsError::ExtraArgument(a) => strings::fill("manager-extra-argument", &[&a]),
+            ArgsError::MissingFolder => strings::t("manager-usage"),
         };
         (2, text)
     })?;
@@ -550,6 +569,18 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             // command is the Linux unit's start-post.
             #[cfg(not(target_os = "linux"))]
             return Err((1, strings::t("manager-wait-ready-unavailable")));
+        }
+        // The hidden child `write_probe::ProbeSpawner` spawns (DW2): exit 0
+        // when every folder takes a probe file, else 1 with the first refused
+        // folder on stderr, as its one line.
+        ManagerCommand::ProbeWrite(dirs) => {
+            return Ok(match write_probe::probe_dirs(&dirs) {
+                Ok(()) => 0,
+                Err(refused) => {
+                    eprintln!("{}", refused.display());
+                    1
+                }
+            });
         }
         ManagerCommand::RunInstance(id) => id,
         // The helper `wait-ready` starts: it restores the snapshots of the
