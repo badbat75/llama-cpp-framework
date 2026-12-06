@@ -24,6 +24,8 @@ pub mod hf;
 // The web service's Hugging Face account: its record, the device flow's answers
 // and their rules (ARCHITECTURE.md, "(9) M5").
 pub mod hf_account;
+// The download a model profile's files come from: the child, staging, the move (CM2).
+pub mod hf_download;
 // The node's own host: its total RAM and the CPUs the manager may use.
 pub mod host;
 pub mod http;
@@ -40,6 +42,8 @@ pub mod instance_profiles;
 #[cfg(any(test, feature = "test-support"))]
 pub mod isolated;
 pub mod launch;
+// The model files a model profile links and their delete rules (CM2).
+pub mod linked_files;
 pub mod migrate;
 // The model data model's migration: today's pool, assignment and record texts
 // in, the new ones out (pure, IP1).

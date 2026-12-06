@@ -145,7 +145,7 @@ pub fn build_rows(ifaces: &[BindOption], current: &str) -> Vec<BindRow> {
     }
 
     // Case-insensitive, like the sibling builders (devices matches ids
-    // case-insensitively, model_scan uses paths_eq): a hand-edited
+    // case-insensitively, the model paths fold ASCII case): a hand-edited
     // `Hostname = Localhost` must check the localhost row, not spawn a
     // spurious "(no longer present)" twin.
     let stale: Vec<BindOption> = hosts

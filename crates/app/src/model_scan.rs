@@ -1,7 +1,6 @@
 //! The models folder's layout and the path rules the other modules share: the
-//! subfolder each file kind lives in (`Category::subdir`), the multi-shard suffix
-//! the GGUF reader splits (`split_shard_suffix`) and the path comparison
-//! (`paths_eq`).
+//! subfolder each file kind lives in (`Category::subdir`) and the multi-shard
+//! suffix the GGUF reader splits (`split_shard_suffix`).
 
 #[derive(Copy, Clone, Debug)]
 pub enum Category {
@@ -27,15 +26,6 @@ impl Category {
 /// Split a `-NNNNN-of-NNNNN` multi-shard suffix off a file stem.
 /// Returns `(base, shard_counter)`, e.g. `("model", "00002")`.
 pub(crate) use pai_core::gguf_shape::split_shard_suffix;
-
-/// Two model profile paths name the same file: separators and ASCII case folded.
-/// Shared with `linked_files`'s in-use check, where folding errs toward "in use".
-pub(crate) fn paths_eq(a: &str, b: &str) -> bool {
-    fn norm(s: &str) -> String {
-        s.trim().replace('\\', "/").to_ascii_lowercase()
-    }
-    norm(a) == norm(b)
-}
 
 #[cfg(test)]
 mod tests {
