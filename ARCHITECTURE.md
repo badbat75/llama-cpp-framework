@@ -75,6 +75,7 @@ Linux system files in `xtask/src/linux/system_files.rs`.
 | `private-ai-bff` / `NT SERVICE\private-ai-bff` | No file but `bff.ini`; the manager's unauthenticated reads; no right of its own | Reads; asking the manager to check a password (`Authenticate`); naming the signed-in user on guarded calls (the `As` methods), the manager re-checking that user's `pai` membership at each call. The manager answers both only to this account ("Acting for a signed-in user") |
 | A desktop user | Their own tree (`settings.ini`, `bench.db`) | `control` (start, stop, restart) in the active session without a password (Linux), as an interactive user (Windows) |
 | An administrator | | `configure` (write a file, start at boot, read the API key) |
+| A member of `pai-automation` (designed 2026-12-06, not built: "Unattended clients") | Nothing of its own | `control` and `tune` (a model profile's and an instance profile entry's keys) with no password, from any session |
 
 **Who is an administrator** (user, 2026-11-15, `PLAN.md` step 10 slice 6): a member of the group `pai`,
 created empty by the packages, on every client. On Linux the shipped action `configure` defaults to
@@ -7381,6 +7382,130 @@ nothing written.
 
 Docs after B2: `crates/bff/README.md` (the model revision is no longer keyed; the entry revision is per entry; the retry),
 `fe/briefs/api-contract.md`.
+
+## Unattended clients: the group `pai-automation` and the right `tune` (user, 2026-12-06): designed 2026-12-06, not built
+
+**The problem** (user, 2026-12-06). An agent or a CI job on the node runs `pai` from a session that is not the active local one
+(an SSH session, `loginctl` `Remote=yes`, as a member of `pai`) and every verb answers `NotAuthorized`: `control` is `yes` only in an
+active local session and `auth_admin` otherwise (`polkit_policy()` in `xtask/src/linux/system_files.rs`: polkit applies
+`allow_active` to "clients in active sessions on local consoles" and `allow_any` to every other client, polkit(8) "Declaring
+Actions", read on this machine's polkit 127), and `configure` is `auth_self_keep` for `pai` (`polkit_rules()`), a password no agent
+can type. So `pai bench run` (a sweep writes a key and restarts the instance per leg: `crates/app/src/bench/sweep.rs`), restarts and
+config reads cannot run unattended. The user chose a framework feature over a hand-made polkit rule or account. The go-ahead per run
+that `AGENTS.md` asks for stays a rule of the agents, enforced by their harness; this design gives the node an identity that can act
+without a password, not a way around the go-ahead.
+
+**What exists** (read at dca79540). Two polkit actions, `Action::Control` and `Action::Configure` (`crates/manager/src/manager/service.rs`
+`Action`). `control` gates start, stop, restart, the instance file reads (`read_file`) and, asked quietly, `Devices`, `NodeInfo`,
+`ModelFiles`, `ModelInfo`, `ProfileNames`. `configure` gates every write, among them `write_file`/`write_file_if` of `models.ini`
+(`write_guarded`), `set_instance_profile_model` (the per-model entry a placement sweep writes, IP7b), and two READS a sweep needs,
+`instance_profiles` and `instance_profile` (the entry's revision), besides boot, instance create and remove, server profiles, names,
+tags, the HF account and the gateway keys. polkit's `subject.isInGroup` reads the user's groups with `getgrouplist(3)` at each check
+(`push_subject`, `src/polkitbackend/polkitbackendduktapeauthority.c` in polkit-org/polkit), so a membership change counts at the next
+call, as the manager's own `is_member` does. On Windows the pipe admits interactive users, Administrators, SYSTEM and the bff's service
+SID and denies network logons (`PIPE_SDDL`, `crates/manager/src/manager/windows.rs`); `allowed` gives `control` to an interactive,
+Administrators or `pai` token and `configure` to `pai` or SYSTEM. The record of who acted names the caller by its bus name or SID only
+(`record_action`), not the account.
+
+### Options for the identity
+
+| Option | Cost | Risk | Verdict |
+| --- | --- | --- | --- |
+| **A. A group `pai-automation`, shipped empty; its members get `control` and a new narrow right `tune` with no password, from any session** | One group (sysusers, the MSI), one polkit action, rules lines, one `Action` variant, the Windows `allowed` arms and one pipe ACE | Every process of a member account acts without a prompt: it can restart instances and rewrite model profiles. Bounded by `tune` (below), revoked by removing the member, recorded with the account | **Recommended** |
+| B. Option A with a dedicated account (`pai-agent`) as the only member | A's cost, plus an account the administrator makes and a way for the agents to run as it (`ssh pai-agent@localhost` with a key, or a sudoers line), and its own `settings.ini` and bench database | Only that account's processes get the rights, not the user's browser or editor; the key or sudoers line is itself a standing credential | A's code serves both: which account to add is the user's choice (question 1) |
+| C. A bearer token the manager issues (`pai automation token create`), sent with each call | A new method family over every verb (as the `As` methods), a hashed record as the gateway keys, expiry, rotation | A third way to carry authority beside the transport's identity and the bff's principal; the token sits in a file the same account reads, so for the same account it adds nothing over A but expiry | Rejected now; expiry can come as the lease (below) |
+| D. The bff's HTTP API with a token | bff routes for every verb the bench uses; `pai bench run` lives in `pai-app`, which talks to the manager, not the bff | The token crosses plain HTTP; the bff is the administrators' web UI, and would hold a right of its own for the first time | Rejected |
+| E. Loosen the shipped defaults (`control` `yes` for `pai` in any session, `configure` without a password for `pai`) | Two lines | Every member, everywhere, loses the prompt for every write, server profiles and boot included | Rejected |
+
+### The right: `tune`, not `configure`
+
+`configure` lets a caller write a server profile (address, port, `Devices`, the instance's API key read unwithheld), create and remove
+instances, switch boot, rewrite the web UI's and the manager's settings, the HF account and the gateway keys. A sweep or a preset tuning
+needs none of that: it reads the instance's files, writes keys of a model profile or of an instance profile's per-model entry, puts them
+back, and stops and starts the instance. So a third action, `org.privateai.manager.tune` (`Action::Tune`, defaults `no`/`no`/`no` like
+`configure`), gates exactly:
+
+- `write_file` and `write_file_if` of `models.ini` (the file kind `config_file` resolves); every other file stays `configure`;
+- `set_instance_profile_model` (an existing entry's keys; adding or removing a model from an instance profile stays `configure`, since it
+  changes what an instance serves);
+- the reads `instance_profiles` and `instance_profile`, which move from `configure` to `tune`.
+
+Creating, copying, renaming, tagging or deleting a model profile stays `configure` (a later need, added the same way). `ReadFile` keeps
+asking `configure` quietly for the API key, so a `tune` caller sees `OpencodeApiKey` withheld. The `As` path is unchanged: a principal
+needs a current `pai` member and no right of the bff's.
+
+Who gets `tune`: a member of `pai-automation` (`YES`), a member of `pai` (`AUTH_SELF_KEEP`, so a desktop member's model profile write
+prompts as today, for the action `tune` instead of `configure`: one more kept authorization, not one more kind of prompt), nobody else
+(`NO`). `control`: a member of `pai-automation` `YES`, everyone else the shipped defaults.
+
+**The risk `tune` keeps** (weighed as asked). A model profile is llama-server's argv: a `tune` caller can point `model` at any file the
+instance account `private-ai` (Windows: `NT SERVICE\llama.cpp_<id>`) reads, set any key the router accepts (it refuses unknown keys,
+415), and use every GPU; the device keys stay bounded by `model-profile-device-outside` and every content check of `checks.rs` runs as for
+a member. It cannot bind the instance to a new address, read the API key, create an instance, switch boot or touch another component. An
+attacker running as a member account gets the instance account's reach, the GPUs and denial of service by restarts. With A on the user's
+own account that is new only for writes and for remote sessions: `control` is already `yes` to every process of the active local session.
+
+### What each side can do, and what fails closed
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Member process to the manager (bus) | The bus's uid, polkit reading the uid's groups now | `control`, `tune` as above | Group missing or lookup failed: `isInGroup` false, the shipped defaults (`no` for `tune`) |
+| Member process to the manager (pipe) | The token's groups, read at logon | The same | The group's SID not found at the manager's start: no ACE, the pipe refuses the token |
+| Non-member, any session | as today | nothing new | as today |
+
+Off by default: the group ships empty. Enabled by the OS administrator, as `pai` is: `sudo usermod -aG pai-automation <user>` (Linux,
+counts at the next call), `Add-LocalGroupMember -Group pai-automation -Member <user>` (Windows, counts at the user's next logon, the
+token). No `pai` command or web route adds a member: that would give the manager a verb that edits the OS group database, a root verb the
+step 14 manager would have to hand to its helper. Revoked by removing the member (`gpasswd -d <user> pai-automation`); a site caching
+NSS delays it by the cache's lifetime, as for `pai`. Later, not now: the web UI's node page listing the members (a read).
+
+**Audit.** Every record of `record_action` gains `account=<name>` (Rust `{:?}` quoting, `-` when it does not resolve), from
+`Authority::account_name`, which the gateway keys already use: the uid's name on Linux, the SID's account on Windows. Unattended actions
+are then read with `journalctl -u private-ai-manager | grep 'account="<member>"'`; a dedicated account (B) makes them unmistakable.
+
+**Windows** (type-checked only, the group checked in CI). The framework's MSI creates the local group `pai-automation` empty and never
+removes it, as `pai` (`installer/AGENTS.md`); `TokenFacts` gains `automation_member`; `allowed` gives `Control` to it too and `Tune` to
+`pai_member || automation_member || SYSTEM`. The pipe's DACL gains `(A;;0x12008b;;;<SID of pai-automation>)`, the SID looked up when the
+manager builds the pipe (not in an MSI SDDL: the playbook's pitfall on a group the same MSI creates); the `NU` deny stays first, so a
+remote pipe client is still refused. A scheduled task or a service-hosted CI runner logs on as batch or service, not interactive, which is
+why the ACE is needed. Unverified: whether a Windows OpenSSH session's token carries `NETWORK` (S-1-5-2), which the deny ACE would refuse;
+to check in a CI run before Windows is called done for SSH.
+
+**Step 14.** Nothing moves to the helper: `tune` is checked like `control` and `configure`. The manager without root needs the
+`org.freedesktop.policykit.owner` annotation on `tune` as on the other two (that design's polkit paragraph). Across nodes the group is a
+node-local identity; a director's caller gets its rights by the director's design, not by this group.
+
+**`pai bench run --db`.** Yes, add it, as `bench query`, `bench answer` and `bench publish` have it: `settings.ini` `BenchDb` points at
+the repo's public `benchmarks/bench.db` on this machine, so an unattended run without a per-run database lands in the published file.
+`--db <path>` overrides `BenchDb` for that run only and writes nothing to `settings.ini`. Not an architecture change; a `pai-cli` slice.
+
+**Later, if wanted (question 2): a lease.** `pai automation allow --for <hours>` (a `configure` write of `[Automation] Until` in
+`manager.ini`), the manager refusing `pai-automation` callers after it, the polkit rule then giving them `AUTH_SELF_KEEP` instead of `YES`
+and the manager deciding for them. It would make the go-ahead expire on its own, at the cost of the user acting on the node (the web UI)
+before each run, which is what the user wants to stop doing. Additive to A; not designed further now.
+
+### Slices (each test first; Linux checked, Windows type-checked and CI)
+
+1. **AU1, the right (manager).** `Action::Tune`, id `org.privateai.manager.tune`; the gates above. Done when `service_tests` with an
+   authority granting only `Tune` show: a `models.ini` write and `set_instance_profile_model` pass, `instance_profiles` reads; a
+   `server@<id>.ini` write, `set_boot_enabled`, `create_instance`, `add_instance_profile_model` and `set_hf_token` are `NotAuthorized` with
+   nothing written; an authority granting only `Configure` is refused the `models.ini` write (the action is `tune` now); `ReadFile` of a
+   server profile answers withheld.
+2. **AU2, the shipped policy (xtask).** `polkit_policy()` adds `tune` (`no`, `no`, `no`); `polkit_rules()` answers `control` `YES` and
+   `tune` `YES` to `pai-automation`, `tune` `AUTH_SELF_KEEP` to `pai`, `NO` otherwise, `configure` unchanged; `sysusers()` adds
+   `g pai-automation -`. Done when the `system_files` tests pin the three texts and the `.deb`/`.rpm` stage carries them.
+3. **AU3, the account in the record (manager).** Done when a record holds `account="alice"` for a caller the fake authority names, `-` when
+   it names none, and a name with a quote or newline forges no second record.
+4. **AU4, Windows.** The MSI group, `TokenFacts.automation_member`, `allowed`, the pipe ACE built from the looked-up SID. Done when unit
+   tests pin `allowed` for each token kind and the SDDL text with and without the SID; type-checked; a CI install shows the group created
+   empty and kept by an uninstall.
+5. **AU5, `pai bench run --db` (pai-cli).** Done when a run with `--db <tmp>` writes its campaign there, the default database and
+   `settings.ini` untouched.
+6. **Deploy check (coordinator, after the standing deploy).** With the user's go-ahead to add the member: from an SSH session of a member,
+   `pai instance list` and `pai server show` answer, `pai server set --port <n>` is refused, and the journal shows `account=` on each line.
+
+Docs after AU2 and AU4: `AGENTS.md` "Key conventions" (the group beside `pai`), `docs/build-packaging.md`, `installer/AGENTS.md`,
+`crates/README.md` "Through the manager" (the third action and its verbs).
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 

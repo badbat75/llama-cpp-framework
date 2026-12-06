@@ -146,6 +146,30 @@ Reported by the user after 38F's deploy, to fix right after DL1 (two more that d
   NG (right after Fb, user 2026-12-06: "sono tutti disabilitati"): the Assets card's N-gram drafters row is read-only (`model-profile-assets-read-only`), so the Speculative card's ngram groups can never be switched on from the web and `pai` has no command to set spec-type: make N-gram drafters editable (a multi-pick of ngram-simple, ngram-map-k, ngram-map-k4v, ngram-mod, ngram-cache), the save rewriting only spec-type's ngram entries beside the draft entry Fb writes, the groups following the edited value; a designer brief first.
   R (one real load on this node: the user's GPU go-ahead). Done when each pick saves, renders and loads.
 
+### 20. Unattended clients: the group `pai-automation` and the right `tune` (user, 2026-12-06)
+
+The user wants tests and tuning (benchmark sweeps of a model profile on the GPUs) to run unattended,
+driven by agents from a non-active session (a remote SSH or a boot-time service): today every `pai`
+verb answers "Not authorized" there (polkit: `control` allow_active only, `configure` AUTH_SELF_KEEP).
+The user chose a framework feature over a local polkit rule. Design: `ARCHITECTURE.md` "Unattended
+clients: the group `pai-automation` and the right `tune`" (architect, 2026-12-06). The go-ahead per
+run stays the agents' rule.
+
+- AU1 (manager): `Action::Tune` and its gates (`models.ini` writes, an existing instance profile
+  entry, the two instance profile reads); everything else stays `configure`.
+- AU2 (xtask): the polkit policy, rules and the sysusers line for the group, shipped empty.
+- AU3 (manager): `account=<name>` in every manager record.
+- AU4 (Windows): the MSI group, `allowed`, the pipe ACE from the looked-up SID (type-checked, a CI
+  install).
+- AU5 (pai-cli): `pai bench run --db`, so an unattended run never lands in the public bench.db.
+- Deploy check, with the user's go-ahead to add the member: from an SSH session `pai instance list`
+  answers, `pai server set --port` is refused, the journal shows `account=`.
+
+Open for the user: which account joins `pai-automation` (their own, or a dedicated one); a lease that
+expires the grant (recommended: not now); whether `tune`'s scope is enough.
+
+Done when AU1 to AU5 pass their tests and the deploy check passes on this node.
+
 ### 18. `pai model-profile download` refuses the engine's first state
 
 Built 2026-12-02: the cause was the child's role variable, not the state order. llama.cpp v1.1.0
