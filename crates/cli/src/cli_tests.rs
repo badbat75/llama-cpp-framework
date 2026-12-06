@@ -1567,6 +1567,7 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
             converged: true,
             reason: None,
             pending_restart: false,
+            warning: None,
             instance_profile: None,
             hostname: None,
             // UL1 STUB fill (UL1b): the fixture's row carries no display.
@@ -3125,6 +3126,7 @@ fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
         converged: true,
         reason: None,
         pending_restart: false,
+        warning: None,
         instance_profile: Some(IP7E_PROFILE.into()),
         hostname: Some(IP7E_HOST.into()),
         display: format!("{id}-label"),

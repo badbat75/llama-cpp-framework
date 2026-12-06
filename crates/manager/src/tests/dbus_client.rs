@@ -5711,3 +5711,161 @@ pub(crate) fn ns2_the_dbus_client_reads_the_node_settings() {
     assert_eq!(reply.gateway_source, "manager");
     let _: &GatewayUnit = &reply.gateway;
 }
+
+/// E2E phase: DW4 7. The warning reaches the bus through its own sibling method
+/// `InstanceWarnings() -> a(ssas)`, one row `(s id, s warning key, as warning
+/// args)` per warned instance, and `InstanceStates` keeps its `a(sbssasb)` row
+/// unchanged (ARCHITECTURE.md, DW4). pai-core's client merges the rows into
+/// `instances()` by id. The fixture is DW4 1's: `lab` runs a model profile with
+/// `hf-repo`, and its probe refuses the node folder.
+#[cfg(target_os = "linux")]
+pub(crate) fn dw4_7_bus_client_reads_the_warning() {
+    use super::dw4_warning::{boot, expected, node_folder, pool, tree, Answer};
+    use crate::manager::dbus::INTERFACE;
+    use pai_core::client::dbus::BUS_NAME;
+    let _tree = tree(&pool("hf-repo = a/b:Q4_K_M\ntemp = 0.7", "temp = 0.5"));
+    let (m, _answer, _calls) = boot(Answer::Refuse);
+    let core = Arc::new(m);
+    let (_server, client) = connect(&core, Some(":1.42"));
+    // The sibling method answers the warned instances, one row each.
+    let reply = client
+        .connection()
+        .call_method(
+            Some(BUS_NAME),
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "InstanceWarnings",
+            &(),
+        )
+        .expect("DW4 7: the bus answers `InstanceWarnings`");
+    let warned: Vec<(String, String, Vec<String>)> = reply
+        .body()
+        .deserialize()
+        .expect("DW4 7: `InstanceWarnings` is one `a(ssas)` of `(s id, s key, as args)`");
+    assert_eq!(
+        warned,
+        vec![(
+            "lab".to_string(),
+            "models-dir-not-writable".to_string(),
+            expected(&node_folder()).expect("the expected warning").args,
+        )],
+        "DW4 7: one row for the warned instance, none for the others"
+    );
+    // `InstanceStates` keeps its row: no warning field grows it.
+    let reply = client
+        .connection()
+        .call_method(
+            Some(BUS_NAME),
+            OBJECT_PATH,
+            Some(INTERFACE),
+            "InstanceStates",
+            &(),
+        )
+        .expect("DW4 7: the bus answers `InstanceStates`");
+    let _states: Vec<(String, bool, String, Vec<String>, bool)> = reply
+        .body()
+        .deserialize()
+        .expect("DW4 7: `InstanceStates` stays `a(sbssasb)`");
+    // pai-core's client merges the warning into the list by id.
+    let rows = client
+        .instances()
+        .expect("DW4 7: the bus lists the instances");
+    let lab = rows
+        .iter()
+        .find(|row| row.id == "lab")
+        .expect("DW4 7: the row of lab");
+    assert_eq!(
+        lab.warning,
+        expected(&node_folder()),
+        "DW4 7: the client merges the warning into the row: {rows:?}"
+    );
+}
+
+/// The manager's interface as a manager of the protocol before
+/// `InstanceWarnings` has it: `Instances` and `InstanceStates`, no warnings.
+struct NoWarnings;
+
+#[zbus::interface(name = "org.privateai.Manager1")]
+impl NoWarnings {
+    async fn instances(
+        &self,
+    ) -> Vec<(
+        String,
+        String,
+        String,
+        u16,
+        Vec<String>,
+        Vec<String>,
+        String,
+        String,
+        String,
+        String,
+    )> {
+        vec![(
+            "lab".into(),
+            "llama.cpp".into(),
+            "5d2e3f40".into(),
+            8681,
+            vec![],
+            vec![],
+            String::new(),
+            "a1b2c3d4".into(),
+            String::new(),
+            "lab".into(),
+        )]
+    }
+
+    async fn instance_states(&self) -> Vec<(String, bool, String, Vec<String>, bool)> {
+        vec![("lab".into(), true, String::new(), vec![], false)]
+    }
+}
+
+/// [`NoWarnings`] served on a socket pair, pai-core's client on the other end,
+/// stamping `sender` as the bus would.
+fn serve_no_warnings(sender: Option<&str>) -> (Connection, DbusClient) {
+    let (s0, s1) = UnixStream::pair().expect("socket pair");
+    let server = std::thread::spawn(move || {
+        Builder::async_io_unix_stream(s0)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at(OBJECT_PATH, NoWarnings)
+            .expect("serve_at")
+            .build()
+            .expect("server connection")
+    });
+    let client = Builder::async_io_unix_stream(s1)
+        .p2p()
+        .method_timeout(DEADLINE)
+        .build()
+        .expect("client connection");
+    if let Some(name) = sender {
+        client.inner().set_unique_name(name).expect("unique name");
+    }
+    (
+        server.join().expect("server thread"),
+        DbusClient::new(client),
+    )
+}
+
+/// DW4 9: a manager that answers no `InstanceWarnings` (one built before the
+/// method) reads no warnings: the list call succeeds (the client takes
+/// `UnknownMethod` for "no warnings", as it does for `InstanceStates`), and the
+/// row reads warning None with its state as the manager gave it.
+#[test]
+fn dw4_9_a_manager_without_instance_warnings_lists_with_none() {
+    let (_server, client) = serve_no_warnings(Some(":1.42"));
+    let client = Arc::new(client);
+    let rows = bounded("instances", move || client.instances());
+    let rows =
+        rows.expect("DW4 9: the list call succeeds against a manager with no InstanceWarnings");
+    assert_eq!(rows.len(), 1, "DW4 9: the one row of the fake manager");
+    assert_eq!(
+        rows[0].warning, None,
+        "DW4 9: a manager without InstanceWarnings reads no warning"
+    );
+    assert!(
+        rows[0].converged,
+        "DW4 9: the states the manager does answer still read"
+    );
+}

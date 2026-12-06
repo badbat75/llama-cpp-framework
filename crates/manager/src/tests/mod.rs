@@ -55,6 +55,11 @@ mod instance_profile_entries;
 // write that adds a download source when the write probe refuses. Every phase redirects the
 // data root, so each runs as an isolated test below.
 mod dw3_write_probe;
+
+// DW4 (ARCHITECTURE.md, "A download the instance cannot write", slice 4): the
+// warning of an instance whose download source the probe refuses. Each phase
+// redirects the data root, so each runs as an isolated test below.
+mod dw4_warning;
 // K1 (ARCHITECTURE.md "(11) The projector and the draft from the main model's repo", (b)):
 // the manager binds `mmproj-url` to its derived `mmproj` on both model profile write paths.
 // The phase redirects the data root, so it runs as an isolated test below.
@@ -208,6 +213,63 @@ fn dw3_7_profile_switch_bringing_hf_repo_refused() {
     isolated(
         "tests::dw3_7_profile_switch_bringing_hf_repo_refused",
         dw3_write_probe::dw3_7_profile_switch_bringing_hf_repo_refused,
+    );
+}
+
+#[test]
+fn dw4_1_refused_download_source_reads_the_warning() {
+    isolated(
+        "tests::dw4_1_refused_download_source_reads_the_warning",
+        dw4_warning::dw4_1_refused_download_source_reads_the_warning,
+    );
+}
+
+#[test]
+fn dw4_2_unanswerable_probe_reads_the_warning_on_node_folder() {
+    isolated(
+        "tests::dw4_2_unanswerable_probe_reads_the_warning_on_node_folder",
+        dw4_warning::dw4_2_unanswerable_probe_reads_the_warning_on_node_folder,
+    );
+}
+
+#[test]
+fn dw4_3_instance_without_download_source_reads_none() {
+    isolated(
+        "tests::dw4_3_instance_without_download_source_reads_none",
+        dw4_warning::dw4_3_instance_without_download_source_reads_none,
+    );
+}
+
+#[test]
+fn dw4_4_write_after_probe_passes_clears_the_warning() {
+    isolated(
+        "tests::dw4_4_write_after_probe_passes_clears_the_warning",
+        dw4_warning::dw4_4_write_after_probe_passes_clears_the_warning,
+    );
+}
+
+#[test]
+fn dw4_5_start_is_not_refused_by_the_warning() {
+    isolated(
+        "tests::dw4_5_start_is_not_refused_by_the_warning",
+        dw4_warning::dw4_5_start_is_not_refused_by_the_warning,
+    );
+}
+
+#[test]
+fn dw4_6_start_after_probe_passes_clears_the_warning() {
+    isolated(
+        "tests::dw4_6_start_after_probe_passes_clears_the_warning",
+        dw4_warning::dw4_6_start_after_probe_passes_clears_the_warning,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dw4_7_bus_client_reads_the_warning() {
+    isolated(
+        "tests::dw4_7_bus_client_reads_the_warning",
+        dbus_client::dw4_7_bus_client_reads_the_warning,
     );
 }
 

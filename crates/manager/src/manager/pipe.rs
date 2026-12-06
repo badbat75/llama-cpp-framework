@@ -613,7 +613,9 @@ fn requester(caller: &Caller, principal: Option<Principal>) -> Result<Requester,
 /// and the `Hostname` its section sets are appended to the row (IP4b), each
 /// `null` when the section names none, the same spelling the label has. The
 /// display name is appended after them (UL1b), never `null`: the label, else
-/// `<engine> :<port>`, as the manager drew it.
+/// `<engine> :<port>`, as the manager drew it. The derived warning of a
+/// download the instance cannot write is appended after it (DW4), in the
+/// reason's `{key, args}` shape and JSON `null` when the instance has none.
 fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
     json!({
         "id": i.id,
@@ -632,6 +634,10 @@ fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
         "instance_profile": i.instance_profile,
         "hostname": i.hostname,
         "display": i.display,
+        "warning": i.warning.as_ref().map(|w| json!({
+            "key": w.key,
+            "args": w.args,
+        })),
     })
 }
 

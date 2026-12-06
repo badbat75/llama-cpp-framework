@@ -3298,6 +3298,7 @@ pub(crate) fn cli_server_profile_e2e() {
         converged: true,
         reason: None,
         pending_restart: false,
+        warning: None,
         instance_profile: None,
         hostname: None,
         display: String::new(),

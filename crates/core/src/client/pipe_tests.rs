@@ -335,6 +335,7 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 converged: true,
                 reason: None,
                 pending_restart: false,
+                warning: None,
                 // The row sent carries neither of the fields appended in
                 // IP4b, and they read as none.
                 instance_profile: None,
@@ -354,6 +355,7 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 converged: true,
                 reason: None,
                 pending_restart: false,
+                warning: None,
                 instance_profile: None,
                 hostname: None,
                 // UL1b: a row of a manager that answers no `display` is a row
@@ -2870,4 +2872,48 @@ fn ns2_a_node_settings_reply_with_no_gateway_is_an_error() {
     reply.as_object_mut().expect("object").remove("gateway");
     let (client, _sent) = client_on(input(&[json!({"ok": reply})]));
     assert!(client.node_settings().is_err());
+}
+
+/// DW4 1: the pipe's `ListInstances` row carries the instance's `warning` as
+/// the reason's shape, `{key, args}`: the download the instance cannot write,
+/// with the four values the refusal names.
+#[test]
+fn dw4_1_pipe_row_carries_the_warning() {
+    let (client, _) = client_on(input(&[json!({"ok": [
+        {"id": "lab", "engine": "llama.cpp", "server_profile": "big", "port": 8681,
+         "profile_tags": [], "instance_tags": [], "display": "lab",
+         "warning": {"key": "models-dir-not-writable",
+                     "args": ["b2c3d4e5", "lab", "/mnt/models", "private-ai"]}},
+    ]})]));
+    let rows = client.instances().expect("the list");
+    assert_eq!(
+        rows[0].warning,
+        Some(crate::client::NotConverged {
+            key: "models-dir-not-writable".into(),
+            args: vec![
+                "b2c3d4e5".into(),
+                "lab".into(),
+                "/mnt/models".into(),
+                "private-ai".into(),
+            ],
+        }),
+        "DW4 1: the row's warning is read as the instance's warning"
+    );
+}
+
+/// DW4 2: a row of a manager that answers no `warning` reads none, as a row
+/// with `"warning": null` does: a client of an older manager keeps working.
+#[test]
+fn dw4_2_pipe_row_without_a_warning_reads_none() {
+    let (client, _) = client_on(input(&[json!({"ok": [
+        {"id": "lab", "engine": "llama.cpp", "server_profile": "big", "port": 8681,
+         "profile_tags": [], "instance_tags": [], "display": "lab"},
+        {"id": "desk", "engine": "llama.cpp", "server_profile": "big", "port": 8581,
+         "profile_tags": [], "instance_tags": [], "display": "desk", "warning": null},
+    ]})]));
+    let rows = client.instances().expect("the list");
+    assert!(
+        rows.iter().all(|row| row.warning.is_none()),
+        "DW4 2: a row with no warning field, or a null one, reads none: {rows:?}"
+    );
 }

@@ -1312,6 +1312,15 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// against no card (IP3c review 8). Written by the pass, under the `writing`
     /// lock, and read by [`Self::convergence`].
     not_converged: std::sync::Mutex<Vec<(String, pai_core::checks::Refusal)>>,
+    /// DW4 (ARCHITECTURE.md "A download the instance cannot write"): the
+    /// instances whose render holds a download source the write probe refuses
+    /// or cannot answer, in the pass's order, each with the keyed warning it
+    /// carries. Memory only and derived like [`Self::not_converged`]:
+    /// recomputed at the start render, after every write and by
+    /// `Start`/`Restart`, an instance a pass skips keeping its last row, and
+    /// never stored. Written under the `writing` lock, and read by
+    /// [`Self::warning`].
+    warnings: std::sync::Mutex<Vec<(String, pai_core::checks::Refusal)>>,
 }
 
 impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
@@ -1337,6 +1346,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             writing: std::sync::Mutex::new(()),
             rekey_failed: std::sync::atomic::AtomicBool::new(false),
             not_converged: std::sync::Mutex::new(Vec::new()),
+            warnings: std::sync::Mutex::new(Vec::new()),
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
         }
     }
@@ -1541,6 +1551,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.rekeying_check(id)?;
             existing_id(id)?;
             has_profiles(id)?;
+            // DW4: the start recomputes the instance's warning, before the
+            // service manager is asked. The warning never refuses a start: a
+            // router serves its other model profiles.
+            self.recompute_warning(id);
             self.service.start(id).map_err(ManagerError::Service)
         };
         let answer = run();
@@ -1572,6 +1586,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.rekeying_check(id)?;
             existing_id(id)?;
             has_profiles(id)?;
+            // DW4: the restart recomputes the instance's warning, before the
+            // service manager is asked. The warning never refuses a restart.
+            self.recompute_warning(id);
             self.service.restart(id).map_err(ManagerError::Service)
         };
         let answer = run();
@@ -1863,6 +1880,98 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 INSTANCE_GROUP.to_string(),
             ],
         })
+    }
+
+    /// DW4 (ARCHITECTURE.md "A download the instance cannot write"): the
+    /// warning of instance `id`, or `None` when it has none: its render holds
+    /// no download source, or the probe passes every folder those sources
+    /// write. An instance whose render holds no download source never asks
+    /// the probe. A refusal names the first source in the render's order whose
+    /// folder was refused, the same `models-dir-not-writable` with
+    /// [model profile, instance, folder, account] a write is refused with; an
+    /// answer the probe cannot give (`Err(None)`) warns too, on the node's
+    /// models folder (fail closed, as the write's refusal does). A render of
+    /// the files as they stand: the pool, the record and the instance profiles.
+    fn download_warning(&self, id: &str) -> Option<pai_core::checks::Refusal> {
+        let record = engine_file_text(INSTANCES_FILE);
+        let names = format!(
+            "{}\n{}",
+            engine_file_text("models.ini"),
+            engine_file_text(MODELS_DISABLED_FILE)
+        );
+        let sources = download_sources(&render_of_id(id, &record));
+        if sources.is_empty() {
+            return None;
+        }
+        let models_dir = std::path::PathBuf::from(self.models_dir());
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        for source in &sources {
+            let folder = download_source_folder(source, &models_dir);
+            if !dirs.contains(&folder) {
+                dirs.push(folder);
+            }
+        }
+        let (folder, at) = match self.write_probe.check(&dirs) {
+            Ok(()) => return None,
+            Err(Some(dir)) => {
+                let at = sources
+                    .iter()
+                    .position(|source| download_source_folder(source, &models_dir) == dir)
+                    .unwrap_or(0);
+                (dir, at)
+            }
+            // Fail closed: a probe that cannot answer warns on the node's own
+            // models folder.
+            Err(None) => (models_dir, 0),
+        };
+        let (profile, _, _) = &sources[at];
+        Some(pai_core::checks::Refusal {
+            key: "models-dir-not-writable",
+            values: vec![
+                model_label(&names, profile),
+                id.to_string(),
+                folder.display().to_string(),
+                // The account the instances run as, the warning's last value.
+                INSTANCE_GROUP.to_string(),
+            ],
+        })
+    }
+
+    /// DW4: recomputes the warning of instance `id` and stores it, setting or
+    /// replacing the row when the probe refuses and taking it away when it
+    /// passes. The probe runs outside the [`Self::warnings`] lock, which is
+    /// taken only to store the answer. The caller holds the `writing` lock
+    /// (every write's render pass and `Start`/`Restart` do), or runs it at the
+    /// manager's start, before any other caller.
+    fn recompute_warning(&self, id: &str) {
+        let warning = self.download_warning(id);
+        let mut warnings = self.warnings.lock().unwrap_or_else(|e| e.into_inner());
+        warnings.retain(|(row, _)| row != id);
+        if let Some(warning) = warning {
+            warnings.push((id.to_string(), warning));
+        }
+    }
+
+    /// DW4: every instance's warning over, [`Self::recompute_warning`] for each
+    /// id of the record: the manager's start render, which answers instances
+    /// whose pair stands too (a manager restarted over a stable tree probes
+    /// them all, a remount or a repair having moved no file).
+    fn refresh_warnings(&self) {
+        for id in crate::paths::instance_ids() {
+            self.recompute_warning(&id);
+        }
+    }
+
+    /// DW4: the warning of instance `id`, as [`Self::instances`] reads it: the
+    /// keyed refusal the last pass left for it, read from memory and measured
+    /// nowhere here, like [`Self::convergence`].
+    fn warning(&self, id: &str) -> Option<pai_core::checks::Refusal> {
+        self.warnings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(row, _)| row == id)
+            .map(|(_, refusal)| refusal.clone())
     }
 
     fn check_and_write(
@@ -4296,6 +4405,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         .map(|v| v.trim().to_string())
                         .filter(|v| !v.is_empty()),
                     display: pai_core::ids::instance_display(&record, &section.id),
+                    // The derived warning (DW4): the rows the last pass left in
+                    // memory, like the reason above, measured nowhere here.
+                    warning: self.warning(&section.id).map(|refusal| {
+                        pai_core::client::NotConverged {
+                            key: refusal.key.to_string(),
+                            args: refusal.values,
+                        }
+                    }),
                 }
             })
             .collect();
@@ -4426,11 +4543,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             true
         };
-        if renders {
+        let failures = if renders {
             self.render_failures()
         } else {
             Vec::new()
-        }
+        };
+        // DW4: the start render computes every instance's warning, over the
+        // pairs that stand too.
+        self.refresh_warnings();
+        failures
     }
 
     /// M8 (`ARCHITECTURE.md`, UL0 step 19): the re-key of the instances, run by
@@ -4812,6 +4933,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if migrated && same {
                 continue;
             }
+            // DW4: the warning of this instance recomputes from the render the
+            // pass gives. An instance whose pair stands is skipped above and
+            // keeps its last row, so a write that changes no render of an
+            // instance never asks the probe about it (DW3's rule, kept).
+            self.recompute_warning(&id);
             // The fit checks of this one instance's pair: a render that does not
             // fit on this instance's cards keeps its bytes, and the instance is
             // not converged. The same write lands on the instance that fits

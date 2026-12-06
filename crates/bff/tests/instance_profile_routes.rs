@@ -208,6 +208,7 @@ fn row(id: &str, profile: Option<&str>) -> InstanceInfo {
         converged: true,
         reason: None,
         pending_restart: false,
+        warning: None,
         instance_profile: profile.map(str::to_string),
         hostname: None,
         // UL1 STUB fill (UL1b): the fixture's row carries no display.

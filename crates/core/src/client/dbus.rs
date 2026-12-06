@@ -119,6 +119,12 @@ type InstanceRow = (
 /// no null, so a converged row carries the empty reason key and no args.
 type StateRow = (String, bool, String, Vec<String>, bool);
 
+/// One row of `InstanceWarnings`, as the bus answers it: `(s id, s warning
+/// key, as warning args)`, the whole list one `a(ssas)`, the sibling method of
+/// `InstanceStates` (DW4). Only the warned instances have a row; a row the
+/// warnings do not name is an instance with no warning.
+type WarningRow = (String, String, Vec<String>);
+
 /// One row of `ServerProfiles`, as the bus answers it: `(s id, s engine,
 /// q port, as tags, s instance)`, the whole list one `a(ssqass)`. A profile no
 /// instance runs names no instance: the empty string, which the client reads
@@ -259,6 +265,23 @@ impl DbusClient {
     /// no drift.
     fn instance_states(&self) -> Result<Vec<StateRow>, ClientError> {
         match self.call_raw("InstanceStates", &()) {
+            Ok(reply) => body(reply),
+            Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == UNKNOWN_METHOD => {
+                Ok(Vec::new())
+            }
+            Err(e) => Err(error(e)),
+        }
+    }
+
+    /// The derived warning of every warned instance, as the sibling method of
+    /// `InstanceStates` answers it (DW4): one row per instance whose render
+    /// holds a download source the instance account cannot write, the unwarned
+    /// left out. A manager that answers no `InstanceWarnings` (one built before
+    /// the method) is read as answering no warnings, exactly as
+    /// [`DbusClient::instance_states`] reads the states it lacks: the rows
+    /// beside it carry no warning.
+    fn instance_warnings(&self) -> Result<Vec<WarningRow>, ClientError> {
+        match self.call_raw("InstanceWarnings", &()) {
             Ok(reply) => body(reply),
             Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == UNKNOWN_METHOD => {
                 Ok(Vec::new())
@@ -753,6 +776,7 @@ impl ManagerClient for DbusClient {
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
         let rows: Vec<InstanceRow> = body(self.call("Instances", &())?)?;
         let states = self.instance_states()?;
+        let warnings = self.instance_warnings()?;
         Ok(rows
             .into_iter()
             // A row naming no server profile is a section that names no
@@ -776,6 +800,9 @@ impl ManagerClient for DbusClient {
                     // the id (IP3c review 6). A row the states do not name
                     // reads converged, with no reason and no drift.
                     let state = states.iter().find(|state| state.0 == id);
+                    // The derived warning rides its own sibling method the same
+                    // way (DW4): a row the warnings do not name reads none.
+                    let warning = warnings.iter().find(|(wid, _, _)| *wid == id);
                     InstanceInfo {
                         id,
                         engine,
@@ -803,6 +830,13 @@ impl ManagerClient for DbusClient {
                         // The display name appended to the row (UL1b), handed
                         // over as the manager drew it.
                         display,
+                        // The warning of the sibling method (DW4), keyed by the
+                        // id: the bus carries no null, so a warned row is the
+                        // fact and an absent one none.
+                        warning: warning.map(|(_, key, args)| NotConverged {
+                            key: key.clone(),
+                            args: args.clone(),
+                        }),
                     }
                 },
             )

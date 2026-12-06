@@ -7631,7 +7631,7 @@ distinct folder set per write.
 
 | Option | What the page learns | Cost | Verdict |
 | --- | --- | --- | --- |
-| **a. The instance's `warning`, from the check** | The cause, keyed, naming the folder and the account, before the load fails | One additive field on the state row | **Recommended, this fix** |
+| **a. The instance's `warning`, from the check** | The cause, keyed, naming the folder and the account, before the load fails | One additive field on the pipe's state row and one sibling bus method (DW4) | **Recommended, this fix** |
 | b. The router's `/models` `status.failed` and `exit_code`, read by the manager | Which model profile failed, not why | An HTTP read of each instance with its API key, and a poll | Not now |
 | c. The journal's tail matched against llama.cpp's texts | The cause of known failures | Breaks at each llama.cpp release that rewords a line | Rejected |
 | d. The instance's log lines shown to an administrator | Every cause, raw | The log consultation of "Monitoring and log consultation" (13d), accepted, not built | The general answer, later |
@@ -7678,8 +7678,11 @@ CLI.
    of another profile while that source already stands lands; with the probe passing the same save lands; a write that adds no
    download source never calls the probe.
 4. **DW4 (`pai-manager`, `pai-core` client, both transports).** The instance's `warning` (computed at the start render, after each
-   write and in `Start`/`Restart`), on the pipe's `ListInstances` row and the bus's `InstanceStates()` row, `null`/empty when none, and
-   `None` from a manager without it. Done when: an instance whose render holds `hf-repo` reads the warning while the fake refuses and
+   write and in `Start`/`Restart`). The pipe's `ListInstances` row grows `"warning": {key, args}`, `null` when none, the client reading
+   a missing field as `None`. The bus keeps `InstanceStates() -> a(sbssasb)` (a grown row would fail the whole decode against an older
+   manager) and adds the sibling `InstanceWarnings() -> a(ssas)` (id, warning key, warning args; only instances with a warning), which the
+   client merges by id and reads as no warnings on `org.freedesktop.DBus.Error.UnknownMethod`, as it reads `InstanceStates` (decided
+   2026-12-06, the IP3c precedent; no `As` form, answered to any caller like `InstanceStates`). Done when: an instance whose render holds `hf-repo` reads the warning while the fake refuses and
    none after it passes and a `Start`; the `Start` still reaches the service control; both transports carry it.
 5. **DW5 (`pai-bff`).** The instance rows answer `warning` (additive). Done when the list and the row carry it, null when none.
 6. **DW6 (`fe`, the designer's brief first).** The Overview tile and the instance page show the warning's text beside the state. Done

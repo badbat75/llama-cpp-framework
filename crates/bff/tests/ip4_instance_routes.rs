@@ -137,6 +137,7 @@ fn full_row(
         converged,
         reason,
         pending_restart,
+        warning: None,
         instance_profile: profile.map(str::to_string),
         hostname: hostname.map(str::to_string),
         // UL1 STUB fill (UL1b): the fixture's row carries no display.

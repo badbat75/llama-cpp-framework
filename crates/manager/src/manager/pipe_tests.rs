@@ -3035,3 +3035,46 @@ fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
         "NS2: the gateway's account is refused"
     );
 }
+
+/// DW4 8: the row the pipe answers writes the warning as `{key, args}` (the
+/// reason's shape), and as JSON `null` when the instance has none.
+#[test]
+fn dw4_8_instance_row_writes_the_warning_or_null() {
+    let mut info = pai_core::client::InstanceInfo {
+        id: "lab".into(),
+        engine: "llama.cpp".into(),
+        server_profile: None,
+        port: 8681,
+        profile_tags: vec![],
+        instance_tags: vec![],
+        label: None,
+        converged: true,
+        reason: None,
+        pending_restart: false,
+        instance_profile: None,
+        hostname: None,
+        display: "lab".into(),
+        warning: None,
+    };
+    assert!(
+        instance_row(&info)["warning"].is_null(),
+        "DW4 8: an instance with no warning answers null"
+    );
+    info.warning = Some(pai_core::client::NotConverged {
+        key: "models-dir-not-writable".into(),
+        args: vec![
+            "b2c3d4e5".into(),
+            "lab".into(),
+            "/mnt/models".into(),
+            "private-ai".into(),
+        ],
+    });
+    assert_eq!(
+        instance_row(&info)["warning"],
+        json!({
+            "key": "models-dir-not-writable",
+            "args": ["b2c3d4e5", "lab", "/mnt/models", "private-ai"],
+        }),
+        "DW4 8: the row carries the warning as the reason's key and args"
+    );
+}

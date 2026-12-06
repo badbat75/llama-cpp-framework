@@ -449,6 +449,25 @@ where
         .await
     }
 
+    /// `InstanceWarnings`: the derived warning of every instance that has one
+    /// (DW4, ARCHITECTURE.md "A download the instance cannot write"),
+    /// `a(ssas)`, one row `(s id, s warning key, as warning args)` per warned
+    /// instance, the unwarned left out. The sibling method of
+    /// [`Self::instance_states`]: a grown states row would fail the whole
+    /// decode against an older manager, so the warning rides its own method,
+    /// which the client merges into the list by id and reads as no warnings on
+    /// `UnknownMethod`. No `As` form: answered to any caller, as
+    /// `InstanceStates` is.
+    async fn instance_warnings(&self) -> Vec<(String, String, Vec<String>)> {
+        self.core(|m| {
+            m.instances()
+                .into_iter()
+                .filter_map(|i| i.warning.map(|w| (i.id, w.key, w.args)))
+                .collect()
+        })
+        .await
+    }
+
     /// `ServerProfiles`: one row per server profile of the node, `a(ssqass)`,
     /// the last field the id of the instance that runs it (the empty string
     /// when no instance does). Answered to any caller, as the list of instances
