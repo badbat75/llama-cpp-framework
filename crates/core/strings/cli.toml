@@ -716,3 +716,16 @@ download-account-unusable = "a download cannot run as the instance account: the 
 download-job-not-started = "the download job could not be started: {0}"
 download-job-no-result = "the download job ended without reporting a result"
 download-child-not-wired = "no download child is wired into this manager"
+
+# The manager's delete of a model profile with its files (CM3b, ARCHITECTURE.md
+# "An instance serves only its own model profiles", decision 8): the shared
+# file, the removal child and its failures. The two verbs answer
+# `not-on-this-os` on Windows until the deletion is designed there (decision
+# 13). The last three are the child's own failure messages, as the download
+# job's are.
+model-profile-file-shared = "{0} is linked by another model profile: nothing was removed"
+remove-child-not-wired = "no file-removal child is wired into this manager"
+remove-job-failed = "the file removal failed: {0}"
+remove-account-unusable = "a file removal cannot run as the instance account: the account is missing or is root"
+remove-job-not-started = "the file removal could not be started: {0}"
+remove-job-no-result = "the file removal ended without reporting a result"

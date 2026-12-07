@@ -1335,6 +1335,13 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// on the node, and every job shares its own state behind an `Arc`.
     #[cfg(not(windows))]
     pub(super) download_jobs: std::sync::Mutex<Vec<super::download::Job>>,
+    /// CM3b (ARCHITECTURE.md "An instance serves only its own model profiles",
+    /// decision 8): the removal child this manager runs its file deletes with
+    /// ([`super::remove_files::RemoveChild`]); `None` until a daemon wires one
+    /// with [`Self::with_remove_child`], which refuses a delete that has files
+    /// to remove without it. Memory only, like the download child.
+    #[cfg(not(windows))]
+    pub(super) remove_child: Option<std::sync::Arc<dyn super::remove_files::RemoveChild>>,
 }
 
 impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
@@ -1366,6 +1373,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             download_child: None,
             #[cfg(not(windows))]
             download_jobs: std::sync::Mutex::new(Vec::new()),
+            #[cfg(not(windows))]
+            remove_child: None,
         }
     }
 
@@ -3809,7 +3818,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// The text of `instance-profiles.ini`, as [`read_pool`] reads it.
-    fn pool_text(&self) -> Result<String, ManagerError> {
+    pub(super) fn pool_text(&self) -> Result<String, ManagerError> {
         read_pool().map_err(|e| ManagerError::Io(e.kind()))
     }
 
@@ -6438,7 +6447,7 @@ fn eol_of(source: &str) -> &'static str {
 /// profile is named once, whatever the number of its entries: an entry is the
 /// model's place in the profile, and the profile is what its page changes to
 /// take the model out.
-fn entry_profile_owners(text: &str, model: &str) -> Vec<String> {
+pub(super) fn entry_profile_owners(text: &str, model: &str) -> Vec<String> {
     let mut owners: Vec<String> = Vec::new();
     for profile in pai_core::instance_profiles::parse(text) {
         if !owners.contains(&profile.id)
@@ -6470,13 +6479,13 @@ fn server_label_on_disk(id: &str) -> String {
 
 /// The name an instance profile shows, from the text of the pool: the name key
 /// of its section, else its id.
-fn instance_label(pool: &str, id: &str) -> String {
+pub(super) fn instance_label(pool: &str, id: &str) -> String {
     label(pool, id, pai_core::profile_ids::Kind::InstanceProfile, id)
 }
 
 /// The name a model profile shows, from the text of `models.ini`: the name key
 /// of its section, else its id.
-fn model_label(models: &str, id: &str) -> String {
+pub(super) fn model_label(models: &str, id: &str) -> String {
     label(models, id, pai_core::profile_ids::Kind::Model, id)
 }
 
@@ -6510,7 +6519,7 @@ fn rekeying_refusal(record: &str, instance: &str) -> Option<ManagerError> {
     })
 }
 
-fn one_value_refusal(key: &'static str, value: &str) -> ManagerError {
+pub(super) fn one_value_refusal(key: &'static str, value: &str) -> ManagerError {
     ManagerError::Invalid(pai_core::checks::Refusal {
         key,
         values: vec![value.to_string()],

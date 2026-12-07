@@ -192,7 +192,7 @@ impl Drop for JobEndsRunning<'_> {
 
 /// The four subfolders a placed file must sit in (`pai_core::hf_download`'s
 /// `Category`, the layout decision 2 places the files in).
-fn placed_subfolders() -> [&'static str; 4] {
+pub(super) fn placed_subfolders() -> [&'static str; 4] {
     use pai_core::hf_download::Category;
     [
         Category::Model.subdir(),
@@ -298,7 +298,7 @@ pub fn origin_section(
 
 /// `path` relative to `root`, `/`-separated: the origin row's section name.
 #[cfg(not(windows))]
-fn relative_to(path: &Path, root: &Path) -> String {
+pub(super) fn relative_to(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .components()
@@ -325,7 +325,7 @@ fn failure_text(error: &ManagerError) -> String {
 /// section header's brackets), the rule a model profile's free text is held to
 /// plus the brackets.
 #[cfg(not(windows))]
-fn writable_result_text(text: &str) -> bool {
+pub(super) fn writable_result_text(text: &str) -> bool {
     !text.contains(['[', ']']) && !text.chars().any(char::is_control)
 }
 
@@ -779,6 +779,14 @@ fn result_value(result: &ChildResult) -> serde_json::Value {
 #[cfg(unix)]
 const JOB_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The bound of the child's stdout, in bytes (CM3b review S1): one line of the
+/// download job's progress-and-answer stream, and, for the removal child
+/// (`remove_files.rs`), its one report line read whole. A child that prints a
+/// line that never ends cannot fill the manager's memory; a line past the
+/// bound fails to parse and the job ends without its result.
+#[cfg(unix)]
+pub(super) const REPORT_CAP: u64 = 1 << 20;
+
 /// The node's Hugging Face token for the job child's environment (M5g): the
 /// `AccessToken` of the `hf-token` file, `None` when the node has none.
 #[cfg(unix)]
@@ -898,12 +906,17 @@ impl DownloadChild for DownloadSpawner {
         let (tx, rx) = std::sync::mpsc::channel::<String>();
         if let Some(out) = child.stdout.take() {
             std::thread::spawn(move || {
-                use std::io::{BufRead, BufReader};
+                use std::io::{BufRead, BufReader, Read};
                 let mut reader = BufReader::new(out);
                 let mut line = String::new();
                 loop {
                     line.clear();
-                    match reader.read_line(&mut line) {
+                    // CM3b review S1: one line is read with a bound, so a
+                    // line that never ends cannot fill the memory; the
+                    // fragments it then leaves fail to parse and are read
+                    // past as progress is.
+                    let mut limited = reader.by_ref().take(REPORT_CAP);
+                    match limited.read_line(&mut line) {
                         Ok(0) | Err(_) => break,
                         Ok(_) => {
                             if tx.send(line.trim_end().to_string()).is_err() {

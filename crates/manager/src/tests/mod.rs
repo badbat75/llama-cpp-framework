@@ -85,6 +85,11 @@ mod dw3_write_probe;
 // each runs as an isolated test at the end of this file.
 mod cm3_download;
 
+// CM3b (ARCHITECTURE.md "An instance serves only its own model profiles"): the linked-files
+// read and the delete with its files, against a fake removal child. Every phase redirects the data
+// root, so each runs as an isolated test at the end of this file.
+mod cm3b_remove;
+
 // DW4 (ARCHITECTURE.md, "A download the instance cannot write", slice 4): the
 // warning of an instance whose download source the probe refuses. Each phase
 // redirects the data root, so each runs as an isolated test below.
@@ -2976,5 +2981,142 @@ fn cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start() {
     isolated(
         "tests::cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start",
         cm3_download::cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start,
+    );
+}
+
+// CM3b phases (see cm3b_remove.rs).
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_1_the_listing_answers_each_file_with_its_size_and_users() {
+    isolated(
+        "tests::cm3b_1_the_listing_answers_each_file_with_its_size_and_users",
+        cm3b_remove::cm3b_1_the_listing_answers_each_file_with_its_size_and_users,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_2_a_delete_with_no_roles_keeps_the_files() {
+    isolated(
+        "tests::cm3b_2_a_delete_with_no_roles_keeps_the_files",
+        cm3b_remove::cm3b_2_a_delete_with_no_roles_keeps_the_files,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_3_a_delete_with_roles_removes_the_files_the_folders_and_the_rows() {
+    isolated(
+        "tests::cm3b_3_a_delete_with_roles_removes_the_files_the_folders_and_the_rows",
+        cm3b_remove::cm3b_3_a_delete_with_roles_removes_the_files_the_folders_and_the_rows,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_4_a_shared_file_refuses_the_whole_delete() {
+    isolated(
+        "tests::cm3b_4_a_shared_file_refuses_the_whole_delete",
+        cm3b_remove::cm3b_4_a_shared_file_refuses_the_whole_delete,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_5_an_assigned_profile_is_refused_first_and_nothing_is_removed() {
+    isolated(
+        "tests::cm3b_5_an_assigned_profile_is_refused_first_and_nothing_is_removed",
+        cm3b_remove::cm3b_5_an_assigned_profile_is_refused_first_and_nothing_is_removed,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_6_a_file_outside_the_subfolders_is_kept_and_reported_outside() {
+    isolated(
+        "tests::cm3b_6_a_file_outside_the_subfolders_is_kept_and_reported_outside",
+        cm3b_remove::cm3b_6_a_file_outside_the_subfolders_is_kept_and_reported_outside,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_7_a_failed_file_is_reported_and_the_section_stays_removed() {
+    isolated(
+        "tests::cm3b_7_a_failed_file_is_reported_and_the_section_stays_removed",
+        cm3b_remove::cm3b_7_a_failed_file_is_reported_and_the_section_stays_removed,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_8_an_unknown_profile_is_refused_by_both_verbs() {
+    isolated(
+        "tests::cm3b_8_an_unknown_profile_is_refused_by_both_verbs",
+        cm3b_remove::cm3b_8_an_unknown_profile_is_refused_by_both_verbs,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_9_an_unreadable_pool_removes_nothing() {
+    isolated(
+        "tests::cm3b_9_an_unreadable_pool_removes_nothing",
+        cm3b_remove::cm3b_9_an_unreadable_pool_removes_nothing,
+    );
+}
+
+#[test]
+#[cfg(windows)]
+fn cm3b_10_on_windows_both_verbs_answer_not_on_this_os() {
+    isolated(
+        "tests::cm3b_10_on_windows_both_verbs_answer_not_on_this_os",
+        cm3b_remove::cm3b_10_on_windows_both_verbs_answer_not_on_this_os,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_11_even_if_shared_removes_a_shared_file() {
+    isolated(
+        "tests::cm3b_11_even_if_shared_removes_a_shared_file",
+        cm3b_remove::cm3b_11_even_if_shared_removes_a_shared_file,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_12_the_listing_answers_deletable_by_the_subfolders() {
+    isolated(
+        "tests::cm3b_12_the_listing_answers_deletable_by_the_subfolders",
+        cm3b_remove::cm3b_12_the_listing_answers_deletable_by_the_subfolders,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm3b_13_a_file_under_a_linked_parent_is_not_deletable_review_d1() {
+    isolated(
+        "tests::cm3b_13_a_file_under_a_linked_parent_is_not_deletable_review_d1",
+        cm3b_remove::cm3b_13_a_file_under_a_linked_parent_is_not_deletable_review_d1,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_14_a_child_failing_as_a_whole_is_reported_per_file_review_d3() {
+    isolated(
+        "tests::cm3b_14_a_child_failing_as_a_whole_is_reported_per_file_review_d3",
+        cm3b_remove::cm3b_14_a_child_failing_as_a_whole_is_reported_per_file_review_d3,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1() {
+    isolated(
+        "tests::cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1",
+        cm3b_remove::cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1,
     );
 }

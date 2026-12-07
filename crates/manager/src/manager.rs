@@ -32,6 +32,9 @@ pub mod write_probe;
 // CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"): the
 // manager's model downloads, the job's placement, profile and origin row.
 pub mod download;
+// CM3b (ARCHITECTURE.md "An instance serves only its own model profiles"): the linked files of
+// a model profile and the delete that takes them with it.
+pub mod remove_files;
 
 /// A parsed `pai-manager` command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +72,11 @@ pub enum ManagerCommand {
     /// fetches the files and prints its progress and its result on stdout.
     /// Nobody types it, so the usage text does not name it.
     DownloadJob(String, String, String, std::path::PathBuf),
+    /// `remove-files <models_dir> <file>...`: the hidden child
+    /// `remove_files::RemoveSpawner` runs as the instance account (CM3b). It
+    /// removes the files and prints its report on stdout. Nobody types it, so
+    /// the usage text does not name it.
+    RemoveFiles(std::path::PathBuf, Vec<std::path::PathBuf>),
 }
 
 /// Why a command line was refused.
@@ -82,7 +90,7 @@ pub enum ArgsError {
     MissingId,
     /// The first argument past a complete command.
     ExtraArgument(String),
-    /// `probe-write` or `download-job` without its arguments.
+    /// `probe-write`, `download-job` or `remove-files` without its arguments.
     MissingFolder,
 }
 
@@ -130,6 +138,18 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             file.clone(),
             sidecars.clone(),
             std::path::PathBuf::from(models_dir),
+        ));
+    }
+    if command == "remove-files" {
+        let mut args = rest.iter();
+        let (Some(models_dir), Some(first)) = (args.next(), args.next()) else {
+            return Err(ArgsError::MissingFolder);
+        };
+        let mut files = vec![std::path::PathBuf::from(first)];
+        files.extend(args.map(std::path::PathBuf::from));
+        return Ok(ManagerCommand::RemoveFiles(
+            std::path::PathBuf::from(models_dir),
+            files,
         ));
     }
     if command == "save-slots" {
@@ -623,6 +643,19 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             #[cfg(not(unix))]
             {
                 let _ = (repo, file, sidecars, models_dir);
+                return Err((1, strings::t("not-on-this-os")));
+            }
+        }
+        // The hidden child `remove_files::RemoveSpawner` spawns (CM3b): it runs
+        // as the instance account, removes the files and prints its report on
+        // stdout. On Windows both delete verbs answer `not-on-this-os` before
+        // any child runs (decision 13).
+        ManagerCommand::RemoveFiles(models_dir, files) => {
+            #[cfg(unix)]
+            return Ok(remove_files::run_remove_files(&models_dir, &files));
+            #[cfg(not(unix))]
+            {
+                let _ = (models_dir, files);
                 return Err((1, strings::t("not-on-this-os")));
             }
         }

@@ -92,6 +92,9 @@ pub const KEYS: &[&str] = &[
     "download-placed-path-refused",
     "download-child-not-wired",
     "not-on-this-os",
+    "model-profile-file-shared",
+    "remove-child-not-wired",
+    "remove-job-failed",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -235,6 +238,9 @@ impl Refusal {
             }
             "download-child-not-wired" => strings::t("download-child-not-wired"),
             "not-on-this-os" => strings::t("not-on-this-os"),
+            "model-profile-file-shared" => strings::fill("model-profile-file-shared", &[&v(0)]),
+            "remove-child-not-wired" => strings::t("remove-child-not-wired"),
+            "remove-job-failed" => strings::fill("remove-job-failed", &[&v(0)]),
             other => other.to_string(),
         }
     }

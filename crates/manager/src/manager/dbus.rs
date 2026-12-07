@@ -2210,6 +2210,13 @@ pub fn build_manager(
         std::env::current_exe().unwrap_or_default(),
         super::service::INSTANCE_GROUP,
     ))
+    // CM3b: the removal child, the manager's own executable run as the
+    // instance account with the same privilege drop: a delete of a model
+    // profile's files runs through it, never as root.
+    .with_remove_child(super::remove_files::RemoveSpawner::new(
+        std::env::current_exe().unwrap_or_default(),
+        super::service::INSTANCE_GROUP,
+    ))
 }
 
 /// The system-bus service: [`ManagerInterface`] over systemd and polkit
