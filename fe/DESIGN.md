@@ -598,6 +598,10 @@ Each is one React component, reused by every page.
     stands, focuses the switch and names the field's error in the switch's `aria-describedby`. A group
     whose switch is elsewhere (the Draft model group, enabled from Assets) keeps the rule above: its
     disabled fields and its off note are what tell the user where to go.
+    The same holds for a field that applies only under some values of the select just above it
+    (brief 47: the Bootstrap interface under AllReduce `default` and `nccl`): hidden under the others, value kept and
+    saved, shown with no focus move; the select's hint says the field appears (3.2.2), and a check or
+    refusal on it while hidden shows it while the error stands and focuses its own input.
   - **Disabled looks different from enabled** (2026-11-17, 02h 163a to 163g): every control with the
     native `disabled` attribute (`input`, `select`, `textarea`, a checkbox or switch, a button) is
     drawn **flat**: background `--surface` (slightly darker than the `--bg` card, so it reads as
