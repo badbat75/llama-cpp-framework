@@ -335,9 +335,14 @@ pai bench run --model-profile <id> --key <key> --values '<a>,<b>,<c>' \
   on a HIP runtime (the Windows one stages at ~2 GB/s): llama pins its input buffers for
   the FIRST device only, and cross-card hops go through `malloc`. Both show up as time
   only on Windows; on Linux the runtime pins pageable memory on the fly.
-  HIP side on Linux: `rocprofv3 --attach` fails (status 5) under the default
-  `kernel.yama.ptrace_scope = 1`; launch the standalone server under the profiler instead
-  (`rocprofv3 --kernel-trace --memory-copy-trace --output-format csv -d <dir> -- llama-server
+  HIP side on Linux: a running instance can be traced in place (the server profile's
+  `ROCP_TOOL_ATTACH`, the package's attach library and SDK, 2026-12-08): as root,
+  `rocprofv3 --attach <model pid> --attach-children=false --attach-duration-msec 6000
+  --kernel-trace --output-format csv -d <dir>` with TheRock's `bin` and `lib` on PATH and
+  LD_LIBRARY_PATH; `<dir>` must be writable by the instance account (`/var/tmp/<x>`, mode 1777),
+  or the trace is lost; the model pid is the router's child, not the router; as a normal user
+  the attach fails (status 5) under `kernel.yama.ptrace_scope = 1`. Or launch the standalone
+  server under the profiler (`rocprofv3 --kernel-trace --memory-copy-trace --output-format csv -d <dir> -- llama-server
   ...`), prefill once with `cache_prompt: true`, send the decode request, stop the server
   with SIGINT so the trace is written (start it from a scratch directory: it leaves a
   `.rocprofv3/` in the cwd), and analyse the window of the decode request from
