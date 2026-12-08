@@ -36,7 +36,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - `xtask` is a binary crate: unit tests run with `--bins` (`--lib` answers `no library targets`); `linux/` and
   `windows/` compile on their OS only, so say which OS can prove a pin.
 - A run with no `Compiling <crate>` line may judge a stale binary: force a rebuild when a result looks odd.
-- Load-sensitive (red in a full run, green solo): the manager's D-Bus tests and GPU-probe flooding test, any
+- Load-sensitive (red in a full run, green solo): the manager's D-Bus tests and GPU-probe flooding test and `a_device_block_on_stderr_is_read_too`, any
   phase whose child spawns llama-server (`tests::instance_launch_e2e`), `isolated`'s grandchild test, the
   bff's 20 ms write-limit test. Rerun solo; report as pre-existing with the solo green. A D-Bus red whose
   panic is a zbus `TimedOut` is load; a red in ~1 s is an assertion.
