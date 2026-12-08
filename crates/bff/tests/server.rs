@@ -161,7 +161,7 @@ const KEY_B: [u8; 16] = [
 const SHIPPED: &str = include_str!("../../core/defaults/server@default.ini");
 
 /// Every `[Server]` key `server_cfg::from_text` reads.
-const KEYS: [&str; 21] = [
+const KEYS: [&str; 22] = [
     "Port",
     "Hostname",
     "Threads",
@@ -172,6 +172,7 @@ const KEYS: [&str; 21] = [
     "RocblasUseHipblaslt",
     "RocmHostMemoryGtt",
     "CudaAllreduce",
+    "NcclSocketIfname",
     "CudaDisableGraphs",
     "AttnRotDisable",
     "RocprofAttach",
@@ -1529,6 +1530,7 @@ ModelsDir = /srv/models
 RocblasUseHipblaslt = false
 RocmHostMemoryGtt = false
 CudaAllreduce = NCCL
+NcclSocketIfname = eth0
 CudaDisableGraphs = true
 AttnRotDisable = true
 RocprofAttach = true
@@ -1556,6 +1558,7 @@ Unknown = 7
             "RocblasUseHipblaslt": "off",
             "RocmHostMemoryGtt": false,
             "CudaAllreduce": "nccl",
+            "NcclSocketIfname": "eth0",
             "CudaDisableGraphs": true,
             "AttnRotDisable": true,
             "RocprofAttach": true,
@@ -1640,6 +1643,8 @@ async fn unset_keys_are_null_in_the_shipped_file() {
         // which is the ON state of the launch.
         "RocmHostMemoryGtt",
         "CudaAllreduce",
+        // Brief 47: unset is the default `lo`, the file names no interface.
+        "NcclSocketIfname",
         "Webui",
         "WebuiMcpProxy",
         "LogVerbosity",
@@ -3014,6 +3019,46 @@ async fn the_managers_value_refusal_is_422_naming_its_field() {
             "Port",
         );
     assert_eq!(app.file_text(), WITH_KEY, "nothing was written");
+}
+
+/// Brief 47 (NS.10): the bff's own check refuses a name outside the rule as a
+/// value: 422 `nccl-ifname-bad` with the value as typed in `args`, `field`
+/// naming `NcclSocketIfname`, and nothing written.
+#[tokio::test]
+async fn a_save_of_an_nccl_socket_ifname_the_rule_refuses_is_422_naming_its_field() {
+    let app = app_writing(WITH_KEY);
+    let cookie = app.sign_in().await;
+    let doc = app.read_default().await.document();
+    app.put(
+        Some(&cookie),
+        &save_body(&doc, &[("NcclSocketIfname", json!("^lo"))]),
+    )
+    .await
+    .assert_refused("nccl-ifname-bad", &["^lo"], "NcclSocketIfname");
+    assert_eq!(app.file_text(), WITH_KEY, "nothing was written");
+}
+
+/// BRIEF47: the bff trims a NcclSocketIfname before it writes it: a save of
+/// ` eth0 ` writes the line `NcclSocketIfname = eth0`.
+#[tokio::test]
+async fn a_save_of_an_nccl_socket_ifname_with_blanks_writes_it_trimmed() {
+    let app = app_writing(WITH_KEY);
+    let cookie = app.sign_in().await;
+    let doc = app.read_default().await.document();
+    let reply = app
+        .put(
+            Some(&cookie),
+            &save_body(&doc, &[("NcclSocketIfname", json!(" eth0 "))]),
+        )
+        .await;
+    assert_saved(&reply);
+    assert!(
+        app.file_text()
+            .lines()
+            .any(|l| l == "NcclSocketIfname = eth0"),
+        "BRIEF47: the saved file: {}",
+        app.file_text()
+    );
 }
 
 /// GT1: a `RocmHostMemoryGtt` that is not a bool is refused as a value, 422,

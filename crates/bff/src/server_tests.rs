@@ -32,6 +32,7 @@ fn rich_cfg() -> ServerConfig {
         // swallow.
         rocm_host_memory_gtt: Some(true),
         cuda_allreduce: Some("nccl".into()),
+        nccl_socket_ifname: Some("eth0".into()),
         cuda_disable_graphs: true,
         attn_rot_disable: true,
         rocprof_attach: true,
@@ -64,6 +65,7 @@ fn body_of(cfg: &ServerConfig) -> Value {
                 .map(|on| if on { "on" } else { "off" }),
             "RocmHostMemoryGtt": cfg.rocm_host_memory_gtt,
             "CudaAllreduce": cfg.cuda_allreduce,
+            "NcclSocketIfname": cfg.nccl_socket_ifname,
             "CudaDisableGraphs": cfg.cuda_disable_graphs,
             "AttnRotDisable": cfg.attn_rot_disable,
             "RocprofAttach": cfg.rocprof_attach,
@@ -577,6 +579,7 @@ fn the_values_keys_are_the_web_s_field_names() {
             "LogVerbosity",
             "ModelsMax",
             "ModelsMemoryMargin",
+            "NcclSocketIfname",
             "OpencodeApiKey",
             "OpencodeBaseUrl",
             "Port",

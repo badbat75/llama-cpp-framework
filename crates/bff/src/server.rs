@@ -311,6 +311,12 @@ const FIELDS: &[Field] = &[
         write: |c, v| c.cuda_allreduce = text(v),
     },
     Field {
+        key: "NcclSocketIfname",
+        kind: Kind::Text,
+        read: |c| json!(c.nccl_socket_ifname),
+        write: |c, v| c.nccl_socket_ifname = text(v),
+    },
+    Field {
         key: "CudaDisableGraphs",
         kind: Kind::Bool,
         read: |c| json!(c.cuda_disable_graphs),
@@ -492,6 +498,9 @@ pub(crate) fn field_of(key: &str, args: &[String]) -> String {
         // The tags refusal names the reason first, and the form has one
         // control for the whole list: the field is the key it is about.
         "server-bad-tags" => "tags".to_string(),
+        // The interface-name refusal's first value is the refused name, not
+        // the key it is about.
+        "nccl-ifname-bad" => "NcclSocketIfname".to_string(),
         _ => args.first().cloned().unwrap_or_default(),
     }
 }

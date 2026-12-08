@@ -374,6 +374,7 @@ fn rich_config_round_trips_through_ini() {
         rocm_host_memory_gtt: Some(true),
         // Non-default (unset is the default), like the knob above.
         cuda_allreduce: Some("none".into()),
+        nccl_socket_ifname: Some("eth0".into()),
         // true: false is the default and the hint line.
         cuda_disable_graphs: true,
         attn_rot_disable: true,
@@ -550,6 +551,100 @@ fn cuda_allreduce_round_trips_its_modes_and_drops_unknown_words() {
     assert_eq!(read(" Internal ").as_deref(), Some("internal"));
     assert_eq!(read("default"), None);
     assert_eq!(read("butterfly"), None);
+}
+
+// ── NcclSocketIfname (brief 47: NS.5 round trip, NS.7 rule, the hint) ──
+
+/// The name is kept as typed and read back; a blank value reads as unset.
+#[test]
+fn nccl_socket_ifname_round_trips_as_typed_and_blank_is_unset() {
+    let cfg = ServerConfig {
+        nccl_socket_ifname: Some("eth0".into()),
+        ..Default::default()
+    };
+    assert_eq!(round_trip(&cfg).nccl_socket_ifname.as_deref(), Some("eth0"));
+    let read = |v: &str| {
+        from_keys(&std::collections::BTreeMap::from([(
+            "NcclSocketIfname".to_string(),
+            v.to_string(),
+        )]))
+        .nccl_socket_ifname
+    };
+    assert_eq!(read("   "), None);
+}
+
+/// Unset writes no key line, only the commented hint that names `lo`, the
+/// default the launch exports (brief 47, section 1.1).
+#[test]
+fn nccl_socket_ifname_unset_writes_the_commented_hint_line() {
+    let text = render(&ServerConfig::default());
+    assert!(
+        !text
+            .lines()
+            .any(|l| l.trim_start().starts_with("NcclSocketIfname =")),
+        "unset writes a key line: {text}"
+    );
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("; NcclSocketIfname = lo")),
+        "unset writes no commented hint naming lo: {text}"
+    );
+}
+
+/// The rule of one interface name, on the trimmed value (brief 47, section
+/// 1.2): NCCL's list, exclusion and exact-match spellings, white space, the
+/// two directory names, a comment marker and 16 characters are refused, each
+/// with `nccl-ifname-bad` and the value as set.
+#[test]
+fn the_check_refuses_an_nccl_socket_ifname_that_is_not_one_interface_name() {
+    for bad in [
+        "^lo",
+        "=lo",
+        "lo,eth0",
+        "eth 0",
+        "a/b",
+        "a:b",
+        "lo;x",
+        ".",
+        "..",
+        "abcdefghijklmnop",
+    ] {
+        let cfg = ServerConfig {
+            nccl_socket_ifname: Some(bad.into()),
+            ..checked_base()
+        };
+        assert_eq!(
+            check(&cfg, 16),
+            Err(crate::checks::Refusal {
+                key: "nccl-ifname-bad",
+                values: vec![bad.into()],
+            }),
+            "{bad:?}"
+        );
+    }
+}
+
+/// The names the rule takes: the usual kernel names, a dotted VLAN name, and
+/// exactly 15 characters, the most the kernel allows (`IFNAMSIZ` 16 with the
+/// NUL). A value with white space around it is checked trimmed.
+#[test]
+fn the_check_accepts_one_interface_name_of_at_most_fifteen_characters() {
+    for good in [
+        "lo",
+        "eth0",
+        "enp19s0",
+        "br-lan",
+        "wlan0.1",
+        "a_b",
+        "abcdefghijklmno",
+        " eth0 ",
+    ] {
+        let cfg = ServerConfig {
+            nccl_socket_ifname: Some(good.into()),
+            ..checked_base()
+        };
+        assert_eq!(check(&cfg, 16), Ok(()), "{good:?}");
+    }
 }
 
 /// The tags of the profile: a plain list in the order it was written, on

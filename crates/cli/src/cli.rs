@@ -383,6 +383,11 @@ pub struct ServerSet {
     /// default = leave the variable unset.
     #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(["default", "nccl", "internal", "none"]))]
     pub cuda_allreduce: Option<String>,
+    #[arg(
+        long,
+        help = "Bootstrap interface of RCCL/NCCL (env NCCL_SOCKET_IFNAME), exported with --cuda-allreduce nccl or default; empty = lo."
+    )]
+    pub nccl_socket_ifname: Option<String>,
     /// Export GGML_CUDA_DISABLE_GRAPHS=1 (no CUDA/HIP graphs; diagnostic, slower
     /// decode). false = leave the variable unset.
     #[arg(long)]
@@ -467,6 +472,11 @@ impl ServerSet {
         // Same clearing rule: `default` normalizes to None, the unset state.
         if let Some(ar) = &self.cuda_allreduce {
             cfg.cuda_allreduce = server_cfg::normalize_allreduce(ar).map(str::to_string);
+        }
+        // The name lands trimmed; blank or all spaces clears it back to the
+        // commented line, as `--state-dir ""` does.
+        if let Some(name) = &self.nccl_socket_ifname {
+            cfg.nccl_socket_ifname = server_cfg::opt_nonblank(Some(name.trim().to_string()));
         }
         if let Some(g) = self.cuda_disable_graphs {
             cfg.cuda_disable_graphs = g;
@@ -1154,6 +1164,12 @@ fn show_lines_for(
         cfg.cuda_allreduce
             .clone()
             .unwrap_or_else(|| "default (the backend decides)".into()),
+    );
+    row(
+        "NcclSocketIfname:",
+        cfg.nccl_socket_ifname
+            .clone()
+            .unwrap_or_else(|| "lo (default)".into()),
     );
     row("CudaDisableGraphs:", cfg.cuda_disable_graphs.to_string());
     row("AttnRotDisable:", cfg.attn_rot_disable.to_string());
@@ -2907,6 +2923,10 @@ pub(crate) fn cli_server_checks_e2e() {
         key: "not-whole-number-in-range",
         values: [key, text, lo, hi].map(String::from).to_vec(),
     };
+    let nccl_ifname_bad = |value: &str| Refusal {
+        key: "nccl-ifname-bad",
+        values: vec![value.to_string()],
+    };
     let refused: Vec<(Vec<&str>, Refusal)> = vec![
         // 13.2: a negative `--models-max` clears the key (s13_2a), so it is no
         // refusal any more; the ModelsMax range is pinned by the file checks.
@@ -2917,6 +2937,16 @@ pub(crate) fn cli_server_checks_e2e() {
         (
             vec!["--threads", &over],
             not_int("Threads", &over, "1", &all),
+        ),
+        // Brief 47 (NS.14): one interface name, refused with nothing written.
+        (vec!["--nccl-socket-ifname", "^lo"], nccl_ifname_bad("^lo")),
+        (
+            vec!["--nccl-socket-ifname", "lo,eth0"],
+            nccl_ifname_bad("lo,eth0"),
+        ),
+        (
+            vec!["--nccl-socket-ifname", "abcdefghijklmnop"],
+            nccl_ifname_bad("abcdefghijklmnop"),
         ),
         (
             vec!["--threads-batch", &over],

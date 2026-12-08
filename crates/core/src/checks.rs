@@ -52,6 +52,7 @@ pub const KEYS: &[&str] = &[
     "model-profile-over-memory",
     "model-profile-device-outside",
     "server-bad-tags",
+    "nccl-ifname-bad",
     "unknown-engine",
     "server-profile-bad-id",
     "device-bad-name",
@@ -186,6 +187,7 @@ impl Refusal {
             "server-bad-tags" => {
                 strings::fill("server-bad-tags", &[&v(0), &v(1), &v(2), &v(3), &v(4)])
             }
+            "nccl-ifname-bad" => strings::fill("nccl-ifname-bad", &[&v(0)]),
             "unknown-engine" => strings::fill("unknown-engine", &[&v(0)]),
             "server-profile-bad-id" => strings::fill("server-profile-bad-id", &[&v(0)]),
             "device-bad-name" => strings::fill("device-bad-name", &[&v(0), &v(1)]),
@@ -1231,6 +1233,36 @@ pub fn tags_rule(tags: &[String]) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// The most characters of one interface name: the kernel's own limit
+/// (`IFNAMSIZ` 16 with the NUL, `dev_valid_name` in net/core/dev.c).
+pub const IFNAME_MAX: usize = 15;
+
+/// The bootstrap interface (`NcclSocketIfname`, env `NCCL_SOCKET_IFNAME`) as
+/// ONE interface name, on the trimmed value: 1 to [`IFNAME_MAX`] characters of
+/// `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, and not `.` or `..`. The character
+/// set covers systemd's predictable names and the usual `eth0`, `br-x`, `wg0`,
+/// and leaves out the INI comment markers `;` and `#` (a line is cut there),
+/// white space and `/` and `:` (the kernel refuses them alike). NCCL's `^`
+/// (exclude), `=` (exact) and `,` (list) spellings are refused too: one node
+/// needs one interface, and an exclusion list picks by elimination and brings
+/// back the boot race the variable fixes. The refusal carries the value as it
+/// was set.
+pub fn nccl_ifname(value: &str) -> Result<(), Refusal> {
+    let name = value.trim();
+    let ok = !name.is_empty()
+        && name.len() <= IFNAME_MAX
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if ok {
+        Ok(())
+    } else {
+        Err(Refusal::new("nccl-ifname-bad", &[&value]))
+    }
+}
+
 /// The most characters of one instance's label (the `Label` key of its
 /// `instances.ini` section).
 pub const LABEL_MAX: usize = 64;
@@ -1589,6 +1621,13 @@ pub fn server_file(text: &str, model_profiles: &str) -> Result<(), Refusal> {
     // so refuse it here, where every surface that writes the file is checked.
     if let Some(v) = s.get("RocmHostMemoryGtt") {
         bool_value("RocmHostMemoryGtt", &v)?;
+    }
+    // The bootstrap interface: one interface name on the trimmed value; a
+    // blank reads as unset (the reader drops it) and passes.
+    if let Some(v) = s.get("NcclSocketIfname") {
+        if !v.trim().is_empty() {
+            nccl_ifname(&v)?;
+        }
     }
     bind_list(&s.get("Hostname").unwrap_or_default())?;
     tags_rule(&tags_list(s.get("Tags").as_deref().unwrap_or_default()))?;

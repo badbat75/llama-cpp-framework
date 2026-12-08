@@ -121,6 +121,34 @@ fn every_refusal_key_is_known_and_in_both_strings_files() {
     }
 }
 
+/// Brief 47 (NS.14): the interface-name refusal is a key of [`KEYS`] with one
+/// value, and cli.toml words it with that value.
+#[test]
+fn the_nccl_ifname_refusal_is_a_known_key_with_one_value_in_cli_strings() {
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    assert!(
+        KEYS.contains(&"nccl-ifname-bad"),
+        "missing from checks::KEYS"
+    );
+    let text = cli
+        .get("nccl-ifname-bad")
+        .expect("nccl-ifname-bad in cli.toml");
+    assert_eq!(placeholders(text), 1, "{text:?}");
+}
+
+/// Brief 47 (NS.14): cli.toml words the interface-name refusal as the brief
+/// gives it, the text a `pai server set` user reads.
+#[test]
+fn the_nccl_ifname_refusal_text_in_cli_strings_is_the_brief_s() {
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    assert_eq!(
+        cli.get("nccl-ifname-bad").map(String::as_str),
+        Some(
+            "{0} is not one interface name: use at most 15 letters, digits, dots, hyphens or underscores, such as lo"
+        ),
+    );
+}
+
 /// The instance verbs' refusals are keyed `Invalid` refusals, not new
 /// `ManagerError` variants (slice 16): each of the five is a key of
 /// [`KEYS`], is in BOTH strings files taking exactly one value, and has its
@@ -327,6 +355,27 @@ fn a_server_file_as_the_configurator_writes_it_passes() {
     assert_eq!(server_file(&server_cfg::render(&bare), ""), Ok(()));
     assert_eq!(server_file("[Server]\n", ""), Ok(()));
     assert_eq!(server_file("", ""), Ok(()));
+}
+
+/// BRIEF47: the whole-file check of a server profile refuses a bad
+/// `NcclSocketIfname` with `nccl-ifname-bad` and the value as set, and takes a
+/// good name and a blank one (blank reads as unset).
+#[test]
+fn brief47_server_file_refuses_a_bad_nccl_ifname_and_takes_a_good_or_blank_one() {
+    for bad in ["^lo", "lo,eth0", "a=b", "abcdefghijklmnop"] {
+        assert_eq!(
+            server_file(&server(&format!("NcclSocketIfname = {bad}\n")), ""),
+            Err(Refusal::new("nccl-ifname-bad", &[&bad])),
+            "NcclSocketIfname = {bad:?}"
+        );
+    }
+    for good in ["lo", "eth0", ""] {
+        assert_eq!(
+            server_file(&server(&format!("NcclSocketIfname = {good}\n")), ""),
+            Ok(()),
+            "NcclSocketIfname = {good:?}"
+        );
+    }
 }
 
 #[test]

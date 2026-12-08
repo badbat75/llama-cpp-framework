@@ -159,6 +159,10 @@ STATE = {
     # missing row); `devicesfail=503` answers the devices read 503.
     "devices": "saved",
     "devicesfail": "ok",
+    # Brief 47 (the states `server-profile-nccl*` of check.js): `allreduce=nccl`
+    # sets the default profile's CudaAllreduce to nccl, so the Bootstrap
+    # interface field shows; `default` leaves it unset.
+    "allreduce": "default",
     # Brief 36 NS3 (the states `settings-network*` of check.js): GET
     # /api/settings as `ok` (a gateway on a loopback address and the range at
     # its default), `nogateway` (not installed), `refused` (a range the
@@ -697,7 +701,7 @@ SERVER_DOC = {
         "Port": 8580, "Hostname": "localhost", "OpencodeBaseUrl": None, "OpencodeApiKey": None,
         "Threads": None, "ThreadsBatch": 8, "ModelsMax": None, "ModelsMemoryMargin": 512,
         "Webui": True, "WebuiMcpProxy": False, "LogVerbosity": 4, "SaveStateOnShutdown": False, "StateDir": None,
-        "RocblasUseHipblaslt": None, "RocmHostMemoryGtt": True, "RocprofAttach": False, "CudaAllreduce": None, "CudaDisableGraphs": False,
+        "RocblasUseHipblaslt": None, "RocmHostMemoryGtt": True, "RocprofAttach": False, "CudaAllreduce": None, "NcclSocketIfname": None, "CudaDisableGraphs": False,
         "AttnRotDisable": False,
     },
     "defaults": {
@@ -1183,6 +1187,8 @@ class Handler(SimpleHTTPRequestHandler):
                 doc = dict(SERVER_DOC)
                 if STATE["devices"] == "pick":
                     doc["values"] = dict(SERVER_DOC["values"], Devices="ROCm0,Gone0")
+                if STATE["allreduce"] == "nccl":
+                    doc["values"] = dict(doc["values"], CudaAllreduce="nccl")
                 doc["instance"] = "default"
                 doc["usedBy"] = server_used_by("default")
                 doc["name"] = LONG_POOL_NAME if STATE["pname"] == "long" else pid

@@ -857,6 +857,7 @@ fn server_set_apply_copies_every_field() {
         // explicit true (the state an unset key already means at launch).
         rocm_host_memory_gtt: Some("on".into()),
         cuda_allreduce: Some("none".into()),
+        nccl_socket_ifname: Some("eth0".into()),
         cuda_disable_graphs: Some(true),
         attn_rot_disable: Some(true),
         rocprof_attach: Some(true),
@@ -896,6 +897,7 @@ fn server_set_apply_copies_every_field() {
         // The GTT switch: the flag's word `on` lands as the explicit true.
         rocm_host_memory_gtt: Some(true),
         cuda_allreduce: Some("none".into()),
+        nccl_socket_ifname: Some("eth0".into()),
         cuda_disable_graphs: true,
         attn_rot_disable: true,
         rocprof_attach: true,
@@ -973,6 +975,7 @@ fn show_lines_prints_every_field() {
         state_dir: Some(r"E:\llama-state".into()),
         opencode_base_url: Some("https://llm.example.com".into()),
         opencode_api_key: Some("sk-test-key".into()),
+        nccl_socket_ifname: Some("eth0".into()),
         // The profile's tags: a list the CLI reads and shows, never one it
         // passes to llama-server.
         tags: vec!["edge".into(), "v2".into()],
@@ -997,6 +1000,7 @@ fn show_lines_prints_every_field() {
         rocblas_use_hipblaslt,
         rocm_host_memory_gtt,
         cuda_allreduce,
+        nccl_socket_ifname,
         cuda_disable_graphs,
         attn_rot_disable,
         rocprof_attach,
@@ -1040,6 +1044,7 @@ fn show_lines_prints_every_field() {
             },
         ),
         ("CudaAllreduce:", cuda_allreduce.unwrap()),
+        ("NcclSocketIfname:", nccl_socket_ifname.unwrap()),
         ("CudaDisableGraphs:", cuda_disable_graphs.to_string()),
         ("AttnRotDisable:", attn_rot_disable.to_string()),
         ("RocprofAttach:", rocprof_attach.to_string()),
@@ -5147,5 +5152,102 @@ fn gw2c_create_with_a_failed_stdout_names_the_id_and_not_the_secret() {
     assert!(
         !text.contains(GW2C_KEY) && !text.contains("00112233"),
         "the error must not carry the secret: {text}"
+    );
+}
+
+// ── Brief 47: `pai server set --nccl-socket-ifname` and its show row ──
+
+/// NS.13: the flag parses into the field, as typed.
+#[test]
+fn server_set_takes_the_nccl_socket_ifname_flag() {
+    let cli = Cli::try_parse_from(["pai", "server", "set", "--nccl-socket-ifname", "eth0"])
+        .expect("the flag parses");
+    match cli.command {
+        Command::Server(ServerCmd::Set(s)) => {
+            assert_eq!(s.nccl_socket_ifname.as_deref(), Some("eth0"));
+        }
+        _ => panic!("not server set"),
+    }
+}
+
+/// NS.13: the value lands trimmed, the rule's form.
+#[test]
+fn server_set_apply_sets_the_nccl_socket_ifname_trimmed() {
+    let mut cfg = ServerConfig::default();
+    ServerSet {
+        nccl_socket_ifname: Some(" eth0 ".into()),
+        ..ServerSet::default()
+    }
+    .apply(&mut cfg);
+    assert_eq!(cfg.nccl_socket_ifname.as_deref(), Some("eth0"));
+}
+
+/// NS.13: a blank value clears the name back to the commented line, as
+/// `--state-dir ""` does.
+#[test]
+fn server_set_apply_blank_nccl_socket_ifname_clears_it() {
+    let mut cfg = ServerConfig {
+        nccl_socket_ifname: Some("eth0".into()),
+        ..Default::default()
+    };
+    ServerSet {
+        nccl_socket_ifname: Some("  ".into()),
+        ..ServerSet::default()
+    }
+    .apply(&mut cfg);
+    assert_eq!(cfg.nccl_socket_ifname, None);
+}
+
+/// NS.15: `server show` prints the row right after `CudaAllreduce:`, and
+/// `lo (default)` when the name is unset.
+#[test]
+fn show_prints_the_nccl_socket_ifname_row_after_cuda_allreduce_as_lo_when_unset() {
+    let show = |cfg: &ServerConfig| {
+        show_lines_for(
+            cfg,
+            server_control::Kind::Manager,
+            server_control::Os::Linux,
+            Path::new(LINUX_INSTANCE_MODELS),
+            Path::new(LINUX_INSTANCE_STATE),
+            false,
+        )
+    };
+    let out = show(&ServerConfig::default());
+    let lines: Vec<&str> = out.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.trim_start().starts_with("NcclSocketIfname:"))
+        .unwrap_or_else(|| panic!("no NcclSocketIfname row:\n{out}"));
+    assert!(
+        lines[at].ends_with("lo (default)"),
+        "unset is not lo (default): {:?}",
+        lines[at]
+    );
+    assert!(
+        lines[at - 1].trim_start().starts_with("CudaAllreduce:"),
+        "the row is not right after CudaAllreduce: {:?}",
+        lines[at - 1]
+    );
+}
+
+/// NS.13: the flag's `--help` line, literal (`--help` is not a strings key).
+#[test]
+fn server_set_nccl_socket_ifname_help_line_is_the_brief_s() {
+    use clap::CommandFactory;
+    let cmd = Cli::command();
+    let set = cmd
+        .find_subcommand("server")
+        .and_then(|s| s.find_subcommand("set"))
+        .expect("pai server set");
+    let arg = set
+        .get_arguments()
+        .find(|a| a.get_id() == "nccl_socket_ifname")
+        .expect("a --nccl-socket-ifname flag");
+    assert_eq!(arg.get_long(), Some("nccl-socket-ifname"));
+    assert_eq!(
+        arg.get_help().map(|h| h.to_string()).as_deref(),
+        Some(
+            "Bootstrap interface of RCCL/NCCL (env NCCL_SOCKET_IFNAME), exported with --cuda-allreduce nccl or default; empty = lo."
+        ),
     );
 }

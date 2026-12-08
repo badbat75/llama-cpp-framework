@@ -162,6 +162,7 @@ fn devices_rides_the_argv_as_one_device_flag() {
 #[test]
 fn server_args_covers_every_config_field() {
     let cfg = ServerConfig {
+        nccl_socket_ifname: None,
         port: Some(9090),
         hostname: Some("0.0.0.0".into()),
         threads: Some(6),
@@ -216,6 +217,8 @@ fn server_args_covers_every_config_field() {
         // which ggml-cuda / ggml-hip read themselves. Asserted in the env
         // test further down.
         cuda_allreduce: _,
+        // launch env only (NCCL_SOCKET_IFNAME), asserted in the env test below.
+        nccl_socket_ifname: _,
         // launch env only (GGML_CUDA_DISABLE_GRAPHS / LLAMA_ATTN_ROT_DISABLE),
         // asserted in the env test further down.
         cuda_disable_graphs: _,
@@ -364,6 +367,28 @@ fn band_off() -> ServerConfig {
     }
 }
 
+/// BRIEF47: the bootstrap interface is a Linux launch export only. Windows
+/// exports no NCCL_SOCKET_IFNAME, under the AllReduce default or under `nccl`.
+/// Runs on a build that is not Linux (`cfg(not(target_os = "linux"))`: Windows and macOS).
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn brief47_nccl_socket_ifname_is_not_exported_on_windows() {
+    for ar in [None, Some("nccl")] {
+        let cfg = ServerConfig {
+            cuda_allreduce: ar.map(str::to_string),
+            nccl_socket_ifname: Some("eth0".to_string()),
+            ..band_off()
+        };
+        assert!(
+            env_vars_no_gtt(&cfg)
+                .iter()
+                .all(|(k, _)| k != "NCCL_SOCKET_IFNAME"),
+            "{ar:?}: {:?}",
+            env_vars_no_gtt(&cfg)
+        );
+    }
+}
+
 /// The launch env without the GTT pair (GT1): `env_vars` exports
 /// `HSA_USERPTR_FOR_PAGED_MEM` and `HSA_SVM_FOR_PAGED_MEM` for every profile
 /// that does not switch them off, so the env tests of the other knobs read
@@ -385,14 +410,67 @@ fn cuda_allreduce_rides_the_env_and_unset_exports_nothing() {
         cuda_allreduce: v.map(str::to_string),
         ..band_off()
     };
+    // Only the AllReduce's own variable: NCCL_SOCKET_IFNAME rides the env too
+    // under `nccl` and unset (brief 47), pinned by its own tests below.
+    let allreduce_env = |cfg: &ServerConfig| {
+        env_vars_no_gtt(cfg)
+            .into_iter()
+            .filter(|(k, _)| k == "GGML_CUDA_ALLREDUCE")
+            .collect::<Vec<_>>()
+    };
     for mode in crate::server_cfg::ALLREDUCE_MODES {
         assert_eq!(
-            env_vars_no_gtt(&with(Some(mode))),
+            allreduce_env(&with(Some(mode))),
             [("GGML_CUDA_ALLREDUCE".to_string(), mode.to_string())]
         );
     }
-    assert!(env_vars_no_gtt(&with(None)).is_empty());
-    assert!(env_vars_no_gtt(&with(Some("butterfly"))).is_empty());
+    assert!(allreduce_env(&with(None)).is_empty());
+    assert!(allreduce_env(&with(Some("butterfly"))).is_empty());
+}
+
+// Brief 47: the bootstrap interface rides the env beside the AllReduce choice
+// that reaches the collective library (`nccl`, or unset: the default, which
+// tries RCCL first on Linux), and it is `lo` when the name is unset.
+#[cfg(target_os = "linux")]
+#[test]
+fn nccl_socket_ifname_is_exported_under_nccl_or_default_and_lo_when_unset() {
+    let with = |ar: Option<&str>, ifname: Option<&str>| ServerConfig {
+        cuda_allreduce: ar.map(str::to_string),
+        nccl_socket_ifname: ifname.map(str::to_string),
+        ..band_off()
+    };
+    let ifname_env = |cfg: &ServerConfig| {
+        env_vars_no_gtt(cfg)
+            .into_iter()
+            .filter(|(k, _)| k == "NCCL_SOCKET_IFNAME")
+            .collect::<Vec<_>>()
+    };
+    let pair = |v: &str| [("NCCL_SOCKET_IFNAME".to_string(), v.to_string())];
+    assert_eq!(ifname_env(&with(Some("nccl"), None)), pair("lo"));
+    assert_eq!(ifname_env(&with(None, None)), pair("lo"));
+    assert_eq!(ifname_env(&with(Some("nccl"), Some("eth0"))), pair("eth0"));
+    assert_eq!(ifname_env(&with(None, Some("eth0"))), pair("eth0"));
+}
+
+// Brief 47: under `internal` and `none` the launch exports no bootstrap
+// interface, even when the name is set (the field is hidden there).
+#[cfg(target_os = "linux")]
+#[test]
+fn nccl_socket_ifname_is_not_exported_under_internal_or_none() {
+    for ar in ["internal", "none"] {
+        let cfg = ServerConfig {
+            cuda_allreduce: Some(ar.to_string()),
+            nccl_socket_ifname: Some("eth0".to_string()),
+            ..band_off()
+        };
+        assert!(
+            env_vars_no_gtt(&cfg)
+                .iter()
+                .all(|(k, _)| k != "NCCL_SOCKET_IFNAME"),
+            "{ar}: {:?}",
+            env_vars_no_gtt(&cfg)
+        );
+    }
 }
 
 /// GT1: the GTT pair is the default. A profile that never names the key,
@@ -450,7 +528,15 @@ fn rocm_host_memory_gtt_exports_both_variables_unless_it_is_false() {
 // presence, so a `=0` would still switch the graphs off.
 #[test]
 fn diagnostic_toggles_export_one_or_nothing() {
-    assert!(env_vars_no_gtt(&band_off()).is_empty());
+    // Only the diagnostic toggles: NCCL_SOCKET_IFNAME rides the env under the
+    // AllReduce default too (brief 47), pinned by its own tests below.
+    let toggles = |cfg: &ServerConfig| {
+        env_vars_no_gtt(cfg)
+            .into_iter()
+            .filter(|(k, _)| k != "NCCL_SOCKET_IFNAME")
+            .collect::<Vec<_>>()
+    };
+    assert!(toggles(&band_off()).is_empty());
     let cfg = ServerConfig {
         cuda_disable_graphs: true,
         attn_rot_disable: true,
@@ -458,7 +544,7 @@ fn diagnostic_toggles_export_one_or_nothing() {
         ..band_off()
     };
     assert_eq!(
-        env_vars_no_gtt(&cfg),
+        toggles(&cfg),
         [
             ("GGML_CUDA_DISABLE_GRAPHS".to_string(), "1".to_string()),
             ("LLAMA_ATTN_ROT_DISABLE".to_string(), "1".to_string()),

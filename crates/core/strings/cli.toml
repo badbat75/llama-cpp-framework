@@ -729,3 +729,8 @@ remove-job-failed = "the file removal failed: {0}"
 remove-account-unusable = "a file removal cannot run as the instance account: the account is missing or is root"
 remove-job-not-started = "the file removal could not be started: {0}"
 remove-job-no-result = "the file removal ended without reporting a result"
+
+# The bootstrap interface of the collective library (brief 47, the
+# NcclSocketIfname key under the AllReduce choice): one interface name, at most
+# the kernel's 15 characters. {0} is the value as it was set.
+nccl-ifname-bad = "{0} is not one interface name: use at most 15 letters, digits, dots, hyphens or underscores, such as lo"

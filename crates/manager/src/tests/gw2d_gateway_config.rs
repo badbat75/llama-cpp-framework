@@ -651,6 +651,38 @@ pub(crate) fn gw2d_a_server_file_save_onto_the_gateways_port_is_refused_phase() 
     );
 }
 
+/// BRIEF47: a server profile save through the manager is refused for a bad
+/// `NcclSocketIfname` (`^lo`) as `Invalid` with `nccl-ifname-bad`. The control:
+/// the same save with `lo` is written.
+pub(crate) fn brief47_a_server_file_with_a_bad_nccl_ifname_is_refused_phase() {
+    let _root = fresh_root();
+    seed_instances();
+    let m = mgr(FakeAuthority::new(true));
+    assert_eq!(
+        m.write_file(
+            &requester(DESKTOP),
+            &format!("server@{SERVER}.ini"),
+            "[Server]\nHostname = localhost\nNcclSocketIfname = lo\n",
+            false,
+        ),
+        Ok(()),
+        "BRIEF47 control: a valid NcclSocketIfname is written"
+    );
+    assert_eq!(
+        m.write_file(
+            &requester(DESKTOP),
+            &format!("server@{SERVER}.ini"),
+            "[Server]\nHostname = localhost\nNcclSocketIfname = ^lo\n",
+            false,
+        ),
+        Err(ManagerError::Invalid(Refusal {
+            key: "nccl-ifname-bad",
+            values: vec!["^lo".into()],
+        })),
+        "BRIEF47: a server file save with NcclSocketIfname = ^lo is refused, nccl-ifname-bad"
+    );
+}
+
 /// A render names its models by the served name, and the pool id is the profile's:
 /// the row's name is the section's, its profile the pool's id.
 pub(crate) fn gw2d_a_named_profile_is_answered_by_its_served_name_and_pool_id_phase() {

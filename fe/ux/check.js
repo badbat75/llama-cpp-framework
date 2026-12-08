@@ -365,6 +365,42 @@ const STATES = [
     ],
   },
   {
+    // Brief 47 (NS.1, NS.3, NS.4): the Bootstrap interface field under the
+    // AllReduce select, shown at `nccl` (stub.py `allreduce`); its label names
+    // the field, which has no `-label` id of its own (Field.tsx: one control).
+    name: 'server-profile-nccl',
+    set: 'session=admin&key=shown&allreduce=nccl',
+    hash: '#/profiles/server/default',
+    expect: [
+      { selector: '#page-heading', text: 'default' },
+      {
+        selector: 'label[for$="-NcclSocketIfname-control"]',
+        text: S['server-nccl-ifname'],
+      },
+    ],
+  },
+  {
+    // Brief 47 (NS.12): a name outside the rule, typed at `nccl`, refused by the
+    // client check with its error under the field; the field, the error and the
+    // Save bar must sit whole at 320 px and 200 % text, with no sideways scroll.
+    name: 'server-profile-nccl-error',
+    set: 'session=admin&key=shown&allreduce=nccl',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
+    opens: [
+      // The Save bar mounts with the first edit (a clean form has none).
+      {
+        fill: '[id$="-NcclSocketIfname-control"]',
+        value: '^enp19s0-longname',
+        then: 'main .save-bar',
+      },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: '[id$="-NcclSocketIfname-error"]',
+      },
+    ],
+  },
+  {
     // Brief 27 R5.12: the Resources card's GPUs fieldset with "Only these GPUs"
     // checked and one saved id (ROCm0 is listed by the node's probe; the saved
     // Gone0 is not, so it is a missing row). `probe=node` answers the probe;
@@ -3986,7 +4022,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&warn=0&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&warn=0&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

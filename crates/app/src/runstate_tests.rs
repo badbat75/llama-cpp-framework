@@ -334,15 +334,15 @@ fn band_off() -> ServerConfig {
 // the pasteable command line; a block that dropped it would run the backend
 // this setting exists to steer away from.
 
-/// The launch env without the GTT pair (GT1): `env_vars` exports
-/// `HSA_USERPTR_FOR_PAGED_MEM` and `HSA_SVM_FOR_PAGED_MEM` for every profile
-/// that does not switch them off, so these env tests of the other knobs read
-/// the env with that pair filtered out. The pair itself is pinned in
-/// `pai_core::launch`.
+/// The launch env of these rocBLAS tests: `env_vars` exports the GTT pair
+/// (GT1) for every profile that does not switch it off, and the bootstrap
+/// interface `NCCL_SOCKET_IFNAME` (brief 47) under the AllReduce default, so
+/// both are filtered out here; each is pinned where it belongs
+/// (`pai_core::launch`).
 fn env_vars_no_gtt(cfg: &ServerConfig) -> Vec<(String, String)> {
     env_vars(cfg)
         .into_iter()
-        .filter(|(k, _)| !k.starts_with("HSA_"))
+        .filter(|(k, _)| !k.starts_with("HSA_") && k != "NCCL_SOCKET_IFNAME")
         .collect()
 }
 

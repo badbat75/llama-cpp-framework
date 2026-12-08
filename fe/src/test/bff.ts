@@ -471,6 +471,15 @@ export const EN: Record<string, string> = {
   'server-rocm-gtt-hint':
     "Puts the memory ROCm takes from system RAM in the graphics driver's GTT pool, so the kernel no longer moves it while llama-server runs. Without this, memory compaction and reclaim can stall the GPU in the middle of a request.\nTurn it off if loading a model fails after this was switched on: GTT memory cannot be swapped out, and GTT is capped near half the RAM, so a large allocation in system memory can fail where it used to succeed.\nChecked = set both variables to 0 (the default); unchecked = don't set them, so ROCm's own defaults apply.\nNo effect on CUDA, Vulkan or Metal builds.\nVariables: HSA_USERPTR_FOR_PAGED_MEM=0, HSA_SVM_FOR_PAGED_MEM=0",
   'server-allreduce': 'Tensor-split AllReduce',
+  // Brief 47: the Bootstrap interface field under the AllReduce select.
+  'server-nccl-ifname': 'Bootstrap interface',
+  'server-nccl-ifname-hint':
+    'The network interface the collective library (RCCL, or NCCL on CUDA) uses to connect the GPUs when the instance starts.\nOn one node every GPU runs in one process, so lo, the loopback interface, always works, even at boot before the network card has an address. A network card with no address yet makes the library fail, and the engine falls back to the internal AllReduce without a warning.\nLeave it empty for lo.\nVariable: NCCL_SOCKET_IFNAME',
+  'server-nccl-ifname-default': 'unset: {0}',
+  'field-error-nccl-ifname':
+    'Enter one interface name, such as lo or eth0: at most 15 letters, digits, dots, hyphens or underscores.',
+  'api-nccl-ifname-bad':
+    '{0} is not one interface name: use at most 15 letters, digits, dots, hyphens or underscores, such as lo.',
   'server-gpu-graphs': 'Disable GPU graphs',
   'server-gpu-graphs-toggle': 'launch kernels one by one',
   'server-kv-rotation': 'KV rotation',

@@ -155,6 +155,17 @@ pub struct ServerConfig {
     /// `none`, so a typo would silently cost the fast path. Hence the closed
     /// list here and `normalize_allreduce` on read.
     pub cuda_allreduce: Option<String>,
+    /// The bootstrap interface the collective library (RCCL on ROCm, NCCL on
+    /// CUDA) connects the GPUs over, exported as `NCCL_SOCKET_IFNAME`: one
+    /// interface name, at most the kernel's 15 characters (`IFNAMSIZ` 16 with
+    /// the NUL), by [`checks::nccl_ifname`]'s rule. Exported beside the
+    /// AllReduce choice that reaches the collective library (`nccl`, or unset:
+    /// on Linux the default tries it first) and never under `internal` or
+    /// `none`, where the library is not used. None = `lo`, the loopback, which
+    /// always works, even at boot before the network card has an address; a
+    /// card with no address yet makes the library fall back to the internal
+    /// AllReduce without a warning.
+    pub nccl_socket_ifname: Option<String>,
     /// Export `GGML_CUDA_DISABLE_GRAPHS=1`: the CUDA and the ROCm backend stop
     /// capturing the decode step into a CUDA / HIP graph and launch every kernel
     /// one by one. A DIAGNOSTIC switch, never a tuning one: it costs decode speed
@@ -482,6 +493,7 @@ fn tags_of(keys: &std::collections::BTreeMap<String, String>) -> Vec<String> {
 /// touching the real config path.
 fn from_keys(keys: &std::collections::BTreeMap<String, String>) -> ServerConfig {
     ServerConfig {
+        nccl_socket_ifname: opt_nonblank(keys.get("NcclSocketIfname").cloned()),
         port: keys.get("Port").and_then(|v| ini::parse_int(v)),
         hostname: opt_nonblank(keys.get("Hostname").cloned()),
         threads: keys.get("Threads").and_then(|v| ini::parse_int(v)),
@@ -616,6 +628,9 @@ pub fn check(cfg: &ServerConfig, cpus: usize) -> Result<(), checks::Refusal> {
             checks::comment_markers(key, v)?;
         }
     }
+    if let Some(v) = &cfg.nccl_socket_ifname {
+        checks::nccl_ifname(v)?;
+    }
     checks::bind_list(cfg.hostname.as_deref().unwrap_or_default())?;
     if let Some(v) = &cfg.devices {
         checks::device_list("Devices", v)?;
@@ -741,6 +756,11 @@ pub fn render_for_os(cfg: &ServerConfig, leave_dirs_unset: bool, windows: bool) 
         cfg.cuda_allreduce.as_deref(),
         "CudaAllreduce",
         "; CudaAllreduce = none  ; AllReduce of split-mode tensor (env GGML_CUDA_ALLREDUCE): nccl|internal|none; commented = the backend decides",
+    );
+    let nccl_socket_ifname_line = str_line_or_hint(
+        cfg.nccl_socket_ifname.as_deref(),
+        "NcclSocketIfname",
+        "; NcclSocketIfname = lo  ; bootstrap interface of RCCL/NCCL (env NCCL_SOCKET_IFNAME), exported with CudaAllreduce = nccl or unset; commented = lo",
     );
     // Off is the state that exports nothing, so it collapses to the hint.
     let cuda_disable_graphs_line = if cfg.cuda_disable_graphs {
@@ -872,6 +892,11 @@ LogVerbosity = {log_verbosity}
 ; the backend. Set it to none for a tensor split that MIXES a CUDA and a ROCm
 ; device: under any other value that model aborts while loading.
 {cuda_allreduce_line}
+; NcclSocketIfname: the bootstrap interface the collective library (RCCL, or
+; NCCL on CUDA) connects the GPUs over (env NCCL_SOCKET_IFNAME), beside the
+; AllReduce choice above. One interface name; lo, the loopback, always works,
+; even at boot before the network card has an address.
+{nccl_socket_ifname_line}
 ; CudaDisableGraphs exports GGML_CUDA_DISABLE_GRAPHS=1: the CUDA and the ROCm
 ; backend launch the decode kernels one by one instead of replaying a graph.
 ; Diagnostic only (decode gets slower): try it when decode crashes or

@@ -601,7 +601,9 @@ Each is one React component, reused by every page.
     The same holds for a field that applies only under some values of the select just above it
     (brief 47: the Bootstrap interface under AllReduce `default` and `nccl`): hidden under the others, value kept and
     saved, shown with no focus move; the select's hint says the field appears (3.2.2), and a check or
-    refusal on it while hidden shows it while the error stands and focuses its own input.
+    refusal on it while hidden shows it and focuses its own input. Once shown so, it stays shown until
+    the select changes or a save succeeds, never on a keystroke: hiding it as the error clears would
+    take the input from under the typing user (brief 47 review: one key dropped the focus to `body`).
   - **Disabled looks different from enabled** (2026-11-17, 02h 163a to 163g): every control with the
     native `disabled` attribute (`input`, `select`, `textarea`, a checkbox or switch, a button) is
     drawn **flat**: background `--surface` (slightly darker than the `--bg` card, so it reads as

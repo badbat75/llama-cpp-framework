@@ -2435,6 +2435,14 @@ fn gw2d_an_address_on_the_gateways_port_is_refused_by_set_instance_address() {
 }
 
 #[test]
+fn brief47_a_server_file_with_a_bad_nccl_ifname_is_refused() {
+    isolated(
+        "tests::brief47_a_server_file_with_a_bad_nccl_ifname_is_refused",
+        crate::tests::gw2d_gateway_config::brief47_a_server_file_with_a_bad_nccl_ifname_is_refused_phase,
+    );
+}
+
+#[test]
 fn gw2d_a_server_file_save_onto_the_gateways_port_is_refused() {
     isolated(
         "tests::gw2d_a_server_file_save_onto_the_gateways_port_is_refused",

@@ -98,6 +98,11 @@ type Draft = {
   RocmHostMemoryGtt: boolean
   RocprofAttach: boolean
   CudaAllreduce: string
+  /** The Bootstrap interface (brief 47): the text when the read gave the key,
+   *  `null` when it gave none: the form shows and saves only keys the read
+   *  gave, the bff's save dropping a key its field list does not name
+   *  (`crates/bff/src/server.rs` `body_to_file`). */
+  NcclSocketIfname: string | null
   CudaDisableGraphs: boolean
   AttnRotDisable: boolean
 }
@@ -126,6 +131,7 @@ const CARD_OF: Record<Key, string> = {
   RocmHostMemoryGtt: 'sdk',
   RocprofAttach: 'sdk',
   CudaAllreduce: 'sdk',
+  NcclSocketIfname: 'sdk',
   CudaDisableGraphs: 'sdk',
   AttnRotDisable: 'sdk',
 }
@@ -191,6 +197,9 @@ function fromValues(v: Keys, d: Keys): Draft {
       v.RocmHostMemoryGtt == null || v.RocmHostMemoryGtt === true,
     RocprofAttach: v.RocprofAttach === true,
     CudaAllreduce: oneOf(v.CudaAllreduce, ['nccl', 'internal', 'none']),
+    NcclSocketIfname: Object.hasOwn(v, 'NcclSocketIfname')
+      ? shown(v.NcclSocketIfname)
+      : null,
     CudaDisableGraphs: v.CudaDisableGraphs === true,
     AttnRotDisable: v.AttnRotDisable === true,
   }
@@ -317,6 +326,11 @@ function toValues(d: Draft): Keys {
     RocmHostMemoryGtt: d.RocmHostMemoryGtt,
     RocprofAttach: d.RocprofAttach,
     CudaAllreduce: d.CudaAllreduce === 'default' ? null : d.CudaAllreduce,
+    // Brief 47: the key goes out only when the read gave it, a null draft
+    // being a read that named no such key.
+    ...(d.NcclSocketIfname === null
+      ? {}
+      : { NcclSocketIfname: folder(d.NcclSocketIfname) }),
     CudaDisableGraphs: d.CudaDisableGraphs,
     AttnRotDisable: d.AttnRotDisable,
   }
@@ -351,6 +365,18 @@ function markersError(text: string, checked: boolean) {
     : undefined
 }
 
+/** The one interface name of brief 47: the kernel's character set and its
+ *  15-character limit, and NCCL's `^`, `=` and `,` refused; the same rule
+ *  stands in pai-core's server check, so the bff and the manager agree. */
+const IFNAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,15}$/
+
+/** The error of a Bootstrap interface name outside the rule, or undefined when
+ *  it passes: blank is the unset it saves as, and always passes. */
+function ifnameError(text: string) {
+  const s = text.trim()
+  return s !== '' && !IFNAME.test(s) ? t('field-error-nccl-ifname') : undefined
+}
+
 /** The client checks of 5.4, failures in DOM order. */
 function checks(d: Draft, limits: unknown): [Key, string][] {
   const all: [Key, string | undefined][] = [
@@ -376,6 +402,10 @@ function checks(d: Draft, limits: unknown): [Key, string][] {
       numberError(d.ModelsMemoryMargin, limits, 'ModelsMemoryMargin'),
     ],
     ['StateDir', markersError(d.StateDir, d.SaveStateOnShutdown)],
+    [
+      'NcclSocketIfname',
+      d.NcclSocketIfname === null ? undefined : ifnameError(d.NcclSocketIfname),
+    ],
   ]
   return all.filter((c): c is [Key, string] => c[1] !== undefined)
 }
@@ -405,6 +435,10 @@ const REFUSALS: RefusalTable = {
         return t('api-client-unresolvable-host', ...args)
       case 'bind-all-with-others':
         return t('api-bind-all-with-others', ...args)
+      // Brief 47: the refusal of a name outside the interface rule
+      // (server_cfg::check); the reply names the field.
+      case 'nccl-ifname-bad':
+        return t('api-nccl-ifname-bad', ...args)
       default:
         return undefined
     }
@@ -424,6 +458,8 @@ const REFUSALS: RefusalTable = {
       case 'client-unresolvable-host':
       case 'bind-all-with-others':
         return 'Hostname'
+      case 'nccl-ifname-bad':
+        return 'NcclSocketIfname'
       default:
         return undefined
     }
@@ -572,6 +608,10 @@ export default function ServerForm({
       setLoaded({ revision: doc.revision, values: loaded.values })
   }
   const { errors, set: setErrors, clear: clearError } = useFieldErrors<Key>()
+  // Brief 47 NS.9 (fe/DESIGN.md): the Bootstrap interface stays shown once a
+  // check or a refusal marked it while the AllReduce select hid it, until the
+  // select changes or a save succeeds, never on a keystroke of its own.
+  const [ifnameRevealed, setIfnameRevealed] = useState(false)
   const [phase, setPhase] = useState<
     | 'idle'
     | 'saving'
@@ -712,6 +752,7 @@ export default function ServerForm({
     setDraft(fromValues(loaded.values, doc.defaults))
     setErrors({})
     setPhase('idle')
+    setIfnameRevealed(false)
   }
 
   async function save() {
@@ -721,6 +762,8 @@ export default function ServerForm({
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         setErrors(Object.fromEntries(failures))
+        if (failures.some(([key]) => key === 'NcclSocketIfname'))
+          setIfnameRevealed(true)
         alerts.setAlert({ text: t('save-invalid') })
       })
       if (failures[0]![0] === 'Devices') {
@@ -741,6 +784,9 @@ export default function ServerForm({
     saving.current = false
     if (answer.kind === 'saved') {
       setLoaded({ revision: answer.revision, values })
+      // NS.9: the save ends the refusal's showing of the Bootstrap interface;
+      // from here the AllReduce select alone decides whether it is shown.
+      setIfnameRevealed(false)
       // What the user typed while it ran is kept (33b).
       setDraft((d) => (d === sent ? fromValues(values, doc.defaults) : d))
       // 26.16, 26.12: the save answers the instances that run a profile naming
@@ -782,7 +828,10 @@ export default function ServerForm({
             : undefined
         flushSync(() => {
           alerts.setAlert({ text: t('save-refused', answer.text) })
-          if (field !== undefined) setErrors({ [field]: answer.text })
+          if (field !== undefined) {
+            setErrors({ [field]: answer.text })
+            if (field === 'NcclSocketIfname') setIfnameRevealed(true)
+          }
         })
         if (field !== undefined) focusField(field)
         return
@@ -1190,8 +1239,32 @@ export default function ServerForm({
               { value: 'none', text: t('option-none') },
             ]}
             value={v.CudaAllreduce}
-            onChange={(s) => edit('CudaAllreduce', s)}
+            onChange={(s) => {
+              setIfnameRevealed(false)
+              edit('CudaAllreduce', s)
+            }}
           />
+          {/* Brief 47: the Bootstrap interface under the AllReduce choice: shown
+              at `nccl` and `default`, hidden under `internal` and `none`, where
+              the typed name stays in the draft; a check or refusal shows it and
+              keeps it shown until the select changes or a save succeeds (NS.9,
+              fe/DESIGN.md), never on a keystroke, which would take the input
+              from under the typing user. */}
+          {v.NcclSocketIfname !== null &&
+            (v.CudaAllreduce === 'nccl' ||
+              v.CudaAllreduce === 'default' ||
+              ifnameRevealed) && (
+              <TextField
+                id={`${fid}-NcclSocketIfname`}
+                changed={isChanged('NcclSocketIfname')}
+                label={t('server-nccl-ifname')}
+                hint={t('server-nccl-ifname-hint')}
+                error={errors.NcclSocketIfname}
+                value={v.NcclSocketIfname}
+                placeholder={t('server-nccl-ifname-default', 'lo')}
+                onChange={(s) => edit('NcclSocketIfname', s)}
+              />
+            )}
           <CheckboxField
             id={`${fid}-CudaDisableGraphs`}
             changed={isChanged('CudaDisableGraphs')}

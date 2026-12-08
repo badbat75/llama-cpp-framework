@@ -178,6 +178,28 @@ pub fn env_vars(cfg: &crate::server_cfg::ServerConfig) -> Vec<(String, String)> 
     {
         env.push(("GGML_CUDA_ALLREDUCE".into(), mode.into()));
     }
+    // NCCL_SOCKET_IFNAME: the bootstrap interface the collective library
+    // connects the GPUs over. Exported beside the AllReduce choice that reaches
+    // the library (`nccl`, or unset: on Linux the default tries it first), and
+    // never under `internal` or `none`, where the library is not used. Unset
+    // names the loopback, `lo`, which always works, even at boot before the
+    // network card has an address (see server_cfg::nccl_socket_ifname). A
+    // Linux launch export only: the collective library does not exist on
+    // Windows, so the export is cfg'd out there.
+    #[cfg(target_os = "linux")]
+    if cfg
+        .cuda_allreduce
+        .as_deref()
+        .and_then(crate::server_cfg::normalize_allreduce)
+        .is_none_or(|mode| mode == "nccl")
+    {
+        env.push((
+            "NCCL_SOCKET_IFNAME".into(),
+            cfg.nccl_socket_ifname
+                .clone()
+                .unwrap_or_else(|| "lo".into()),
+        ));
+    }
     // GGML_CUDA_DISABLE_GRAPHS: ggml tests PRESENCE, not value, so off must
     // export nothing (an `=0` would disable graphs all the same).
     if cfg.cuda_disable_graphs {
