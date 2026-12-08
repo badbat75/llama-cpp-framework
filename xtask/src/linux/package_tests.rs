@@ -2756,3 +2756,106 @@ fn ap4_the_attach_library_is_not_bundled_without_the_register() {
     assert_eq!(got, closure, "no register staged, so no attach library");
     std::fs::remove_dir_all(&dist).unwrap();
 }
+
+// ── AP_SDK: the profiler SDK, dlopened by the register by name ────────
+
+/// A ROCm dist with the profiler SDK as TheRock keeps it: the register, and
+/// `librocprofiler-sdk.so` as the symlink chain the dist ships (unversioned
+/// -> .so.1 -> .so.1.4.2), plus the SDK's ldd closure inside the dist:
+/// amd_comgr at the lib root, libdw in rocm_sysdeps.
+fn sdk_dist(name: &str) -> PathBuf {
+    let dist = scratch(name);
+    put(&dist, "lib/librocprofiler-register.so.0", ELF, 0o755);
+    put(&dist, "lib/librocprofiler-sdk.so.1.4.2", ELF, 0o755);
+    put(&dist, "lib/libamd_comgr.so.3", ELF, 0o755);
+    put(
+        &dist,
+        "lib/rocm_sysdeps/lib/librocm_sysdeps_dw.so.1",
+        ELF,
+        0o755,
+    );
+    std::os::unix::fs::symlink(
+        "librocprofiler-sdk.so.1.4.2",
+        dist.join("lib/librocprofiler-sdk.so.1"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        "librocprofiler-sdk.so.1",
+        dist.join("lib/librocprofiler-sdk.so"),
+    )
+    .unwrap();
+    dist
+}
+
+/// ap_sdk1: with the register staged, the SDK joins the bundle under the
+/// unversioned name the register dlopens first, in the directory the
+/// register's RUNPATH ($ORIGIN) reaches, beside the register, and the SDK's
+/// ldd closure joins too.
+#[test]
+fn ap_sdk1_the_sdk_is_bundled_beside_the_register_with_its_closure() {
+    let dist = sdk_dist("ap_sdk1-sdk");
+    let closure: BTreeSet<(String, String)> = [register_entry(&dist)].into();
+    let comgr = (
+        "libamd_comgr.so.3".to_string(),
+        dist.join("lib/libamd_comgr.so.3").display().to_string(),
+    );
+    let dw = (
+        "librocm_sysdeps_dw.so.1".to_string(),
+        dist.join("lib/rocm_sysdeps/lib/librocm_sysdeps_dw.so.1")
+            .display()
+            .to_string(),
+    );
+    let got = with_dlopened(closure.clone(), |_| vec![comgr.clone(), dw.clone()]);
+
+    assert!(
+        closure.iter().all(|e| got.contains(e)),
+        "the register's own entry is kept: {got:?}"
+    );
+    let sdk = got
+        .iter()
+        .find(|(soname, _)| soname == "librocprofiler-sdk.so")
+        .map(|(_, path)| PathBuf::from(path))
+        .expect("the SDK is bundled under the unversioned name the register dlopens");
+    assert!(
+        got.contains(&comgr) && got.contains(&dw),
+        "the SDK's ldd closure (amd_comgr, libdw) joins the bundle: {got:?}"
+    );
+    let staged_sdk = rocm_stage_path(&dist, &sdk, "librocprofiler-sdk.so");
+    let staged_register = rocm_stage_path(
+        &dist,
+        &dist.join("lib/librocprofiler-register.so.0"),
+        "librocprofiler-register.so.0",
+    );
+    assert_eq!(
+        staged_sdk.to_string_lossy(),
+        format!("{RT_DIR}/librocprofiler-sdk.so"),
+        "staged under the name the register asks for, in the runtime dir the register's RUNPATH reaches"
+    );
+    assert_eq!(
+        staged_sdk.parent(),
+        staged_register.parent(),
+        "beside the register"
+    );
+    std::fs::remove_dir_all(&dist).unwrap();
+}
+
+/// ap_sdk3: a dist without the profiler SDK packages as before: the closure
+/// comes back unchanged. The ldd stub answers a library, so a code that
+/// looked for the SDK without finding it and then read its closure would
+/// grow the bundle and fail here.
+#[test]
+fn ap_sdk3_a_dist_without_the_sdk_adds_nothing() {
+    let dist = scratch("ap_sdk3-no-sdk");
+    put(&dist, "lib/librocprofiler-register.so.0", ELF, 0o755);
+    let closure: BTreeSet<(String, String)> = [register_entry(&dist)].into();
+    let stray = (
+        "libamd_comgr.so.3".to_string(),
+        dist.join("lib/libamd_comgr.so.3").display().to_string(),
+    );
+    let got = with_dlopened(closure.clone(), |_| vec![stray.clone()]);
+    assert_eq!(
+        got, closure,
+        "no SDK on disk, so nothing is added (not even its closure)"
+    );
+    std::fs::remove_dir_all(&dist).unwrap();
+}

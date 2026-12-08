@@ -970,3 +970,45 @@ fn ap2_the_rocprofiler_sdk_text_is_vendored_and_listed() {
 fn ap2_the_rocprofiler_sdk_text_has_its_spdx() {
     assert_eq!(spdx("rocm-rocprofiler-sdk.txt"), Some("MIT"));
 }
+
+/// ap_sdk2: the profiler SDK itself (`librocprofiler-sdk.so`, MIT, the same
+/// ROCm project as the attach library) is named by the table, under its
+/// unversioned name and its versions, not only the -attach library.
+#[test]
+fn ap_sdk2_the_profiler_sdk_has_a_licence() {
+    for file in [
+        "librocprofiler-sdk.so",
+        "librocprofiler-sdk.so.1",
+        "librocprofiler-sdk.so.1.4.2",
+    ] {
+        assert_eq!(
+            origin(file),
+            Some(Origin::Vendored("rocm-rocprofiler-sdk")),
+            "{file} has no licence in the table"
+        );
+    }
+}
+
+/// ap_sdk2: every library of the SDK's ldd closure in the TheRock dist has a
+/// licence, so a package that bundles the closure is not stopped. drm_amdgpu
+/// is named by the libdrm prefix (`rocm_sysdeps_drm`), not by a line of its own.
+#[test]
+fn ap_sdk2_every_library_of_the_sdk_closure_has_a_licence() {
+    for file in [
+        "libamd_comgr.so.3",
+        "librocm_sysdeps_dw.so.1",
+        "librocm_sysdeps_drm.so.2",
+        "librocm_sysdeps_drm_amdgpu.so.1",
+        "librocm_sysdeps_z.so.1",
+        "librocm_sysdeps_zstd.so.1",
+        "librocm_sysdeps_elf.so.1",
+        "librocm_sysdeps_liblzma.so.5",
+        "librocm_sysdeps_bz2.so",
+    ] {
+        assert!(origin(file).is_some(), "{file} has no licence in the table");
+    }
+    assert_eq!(
+        origin("librocm_sysdeps_drm_amdgpu.so.1"),
+        Some(Origin::Vendored("libdrm"))
+    );
+}

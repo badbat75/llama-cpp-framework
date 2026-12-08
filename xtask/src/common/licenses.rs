@@ -81,6 +81,7 @@ const TABLE: &[(&str, Origin)] = &[
         "rocprofiler-sdk-attach",
         Origin::Vendored("rocm-rocprofiler-sdk"),
     ),
+    ("rocprofiler-sdk", Origin::Vendored("rocm-rocprofiler-sdk")),
     ("roctx64", Origin::Vendored("rocm-roctracer")),
     ("rccl", Origin::Vendored("rocm-rccl")),
     ("rocroller", Origin::Vendored("rocm-rocroller")),

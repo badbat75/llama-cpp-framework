@@ -177,19 +177,20 @@ fn rocm_stage_path(hip_root: &Path, path: &Path, soname: &str) -> PathBuf {
 }
 
 /// The register's soname prefix in the ldd closure: the closure entry the
-/// profiler's attach library rides on.
+/// profiler's libraries ride on.
 const ROCPROFILER_REGISTER: &str = "librocprofiler-register";
-/// The name the register dlopens when `ROCP_TOOL_ATTACH=1`: the unversioned
-/// name, which the dist keeps as a symlink chain to the versioned file.
-const ROCPROFILER_ATTACH: &str = "librocprofiler-sdk-attach.so";
+/// The names the register dlopens at attach time (`ROCP_TOOL_ATTACH=1`): the
+/// profiler SDK itself and the attach library, the unversioned names, which
+/// the dist keeps as symlink chains to the versioned files.
+const ROCPROFILER_DLOPENED: [&str; 2] = ["librocprofiler-sdk.so", "librocprofiler-sdk-attach.so"];
 
-/// The attach library joins the closure only with the register in it: no ldd
-/// of any binary shows it, the register opening it at run time, so the
-/// closure loop cannot find it. It joins under the name the register dlopens,
-/// with the bytes of the file behind the dist's symlinks, and `ldd_of`
-/// answers the library's own closure (the dist's rocm_sysdeps libdw among
-/// them), which joins too. A closure without the register, or a dist without
-/// the attach library, adds nothing.
+/// The dlopened profiler libraries join the closure only with the register in
+/// it: no ldd of any binary shows them, the register opening them at run
+/// time, so the closure loop cannot find them. Each joins under the name the
+/// register dlopens, with the bytes of the file behind the dist's symlinks,
+/// and `ldd_of` answers the library's own closure (the dist's rocm_sysdeps
+/// libdw among them), which joins too. A closure without the register, or a
+/// dist without one of the libraries, adds nothing for it.
 fn with_dlopened(
     mut closure: BTreeSet<(String, String)>,
     ldd_of: impl Fn(&Path) -> Vec<(String, String)>,
@@ -201,18 +202,20 @@ fn with_dlopened(
     let Some(register) = register else {
         return closure;
     };
-    // The register sits in the dist's lib/: the attach library is the same
-    // directory's, under the unversioned name.
+    // The register sits in the dist's lib/: the dlopened libraries are the
+    // same directory's, under their unversioned names.
     let Some(dist) = register.parent().and_then(|lib| lib.parent()) else {
         return closure;
     };
-    let link = dist.join("lib").join(ROCPROFILER_ATTACH);
-    if !link.exists() {
-        return closure;
+    for name in ROCPROFILER_DLOPENED {
+        let link = dist.join("lib").join(name);
+        if !link.exists() {
+            continue;
+        }
+        let real = link.canonicalize().unwrap_or(link);
+        closure.insert((name.to_string(), real.display().to_string()));
+        closure.extend(ldd_of(&real));
     }
-    let real = link.canonicalize().unwrap_or(link);
-    closure.insert((ROCPROFILER_ATTACH.to_string(), real.display().to_string()));
-    closure.extend(ldd_of(&real));
     closure
 }
 
@@ -645,10 +648,10 @@ pub fn run(
                 }
             }
         }
-        // The register dlopens the profiler's attach library at run time
-        // (`ROCP_TOOL_ATTACH=1`), a dependency no ldd of any binary shows: it
-        // joins the closure, with its own ldd closure, when the same dist
-        // keeps it.
+        // The register dlopens the profiler's SDK and attach library at run
+        // time (`ROCP_TOOL_ATTACH=1`), dependencies no ldd of any binary
+        // shows: they join the closure, with their own ldd closures, when the
+        // same dist keeps them.
         let closure = with_dlopened(closure, |lib| {
             let Some(ldd) = output(cmd_without_ld_library_path("ldd").arg(lib)) else {
                 return Vec::new();
