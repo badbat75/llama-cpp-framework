@@ -93,6 +93,7 @@ pub const KEYS: &[&str] = &[
     "download-running",
     "download-placed-path-refused",
     "download-child-not-wired",
+    "download-unknown",
     "not-on-this-os",
     "model-profile-file-shared",
     "remove-child-not-wired",
@@ -241,6 +242,7 @@ impl Refusal {
                 strings::fill("download-placed-path-refused", &[&v(0)])
             }
             "download-child-not-wired" => strings::t("download-child-not-wired"),
+            "download-unknown" => strings::fill("download-unknown", &[&v(0)]),
             "not-on-this-os" => strings::t("not-on-this-os"),
             "model-profile-file-shared" => strings::fill("model-profile-file-shared", &[&v(0)]),
             "remove-child-not-wired" => strings::t("remove-child-not-wired"),

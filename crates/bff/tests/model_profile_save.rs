@@ -656,6 +656,15 @@ impl FakeManager {
 }
 
 impl ManagerClient for FakeManager {
+    /// The model file's origin row: none, so the read answers `origin: null`
+    /// (CM6; the origin itself is pinned in `model_profile_origin.rs`).
+    fn model_origin(
+        &self,
+        profile: &str,
+    ) -> Result<Option<pai_core::client::ModelOrigin>, ClientError> {
+        let _ = profile;
+        Ok(None)
+    }
     /// The node's instance profiles, answered from the pool file the test
     /// holds, as the manager's verb reads it. These tests' manager holds no
     /// `instance-profiles.ini`, so the pool is empty and the model profile

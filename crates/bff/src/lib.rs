@@ -3,6 +3,7 @@
 
 pub mod bff;
 mod control;
+mod downloads;
 pub mod hf;
 pub mod hf_account;
 mod instance_pool;
@@ -452,7 +453,7 @@ fn router_with_policy(
     hf: std::sync::Arc<hf::Hf>,
     account: Option<std::sync::Arc<hf_account::Account>>,
 ) -> axum::Router {
-    use axum::extract::Path;
+    use axum::extract::{Path, RawQuery};
     let sessions = session::sessions(auth, clock.clone());
     // The account routes, when the router has an account (M5c). The listing
     // state comes from the caller, shared by the picker's route and the model
@@ -540,14 +541,32 @@ fn router_with_policy(
     };
     let delete_model_profile = {
         let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>, RawQuery(query): RawQuery, headers: axum::http::HeaderMap| {
+            let (connect, sessions) = (connect.clone(), sessions.clone());
+            async move {
+                match query {
+                    None => {
+                        model_profiles::remove(connect, write_timeout, sessions, id, headers).await
+                    }
+                    Some(query) => {
+                        model_profiles::remove_files(
+                            connect,
+                            write_timeout,
+                            sessions,
+                            id,
+                            &query,
+                            headers,
+                        )
+                        .await
+                    }
+                }
+            }
+        }
+    };
+    let linked_files = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
         move |Path(id): Path<String>, headers: axum::http::HeaderMap| {
-            model_profiles::remove(
-                connect.clone(),
-                write_timeout,
-                sessions.clone(),
-                id,
-                headers,
-            )
+            model_profiles::linked_files(connect.clone(), timeout, sessions.clone(), id, headers)
         }
     };
     let rename_model_profile = {
@@ -608,6 +627,10 @@ fn router_with_policy(
             axum::routing::get(read_model_info),
         )
         .route(
+            "/api/profiles/model/{id}/files",
+            axum::routing::get(linked_files),
+        )
+        .route(
             "/api/profiles/model/{id}/name",
             axum::routing::put(rename_model_profile),
         )
@@ -628,6 +651,12 @@ fn router_with_policy(
             sessions.clone(),
         ))
         .merge(instance_pool::routes(
+            connect.clone(),
+            timeout,
+            write_timeout,
+            sessions.clone(),
+        ))
+        .merge(downloads::routes(
             connect.clone(),
             timeout,
             write_timeout,

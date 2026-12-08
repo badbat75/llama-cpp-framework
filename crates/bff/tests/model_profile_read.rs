@@ -353,6 +353,7 @@ fn alpha_document(file: &str, enabled: bool) -> Value {
         "engine": "llama.cpp",
         "engineAvailable": true,
         "enabled": enabled,
+        "origin": null,
         "values": { "model": "C:\\Models\\alpha.gguf", "n-gpu-layers": "99" },
         "projectUrl": "",
         "revision": revision_of(file, ALPHA),
@@ -451,6 +452,15 @@ impl FakeManager {
 }
 
 impl ManagerClient for FakeManager {
+    /// The model file's origin row: none, so the read answers `origin: null`
+    /// (CM6; the origin itself is pinned in `model_profile_origin.rs`).
+    fn model_origin(
+        &self,
+        profile: &str,
+    ) -> Result<Option<pai_core::client::ModelOrigin>, ClientError> {
+        let _ = profile;
+        Ok(None)
+    }
     /// The ids of the instance profiles that list the model profile `model`:
     /// the list's rows and the page's document answer `usedBy` with these,
     /// computed by the bff from the manager's pool (the design's IP4, "Model
@@ -1028,6 +1038,7 @@ async fn the_document_has_the_pinned_fields() {
             "engineAvailable",
             "id",
             "name",
+            "origin",
             "projectUrl",
             "revision",
             "tags",

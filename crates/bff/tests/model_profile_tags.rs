@@ -152,6 +152,15 @@ impl FakeManager {
 }
 
 impl ManagerClient for FakeManager {
+    /// The model file's origin row: none, so the read answers `origin: null`
+    /// (CM6; the origin itself is pinned in `model_profile_origin.rs`).
+    fn model_origin(
+        &self,
+        profile: &str,
+    ) -> Result<Option<pai_core::client::ModelOrigin>, ClientError> {
+        let _ = profile;
+        Ok(None)
+    }
     fn list_instances(&self) -> Result<Vec<String>, ClientError> {
         Ok(vec![])
     }

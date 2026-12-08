@@ -67,8 +67,10 @@ use axum::extract::rejection::BytesRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::client::{
-    Affected, ClientError, ManagerClient, ManagerFile, ModelInfoReply, ModelProfileSource,
+    role_of_word, role_word, Affected, ClientError, DeletedFiles, LinkedFileRow, ManagerClient,
+    ManagerFile, ModelInfoReply, ModelOrigin, ModelProfileSource,
 };
+use pai_core::linked_files::Role;
 use pai_core::{checks, ini, model_tags};
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex};
@@ -609,6 +611,173 @@ pub(crate) async fn remove(
     }
 }
 
+/// `DELETE /api/profiles/model/{id}?files=<roles>` (CM6): the delete of the profile
+/// with the files of the asked roles, `even_if_shared` always false, so a file
+/// another profile still links stops the delete with 409 `model-profile-file-shared`.
+/// The answer is 200 `{running, notConverged, removed, kept, failed, outside}`,
+/// the lists of what the manager's delete reported. `query` is the raw query
+/// text: [`files_query`] takes its roles, and any other parameter is 400
+/// `model-profiles-malformed` with no manager asked. A limit that runs out once
+/// the delete was sent is 504 `client-timeout`, its outcome unknown.
+pub(crate) async fn remove_files(
+    connect: Connect,
+    write_timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    query: &str,
+    headers: HeaderMap,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let Some(roles) = files_query(query) else {
+        return error(StatusCode::BAD_REQUEST, "model-profiles-malformed", &[]);
+    };
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<DeletedFiles, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        if !mine.may_write() {
+            return Err(ClientError::Unavailable);
+        }
+        let deleted = client.delete_model_profile_with_files(&id, &roles, false)?;
+        mine.landed();
+        Ok(deleted)
+    });
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(deleted))) => axum::Json(deleted_json(&deleted)).into_response(),
+        Ok(Ok(Err(failure))) => delete_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => timeout_answer(
+            state.timed_out(),
+            error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]),
+        ),
+        Ok(Err(_)) => error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The roles of a `files` query: exactly one parameter, `files`, of one or more
+/// different words, each `model`, `mmproj` or `draft`. Anything else is `None`.
+fn files_query(query: &str) -> Option<Vec<Role>> {
+    let words = query.strip_prefix("files=")?;
+    if words.contains('&') {
+        return None;
+    }
+    let mut roles: Vec<Role> = Vec::new();
+    for word in words.split(',') {
+        let role = role_of_word(word)?;
+        if roles.contains(&role) {
+            return None;
+        }
+        roles.push(role);
+    }
+    Some(roles)
+}
+
+/// The answer of a delete with files: what the manager removed, kept, failed and
+/// left outside. The affected lists are empty: a profile no instance lists is
+/// deleted, so no running instance is named.
+fn deleted_json(deleted: &DeletedFiles) -> Value {
+    let outcome = &deleted.outcome;
+    json!({
+        "running": [],
+        "notConverged": [],
+        "removed": outcome
+            .removed
+            .iter()
+            .map(|(path, size)| json!({ "path": path.display().to_string(), "size": size }))
+            .collect::<Vec<_>>(),
+        "kept": outcome
+            .kept
+            .iter()
+            .map(|(path, used_by)| json!({ "path": path, "usedBy": used_by }))
+            .collect::<Vec<_>>(),
+        "failed": outcome
+            .failed
+            .iter()
+            .map(|(path, _)| json!({ "path": path.display().to_string() }))
+            .collect::<Vec<_>>(),
+        "outside": deleted.outside,
+    })
+}
+
+/// `GET /api/profiles/model/{id}/files` (CM6): the files a model profile links that
+/// exist, in the role order model, mmproj, draft, read as the signed-in user with
+/// the read's limit. An unknown profile is 404 `no-model-profile-named`; the
+/// manager's other keyed refusals (on Windows `not-on-this-os`) are 422, and the
+/// rest is [`read_answer`]'s.
+pub(crate) async fn linked_files(
+    connect: Connect,
+    timeout: Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+) -> Response {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let user = identity.user;
+    let outcome = tokio::time::timeout(
+        timeout,
+        tokio::task::spawn_blocking(move || -> Result<Vec<LinkedFileRow>, ClientError> {
+            let client = connect(Some(user.as_str()))?;
+            client.linked_files(&id)
+        }),
+    )
+    .await;
+    match outcome {
+        Ok(Ok(Err(ClientError::Invalid(refusal)))) => {
+            let args = refusal
+                .values
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            let status = match refusal.key {
+                "no-model-profile-named" => StatusCode::NOT_FOUND,
+                _ => StatusCode::UNPROCESSABLE_ENTITY,
+            };
+            keyed(status, refusal.key, &args)
+        }
+        other => read_answer(&sessions, &session, other, |rows| {
+            axum::Json(linked_files_json(rows)).into_response()
+        }),
+    }
+}
+
+/// The files answer: `{"files"}` in the role order, each row's role word, its
+/// first path, its shard count, its bytes, the other profiles that use it and
+/// whether the delete may take it.
+fn linked_files_json(mut rows: Vec<LinkedFileRow>) -> Value {
+    rows.sort_by_key(|row| match row.file.role {
+        Role::Model => 0,
+        Role::Mmproj => 1,
+        Role::Draft => 2,
+    });
+    let files: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "role": role_word(row.file.role),
+                "path": row.file.path.display().to_string(),
+                "shards": row.file.files.len(),
+                "size": row.file.size,
+                "usedBy": row.file.used_by,
+                "deletable": row.deletable,
+            })
+        })
+        .collect();
+    json!({ "files": files })
+}
+
+/// The `origin` of a profile's model file as the read carries it (CM6):
+/// `{repo, tag, commit}`, or `null` when the file has no row.
+fn origin_json(origin: Option<ModelOrigin>) -> Value {
+    match origin {
+        Some(origin) => json!({ "repo": origin.repo, "tag": origin.tag, "commit": origin.commit }),
+        None => Value::Null,
+    }
+}
+
 /// What a create asks for: the new model profile's name and the source the
 /// manager writes it from. `id` is the name of a create by id; a create by name
 /// (V1bc) has none, the manager draws its id.
@@ -763,7 +932,7 @@ fn delete_failure(
             keyed(
                 match refusal.key {
                     "no-model-profile-named" => StatusCode::NOT_FOUND,
-                    "model-profile-assigned" => StatusCode::CONFLICT,
+                    "model-profile-assigned" | "model-profile-file-shared" => StatusCode::CONFLICT,
                     _ => StatusCode::UNPROCESSABLE_ENTITY,
                 },
                 refusal.key,
@@ -832,6 +1001,15 @@ pub(crate) async fn read(
             };
             document["usedBy"] = json!(client.used_by(&name)?);
             document["tags"] = json!(tags_in(&client.read_file(MODEL_TAGS)?, &name));
+            // The origin is a fact beside the document: a refusal that names no
+            // origin (`not-on-this-os`, `no-model-profile-named`) or a manager
+            // without the verb leaves the page its document, with `null`. A
+            // refusal of the user and a manager that is gone still fail the read.
+            document["origin"] = match client.model_origin(&name) {
+                Ok(origin) => origin_json(origin),
+                Err(ClientError::Invalid(_) | ClientError::Other(_)) => Value::Null,
+                Err(failure) => return Err(failure),
+            };
             Ok(Some(document))
         },
         Option::is_some,

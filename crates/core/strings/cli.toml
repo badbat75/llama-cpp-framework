@@ -757,3 +757,8 @@ adopt-cache-cleanup-failed = "the cache adoption placed its files but could not 
 # (ARCHITECTURE.md, decision 6; CM4): a write holds no download key, the model
 # is downloaded to the node first. {0} is the key the section holds.
 model-profile-download-key = "`{0}` is a download key: download the model to the node first, then name its file with `model`"
+
+# The manager's cancel and discard of a download job (CM6, ARCHITECTURE.md "An
+# instance serves only its own model profiles"): a job the manager no longer
+# holds. {0} is the job id the verb was asked about.
+download-unknown = "no download job named {0}: it was dropped or the manager was restarted"

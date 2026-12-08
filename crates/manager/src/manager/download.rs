@@ -251,6 +251,16 @@ fn placed_path_refused(path: &Path) -> ManagerError {
     })
 }
 
+/// The refusal of a cancel or discard of a job the manager no longer holds
+/// (CM6): the keyed `download-unknown` naming the job, so the bff answers its
+/// 404 rather than a transport failure.
+fn unknown_job(job: &str) -> ManagerError {
+    ManagerError::Invalid(pai_core::checks::Refusal {
+        key: "download-unknown",
+        values: vec![job.to_string()],
+    })
+}
+
 /// Whether every path the child reported is a regular file below one of
 /// ModelsDir's four subfolders (decision 4: the manager checks every path
 /// before any profile names it): every component of the path under ModelsDir
@@ -667,9 +677,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// `CancelDownloadAs` (CM3): stops a running job; the partial is kept, so a
-    /// retry resumes from it. An unknown job is [`std::io::ErrorKind::NotFound`];
-    /// a stopped job answers nothing. On Windows the verb answers
-    /// `not-on-this-os`.
+    /// retry resumes from it. An unknown job is refused `download-unknown`
+    /// naming it (CM6); a stopped job answers nothing. On Windows the verb
+    /// answers `not-on-this-os`.
     pub fn cancel_download<W: AsRequester>(&self, who: &W, job: &str) -> Result<(), ManagerError> {
         #[cfg(windows)]
         {
@@ -684,7 +694,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let found = jobs
                 .iter()
                 .find(|j| j.inner.id == job)
-                .ok_or(ManagerError::Io(std::io::ErrorKind::NotFound))?;
+                .ok_or_else(|| unknown_job(job))?;
             if found.is_running() {
                 found.cancel_now();
             }
@@ -696,8 +706,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// folder under ModelsDir, decision 2: a profile exists only after its job
     /// succeeded and the job removed its staging then, so what is left belongs
     /// to the failed or cancelled jobs). A running job refuses `download-running`;
-    /// an unknown job is [`std::io::ErrorKind::NotFound`]. On Windows the verb
-    /// answers `not-on-this-os`.
+    /// an unknown job is refused `download-unknown` naming it (CM6). On Windows
+    /// the verb answers `not-on-this-os`.
     pub fn discard_download<W: AsRequester>(&self, who: &W, job: &str) -> Result<(), ManagerError> {
         #[cfg(windows)]
         {
@@ -713,7 +723,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 let found = jobs
                     .iter()
                     .find(|j| j.inner.id == job)
-                    .ok_or(ManagerError::Io(std::io::ErrorKind::NotFound))?;
+                    .ok_or_else(|| unknown_job(job))?;
                 if found.is_running() {
                     return Err(ManagerError::Invalid(pai_core::checks::Refusal {
                         key: "download-running",
