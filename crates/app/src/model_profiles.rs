@@ -1517,6 +1517,18 @@ pub(crate) fn validate_for_save(model_profile: &ModelProfile) -> io::Result<()> 
         &model_profile.hf_repo,
     )
     .map_err(refused)?;
+    // CM4 (decision 6): a save holds no download key, refused before the
+    // marker rules read the free text of one. `model-url` and `docker-repo`
+    // name a model to the engine but are no field of this schema
+    // (`checks::model_profile_source`), so a save never sees one.
+    checks::download_key(|key| match key {
+        "hf-repo" => Some(model_profile.hf_repo.clone()),
+        "hf-repo-draft" => Some(model_profile.hf_repo_draft.clone()),
+        "mmproj-url" => Some(model_profile.mmproj_url.clone()),
+        "hf-file" => Some(model_profile.hf_file.clone()),
+        _ => None,
+    })
+    .map_err(refused)?;
     for (field, value) in [
         ("model", &model_profile.model),
         ("hf-repo", &model_profile.hf_repo),
@@ -2358,12 +2370,8 @@ pub(crate) fn model_profile_checks_every_backend_e2e() {
 
 /// E2E phase (an isolated test of `tests/mod.rs`): a model profile
 /// created from a Hugging Face pick (`hf-repo` with the picker's quant tag,
-/// `hf-file`, no `model`) survives a save on every backend: load it, save it
-/// unchanged, and the file still holds both keys with their values. The save
-/// replaces the whole section with `render_section`, so a key the struct does
-/// not carry is dropped from the file, and the round trip of an hf-only profile
-/// writes NO `model` key at all: a blank `model =` beside `hf-repo` reads back
-/// as a second source, which the web's save rule refuses (M3b review D1).
+/// `hf-file`, no `model`) is refused by a save on every backend (CM4, decision 6:
+/// a download key is in no save), and the file keeps the section unchanged.
 #[cfg(test)]
 pub(crate) fn hf_keys_survive_a_save_e2e() {
     use crate::paths;
@@ -2386,31 +2394,18 @@ pub(crate) fn hf_keys_survive_a_save_e2e() {
                 .into_iter()
                 .find(|p| p.id == "hf-made")
                 .expect("the hf section loads");
-            save(&p).unwrap_or_else(|e| panic!("{name}: save of an hf section: {e}"));
+            // CM4 (decision 6): a save holding a download key is refused, and the
+            // file keeps the section as it was.
+            let refused = save(&p).expect_err(name);
+            assert!(
+                refused.to_string().contains("download the model"),
+                "{name}: the save of an hf section is refused: {refused}"
+            );
             let written = files
                 .read(ConfigFile::Models)
                 .expect("read")
                 .expect("written");
-            let section = ini::parse_sections(&written)
-                .into_iter()
-                .find(|s| s.id == "hf-made")
-                .expect("the section is still there");
-            assert_eq!(
-                section.keys.get("hf-repo").map(String::as_str),
-                Some("o/r:Q4_K_M"),
-                "{name}: the save dropped hf-repo"
-            );
-            assert_eq!(
-                section.keys.get("hf-file").map(String::as_str),
-                Some("x-Q4_K_M.gguf"),
-                "{name}: the save dropped hf-file"
-            );
-            assert!(
-                !section.keys.contains_key("model"),
-                "{name}: the round trip of an hf-only profile wrote a model key \
-                 beside hf-repo, which reads back as a second source (M3b review D1): \
-                 {written}"
-            );
+            assert_eq!(written, fixture, "{name}: a refused save writes nothing");
         });
     }
 }

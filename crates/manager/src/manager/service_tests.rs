@@ -3666,13 +3666,16 @@ pub(crate) fn manager_model_file_check_e2e() {
         make("big-00002-of-00003.gguf");
     }
 
-    // ── `hf-repo`, `model-url`, `docker-repo`: that file is not the node's ─
+    // ── `hf-repo`, `model-url`, `docker-repo`: refused on a save (CM4, decision 6) ─
     {
-        // The engine fills `model` from the hub (`--hf-repo`) or replaces it
-        // with a file it fetches itself (`--model-url`, `--docker-repo`:
-        // llama.cpp `common/arg.cpp` 427-441 and 480-535 in v1.0.0). The file
-        // the model profile names is therefore not on the node at save time,
-        // so a model profile carrying any of the three keys is not checked.
+        // A download key is in no save the manager writes: a model profile holding
+        // one is refused with `model-profile-download-key`, whether its `model`
+        // file is there or not, and nothing is written. The keyed refusal answers
+        // before the model file is looked at.
+        let key_of = |answer: Result<(), ManagerError>| match answer {
+            Err(ManagerError::Invalid(r)) => r.key,
+            _ => "other",
+        };
         let base = format!("[base]\nmodel = {}\n", path("ok.gguf"));
         pool_files(&base, "");
         in_effect(&[
@@ -3686,34 +3689,20 @@ pub(crate) fn manager_model_file_check_e2e() {
         ];
 
         for (id, key, value) in fetches {
-            // Its `model` file is there: the key adds no file to look for.
-            let with = format!(
-                "{base}\n[{id}]\nmodel = {}\n{key} = {value}\n",
-                path("ok.gguf")
-            );
-            assert_eq!(
-                m.write_file(&desktop, "models.ini", &with, false),
-                Ok(()),
-                "`{key}` with its `model` file there lands"
-            );
-            assert_eq!(text_of("models.ini"), with, "and the save landed: {key}");
-
-            // Its `model` file is not there: the engine is the one putting it
-            // there, so the check looks at nothing and the save lands.
-            let with = format!(
-                "{base}\n[{id}]\nmodel = {}\n{key} = {value}\n",
-                path(&format!("{id}-gone.gguf"))
-            );
-            assert_eq!(
-                m.write_file(&desktop, "models.ini", &with, false),
-                Ok(()),
-                "`{key}` with a `model` that is not there is not checked: the engine fetches that file"
-            );
-            assert_eq!(text_of("models.ini"), with, "and the save landed: {key}");
+            // Its `model` file is there, and it is not.
+            for file in ["ok.gguf".to_string(), format!("{id}-gone.gguf")] {
+                let with = format!("{base}\n[{id}]\nmodel = {}\n{key} = {value}\n", path(&file));
+                assert_eq!(
+                    key_of(m.write_file(&desktop, "models.ini", &with, false)),
+                    "model-profile-download-key",
+                    "`{key}` with its `model` file {file} is refused"
+                );
+                assert_eq!(text_of("models.ini"), base, "and nothing is written: {key}");
+            }
         }
 
-        // The skip is the keyed model profile's own: another one in the same
-        // save, with none of the three keys, is checked as always.
+        // A save holding `hf-repo` is refused as a whole, the `[plain]` section beside
+        // it with a file that is not there included, and no file moves.
         let with = format!(
             "{base}\n[hf]\nmodel = {}\nhf-repo = theos/Big-8B-Q4\n\n[plain]\nmodel = {}\n",
             path("hf-gone.gguf"),
@@ -3721,23 +3710,21 @@ pub(crate) fn manager_model_file_check_e2e() {
         );
         let before = snapshot(&WATCH);
         let answer = m.write_file(&desktop, "models.ini", &with, false);
-        assert!(
-            named(&answer, "plain", "default", &path("plain-gone.gguf")),
-            "`[hf]` is skipped, `[plain]` beside it is refused: {answer:?}"
+        assert_eq!(
+            key_of(answer),
+            "model-profile-download-key",
+            "`[hf]` holds a download key: the save is refused before `[plain]` is judged"
         );
         kept(&before);
 
-        // A model profile with `hf-repo` and no `model` at all names the file
-        // the engine downloads, so it names no file of the node: the `model`
-        // rule accepts the fetch key and the save lands.
+        // `hf-repo` alone is refused too: the download key, not the `model` rule, answers.
         let with = format!("{base}\n[repo]\nhf-repo = theos/Big-8B-Q4\n");
-        let answer = m.write_file(&desktop, "models.ini", &with, false);
         assert_eq!(
-            answer,
-            Ok(()),
-            "`hf-repo` alone is a model the node downloads, refused by no check"
+            key_of(m.write_file(&desktop, "models.ini", &with, false)),
+            "model-profile-download-key",
+            "`hf-repo` alone names the model the node downloads, and no save writes it"
         );
-        assert_eq!(text_of("models.ini"), with, "and the save landed");
+        assert_eq!(text_of("models.ini"), base, "and nothing is written");
     }
 
     // ── A model profile save: only where it is in effect ──────────────────
@@ -4725,12 +4712,15 @@ pub(crate) fn manager_memory_check_e2e() {
         pool_files("", "");
         in_effect(&[("default", &["qwen", "hf", "notes"])]);
         let m = manager_on(FakeGpus::new(&[("CUDA0", small)]));
-        // The engine fills a `hf-repo` model itself: not judged.
+        // CM4 (decision 6): a save holding `hf-repo` is refused before anything is
+        // measured, so no measurement judges it.
         let fetch = "[hf]\nmodel = /models/never-fetched.gguf\nhf-repo = theos/Big-8B-Q4\n";
-        assert_eq!(
-            m.write_file(&desktop, "models.ini", fetch, false),
-            Ok(()),
-            "a model profile with `hf-repo` names no file of the node, and is not measured"
+        assert!(
+            matches!(
+                m.write_file(&desktop, "models.ini", fetch, false),
+                Err(ManagerError::Invalid(ref r)) if r.key == "model-profile-download-key"
+            ),
+            "a model profile with `hf-repo` is refused: a download key in a save"
         );
 
         // A `model` that is not a GGUF has no shape to measure: not judged,
@@ -14575,29 +14565,33 @@ pub(crate) fn manager_model_profile_create_e2e() {
             );
         }
 
-        // The Hugging Face pick: the two lines, sorted, and `hf-repo` alone.
+        // CM4 (decision 6): the Hugging Face pick is no save the manager writes. A
+        // create holding `hf-repo` is refused with the download-key refusal, and
+        // writes nothing, whether a file rides beside it or not.
         assert_eq!(
             m.create_model_profile(
                 &desktop,
                 "hf-pair",
                 "",
                 &vals(&[("hf-file", "m-Q8_0.gguf"), ("hf-repo", "org/model")])
-            ),
-            Ok(()),
-            "the pick of `GET api/hf/files`: a repository and the file inside it"
+            )
+            .map_err(|e| match e {
+                ManagerError::Invalid(r) => r.key,
+                _ => "other",
+            }),
+            Err("model-profile-download-key"),
+            "the pick of `GET api/hf/files` is refused: a download key"
         );
-        want = format!("{want}[hf-pair]\nhf-file = m-Q8_0.gguf\nhf-repo = org/model\n");
+        assert_eq!(text_of("models.ini"), want, "a refused pick writes no line");
         assert_eq!(
-            text_of("models.ini"),
-            want,
-            "the two lines sorted by key, whatever order the call sent them in"
+            m.create_model_profile(&desktop, "hf-only", "", &vals(&[("hf-repo", "org/other")]))
+                .map_err(|e| match e {
+                    ManagerError::Invalid(r) => r.key,
+                    _ => "other",
+                }),
+            Err("model-profile-download-key"),
+            "`hf-repo` alone is refused too: rule 6 refuses the download key in any write"
         );
-        assert_eq!(
-            m.create_model_profile(&desktop, "hf-only", "", &vals(&[("hf-repo", "org/other")])),
-            Ok(()),
-            "`hf-repo` alone names the model the node downloads: the `model` rule accepts it"
-        );
-        want = format!("{want}[hf-only]\nhf-repo = org/other\n");
         assert_eq!(text_of("models.ini"), want);
         assert_eq!(
             m.create_model_profile(
@@ -14621,9 +14615,9 @@ pub(crate) fn manager_model_profile_create_e2e() {
             vec![
                 r#"action="create_model_profile" target="x" caller=":1.42" principal=- outcome=ok"#
                     .to_string(),
-                r#"action="create_model_profile" target="hf-pair" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="hf-pair" caller=":1.42" principal=- outcome="Invalid""#
                     .to_string(),
-                r#"action="create_model_profile" target="hf-only" caller=":1.42" principal=- outcome=ok"#
+                r#"action="create_model_profile" target="hf-only" caller=":1.42" principal=- outcome="Invalid""#
                     .to_string(),
                 r#"action="create_model_profile" target="nofile" caller=":1.42" principal=- outcome=ok"#
                     .to_string(),

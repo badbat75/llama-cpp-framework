@@ -2,6 +2,9 @@
 //! repo", (b)): the manager binds a model profile's `mmproj-url` to its derived
 //! `mmproj` on both write paths, `write_file` of `models.ini` and
 //! `create_model_profile`. A bad pair is refused before any byte is written.
+//! CM4 (decision 6): `mmproj-url` is a download key, so every write holding it is
+//! refused with `model-profile-download-key` before the pair is judged; the
+//! `no-mmproj` cases, which hold no URL, still reach the projector rules.
 //!
 //! The phase redirects the data root and runs as an isolated test (`mod.rs`).
 
@@ -12,7 +15,7 @@ use crate::manager::service::{write_gguf_kv, Caller, Manager, ManagerError, Unit
 use std::path::PathBuf;
 
 const POOL: &str = "models.ini";
-const KEY: &str = "model-profile-bad-projector-url";
+const KEY: &str = "model-profile-download-key";
 const URL: &str = "https://huggingface.co/org/repo/resolve/main/mmproj-F16.gguf";
 
 fn manager() -> Manager<FakeService, FakeAuthority, FakeResolver> {
@@ -25,15 +28,16 @@ fn manager() -> Manager<FakeService, FakeAuthority, FakeResolver> {
         .with_gpus(FakeGpus::new(&[("CUDA0", 400_000)]))
 }
 
-/// A refusal of the projector rule, whatever its values.
-fn bad_projector(answer: &Result<(), ManagerError>) -> bool {
+/// A refusal of the download-key rule (CM4), whatever its values.
+fn download_key(answer: &Result<(), ManagerError>) -> bool {
     matches!(answer, Err(ManagerError::Invalid(r)) if r.key == KEY)
 }
 
-/// E2E phase: K1 (b). `mmproj-url` must come with exactly the `mmproj` the
-/// manager derives, `<node models dir>/mmprojs/<org>/<repo>/<file>`; a URL
-/// alone, a wrong `mmproj`, a URL off huggingface.co, and `no-mmproj = true`
-/// beside a projector are refused, nothing written. The good pair lands.
+/// E2E phase: K1 (b). A save or a create holding `mmproj-url` is refused with the
+/// download-key refusal (CM4, decision 6), whatever its `mmproj`: a URL alone, a
+/// wrong `mmproj`, a URL off huggingface.co, and the derived pair. `no-mmproj =
+/// true` beside a projector still reaches the projector rules, and `no-mmproj =
+/// true` alone lands; nothing is written by a refused write.
 pub(crate) fn k1_projector_binding_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
@@ -69,7 +73,7 @@ pub(crate) fn k1_projector_binding_e2e() {
     let before = read();
     let answer = write(&format!("mmproj-url = {URL}\n"));
     assert!(
-        bad_projector(&answer),
+        download_key(&answer),
         "K1 1: a projector URL with no derived mmproj is refused as {KEY}: {answer:?}"
     );
     assert_eq!(read(), before, "K1 1: nothing is written");
@@ -77,7 +81,7 @@ pub(crate) fn k1_projector_binding_e2e() {
     // ── 2. A `mmproj` other than the derived path is refused beside the URL.
     let answer = write(&format!("mmproj-url = {URL}\nmmproj = {model}\n"));
     assert!(
-        bad_projector(&answer),
+        download_key(&answer),
         "K1 2: a mmproj that is not the derived path is refused: {answer:?}"
     );
     assert_eq!(read(), before, "K1 2: nothing is written");
@@ -86,42 +90,40 @@ pub(crate) fn k1_projector_binding_e2e() {
     let off = URL.replace("huggingface.co", "evil.example");
     let answer = write(&format!("mmproj-url = {off}\nmmproj = {derived}\n"));
     assert!(
-        bad_projector(&answer),
+        download_key(&answer),
         "K1 3: a URL that is not huggingface.co is refused: {answer:?}"
     );
     assert_eq!(read(), before, "K1 3: nothing is written");
 
-    // ── 4. `no-mmproj = true` beside a projector is refused (either one).
-    for (lines, value) in [
-        (
-            format!("no-mmproj = true\nmmproj = {derived}\n"),
-            derived.as_str(),
-        ),
-        (format!("no-mmproj = true\nmmproj-url = {URL}\n"), URL),
-    ] {
-        let answer = write(&lines);
-        assert!(
-            matches!(
-                &answer,
-                Err(ManagerError::Invalid(r))
-                    if r.key == "model-profile-projector-off" && r.values == [value]
-            ),
-            "K1 4: no-mmproj = true beside a projector is refused as \
-             model-profile-projector-off naming the projector: {lines:?} gave {answer:?}"
-        );
-        assert_eq!(read(), before, "K1 4: nothing is written for {lines:?}");
-    }
-
-    // ── 5. The good pair lands, the file naming the derived `mmproj`.
-    assert_eq!(
-        write(&format!("mmproj-url = {URL}\nmmproj = {derived}\n")),
-        Ok(()),
-        "K1 5: a URL with its derived mmproj lands"
-    );
+    // ── 4. `no-mmproj = true` beside a projector is refused (the projector named).
+    let lines = format!("no-mmproj = true\nmmproj = {derived}\n");
+    let answer = write(&lines);
     assert!(
-        read().is_some_and(|t| t.contains(&format!("mmproj = {derived}"))),
-        "K1 5: the pair is written"
+        matches!(
+            &answer,
+            Err(ManagerError::Invalid(r))
+                if r.key == "model-profile-projector-off" && r.values == [derived.as_str()]
+        ),
+        "K1 4: no-mmproj = true beside a projector is refused as \
+         model-profile-projector-off naming the projector: {lines:?} gave {answer:?}"
     );
+    assert_eq!(read(), before, "K1 4: nothing is written for {lines:?}");
+    // ── 4b. `no-mmproj = true` beside a URL: the download key answers.
+    let answer = write(&format!("no-mmproj = true\nmmproj-url = {URL}\n"));
+    assert!(
+        download_key(&answer),
+        "K1 4b: a URL beside no-mmproj is refused as a download key: {answer:?}"
+    );
+    assert_eq!(read(), before, "K1 4b: nothing is written");
+
+    // ── 5. The derived pair is refused too: the URL is a download key (CM4), so
+    // the pair no longer lands from a save.
+    let answer = write(&format!("mmproj-url = {URL}\nmmproj = {derived}\n"));
+    assert!(
+        download_key(&answer),
+        "K1 5: a URL with its derived mmproj is refused as a download key: {answer:?}"
+    );
+    assert_eq!(read(), before, "K1 5: nothing is written");
 
     // ── 6. `no-mmproj = true` alone lands: no projector is named.
     assert_eq!(
@@ -149,7 +151,7 @@ pub(crate) fn k1_projector_binding_e2e() {
         &values(&[("model", model.as_str()), ("mmproj-url", URL)]),
     );
     assert!(
-        bad_projector(&answer),
+        download_key(&answer),
         "K1 7: CreateModelProfile refuses a projector URL with no derived mmproj: {answer:?}"
     );
     let answer = m.create_model_profile(
@@ -162,10 +164,9 @@ pub(crate) fn k1_projector_binding_e2e() {
             ("mmproj", derived.as_str()),
         ]),
     );
-    assert_eq!(
-        answer,
-        Ok(()),
-        "K1 7: CreateModelProfile writes the good pair"
+    assert!(
+        download_key(&answer),
+        "K1 7: CreateModelProfile refuses the good pair as a download key: {answer:?}"
     );
 }
 
@@ -220,7 +221,7 @@ pub(crate) fn k1_projector_stale_pair_e2e() {
         false,
     );
     assert!(
-        bad_projector(&answer),
+        download_key(&answer),
         "K1 A2: a change of the stale section is refused as {KEY}: {answer:?}"
     );
     assert_eq!(

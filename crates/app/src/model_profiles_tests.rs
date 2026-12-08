@@ -478,8 +478,6 @@ fn save_validation_rejects_comment_markers_in_free_text_fields() {
     let clean = ModelProfile {
         id: "m".into(),
         model: r"C:\models\m.gguf".into(),
-        hf_repo: "org/repo:Q4_K_M".into(),
-        hf_file: "repo-Q4_K_M.gguf".into(),
         mmproj: r"C:\models\m-mmproj.gguf".into(),
         model_draft: r"C:\models\mtps\m-mtp.gguf".into(),
         chat_template_kwargs: r#"{"enable_thinking":true}"#.into(),
@@ -492,10 +490,6 @@ fn save_validation_rejects_comment_markers_in_free_text_fields() {
 
     for (field, hostile) in [
         ("model", r"C:\Models #1\m.gguf"),
-        // The Hugging Face pick: a repository and a file name, free text
-        // like a path, so the same rule runs on both.
-        ("hf-repo", "org/model#q8"),
-        ("hf-file", "model #1.gguf"),
         ("mmproj", r"C:\a;b\m-mmproj.gguf"),
         ("model-draft", r"C:\models\m #mtp.gguf"),
         // Legal inside a JSON string, fatal to the INI reader.
@@ -525,6 +519,21 @@ fn save_validation_rejects_comment_markers_in_free_text_fields() {
         }
         let err = validate_for_save(&p).expect_err(field);
         assert!(err.to_string().contains(field), "error names the field");
+    }
+    // CM4 (decision 6): the Hugging Face pick is a download key, refused by the
+    // download-key rule before the marker rule reads its free text.
+    for (field, hostile) in [("hf-repo", "org/model#q8"), ("hf-file", "model #1.gguf")] {
+        let mut p = clean.clone();
+        if field == "hf-repo" {
+            p.hf_repo = hostile.into();
+        } else {
+            p.hf_file = hostile.into();
+        }
+        let err = validate_for_save(&p).expect_err(field);
+        assert!(
+            err.to_string().contains("download the model"),
+            "{field} is refused with the download-key refusal: {err}"
+        );
     }
 }
 
@@ -742,10 +751,6 @@ fn full_model_profile() -> ModelProfile {
         id: "full".into(),
         name: "full".into(),
         model: r"E:\m\model.gguf".into(),
-        // The other source, as the web's picker writes it: the repository
-        // with the quant tag after `:`, and the file inside it.
-        hf_repo: "org/repo:Q4_K_M".into(),
-        hf_file: "repo-Q4_K_M.gguf".into(),
         // A `#` fragment and a `;`: a key's value would lose both to the
         // inline-comment rule, a comment line keeps them.
         project_url: "https://huggingface.co/org/repo?a=1;b=2#files".into(),
@@ -754,17 +759,13 @@ fn full_model_profile() -> ModelProfile {
         load_on_startup: true,
         mmproj: r"E:\mmprojs\clip.gguf".into(),
         // Set on purpose: the round-trip must read `true` back, the one value
-        // the render writes. A projector URL with it is refused by the manager;
-        // this fixture only pins the render.
+        // the render writes.
         no_mmproj: true,
-        // A projector URL of a repository: the text is clean (no `#` or `;`).
-        mmproj_url: "https://huggingface.co/org/repo/resolve/main/clip-F16.gguf".into(),
         mmproj_offload: Some(false),
         mmproj_device: "ROCm1".into(),
         image_min_tokens: Some(1024),
         image_max_tokens: Some(2048),
         model_draft: r"E:\dflashs\model-dflash.gguf".into(),
-        hf_repo_draft: "org/draft-repo:Q4_K_M".into(),
         spec_type: "draft-dflash".into(),
         spec_draft_n_max: Some(15),
         spec_draft_p_min: Some(0.35),
@@ -860,6 +861,7 @@ fn full_model_profile() -> ModelProfile {
         chat_template_kwargs: r#"{"enable_thinking":true}"#.into(),
         // Some(false): the one value that changes the launch.
         prefill_assistant: Some(false),
+        ..Default::default()
     }
 }
 
@@ -872,7 +874,14 @@ fn full_model_profile() -> ModelProfile {
 // makes the render hold every key the writer can emit.
 #[test]
 fn web_key_lists_are_exactly_what_render_section_writes() {
-    let section = ini::parse_sections(&render_section(&full_model_profile()))
+    // The download keys (CM4, decision 6) are no save's values, so the full
+    // fixture lacks them; this render still writes them, the lists' union needs them.
+    let mut full = full_model_profile();
+    full.hf_repo = "org/repo:Q4_K_M".into();
+    full.hf_file = "repo-Q4_K_M.gguf".into();
+    full.mmproj_url = "https://huggingface.co/org/repo/resolve/main/clip-F16.gguf".into();
+    full.hf_repo_draft = "org/draft-repo:Q4_K_M".into();
+    let section = ini::parse_sections(&render_section(&full))
         .first()
         .cloned()
         .expect("the rendered section of the full preset");
@@ -1459,8 +1468,8 @@ fn a_model_profile_needs_a_model_at_the_save() {
 }
 
 /// A section the web wrote from a Hugging Face pick: `hf-repo` (with the
-/// picker's quant tag) and `hf-file`, no `model`. The save accepts it: one
-/// source, `model` or `hf-repo`, the rule of
+/// picker's quant tag) and `hf-file`, no `model`. The source rule counts it as
+/// one source, `model` or `hf-repo`, the rule of
 /// `checks::model_profile_has_model` (a `FETCH_KEYS` line names the model
 /// with no file of the node).
 #[test]
@@ -1471,7 +1480,13 @@ fn a_hf_repo_is_a_model_source_at_the_save() {
             .cloned()
             .expect("the fixture section");
     let p = ModelProfile::from_section(&section);
-    assert!(validate_for_save(&p).is_ok(), "hf-repo is a source");
+    // CM4 (decision 6): a Hugging Face pick is a download key, so the source rule
+    // refuses it and the save refuses it with the same keyed refusal.
+    let source = checks::model_profile_source(&p.id, &p.model, &p.hf_repo)
+        .expect_err("the source rule refuses a download key");
+    assert_eq!(source.key, "model-profile-download-key");
+    let err = validate_for_save(&p).expect_err("the save refuses a download key");
+    assert!(err.to_string().contains("download the model"), "{err}");
 }
 
 /// Every integer key the Models tab's form holds to a range

@@ -51,14 +51,19 @@
 //! StartDownload(s repo, s file, as sidecars, s name) -> s  (the drawn id)
 //! StartDownloadAs(s principal, s repo, s file, as sidecars, s name)
 //!                                   (the same reply)
-//! Downloads() -> a(ssstts)  (job, state word, bytes done, bytes total, the
+//! Downloads() -> a(sssttssss)  (job, state word, bytes done, bytes total, the
 //!                            profile a done job created, the error of a
-//!                            failed one: each empty when unset)
+//!                            failed one: each empty when unset, then the
+//!                            profile name and the repository the job asked
+//!                            for)
 //! DownloadsAs(s principal)           (the same reply)
 //! CancelDownload(s job)
 //! CancelDownloadAs(s principal, s job)
 //! DiscardDownload(s job)
 //! DiscardDownloadAs(s principal, s job)
+//! ModelOrigin(s profile) -> (b found, s repo, s tag, s commit, as sidecars)
+//!   (found false: the profile's model file has no origin row)
+//! ModelOriginAs(s principal, s profile)   (the same reply)
 //! Instances() -> a(sssqasasssss)  (id, engine, server profile, port, profile
 //!                                   tags, instance tags, label, instance
 //!                                   profile, hostname, display: each empty
@@ -91,9 +96,9 @@ use super::{
     node_settings_refused, role_of_word, role_word, Affected, ApiKeyInfo, ClientError,
     DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig, InstanceInfo, InstanceProfileInfo,
     InstanceState, LinkedFileRow, ManagerClient, ManagerFile, ManagerVersion, ModelFacts,
-    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
-    NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo,
-    TensorRow,
+    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin, ModelProfileSource, NodeDevices,
+    NodeInfoReply, NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason,
+    ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -205,11 +210,13 @@ type DeletedFilesBusRow = (
 );
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error)`, the whole list one `a(ssstts)`. `state` is
-/// the word `download_state_of_word` reads back (`running`, `done`, `failed`,
-/// `cancelled`); the bus has no null, so a row with no profile or no error
-/// carries the empty string, which the client reads as none.
-type DownloadBusRow = (String, String, u64, u64, String, String);
+/// t total, s profile, s error, s name, s repo)`, the whole list one
+/// `a(sssttssss)`. `state` is the word `download_state_of_word` reads back
+/// (`running`, `done`, `failed`, `cancelled`); the bus has no null, so a row
+/// with no profile or no error carries the empty string, which the client
+/// reads as none. `name` and `repo` (CM6m 1) are the profile name and the
+/// repository the job asked for.
+type DownloadBusRow = (String, String, u64, u64, String, String, String, String);
 
 /// The manager's client over one D-Bus connection.
 pub struct DbusClient {
@@ -1150,15 +1157,16 @@ impl ManagerClient for DbusClient {
         Ok(id)
     }
     fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
-        // `a(ssstts)`: the job, the state's word, the bytes done and the
+        // `a(sssttssss)`: the job, the state's word, the bytes done and the
         // total, the profile a done job created and the error of a failed
-        // one. A state word this protocol does not know is no answer.
+        // one, the profile name and the repository the job asked for (CM6m 1).
+        // A state word this protocol does not know is no answer.
         let rows: Vec<DownloadBusRow> = match self.acting() {
             Some(principal) => body(self.call("DownloadsAs", &(principal,))?)?,
             None => body(self.call("Downloads", &())?)?,
         };
         let mut jobs = Vec::with_capacity(rows.len());
-        for (job, state, done, total, profile, error) in rows {
+        for (job, state, done, total, profile, error, name, repo) in rows {
             let Some(state) = download_state_of_word(&state) else {
                 return Err(ClientError::Other(format!(
                     "the state `{state}` is not one this protocol knows"
@@ -1166,6 +1174,8 @@ impl ManagerClient for DbusClient {
             };
             jobs.push(DownloadJob {
                 job,
+                name,
+                repo,
                 state,
                 done,
                 total,
@@ -1188,6 +1198,21 @@ impl ManagerClient for DbusClient {
             None => self.call("DiscardDownload", &(job,)),
         }
         .map(|_| ())
+    }
+    fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {
+        // `(b found, s repo, s tag, s commit, as sidecars)`: `found` false is
+        // the file with no origin row (the bus has no null, CM6m 4).
+        let row: (bool, String, String, String, Vec<String>) = match self.acting() {
+            Some(principal) => body(self.call("ModelOriginAs", &(principal, profile))?)?,
+            None => body(self.call("ModelOrigin", &(profile,))?)?,
+        };
+        let (found, repo, tag, commit, sidecars) = row;
+        Ok(found.then_some(ModelOrigin {
+            repo,
+            tag,
+            commit,
+            sidecars,
+        }))
     }
     fn authenticate(&self, user: &str, password: &str) -> Result<(bool, bool), ClientError> {
         body(self.call("Authenticate", &(user, password))?)

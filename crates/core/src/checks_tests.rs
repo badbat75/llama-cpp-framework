@@ -832,13 +832,16 @@ fn a_model_profile_must_name_its_model() {
 /// web"): the web's create offers the Hugging Face pick, whose section has
 /// no file of the node. `hf-file` names the file inside `hf-repo` and is no
 /// model of its own.
+///
+/// CM4 (decision 6): a save holding `hf-repo`, `model-url` or `docker-repo` is
+/// refused with `model-profile-download-key`; the model rule passes them first.
 #[test]
 fn a_model_profile_may_name_a_fetch_key_instead_of_its_model() {
     for key in ["hf-repo", "model-url", "docker-repo"] {
         assert_eq!(
-            model_profiles(&format!("[m]\n{key} = a/b\n")),
-            Ok(()),
-            "{key} names the model the node downloads"
+            model_profiles(&format!("[m]\n{key} = a/b\n")).map_err(|r| r.key),
+            Err("model-profile-download-key"),
+            "{key} names the model the node downloads, and no save writes it"
         );
     }
     for key in ["hf-file", "n-gpu-layers", "chat-template-kwargs"] {
@@ -857,19 +860,19 @@ fn a_model_profile_may_name_a_fetch_key_instead_of_its_model() {
             );
         }
     }
-    // The pair, as the file pick of `GET api/hf/files` writes it.
+    // The pair, as the file pick of `GET api/hf/files` writes it: refused by rule 6.
     assert_eq!(
-        model_profiles("[m]\nhf-repo = a/b\nhf-file = m-Q8_0.gguf\n"),
-        Ok(())
+        model_profiles("[m]\nhf-repo = a/b\nhf-file = m-Q8_0.gguf\n").map_err(|r| r.key),
+        Err("model-profile-download-key")
     );
 }
 
 /// `hf-repo` and `hf-file` carry a repository and a file name as free text,
 /// like `model`: a `;` or `#` in one is cut as an inline comment on reload,
-/// by the manager and by llama-server alike, so the marker rule runs on
-/// them (they join the model profile free-text keys).
+/// by the manager and by llama-server alike. CM4 (decision 6): no save writes
+/// them, so the download-key refusal answers first, before the marker rule.
 #[test]
-fn hf_repo_and_hf_file_take_no_comment_marker() {
+fn hf_repo_and_hf_file_are_refused_before_the_marker_rule() {
     for (field, hostile) in [
         ("hf-repo", "org/model#q8"),
         ("hf-repo", "org/model;q8"),
@@ -882,8 +885,8 @@ fn hf_repo_and_hf_file_take_no_comment_marker() {
             format!("[m]\nhf-repo = org/model\n{field} = {hostile}\n")
         };
         assert_eq!(
-            model_profiles(&text),
-            Err(refusal("comment-markers", &[field])),
+            model_profiles(&text).map_err(|r| r.key),
+            Err("model-profile-download-key"),
             "{field} = {hostile:?}"
         );
     }
@@ -909,15 +912,17 @@ fn k1_the_draft_and_projector_keys_are_on_the_web_and_stay() {
     }
 }
 
-/// 38 K.5: `hf-repo-draft` takes no comment marker.
+/// 38 K.5: `hf-repo-draft` takes no comment marker. CM4 (decision 6): a save
+/// holding it is refused with the download-key refusal first.
 #[test]
-fn k5_hf_repo_draft_takes_no_comment_marker() {
+fn k5_hf_repo_draft_is_refused_before_the_marker_rule() {
     for hostile in ["org/d#q8", "org/d;q8"] {
         assert_eq!(
             model_profiles(&format!(
                 "[m]\nmodel = /m.gguf\nhf-repo-draft = {hostile}\n"
-            )),
-            Err(refusal("comment-markers", &["hf-repo-draft"])),
+            ))
+            .map_err(|r| r.key),
+            Err("model-profile-download-key"),
             "{hostile:?}"
         );
     }
@@ -3171,15 +3176,17 @@ fn k1_spec_type_is_the_web_s_key_now() {
 }
 
 /// `mmproj-url` is free text: a `#` or a `;` would be cut as an inline comment
-/// on reload, so a URL that carries one is refused like `mmproj`.
+/// on reload. CM4 (decision 6): it is a download key, so a save holding it is
+/// refused with the download-key refusal first, before the marker rule.
 #[test]
-fn k1_mmproj_url_takes_no_comment_marker() {
+fn k1_mmproj_url_is_refused_before_the_marker_rule() {
     assert_eq!(
         model_profiles(&section(
             "m",
             "mmproj-url = https://huggingface.co/a/b/resolve/main/x.gguf#x\n"
-        )),
-        Err(refusal("comment-markers", &["mmproj-url"])),
+        ))
+        .map_err(|r| r.key),
+        Err("model-profile-download-key"),
     );
 }
 
@@ -3323,7 +3330,7 @@ fn k1_a_projector_off_alias_is_refused_as_no_mmproj_is() {
 /// A URL that is not exactly the shape `resolve_url` builds is refused as the
 /// bad pair, whatever `mmproj` says: http, another host, a port, userinfo, a
 /// query. A fragment is no case here: the reader takes `#` as a comment, which
-/// the comment-markers rule refuses (`k1_mmproj_url_takes_no_comment_marker`).
+/// the comment-markers rule refuses (`k1_mmproj_url_is_refused_before_the_marker_rule`, for the marker in a save).
 #[test]
 fn k1_a_projector_url_off_the_shape_is_a_bad_pair() {
     let derived = k1_derived();
@@ -3546,4 +3553,56 @@ fn dw1_models_dir_not_writable_names_the_folder_and_the_account() {
     assert!(text.contains("private-ai"), "account missing: {text:?}");
     assert!(!text.contains("{0}") && !text.contains("{3}"), "{text:?}");
     assert!(!text.contains('\u{2014}'), "em-dash in {text:?}");
+}
+
+// ── CM4: no download key in a model profile write (ARCHITECTURE.md, "An instance serves only its own model profiles", decision 6) ──
+
+/// The keys rule 6 refuses on a write: `DOWNLOAD_KEYS` and `hf-file`.
+fn cm4_refused_keys() -> Vec<&'static str> {
+    DOWNLOAD_KEYS.iter().copied().chain(["hf-file"]).collect()
+}
+
+/// The save path: `models.ini` as a save writes it (`models_file`). A new section
+/// holding a download key is refused with `model-profile-download-key`, whatever
+/// the key; the section keeps its `model` line so no other rule answers first.
+#[test]
+fn cm4_1_a_saved_section_holding_a_download_key_is_refused() {
+    for key in cm4_refused_keys() {
+        let text = format!("[m]\nmodel = /models/m.gguf\n{key} = org/repo:Q4\n");
+        let refusal = models_file(&text, "", "", None).expect_err(key);
+        assert_eq!(refusal.key, "model-profile-download-key", "{key}");
+    }
+}
+
+/// The save path's clean case: a section without a download key passes (a day-one
+/// guard, green before CM4 and after).
+#[test]
+fn cm4_2_a_saved_section_without_a_download_key_passes() {
+    let text = "[m]\nmodel = /models/m.gguf\nn-gpu-layers = 10\n";
+    assert_eq!(models_file(text, "", "", None), Ok(()));
+}
+
+/// The Hugging Face create path: `ModelProfileSource::Hf` reaches the source rule
+/// as `hf_repo` (`model_profile_source`), so a create from a repository is refused.
+#[test]
+fn cm4_3_a_hugging_face_create_is_refused_by_the_source_rule() {
+    let refusal = model_profile_source("m", "", "org/repo:Q4").expect_err("hf create");
+    assert_eq!(refusal.key, "model-profile-download-key");
+}
+
+/// The entry save and the create's values: `model_profile_values` judges every
+/// value of a section the save or the entry sends, so each download key (and
+/// `hf-file`) is refused there with `model-profile-download-key`.
+#[test]
+fn cm4_4_a_value_set_holding_a_download_key_is_refused() {
+    for key in cm4_refused_keys() {
+        let sent = [(key, "org/repo:Q4"), ("model", "/models/m.gguf")];
+        let get = |k: &str| {
+            sent.iter()
+                .find(|(s, _)| *s == k)
+                .map(|(_, v)| v.to_string())
+        };
+        let refusal = model_profile_values(get).expect_err(key);
+        assert_eq!(refusal.key, "model-profile-download-key", "{key}");
+    }
 }

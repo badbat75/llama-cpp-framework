@@ -12,6 +12,8 @@
 
 #![cfg_attr(windows, allow(dead_code))]
 
+#[cfg(target_os = "linux")]
+use crate::manager::download::origin_section;
 use crate::manager::download::{ChildResult, DownloadChild, DownloadRequest};
 use crate::manager::remove_files::RemoveChild;
 use crate::manager::service::fakes::{
@@ -491,5 +493,78 @@ pub(crate) fn cm3_wire_windows_not_on_this_os() {
                 .unwrap_err()
         ),
         "not-on-this-os"
+    );
+}
+
+/// CM6m over D-Bus (one round trip for the new fields): a Downloads row names the profile asked
+/// and the repository, and the origin of a profile's model file reads back.
+#[cfg(target_os = "linux")]
+pub(crate) fn cm6m_wire_dbus_name_repo_and_origin() {
+    const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let gate = Gate::default();
+    let c = core(Some(gate), false);
+    let (_bff_server, bff) = serve_dbus(&c, BFF);
+    let alice = bff.acting_for("alice");
+    let job = alice
+        .start_download("org/repo", "Model-Q8_0.gguf", &[], "qwen-test")
+        .expect("StartDownloadAs as alice");
+    let listed = bff
+        .downloads()
+        .expect("DownloadsAs")
+        .into_iter()
+        .find(|j| j.job == job)
+        .expect("CM6m wire: the started job is listed");
+    assert_eq!(
+        listed.name, "qwen-test",
+        "CM6m wire: the row carries the profile name asked for"
+    );
+    assert_eq!(
+        listed.repo, "org/repo",
+        "CM6m wire: the row carries the repository asked for"
+    );
+    bff.cancel_download(&job)
+        .expect("CancelDownloadAs of the running job");
+    wait_for("the job stops", || {
+        bff.downloads()
+            .map(|r| r[0].state != DownloadState::Running)
+            .unwrap_or(false)
+    });
+
+    let models = PathBuf::from(c.models_dir());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    let model_rel = "models/org/repo/Model-Q8_0.gguf";
+    std::fs::write(
+        sys.join("models.ini"),
+        format!("[1ffa699d]\nmodel = {}\n", models.join(model_rel).display()),
+    )
+    .expect("pool");
+    std::fs::write(
+        sys.join("model-origins.ini"),
+        origin_section(
+            model_rel,
+            "org/repo",
+            "Q8_0",
+            COMMIT,
+            &["mmproj".to_string()],
+        ),
+    )
+    .expect("origins");
+    let origin = alice
+        .model_origin("1ffa699d")
+        .expect("CM6m wire: the origin read answers as alice")
+        .expect("CM6m wire: the profile's origin is read back, not none");
+    assert_eq!(
+        origin.repo, "org/repo",
+        "CM6m wire: the origin's repository"
+    );
+    assert_eq!(origin.tag, "Q8_0", "CM6m wire: the origin's tag");
+    assert_eq!(origin.commit, COMMIT, "CM6m wire: the origin's commit");
+    assert_eq!(
+        origin.sidecars,
+        vec!["mmproj".to_string()],
+        "CM6m wire: the origin's sidecars"
     );
 }

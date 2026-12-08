@@ -1281,7 +1281,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 6,
+            protocol: 7,
         })),
         "the version this manager answers"
     );
@@ -2469,38 +2469,39 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
         0o644,
         "the mode of the pool file a create writes: readable by the instance"
     );
+    // CM4 (decision 6): a Hugging Face pick is a download key, refused on a create
+    // over this transport; nothing is written, the pool unchanged.
+    let before = pool_text();
+    let refused_key = |answer: Result<(), ClientError>| match answer {
+        Err(ClientError::Invalid(refusal)) => refusal.key,
+        _ => "other",
+    };
     assert_eq!(
-        client.create_model_profile(
+        refused_key(client.create_model_profile(
             "bus-hf",
             &ModelProfileSource::Hf {
                 repo: "org/repo".into(),
                 file: Some("Q4_K_M.gguf".into()),
             }
-        ),
-        Ok(()),
-        "a profile of a Hugging Face pick with a file"
+        )),
+        "model-profile-download-key",
+        "a profile of a Hugging Face pick with a file is refused"
     );
     assert_eq!(
-        client.create_model_profile(
+        refused_key(client.create_model_profile(
             "bus-repo",
             &ModelProfileSource::Hf {
                 repo: "org/other".into(),
                 file: None,
             }
-        ),
-        Ok(()),
-        "a profile of a repository with no file named"
+        )),
+        "model-profile-download-key",
+        "a profile of a repository with no file named is refused"
     );
     assert_eq!(
-        section(&pool_text(), "bus-hf"),
-        "[bus-hf]\nhf-file = Q4_K_M.gguf\nhf-repo = org/repo\n",
-        "the pick's two keys, sorted: {}",
-        pool_text()
-    );
-    assert_eq!(
-        section(&pool_text(), "bus-repo"),
-        "[bus-repo]\nhf-repo = org/other\n",
-        "a repository alone is one key, and no `model`: {}",
+        pool_text(),
+        before,
+        "a refused pick writes no section: {}",
         pool_text()
     );
 
@@ -2561,6 +2562,15 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
         renders_before,
         "no create joined an entry, so no instance's render moved"
     );
+
+    // The name `bus-hf` must be taken for its row: a profile from a model file (CM4:
+    // the Hugging Face create above is refused, so it takes no name).
+    client
+        .create_model_profile(
+            "bus-hf",
+            &ModelProfileSource::Model("/m/bus-hf.gguf".into()),
+        )
+        .expect("the name taken by a model profile");
 
     // ── Every rule's refusal, decoded by the client ────────────────────────
     for (id, source, want, why) in [
@@ -2660,7 +2670,7 @@ pub(crate) fn manager_dbus_client_model_profiles_e2e() {
     );
     assert_eq!(
         asked(&c),
-        vec![(alice.clone(), Action::Configure); 16],
+        vec![(alice.clone(), Action::Configure); 17],
         "every verb asked configure of the sender, once per call"
     );
     assert_eq!(

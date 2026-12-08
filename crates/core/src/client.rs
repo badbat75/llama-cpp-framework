@@ -493,10 +493,24 @@ pub enum DownloadState {
     Cancelled,
 }
 
+/// The origin of a profile's model file (CM6m 4): the repository, the tag and
+/// the commit its download fetched, and the sidecar kinds it took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelOrigin {
+    pub repo: String,
+    pub tag: String,
+    pub commit: String,
+    pub sidecars: Vec<String>,
+}
+
 /// One row of the download jobs list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadJob {
     pub job: String,
+    /// CM6m 1: the profile name the job asked for.
+    pub name: String,
+    /// CM6m 1: the repository the job asked for.
+    pub repo: String,
     pub state: DownloadState,
     pub done: u64,
     pub total: u64,
@@ -1385,6 +1399,19 @@ pub trait ManagerClient {
     fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
         Err(ClientError::Other(
             "this transport of the manager has no Downloads".into(),
+        ))
+    }
+    /// `ModelOriginAs` (CM6m 4): the origin row of profile `profile`'s model
+    /// file, `None` when the file has no row. An id the pool names no section
+    /// of is an error. Guarded as `configure` is.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {
+        let _ = profile;
+        Err(ClientError::Other(
+            "this transport of the manager has no ModelOrigin".into(),
         ))
     }
     /// `CancelDownloadAs` (CM3): stops a running job, its partial kept, so a

@@ -608,16 +608,26 @@ async fn create_a_clone_answers_201_and_the_stub_received_the_source() {
 }
 
 /// The three sources: a `model` file, a Hugging Face repository with its
-/// file, and a repository alone. Each answers 201 `{"id"}` and the stub
-/// received the pick's keys.
+/// file, and a repository alone. The `model` file answers 201 `{"id"}`. CM4
+/// (decision 6): a Hugging Face pick is a download key, and the manager refuses
+/// it on a create (`model-profile-download-key`); the bff forwards the pick and
+/// relays that refusal, 422 with the key. CM6 rewrites this flow (the job).
 #[tokio::test]
-async fn create_from_a_pick_answers_201_with_the_pick_s_keys() {
+async fn create_from_a_pick_is_forwarded_and_the_manager_refusal_relayed() {
+    let app = app_for(Fixture::default());
+    let (reply, cookie) = app
+        .create(json!({"id": "new", "values": {"model": "/m/x.gguf"}}))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "model: {}", reply.body);
+    assert_eq!(reply.json(), json!({"id": "new"}), "model: {}", reply.body);
+    assert_eq!(
+        app.calls(),
+        vec!["create new from= values=model=/m/x.gguf".to_string()],
+        "model: the call"
+    );
+    app.session_of(&cookie).await.assert_signed_in_as("alice");
+
     for (case, body, call) in [
-        (
-            "model",
-            json!({"id": "new", "values": {"model": "/m/x.gguf"}}),
-            "create new from= values=model=/m/x.gguf",
-        ),
         (
             "hf-repo and hf-file",
             json!({"id": "new", "values": {"hf-repo": "r", "hf-file": "f.gguf"}}),
@@ -629,10 +639,23 @@ async fn create_from_a_pick_answers_201_with_the_pick_s_keys() {
             "create new from= values=hf-repo=r",
         ),
     ] {
-        let app = app_for(Fixture::default());
+        let app = app_for(Fixture {
+            create: Err(refusal("model-profile-download-key", &[])),
+            ..Fixture::default()
+        });
         let (reply, cookie) = app.create(body).await;
-        assert_eq!(reply.status, StatusCode::CREATED, "{case}: {}", reply.body);
-        assert_eq!(reply.json(), json!({"id": "new"}), "{case}: {}", reply.body);
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{case}: {}",
+            reply.body
+        );
+        assert_eq!(
+            reply.json()["key"],
+            json!("model-profile-download-key"),
+            "{case}: {}",
+            reply.body
+        );
         assert_eq!(app.calls(), vec![call.to_string()], "{case}: the call");
         app.session_of(&cookie).await.assert_signed_in_as("alice");
     }
@@ -647,17 +670,30 @@ async fn create_trims_spaces_and_tabs_off_the_values() {
         .create(json!({"id": "new", "values": {"model": " \t/m/x.gguf\t "}}))
         .await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(
+        app.calls(),
+        vec!["create new from= values=model=/m/x.gguf".to_string()],
+        "the trimmed model reached the manager"
+    );
+    // CM4 (decision 6): the padded pick is trimmed and forwarded; the manager
+    // refuses its download key, and the refusal is relayed.
+    let app = app_for(Fixture {
+        create: Err(refusal("model-profile-download-key", &[])),
+        ..Fixture::default()
+    });
     let (reply, _) = app
         .create(json!({"id": "two", "values": {"hf-repo": " r ", "hf-file": "\tf "}}))
         .await;
-    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.body
+    );
     assert_eq!(
         app.calls(),
-        vec![
-            "create new from= values=model=/m/x.gguf".to_string(),
-            "create two from= values=hf-repo=r,hf-file=f".to_string(),
-        ],
-        "the trimmed values reached the manager"
+        vec!["create two from= values=hf-repo=r,hf-file=f".to_string()],
+        "the trimmed pick reached the manager"
     );
 }
 

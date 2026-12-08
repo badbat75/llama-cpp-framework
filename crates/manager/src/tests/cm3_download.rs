@@ -8,7 +8,8 @@
 #![cfg_attr(windows, allow(dead_code))]
 
 use crate::manager::download::{
-    ChildResult, DownloadChild, DownloadRequest, DownloadRow, JobState, MODEL_ORIGINS_FILE,
+    origin_section, ChildResult, DownloadChild, DownloadRequest, DownloadRow, JobState,
+    ModelOrigin, MODEL_ORIGINS_FILE,
 };
 use crate::manager::service::fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
 use crate::manager::service::{Caller, Manager, ManagerError};
@@ -653,5 +654,206 @@ pub(crate) fn cm3_14_a_request_with_a_newline_or_bracket_is_refused_at_start() {
     assert!(
         !h.sys.join(MODEL_ORIGINS_FILE).exists(),
         "CM3 14: model-origins.ini is not written"
+    );
+}
+
+// ── CM6m: the four manager changes brief 48 needs (fe/briefs/48, section 4) ──
+
+/// The profile the origin phases seed.
+const ORIGIN_PROFILE: &str = "1ffa699d";
+
+/// E2E phase: CM6m 1. Each Downloads row names the profile the job asked for and the
+/// repository it asked.
+pub(crate) fn cm6m_1_a_row_carries_the_name_and_the_repository_asked() {
+    let h = harness(Plan {
+        gated: true,
+        ..model_only()
+    });
+    let job = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6m 1: the job starts");
+    wait_for("the job running", || {
+        row(&h, &job).state == JobState::Running
+    });
+    let listed = row(&h, &job);
+    assert_eq!(
+        listed.name, "qwen4",
+        "CM6m 1: the row names the profile asked for"
+    );
+    assert_eq!(
+        listed.repo, REPO,
+        "CM6m 1: the row names the repository asked for"
+    );
+    h.release.send(()).expect("release the child");
+    wait_for("the job done", || row(&h, &job).state == JobState::Done);
+}
+
+/// E2E phase: CM6m 2. A start naming a profile the pool already holds is refused
+/// `model-profile-name-taken [name]` before the child runs: no job, no transfer.
+pub(crate) fn cm6m_2_a_start_refuses_a_taken_name_before_the_child_runs() {
+    let h = harness(model_only());
+    std::fs::write(
+        h.sys.join("models.ini"),
+        format!(
+            "[{ORIGIN_PROFILE}]\n{} = qwen4\nmodel = /models/other.gguf\n",
+            pai_core::profile_ids::MODEL_NAME_KEY
+        ),
+    )
+    .expect("pool");
+    let started = h.mgr.start_download(&alice(), request(&[]));
+    assert!(
+        matches!(&started, Err(ManagerError::Invalid(r))
+            if r.key == "model-profile-name-taken" && r.values == vec!["qwen4".to_string()]),
+        "CM6m 2: a start with a name another profile holds is refused model-profile-name-taken [qwen4]: {started:?}"
+    );
+    assert_eq!(
+        h.calls.load(Ordering::SeqCst),
+        0,
+        "CM6m 2: the refused start runs no child"
+    );
+    assert!(
+        h.mgr
+            .downloads(&alice())
+            .expect("the list answers")
+            .is_empty(),
+        "CM6m 2: the refused start registers no job"
+    );
+}
+
+/// E2E phase: CM6m 3a. Discarding a cancelled job takes it off the list, its partial too.
+pub(crate) fn cm6m_3a_discard_drops_a_cancelled_job_from_the_list() {
+    let h = harness(Plan {
+        partial: true,
+        ..model_only()
+    });
+    let job = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6m 3a: a job starts");
+    let partial = h.models.join(PARTIAL_REL);
+    wait_for("the partial on disk", || partial.is_file());
+    h.mgr
+        .cancel_download(&alice(), &job)
+        .expect("CM6m 3a: the cancel");
+    wait_for("the job cancelled", || {
+        row(&h, &job).state == JobState::Cancelled
+    });
+    h.mgr
+        .discard_download(&alice(), &job)
+        .expect("CM6m 3a: a stopped job can be discarded");
+    assert!(
+        h.mgr
+            .downloads(&alice())
+            .expect("the list answers")
+            .iter()
+            .all(|r| r.job != job),
+        "CM6m 3a: a discarded cancelled job leaves the list"
+    );
+}
+
+/// E2E phase: CM6m 3b (day-one guard). Discarding a done job keeps it listed.
+pub(crate) fn cm6m_3b_discard_keeps_a_done_job_listed() {
+    let h = harness(model_only());
+    let job = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6m 3b: a job starts");
+    wait_for("the job done", || row(&h, &job).state == JobState::Done);
+    h.mgr
+        .discard_download(&alice(), &job)
+        .expect("CM6m 3b: a done job can be discarded");
+    assert!(
+        h.mgr
+            .downloads(&alice())
+            .expect("the list answers")
+            .iter()
+            .any(|r| r.job == job && r.state == JobState::Done),
+        "CM6m 3b: a done job stays listed after a discard"
+    );
+}
+
+/// E2E phase: CM6m 3c. Discarding a failed job takes it off the list.
+pub(crate) fn cm6m_3c_discard_drops_a_failed_job_from_the_list() {
+    let h = harness(Plan {
+        panic_once: true,
+        ..model_only()
+    });
+    let job = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6m 3c: a job starts");
+    wait_for("the job failed", || row(&h, &job).state == JobState::Failed);
+    h.mgr
+        .discard_download(&alice(), &job)
+        .expect("CM6m 3c: a failed job can be discarded");
+    assert!(
+        h.mgr
+            .downloads(&alice())
+            .expect("the list answers")
+            .iter()
+            .all(|r| r.job != job),
+        "CM6m 3c: a discarded failed job leaves the list"
+    );
+}
+
+/// Seeds one model profile whose `model` is the placed file, and its origin row when
+/// `with_row` holds.
+fn seed_origin(h: &Harness, with_row: bool) {
+    let model = h.models.join(MODEL_REL);
+    std::fs::write(
+        h.sys.join("models.ini"),
+        format!("[{ORIGIN_PROFILE}]\nmodel = {}\n", model.display()),
+    )
+    .expect("pool");
+    if with_row {
+        let section = origin_section(MODEL_REL, REPO, "Q8_0", COMMIT, &["mmproj".to_string()]);
+        std::fs::write(h.sys.join(MODEL_ORIGINS_FILE), section).expect("origins");
+    }
+}
+
+/// E2E phase: CM6m 4a. A read of a profile's origin answers the row of its model file
+/// in `model-origins.ini`: repository, tag, commit and sidecars.
+pub(crate) fn cm6m_4a_model_origin_reads_the_row_of_the_profiles_model_file() {
+    let h = harness(model_only());
+    seed_origin(&h, true);
+    let origin = h
+        .mgr
+        .model_origin(&alice(), ORIGIN_PROFILE)
+        .expect("CM6m 4a: the origin read answers");
+    assert_eq!(
+        origin,
+        Some(ModelOrigin {
+            repo: REPO.into(),
+            tag: "Q8_0".into(),
+            commit: COMMIT.into(),
+            sidecars: vec!["mmproj".into()],
+        }),
+        "CM6m 4a: the origin is the row keyed by the profile's model file"
+    );
+}
+
+/// E2E phase: CM6m 4b. A profile whose model file has no origin row reads `None`.
+pub(crate) fn cm6m_4b_a_profile_without_an_origin_row_reads_none() {
+    let h = harness(model_only());
+    seed_origin(&h, false);
+    assert_eq!(
+        h.mgr
+            .model_origin(&alice(), ORIGIN_PROFILE)
+            .expect("CM6m 4b: the origin read answers"),
+        None,
+        "CM6m 4b: a file with no origin row has no origin"
+    );
+}
+
+/// E2E phase: CM6m 4c. A profile the pool does not hold is refused, never read as `None`.
+pub(crate) fn cm6m_4c_an_unknown_profile_is_refused_not_read_as_none() {
+    let h = harness(model_only());
+    seed_origin(&h, true);
+    let read = h.mgr.model_origin(&alice(), "deadbeef");
+    assert!(
+        matches!(&read, Err(ManagerError::Invalid(r))
+            if r.key == "no-model-profile-named" && r.values == vec!["deadbeef".to_string()]),
+        "CM6m 4c: an unknown profile is refused no-model-profile-named [deadbeef]: {read:?}"
     );
 }

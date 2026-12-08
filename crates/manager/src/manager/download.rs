@@ -48,6 +48,16 @@ pub struct DownloadRequest {
     pub name: String,
 }
 
+/// The origin of a profile's model file (CM6m 4): the repository, the tag and
+/// the commit its download fetched, and the sidecar kinds it took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelOrigin {
+    pub repo: String,
+    pub tag: String,
+    pub commit: String,
+    pub sidecars: Vec<String>,
+}
+
 /// What a finished child reports besides its placed files: the tag the listing
 /// matched and the commit it fetched (the origin row's, decision 5).
 #[derive(Debug)]
@@ -89,11 +99,19 @@ pub struct DownloadRow {
     pub total: u64,
     pub profile: Option<String>,
     pub error: Option<String>,
+    /// CM6m 1: the profile name the job asked for.
+    pub name: String,
+    /// CM6m 1: the repository the job asked for.
+    pub repo: String,
 }
 
 #[cfg(not(windows))]
 struct JobInner {
     id: String,
+    /// CM6m 1: the profile name and the repository the job asked for, held
+    /// for the row's whole life.
+    name: String,
+    repo: String,
     cancel: AtomicBool,
     done: AtomicU64,
     total: AtomicU64,
@@ -105,8 +123,9 @@ struct JobInner {
 /// One download job of the node: its state and progress behind atomics and
 /// mutexes, so the list reads a row while the job's thread writes it. Cheap to
 /// clone: every clone shares the one job. The id is drawn by
-/// [`Manager::start_download`] from the jobs it holds (they are never removed,
-/// so one past the count is free).
+/// [`Manager::start_download`] from the jobs it holds: a discard drops the
+/// stopped, not-done jobs (CM6m 3), so a drawn id is the first past the jobs
+/// that no held job takes.
 #[cfg(not(windows))]
 #[derive(Clone)]
 pub struct Job {
@@ -115,10 +134,12 @@ pub struct Job {
 
 #[cfg(not(windows))]
 impl Job {
-    fn new(id: String) -> Self {
+    fn new(id: String, name: String, repo: String) -> Self {
         Self {
             inner: Arc::new(JobInner {
                 id,
+                name,
+                repo,
                 cancel: AtomicBool::new(false),
                 done: AtomicU64::new(0),
                 total: AtomicU64::new(0),
@@ -153,6 +174,8 @@ impl Job {
     fn row(&self) -> DownloadRow {
         DownloadRow {
             job: self.inner.id.clone(),
+            name: self.inner.name.clone(),
+            repo: self.inner.repo.clone(),
             state: Self::state_of(self),
             done: self.inner.done.load(Ordering::SeqCst),
             total: self.inner.total.load(Ordering::SeqCst),
@@ -499,6 +522,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 }));
             }
         }
+        // CM6m 2: a name another model profile already holds is refused before
+        // the child runs, so a taken name costs no transfer: no job registered,
+        // nothing fetched.
+        let pool = super::service::read_models_pool()?;
+        let taken = pai_core::ini::parse_sections(&pool).iter().any(|section| {
+            let name = pai_core::profile_ids::display_name(
+                &pai_core::ini::section_keys(&pool, &section.id),
+                pai_core::profile_ids::Kind::Model,
+                &section.id,
+            );
+            name.eq_ignore_ascii_case(&request.name)
+        });
+        if taken {
+            return Err(super::service::one_value_refusal(
+                "model-profile-name-taken",
+                &request.name,
+            ));
+        }
         // The child is looked up before the job is registered (CM3 D2): a
         // refused start leaves no job Running, so a second start is refused the
         // same way and not `download-busy`.
@@ -517,7 +558,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     values: Vec::new(),
                 }));
             }
-            let job = Job::new(format!("dl{:08x}", jobs.len() + 1));
+            // CM6m 3: a discard drops jobs off the list, so the id is drawn as
+            // the first no held job takes, never `len + 1` (a discard makes
+            // that collide).
+            let mut draw = 1usize;
+            let id = loop {
+                let candidate = format!("dl{draw:08x}");
+                if !jobs.iter().any(|held| held.inner.id == candidate) {
+                    break candidate;
+                }
+                draw += 1;
+            };
+            let job = Job::new(id, request.name.clone(), request.repo.clone());
             jobs.push(job.clone());
             job
         };
@@ -535,6 +587,61 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             finish_job(&this, &job, &models_dir, &request, result);
         });
         Ok(id)
+    }
+
+    /// `ModelOrigin` (CM6m 4): the origin row of profile `profile`'s model file,
+    /// `None` when the file has no row. An id the pool does not name is refused
+    /// `no-model-profile-named`, never read as `None`. On Windows the verb
+    /// answers `not-on-this-os`.
+    pub fn model_origin<W: AsRequester>(
+        &self,
+        who: &W,
+        profile: &str,
+    ) -> Result<Option<ModelOrigin>, ManagerError> {
+        #[cfg(windows)]
+        {
+            let _ = (who, profile);
+            Err(not_on_this_os())
+        }
+        #[cfg(not(windows))]
+        {
+            let who = who.as_requester();
+            self.authorize_as(&who, Action::Configure)?;
+            let dir = crate::paths::engine_config_dir();
+            let sections = pai_core::ini::read_all(&dir.join("models.ini"));
+            let Some(target) = sections.iter().find(|s| s.id.eq_ignore_ascii_case(profile)) else {
+                return Err(super::service::one_value_refusal(
+                    "no-model-profile-named",
+                    profile,
+                ));
+            };
+            let Some(model) = target.keys.get("model") else {
+                return Ok(None);
+            };
+            let rel = relative_to(Path::new(model), &PathBuf::from(self.models_dir()));
+            let row = pai_core::ini::read_section(&dir.join(MODEL_ORIGINS_FILE), &rel);
+            if row.is_empty() {
+                return Ok(None);
+            }
+            let list = |key: &str| {
+                row.get(key)
+                    .map(|value| {
+                        value
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|part| !part.is_empty())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            Ok(Some(ModelOrigin {
+                repo: row.get("repo").cloned().unwrap_or_default(),
+                tag: row.get("tag").cloned().unwrap_or_default(),
+                commit: row.get("commit").cloned().unwrap_or_default(),
+                sidecars: list("sidecars"),
+            }))
+        }
     }
 
     /// `DownloadsAs` (CM3): the node's download jobs with their progress, in
@@ -616,10 +723,17 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             let staging = PathBuf::from(self.models_dir()).join(PARTIALS_DIR);
             match std::fs::remove_dir_all(&staging) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(ManagerError::Io(e.kind())),
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(ManagerError::Io(e.kind())),
             }
+            // CM6m 3: every stopped job that is not done leaves the list with
+            // its partials; a done job stays listed, naming the profile it
+            // created, and a running job is never dropped here (the check above
+            // refuses one, and the node runs one job at a time).
+            let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            jobs.retain(|held| matches!(Job::state_of(held), JobState::Done | JobState::Running));
+            Ok(())
         }
     }
 }

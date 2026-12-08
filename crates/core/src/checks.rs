@@ -36,6 +36,7 @@ pub const KEYS: &[&str] = &[
     "model-profile-placement-key",
     "model-profile-name-key",
     "model-profile-stay-key",
+    "model-profile-download-key",
     "fit-target-format",
     "override-no-pattern",
     "override-no-device",
@@ -162,6 +163,7 @@ impl Refusal {
             "model-profile-placement-key" => strings::fill("model-profile-placement-key", &[&v(0)]),
             "model-profile-name-key" => strings::fill("model-profile-name-key", &[&v(0)]),
             "model-profile-stay-key" => strings::fill("model-profile-stay-key", &[&v(0)]),
+            "model-profile-download-key" => strings::fill("model-profile-download-key", &[&v(0)]),
             "fit-target-format" => strings::fill("fit-target-format", &[&v(0), &v(1)]),
             "override-no-pattern" => strings::fill("override-no-pattern", &[&v(0)]),
             "override-no-device" => strings::fill("override-no-device", &[&v(0), &v(1)]),
@@ -699,13 +701,17 @@ pub fn model_profile_id(id: &str) -> Result<(), Refusal> {
 }
 
 /// A model profile names its model with ONE source: `model`, a file of the
-/// node, not blank, or `hf_repo`, the Hugging Face pick the web writes and the
-/// engine downloads, not blank. The save's rule, the one the two pickers
-/// answer to. The whole-file rule is [`model_profile_has_model`], which takes
-/// every [`FETCH_KEYS`] key: `model-url` and `docker-repo` name a model to the
-/// engine and are not fields of the configurator's schema, so a save never
-/// sees one.
+/// node, not blank. A not-blank `hf_repo`, the Hugging Face pick the web
+/// writes, is refused with `model-profile-download-key` (rule 6, CM4: the
+/// model is downloaded to the node before a profile names it). The save's
+/// rule, the one the file picker answers to. The whole-file rule is
+/// [`model_profile_has_model`], which takes every [`FETCH_KEYS`] key:
+/// `model-url` and `docker-repo` name a model to the engine and are not fields
+/// of the configurator's schema, so a save never sees one.
 pub fn model_profile_source(id: &str, model: &str, hf_repo: &str) -> Result<(), Refusal> {
+    if !hf_repo.trim().is_empty() {
+        return Err(Refusal::new("model-profile-download-key", &[&"hf-repo"]));
+    }
     if model.trim().is_empty() && hf_repo.trim().is_empty() {
         Err(Refusal::new("model-profile-no-model", &[&id]))
     } else {
@@ -801,6 +807,21 @@ fn valid_repo_id(repo: &str) -> bool {
     !after_special && slashes == 1
 }
 
+/// Rule 6 of "An instance serves only its own model profiles"
+/// (ARCHITECTURE.md, decision 6): a write holds no download key. The first key
+/// of [`DOWNLOAD_KEYS`] or `hf-file` whose value is not blank is refused with
+/// `model-profile-download-key`, naming the key: the model must be on the node
+/// first, named by `model`. `get` is the section's value of a key, as
+/// [`model_profile_values`] takes it.
+pub fn download_key(get: impl Fn(&str) -> Option<String>) -> Result<(), Refusal> {
+    for key in DOWNLOAD_KEYS.into_iter().chain(["hf-file"]) {
+        if get(key).is_some_and(|v| !v.trim().is_empty()) {
+            return Err(Refusal::new("model-profile-download-key", &[&key]));
+        }
+    }
+    Ok(())
+}
+
 /// A model profile names its model: a not-blank `model`, or a not-blank key of
 /// [`FETCH_KEYS`] (the Hugging Face pick the web writes has no file of the
 /// node). Blank is no name: `model =` alone, and `hf-file` on its own, are
@@ -816,8 +837,8 @@ fn model_profile_has_model(s: &RawSection) -> bool {
 /// llama.cpp writes, `{base}-{NNNNN}-of-{NNNNN}.{ext}`: `model_scan`,
 /// `gguf::read_tensors`). A value that is not blank always names at least
 /// itself, whatever its spelling. Empty for a blank value: the profile has no
-/// file of its own, the `hf-repo` case a save accepts through
-/// [`model_profile_source`]. The list is the whole of what the model-file
+/// file of its own; a save no longer accepts `hf-repo` (rule 6,
+/// [`model_profile_source`]). The list is the whole of what the model-file
 /// check looks at, so a repository in `hf-repo` adds nothing to look for.
 pub fn model_files_of(model: &str) -> Vec<String> {
     let value = model.trim();
@@ -1307,10 +1328,12 @@ pub fn json_object(key: &str, value: &str) -> Result<(), Refusal> {
     }
 }
 
-/// The value rules of one model profile with no GUI field of their own: the float,
-/// enum and JSON keys and the min <= max pairs. `get` is the section's value
-/// of a key; an empty enum or JSON value is the omitted key.
+/// The value rules of one model profile with no GUI field of their own: rule 6
+/// first (no download key, [`download_key`]), then the float, enum and JSON
+/// keys and the min <= max pairs. `get` is the section's value of a key; an
+/// empty enum or JSON value is the omitted key.
 pub fn model_profile_values(get: impl Fn(&str) -> Option<String>) -> Result<(), Refusal> {
+    download_key(&get)?;
     let set = |key: &str| get(key).filter(|v| !v.is_empty());
     for key in MODEL_PROFILE_FLOAT_KEYS {
         if let Some(v) = get(key) {
@@ -1443,6 +1466,7 @@ fn model_profile_section(s: &RawSection, known: &[&RawSection]) -> Result<(), Re
     if !model_profile_has_model(s) {
         return Err(Refusal::new("model-profile-no-model", &[&s.id]));
     }
+    download_key(|key| s.get(key))?;
     for (key, raw) in &s.keys {
         if MODEL_PROFILE_TEXT_KEYS.contains(&key.as_str())
             && !known_key_line(known, &s.id, key, raw)

@@ -3688,21 +3688,39 @@ pub(crate) fn manager_dbus_model_profiles_e2e() {
         let c = core(true);
         let (_server, client) = connect(&c, Some(":1.9"));
 
-        let r = call(
+        // CM4 (decision 6): a member's create holding a download key is refused with
+        // the keyed refusal, and writes nothing.
+        let e = call(
             &client,
             "CreateModelProfileAs",
             &("alice", "member-mp", "", v(&[("hf-repo", "org/repo")])),
         )
+        .expect_err("CreateModelProfileAs with a download key is refused");
+        assert_eq!(e.0, err_name("Invalid"), "{e:?}");
+        assert_eq!(
+            Refusal::decode(&e.1).map(|r| r.key),
+            Some("model-profile-download-key"),
+            "the download key is refused for a member: {:?}",
+            e.1
+        );
+        assert!(
+            !pool_text().contains("[member-mp]"),
+            "a refused create wrote nothing: {}",
+            pool_text()
+        );
+
+        // The member's profile is created from a model file, so the delete below has
+        // a profile to take.
+        call(
+            &client,
+            "CreateModelProfileAs",
+            &("alice", "member-mp", "", v(&[("model", "/m/member.gguf")])),
+        )
         .expect("CreateModelProfileAs for a member of `pai`");
         assert_eq!(
-            r.body().signature().to_string(),
-            String::new(),
-            "the reply is the unit: ()"
-        );
-        assert_eq!(
             section("member-mp"),
-            "[member-mp]\nhf-repo = org/repo\n",
-            "the member's profile, with the fetch and no model: {}",
+            "[member-mp]\nmodel = /m/member.gguf\n",
+            "the member's profile, from a model file: {}",
             pool_text()
         );
 
@@ -4589,7 +4607,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 6),
+            (env!("CARGO_PKG_VERSION").to_string(), 7),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(

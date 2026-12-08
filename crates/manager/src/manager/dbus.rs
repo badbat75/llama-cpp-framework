@@ -463,11 +463,12 @@ fn download_state_word(state: super::download::JobState) -> &'static str {
 }
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
-/// t total, s profile, s error)`, the whole list one `a(ssstts)`. `state` is
-/// the word of `download_state_word`; the bus has no null, so a row with no
-/// profile or no error carries the empty string, as every other row's absent
-/// text does.
-type DownloadBusRow = (String, String, u64, u64, String, String);
+/// t total, s profile, s error, s name, s repo)`, the whole list one
+/// `a(sssttssss)`. `state` is the word of `download_state_word`; the bus has
+/// no null, so a row with no profile or no error carries the empty string, as
+/// every other row's absent text does. `name` and `repo` (CM6m 1) are the
+/// profile name and the repository the job asked for.
+type DownloadBusRow = (String, String, u64, u64, String, String, String, String);
 
 fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow> {
     rows.into_iter()
@@ -479,9 +480,35 @@ fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow>
                 row.total,
                 row.profile.unwrap_or_default(),
                 row.error.unwrap_or_default(),
+                row.name,
+                row.repo,
             )
         })
         .collect()
+}
+
+/// `ModelOrigin`'s answer as the bus answers it: `(b found, s repo, s tag,
+/// s commit, as sidecars)`. The bus has no null, so `found` tells the profile's
+/// model file with no origin row (CM6m 4): the other fields are then empty.
+type ModelOriginBusRow = (bool, String, String, String, Vec<String>);
+
+fn model_origin_row(origin: Option<super::download::ModelOrigin>) -> ModelOriginBusRow {
+    match origin {
+        Some(origin) => (
+            true,
+            origin.repo,
+            origin.tag,
+            origin.commit,
+            origin.sidecars,
+        ),
+        None => (
+            false,
+            String::new(),
+            String::new(),
+            String::new(),
+            Vec::new(),
+        ),
+    }
 }
 
 #[zbus::interface(name = "org.privateai.Manager1")]
@@ -830,6 +857,38 @@ where
     ) -> Result<(), Error> {
         let who = requester_as(&header, principal)?;
         Ok(self.core(move |m| m.discard_download(&who, &job)).await?)
+    }
+
+    /// `ModelOrigin`: the origin row of the model profile `profile`'s model
+    /// file (CM6m 4), `(b found, s repo, s tag, s commit, as sidecars)`,
+    /// `found` false when the file has no row. An id the pool names no
+    /// section of is the keyed `no-model-profile-named`. Guarded as
+    /// `configure` is: a caller with no right is refused with nothing read.
+    /// On Windows the verb answers `not-on-this-os`.
+    async fn model_origin(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+    ) -> Result<ModelOriginBusRow, Error> {
+        let who = requester_of(&header)?;
+        Ok(model_origin_row(
+            self.core(move |m| m.model_origin(&who, &profile)).await?,
+        ))
+    }
+
+    /// `ModelOriginAs`: the same origin, asked as a principal the caller
+    /// vouches for: the bff's account, and a current member of `pai`. No
+    /// polkit question at all: the pair is the right.
+    async fn model_origin_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+    ) -> Result<ModelOriginBusRow, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(model_origin_row(
+            self.core(move |m| m.model_origin(&who, &profile)).await?,
+        ))
     }
 
     /// `NodeInfo`: the node's own info, `(s name, s version, s kernel,

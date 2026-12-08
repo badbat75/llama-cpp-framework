@@ -31,6 +31,7 @@
 //! {"method":"Downloads"}
 //! {"method":"CancelDownload","job":"dl00000001"}
 //! {"method":"DiscardDownload","job":"dl00000001"}
+//! {"method":"ModelOrigin","profile":"qwen3"}
 //! {"method":"ServerProfiles"}
 //! {"method":"Devices"}
 //! {"method":"Authenticate","user":"alice","password":"..."}
@@ -84,6 +85,7 @@
 //! {"method":"DownloadsAs","principal":"alice"}
 //! {"method":"CancelDownloadAs","principal":"alice","job":"dl00000001"}
 //! {"method":"DiscardDownloadAs","principal":"alice","job":"dl00000001"}
+//! {"method":"ModelOriginAs","principal":"alice","profile":"qwen3"}
 //! ```
 //!
 //! A reply is the value or an error with the same (name, message) pair the
@@ -149,9 +151,9 @@ use super::{
     node_settings_refused, role_of_word, role_word, Affected, ApiKeyInfo, ClientError,
     DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig, InstanceInfo, InstanceProfileInfo,
     InstanceState, LinkedFileRow, ManagerClient, ManagerFile, ManagerVersion, ModelFacts,
-    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
-    NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo,
-    TensorRow,
+    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelOrigin, ModelProfileSource, NodeDevices,
+    NodeInfoReply, NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason,
+    ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
@@ -1379,6 +1381,36 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
     fn discard_download(&self, job: &str) -> Result<(), ClientError> {
         self.call_unit(self.guarded("DiscardDownload", &[("job", json!(job))]))
     }
+    fn model_origin(&self, profile: &str) -> Result<Option<ModelOrigin>, ClientError> {
+        let v = self.call(self.guarded("ModelOrigin", &[("profile", json!(profile))]))?;
+        // The stream's null: the profile's model file has no origin row
+        // (CM6m 4). Any other reply is the object of the row.
+        if v.is_null() {
+            return Ok(None);
+        }
+        let bad = || ClientError::Other(v.to_string());
+        let row = v.as_object().ok_or_else(&bad)?;
+        let text = |key: &str| -> Result<String, ClientError> {
+            row.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(&bad)
+        };
+        let sidecars = row
+            .get("sidecars")
+            .and_then(Value::as_array)
+            .ok_or_else(&bad)?;
+        let mut kinds = Vec::with_capacity(sidecars.len());
+        for one in sidecars {
+            kinds.push(one.as_str().map(str::to_string).ok_or_else(&bad)?);
+        }
+        Ok(Some(ModelOrigin {
+            repo: text("repo")?,
+            tag: text("tag")?,
+            commit: text("commit")?,
+            sidecars: kinds,
+        }))
+    }
     fn node_info(&self) -> Result<NodeInfoReply, ClientError> {
         let v = self.call(self.guarded("NodeInfo", &[]))?;
         let bad = || ClientError::Other(v.to_string());
@@ -1641,9 +1673,10 @@ fn deleted_files_of(v: Value) -> Result<DeletedFiles, ClientError> {
 /// The `Downloads` reply, as the stream answers it: one row per job, its id,
 /// the state's word (`running`, `done`, `failed`, `cancelled`), the bytes
 /// written and the total, the profile a done job created and the error of a
-/// failed one (`null` for neither). A row missing one of them, or holding a
-/// value of no shape of it, is no answer, and a state word this protocol does
-/// not know is none either.
+/// failed one (`null` for neither), the profile name and the repository the
+/// job asked for (CM6m 1). A row missing one of them, or holding a value of
+/// no shape of it, is no answer, and a state word this protocol does not know
+/// is none either.
 fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
     let bad = || ClientError::Other(v.to_string());
     let rows = v.as_array().ok_or_else(&bad)?;
@@ -1665,6 +1698,8 @@ fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
         };
         jobs.push(DownloadJob {
             job: text("job")?,
+            name: text("name")?,
+            repo: text("repo")?,
             state: download_state_of_word(&text("state")?).ok_or_else(&bad)?,
             done: row.get("done").and_then(Value::as_u64).ok_or_else(&bad)?,
             total: row.get("total").and_then(Value::as_u64).ok_or_else(&bad)?,

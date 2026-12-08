@@ -228,28 +228,6 @@ pub(crate) fn dw4_3_instance_without_download_source_reads_none() {
     );
 }
 
-/// E2E phase: DW4 4. A write that touches no download source, made after the
-/// probe has started to pass, recomputes the warning: the probe that passes
-/// clears it. (The probe is asked by the write that adds a source only; a
-/// recompute after any write is what this pins.)
-pub(crate) fn dw4_4_write_after_probe_passes_clears_the_warning() {
-    let _tree = tree(&hf_pool("0.7"));
-    let (m, answer, _calls) = boot(Answer::Refuse);
-    assert_eq!(
-        warning_of(&m),
-        expected(&node_folder()),
-        "DW4 4: the warning stands while the probe refuses"
-    );
-    *answer.lock().unwrap_or_else(|e| e.into_inner()) = Answer::Pass;
-    let saved = m.write_file(&alice(), POOL, &hf_pool("0.8"), false);
-    assert!(saved.is_ok(), "DW4 4: the save lands: {saved:?}");
-    assert_eq!(
-        warning_of(&m),
-        None,
-        "DW4 4: the write after the probe passes recomputes the warning away"
-    );
-}
-
 /// E2E phase: DW4 5. `Start` is not refused while the warning stands: the start
 /// reaches the service control.
 pub(crate) fn dw4_5_start_is_not_refused_by_the_warning() {

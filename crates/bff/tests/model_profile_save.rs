@@ -1324,6 +1324,23 @@ impl Reply {
         );
     }
 
+    /// CM4 (decision 6): a save holding a download key is refused with 422 and
+    /// the key; the args and the field are not pinned here.
+    fn assert_download_key_refused(&self) {
+        assert_eq!(
+            self.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{}",
+            self.body
+        );
+        assert_eq!(
+            self.json()["key"],
+            json!("model-profile-download-key"),
+            "{}",
+            self.body
+        );
+    }
+
     /// A 422 value refusal: `{"key", "args", "field"}`, the key the form marks
     /// beside the check's key and values.
     fn assert_refused(&self, key: &str, args: &[&str], field: &str) {
@@ -3532,40 +3549,6 @@ load-on-startup = 1\r\n\
 temp = 0.7\r\n\
 ";
 
-/// `FILE_ON` with the HF source written and `model` removed: the two keys land
-/// in key order (`hf-file` before `hf-repo`), the `model` line goes with its
-/// ending, and nothing else moved.
-const ON_HF_SOURCE: &str = "\
-; The presets llama-server is offered (--models-preset).\r\n\
-[alpha]\r\n\
-ctx-size = 4096 ; the context the page shows\r\n\
-n-gpu-layers = 99\r\n\
-hf-file = x-Q4_K_M.gguf\r\n\
-hf-repo = o/r:Q4_K_M\r\n\
-\r\n\
-[Qwen]\r\n\
-model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
-load-on-startup = 1\r\n\
-temp = 0.7\r\n\
-";
-
-/// [`FILE_ON_HF`] with `hf-repo` switched to [`OTHER_REPO`] and `hf-file` kept
-/// as it was: the `hf-repo` line is rewritten in place and nothing else moved
-/// (M3b review D2).
-const ON_HF_REPO_OTHER: &str = "\
-; The presets llama-server is offered (--models-preset).\r\n\
-[alpha]\r\n\
-hf-repo = n/r:Q8_0\r\n\
-hf-file = x-Q4_K_M.gguf\r\n\
-ctx-size = 4096 ; the context the page shows\r\n\
-n-gpu-layers = 99\r\n\
-\r\n\
-[Qwen]\r\n\
-model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
-load-on-startup = 1\r\n\
-temp = 0.7\r\n\
-";
-
 /// A `model` the manager's listing names is written, and the source the section
 /// held goes with it: the page sends the chosen key and `null` for the others.
 #[tokio::test]
@@ -3591,12 +3574,17 @@ async fn save_a_listed_model_writes_it_and_drops_the_hf_keys() {
     );
 }
 
-/// A repo and a file of its listing are written, and the model file the section
-/// held goes. The cache is warm, the picker having just listed the repo, so the
-/// save asks Hugging Face for nothing.
+/// A repo and a file of its listing are checked, then refused: a download key is
+/// in no save (CM4, decision 6). The cache is warm, the picker having just listed
+/// the repo, so the save asks Hugging Face for nothing.
 #[tokio::test]
-async fn save_a_listed_repo_and_file_writes_both_and_drops_the_model() {
+async fn save_a_listed_repo_and_file_is_refused_as_a_download_key() {
     let app = app_with_hf(FILE_ON, FILE_OFF, hf_answers());
+    // The manager refuses the write (CM4, decision 6); the bff relays its answer.
+    app.app.set_write_outcome(Outcome::Invalid {
+        key: "model-profile-download-key",
+        values: Vec::new(),
+    });
     app.warm_hf().await;
     let warmed = app.hf_asked().len();
     assert_eq!(warmed, 2, "the picker's listing asked the two GETs");
@@ -3606,11 +3594,11 @@ async fn save_a_listed_repo_and_file_writes_both_and_drops_the_model() {
         "hf-file": REPO_FILE,
     }))
     .await
-    .assert_saved(&rev(MODELS, ON_HF_SOURCE, ALPHA), &[], &[]);
+    .assert_download_key_refused();
     assert_eq!(
         app.app.file_text(MODELS).as_deref(),
-        Some(ON_HF_SOURCE),
-        "both keys land in key order, the model line is gone"
+        Some(FILE_ON),
+        "CM4: a save holding `hf-repo` writes nothing, the section keeps its file"
     );
     assert_eq!(
         app.hf_asked().len(),
@@ -3714,12 +3702,17 @@ async fn m3b_review_d2_a_changed_repo_checks_the_unchanged_file_against_the_new_
 }
 
 /// The other half of the same rule (M3b review D2): the file IS one of the new
-/// repo's listing, so the save lands, writing the new repo beside the file it
-/// keeps. The check runs, it does not refuse every repo switch.
+/// repo's listing, so the listing check passes; the save is still refused, the
+/// changed `hf-repo` being a download key (CM4, decision 6).
 #[tokio::test]
-async fn m3b_review_d2_a_changed_repo_whose_listing_holds_the_file_saves() {
+async fn m3b_review_d2_a_changed_repo_whose_listing_holds_the_file_is_refused() {
     let app = app_with_hf(FILE_ON_HF, FILE_OFF, hf_answers());
     let revision = rev(MODELS, FILE_ON_HF, ALPHA);
+    // The manager refuses the changed repo's write (CM4); the bff relays it.
+    app.app.set_write_outcome(Outcome::Invalid {
+        key: "model-profile-download-key",
+        values: Vec::new(),
+    });
     app.app
         .save_on_revision(
             ALPHA,
@@ -3727,11 +3720,11 @@ async fn m3b_review_d2_a_changed_repo_whose_listing_holds_the_file_saves() {
             json!({ "model": null, "hf-repo": "n/r:Q8_0", "hf-file": REPO_FILE }),
         )
         .await
-        .assert_saved(&rev(MODELS, ON_HF_REPO_OTHER, ALPHA), &[], &[]);
+        .assert_download_key_refused();
     assert_eq!(
         app.app.file_text(MODELS).as_deref(),
-        Some(ON_HF_REPO_OTHER),
-        "the hf-repo line is rewritten in place; the hf-file line and every other line stayed"
+        Some(FILE_ON_HF),
+        "CM4: a changed `hf-repo` is a download key in a save: refused, the section keeps its repo"
     );
     let asked = app.hf_asked();
     assert_eq!(

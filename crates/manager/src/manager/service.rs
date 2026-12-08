@@ -2054,12 +2054,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             ConfigFile::ModelsDisabled => contents,
         };
+        check_contents(file, contents, judge_model_files, judge_placement)
+            .map_err(ManagerError::Invalid)?;
+        // CM4 rule 6: the download-key refusal (inside check_contents) comes
+        // before the projector pair, so a save holding a download key is
+        // refused that key, not the pair's judge.
         if matches!(file, ConfigFile::Models) {
             self.check_projectors(contents)
                 .map_err(ManagerError::Invalid)?;
         }
-        check_contents(file, contents, judge_model_files, judge_placement)
-            .map_err(ManagerError::Invalid)?;
         // DW3: a pool save that puts a download source into an instance's
         // render meets the probe before a byte is written.
         if matches!(file, ConfigFile::Models) {
@@ -2270,8 +2273,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // file, its devices and its memory are judged when an entry lists
         // it). A render pass here would rewrite renders this call has no
         // part in.
-        self.check_projectors(&after)
-            .map_err(ManagerError::Invalid)?;
+        // CM4 rule 6: the download-key refusal (inside check_contents) comes
+        // before the projector pair, so a create holding a download key is
+        // refused that key, not the pair's judge.
         check_contents(
             &ConfigFile::Models,
             &after,
@@ -2279,6 +2283,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             PLACEMENT_SKIP,
         )
         .map_err(ManagerError::Invalid)?;
+        self.check_projectors(&after)
+            .map_err(ManagerError::Invalid)?;
         std::fs::create_dir_all(&dir).map_err(&io)?;
         write_served_file(
             &dir.join("models.ini"),
@@ -6758,12 +6764,20 @@ fn two_value_refusal(key: &'static str, first: &str, second: &str) -> ManagerErr
 
 /// The checks of the entry keys a save sends, the checks of the keys the model
 /// profile gave up to the entry (`ARCHITECTURE.md` "Instance profiles", the
-/// placement and memory amendment): a key that STAYS in the model profile is
-/// the keyed `model-profile-stay-key`, naming it, and every value is judged by
-/// the rule of its key as the model profile's own save judges it, the ranges of
+/// placement and memory amendment): rule 6 first (CM4), an entry holding a
+/// download key is the keyed `model-profile-download-key`, naming it, then a
+/// key that STAYS in the model profile is the keyed `model-profile-stay-key`,
+/// naming it, and every value is judged by the rule of its key as the model
+/// profile's own save judges it, the ranges of
 /// [`pai_core::checks::MODEL_PROFILE_INT_KEYS`], the tensor rule, the tensor
 /// rules' devices, the device lists, the floats, the enums and the pairs.
 fn check_entry_values(values: &[(String, String)]) -> Result<(), pai_core::checks::Refusal> {
+    pai_core::checks::download_key(|key| {
+        values
+            .iter()
+            .find(|(sent, _)| sent == key)
+            .map(|(_, value)| value.clone())
+    })?;
     for (key, value) in values {
         if !pai_core::checks::placement_key(key) {
             return Err(pai_core::checks::Refusal {
@@ -7072,7 +7086,7 @@ fn instance_profile_of(record: &str, id: &str) -> Option<String> {
 /// The text of `models.ini`: a file really absent is an empty one, and any
 /// other read failure answers its own kind, so a file that cannot be read is
 /// never replaced with an empty one (N5).
-fn read_models_pool() -> Result<String, ManagerError> {
+pub(super) fn read_models_pool() -> Result<String, ManagerError> {
     match std::fs::read_to_string(crate::paths::engine_config_dir().join("models.ini")) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),

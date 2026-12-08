@@ -100,6 +100,11 @@ mod cm3_wire;
 // unit tests; every phase redirects the data root and runs as an isolated test at the end of this file.
 pub(crate) mod cm5_adopt;
 
+// CM4 (ARCHITECTURE.md "An instance serves only its own model profiles", decision 6): no download
+// key in a model profile write, on the create, the save and the entry save. The phase runs as an
+// isolated test at the end of this file.
+pub(crate) mod cm4_download_keys;
+
 // DW4 (ARCHITECTURE.md, "A download the instance cannot write", slice 4): the
 // warning of an instance whose download source the probe refuses. Each phase
 // redirects the data root, so each runs as an isolated test below.
@@ -221,10 +226,10 @@ fn dw3_2_save_of_other_profile_with_source_standing_lands() {
 }
 
 #[test]
-fn dw3_3_save_adding_hf_repo_lands_when_probe_passes() {
+fn dw3_3_save_adding_hf_repo_is_refused_when_probe_passes() {
     isolated(
-        "tests::dw3_3_save_adding_hf_repo_lands_when_probe_passes",
-        dw3_write_probe::dw3_3_save_adding_hf_repo_lands_when_probe_passes,
+        "tests::dw3_3_save_adding_hf_repo_is_refused_when_probe_passes",
+        dw3_write_probe::dw3_3_save_adding_hf_repo_is_refused_when_probe_passes,
     );
 }
 
@@ -233,14 +238,6 @@ fn dw3_4_write_adding_no_source_never_calls_probe() {
     isolated(
         "tests::dw3_4_write_adding_no_source_never_calls_probe",
         dw3_write_probe::dw3_4_write_adding_no_source_never_calls_probe,
-    );
-}
-
-#[test]
-fn dw3_5_probe_unable_to_answer_refuses_on_node_folder() {
-    isolated(
-        "tests::dw3_5_probe_unable_to_answer_refuses_on_node_folder",
-        dw3_write_probe::dw3_5_probe_unable_to_answer_refuses_on_node_folder,
     );
 }
 
@@ -281,14 +278,6 @@ fn dw4_3_instance_without_download_source_reads_none() {
     isolated(
         "tests::dw4_3_instance_without_download_source_reads_none",
         dw4_warning::dw4_3_instance_without_download_source_reads_none,
-    );
-}
-
-#[test]
-fn dw4_4_write_after_probe_passes_clears_the_warning() {
-    isolated(
-        "tests::dw4_4_write_after_probe_passes_clears_the_warning",
-        dw4_warning::dw4_4_write_after_probe_passes_clears_the_warning,
     );
 }
 
@@ -3211,6 +3200,89 @@ fn cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs() {
     );
 }
 
+// CM6m (fe/briefs/48, section 4): the manager's changes for the bff's download routes.
+// Each phase runs as an isolated test here; the phases live in cm3_download.rs.
+#[test]
+#[cfg(not(windows))]
+fn cm6m_1_a_row_carries_the_name_and_the_repository_asked() {
+    isolated(
+        "tests::cm6m_1_a_row_carries_the_name_and_the_repository_asked",
+        cm3_download::cm6m_1_a_row_carries_the_name_and_the_repository_asked,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_2_a_start_refuses_a_taken_name_before_the_child_runs() {
+    isolated(
+        "tests::cm6m_2_a_start_refuses_a_taken_name_before_the_child_runs",
+        cm3_download::cm6m_2_a_start_refuses_a_taken_name_before_the_child_runs,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_3a_discard_drops_a_cancelled_job_from_the_list() {
+    isolated(
+        "tests::cm6m_3a_discard_drops_a_cancelled_job_from_the_list",
+        cm3_download::cm6m_3a_discard_drops_a_cancelled_job_from_the_list,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_3b_discard_keeps_a_done_job_listed() {
+    isolated(
+        "tests::cm6m_3b_discard_keeps_a_done_job_listed",
+        cm3_download::cm6m_3b_discard_keeps_a_done_job_listed,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_3c_discard_drops_a_failed_job_from_the_list() {
+    isolated(
+        "tests::cm6m_3c_discard_drops_a_failed_job_from_the_list",
+        cm3_download::cm6m_3c_discard_drops_a_failed_job_from_the_list,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_4a_model_origin_reads_the_row_of_the_profiles_model_file() {
+    isolated(
+        "tests::cm6m_4a_model_origin_reads_the_row_of_the_profiles_model_file",
+        cm3_download::cm6m_4a_model_origin_reads_the_row_of_the_profiles_model_file,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_4b_a_profile_without_an_origin_row_reads_none() {
+    isolated(
+        "tests::cm6m_4b_a_profile_without_an_origin_row_reads_none",
+        cm3_download::cm6m_4b_a_profile_without_an_origin_row_reads_none,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6m_4c_an_unknown_profile_is_refused_not_read_as_none() {
+    isolated(
+        "tests::cm6m_4c_an_unknown_profile_is_refused_not_read_as_none",
+        cm3_download::cm6m_4c_an_unknown_profile_is_refused_not_read_as_none,
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn cm6m_wire_dbus_name_repo_and_origin() {
+    isolated(
+        "tests::cm6m_wire_dbus_name_repo_and_origin",
+        cm3_wire::cm6m_wire_dbus_name_repo_and_origin,
+    );
+}
+
 // ── CM3 and CM3b wiring: the verbs on both transports (cm3_wire.rs) ──
 
 #[cfg(target_os = "linux")]
@@ -3255,5 +3327,13 @@ fn cm3_wire_windows_not_on_this_os() {
     isolated(
         "tests::cm3_wire_windows_not_on_this_os",
         cm3_wire::cm3_wire_windows_not_on_this_os,
+    );
+}
+
+#[test]
+fn cm4_1_download_keys_are_refused_on_every_write() {
+    isolated(
+        "tests::cm4_1_download_keys_are_refused_on_every_write",
+        cm4_download_keys::cm4_1_download_keys_are_refused_on_every_write,
     );
 }

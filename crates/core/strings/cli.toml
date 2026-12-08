@@ -752,3 +752,8 @@ adopt-job-not-started = "the cache adoption could not be started: {0}"
 adopt-job-no-result = "the cache adoption ended without reporting its placed files"
 adopt-cache-refused-path = "the adoption could not use {0}: it is not a regular file, or a folder or a rename around it failed"
 adopt-cache-cleanup-failed = "the cache adoption placed its files but could not remove {0}, which stays where it was"
+
+# Rule 6 of "An instance serves only its own model profiles"
+# (ARCHITECTURE.md, decision 6; CM4): a write holds no download key, the model
+# is downloaded to the node first. {0} is the key the section holds.
+model-profile-download-key = "`{0}` is a download key: download the model to the node first, then name its file with `model`"

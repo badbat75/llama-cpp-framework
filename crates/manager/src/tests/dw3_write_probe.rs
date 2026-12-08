@@ -1,9 +1,11 @@
 //! DW3 (ARCHITECTURE.md "A download the instance cannot write", slice 3): a
 //! write that ADDS a download source to an instance's render is refused
 //! `models-dir-not-writable` when the write probe refuses the folders that
-//! download writes, and nothing is written. The writes are a model profile save
-//! (`models.ini`), an instance profile's entry add and an instance's profile
-//! switch. A write that adds no source never asks the probe.
+//! download writes, and nothing is written. The writes are an instance profile's
+//! entry add and an instance's profile switch. A model profile save holding a
+//! download key is refused `model-profile-download-key` before the probe is asked
+//! (CM4, decision 6), so the probe answers those two writes only. A write that
+//! adds no source never asks the probe.
 //!
 //! Every phase runs through `isolated` (the `#[test]`s of `mod.rs`), each in a
 //! child of its own over a data root of its own.
@@ -35,8 +37,6 @@ enum Answer {
     Pass,
     /// Refuses, naming the node folder.
     Refuse,
-    /// Cannot answer at all (spawn error, timeout, missing account).
-    Unknown,
 }
 
 /// A probe that counts its calls and answers `answer`.
@@ -52,7 +52,6 @@ impl WriteProbe for FakeProbe {
         match self.answer {
             Answer::Pass => Ok(()),
             Answer::Refuse => Err(Some(self.folder.clone())),
-            Answer::Unknown => Err(None),
         }
     }
 }
@@ -156,6 +155,11 @@ fn refused<T>(
     )
 }
 
+/// The download-key refusal of a save (CM4, decision 6), whatever its values.
+fn download_key<T>(answer: &Result<T, ManagerError>) -> bool {
+    matches!(answer, Err(ManagerError::Invalid(r)) if r.key == "model-profile-download-key")
+}
+
 /// The bytes of every watched file, and the folder's own listing.
 #[allow(clippy::type_complexity)]
 fn snapshot(sys: &Path) -> (Vec<(String, Option<Vec<u8>>)>, Vec<String>) {
@@ -204,7 +208,7 @@ pub(crate) fn dw3_1_save_adding_hf_repo_refused_nothing_written() {
         &pool(&format!("model = {}\ntemp = 0.7", t.alpha), "temp = 0.5"),
     );
     write(&t.sys, PROFILES, A1);
-    let (m, calls) = boot(Answer::Refuse);
+    let (m, _calls) = boot(Answer::Refuse);
     let before = snapshot(&t.sys);
 
     let answer = m.write_file(
@@ -213,14 +217,11 @@ pub(crate) fn dw3_1_save_adding_hf_repo_refused_nothing_written() {
         &pool(&format!("{HF}\ntemp = 0.7"), "temp = 0.5"),
         false,
     );
+    // CM4 (decision 6): a save holding a download key is refused by the download-key
+    // refusal before any probe, which replaces the DW3 refusal at a save.
     assert!(
-        refused(&answer, "b2c3d4e5", "lab", &node_folder()),
-        "DW3 1: a save adding hf-repo is refused models-dir-not-writable with \
-         [profile, instance, folder, account]: {answer:?}"
-    );
-    assert!(
-        calls.load(Ordering::SeqCst) >= 1,
-        "DW3 1: the probe was asked about the source the save adds"
+        download_key(&answer),
+        "DW3 1: a save adding hf-repo is refused as a download key: {answer:?}"
     );
     kept(&t.sys, &before);
 }
@@ -254,8 +255,8 @@ pub(crate) fn dw3_2_save_of_other_profile_with_source_standing_lands() {
     );
 }
 
-/// E2E phase: DW3 3. The save of DW3 1 lands when the probe passes.
-pub(crate) fn dw3_3_save_adding_hf_repo_lands_when_probe_passes() {
+/// E2E phase: DW3 3. The save of DW3 1 is refused when the probe passes too (CM4).
+pub(crate) fn dw3_3_save_adding_hf_repo_is_refused_when_probe_passes() {
     let t = tree();
     write(
         &t.sys,
@@ -264,6 +265,7 @@ pub(crate) fn dw3_3_save_adding_hf_repo_lands_when_probe_passes() {
     );
     write(&t.sys, PROFILES, A1);
     let (m, _calls) = boot(Answer::Pass);
+    let before = snapshot(&t.sys);
 
     let answer = m.write_file(
         &alice(),
@@ -271,11 +273,12 @@ pub(crate) fn dw3_3_save_adding_hf_repo_lands_when_probe_passes() {
         &pool(&format!("{HF}\ntemp = 0.7"), "temp = 0.5"),
         false,
     );
-    assert!(answer.is_ok(), "DW3 3: the save lands: {answer:?}");
+    // CM4 (decision 6): the probe passing does not let a save hold hf-repo.
     assert!(
-        read(&t.sys, POOL).contains(HF),
-        "DW3 3: the source is on disk"
+        download_key(&answer),
+        "DW3 3: a save adding hf-repo is refused as a download key whatever the probe says: {answer:?}"
     );
+    kept(&t.sys, &before);
 }
 
 /// E2E phase: DW3 4. A write that adds no download source never asks the
@@ -318,33 +321,6 @@ pub(crate) fn dw3_4_write_adding_no_source_never_calls_probe() {
         0,
         "DW3 4: no write that adds no source asked the probe"
     );
-}
-
-/// E2E phase: DW3 5 (failure path). A probe that cannot answer at all (spawn
-/// error, timeout, missing account) refuses the save that adds a source, the
-/// folder named being the node folder, and writes nothing.
-pub(crate) fn dw3_5_probe_unable_to_answer_refuses_on_node_folder() {
-    let t = tree();
-    write(
-        &t.sys,
-        POOL,
-        &pool(&format!("model = {}\ntemp = 0.7", t.alpha), "temp = 0.5"),
-    );
-    write(&t.sys, PROFILES, A1);
-    let (m, _calls) = boot(Answer::Unknown);
-    let before = snapshot(&t.sys);
-
-    let answer = m.write_file(
-        &alice(),
-        POOL,
-        &pool(&format!("{HF}\ntemp = 0.7"), "temp = 0.5"),
-        false,
-    );
-    assert!(
-        refused(&answer, "b2c3d4e5", "lab", &node_folder()),
-        "DW3 5: a probe that cannot answer refuses, on the node folder: {answer:?}"
-    );
-    kept(&t.sys, &before);
 }
 
 /// E2E phase: DW3 6. An instance profile's entry add that brings in a model

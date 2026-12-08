@@ -2221,38 +2221,39 @@ pub(crate) fn manager_pipe_client_model_profiles_e2e() {
         0o644,
         "the mode of the pool file a create writes, over the stream as over the bus"
     );
+    // CM4 (decision 6): a Hugging Face pick is a download key, refused on a create
+    // over this transport; nothing is written, the pool unchanged.
+    let before = pool_text();
+    let refused_key = |answer: Result<(), ClientError>| match answer {
+        Err(ClientError::Invalid(refusal)) => refusal.key,
+        _ => "other",
+    };
     assert_eq!(
-        client.create_model_profile(
+        refused_key(client.create_model_profile(
             "pipe-hf",
             &ModelProfileSource::Hf {
                 repo: "org/repo".into(),
                 file: Some("Q4_K_M.gguf".into()),
             }
-        ),
-        Ok(()),
-        "a profile of a Hugging Face pick with a file"
+        )),
+        "model-profile-download-key",
+        "a profile of a Hugging Face pick with a file is refused"
     );
     assert_eq!(
-        client.create_model_profile(
+        refused_key(client.create_model_profile(
             "pipe-repo",
             &ModelProfileSource::Hf {
                 repo: "org/other".into(),
                 file: None,
             }
-        ),
-        Ok(()),
-        "a profile of a repository with no file named"
+        )),
+        "model-profile-download-key",
+        "a profile of a repository with no file named is refused"
     );
     assert_eq!(
-        section(&pool_text(), "pipe-hf"),
-        "[pipe-hf]\nhf-file = Q4_K_M.gguf\nhf-repo = org/repo\n",
-        "the pick's two keys, sorted: {}",
-        pool_text()
-    );
-    assert_eq!(
-        section(&pool_text(), "pipe-repo"),
-        "[pipe-repo]\nhf-repo = org/other\n",
-        "a repository alone is one key, and no `model`: {}",
+        pool_text(),
+        before,
+        "a refused pick writes no section: {}",
         pool_text()
     );
 
@@ -3835,7 +3836,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 6,
+            protocol: 7,
         })),
         "the protocol the pipe client reads"
     );

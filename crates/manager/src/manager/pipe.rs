@@ -49,8 +49,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// `As` form (GW2b); 6 adds the CM3 and CM3b verbs, `StartDownload`,
 /// `Downloads`, `CancelDownload` and `DiscardDownload`, and the linked-files
 /// pair `LinkedFiles` and `DeleteModelProfileWithFiles`, each with its `As`
-/// form.
-pub const PROTOCOL: u32 = 6;
+/// form; 7 carries the CM6m changes, the `Downloads` rows naming the profile
+/// and the repository the job asked and `ModelOrigin` with its `As` form, the
+/// origin row of a model profile's model file.
+pub const PROTOCOL: u32 = 7;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -165,6 +167,9 @@ enum Request {
     CancelDownload(String, Option<Principal>),
     /// `job`: drops a stopped job's partials (CM3).
     DiscardDownload(String, Option<Principal>),
+    /// `profile`: the origin row of the profile's model file (CM6m 4), None
+    /// when the file has no row.
+    ModelOrigin(String, Option<Principal>),
     /// `engine`, `instance_profile`, `label`, `hostname`, `port`: creates an
     /// instance whose id the manager DRAWS (UL1b, `ARCHITECTURE.md` "The
     /// verb"), answering the drawn id beside the port. The frame's `port` is a
@@ -594,6 +599,10 @@ impl Request {
             "CancelDownloadAs" => Request::CancelDownload(arg("job")?, principal().map(Some)?),
             "DiscardDownload" => Request::DiscardDownload(arg("job")?, None),
             "DiscardDownloadAs" => Request::DiscardDownload(arg("job")?, principal().map(Some)?),
+            // The origin read (CM6m 4): guarded as `configure` is, on both
+            // forms.
+            "ModelOrigin" => Request::ModelOrigin(arg("profile")?, None),
+            "ModelOriginAs" => Request::ModelOrigin(arg("profile")?, principal().map(Some)?),
             // The create of an instance. The UL1b verb (`ARCHITECTURE.md`,
             // "Amendment: generated ids", "The verb") names the engine, the
             // INSTANCE profile, the label, the host and the port, and no id:
@@ -998,6 +1007,8 @@ where
                         "total": row.total,
                         "profile": row.profile,
                         "error": row.error,
+                        "name": row.name,
+                        "repo": row.repo,
                     }))
                     .collect::<Vec<_>>())
             }),
@@ -1007,6 +1018,24 @@ where
         Request::DiscardDownload(job, principal) => requester(caller, principal)
             .and_then(|who| manager.discard_download(&who, &job))
             .map(|()| Value::Null),
+        // The origin row of the profile's model file (CM6m 4): the repository,
+        // the tag, the commit and the sidecar kinds, or JSON null when the
+        // file has no row. An id the pool names no section of is the keyed
+        // `no-model-profile-named`.
+        Request::ModelOrigin(profile, principal) => requester(caller, principal)
+            .and_then(|who| manager.model_origin(&who, &profile))
+            .map(|origin| {
+                origin
+                    .map(|origin| {
+                        json!({
+                            "repo": origin.repo,
+                            "tag": origin.tag,
+                            "commit": origin.commit,
+                            "sidecars": origin.sidecars,
+                        })
+                    })
+                    .unwrap_or(Value::Null)
+            }),
         // A new instance whose id the manager drew (UL1b). The reply is the
         // drawn id beside the port, the pair the caller of the web reads: it
         // never named the id and cannot list it. The frame's `port` of 0 names
