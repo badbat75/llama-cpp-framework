@@ -9,6 +9,7 @@ The licences of libraries a package bundles whose text the dist does not carry. 
 | `rocm-rocr-runtime.txt` | `hsa-runtime64` | `ROCm/rocm-systems`, `projects/rocr-runtime` |
 | `rocm-amdsmi.txt` | `amd_smi` | `ROCm/rocm-systems`, `projects/amdsmi` |
 | `rocm-rocprofiler-register.txt` | `rocprofiler-register` | `ROCm/rocm-systems`, `projects/rocprofiler-register` |
+| `rocm-rocprofiler-sdk.txt` | `rocprofiler-sdk-attach` | `ROCm/rocm-systems`, `projects/rocprofiler-sdk` |
 | `rocm-roctracer.txt` | `roctx64` | `ROCm/rocm-systems`, `projects/roctracer` |
 | `rocm-rccl.txt` | `rccl` | `ROCm/rocm-systems`, `projects/rccl` |
 | `rocm-rocroller.txt` | `rocroller` | `ROCm/rocm-libraries`, `shared/rocroller/LICENSE.md` |

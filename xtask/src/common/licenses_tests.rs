@@ -931,3 +931,42 @@ fn every_rpm_licence_call_passes_the_component_product() {
         );
     }
 }
+
+/// ap2: the profiler's attach library (`librocprofiler-sdk-attach.so`, MIT,
+/// from the ROCm dist's rocprofiler-sdk) and libdw (`librocm_sysdeps_dw`,
+/// elfutils) are named by the table, so a package that bundles them is not
+/// stopped for want of a licence.
+#[test]
+fn ap2_the_attach_library_and_libdw_have_a_licence() {
+    assert_eq!(
+        origin("librocprofiler-sdk-attach.so.1"),
+        Some(Origin::Vendored("rocm-rocprofiler-sdk"))
+    );
+    assert_eq!(
+        origin("librocm_sysdeps_dw.so.1"),
+        Some(Origin::Vendored("elfutils"))
+    );
+}
+
+/// ap2: the attach library's text is vendored and listed in the README of
+/// installer/licenses, which says where each text was taken from.
+#[test]
+fn ap2_the_rocprofiler_sdk_text_is_vendored_and_listed() {
+    let dir = util::repo_root().join("installer").join("licenses");
+    assert!(
+        dir.join("rocm-rocprofiler-sdk.txt").is_file(),
+        "rocm-rocprofiler-sdk.txt is not in installer/licenses"
+    );
+    let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
+    assert!(
+        readme.contains("| `rocm-rocprofiler-sdk.txt` |"),
+        "installer/licenses/README.md does not list rocm-rocprofiler-sdk.txt"
+    );
+}
+
+/// ap2: the RPM License field names the attach library's text, MIT, as the
+/// other vendored ROCm texts are named.
+#[test]
+fn ap2_the_rocprofiler_sdk_text_has_its_spdx() {
+    assert_eq!(spdx("rocm-rocprofiler-sdk.txt"), Some("MIT"));
+}

@@ -176,6 +176,46 @@ fn rocm_stage_path(hip_root: &Path, path: &Path, soname: &str) -> PathBuf {
     mirrored(path)
 }
 
+/// The register's soname prefix in the ldd closure: the closure entry the
+/// profiler's attach library rides on.
+const ROCPROFILER_REGISTER: &str = "librocprofiler-register";
+/// The name the register dlopens when `ROCP_TOOL_ATTACH=1`: the unversioned
+/// name, which the dist keeps as a symlink chain to the versioned file.
+const ROCPROFILER_ATTACH: &str = "librocprofiler-sdk-attach.so";
+
+/// The attach library joins the closure only with the register in it: no ldd
+/// of any binary shows it, the register opening it at run time, so the
+/// closure loop cannot find it. It joins under the name the register dlopens,
+/// with the bytes of the file behind the dist's symlinks, and `ldd_of`
+/// answers the library's own closure (the dist's rocm_sysdeps libdw among
+/// them), which joins too. A closure without the register, or a dist without
+/// the attach library, adds nothing.
+fn with_dlopened(
+    mut closure: BTreeSet<(String, String)>,
+    ldd_of: impl Fn(&Path) -> Vec<(String, String)>,
+) -> BTreeSet<(String, String)> {
+    let register = closure
+        .iter()
+        .find(|(soname, _)| soname.starts_with(ROCPROFILER_REGISTER))
+        .map(|(_, path)| PathBuf::from(path));
+    let Some(register) = register else {
+        return closure;
+    };
+    // The register sits in the dist's lib/: the attach library is the same
+    // directory's, under the unversioned name.
+    let Some(dist) = register.parent().and_then(|lib| lib.parent()) else {
+        return closure;
+    };
+    let link = dist.join("lib").join(ROCPROFILER_ATTACH);
+    if !link.exists() {
+        return closure;
+    }
+    let real = link.canonicalize().unwrap_or(link);
+    closure.insert((ROCPROFILER_ATTACH.to_string(), real.display().to_string()));
+    closure.extend(ldd_of(&real));
+    closure
+}
+
 /// A read-only data directory (`benchmarks`, `strings`,
 /// `licenses/<component>`), relative to the package root.
 fn share(sub: &str) -> String {
@@ -605,6 +645,23 @@ pub fn run(
                 }
             }
         }
+        // The register dlopens the profiler's attach library at run time
+        // (`ROCP_TOOL_ATTACH=1`), a dependency no ldd of any binary shows: it
+        // joins the closure, with its own ldd closure, when the same dist
+        // keeps it.
+        let closure = with_dlopened(closure, |lib| {
+            let Some(ldd) = output(cmd_without_ld_library_path("ldd").arg(lib)) else {
+                return Vec::new();
+            };
+            let mut deps = Vec::new();
+            for line in ldd.lines() {
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() >= 3 && cols[1] == "=>" && cols[2].starts_with('/') {
+                    deps.push((cols[0].to_string(), cols[2].to_string()));
+                }
+            }
+            deps
+        });
         let under = |real: &str, dir: &Option<String>| {
             dir.as_ref()
                 .map(|d| real.starts_with(&format!("{d}/")))

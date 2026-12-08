@@ -2637,3 +2637,122 @@ fn gw4b_the_gateway_ini_is_a_noreplace_config_in_the_rpm() {
 fn gw4b_the_gateway_names_no_predecessor_package() {
     assert_eq!(old_package(Component::Gateway), None);
 }
+
+// ── AP: the profiler's attach library, dlopened by the register ───────
+
+/// A ROCm dist laid out as TheRock keeps the profiler: the register, and
+/// `librocprofiler-sdk-attach.so` as the symlink chain the dist ships
+/// (unversioned -> .so.1 -> .so.1.4.2), plus libdw from rocm_sysdeps, the
+/// attach library's ldd closure.
+fn attach_dist(name: &str) -> PathBuf {
+    let dist = scratch(name);
+    put(&dist, "lib/librocprofiler-register.so.0", ELF, 0o755);
+    put(&dist, "lib/librocprofiler-sdk-attach.so.1.4.2", ELF, 0o755);
+    std::os::unix::fs::symlink(
+        "librocprofiler-sdk-attach.so.1.4.2",
+        dist.join("lib/librocprofiler-sdk-attach.so.1"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        "librocprofiler-sdk-attach.so.1",
+        dist.join("lib/librocprofiler-sdk-attach.so"),
+    )
+    .unwrap();
+    put(
+        &dist,
+        "lib/rocm_sysdeps/lib/librocm_sysdeps_dw.so.1",
+        ELF,
+        0o755,
+    );
+    dist
+}
+
+/// The register's entry in the closure, as the ldd loop records it.
+fn register_entry(dist: &Path) -> (String, String) {
+    (
+        "librocprofiler-register.so.0".to_string(),
+        dist.join("lib/librocprofiler-register.so.0")
+            .display()
+            .to_string(),
+    )
+}
+
+/// ap1: with the register staged, the attach library joins the bundle under
+/// the unversioned name the register dlopens, in the directory the register's
+/// RUNPATH reaches (beside the register), and its ldd closure (libdw) joins too.
+#[test]
+fn ap1_the_attach_library_is_bundled_beside_the_register_with_its_closure() {
+    let dist = attach_dist("ap1-attach");
+    let closure: BTreeSet<(String, String)> = [register_entry(&dist)].into();
+    let dw = (
+        "librocm_sysdeps_dw.so.1".to_string(),
+        dist.join("lib/rocm_sysdeps/lib/librocm_sysdeps_dw.so.1")
+            .display()
+            .to_string(),
+    );
+    let got = with_dlopened(closure.clone(), |_| vec![dw.clone()]);
+
+    assert!(
+        closure.iter().all(|e| got.contains(e)),
+        "the register's own entry is kept: {got:?}"
+    );
+    let attach = got
+        .iter()
+        .find(|(soname, _)| soname == "librocprofiler-sdk-attach.so")
+        .map(|(_, path)| PathBuf::from(path))
+        .expect("the attach library is bundled under the name the register dlopens");
+    assert!(
+        got.contains(&dw),
+        "the attach library's ldd closure (libdw) joins the bundle: {got:?}"
+    );
+    let staged_attach = rocm_stage_path(&dist, &attach, "librocprofiler-sdk-attach.so");
+    let staged_register = rocm_stage_path(
+        &dist,
+        &dist.join("lib/librocprofiler-register.so.0"),
+        "librocprofiler-register.so.0",
+    );
+    assert_eq!(
+        staged_attach.to_string_lossy(),
+        format!("{RT_DIR}/librocprofiler-sdk-attach.so"),
+        "staged under the name the register asks for, in the runtime dir the register's RUNPATH reaches"
+    );
+    assert_eq!(
+        staged_attach.parent(),
+        staged_register.parent(),
+        "beside the register"
+    );
+    std::fs::remove_dir_all(&dist).unwrap();
+}
+
+/// ap3: a dist without the attach library packages as before: the closure
+/// comes back unchanged and nothing is added, with no error.
+#[test]
+fn ap3_a_dist_without_the_attach_library_adds_nothing() {
+    let dist = scratch("ap3-no-attach");
+    put(&dist, "lib/librocprofiler-register.so.0", ELF, 0o755);
+    let closure: BTreeSet<(String, String)> = [register_entry(&dist)].into();
+    let got = with_dlopened(closure.clone(), |_| Vec::new());
+    assert_eq!(
+        got, closure,
+        "no attach library on disk, so nothing is added"
+    );
+    std::fs::remove_dir_all(&dist).unwrap();
+}
+
+/// ap4: the attach library is bundled only because the register is staged:
+/// without the register in the closure, a dist that has the attach library
+/// adds nothing.
+#[test]
+fn ap4_the_attach_library_is_not_bundled_without_the_register() {
+    let dist = attach_dist("ap4-no-register");
+    let dw = (
+        "librocm_sysdeps_dw.so.1".to_string(),
+        dist.join("lib/rocm_sysdeps/lib/librocm_sysdeps_dw.so.1")
+            .display()
+            .to_string(),
+    );
+    let closure: BTreeSet<(String, String)> = [dw].into();
+    let got = with_dlopened(closure.clone(), |_| Vec::new());
+    assert_eq!(got, closure, "no register staged, so no attach library");
+    std::fs::remove_dir_all(&dist).unwrap();
+}

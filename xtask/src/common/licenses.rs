@@ -77,11 +77,16 @@ const TABLE: &[(&str, Origin)] = &[
         "rocprofiler-register",
         Origin::Vendored("rocm-rocprofiler-register"),
     ),
+    (
+        "rocprofiler-sdk-attach",
+        Origin::Vendored("rocm-rocprofiler-sdk"),
+    ),
     ("roctx64", Origin::Vendored("rocm-roctracer")),
     ("rccl", Origin::Vendored("rocm-rccl")),
     ("rocroller", Origin::Vendored("rocm-rocroller")),
     ("rocm_sysdeps_bz2", Origin::Vendored("bzip2")),
     ("rocm_sysdeps_drm", Origin::Vendored("libdrm")),
+    ("rocm_sysdeps_dw", Origin::Vendored("elfutils")),
     ("rocm_sysdeps_elf", Origin::Vendored("elfutils")),
     ("rocm_sysdeps_liblzma", Origin::Vendored("xz")),
     ("rocm_sysdeps_mnl", Origin::Vendored("libmnl")),
@@ -389,6 +394,7 @@ fn spdx(file: &str) -> Option<&'static str> {
         | "rocm-kpack.txt"
         | "rocm-amdsmi.txt"
         | "rocm-rocprofiler-register.txt"
+        | "rocm-rocprofiler-sdk.txt"
         | "rocm-roctracer.txt"
         | "rocm-rocroller.txt"
         | "libdrm.txt" => "MIT",
