@@ -190,6 +190,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
 - Build absolute paths per OS (`#[cfg(windows)]` `C:\...`); `/mnt/...` is relative on Windows.
 
 ## Pitfalls
+- A long rerun: one background script that runs every command in turn and writes one done marker, waited on with ONE bounded wait; a monitor or a wait per command left about 50 task entries in the coordinator's list (2026-12-08). Kill by PID, never `pkill -f` (it matches the calling shell).
 - A variable used only inside `#[cfg(unix)]` is bound inside it, or the Windows clippy fails.
 - Core pipe tests wrap every reply in `{"ok": ...}` or `{"error": ...}`, or it is `Other` for the wrong reason; the acting form of a bus or pipe phase needs `.with_passwords(FakePasswords::new())`.
 - `ini::text::set_key` appends a missing key at the section's end, and a render names a model by its display name: write expected texts accordingly. A refused caller's action record reads `outcome=refused`.
