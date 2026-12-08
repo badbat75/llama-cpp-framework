@@ -18,9 +18,9 @@ exist yet. Change this file first when a shape changes.
 - **Without a session** (from 2026-11-19; the bff follows the fe slice, `fe/briefs/09-signin-only.md`):
   no route but the static web UI and `POST`, `GET` and `DELETE /api/session` answers without a
   session; every other route answers 401 `session-required`, never 403. `GET /api/version`,
-  `GET /api/instances` and `GET /api/instances/{id}/boot` do not move the idle deadline. Until the
-  bff follows, those three still answer without a session, as the lines below say; the fe never
-  sends them before a sign-in.
+  `GET /api/instances`, `GET /api/instances/{id}/boot` and `GET /api/downloads` (CM6, a poll) do not
+  move the idle deadline. Until the bff follows, the first three still answer without a session, as
+  the lines below say; the fe never sends them before a sign-in.
 - **403** `client-not-authorized` means the manager refused the call for this user, on a route that
   acts for the signed-in user; the session lives on. No served route sends it today (since bff slice
   9e every refusal of the user ends the session, below); the fe keeps handling it. On `GET /api/instances` and `GET .../boot`
@@ -795,6 +795,83 @@ routes" in `ARCHITECTURE.md`, the detail in
   `session-not-administrator` (the session ended), 503 `client-unavailable` (no manager, or the 15 s
   ran out before the call was handed over), 504 `client-timeout` (the call handed over, its outcome
   unknown: a retried create is then 409, a retried delete 404), 502 `client-other`.
+
+## CM6: downloads, linked files and the origin (served 1e1ef047)
+
+Every route below needs a session (401 `session-required`, the manager not asked), acts as the
+signed-in user through the manager's `As` methods, ends the session on a refusal of the user (403
+`session-not-administrator`), and answers 503 `client-unavailable` (no manager, or before a write was
+handed over), 504 `client-timeout` (a write handed over, outcome unknown) and 502 `client-other` for
+anything else, as the pool's routes do. The details are in [crates/bff/README.md](../../crates/bff/README.md#downloads)
+and [its delete with its files](../../crates/bff/README.md#the-delete-with-its-files).
+
+### `POST /api/downloads`
+
+Body: `{"repo": string, "file": string, "sidecars": [string], "name": string}`; `repo`, `file` and
+`name` non-empty text without control characters; `sidecars` holds `mmproj` and at most one of `MTP`,
+`DFlash`, `DSpark` (case-insensitive), may be empty. **202** `{"job": "<id>"}`. Errors, each
+`{"key", "args"}`: 400 `downloads-malformed`; 413 `payload-too-large`; 422 `invalid-model-profile-id`
+`[name]` and **409 `model-profile-name-taken`** `[name]` (both with `"field": "name"`); 409
+`download-busy`; 422 `download-placed-path-refused` `[text]`; 422 `not-on-this-os` (Windows). The write's
+15 s limit.
+
+### `GET /api/downloads`
+
+**200** `{"jobs": [Job…]}` in start order, where each Job is
+
+    {"job": "dl00000001", "state": "running" | "done" | "failed" | "cancelled",
+     "name": "qwen4-35b", "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+     "done": 13207024435, "total": 52613349376,
+     "profile": "1ffa699d" | null, "error": {"key": string, "args": [string]} | null}
+
+- `done` and `total` are the whole job's bytes; `total` is 0 until the size is known.
+- `profile` the id of the profile a `done` job created, else `null`.
+- `error` for a `failed` job, else `null`: a refusal the manager encoded is decoded to its key and
+  args; any other text becomes `{"key": "download-failed", "args": [<the text>]}`.
+- On Windows the bff answers 200 `{"jobs": []}`, so the Models list reads the same on every OS.
+- Reads the session without moving its idle deadline (a poll). The read's 5 s limit.
+
+### `DELETE /api/downloads/{job}`
+
+No body. Without a query: cancels the job, its partial kept, **204**. With `?discard=1`: drops the
+partials, **204**. Errors: 404 `download-unknown` `[job]`; 409 `download-running` `[]` (a discard of a
+running job); 422 `not-on-this-os`; 504 `client-timeout`. Any other query is 400 `downloads-malformed`,
+the manager not asked. The write's 15 s limit.
+
+### `GET /api/profiles/model/{id}/files`
+
+**200** `{"files": [File…]}`, in role order `model`, `mmproj`, `draft`, only files that exist:
+
+    {"role": "model" | "mmproj" | "draft", "path": "/abs/path/first-shard.gguf", "shards": 3,
+     "size": 52613349376, "usedBy": ["other-profile"], "deletable": true}
+
+`path` the first shard as the profile writes it; `shards` the count of files the delete removes; `size`
+their bytes together; `usedBy` the OTHER profiles linking any of them; `deletable` false for a file
+outside the models folder's four subfolders. Errors: 404 `no-model-profile-named` `[id]`; 422 with the
+manager's key (`not-on-this-os`). The read's 5 s limit.
+
+### `DELETE /api/profiles/model/{id}?files=<roles>`
+
+`files` a comma-separated list of `model`, `mmproj`, `draft`, each at most once; any other query
+(none, empty, repeated or unknown words) is 400 `model-profiles-malformed`, the manager not asked. The
+bff calls `DeleteModelProfileWithFilesAs` with `even_if_shared` **always false**. **200**
+
+    {"running": [], "notConverged": [],
+     "removed": [{"path": string, "size": number}],
+     "kept": [{"path": string, "usedBy": [string]}],
+     "failed": [{"path": string}],
+     "outside": [string]}
+
+Without `files` the route is the plain delete (204, `POST /api/profiles/model` and `DELETE /api/profiles/model/{id}` above). Errors: the plain
+delete's, plus 409 `model-profile-file-shared` `[path]` (nothing removed) and 422 `not-on-this-os`. The
+write's 15 s limit.
+
+### `GET /api/profiles/model/{id}`: `origin` (CM6, additive)
+
+`"origin": {"repo": string, "tag": string, "commit": string} | null`: the `model-origins.ini` row of the
+profile's `model` (its path relative to ModelsDir), `null` when there is none, and also when the origin
+cannot be read (`not-on-this-os`, `no-model-profile-named`, a manager without the verb). `tag` may be
+`""`. Not part of `values` nor of `revision`; the save never takes it.
 
 ### `GET /api/hf/files?repo=<id>` (M2, served 04e085d)
 

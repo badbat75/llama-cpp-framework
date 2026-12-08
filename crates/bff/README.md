@@ -143,6 +143,9 @@ runtime (axum).
 | `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in, the port a string and a `null` host the empty host: 200 with the affected answer, for a signed-in user, as that user, under the write's 15 s: 400 `address-malformed`, 404 `client-no-instance`, 422 `invalid-port` and 422 `invalid-hostname`, 409 `stale-revision`, 409 `address-in-use`, 409 `bff-port-in-use` and 409 `gateway-port-in-use` ([below](#the-instances-profile-and-address)) |
 | `GET /api/node` | `{"name": "<host name>", "api": "/api", "version": "<framework version>", "engines": [{"engine": "<engine>", "version": <text|null>, "backends": [{"name": "<suffix>", "version": <text|null>}]}], "os": {...}|null, "vulkan": "ok"|"none"|"failed"|null, "gpus": [...]|null}`, for a signed-in user, the last three from the manager's `NodeInfoAs` as that user (e52480d); 401 `session-required` with no session, the manager not asked. It leaves the session's idle deadline where it was ([below](#the-node)) |
 | `GET /api/node/devices` | `{"probedAt": "<UTC text>|null", "ramMib": <int>, "cpuThreads": <int>, "devices": [{"id", "name", "backend", "totalMib", "freeMib"}]}`: the node's compute devices beside the host's RAM and logical CPUs, asked of the manager as the signed-in user, on a bound long enough for the engine probe it runs (35 s); 401 `session-required` with no session, the manager not asked ([below](#the-node)) |
+| `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
+| `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
+| `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
 | `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason}`, and the gateway unit), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
 | `POST /api/session` | Signs in, for anyone: `{"user"}` and the session cookie ([below](#the-session)) |
 | `GET /api/session` | `{"user"}` of the cookie's session, for anyone |
@@ -160,7 +163,9 @@ runtime (axum).
 | `GET /api/profiles/model` | The model profile rows for a signed-in user, llama-server's global `[*]` never among them: `[{"id": "<model profile id>", "name": "<text>", "engine": "llama.cpp", "engineAvailable": true, "enabled": <bool>, "model": "<model file>", "usedBy": [<instance profile id>, ...], "tags": [<text>, ...]}]` ([below](#the-model-profile-routes)); a `model-tags.ini` that cannot be read fails the list as the other records do (MT2, 65bae318) |
 | `POST /api/profiles/model` | `{"id", "from"}` or `{"id", "values"}` in: a new model profile, 201 `{"id"}`, for a signed-in user, under the write's 15 s; `name` in place of `id` is a create by name, 201 `{"id"}` the manager drew ([below](#the-create-and-the-delete)) |
 | `DELETE /api/profiles/model/{id}` | 204 with no body once the manager removed a model profile no instance profile lists, for a signed-in user, under the write's 15 s; a listed one is 409 `model-profile-assigned` `[id, "<a>, <b>"]` ([below](#the-create-and-the-delete)) |
-| `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "name", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}` ([below](#the-model-profile-page)); `tags` is the profile's list in `model-tags.ini` (MT2) |
+| `DELETE /api/profiles/model/{id}?files=<roles>` | `files` a list of `model`, `mmproj`, `draft`, each once: 200 `{"running", "notConverged", "removed", "kept", "failed", "outside"}` the profile removed with the files of the asked roles, for a signed-in user; a file another profile still links is 409 `model-profile-file-shared` `[path]` and nothing is removed ([below](#the-delete-with-its-files)) |
+| `GET /api/profiles/model/{id}/files` | `{"files": [{"role", "path", "shards", "size", "usedBy", "deletable"}]}`: the files the model profile links that exist, in the order `model`, `mmproj`, `draft`, for a signed-in user; 404 `no-model-profile-named` for an unknown id ([below](#the-delete-with-its-files)) |
+| `GET /api/profiles/model/{id}` | One model profile for a signed-in user: `{"id", "name", "engine", "engineAvailable", "enabled", "values", "projectUrl", "revision", "usedBy", "tags"}` ([below](#the-model-profile-page)); `tags` is the profile's list in `model-tags.ini` (MT2); `origin` is `{"repo", "tag", "commit"}` of the profile's `model` in `model-origins.ini` (CM6; `tag` may be `""`), `null` when there is no row, and also when the origin cannot be read (`not-on-this-os`, `no-model-profile-named`, a manager without the verb): the read still answers 200 |
 | `PUT /api/profiles/model/{id}/tags` | `{"tags": [<text>, ...]}` in: 204 with no body once the manager wrote the profile's list in `model-tags.ini` (MT2, 65bae318; no revision, the file is not `models.ini`), for a signed-in user, under the write's limit as the delete's. 400 `tags-malformed` for a body that is not that object of strings, 422 with `field` `tags` for a list the manager refused, 404 `no-model-profile-named` for a profile the manager does not hold, 401 `session-required` with no session |
 | `PUT /api/profiles/model/{id}` | The model profile page's save of the keys that changed: `{"revision", "values"}` in, `{"revision", "running", "notConverged"}` out, for a signed-in user, the section rewritten in place in `models.ini` ([below](#the-save)) |
 | `GET /api/profiles/server` | The node's server profiles, the manager's rows in its order, for a signed-in user: `[{"id", "name", "engine", "port", "tags", "instance", "usedBy"}]`, `instance` the id of the instance running the profile, `null` when none does, `usedBy` the instance profiles naming it ([below](#the-server-profile-pool)) |
@@ -510,8 +515,8 @@ counter. Under `PRIVATE_AI_DATA_ROOT` `connect` dials nothing, so a test never a
   cookie, an unknown id or an expired one. `DELETE` ends the session (a replayed id is refused) and
   clears the cookie (`Max-Age=0`); the user's other sessions stay.
 - **A session ends after 30 minutes without a request that uses it**; each use moves the deadline,
-  apart from the four reads a page polls (`GET /api/version`, `GET /api/node`, `GET /api/instances` and
-  `GET /api/instances/{id}/boot`): those read the session as a gate and leave the deadline where it
+  apart from the five reads a page polls (`GET /api/version`, `GET /api/node`, `GET /api/instances`,
+  `GET /api/instances/{id}/boot` and `GET /api/downloads`): those read the session as a gate and leave the deadline where it
   was (`Sessions::peek` in `crates/bff/src/session.rs`), so a page kept open by those calls alone
   signs itself out at the 30 minutes.
 - **In memory only**: a restart of the bff signs everyone out. The lockout reads the client's
@@ -696,7 +701,7 @@ pages, the list and the profile's own (098c177, 17a and 17b: `fe/src/ServerProfi
 
 All five sit behind sign-in: with no live session each answers 401 `session-required`, connecting to no
 manager, and each reads the session with `Sessions::current`, so every one of them moves the idle
-deadline, unlike the four polled reads ([above](#the-session)). The list asks nothing of who it acts
+deadline, unlike the five polled reads ([above](#the-session)). The list asks nothing of who it acts
 for: `ServerProfiles()` is answered to any caller, as `Instances` is, so the connect carries no
 principal and the bff's own account asks, the session being the whole gate. The create, the delete, the
 document and the save go as the `As` forms naming the signed-in user, the manager re-checking their
@@ -900,6 +905,35 @@ IP5 (0d855368, `fe/src/modelProfileDelete.ts`): a model profile an instance prof
 keeps it.
 Tests:
 `crates/bff/tests/model_profile_create.rs`.
+
+### The delete with its files
+
+`GET /api/profiles/model/{id}/files` and `DELETE /api/profiles/model/{id}?files=<roles>` (`model_profiles.rs`
+`linked_files` and `remove_files`, 1e1ef047, CM6, brief 48 section 4) call the manager's `LinkedFilesAs` and
+`DeleteModelProfileWithFilesAs` on one connect as the signed-in user: the list under the read's 5 s, the delete
+under the write's 15 s. The session rules are the create's ([above](#the-create-and-the-delete)): 401
+`session-required` with no session, 403 `session-not-administrator` ending it, 503, 504 and 502 as the pool's.
+
+**The list** answers `{"files"}` in the role order `model`, `mmproj`, `draft`, only the files that exist. Each
+row has its `role`, its `path` (the first shard, as the profile writes it), its `shards` (how many files the
+delete removes), its `size` (their bytes together), its `usedBy` (the other profiles linking any of them, `[]`
+when none) and `deletable`, false for a file outside the models folder's four subfolders, which the delete
+keeps. An unknown id is 404 `no-model-profile-named` `[id]`; any other keyed refusal of the manager is 422 with
+its key (`not-on-this-os` on Windows).
+
+**The delete** takes `files` as a comma-separated list of `model`, `mmproj` and `draft`, each at most once. Any
+other query (none, an empty, repeated or unknown word, a second parameter) is 400 `model-profiles-malformed`,
+the manager not asked. `even_if_shared` is always false: a file another profile still links stops the delete
+with 409 `model-profile-file-shared` `[path]`, nothing removed. A listed profile is 409 `model-profile-assigned`
+as the plain delete's ([above](#the-create-and-the-delete)). Without `files` the delete is the plain one, 204.
+With it, 200 `{"running", "notConverged", "removed", "kept", "failed", "outside"}`: `running` and
+`notConverged` are empty, since a profile no instance profile lists is the only one it deletes; `removed` is
+`{path, size}` rows, `kept` `{path, usedBy}` rows, `failed` `{path}` rows (the path alone, the error not
+carried) and `outside` the paths of the files outside the four subfolders. A write that ran out of its 15 s
+after it was handed over is 504 `client-timeout`, its outcome unknown; before, 503 `client-unavailable`.
+
+Tests: `crates/bff/tests/model_profile_files.rs` (the list and the delete with files) and
+`crates/bff/tests/model_profile_origin.rs` (the read's `origin`).
 
 ### The model profile page
 
@@ -1338,6 +1372,39 @@ The node's page reads the account and disconnects it (E1); the connect page star
 2026-12-03.
 Source: `crates/bff/src/hf_account.rs` (the flow, the refresh, the routes), `crates/core/src/hf_account.rs`,
 `crates/bff/tests/hf_account.rs`.
+
+## Downloads
+
+`POST /api/downloads`, `GET /api/downloads` and `DELETE /api/downloads/{job}` (`crates/bff/src/downloads.rs`,
+1e1ef047, CM6, brief 48 section 4) start a Hugging Face download on the node, list the node's jobs, and cancel
+or discard them. Each acts as the signed-in user through the manager's `StartDownloadAs`, `DownloadsAs`,
+`CancelDownloadAs` and `DiscardDownloadAs`. The session rules and the failures that are not a keyed refusal
+are the create's ([above](#the-create-and-the-delete)): 401 `session-required`, 403 `session-not-administrator`
+ending the session, 503 `client-unavailable`, 504 `client-timeout`, 502 `client-other`.
+
+**The start** takes `{"repo", "file", "sidecars", "name"}` and nothing else. `repo`, `file` and `name` are text
+without control characters; `sidecars` is a list, possibly empty, of `mmproj`, `MTP`, `DFlash` and `DSpark`
+(case-insensitive) with at most one speculator. Any other body is 400 `downloads-malformed`, a body too large
+413 `payload-too-large`, the manager not asked. The answer is 202 `{"job"}`. The manager's refusals keep their
+keys: 409 `model-profile-name-taken` `[name]` and 422 `invalid-model-profile-id` `[name]`, both with
+`field: "name"`; 409 `download-busy`; 422 `download-placed-path-refused` `[text]` and 422 `not-on-this-os`
+(Windows). The write runs under its 15 s.
+
+**The list** answers `{"jobs"}` in start order, each job `{"job", "state", "name", "repo", "done", "total",
+"profile", "error"}`. `state` is `running`, `done`, `failed` or `cancelled`; `done` and `total` are the job's
+bytes (`total` 0 until the size is known); `profile` is the id of the model profile a done job created, else
+`null`. `error` is `null` unless the job failed: a refusal the manager encoded is decoded to its key and args,
+any other text becomes `download-failed` with the text as its one arg. The list is a poll: it reads the session
+as a gate and leaves its idle deadline where it was ([above](#the-session)), under the read's 5 s. On Windows the
+manager answers `not-on-this-os` and the list is 200 `{"jobs": []}`, so it reads the same on every OS.
+
+**The cancel and the discard**: `DELETE /api/downloads/{job}` with no query cancels the job and keeps its
+partial; `?discard=1` drops the partials. Both answer 204 with no body. Any other query is 400
+`downloads-malformed`, the manager not asked. Errors: 404 `download-unknown` `[job]` for a job the manager does
+not hold; 409 `download-running` for a discard of a running job; 422 `not-on-this-os` on Windows. The write
+runs under its 15 s.
+
+Tests: `crates/bff/tests/downloads.rs`.
 
 ## The instance profile pool
 
