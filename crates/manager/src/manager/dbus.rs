@@ -2217,6 +2217,13 @@ pub fn build_manager(
         std::env::current_exe().unwrap_or_default(),
         super::service::INSTANCE_GROUP,
     ))
+    // CM5: the adoption child, the manager's own executable run as the
+    // instance account with the same privilege drop: the cache folders are
+    // adopted through it, never as root.
+    .with_adopt_child(super::adopt::AdoptSpawner::new(
+        std::env::current_exe().unwrap_or_default(),
+        super::service::INSTANCE_GROUP,
+    ))
 }
 
 /// The system-bus service: [`ManagerInterface`] over systemd and polkit

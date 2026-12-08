@@ -35,6 +35,9 @@ pub mod download;
 // CM3b (ARCHITECTURE.md "An instance serves only its own model profiles"): the linked files of
 // a model profile and the delete that takes them with it.
 pub mod remove_files;
+// CM5 (ARCHITECTURE.md "An instance serves only its own model profiles"): the one-time
+// adoption of the Hugging Face cache folders of ModelsDir (decision 7).
+pub mod adopt;
 
 /// A parsed `pai-manager` command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +80,11 @@ pub enum ManagerCommand {
     /// removes the files and prints its report on stdout. Nobody types it, so
     /// the usage text does not name it.
     RemoveFiles(std::path::PathBuf, Vec<std::path::PathBuf>),
+    /// `adopt-cache <models_dir> <repo_dir>`: the hidden child
+    /// `adopt::AdoptSpawner` runs as the instance account (CM5). It adopts one
+    /// cache repository and prints its placed files on stdout. Nobody types
+    /// it, so the usage text does not name it.
+    AdoptCache(std::path::PathBuf, std::path::PathBuf),
 }
 
 /// Why a command line was refused.
@@ -90,7 +98,8 @@ pub enum ArgsError {
     MissingId,
     /// The first argument past a complete command.
     ExtraArgument(String),
-    /// `probe-write`, `download-job` or `remove-files` without its arguments.
+    /// `probe-write`, `download-job`, `remove-files` or `adopt-cache` without
+    /// its arguments.
     MissingFolder,
 }
 
@@ -150,6 +159,19 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
         return Ok(ManagerCommand::RemoveFiles(
             std::path::PathBuf::from(models_dir),
             files,
+        ));
+    }
+    if command == "adopt-cache" {
+        let mut args = rest.iter();
+        let (Some(models_dir), Some(repo_dir)) = (args.next(), args.next()) else {
+            return Err(ArgsError::MissingFolder);
+        };
+        if let Some(arg) = args.next() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::AdoptCache(
+            std::path::PathBuf::from(models_dir),
+            std::path::PathBuf::from(repo_dir),
         ));
     }
     if command == "save-slots" {
@@ -656,6 +678,19 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             #[cfg(not(unix))]
             {
                 let _ = (models_dir, files);
+                return Err((1, strings::t("not-on-this-os")));
+            }
+        }
+        // The hidden child `adopt::AdoptSpawner` spawns (CM5): it runs as the
+        // instance account, adopts one cache repository and prints its placed
+        // files on stdout. On Windows the adoption is not answered (decision
+        // 13).
+        ManagerCommand::AdoptCache(models_dir, repo_dir) => {
+            #[cfg(unix)]
+            return Ok(adopt::run_adopt_cache(&models_dir, &repo_dir));
+            #[cfg(not(unix))]
+            {
+                let _ = (models_dir, repo_dir);
                 return Err((1, strings::t("not-on-this-os")));
             }
         }

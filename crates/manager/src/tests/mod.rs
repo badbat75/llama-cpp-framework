@@ -90,6 +90,11 @@ mod cm3_download;
 // root, so each runs as an isolated test at the end of this file.
 mod cm3b_remove;
 
+// CM5 (ARCHITECTURE.md "An instance serves only its own model profiles", decision 7): the
+// cache adoption at the start and before a Start. The fixture is shared with `manager::adopt`'s
+// unit tests; every phase redirects the data root and runs as an isolated test at the end of this file.
+pub(crate) mod cm5_adopt;
+
 // DW4 (ARCHITECTURE.md, "A download the instance cannot write", slice 4): the
 // warning of an instance whose download source the probe refuses. Each phase
 // redirects the data root, so each runs as an isolated test below.
@@ -3126,5 +3131,77 @@ fn cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1() {
     isolated(
         "tests::cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1",
         cm3b_remove::cm3b_15_a_reported_removal_not_asked_keeps_its_origin_row_review_s1,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_1_start_adopts_the_cache() {
+    isolated(
+        "tests::cm5_1_start_adopts_the_cache",
+        cm5_adopt::cm5_1_start_adopts_the_cache,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_2_a_second_start_changes_nothing() {
+    isolated(
+        "tests::cm5_2_a_second_start_changes_nothing",
+        cm5_adopt::cm5_2_a_second_start_changes_nothing,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_3_a_running_instance_keeps_its_repository_whole() {
+    isolated(
+        "tests::cm5_3_a_running_instance_keeps_its_repository_whole",
+        cm5_adopt::cm5_3_a_running_instance_keeps_its_repository_whole,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_4_a_start_adopts_the_cache_before_the_service_starts() {
+    isolated(
+        "tests::cm5_4_a_start_adopts_the_cache_before_the_service_starts",
+        cm5_adopt::cm5_4_a_start_adopts_the_cache_before_the_service_starts,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_5_a_partial_leaves_the_repository_and_its_section_whole() {
+    isolated(
+        "tests::cm5_5_a_partial_leaves_the_repository_and_its_section_whole",
+        cm5_adopt::cm5_5_a_partial_leaves_the_repository_and_its_section_whole,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_6_an_activating_instance_keeps_its_repository_whole() {
+    isolated(
+        "tests::cm5_6_an_activating_instance_keeps_its_repository_whole",
+        cm5_adopt::cm5_6_an_activating_instance_keeps_its_repository_whole,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_7_a_deactivating_instance_keeps_its_repository_whole() {
+    isolated(
+        "tests::cm5_7_a_deactivating_instance_keeps_its_repository_whole",
+        cm5_adopt::cm5_7_a_deactivating_instance_keeps_its_repository_whole,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs() {
+    isolated(
+        "tests::cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs",
+        cm5_adopt::cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs,
     );
 }

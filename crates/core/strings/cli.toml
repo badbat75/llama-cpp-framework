@@ -734,3 +734,21 @@ remove-job-no-result = "the file removal ended without reporting a result"
 # NcclSocketIfname key under the AllReduce choice): one interface name, at most
 # the kernel's 15 characters. {0} is the value as it was set.
 nccl-ifname-bad = "{0} is not one interface name: use at most 15 letters, digits, dots, hyphens or underscores, such as lo"
+
+# The one-time adoption of the Hugging Face cache folders (CM5,
+# ARCHITECTURE.md "An instance serves only its own model profiles", decision
+# 7): the log lines of the manager's start and the adoption child's own
+# messages. {0} is the repository (`org/repo`); the values the other keys name
+# are the refusal's or the failure's.
+adopt-cache-refused = "the cache adoption left the repository {0} whole: {1}"
+adopt-cache-refused-partial = "a partial download is in progress ({0})"
+adopt-cache-refused-size = "a file of another size already sits at {0}"
+adopt-cache-refused-link = "the snapshot link {0} does not resolve inside the repository's blobs"
+adopt-cache-refused-unreadable = "the folder does not read as a cache repository ({0})"
+adopt-cache-unresolved = "the cache adoption of {0} could not rewrite its model profile section {1}"
+adopt-cache-placed-refused = "the cache adoption of {0} placed a file the pool may not name: its sections keep their download keys"
+adopt-account-unusable = "a cache adoption cannot run as the instance account: the account is missing or is root"
+adopt-job-not-started = "the cache adoption could not be started: {0}"
+adopt-job-no-result = "the cache adoption ended without reporting its placed files"
+adopt-cache-refused-path = "the adoption could not use {0}: it is not a regular file, or a folder or a rename around it failed"
+adopt-cache-cleanup-failed = "the cache adoption placed its files but could not remove {0}, which stays where it was"

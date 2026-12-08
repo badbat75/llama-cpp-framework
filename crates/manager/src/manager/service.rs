@@ -1342,6 +1342,13 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// to remove without it. Memory only, like the download child.
     #[cfg(not(windows))]
     pub(super) remove_child: Option<std::sync::Arc<dyn super::remove_files::RemoveChild>>,
+    /// CM5 (ARCHITECTURE.md "An instance serves only its own model profiles",
+    /// decision 7): the adoption child this manager runs its cache adoptions
+    /// with ([`super::adopt::AdoptChild`]); `None` until a daemon wires one
+    /// with `with_adopt_child`, and the manager then plans and executes an
+    /// adoption in-process (the tests). Memory only, like the removal child.
+    #[cfg(not(windows))]
+    pub(super) adopt_child: Option<std::sync::Arc<dyn super::adopt::AdoptChild>>,
 }
 
 impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
@@ -1375,6 +1382,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             download_jobs: std::sync::Mutex::new(Vec::new()),
             #[cfg(not(windows))]
             remove_child: None,
+            #[cfg(not(windows))]
+            adopt_child: None,
         }
     }
 
@@ -1570,6 +1579,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Control)?;
+            // CM5: the adoption of the cache folders runs before the service
+            // manager is asked, so an instance never starts on a repository the
+            // adoption was about to move. It never refuses the start.
+            #[cfg(not(windows))]
+            self.adopt_cache();
             // The re-key check and the job are one step under `writing`: a
             // re-key writing its intent takes the lock too, so it cannot land
             // between them. The job only queues on Linux; on Windows it is the
@@ -1605,6 +1619,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let who = who.as_requester();
         let run = || -> Result<(), ManagerError> {
             self.authorize_as(&who, Action::Control)?;
+            // CM5: the adoption of the cache folders runs before the service
+            // manager is asked, so a restart never runs on a repository the
+            // adoption was about to move. It never refuses the restart.
+            #[cfg(not(windows))]
+            self.adopt_cache();
             // The re-key check and the job are one step under `writing`: a
             // re-key writing its intent takes the lock too, so it cannot land
             // between them. The job only queues on Linux; on Windows it is the
@@ -4601,6 +4620,202 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
     }
 
+    /// CM5 (ARCHITECTURE.md "An instance serves only its own model profiles",
+    /// decision 7): the one-time adoption of the Hugging Face cache folders of
+    /// ModelsDir. Each `models--<org>--<repo>` folder directly in the models
+    /// folder, in name order, is planned and executed as the instance account
+    /// through the wired child (in-process when none is wired, the tests), and
+    /// the manager itself then checks the placement, rewrites the pool and
+    /// writes the origin rows. A repository a busy instance's render names in
+    /// an `hf-repo` line is skipped: its adoption waits for that instance's
+    /// next Start. A refused, unresolved or unwritable repository is logged and
+    /// the start proceeds; the adoption never refuses anything.
+    #[cfg(not(windows))]
+    fn adopt_cache(&self) {
+        let models_dir = std::path::PathBuf::from(self.models_dir());
+        let Ok(entries) = std::fs::read_dir(&models_dir) else {
+            return;
+        };
+        let is_repo = |path: &std::path::Path| {
+            path.is_dir()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.strip_prefix("models--")
+                            .and_then(|rest| rest.split_once("--"))
+                            .is_some()
+                    })
+        };
+        let mut repos: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|p| is_repo(p))
+            .collect();
+        repos.sort();
+        if repos.is_empty() {
+            // No cache folder: no service call, the pass is silent.
+            return;
+        }
+        let named = self.repos_named_by_running();
+        for repo_dir in repos {
+            let folder = repo_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            let Some((org, name)) = folder
+                .strip_prefix("models--")
+                .and_then(|rest| rest.split_once("--"))
+            else {
+                continue;
+            };
+            let repo = format!("{org}/{name}");
+            if named.iter().any(|named| named == &repo) {
+                continue;
+            }
+            self.adopt_one(&models_dir, &repo_dir, &repo);
+        }
+    }
+
+    /// The repositories (`org/repo`) a busy instance's render
+    /// (`models@<id>.ini` in the engine config dir) names in an `hf-repo` (or
+    /// `hf-repo-draft`) line: busy is Active, Activating or Deactivating (CM5
+    /// review S2), and their adoption waits, so a router never meets a moved
+    /// file under an old preset. A record or a render that cannot be read
+    /// names nothing.
+    #[cfg(not(windows))]
+    fn repos_named_by_running(&self) -> Vec<String> {
+        let dir = crate::paths::engine_config_dir();
+        let record = match std::fs::read_to_string(dir.join(INSTANCES_FILE)) {
+            Ok(text) => text,
+            Err(_) => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for instance in pai_core::ini::parse_sections(&record) {
+            let busy = self.service.status(&instance.id).is_ok_and(|state| {
+                matches!(
+                    state,
+                    UnitState::Active | UnitState::Activating | UnitState::Deactivating
+                )
+            });
+            if !busy {
+                continue;
+            }
+            let render =
+                match std::fs::read_to_string(dir.join(format!("models@{}.ini", instance.id))) {
+                    Ok(text) => text,
+                    Err(_) => continue,
+                };
+            for section in pai_core::ini::parse_sections(&render) {
+                for key in ["hf-repo", "hf-repo-draft"] {
+                    if let Some(value) = section.keys.get(key) {
+                        let named = value.split_once(':').unwrap_or((value, "")).0;
+                        if !out.iter().any(|seen| seen == named) {
+                            out.push(named.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The adoption of one repository: the child plans and executes it (the
+    /// manager in-process when no child is wired), then the manager checks the
+    /// placement ([`super::adopt::plan_writable`]), rewrites the pool through
+    /// the served-file write and its `writing` lock, and writes the origin rows
+    /// (decision 5): one per model file a rewritten section names, keyed by its
+    /// path relative to ModelsDir. Before the child runs, every pool section
+    /// naming the repository must resolve by the plan's files (CM5 review D4a):
+    /// one that cannot refuses the repository whole and the child is not run.
+    /// A refusal or a failed check is logged and the repository's sections stay
+    /// whole.
+    #[cfg(not(windows))]
+    fn adopt_one(&self, models_dir: &std::path::Path, repo_dir: &std::path::Path, repo: &str) {
+        let dir = crate::paths::engine_config_dir();
+        // CM5 review D4a: over a dry plan made in-process (it mutates
+        // nothing), every pool section naming the repository must resolve by
+        // the placed files. The `writing` lock is held over the pool read
+        // (CM5 review D3); the dry plan's own refusal is left to the child to
+        // answer.
+        let unresolvable = {
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            let pool = std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default();
+            match super::adopt::plan_repo(models_dir, repo_dir) {
+                Ok(dry) => {
+                    let (_, logged) = super::adopt::rewrite_sections(&pool, repo, &dry.placed);
+                    logged
+                }
+                Err(_) => Vec::new(),
+            }
+        };
+        if !unresolvable.is_empty() {
+            eprintln!("{}", super::adopt::unresolved_note(repo, &unresolvable));
+            return;
+        }
+        // The child runs outside the `writing` lock (CM5 review D3).
+        let plan = match &self.adopt_child {
+            Some(child) => child.run(models_dir, repo_dir),
+            None => match super::adopt::plan_repo(models_dir, repo_dir) {
+                Ok(plan) => super::adopt::execute(&plan).map(|()| plan),
+                Err(e) => Err(e),
+            },
+        };
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(refusal) => {
+                eprintln!("{}", super::adopt::refusal_note(repo, &refusal));
+                return;
+            }
+        };
+        if !super::adopt::plan_writable(&plan, models_dir) {
+            eprintln!("{}", super::adopt::placed_refused_note(repo));
+            return;
+        }
+        // The pool read, the pool write and the origin rows all sit under the
+        // `writing` lock (CM5 review D3).
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let before = std::fs::read_to_string(dir.join("models.ini")).unwrap_or_default();
+        let (text, logged) = super::adopt::rewrite_sections(&before, repo, &plan.placed);
+        if !logged.is_empty() {
+            eprintln!("{}", super::adopt::unresolved_note(repo, &logged));
+        }
+        if text != before {
+            if let Err(e) = self.write_served("models.ini", &text) {
+                // The pool write failed: the repository is adopted, its
+                // sections keep their download keys. The write's own reply
+                // names the failure.
+                eprintln!("{}", error_reply(&e).1);
+            }
+        }
+        for section in pai_core::ini::parse_sections(&before) {
+            let Some(hf_repo) = section.keys.get("hf-repo") else {
+                continue;
+            };
+            let (named, tag) = hf_repo.split_once(':').unwrap_or((hf_repo, ""));
+            if named != repo || logged.contains(&section.id) {
+                continue;
+            }
+            let Some(model) = pai_core::ini::section_keys(&text, &section.id)
+                .into_iter()
+                .find(|(key, _)| key == "model")
+                .map(|(_, value)| value)
+            else {
+                continue;
+            };
+            let rel = super::download::relative_to(std::path::Path::new(&model), models_dir);
+            if !super::download::writable_result_text(&rel) {
+                continue;
+            }
+            let row = super::download::origin_section(&rel, repo, tag, &plan.commit, &[]);
+            let _ = pai_core::ini::replace_section(
+                &dir.join(super::download::MODEL_ORIGINS_FILE),
+                &rel,
+                &row,
+            );
+        }
+    }
+
     /// The manager's start, before any service answers: migrate the model
     /// data model of an install of the old files (`pai_core::migrate_model`,
     /// with its `<name>.2.99.0` backups, the writes in the crash-safe order
@@ -4621,6 +4836,11 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .store(true, std::sync::atomic::Ordering::SeqCst);
             true
         };
+        // CM5: the one-time adoption of the Hugging Face cache folders, before
+        // the render pass so the pool it rewrites is what the renders read. A
+        // refused or unresolved repository is logged and the start goes on.
+        #[cfg(not(windows))]
+        self.adopt_cache();
         if renders {
             self.render_locked()
         } else {
