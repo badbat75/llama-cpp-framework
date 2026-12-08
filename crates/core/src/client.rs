@@ -481,6 +481,86 @@ pub struct ModelInfoReply {
     pub reason: Option<Reason>,
 }
 
+// The rows of the download verbs (CM3) and of the linked-files verbs
+// (CM3b): both transports fill them.
+
+/// A download job's state as the jobs list reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// One row of the download jobs list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadJob {
+    pub job: String,
+    pub state: DownloadState,
+    pub done: u64,
+    pub total: u64,
+    pub profile: Option<String>,
+    pub error: Option<String>,
+}
+
+/// The state a wire word stands for (`running`, `done`, `failed`,
+/// `cancelled`), the state of a `Downloads` row as the bus and the stream
+/// carry it. A word this protocol does not know is `None`.
+pub fn download_state_of_word(word: &str) -> Option<DownloadState> {
+    match word {
+        "running" => Some(DownloadState::Running),
+        "done" => Some(DownloadState::Done),
+        "failed" => Some(DownloadState::Failed),
+        "cancelled" => Some(DownloadState::Cancelled),
+        _ => None,
+    }
+}
+
+/// One file a model profile links, with the verdict of the delete
+/// ([`ManagerClient::linked_files`], CM3b): the file as the manager's
+/// [`crate::linked_files`] read reports it, and `deletable`, whether the
+/// delete may take it (a file outside the models folder's four subfolders is
+/// never removed).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkedFileRow {
+    pub file: crate::linked_files::LinkedFile,
+    pub deletable: bool,
+}
+
+/// What a delete with its files did
+/// ([`ManagerClient::delete_model_profile_with_files`], CM3b): the child's
+/// report, every file it was asked for removed or failed with its size or
+/// message and the folders it emptied, beside the names of the files the
+/// profile linked outside the models folder, kept on disk.
+#[derive(Debug, PartialEq)]
+pub struct DeletedFiles {
+    pub outcome: crate::linked_files::Outcome,
+    pub outside: Vec<String>,
+}
+
+/// The role's word on the wire: the role of a `LinkedFiles` row and the roles
+/// a `DeleteModelProfileWithFiles` asks for (`model`, `mmproj`, `draft`). A
+/// word this protocol does not know is [`role_of_word`]'s `None`.
+pub fn role_word(role: crate::linked_files::Role) -> &'static str {
+    match role {
+        crate::linked_files::Role::Model => "model",
+        crate::linked_files::Role::Mmproj => "mmproj",
+        crate::linked_files::Role::Draft => "draft",
+    }
+}
+
+/// The role a wire word stands for, `None` for a word this protocol does not
+/// know.
+pub fn role_of_word(word: &str) -> Option<crate::linked_files::Role> {
+    match word {
+        "model" => Some(crate::linked_files::Role::Model),
+        "mmproj" => Some(crate::linked_files::Role::Mmproj),
+        "draft" => Some(crate::linked_files::Role::Draft),
+        _ => None,
+    }
+}
+
 /// The node's own info, as [`ManagerClient::node_info`] answers it
 /// (`ARCHITECTURE.md`, "About and node info", slice AN3): the operating system
 /// the host runs, what the node's Vulkan read answered, and one row per GPU
@@ -1269,6 +1349,106 @@ pub trait ManagerClient {
     fn model_files(&self) -> Result<ModelFilesReply, ClientError> {
         Err(ClientError::Other(
             "this transport of the manager has no ModelFiles".into(),
+        ))
+    }
+    /// `StartDownloadAs` (CM3): starts one download job and answers its id:
+    /// the repository, the candidate's file, the sidecar kinds and the
+    /// display name of the profile the job creates. One job at a time on the
+    /// node: a second start while one runs is [`ClientError::Invalid`]
+    /// `download-busy`. Guarded as `configure` is: a caller with no right is
+    /// [`ClientError::NotAuthorized`] with no job started. On Windows the
+    /// verb answers `not-on-this-os`.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn start_download(
+        &self,
+        repo: &str,
+        file: &str,
+        sidecars: &[String],
+        name: &str,
+    ) -> Result<String, ClientError> {
+        let _ = (repo, file, sidecars, name);
+        Err(ClientError::Other(
+            "this transport of the manager has no StartDownload".into(),
+        ))
+    }
+    /// `DownloadsAs` (CM3): the node's download jobs, in start order
+    /// ([`DownloadJob`]), with the bytes each has written and the profile a
+    /// done job created. Guarded as `configure` is: a caller with no right is
+    /// [`ClientError::NotAuthorized`] with nothing read.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no Downloads".into(),
+        ))
+    }
+    /// `CancelDownloadAs` (CM3): stops a running job, its partial kept, so a
+    /// retry resumes from it. An unknown job is an error; a stopped job
+    /// answers nothing. Guarded as `configure` is.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn cancel_download(&self, job: &str) -> Result<(), ClientError> {
+        let _ = job;
+        Err(ClientError::Other(
+            "this transport of the manager has no CancelDownload".into(),
+        ))
+    }
+    /// `DiscardDownloadAs` (CM3): drops a stopped job's partials. A running
+    /// job refuses [`ClientError::Invalid`] `download-running`; an unknown
+    /// job is an error. Guarded as `configure` is.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn discard_download(&self, job: &str) -> Result<(), ClientError> {
+        let _ = job;
+        Err(ClientError::Other(
+            "this transport of the manager has no DiscardDownload".into(),
+        ))
+    }
+    /// `LinkedFiles` (CM3b): the files a model profile's section links, each
+    /// with its role, its bytes, the other profiles that link it and whether
+    /// the delete may take it ([`LinkedFileRow`]). Guarded as `configure` is:
+    /// a caller with no right is [`ClientError::NotAuthorized`] with nothing
+    /// read. An id the pool names no section of is [`ClientError::Invalid`]
+    /// `no-model-profile-named`.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn linked_files(&self, profile: &str) -> Result<Vec<LinkedFileRow>, ClientError> {
+        let _ = profile;
+        Err(ClientError::Other(
+            "this transport of the manager has no LinkedFiles".into(),
+        ))
+    }
+    /// `DeleteModelProfileWithFiles` (CM3b): the delete of a model profile
+    /// with the files of the asked roles ([`DeletedFiles`]). The refusals come
+    /// first and remove nothing: an unknown id (`no-model-profile-named`), an
+    /// instance profile listing it (`model-profile-assigned`), and, unless
+    /// `even_if_shared`, a file of an asked role another profile still links
+    /// (`model-profile-file-shared`). Guarded as `configure` is: a caller with
+    /// no right is [`ClientError::NotAuthorized`] with nothing removed.
+    ///
+    /// The default body is for a transport that speaks to a manager of an
+    /// older protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        roles: &[crate::linked_files::Role],
+        even_if_shared: bool,
+    ) -> Result<DeletedFiles, ClientError> {
+        let _ = (profile, roles, even_if_shared);
+        Err(ClientError::Other(
+            "this transport of the manager has no DeleteModelProfileWithFiles".into(),
         ))
     }
     /// The node's models folder as the setting of `[Node] ModelsDir` in

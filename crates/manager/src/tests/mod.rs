@@ -90,6 +90,11 @@ mod cm3_download;
 // root, so each runs as an isolated test at the end of this file.
 mod cm3b_remove;
 
+// CM3 and CM3b wiring (ARCHITECTURE.md "An instance serves only its own model profiles", decision 8):
+// the download and linked-files verbs over D-Bus, the stream and pai-core's two clients. Every phase
+// redirects the data root and runs as an isolated test at the end of this file.
+mod cm3_wire;
+
 // CM5 (ARCHITECTURE.md "An instance serves only its own model profiles", decision 7): the
 // cache adoption at the start and before a Start. The fixture is shared with `manager::adopt`'s
 // unit tests; every phase redirects the data root and runs as an isolated test at the end of this file.
@@ -3203,5 +3208,52 @@ fn cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs() {
     isolated(
         "tests::cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs",
         cm5_adopt::cm5_8_an_unresolvable_tag_refuses_the_repository_before_the_child_runs,
+    );
+}
+
+// ── CM3 and CM3b wiring: the verbs on both transports (cm3_wire.rs) ──
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cm3_wire_dbus_download() {
+    isolated(
+        "tests::cm3_wire_dbus_download",
+        cm3_wire::cm3_wire_dbus_download,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cm3b_wire_dbus_files() {
+    isolated(
+        "tests::cm3b_wire_dbus_files",
+        cm3_wire::cm3b_wire_dbus_files,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cm3_wire_pipe_download() {
+    isolated(
+        "tests::cm3_wire_pipe_download",
+        cm3_wire::cm3_wire_pipe_download,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cm3b_wire_pipe_files() {
+    isolated(
+        "tests::cm3b_wire_pipe_files",
+        cm3_wire::cm3b_wire_pipe_files,
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn cm3_wire_windows_not_on_this_os() {
+    isolated(
+        "tests::cm3_wire_windows_not_on_this_os",
+        cm3_wire::cm3_wire_windows_not_on_this_os,
     );
 }

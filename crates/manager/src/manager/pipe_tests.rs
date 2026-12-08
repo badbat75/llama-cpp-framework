@@ -17,14 +17,16 @@ type Core = Manager<FakeService, FakeAuthority, FakeResolver>;
 
 const PREFIX: &str = "org.privateai.Manager1.Error.";
 
-fn core_in(state: UnitState, allow: bool) -> Core {
+fn core_in(state: UnitState, allow: bool) -> Arc<Core> {
     let mut service = FakeService::new();
     service.state = state;
-    Manager::new(service, FakeAuthority::new(allow), FakeResolver::lan())
-        .with_group(crate::manager::service::fakes::FakeGroup::new())
+    Arc::new(
+        Manager::new(service, FakeAuthority::new(allow), FakeResolver::lan())
+            .with_group(crate::manager::service::fakes::FakeGroup::new()),
+    )
 }
 
-fn core(allow: bool) -> Core {
+fn core(allow: bool) -> Arc<Core> {
     core_in(UnitState::Active, allow)
 }
 
@@ -106,7 +108,7 @@ fn frames(bytes: &[u8]) -> Vec<Value> {
 }
 
 /// Serve `input` to its end as `caller`: the result and the replies.
-fn serve(c: &Core, caller: Caller, input: Vec<u8>) -> (std::io::Result<()>, Vec<Value>) {
+fn serve(c: &Arc<Core>, caller: Caller, input: Vec<u8>) -> (std::io::Result<()>, Vec<Value>) {
     let replies = Arc::new(Mutex::new(Vec::new()));
     let script = Script {
         input: Cursor::new(input),
@@ -1253,8 +1255,10 @@ fn status_names_every_state_as_dbus_does() {
 fn a_service_failure_carries_its_message() {
     let mut service = FakeService::new();
     service.failing = vec!["default".into()];
-    let c = Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
-        .with_group(crate::manager::service::fakes::FakeGroup::new());
+    let c = Arc::new(
+        Manager::new(service, FakeAuthority::new(true), FakeResolver::lan())
+            .with_group(crate::manager::service::fakes::FakeGroup::new()),
+    );
     let (result, replies) = serve(
         &c,
         alice(),
@@ -1387,7 +1391,7 @@ fn bff() -> Caller {
 /// (alice an administrator, bob not), and its checker's log.
 fn auth_core(
     passwords: super::super::service::fakes::FakePasswords,
-) -> (Core, crate::manager::service::fakes::Checked) {
+) -> (Arc<Core>, crate::manager::service::fakes::Checked) {
     let checked = passwords.checked.clone();
     let core = Manager::new(
         FakeService::new(),
@@ -1396,7 +1400,7 @@ fn auth_core(
     )
     .with_group(crate::manager::service::fakes::FakeGroup::new())
     .with_passwords(passwords);
-    (core, checked)
+    (Arc::new(core), checked)
 }
 
 fn auth(user: &str, password: &str) -> Value {
@@ -1515,7 +1519,7 @@ type Admins = Arc<Mutex<Vec<String>>>;
 /// A core taking [`bff`] for the bff's account over `passwords` (alice a
 /// member of `pai`, bob not) and polkit that would allow the caller
 /// everything, plus the log of the membership questions.
-fn principal_core(passwords: FakePasswords) -> (Core, Admins) {
+fn principal_core(passwords: FakePasswords) -> (Arc<Core>, Admins) {
     let admins = passwords.asked_admin.clone();
     let core = Manager::new(
         FakeService::new(),
@@ -1524,7 +1528,7 @@ fn principal_core(passwords: FakePasswords) -> (Core, Admins) {
     )
     .with_group(FakeGroup::new())
     .with_passwords(passwords);
-    (core, admins)
+    (Arc::new(core), admins)
 }
 
 fn asked_admin(admins: &Admins) -> Vec<String> {
@@ -1802,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 5}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 6}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1865,7 +1869,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 5}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 6}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1903,7 +1907,6 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
     const DEADLINE: Duration = Duration::from_secs(10);
 
     let (core, admins) = principal_core(FakePasswords::new());
-    let core = Arc::new(core);
     let (server_end, client_end) = UnixStream::pair().expect("socket pair");
     client_end
         .set_read_timeout(Some(DEADLINE))
@@ -1942,7 +1945,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 5,
+            protocol: 6,
         })),
         "the version this manager answers"
     );
@@ -2521,7 +2524,7 @@ fn m5b_the_bff_reads_the_hf_record_phase() {
     crate::paths::redirect_for_tests(dir.path());
     std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
     let (c, _) = auth_core(super::super::service::fakes::FakePasswords::new());
-    let read = |c: &Core| serve(c, bff(), requests(&[json!({"method": "HfCredentials"})])).1;
+    let read = |c: &Arc<Core>| serve(c, bff(), requests(&[json!({"method": "HfCredentials"})])).1;
     assert_eq!(read(&c), vec![json!({"ok": null})], "none before a set");
     let text = hf_text();
     let (result, replies) = serve(
@@ -2895,13 +2898,15 @@ fn gateway() -> Caller {
 }
 
 /// A core whose authority takes [`gateway`] for the gateway's account.
-fn gateway_core() -> Core {
-    Manager::new(
-        FakeService::new(),
-        FakeAuthority::new(true).gateway(&gateway()),
-        FakeResolver::lan(),
+fn gateway_core() -> Arc<Core> {
+    Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true).gateway(&gateway()),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new()),
     )
-    .with_group(FakeGroup::new())
 }
 
 /// `GatewayConfig` over the pipe: the gateway's account is answered the object

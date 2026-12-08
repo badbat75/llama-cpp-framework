@@ -8,7 +8,10 @@
 //! `CopyInstanceProfile` and
 //! `SetInstanceTags` and `SetInstanceLabel` and `SetModelProfileTags` and
 //! `ModelInfo` and `NodeInfo` and
-//! `ModelFiles` go as the `As` form of the same method, with the user's name as
+//! `ModelFiles` and `LinkedFiles` and
+//! `DeleteModelProfileWithFiles` and `StartDownload` and `Downloads` and
+//! `CancelDownload` and `DiscardDownload` go as the `As` form of the same
+//! method, with the user's name as
 //! its first argument
 //! (the manager answers a principal for the bff's account alone) and answers
 //! the plain method's shape. The methods that need no right are unchanged,
@@ -37,6 +40,25 @@
 //! NodeInfoAs(s principal)                (the same reply)
 //! ModelFiles() -> (s dir, a(sttbs) files, b truncated, (s key, as args))
 //! ModelFilesAs(s principal)              (the same reply)
+//! LinkedFiles(s profile) -> a(sssastasb)  (role word, path, every shard's
+//!                                          path, size, the other profiles
+//!                                          that link it, deletable)
+//! LinkedFilesAs(s principal, s profile)   (the same reply)
+//! DeleteModelProfileWithFiles(s profile, as roles, b even_if_shared)
+//!   -> (a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as outside)
+//! DeleteModelProfileWithFilesAs(s principal, s profile, as roles,
+//!                               b even_if_shared)   (the same reply)
+//! StartDownload(s repo, s file, as sidecars, s name) -> s  (the drawn id)
+//! StartDownloadAs(s principal, s repo, s file, as sidecars, s name)
+//!                                   (the same reply)
+//! Downloads() -> a(ssstts)  (job, state word, bytes done, bytes total, the
+//!                            profile a done job created, the error of a
+//!                            failed one: each empty when unset)
+//! DownloadsAs(s principal)           (the same reply)
+//! CancelDownload(s job)
+//! CancelDownloadAs(s principal, s job)
+//! DiscardDownload(s job)
+//! DiscardDownloadAs(s principal, s job)
 //! Instances() -> a(sssqasasssss)  (id, engine, server profile, port, profile
 //!                                   tags, instance tags, label, instance
 //!                                   profile, hostname, display: each empty
@@ -65,16 +87,19 @@
 //! ```
 
 use super::{
-    gateway_config_of, gateway_reply_refused, node_settings_of, node_settings_refused, Affected,
-    ApiKeyInfo, ClientError, DeviceInfo, GatewayConfig, InstanceInfo, InstanceProfileInfo,
-    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
-    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
+    download_state_of_word, gateway_config_of, gateway_reply_refused, node_settings_of,
+    node_settings_refused, role_of_word, role_word, Affected, ApiKeyInfo, ClientError,
+    DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig, InstanceInfo, InstanceProfileInfo,
+    InstanceState, LinkedFileRow, ManagerClient, ManagerFile, ManagerVersion, ModelFacts,
+    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
     NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo,
     TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
+use crate::linked_files::{LinkedFile, Outcome};
 use crate::vulkan::{status_of, Driver, NodeGpu, Status};
+use std::path::PathBuf;
 use zbus::blocking::Connection;
 use zbus::export::serde::Serialize;
 use zbus::message::Message;
@@ -158,6 +183,33 @@ type ModelInfoRow = (
     (bool, u64, bool, u64, u64, Vec<(String, u64)>, bool),
     (String, Vec<String>),
 );
+
+/// One row of `LinkedFiles`, as the bus answers it: `(s role, s path,
+/// as files, t size, as used_by, b deletable)`, the whole list one
+/// `a(sssastasb)`. `role` is the wire word of `pai_core::client::role_word`
+/// (`model`, `mmproj`, `draft`); the bus has no null, so every field is there.
+type LinkedFileBusRow = (String, String, Vec<String>, u64, Vec<String>, bool);
+
+/// The `DeleteModelProfileWithFiles` reply as the bus answers it:
+/// `(a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as outside)`:
+/// the child's report as four lists (each removed and failed file with its
+/// size or message, each kept entry with the profiles that hold it, the
+/// folders emptied after them) and the names of the files kept outside the
+/// models folder.
+type DeletedFilesBusRow = (
+    Vec<(String, u64)>,
+    Vec<(String, Vec<String>)>,
+    Vec<(String, String)>,
+    Vec<String>,
+    Vec<String>,
+);
+
+/// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
+/// t total, s profile, s error)`, the whole list one `a(ssstts)`. `state` is
+/// the word `download_state_of_word` reads back (`running`, `done`, `failed`,
+/// `cancelled`); the bus has no null, so a row with no profile or no error
+/// carries the empty string, which the client reads as none.
+type DownloadBusRow = (String, String, u64, u64, String, String);
 
 /// The manager's client over one D-Bus connection.
 pub struct DbusClient {
@@ -1011,6 +1063,131 @@ impl ManagerClient for DbusClient {
             }),
             reason: (!key.is_empty()).then_some(Reason { key, args }),
         })
+    }
+    fn linked_files(&self, profile: &str) -> Result<Vec<LinkedFileRow>, ClientError> {
+        // `a(sssastasb)`: the role's wire word, the path, every shard's path,
+        // the bytes on disk, the other profiles that link it and the delete's
+        // verdict. A role word this protocol does not know is no answer.
+        let rows: Vec<LinkedFileBusRow> = match self.acting() {
+            Some(principal) => body(self.call("LinkedFilesAs", &(principal, profile))?)?,
+            None => body(self.call("LinkedFiles", &(profile,))?)?,
+        };
+        let mut files = Vec::with_capacity(rows.len());
+        for (role, path, shards, size, used_by, deletable) in rows {
+            let Some(role) = role_of_word(&role) else {
+                return Err(ClientError::Other(format!(
+                    "the role `{role}` is not one this protocol knows"
+                )));
+            };
+            files.push(LinkedFileRow {
+                file: LinkedFile {
+                    role,
+                    path: PathBuf::from(path),
+                    files: shards.into_iter().map(PathBuf::from).collect(),
+                    size,
+                    used_by,
+                },
+                deletable,
+            });
+        }
+        Ok(files)
+    }
+    fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        roles: &[crate::linked_files::Role],
+        even_if_shared: bool,
+    ) -> Result<DeletedFiles, ClientError> {
+        // `(a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as
+        // outside)`: the child's report as four lists and the names of the
+        // files kept outside the models folder. The roles go as the wire words
+        // of `pai_core::client::role_word`.
+        let words = roles
+            .iter()
+            .map(|role| role_word(*role).to_string())
+            .collect::<Vec<_>>();
+        let (removed, kept, failed, dirs_removed, outside): DeletedFilesBusRow = match self.acting()
+        {
+            Some(principal) => body(self.call(
+                "DeleteModelProfileWithFilesAs",
+                &(principal, profile, words.as_slice(), even_if_shared),
+            )?)?,
+            None => body(self.call(
+                "DeleteModelProfileWithFiles",
+                &(profile, words.as_slice(), even_if_shared),
+            )?)?,
+        };
+        Ok(DeletedFiles {
+            outcome: Outcome {
+                removed: removed
+                    .into_iter()
+                    .map(|(file, size)| (PathBuf::from(file), size))
+                    .collect(),
+                kept,
+                failed: failed
+                    .into_iter()
+                    .map(|(file, error)| (PathBuf::from(file), error))
+                    .collect(),
+                dirs_removed: dirs_removed.into_iter().map(PathBuf::from).collect(),
+            },
+            outside,
+        })
+    }
+    fn start_download(
+        &self,
+        repo: &str,
+        file: &str,
+        sidecars: &[String],
+        name: &str,
+    ) -> Result<String, ClientError> {
+        // The reply is the drawn job id.
+        let id: String = match self.acting() {
+            Some(principal) => {
+                body(self.call("StartDownloadAs", &(principal, repo, file, sidecars, name))?)?
+            }
+            None => body(self.call("StartDownload", &(repo, file, sidecars, name))?)?,
+        };
+        Ok(id)
+    }
+    fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
+        // `a(ssstts)`: the job, the state's word, the bytes done and the
+        // total, the profile a done job created and the error of a failed
+        // one. A state word this protocol does not know is no answer.
+        let rows: Vec<DownloadBusRow> = match self.acting() {
+            Some(principal) => body(self.call("DownloadsAs", &(principal,))?)?,
+            None => body(self.call("Downloads", &())?)?,
+        };
+        let mut jobs = Vec::with_capacity(rows.len());
+        for (job, state, done, total, profile, error) in rows {
+            let Some(state) = download_state_of_word(&state) else {
+                return Err(ClientError::Other(format!(
+                    "the state `{state}` is not one this protocol knows"
+                )));
+            };
+            jobs.push(DownloadJob {
+                job,
+                state,
+                done,
+                total,
+                profile: (!profile.is_empty()).then_some(profile),
+                error: (!error.is_empty()).then_some(error),
+            });
+        }
+        Ok(jobs)
+    }
+    fn cancel_download(&self, job: &str) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("CancelDownloadAs", &(principal, job)),
+            None => self.call("CancelDownload", &(job,)),
+        }
+        .map(|_| ())
+    }
+    fn discard_download(&self, job: &str) -> Result<(), ClientError> {
+        match self.acting() {
+            Some(principal) => self.call("DiscardDownloadAs", &(principal, job)),
+            None => self.call("DiscardDownload", &(job,)),
+        }
+        .map(|_| ())
     }
     fn authenticate(&self, user: &str, password: &str) -> Result<(bool, bool), ClientError> {
         body(self.call("Authenticate", &(user, password))?)

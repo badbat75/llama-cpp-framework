@@ -358,6 +358,132 @@ fn model_files_row(reply: pai_core::client::ModelFilesReply) -> ModelFilesRow {
     )
 }
 
+/// One row of `LinkedFiles`, as the bus answers it: `(s role, s path,
+/// as files, t size, as used_by, b deletable)`, the list `a(sssastasb)`.
+/// `role` is the wire word of `pai_core::client::role_word` (`model`,
+/// `mmproj`, `draft`); the bus has no null, so a row always carries every
+/// field.
+type LinkedFileBusRow = (String, String, Vec<String>, u64, Vec<String>, bool);
+
+fn linked_file_rows(rows: Vec<super::remove_files::LinkedRow>) -> Vec<LinkedFileBusRow> {
+    rows.into_iter()
+        .map(|row| {
+            (
+                pai_core::client::role_word(row.file.role).to_string(),
+                row.file.path.display().to_string(),
+                row.file
+                    .files
+                    .iter()
+                    .map(|file| file.display().to_string())
+                    .collect(),
+                row.file.size,
+                row.file.used_by,
+                row.deletable,
+            )
+        })
+        .collect()
+}
+
+/// The `DeleteModelProfileWithFiles` reply as the bus answers it:
+/// `(a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as outside)`:
+/// the child's report as four lists (each removed and failed file with its
+/// size or message, each kept entry with the profiles that hold it, the
+/// folders emptied after them) and the names of the files kept outside the
+/// models folder.
+type DeletedFilesBusRow = (
+    Vec<(String, u64)>,
+    Vec<(String, Vec<String>)>,
+    Vec<(String, String)>,
+    Vec<String>,
+    Vec<String>,
+);
+
+fn deleted_files_row(deleted: super::remove_files::Deleted) -> DeletedFilesBusRow {
+    (
+        deleted
+            .outcome
+            .removed
+            .iter()
+            .map(|(file, size)| (file.display().to_string(), *size))
+            .collect(),
+        deleted
+            .outcome
+            .kept
+            .iter()
+            .map(|(name, users)| (name.clone(), users.clone()))
+            .collect(),
+        deleted
+            .outcome
+            .failed
+            .iter()
+            .map(|(file, error)| (file.display().to_string(), error.clone()))
+            .collect(),
+        deleted
+            .outcome
+            .dirs_removed
+            .iter()
+            .map(|dir| dir.display().to_string())
+            .collect(),
+        deleted.outside,
+    )
+}
+
+/// The roles of a `DeleteModelProfileWithFiles` as the bus carries them: the
+/// wire words of `pai_core::client::role_word`. A word this manager's
+/// protocol does not know is a call it cannot make: the reply is
+/// `Error.Invalid` with a plain message, which the client reads as
+/// `ClientError::Other`, as it reads the stream's BadRequest (a frame whose
+/// field the manager cannot read). No keyed refusal fits: `checks::KEYS`
+/// names no such refusal, and the call refuses whole, nothing deleted.
+fn roles_of(words: Vec<String>) -> Result<Vec<pai_core::linked_files::Role>, Error> {
+    let mut roles = Vec::with_capacity(words.len());
+    for word in &words {
+        match pai_core::client::role_of_word(word) {
+            Some(role) => roles.push(role),
+            None => {
+                return Err(Error::Invalid(format!(
+                    "the role `{word}` is not one this manager knows"
+                )))
+            }
+        }
+    }
+    Ok(roles)
+}
+
+/// The state of a `Downloads` row as the bus carries it: the word
+/// `pai_core::client::download_state_of_word` reads back (`running`, `done`,
+/// `failed`, `cancelled`), the job's state of the manager's own list.
+fn download_state_word(state: super::download::JobState) -> &'static str {
+    match state {
+        super::download::JobState::Running => "running",
+        super::download::JobState::Done => "done",
+        super::download::JobState::Failed => "failed",
+        super::download::JobState::Cancelled => "cancelled",
+    }
+}
+
+/// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
+/// t total, s profile, s error)`, the whole list one `a(ssstts)`. `state` is
+/// the word of `download_state_word`; the bus has no null, so a row with no
+/// profile or no error carries the empty string, as every other row's absent
+/// text does.
+type DownloadBusRow = (String, String, u64, u64, String, String);
+
+fn download_rows(rows: Vec<super::download::DownloadRow>) -> Vec<DownloadBusRow> {
+    rows.into_iter()
+        .map(|row| {
+            (
+                row.job,
+                download_state_word(row.state).to_string(),
+                row.done,
+                row.total,
+                row.profile.unwrap_or_default(),
+                row.error.unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
 #[zbus::interface(name = "org.privateai.Manager1")]
 impl<S, A, R> ManagerInterface<S, A, R>
 where
@@ -550,6 +676,160 @@ where
         Ok(model_info_row(
             self.core(move |m| m.model_info(&who, &profile)).await?,
         ))
+    }
+
+    /// `LinkedFiles`: the files a model profile's section links,
+    /// `a(sssastasb)`, the rows of `linked_file_rows`: the role's wire word,
+    /// the path, every shard's path, the bytes on disk, the other profiles
+    /// that link the file and whether the delete may take it (CM3b). Guarded
+    /// as `configure` is: a caller with no right is refused with nothing read.
+    /// An id the pool names no section of is the keyed `no-model-profile-named`.
+    async fn linked_files(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+    ) -> Result<Vec<LinkedFileBusRow>, Error> {
+        let who = requester_of(&header)?;
+        Ok(linked_file_rows(
+            self.core(move |m| m.linked_files(&who, &profile)).await?,
+        ))
+    }
+
+    /// `LinkedFilesAs`: the same list, asked as a principal the caller vouches
+    /// for: the bff's account, and a current member of `pai`. No polkit
+    /// question at all: the pair is the right.
+    async fn linked_files_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+    ) -> Result<Vec<LinkedFileBusRow>, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(linked_file_rows(
+            self.core(move |m| m.linked_files(&who, &profile)).await?,
+        ))
+    }
+
+    /// `StartDownload`: starts one download job and answers its id (CM3):
+    /// the repository, the candidate's file, the sidecar kinds and the
+    /// display name of the profile the job creates. One job at a time on the
+    /// node: a second start while one runs is the keyed `download-busy`. The
+    /// job runs on its own thread; the list answers its progress from
+    /// `Downloads`. On Windows the verb answers `not-on-this-os`. Guarded as
+    /// `configure` is: a caller with no right is refused with no job started.
+    async fn start_download(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        repo: String,
+        file: String,
+        sidecars: Vec<String>,
+        name: String,
+    ) -> Result<String, Error> {
+        let who = requester_of(&header)?;
+        let request = super::download::DownloadRequest {
+            repo,
+            file,
+            sidecars,
+            name,
+        };
+        let manager = self.manager.clone();
+        // The job runs on a thread that carries the manager, so the call
+        // goes to the `Arc` itself, not through `core`'s borrow of it.
+        Ok(blocking::unblock(move || manager.start_download(&who, request)).await?)
+    }
+
+    /// `StartDownload` for `principal`, the principal first (`ssass`): the
+    /// bff's account, and a current member of `pai`. No polkit question at
+    /// all: the pair is the right.
+    async fn start_download_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        repo: String,
+        file: String,
+        sidecars: Vec<String>,
+        name: String,
+    ) -> Result<String, Error> {
+        let who = requester_as(&header, principal)?;
+        let request = super::download::DownloadRequest {
+            repo,
+            file,
+            sidecars,
+            name,
+        };
+        let manager = self.manager.clone();
+        Ok(blocking::unblock(move || manager.start_download(&who, request)).await?)
+    }
+
+    /// `Downloads`: the node's download jobs, in start order, the rows of
+    /// `download_rows` (CM3). Guarded as `configure` is: a caller with no
+    /// right is refused with nothing read. On Windows the verb answers
+    /// `not-on-this-os`.
+    async fn downloads(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> Result<Vec<DownloadBusRow>, Error> {
+        let who = requester_of(&header)?;
+        Ok(download_rows(self.core(move |m| m.downloads(&who)).await?))
+    }
+
+    /// `DownloadsAs`: the same list, asked as a principal the caller vouches
+    /// for: the bff's account, and a current member of `pai`.
+    async fn downloads_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+    ) -> Result<Vec<DownloadBusRow>, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(download_rows(self.core(move |m| m.downloads(&who)).await?))
+    }
+
+    /// `CancelDownload`: stops the running job `job`, its partial kept so a
+    /// retry resumes from it (CM3). An unknown job is the `Io` error's
+    /// `NotFound`; a stopped job answers nothing. Guarded as `configure` is.
+    /// On Windows the verb answers `not-on-this-os`.
+    async fn cancel_download(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        job: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self.core(move |m| m.cancel_download(&who, &job)).await?)
+    }
+
+    /// `CancelDownload` for `principal`, the principal first (`ss`).
+    async fn cancel_download_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        job: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.cancel_download(&who, &job)).await?)
+    }
+
+    /// `DiscardDownload`: drops a stopped job `job`'s partials (CM3). A
+    /// running job refuses the keyed `download-running`; an unknown job is
+    /// the `Io` error's `NotFound`. Guarded as `configure` is. On Windows the
+    /// verb answers `not-on-this-os`.
+    async fn discard_download(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        job: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self.core(move |m| m.discard_download(&who, &job)).await?)
+    }
+
+    /// `DiscardDownload` for `principal`, the principal first (`ss`).
+    async fn discard_download_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        job: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.discard_download(&who, &job)).await?)
     }
 
     /// `NodeInfo`: the node's own info, `(s name, s version, s kernel,
@@ -1815,6 +2095,50 @@ where
         Ok(affected_answer(
             self.core(move |m| m.delete_model_profile(&who, &profile))
                 .await?,
+        ))
+    }
+
+    /// `DeleteModelProfileWithFiles`: the delete of a model profile with its
+    /// files, `(s profile, as roles, b even_if_shared)`, the roles the wire
+    /// words of `pai_core::client::role_word` (CM3b). The refusals come first
+    /// and remove nothing: an unknown id, an instance profile listing it, and,
+    /// unless `even_if_shared`, a file of an asked role another profile still
+    /// links. The reply is the child's report, `deleted_files_row`. Guarded as
+    /// `configure` is.
+    async fn delete_model_profile_with_files(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        profile: String,
+        roles: Vec<String>,
+        even_if_shared: bool,
+    ) -> Result<DeletedFilesBusRow, Error> {
+        let who = requester_of(&header)?;
+        let roles = roles_of(roles)?;
+        Ok(deleted_files_row(
+            self.core(move |m| {
+                m.delete_model_profile_with_files(&who, &profile, &roles, even_if_shared)
+            })
+            .await?,
+        ))
+    }
+
+    /// `DeleteModelProfileWithFiles` for `principal`, the principal first
+    /// (`ssasb`).
+    async fn delete_model_profile_with_files_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        profile: String,
+        roles: Vec<String>,
+        even_if_shared: bool,
+    ) -> Result<DeletedFilesBusRow, Error> {
+        let who = requester_as(&header, principal)?;
+        let roles = roles_of(roles)?;
+        Ok(deleted_files_row(
+            self.core(move |m| {
+                m.delete_model_profile_with_files(&who, &profile, &roles, even_if_shared)
+            })
+            .await?,
         ))
     }
 

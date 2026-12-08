@@ -13,8 +13,11 @@ use super::service::{
     Requester, Resolver, ServiceControl,
 };
 use pai_core::client::pipe::{read_frame, write_frame, FrameError};
+use pai_core::client::{role_of_word, role_word};
+use pai_core::linked_files::Role;
 use serde_json::{json, Value};
 use std::io::{Error, ErrorKind, Read, Write};
+use std::sync::Arc;
 
 /// The error name of the reply to a frame that is no request: pai-core's, the
 /// name the client reads as the same answer.
@@ -43,8 +46,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// `CreateInstance` to name the instance profile, the label, the host and the
 /// port and NO id, answering the drawn id beside the port; 5 adds the gateway
 /// key verbs, `CreateApiKey`, `ListApiKeys` and `DeleteApiKey`, each with its
-/// `As` form (GW2b).
-pub const PROTOCOL: u32 = 5;
+/// `As` form (GW2b); 6 adds the CM3 and CM3b verbs, `StartDownload`,
+/// `Downloads`, `CancelDownload` and `DiscardDownload`, and the linked-files
+/// pair `LinkedFiles` and `DeleteModelProfileWithFiles`, each with its `As`
+/// form.
+pub const PROTOCOL: u32 = 6;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -144,6 +150,21 @@ enum Request {
     CreateModelProfile(String, String, Vec<(String, String)>, Option<Principal>),
     /// `profile`: removes a switched-off, unassigned model profile.
     DeleteModelProfile(String, Option<Principal>),
+    /// `profile`: the files the section of one model profile links, with the
+    /// verdict of the delete (CM3b).
+    LinkedFiles(String, Option<Principal>),
+    /// `profile`, `roles`, `even_if_shared`: the delete of a model profile with
+    /// the files of the asked roles (CM3b).
+    DeleteModelProfileWithFiles(String, Vec<Role>, bool, Option<Principal>),
+    /// `repo`, `file`, `sidecars`, `name`: starts one download job, answers
+    /// its id (CM3).
+    StartDownload(String, String, Vec<String>, String, Option<Principal>),
+    /// The node's download jobs, in start order (CM3).
+    Downloads(Option<Principal>),
+    /// `job`: stops a running job, its partial kept (CM3).
+    CancelDownload(String, Option<Principal>),
+    /// `job`: drops a stopped job's partials (CM3).
+    DiscardDownload(String, Option<Principal>),
     /// `engine`, `instance_profile`, `label`, `hostname`, `port`: creates an
     /// instance whose id the manager DRAWS (UL1b, `ARCHITECTURE.md` "The
     /// verb"), answering the drawn id beside the port. The frame's `port` is a
@@ -210,6 +231,27 @@ impl Request {
                 .as_array()?
                 .iter()
                 .map(|t| t.as_str().map(str::to_string))
+                .collect::<Option<Vec<String>>>()
+        };
+        // The roles of a delete with its files (CM3b): an array of the wire
+        // words of `pai_core::client::role_word`. A word this manager's
+        // protocol does not know, or a value that is no array of them, is no
+        // request: the frame's rule, as every other field's is.
+        let roles = || {
+            v.get("roles")?
+                .as_array()?
+                .iter()
+                .map(|r| role_of_word(r.as_str()?))
+                .collect::<Option<Vec<Role>>>()
+        };
+        // The sidecar kinds of a download start (CM3): an array of strings,
+        // as the request lists them. A value that is no array of strings is no
+        // request: the frame's rule, what a kind means is the core's.
+        let sidecars = || {
+            v.get("sidecars")?
+                .as_array()?
+                .iter()
+                .map(|s| s.as_str().map(str::to_string))
                 .collect::<Option<Vec<String>>>()
         };
         // The port of a create: an integer 0 to 65535, 0 for no port. A
@@ -514,6 +556,44 @@ impl Request {
             "DeleteModelProfileAs" => {
                 Request::DeleteModelProfile(arg("profile")?, principal().map(Some)?)
             }
+            // The linked-files read and the delete with its files (CM3b):
+            // guarded as `configure` is, on both forms. The delete names the
+            // roles as the wire words and `even_if_shared`, the flag past a
+            // shared file.
+            "LinkedFiles" => Request::LinkedFiles(arg("profile")?, None),
+            "LinkedFilesAs" => Request::LinkedFiles(arg("profile")?, principal().map(Some)?),
+            "DeleteModelProfileWithFiles" => Request::DeleteModelProfileWithFiles(
+                arg("profile")?,
+                roles()?,
+                v.get("even_if_shared")?.as_bool()?,
+                None,
+            ),
+            "DeleteModelProfileWithFilesAs" => Request::DeleteModelProfileWithFiles(
+                arg("profile")?,
+                roles()?,
+                v.get("even_if_shared")?.as_bool()?,
+                principal().map(Some)?,
+            ),
+            // The download verbs (CM3): guarded as `configure` is, on both
+            // forms. The start carries the repository, the candidate's file,
+            // the sidecar kinds and the display name; the cancel and the
+            // discard name the job by its id.
+            "StartDownload" => {
+                Request::StartDownload(arg("repo")?, arg("file")?, sidecars()?, arg("name")?, None)
+            }
+            "StartDownloadAs" => Request::StartDownload(
+                arg("repo")?,
+                arg("file")?,
+                sidecars()?,
+                arg("name")?,
+                principal().map(Some)?,
+            ),
+            "Downloads" => Request::Downloads(None),
+            "DownloadsAs" => Request::Downloads(principal().map(Some)?),
+            "CancelDownload" => Request::CancelDownload(arg("job")?, None),
+            "CancelDownloadAs" => Request::CancelDownload(arg("job")?, principal().map(Some)?),
+            "DiscardDownload" => Request::DiscardDownload(arg("job")?, None),
+            "DiscardDownloadAs" => Request::DiscardDownload(arg("job")?, principal().map(Some)?),
             // The create of an instance. The UL1b verb (`ARCHITECTURE.md`,
             // "Amendment: generated ids", "The verb") names the engine, the
             // INSTANCE profile, the label, the host and the port, and no id:
@@ -682,12 +762,24 @@ where
     manager.affected().map(affected_answer)
 }
 
+/// The state of a `Downloads` row as the stream carries it: the word
+/// `pai_core::client::download_state_of_word` reads back (`running`, `done`,
+/// `failed`, `cancelled`), the job's state of the manager's own list.
+fn download_state_word(state: super::download::JobState) -> &'static str {
+    match state {
+        super::download::JobState::Running => "running",
+        super::download::JobState::Done => "done",
+        super::download::JobState::Failed => "failed",
+        super::download::JobState::Cancelled => "cancelled",
+    }
+}
+
 /// The reply to `request`, run through `manager` as `caller`.
-fn answer<S, A, R>(manager: &Manager<S, A, R>, caller: &Caller, request: Request) -> Value
+fn answer<S, A, R>(manager: &Arc<Manager<S, A, R>>, caller: &Caller, request: Request) -> Value
 where
-    S: ServiceControl,
-    A: Authority,
-    R: Resolver,
+    S: ServiceControl + Send + Sync + 'static,
+    A: Authority + Send + Sync + 'static,
+    R: Resolver + Send + Sync + 'static,
 {
     let result = match request {
         // One row per instance (`instance_row`): `ListInstances` and `Instances`
@@ -823,6 +915,98 @@ where
         Request::DeleteModelProfile(profile, principal) => requester(caller, principal)
             .and_then(|who| manager.delete_model_profile(&who, &profile))
             .map(affected_answer),
+        // Every file the profile's section links (CM3b): one row per file, the
+        // role's wire word, the path, every shard's path, the bytes on disk,
+        // the other profiles that link it and the delete's verdict.
+        Request::LinkedFiles(profile, principal) => requester(caller, principal)
+            .and_then(|who| manager.linked_files(&who, &profile))
+            .map(|rows| {
+                json!(rows
+                    .iter()
+                    .map(|row| json!({
+                        "role": role_word(row.file.role),
+                        "path": row.file.path.display().to_string(),
+                        "files": row
+                            .file
+                            .files
+                            .iter()
+                            .map(|file| file.display().to_string())
+                            .collect::<Vec<_>>(),
+                        "size": row.file.size,
+                        "used_by": row.file.used_by,
+                        "deletable": row.deletable,
+                    }))
+                    .collect::<Vec<_>>())
+            }),
+        // The delete with its files (CM3b): the child's report, the files it
+        // removed, kept and failed with their sizes, messages and the profiles
+        // that hold them, and the folders it emptied, beside the names of the
+        // files kept outside the models folder. A file the child failed is
+        // reported here and does not bring the section back.
+        Request::DeleteModelProfileWithFiles(profile, roles, even_if_shared, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.delete_model_profile_with_files(&who, &profile, &roles, even_if_shared)
+                })
+                .map(|deleted| {
+                    json!({
+                        "outcome": {
+                            "removed": deleted.outcome.removed.iter()
+                                .map(|(file, size)| json!([file.display().to_string(), size]))
+                                .collect::<Vec<_>>(),
+                            "kept": deleted.outcome.kept.iter()
+                                .map(|(name, users)| json!([name, users]))
+                                .collect::<Vec<_>>(),
+                            "failed": deleted.outcome.failed.iter()
+                                .map(|(file, error)| json!([file.display().to_string(), error]))
+                                .collect::<Vec<_>>(),
+                            "dirs_removed": deleted.outcome.dirs_removed.iter()
+                                .map(|dir| dir.display().to_string())
+                                .collect::<Vec<_>>(),
+                        },
+                        "outside": deleted.outside,
+                    })
+                })
+        }
+        // The download verbs (CM3): the start answers the drawn job id, the
+        // list the jobs with their progress, the cancel and the discard
+        // nothing. Each is guarded as `configure` is.
+        Request::StartDownload(repo, file, sidecars, name, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.start_download(
+                        &who,
+                        super::download::DownloadRequest {
+                            repo,
+                            file,
+                            sidecars,
+                            name,
+                        },
+                    )
+                })
+                .map(Value::String)
+        }
+        Request::Downloads(principal) => requester(caller, principal)
+            .and_then(|who| manager.downloads(&who))
+            .map(|rows| {
+                json!(rows
+                    .iter()
+                    .map(|row| json!({
+                        "job": row.job,
+                        "state": download_state_word(row.state),
+                        "done": row.done,
+                        "total": row.total,
+                        "profile": row.profile,
+                        "error": row.error,
+                    }))
+                    .collect::<Vec<_>>())
+            }),
+        Request::CancelDownload(job, principal) => requester(caller, principal)
+            .and_then(|who| manager.cancel_download(&who, &job))
+            .map(|()| Value::Null),
+        Request::DiscardDownload(job, principal) => requester(caller, principal)
+            .and_then(|who| manager.discard_download(&who, &job))
+            .map(|()| Value::Null),
         // A new instance whose id the manager drew (UL1b). The reply is the
         // drawn id beside the port, the pair the caller of the web reads: it
         // never named the id and cannot list it. The frame's `port` of 0 names
@@ -1145,14 +1329,14 @@ fn bad_request(stream: &mut impl Write) -> std::io::Result<()> {
 /// a frame that is no request (answered with [`BAD_REQUEST`] first, the rest
 /// of the stream left unread). Never panics on what it reads.
 pub fn serve_stream<S, A, R>(
-    manager: &Manager<S, A, R>,
+    manager: &Arc<Manager<S, A, R>>,
     caller: Caller,
     mut stream: impl Read + Write,
 ) -> std::io::Result<()>
 where
-    S: ServiceControl,
-    A: Authority,
-    R: Resolver,
+    S: ServiceControl + Send + Sync + 'static,
+    A: Authority + Send + Sync + 'static,
+    R: Resolver + Send + Sync + 'static,
 {
     loop {
         let body = match read_frame(&mut stream) {

@@ -23,6 +23,14 @@
 //! {"method":"CopyInstanceProfile","from":"lab","profile":"team"}
 //! {"method":"CreateModelProfile","profile":"qwen3","from":"","values":{"model":"/m/a.gguf"}}
 //! {"method":"DeleteModelProfile","profile":"qwen3"}
+//! {"method":"LinkedFiles","profile":"qwen3"}
+//! {"method":"DeleteModelProfileWithFiles","profile":"qwen3",
+//!  "roles":["model","mmproj","draft"],"even_if_shared":false}
+//! {"method":"StartDownload","repo":"org/repo","file":"Model-Q8_0.gguf",
+//!  "sidecars":["mmproj"],"name":"qwen-test"}
+//! {"method":"Downloads"}
+//! {"method":"CancelDownload","job":"dl00000001"}
+//! {"method":"DiscardDownload","job":"dl00000001"}
 //! {"method":"ServerProfiles"}
 //! {"method":"Devices"}
 //! {"method":"Authenticate","user":"alice","password":"..."}
@@ -42,8 +50,9 @@
 //! `CreateServerProfile`, `DeleteServerProfile`, `CopyServerProfile`,
 //! `CopyInstanceProfile`, `CreateModelProfile`,
 //! `DeleteModelProfile`,
-//! `SetInstanceTags`, `SetModelProfileTags`, `Devices` and `ModelInfo` and
-//! `ModelFiles` go as the
+//! `SetInstanceTags`, `SetModelProfileTags`, `Devices`, `ModelInfo`,
+//! `ModelFiles`, `LinkedFiles`, `DeleteModelProfileWithFiles`,
+//! `StartDownload`, `Downloads`, `CancelDownload` and `DiscardDownload` go as the
 //! `As` form of the same request, with the user's name in a `principal` field
 //! (the manager answers a principal for the bff's account alone). The methods
 //! that need no right are unchanged, `Instances` and `ServerProfiles` among
@@ -67,6 +76,14 @@
 //!                                         "profile":"big"}
 //! {"method":"DevicesAs","principal":"alice"}
 //! {"method":"ModelInfoAs","principal":"alice","profile":"qwen3"}
+//! {"method":"LinkedFilesAs","principal":"alice","profile":"qwen3"}
+//! {"method":"DeleteModelProfileWithFilesAs","principal":"alice",
+//!  "profile":"qwen3","roles":["model"],"even_if_shared":false}
+//! {"method":"StartDownloadAs","principal":"alice","repo":"org/repo",
+//!  "file":"Model-Q8_0.gguf","sidecars":[],"name":"qwen-test"}
+//! {"method":"DownloadsAs","principal":"alice"}
+//! {"method":"CancelDownloadAs","principal":"alice","job":"dl00000001"}
+//! {"method":"DiscardDownloadAs","principal":"alice","job":"dl00000001"}
 //! ```
 //!
 //! A reply is the value or an error with the same (name, message) pair the
@@ -128,18 +145,21 @@
 //! ```
 
 use super::{
-    gateway_config_of, gateway_reply_refused, node_settings_of, node_settings_refused, Affected,
-    ApiKeyInfo, ClientError, DeviceInfo, GatewayConfig, InstanceInfo, InstanceProfileInfo,
-    InstanceState, ManagerClient, ManagerFile, ManagerVersion, ModelFacts, ModelFileRow,
-    ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
+    download_state_of_word, gateway_config_of, gateway_reply_refused, node_settings_of,
+    node_settings_refused, role_of_word, role_word, Affected, ApiKeyInfo, ClientError,
+    DeletedFiles, DeviceInfo, DownloadJob, GatewayConfig, InstanceInfo, InstanceProfileInfo,
+    InstanceState, LinkedFileRow, ManagerClient, ManagerFile, ManagerVersion, ModelFacts,
+    ModelFileRow, ModelFilesReply, ModelInfoReply, ModelProfileSource, NodeDevices, NodeInfoReply,
     NodeSettingsReply, NotConverged, NotConvergedRow, ProfileName, Reason, ServerProfileInfo,
     TensorRow,
 };
 use crate::api_keys::{self, Key};
 use crate::host::OsInfo;
+use crate::linked_files::{LinkedFile, Outcome};
 use crate::vulkan::{status_of, Driver, NodeGpu};
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// The largest body a frame may carry, either way.
@@ -1305,6 +1325,60 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             reason,
         })
     }
+    fn linked_files(&self, profile: &str) -> Result<Vec<LinkedFileRow>, ClientError> {
+        let v = self.call(self.guarded("LinkedFiles", &[("profile", json!(profile))]))?;
+        linked_files_of(v)
+    }
+    fn delete_model_profile_with_files(
+        &self,
+        profile: &str,
+        roles: &[crate::linked_files::Role],
+        even_if_shared: bool,
+    ) -> Result<DeletedFiles, ClientError> {
+        let v = self.call(self.guarded(
+            "DeleteModelProfileWithFiles",
+            &[
+                ("profile", json!(profile)),
+                (
+                    "roles",
+                    json!(roles.iter().map(|r| role_word(*r)).collect::<Vec<_>>()),
+                ),
+                ("even_if_shared", json!(even_if_shared)),
+            ],
+        ))?;
+        deleted_files_of(v)
+    }
+    fn start_download(
+        &self,
+        repo: &str,
+        file: &str,
+        sidecars: &[String],
+        name: &str,
+    ) -> Result<String, ClientError> {
+        // The reply is the drawn job id.
+        let v = self.call(self.guarded(
+            "StartDownload",
+            &[
+                ("repo", json!(repo)),
+                ("file", json!(file)),
+                ("sidecars", json!(sidecars)),
+                ("name", json!(name)),
+            ],
+        ))?;
+        v.as_str()
+            .map(str::to_string)
+            .ok_or_else(|| ClientError::Other(v.to_string()))
+    }
+    fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
+        let v = self.call(self.guarded("Downloads", &[]))?;
+        downloads_of(v)
+    }
+    fn cancel_download(&self, job: &str) -> Result<(), ClientError> {
+        self.call_unit(self.guarded("CancelDownload", &[("job", json!(job))]))
+    }
+    fn discard_download(&self, job: &str) -> Result<(), ClientError> {
+        self.call_unit(self.guarded("DiscardDownload", &[("job", json!(job))]))
+    }
     fn node_info(&self) -> Result<NodeInfoReply, ClientError> {
         let v = self.call(self.guarded("NodeInfo", &[]))?;
         let bad = || ClientError::Other(v.to_string());
@@ -1440,6 +1514,165 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             error,
         })
     }
+}
+
+/// One row of a `LinkedFiles` reply, as the stream answers it: the role's wire
+/// word (`model`, `mmproj`, `draft`), the path, every shard's path, the bytes
+/// on disk, the other profiles that link the file and whether the delete may
+/// take it. A row missing one of them, or holding a value of no shape of it, is
+/// no answer, and a role word this protocol does not know is none either.
+fn linked_files_of(v: Value) -> Result<Vec<LinkedFileRow>, ClientError> {
+    let bad = || ClientError::Other(v.to_string());
+    let rows = v.as_array().ok_or_else(&bad)?;
+    let text = |o: &serde_json::Map<String, Value>, key: &str| -> Result<String, ClientError> {
+        o.get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(&bad)
+    };
+    let strings =
+        |o: &serde_json::Map<String, Value>, key: &str| -> Result<Vec<String>, ClientError> {
+            o.get(key)
+                .and_then(Value::as_array)
+                .ok_or_else(&bad)?
+                .iter()
+                .map(|one| one.as_str().map(str::to_string).ok_or_else(&bad))
+                .collect()
+        };
+    let mut files = Vec::with_capacity(rows.len());
+    for row in rows {
+        let row = row.as_object().ok_or_else(&bad)?;
+        files.push(LinkedFileRow {
+            file: LinkedFile {
+                role: role_of_word(&text(row, "role")?).ok_or_else(&bad)?,
+                path: PathBuf::from(text(row, "path")?),
+                files: strings(row, "files")?
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect(),
+                size: row.get("size").and_then(Value::as_u64).ok_or_else(&bad)?,
+                used_by: strings(row, "used_by")?,
+            },
+            deletable: row
+                .get("deletable")
+                .and_then(Value::as_bool)
+                .ok_or_else(&bad)?,
+        });
+    }
+    Ok(files)
+}
+
+/// The `DeleteModelProfileWithFiles` reply, as the stream answers it: the
+/// child's report as four lists (each removed and failed file with its size or
+/// message, each kept entry with the profiles that hold it, the folders
+/// emptied after them) and the names of the files kept outside the models
+/// folder. A key missing or a value of no shape of it is no answer.
+fn deleted_files_of(v: Value) -> Result<DeletedFiles, ClientError> {
+    let bad = || ClientError::Other(v.to_string());
+    let obj = v.as_object().ok_or_else(&bad)?;
+    let outcome = obj
+        .get("outcome")
+        .and_then(Value::as_object)
+        .ok_or_else(&bad)?;
+    let strings = |list: &Value| -> Result<Vec<String>, ClientError> {
+        list.as_array()
+            .ok_or_else(&bad)?
+            .iter()
+            .map(|one| one.as_str().map(str::to_string).ok_or_else(&bad))
+            .collect()
+    };
+    let mut removed = Vec::new();
+    for row in outcome
+        .get("removed")
+        .and_then(Value::as_array)
+        .ok_or_else(&bad)?
+    {
+        let pair = row.as_array().ok_or_else(&bad)?;
+        removed.push((
+            PathBuf::from(pair.first().and_then(Value::as_str).ok_or_else(&bad)?),
+            pair.get(1).and_then(Value::as_u64).ok_or_else(&bad)?,
+        ));
+    }
+    let mut kept = Vec::new();
+    for row in outcome
+        .get("kept")
+        .and_then(Value::as_array)
+        .ok_or_else(&bad)?
+    {
+        let pair = row.as_array().ok_or_else(&bad)?;
+        kept.push((
+            pair.first()
+                .and_then(Value::as_str)
+                .ok_or_else(&bad)?
+                .to_string(),
+            strings(pair.get(1).ok_or_else(&bad)?)?,
+        ));
+    }
+    let mut failed = Vec::new();
+    for row in outcome
+        .get("failed")
+        .and_then(Value::as_array)
+        .ok_or_else(&bad)?
+    {
+        let pair = row.as_array().ok_or_else(&bad)?;
+        failed.push((
+            PathBuf::from(pair.first().and_then(Value::as_str).ok_or_else(&bad)?),
+            pair.get(1)
+                .and_then(Value::as_str)
+                .ok_or_else(&bad)?
+                .to_string(),
+        ));
+    }
+    let dirs_removed = strings(outcome.get("dirs_removed").ok_or_else(&bad)?)?
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    Ok(DeletedFiles {
+        outcome: Outcome {
+            removed,
+            kept,
+            failed,
+            dirs_removed,
+        },
+        outside: strings(obj.get("outside").ok_or_else(&bad)?)?,
+    })
+}
+
+/// The `Downloads` reply, as the stream answers it: one row per job, its id,
+/// the state's word (`running`, `done`, `failed`, `cancelled`), the bytes
+/// written and the total, the profile a done job created and the error of a
+/// failed one (`null` for neither). A row missing one of them, or holding a
+/// value of no shape of it, is no answer, and a state word this protocol does
+/// not know is none either.
+fn downloads_of(v: Value) -> Result<Vec<DownloadJob>, ClientError> {
+    let bad = || ClientError::Other(v.to_string());
+    let rows = v.as_array().ok_or_else(&bad)?;
+    let mut jobs = Vec::with_capacity(rows.len());
+    for row in rows {
+        let row = row.as_object().ok_or_else(&bad)?;
+        let text = |key: &str| -> Result<String, ClientError> {
+            row.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(&bad)
+        };
+        let optional = |key: &str| -> Result<Option<String>, ClientError> {
+            match row.get(key) {
+                Some(Value::Null) => Ok(None),
+                Some(one) => Ok(Some(one.as_str().ok_or_else(&bad)?.to_string())),
+                None => Err(bad()),
+            }
+        };
+        jobs.push(DownloadJob {
+            job: text("job")?,
+            state: download_state_of_word(&text("state")?).ok_or_else(&bad)?,
+            done: row.get("done").and_then(Value::as_u64).ok_or_else(&bad)?,
+            total: row.get("total").and_then(Value::as_u64).ok_or_else(&bad)?,
+            profile: optional("profile")?,
+            error: optional("error")?,
+        });
+    }
+    Ok(jobs)
 }
 
 /// Why a frame could not be read.

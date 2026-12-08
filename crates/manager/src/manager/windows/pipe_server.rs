@@ -85,7 +85,7 @@ pub fn serve(manager: Arc<WinManager>) -> std::io::Result<()> {
 /// Serve one client: its first byte read (impersonation takes the security
 /// context of the last message read), its token's facts as the caller, then
 /// every request.
-fn connection(manager: &WinManager, pipe: File) {
+fn connection(manager: &Arc<WinManager>, pipe: File) {
     let mut head = [0u8; 1];
     match (&pipe).read(&mut head) {
         Ok(1) => {}
