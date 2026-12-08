@@ -739,6 +739,28 @@ pub const DOWNLOAD_KEYS: [&str; 5] = [
     "docker-repo",
 ];
 
+/// The other names llama.cpp's `common/arg.cpp` gives the same fetching flags:
+/// short args and environment names. A preset INI resolves a key through every
+/// arg name without its dashes and every environment name, so a section holding
+/// one of these holds the same download.
+pub const DOWNLOAD_KEY_ALIASES: [&str; 15] = [
+    "hf",
+    "hfr",
+    "hff",
+    "spec-draft-hf",
+    "hfd",
+    "hfrd",
+    "mu",
+    "mmu",
+    "dr",
+    "LLAMA_ARG_HF_REPO",
+    "LLAMA_ARG_HF_FILE",
+    "LLAMA_ARG_SPEC_DRAFT_HF_REPO",
+    "LLAMA_ARG_MODEL_URL",
+    "LLAMA_ARG_MMPROJ_URL",
+    "LLAMA_ARG_DOCKER_REPO",
+];
+
 /// Where each download of a render writes first, for the write probe
 /// (`ARCHITECTURE.md`, "A download the instance cannot write", DW1): one entry
 /// per section and [`DOWNLOAD_KEYS`] key held not blank, the section's name and
@@ -809,12 +831,16 @@ fn valid_repo_id(repo: &str) -> bool {
 
 /// Rule 6 of "An instance serves only its own model profiles"
 /// (ARCHITECTURE.md, decision 6): a write holds no download key. The first key
-/// of [`DOWNLOAD_KEYS`] or `hf-file` whose value is not blank is refused with
-/// `model-profile-download-key`, naming the key: the model must be on the node
-/// first, named by `model`. `get` is the section's value of a key, as
-/// [`model_profile_values`] takes it.
+/// of [`DOWNLOAD_KEYS`], `hf-file` or [`DOWNLOAD_KEY_ALIASES`] whose value is
+/// not blank is refused with `model-profile-download-key`, naming the key as
+/// written: the model must be on the node first, named by `model`. `get` is the
+/// section's value of a key, as [`model_profile_values`] takes it.
 pub fn download_key(get: impl Fn(&str) -> Option<String>) -> Result<(), Refusal> {
-    for key in DOWNLOAD_KEYS.into_iter().chain(["hf-file"]) {
+    for key in DOWNLOAD_KEYS
+        .into_iter()
+        .chain(["hf-file"])
+        .chain(DOWNLOAD_KEY_ALIASES)
+    {
         if get(key).is_some_and(|v| !v.trim().is_empty()) {
             return Err(Refusal::new("model-profile-download-key", &[&key]));
         }

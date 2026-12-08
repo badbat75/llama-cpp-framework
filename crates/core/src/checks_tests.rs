@@ -3606,3 +3606,78 @@ fn cm4_4_a_value_set_holding_a_download_key_is_refused() {
         assert_eq!(refusal.key, "model-profile-download-key", "{key}");
     }
 }
+
+// ── CM4c: every name llama.cpp resolves to a download is refused (common/arg.cpp `add_opt`, common/preset.cpp `get_map_key_opt`) ──
+
+/// The dashless names a preset INI writes for the fetching options: each arg of
+/// `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`, `--spec-draft-hf`/`-hfd`/`-hfrd`/
+/// `--hf-repo-draft`, `-mu`/`--model-url`, `-mmu`/`--mmproj-url` and
+/// `-dr`/`--docker-repo`, with its leading dashes removed.
+fn cm4c_fetch_names() -> Vec<&'static str> {
+    vec![
+        "hf",
+        "hfr",
+        "hf-repo",
+        "hff",
+        "hf-file",
+        "spec-draft-hf",
+        "hfd",
+        "hfrd",
+        "hf-repo-draft",
+        "mu",
+        "model-url",
+        "mmu",
+        "mmproj-url",
+        "dr",
+        "docker-repo",
+    ]
+}
+
+/// The environment names of the same options (`set_env`), which llama.cpp's
+/// preset map takes as keys too.
+fn cm4c_fetch_envs() -> Vec<&'static str> {
+    vec![
+        "LLAMA_ARG_HF_REPO",
+        "LLAMA_ARG_HF_FILE",
+        "LLAMA_ARG_SPEC_DRAFT_HF_REPO",
+        "LLAMA_ARG_MODEL_URL",
+        "LLAMA_ARG_MMPROJ_URL",
+        "LLAMA_ARG_DOCKER_REPO",
+    ]
+}
+
+/// A value of a name the rule refuses on a write, under the name `key`.
+fn cm4c_refused_by(key: &str) -> bool {
+    download_key(|k| (k == key).then(|| "org/repo:Q4".to_string())).is_err()
+}
+
+/// `download_key` refuses every dashless fetching name a preset writes, not only
+/// the long spellings: the names llama.cpp resolves to the same option.
+#[test]
+fn cm4c_1_download_key_refuses_every_dashless_fetching_name() {
+    let missed: Vec<&str> = cm4c_fetch_names()
+        .into_iter()
+        .filter(|key| !cm4c_refused_by(key))
+        .collect();
+    assert!(missed.is_empty(), "not refused: {missed:?}");
+}
+
+/// `download_key` refuses every `LLAMA_ARG_*` environment name of a fetching
+/// option, which a preset resolves as a key of its own.
+#[test]
+fn cm4c_2_download_key_refuses_every_fetching_env_name() {
+    let missed: Vec<&str> = cm4c_fetch_envs()
+        .into_iter()
+        .filter(|key| !cm4c_refused_by(key))
+        .collect();
+    assert!(missed.is_empty(), "not refused: {missed:?}");
+}
+
+/// The save path: a section holding `hf = org/repo` (the short `-hf` of
+/// `--hf-repo`) is refused by `models_file` with `model-profile-download-key`.
+#[test]
+fn cm4c_3_models_file_refuses_a_section_holding_hf() {
+    let text = "[m]\nmodel = /models/m.gguf\nhf = org/repo\n";
+    let refusal = models_file(text, "", "", None).expect_err("hf");
+    assert_eq!(refusal.key, "model-profile-download-key");
+}
