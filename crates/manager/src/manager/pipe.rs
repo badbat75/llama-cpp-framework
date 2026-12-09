@@ -54,8 +54,10 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// origin row of a model profile's model file; 8 carries the LM3 changes, the
 /// node read's live GPU memory: the GPU rows' `memory` and `memory_reason`
 /// and the reply's `memory_read_at` (ARCHITECTURE.md "Live GPU memory on the
-/// node page").
-pub const PROTOCOL: u32 = 8;
+/// node page"); 9 carries the NS4 change, `SetNodeSetting`, the write of one
+/// of the framework's own settings (ARCHITECTURE.md "Settings for PAI's own
+/// components").
+pub const PROTOCOL: u32 = 9;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -207,6 +209,9 @@ enum Request {
     GatewayConfig,
     /// The framework's own settings (NS2): no right asked, the gateway refused.
     NodeSettings,
+    /// `key`, `value`, `expected`: writes one of the framework's own settings
+    /// (NS4), `expected` the value the caller read.
+    SetNodeSetting(String, String, String),
     /// `name`: creates a gateway key, answered once with its text (GW2b).
     CreateApiKey(String, Option<Principal>),
     /// Every gateway key's id, name, creator and creation time, never its hash.
@@ -661,6 +666,11 @@ impl Request {
             "RefreshHfToken" => Request::RefreshHfToken(arg("expected")?, arg("record")?),
             "GatewayConfig" => Request::GatewayConfig,
             "NodeSettings" => Request::NodeSettings,
+            // The setting's write (NS4): the key, the new value and the value
+            // the caller read.
+            "SetNodeSetting" => {
+                Request::SetNodeSetting(arg("key")?, arg("value")?, arg("expected")?)
+            }
             // The gateway keys (GW2b): guarded by `configure` on both forms.
             "CreateApiKey" => Request::CreateApiKey(arg("name")?, None),
             "CreateApiKeyAs" => Request::CreateApiKey(arg("name")?, principal().map(Some)?),
@@ -1312,6 +1322,10 @@ where
         Request::NodeSettings => manager
             .node_settings(caller)
             .map(|reply| pai_core::client::node_settings_json(&reply)),
+        // The setting's write (NS4): the caller's own call, no principal.
+        Request::SetNodeSetting(key, value, expected) => requester(caller, None)
+            .and_then(|who| manager.set_node_setting(&who, &key, &value, &expected))
+            .map(|()| Value::Null),
         // The gateway keys (GW2b): the create answers the key text once, the list
         // its rows without the hash, the delete nothing.
         Request::CreateApiKey(name, principal) => requester(caller, principal)

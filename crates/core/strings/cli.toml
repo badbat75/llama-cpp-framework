@@ -693,6 +693,12 @@ node-port-in-engine-range = "Port {0} is inside the engines' range {1}: pick a p
 engine-ports-hold-component = "The range {0} holds the port {2} of {1}: pick a range that does not."
 node-models-dir-missing = "The models folder {0} does not exist or is not a folder: create it first."
 node-file-unreadable = "The file {0} cannot be read or is not valid."
+# The writes of the framework's own settings (NS4, ARCHITECTURE.md "Settings for
+# PAI's own components"): a setting whose component is not there, an address
+# the probe cannot bind, and a name the closed list holds no.
+gateway-not-installed = "the gateway is not installed on this node"
+node-listen-unavailable = "{0} cannot be listened on: the address is busy or is not this machine's"
+node-setting-unknown = "There is no node setting named {0}."
 
 # The projector of a model profile (ARCHITECTURE.md "(11) The projector and the draft from
 # the main model's repo", (b)): the value is the refused `mmproj-url` or the `mmproj` beside

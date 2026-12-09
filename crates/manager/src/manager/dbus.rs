@@ -1161,6 +1161,21 @@ where
         Ok(pai_core::client::node_settings_json(&reply).to_string())
     }
 
+    /// `SetNodeSetting`: writes one of the framework's own settings, `(sss)`:
+    /// the key, the value and the value the caller read (NS4).
+    async fn set_node_setting(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        key: String,
+        value: String,
+        expected: String,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self
+            .core(move |m| m.set_node_setting(&who, &key, &value, &expected))
+            .await?)
+    }
+
     /// `DeleteApiKey`: removes the gateway key of `id`, `(s)` (GW2b).
     async fn delete_api_key(
         &self,

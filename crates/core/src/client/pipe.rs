@@ -1201,6 +1201,17 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             .map_err(|e| key_call_error(e, node_settings_refused))?;
         node_settings_of(&reply).ok_or_else(node_settings_refused)
     }
+    fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {
+        // NS4: one frame, the ok read leniently: the manager answers the unit,
+        // the call's outcome is the reply itself.
+        self.call(json!({
+            "method": "SetNodeSetting",
+            "key": key,
+            "value": value,
+            "expected": expected,
+        }))
+        .map(|_| ())
+    }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
         let request = self.guarded("DeleteApiKey", &[("id", json!(id))]);
         match self

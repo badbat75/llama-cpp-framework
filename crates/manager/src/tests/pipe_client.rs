@@ -3845,7 +3845,7 @@ fn the_pipe_client_reads_the_managers_protocol() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 8,
+            protocol: 9,
         })),
         "the protocol the pipe client reads"
     );
@@ -4883,6 +4883,48 @@ pub(crate) fn gw2b_the_pipe_client_refuses_an_unknown_key_id_as_its_refusal() {
         }))
     );
     drop(acting);
+    hang_up(server, client);
+}
+
+/// NS4: the pipe client writes `gateway.listen` through `SetNodeSetting` (the
+/// file's one line changes), and a value that is no address comes back decoded
+/// as its `Invalid` refusal, the key and its value, with the file untouched.
+pub(crate) fn ns4_the_pipe_client_writes_a_node_setting_and_decodes_its_refusal() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    let seeded = "[Gateway]\nListen = 127.0.0.1:23600\n";
+    std::fs::write(&gateway, seeded).expect("seed gateway.ini");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind a loopback port")
+        .local_addr()
+        .expect("local addr")
+        .port();
+    let c = core(true, &[]);
+    let (server, client) = connect(&c, &Caller(":1.42".into()));
+    assert_eq!(
+        client.set_node_setting(
+            "gateway.listen",
+            &format!("127.0.0.1:{port}"),
+            "127.0.0.1:23600"
+        ),
+        Ok(()),
+        "NS4: the pipe client's write answers ok"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&gateway).expect("read gateway.ini"),
+        format!("[Gateway]\nListen = 127.0.0.1:{port}\n"),
+        "NS4: the one line is written"
+    );
+    assert_eq!(
+        client.set_node_setting("gateway.listen", "localhost:23605", "127.0.0.1:23600"),
+        Err(ClientError::Invalid(Refusal {
+            key: "node-listen-invalid",
+            values: vec!["localhost:23605".into()],
+        })),
+        "NS4: a host name is decoded as its refusal"
+    );
     hang_up(server, client);
 }
 

@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 8}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 9}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1869,7 +1869,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 8}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 9}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1945,7 +1945,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 8,
+            protocol: 9,
         })),
         "the version this manager answers"
     );
@@ -3069,10 +3069,11 @@ fn cm8_1_instance_row_carries_no_warning_key() {
 }
 
 /// LM3: the wire of the node read changed (the memory fields of the GPU rows
-/// and the reply's read moment), so the protocol is 8: a client of 7 reads
-/// this manager as one of another protocol, the `Version` answer and the D-Bus
-/// `Version` both carry this constant.
+/// and the reply's read moment), so the protocol was 8. NS4 adds
+/// `SetNodeSetting`, so the protocol is 9: a client of 8 reads this manager as
+/// one of another protocol, the `Version` answer and the D-Bus `Version` both
+/// carry this constant.
 #[test]
-fn the_protocol_is_eight_with_the_live_memory_of_the_node_read() {
-    assert_eq!(super::PROTOCOL, 8);
+fn the_protocol_is_nine_with_the_node_setting_write() {
+    assert_eq!(super::PROTOCOL, 9);
 }

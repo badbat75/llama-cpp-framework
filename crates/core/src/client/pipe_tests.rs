@@ -2880,6 +2880,26 @@ fn ns2_the_node_settings_request_is_a_plain_frame_and_decodes_every_field() {
     assert_eq!(sent_frames(&sent), vec![json!({"method": "NodeSettings"})]);
 }
 
+/// NS4: the pipe client writes a setting as one frame, `key`, `value` and
+/// `expected` beside the method, and reads the ok.
+#[test]
+fn ns4_the_pipe_client_sends_set_node_setting_as_one_frame() {
+    let (client, sent) = client_on(input(&[json!({"ok": {"name": "gateway.listen"}})]));
+    assert_eq!(
+        client.set_node_setting("gateway.listen", "127.0.0.1:23605", "127.0.0.1:23600"),
+        Ok(())
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({
+            "method": "SetNodeSetting",
+            "key": "gateway.listen",
+            "value": "127.0.0.1:23605",
+            "expected": "127.0.0.1:23600"
+        })]
+    );
+}
+
 /// A reply that is no settings document is an error, never a default.
 #[test]
 fn ns2_a_node_settings_reply_with_no_gateway_is_an_error() {

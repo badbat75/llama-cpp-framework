@@ -1281,7 +1281,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 8,
+            protocol: 9,
         })),
         "the version this manager answers"
     );
@@ -5681,6 +5681,34 @@ pub(crate) fn gw2b_the_dbus_client_refuses_an_unknown_key_id_as_its_refusal() {
             key: "api-key-unknown",
             values: Vec::new(),
         }))
+    );
+}
+
+/// NS4: the D-Bus client writes `gateway.listen` through `SetNodeSetting` and
+/// the file holds the new line; the bus answers ok.
+pub(crate) fn ns4_the_dbus_client_writes_a_node_setting() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    std::fs::write(&gateway, "[Gateway]\nListen = 127.0.0.1:23600\n").expect("seed gateway.ini");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind a loopback port")
+        .local_addr()
+        .expect("local addr")
+        .port();
+    let c = core(true, &[]);
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let value = format!("127.0.0.1:{port}");
+    let answer = on("set node setting", &client, move |c| {
+        c.set_node_setting("gateway.listen", &value, "127.0.0.1:23600")
+    });
+    assert_eq!(answer, Ok(()), "NS4: the bus answers the write as ok");
+    assert_eq!(
+        std::fs::read_to_string(&gateway).expect("read gateway.ini"),
+        format!("[Gateway]\nListen = 127.0.0.1:{port}\n"),
+        "NS4: the one line is written over the bus"
     );
 }
 

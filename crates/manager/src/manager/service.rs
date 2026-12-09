@@ -1894,6 +1894,170 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         self.service.boot_enabled(id).map_err(ManagerError::Service)
     }
 
+    /// NS4: writes one of the framework's own settings, `key` one of the
+    /// closed list's names ([`pai_core::node_settings::Setting`]), `value` the
+    /// new value (an empty one removes the line, the default then applying)
+    /// and `expected` the value the caller read (the file's own line, `""` for
+    /// none): another value now is [`ManagerError::Changed`] with nothing
+    /// written. `gateway.listen` and `node.engine-ports` are the two this
+    /// manager writes; a `gateway.listen` save try-restarts an active gateway,
+    /// an inactive one stays stopped, and a save whose value is the file's own
+    /// line probes nothing (the component holds that address itself). Every
+    /// call, done or refused, is one record of the action log, never the value.
+    pub fn set_node_setting<W: AsRequester>(
+        &self,
+        who: &W,
+        key: &str,
+        value: &str,
+        expected: &str,
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            match pai_core::node_settings::Setting::from_name(key) {
+                Some(pai_core::node_settings::Setting::GatewayListen) => {
+                    self.set_gateway_listen(value, expected)
+                }
+                Some(pai_core::node_settings::Setting::EnginePorts) => {
+                    self.set_engine_ports(value, expected)
+                }
+                // A setting of the closed list this manager does not write yet
+                // (NS5, NS6), and a name the closed list holds no: the latter is
+                // the key's refusal, nothing written.
+                Some(_) => Err(ManagerError::Io(std::io::ErrorKind::Unsupported)),
+                None => Err(one_value_refusal("node-setting-unknown", key)),
+            }
+        };
+        let answer = run();
+        self.record_action("set_node_setting", key, Some(&who), &answer);
+        answer
+    }
+
+    /// The `gateway.listen` write of [`Self::set_node_setting`], under the
+    /// `writing` lock: `gateway.ini` read, a new value judged with
+    /// [`judge_gateway_listen`] (an address the node gives nowhere else,
+    /// ARCHITECTURE.md "The checks of an address") and `expected` judged against
+    /// the file's own line, the probe on the new address just before the one
+    /// line is written over the file's text, and an active gateway
+    /// try-restarted after it. No `gateway.ini` is `gateway-not-installed`, and
+    /// no file is created for it.
+    fn set_gateway_listen(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
+        let path = crate::paths::system_config_dir().join("gateway.ini");
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "gateway-not-installed",
+                    values: vec![],
+                }))
+            }
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        let current = listen_line(&text, "Gateway").unwrap_or_default();
+        // The value's address is judged first, whatever the file now holds: a
+        // value the node gives elsewhere is the refusal, not a stale comparison.
+        // The file's own line and the empty value (the line's removal) judge
+        // nothing: the component holds the file's own address itself.
+        let new_addr = if value.is_empty() || value == current {
+            None
+        } else {
+            Some(judge_gateway_listen(value)?)
+        };
+        if current != expected {
+            return Err(ManagerError::Changed);
+        }
+        // The probe, before the write: bind the new address and close it at
+        // once; a bind that fails is the address busy or not this machine's.
+        // When the new port is the component's own (the file's current line),
+        // the new IP is probed on port 0 instead: the port is held by the
+        // component itself, and on Linux a listening 127.0.0.1:P makes a bind
+        // of 0.0.0.0:P fail (rule 5 of "The checks of an address").
+        if let Some(addr) = new_addr {
+            let current_port = current
+                .parse::<std::net::SocketAddr>()
+                .ok()
+                .map(|held| held.port());
+            let probe = if current_port == Some(addr.port()) {
+                std::net::SocketAddr::new(addr.ip(), 0)
+            } else {
+                addr
+            };
+            std::net::TcpListener::bind(probe)
+                .map_err(|_| one_value_refusal("node-listen-unavailable", value))?;
+        }
+        let written = pai_core::node_settings::apply(
+            &text,
+            pai_core::node_settings::Setting::GatewayListen,
+            value,
+        );
+        super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        if let Ok(Some(UnitState::Active)) = self.components.state(Component::Gateway) {
+            self.components
+                .try_restart(Component::Gateway)
+                .map_err(ManagerError::Service)?;
+        }
+        Ok(())
+    }
+
+    /// The `node.engine-ports` write of [`Self::set_node_setting`], under the
+    /// `writing` lock: `manager.ini` read (none, the text is empty), the new
+    /// value judged (a pair of ports from 1024, holding neither component's
+    /// port; an empty one, the line's removal, judged on the default range the
+    /// engines then take their ports from), `expected` judged against its own
+    /// line and the one line written. Nothing restarts: the range is read at
+    /// the next create.
+    fn set_engine_ports(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
+        let path = crate::paths::manager_ini();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        let current = pai_core::node_config::node_key(&text, "EnginePorts")
+            .unwrap_or("")
+            .to_string();
+        if value.contains(['\n', '\r']) {
+            return Err(one_value_refusal("engine-ports-invalid", value));
+        }
+        let range = if value.is_empty() {
+            pai_core::node_config::DEFAULT_ENGINE_PORTS
+        } else {
+            pai_core::node_config::engine_ports(&format!("[Node]\nEnginePorts = {value}\n"))
+                .map_err(ManagerError::Invalid)?
+        };
+        let system = crate::paths::system_config_dir();
+        let held = [
+            (
+                BFF_NAME,
+                pai_core::bff_cfg::listen_at(&system.join("bff.ini"))
+                    .map(|addr| addr.port())
+                    .unwrap_or(0),
+            ),
+            (
+                GATEWAY_NAME,
+                pai_core::gateway_cfg::listen_at(&system.join("gateway.ini"))
+                    .map(|addr| addr.port())
+                    .unwrap_or(0),
+            ),
+        ];
+        pai_core::checks::engine_ports_hold_component(&range, &held)
+            .map_err(ManagerError::Invalid)?;
+        if current != expected {
+            return Err(ManagerError::Changed);
+        }
+        let written = pai_core::node_settings::apply(
+            &text,
+            pai_core::node_settings::Setting::EnginePorts,
+            value,
+        );
+        std::fs::create_dir_all(&system).map_err(|e| ManagerError::Io(e.kind()))?;
+        super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        Ok(())
+    }
+
     /// Make instance `id` start when the system starts, or not: the
     /// configure authorization, asked first (systemd's own enabling asks for
     /// an administrator); a refused caller changes nothing.
@@ -3472,9 +3636,19 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// order: an instance the record has no section for is
     /// [`ManagerError::NoInstance`], a profile the pool has no section for is
     /// [`ManagerError::NoInstanceProfile`], and a pool no longer holding
-    /// `revision`, the text the caller read, is [`ManagerError::Changed`]. The
-    /// pool is never written: the switch moves the record's pointer, and every
-    /// instance renders again from what is on disk.
+    /// `revision`, the text the caller read, is [`ManagerError::Changed`]. Then
+    /// the address the instance would launch with under `profile` is judged as
+    /// the address write judges one ([`Self::set_instance_address`]), a section
+    /// with no `Port` key taking the new server profile's port: a host that
+    /// does not resolve is [`ManagerError::UnresolvableHost`], a port the web
+    /// service or the gateway holds is [`ManagerError::AddressInUse`] naming
+    /// the service, an address another instance holds is
+    /// [`ManagerError::AddressInUse`] naming who holds it, and the engine's
+    /// port is [`ManagerError::AddressInUse`] naming the holder, each with
+    /// nothing written. A profile naming no server profile, or one whose file
+    /// cannot be read, is judged on nothing, as [`Self::check_binding`] skips
+    /// such an instance. The pool is never written: the switch moves the
+    /// record's pointer, and every instance renders again from what is on disk.
     pub fn set_instance_profile<W: AsRequester>(
         &self,
         who: &W,
@@ -3500,6 +3674,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             if pool != revision {
                 return Err(ManagerError::Changed);
+            }
+            // The address the instance would have under the new profile: its
+            // server profile's, with the record's own `Hostname` and `Port`
+            // over it (the switch moves the profile alone). Judged in the
+            // address write's order, the instance itself out of the walk: it
+            // moves its own profile. A profile with no readable server profile
+            // has no address to judge.
+            if let Some(cfg) = switch_cfg(&pool, instance, profile) {
+                let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+                component_port_taken(u16::try_from(cfg.port_or_default()).ok())?;
+                self.check_binding(&mine, |id| id == instance)?;
+                if let Ok(given) = u16::try_from(cfg.port_or_default()) {
+                    let engine = engine_of(&record, instance);
+                    self.port_taken_by_engine(&record, instance, &engine, given)?;
+                }
             }
             let text =
                 pai_core::ini::text::set_key(&record, instance, INSTANCE_PROFILE_KEY, profile);
@@ -6159,6 +6348,27 @@ pub(super) fn instance_cfg(id: &str) -> Option<ServerConfig> {
     Some(crate::launch::with_record_address(cfg, id))
 }
 
+/// The server config the instance `instance` would launch with once it runs
+/// the instance profile `profile`: the text of the server profile the pool
+/// text `pool` names for it, with the `Hostname` and `Port` of the instance's
+/// record section over it, [`instance_cfg`]'s own composition with the new
+/// profile's file in place of the current one's. `None` when the profile names
+/// no server profile, one that builds no path, or that file cannot be read: an
+/// address to judge nothing with, the way [`Manager::check_binding`] skips such
+/// an instance.
+fn switch_cfg(pool: &str, instance: &str, profile: &str) -> Option<ServerConfig> {
+    let server = pai_core::instance_profiles::parse(pool)
+        .into_iter()
+        .find(|row| row.id == profile)
+        .and_then(|row| row.server_profile)
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())?;
+    let cfg = crate::server_cfg::from_text(
+        &std::fs::read_to_string(crate::paths::instance_ini(&server)?).ok()?,
+    );
+    Some(crate::launch::with_record_address(cfg, instance))
+}
+
 /// The `[Server] Devices` of the server profile instance `id` names, as the
 /// memory check measures the instance's cards: `""` when the section names no
 /// profile, names one the engine has no file for, or that file cannot be read:
@@ -6518,6 +6728,60 @@ fn rekeying_refusal(record: &str, instance: &str) -> Option<ManagerError> {
             &pai_core::ids::instance_display(record, instance),
         )
     })
+}
+
+/// The address a `gateway.listen` save proposes, judged with
+/// [`pai_core::checks::component_listen`] against what the node gives elsewhere:
+/// the engines' range (`[Node] EnginePorts` of `manager.ini`, the default when
+/// it names none), the web UI's port (`bff.ini`) and the instances' ports
+/// (`instances.ini`, every section's `Port`). A value that is no address, a port
+/// inside the engines' range or one a component or instance holds, is the
+/// refusal, nothing written.
+fn judge_gateway_listen(value: &str) -> Result<std::net::SocketAddr, ManagerError> {
+    let system = crate::paths::system_config_dir();
+    let node = match std::fs::read_to_string(crate::paths::manager_ini()) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(ManagerError::Io(e.kind())),
+    };
+    let engine_ports = pai_core::node_config::engine_ports(&node).map_err(ManagerError::Invalid)?;
+    let bff_port = pai_core::bff_cfg::listen_at(&system.join("bff.ini"))
+        .map(|addr| addr.port())
+        .unwrap_or(0);
+    let record = std::fs::read_to_string(crate::paths::instances_ini()).unwrap_or_default();
+    let held = instance_ports(&record);
+    let instances: Vec<(&str, u16)> = held.iter().map(|(id, port)| (id.as_str(), *port)).collect();
+    let taken = pai_core::checks::ListenTaken {
+        engine_ports,
+        other: (BFF_NAME, bff_port),
+        instances: &instances,
+    };
+    pai_core::checks::component_listen(value, &taken).map_err(|e| match e {
+        pai_core::checks::ListenError::Refused(refusal) => ManagerError::Invalid(refusal),
+        pai_core::checks::ListenError::InUse(holder) => {
+            let name = if held.iter().any(|(id, _)| *id == holder) {
+                pai_core::ids::instance_display(&record, &holder)
+            } else {
+                holder
+            };
+            ManagerError::AddressInUse(name)
+        }
+    })
+}
+
+/// The ports the record `record` holds, each named by its section's id: a port
+/// a section carries is held whatever the section can read as (as
+/// [`proposed_port`] reads them), so a component's address is judged against
+/// them all. A `Port` outside a port holds nothing.
+fn instance_ports(record: &str) -> Vec<(String, u16)> {
+    pai_core::ini::parse_sections(record)
+        .into_iter()
+        .filter_map(|section| {
+            let held = record_key(record, &section.id, "Port")?;
+            let port = pai_core::ini::parse_int_in(&held, &pai_core::checks::PORT)?;
+            u16::try_from(port).ok().map(|port| (section.id, port))
+        })
+        .collect()
 }
 
 pub(super) fn one_value_refusal(key: &'static str, value: &str) -> ManagerError {

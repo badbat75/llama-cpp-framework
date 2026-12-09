@@ -1567,6 +1567,18 @@ pub trait ManagerClient {
             "this transport of the manager has no NodeSettings".into(),
         ))
     }
+    /// NS4: write one of the framework's own settings (`gateway.listen`,
+    /// `node.engine-ports`); `expected` is the value the caller read.
+    fn set_node_setting(
+        &self,
+        _key: &str,
+        _value: &str,
+        _expected: &str,
+    ) -> Result<(), ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no SetNodeSetting".into(),
+        ))
+    }
     /// GW2b2: the gateway's configuration, answered to the gateway's account only.
     fn gateway_config(&self) -> Result<GatewayConfig, ClientError> {
         Err(ClientError::Other(

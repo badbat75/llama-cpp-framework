@@ -91,8 +91,13 @@ mod hf_token;
 // registered below.
 mod gw2_api_keys;
 mod gw2d_gateway_config;
+// IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
+// the switch's judgment of the address the instance would have. One isolated phase per test.
+mod ia1_switch_address;
 // NS2: the manager's `NodeSettings` read and the `ComponentControl` seam.
 mod ns2_node_settings;
+// NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
+mod ns4_set_node_setting;
 // NS2b: the systemd `ComponentControl` and the production wiring.
 #[cfg(target_os = "linux")]
 mod ns2b_components;
@@ -2680,6 +2685,24 @@ fn ns2_a_caller_with_no_right_is_answered() {
     )
 }
 
+#[cfg(unix)]
+#[test]
+fn ns4_the_pipe_client_writes_a_node_setting_and_decodes_its_refusal() {
+    isolated(
+        "tests::ns4_the_pipe_client_writes_a_node_setting_and_decodes_its_refusal",
+        crate::tests::pipe_client::ns4_the_pipe_client_writes_a_node_setting_and_decodes_its_refusal,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns4_the_dbus_client_writes_a_node_setting() {
+    isolated(
+        "tests::ns4_the_dbus_client_writes_a_node_setting",
+        dbus_client::ns4_the_dbus_client_writes_a_node_setting,
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn ns2_the_dbus_client_reads_the_node_settings() {
@@ -3224,5 +3247,249 @@ fn cm4_1_download_keys_are_refused_on_every_write() {
     isolated(
         "tests::cm4_1_download_keys_are_refused_on_every_write",
         cm4_download_keys::cm4_1_download_keys_are_refused_on_every_write,
+    );
+}
+
+// NS4 (ARCHITECTURE.md step 13f): one isolated phase per test in `ns4_set_node_setting.rs`.
+#[test]
+fn ns4_a_non_member_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_a_non_member_is_refused_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_a_non_member_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_the_gateway_account_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_the_gateway_account_is_refused_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_the_gateway_account_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_a_stale_expected_is_changed_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_a_stale_expected_is_changed_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_a_stale_expected_is_changed_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_a_busy_port_is_node_listen_unavailable_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_a_busy_port_is_node_listen_unavailable_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_a_busy_port_is_node_listen_unavailable_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created() {
+    isolated(
+        "tests::ns4_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created",
+        crate::tests::ns4_set_node_setting::ns4_no_gateway_ini_is_gateway_not_installed_and_no_file_is_created_phase,
+    );
+}
+
+#[test]
+fn ns4_a_listen_that_is_no_address_is_invalid() {
+    isolated(
+        "tests::ns4_a_listen_that_is_no_address_is_invalid",
+        crate::tests::ns4_set_node_setting::ns4_a_listen_that_is_no_address_is_invalid_phase,
+    );
+}
+
+#[test]
+fn ns4_an_engine_range_holding_the_gateway_port_is_invalid() {
+    isolated(
+        "tests::ns4_an_engine_range_holding_the_gateway_port_is_invalid",
+        crate::tests::ns4_set_node_setting::ns4_an_engine_range_holding_the_gateway_port_is_invalid_phase,
+    );
+}
+
+#[test]
+fn ns4_the_same_port_at_its_current_holder_passes() {
+    isolated(
+        "tests::ns4_the_same_port_at_its_current_holder_passes",
+        crate::tests::ns4_set_node_setting::ns4_the_same_port_at_its_current_holder_passes_phase,
+    );
+}
+
+#[test]
+fn ns4_a_valid_save_writes_one_line_and_keeps_every_other_byte() {
+    isolated(
+        "tests::ns4_a_valid_save_writes_one_line_and_keeps_every_other_byte",
+        crate::tests::ns4_set_node_setting::ns4_a_valid_save_writes_one_line_and_keeps_every_other_byte_phase,
+    );
+}
+
+#[test]
+fn ns4_an_active_gateway_is_restarted_once_after_a_save() {
+    isolated(
+        "tests::ns4_an_active_gateway_is_restarted_once_after_a_save",
+        crate::tests::ns4_set_node_setting::ns4_an_active_gateway_is_restarted_once_after_a_save_phase,
+    );
+}
+
+#[test]
+fn ns4_an_inactive_gateway_is_not_restarted_after_a_save() {
+    isolated(
+        "tests::ns4_an_inactive_gateway_is_not_restarted_after_a_save",
+        crate::tests::ns4_set_node_setting::ns4_an_inactive_gateway_is_not_restarted_after_a_save_phase,
+    );
+}
+
+#[test]
+fn ns4_the_save_is_recorded_with_the_action_record() {
+    isolated(
+        "tests::ns4_the_save_is_recorded_with_the_action_record",
+        crate::tests::ns4_set_node_setting::ns4_the_save_is_recorded_with_the_action_record_phase,
+    );
+}
+
+// IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
+// one isolated phase per test in `ia1_switch_address.rs`.
+#[test]
+fn ia1_a_portless_switch_onto_another_instances_port_is_refused() {
+    isolated(
+        "tests::ia1_a_portless_switch_onto_another_instances_port_is_refused",
+        crate::tests::ia1_switch_address::ia1_a_portless_switch_onto_another_instances_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia1_a_portless_switch_onto_the_web_services_port_is_refused() {
+    isolated(
+        "tests::ia1_a_portless_switch_onto_the_web_services_port_is_refused",
+        crate::tests::ia1_switch_address::ia1_a_portless_switch_onto_the_web_services_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia1_a_portless_switch_onto_the_gateways_port_is_refused() {
+    isolated(
+        "tests::ia1_a_portless_switch_onto_the_gateways_port_is_refused",
+        crate::tests::ia1_switch_address::ia1_a_portless_switch_onto_the_gateways_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia1_an_unresolvable_new_host_is_refused() {
+    isolated(
+        "tests::ia1_an_unresolvable_new_host_is_refused",
+        crate::tests::ia1_switch_address::ia1_an_unresolvable_new_host_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia1_a_section_with_a_port_keeps_it_on_a_switch() {
+    isolated(
+        "tests::ia1_a_section_with_a_port_keeps_it_on_a_switch",
+        crate::tests::ia1_switch_address::ia1_a_section_with_a_port_keeps_it_on_a_switch_phase,
+    );
+}
+
+#[test]
+fn ia1_a_missing_new_server_profile_is_judged_on_nothing() {
+    isolated(
+        "tests::ia1_a_missing_new_server_profile_is_judged_on_nothing",
+        crate::tests::ia1_switch_address::ia1_a_missing_new_server_profile_is_judged_on_nothing_phase,
+    );
+}
+
+// NS4a review (D1 to D3 and the named gaps): one isolated phase per test in `ns4_set_node_setting.rs`.
+#[test]
+fn ns4_a_new_ip_on_the_components_own_port_passes() {
+    isolated(
+        "tests::ns4_a_new_ip_on_the_components_own_port_passes",
+        crate::tests::ns4_set_node_setting::ns4_a_new_ip_on_the_components_own_port_passes_phase,
+    );
+}
+
+#[test]
+fn ns4_a_gateway_port_in_the_engines_range_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_a_gateway_port_in_the_engines_range_is_refused_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_a_gateway_port_in_the_engines_range_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_a_gateway_port_the_web_ui_holds_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_a_gateway_port_the_web_ui_holds_is_refused_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_a_gateway_port_the_web_ui_holds_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_a_gateway_port_an_instance_holds_is_refused_naming_the_instance() {
+    isolated(
+        "tests::ns4_a_gateway_port_an_instance_holds_is_refused_naming_the_instance",
+        crate::tests::ns4_set_node_setting::ns4_a_gateway_port_an_instance_holds_is_refused_naming_the_instance_phase,
+    );
+}
+
+#[test]
+fn ns4_an_empty_engine_range_with_the_current_line_removes_the_line() {
+    isolated(
+        "tests::ns4_an_empty_engine_range_with_the_current_line_removes_the_line",
+        crate::tests::ns4_set_node_setting::ns4_an_empty_engine_range_with_the_current_line_removes_the_line_phase,
+    );
+}
+
+#[test]
+fn ns4_an_unknown_key_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_an_unknown_key_is_refused_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_an_unknown_key_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_an_unknown_key_for_a_non_member_is_not_authorized() {
+    isolated(
+        "tests::ns4_an_unknown_key_for_a_non_member_is_not_authorized",
+        crate::tests::ns4_set_node_setting::ns4_an_unknown_key_for_a_non_member_is_not_authorized_phase,
+    );
+}
+
+#[test]
+fn ns4_a_valid_engine_ports_write_changes_one_line() {
+    isolated(
+        "tests::ns4_a_valid_engine_ports_write_changes_one_line",
+        crate::tests::ns4_set_node_setting::ns4_a_valid_engine_ports_write_changes_one_line_phase,
+    );
+}
+
+#[test]
+fn ns4_a_stale_engine_ports_expected_is_changed_and_nothing_is_written() {
+    isolated(
+        "tests::ns4_a_stale_engine_ports_expected_is_changed_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4_a_stale_engine_ports_expected_is_changed_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4_a_bad_engine_range_with_a_stale_expected_is_its_refusal_not_changed() {
+    isolated(
+        "tests::ns4_a_bad_engine_range_with_a_stale_expected_is_its_refusal_not_changed",
+        crate::tests::ns4_set_node_setting::ns4_a_bad_engine_range_with_a_stale_expected_is_its_refusal_not_changed_phase,
+    );
+}
+
+#[test]
+fn ia1_a_portless_switch_onto_another_host_on_the_engines_port_is_refused() {
+    isolated(
+        "tests::ia1_a_portless_switch_onto_another_host_on_the_engines_port_is_refused",
+        crate::tests::ia1_switch_address::ia1_a_portless_switch_onto_another_host_on_the_engines_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia1_the_switched_instance_does_not_judge_its_own_old_address() {
+    isolated(
+        "tests::ia1_the_switched_instance_does_not_judge_its_own_old_address",
+        crate::tests::ia1_switch_address::ia1_the_switched_instance_does_not_judge_its_own_old_address_phase,
     );
 }
