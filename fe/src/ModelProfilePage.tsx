@@ -38,14 +38,7 @@ import {
   type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
-import {
-  apiError,
-  call,
-  isRecord,
-  sessionEnded,
-  sessionRevoked,
-  type Reply,
-} from './api.ts'
+import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import Card, { ChangedCount } from './Card.tsx'
@@ -61,25 +54,17 @@ import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import {
   fileSize,
-  HF_REFUSALS,
   hfRepoHref,
-  isHfFile,
   ModelSourceFields,
-  repoOf,
   useModelSource,
-  type HfFile,
 } from './ModelSource.tsx'
 import {
-  draftListRows,
   OptionalPickerView,
   radioId,
-  RepoFileList,
   useOptionalPicker,
   type DraftSide,
   type OptionalPicker,
   type ProjectorSide,
-  type RepoDrafter,
-  type RepoProjector,
 } from './OptionalPicker.tsx'
 import { DiscardDialog } from './Dialog.tsx'
 import {
@@ -132,7 +117,7 @@ import {
   modelProfileInUse,
   modelProfileInUseReason,
 } from './modelProfileDelete.ts'
-import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
+import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { deleteRow } from './RowDelete.tsx'
 import { RestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
@@ -907,6 +892,19 @@ const HF_KEYS = ['hf-repo', 'hf-file']
 const MM_KEYS = ['mmproj-url', 'mmproj', 'no-mmproj']
 const DRAFT_KEYS = ['model-draft', 'hf-repo-draft', 'spec-type']
 
+/** The keys a save nulls to drop a download the document holds (brief 49,
+ *  49.8): the four download keys, and the draft file that leaves with
+ *  `hf-repo-draft`. Their nulls are no edit of their own (49.6, 49.7: the
+ *  held key alone marks nothing changed); an edit of one of them is a
+ *  picker's, and a dirty picker counts on its own. */
+const DROPPED_KEYS = new Set([
+  'hf-repo',
+  'hf-file',
+  'mmproj-url',
+  'hf-repo-draft',
+  'model-draft',
+])
+
 /** The clash map without the keys given (40 F.14: a Use takes them back). */
 function withoutKeys(
   clash: Record<string, string | null>,
@@ -915,58 +913,6 @@ function withoutKeys(
   const next = { ...clash }
   for (const key of keys) delete next[key]
   return next
-}
-
-/** The check keys a model profile save answers (2h's 150): the text of each,
- * and the field each names when the reply does not. One literal t() call per
- * key. */
-/** The repo's listing as the page keeps it (40 F.3, F.9): its projectors and its
- * quant rows, or null for an answer that is not one. */
-type RepoFiles = {
-  repo: string
-  state: 'loading' | 'ready' | 'failed'
-  projectors: RepoProjector[]
-  drafters: RepoDrafter[]
-  files: HfFile[]
-}
-
-function isProjector(value: unknown): value is RepoProjector {
-  return (
-    isRecord(value) &&
-    typeof value.file === 'string' &&
-    typeof value.size === 'number' &&
-    typeof value.url === 'string'
-  )
-}
-
-function isDrafter(value: unknown): value is RepoDrafter {
-  return (
-    isRecord(value) &&
-    typeof value.file === 'string' &&
-    typeof value.kind === 'string' &&
-    typeof value.specType === 'string' &&
-    typeof value.shards === 'number' &&
-    typeof value.size === 'number'
-  )
-}
-
-function listingOf(body: unknown): {
-  projectors: RepoProjector[]
-  drafters: RepoDrafter[]
-  files: HfFile[]
-} | null {
-  if (
-    !isRecord(body) ||
-    !Array.isArray(body.projectors) ||
-    !Array.isArray(body.files) ||
-    !body.projectors.every(isProjector) ||
-    !body.files.every(isHfFile)
-  )
-    return null
-  // The drafters are the listing's own (40 F.9); an answer with none is no list of them.
-  const drafters = Array.isArray(body.drafters) ? body.drafters : []
-  if (!drafters.every(isDrafter)) return null
-  return { projectors: body.projectors, drafters, files: body.files }
 }
 
 /** The refusals of a model profile save (28 V2b.5): the instance id of the
@@ -1006,22 +952,12 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
           return field === 'model-draft'
             ? t('api-model-profile-bad-draft-source', ...args)
             : t('api-model-profile-bad-source', ...args)
-        // Brief 40 (40 F.6): the projector's refusals, under its list.
-        case 'model-profile-projector-not-in-repo':
-          return t('api-model-profile-projector-not-in-repo', ...args)
-        case 'model-profile-bad-projector-url':
-          return t('api-model-profile-bad-projector-url', ...args)
+        // Brief 49 (49.11): the six repo refusals of 40 F.6 and F.12 are gone
+        // with the page's repo choices; an answer with their key is no longer
+        // one this page can cause and shows api-other. Brief 40 (40 F.6): the
+        // projector's switch refusal stays.
         case 'model-profile-projector-off':
           return t('api-model-profile-projector-off', ...args)
-        // Brief 40 (40 F.12): the draft's refusals, under its list.
-        case 'model-profile-draft-not-in-repo':
-          return t('api-model-profile-draft-not-in-repo', ...args)
-        case 'model-profile-draft-is-model':
-          return t('api-model-profile-draft-is-model', ...args)
-        case 'model-profile-draft-spec-type':
-          return t('api-model-profile-draft-spec-type', ...args)
-        case 'model-profile-draft-needs-file':
-          return t('api-model-profile-draft-needs-file', ...args)
         case 'hf-repo-invalid':
           return t('api-hf-repo-invalid', ...args)
         case 'override-no-pattern':
@@ -1338,23 +1274,19 @@ function Content({
   }
   // The field a save refusal marked (142).
   const fields = useFieldErrors<string>()
-  // 22 E: the model source picker of the Assets card. The page keeps which
-  // choice is checked (the saved one on every read), whether each field was
-  // edited (a field not edited holds the saved value, kept), the texts under
-  // the fields, and the picker's status line and alert.
+  // 22 E, brief 49 (49.1): the Assets card's model source picker is the Model
+  // file field alone. The page keeps whether the field was edited (a field not
+  // edited holds the saved value, kept), the texts under the field, the
+  // picker's status line and alert, and the notice of a download key the read
+  // still holds (49.4, 49.9).
   const pickId = useId()
   const savedModel = (loaded.values['model'] ?? '').trim()
   const savedRepo = (loaded.values['hf-repo'] ?? '').trim()
   const savedHfFile = loaded.values['hf-file'] ?? ''
   const savedKind: 'file' | 'hf' | null =
     savedModel !== '' ? 'file' : savedRepo !== '' ? 'hf' : null
-  const [source, setSource] = useState<'file' | 'hf' | null>(savedKind)
-  const [touched, setTouched] = useState({ file: false, hf: false })
-  const [pickErrors, setPickErrors] = useState<{
-    model?: string
-    hf?: string
-    quants?: string
-  }>({})
+  const [fileTouched, setFileTouched] = useState(false)
+  const [pickErrors, setPickErrors] = useState<{ model?: string }>({})
   const [pickStatus, setPickStatus] = useState('')
   const [pickAlert, setPickAlert] = useState<{
     text: string
@@ -1370,23 +1302,18 @@ function Content({
     show: `${pickId}-show`,
     quant: `${pickId}-quant`,
   }
-  // 40 F.2: the repo's projectors and quants, read once for both optional
-  // pickers (or taken from the main picker's Show quants answer for the same
-  // repo id). The read is keyed by the repo id, the tag dropped.
-  const [repoFiles, setRepoFiles] = useState<RepoFiles | null>(null)
-  const [readTick, setReadTick] = useState(0)
-  const repoReadFor = useRef<string | null>(null)
-  const repoListing = useRef(0)
-  const savedHf = (loaded.values['hf-repo'] ?? '').trim()
-  const repoId = repoOf(savedHf)?.repo ?? ''
   const ctl = useModelSource(
     pickIds,
     {
+      // The page's picker has the Model file field only (brief 49): only its
+      // key takes an error.
       setError: (key, text) =>
         setPickErrors((prev) =>
-          text === undefined && prev[key] === undefined
+          key !== 'model'
             ? prev
-            : { ...prev, [key]: text },
+            : text === undefined && prev.model === undefined
+              ? prev
+              : { ...prev, model: text },
         ),
       setStatus: setPickStatus,
       setAlert: setPickAlert,
@@ -1395,17 +1322,7 @@ function Content({
         signInFor.current = 'model'
       },
       openSignIn: () => askSignIn.open(),
-      onEdit: (which) => setTouched((t) => ({ ...t, [which]: true })),
-      // 40 F.2: the main picker's Show quants answer is the repo's listing too,
-      // The list follows the repo as edited: its answer is kept for that repo id,
-      // and the page's own read stays for the saved one.
-      onListing: (repo, body) => {
-        const listing = listingOf(body)
-        if (listing === null) return
-        // The saved repo's answer is the page's read too: no second read for it.
-        if (repo === repoId) repoReadFor.current = repo
-        setRepoFiles({ repo, state: 'ready', ...listing })
-      },
+      onEdit: () => setFileTouched(true),
       // A folder that lists a saved file has that option picked (22 E.2), for
       // the model, the projector and the draft.
       onFolder: (folder) => {
@@ -1419,16 +1336,10 @@ function Content({
         ] as const)
           if (listed(saved)) one.setPicked((p) => (p === '' ? saved : p))
       },
-      preferFile: () => (savedHfFile === '' ? undefined : savedHfFile),
     },
-    memory.isOpen('assets') && source === 'file',
-    { text: doc.values['model'] ?? '', hfText: doc.values['hf-repo'] ?? '' },
+    memory.isOpen('assets'),
+    { text: doc.values['model'] ?? '' },
   )
-  // The repo the main picker holds, as edited: the list and its lines follow it
-  // (40 F.2, round 4). A typed repo other than the saved one is not read.
-  const editedId = repoOf(ctl.hfText)?.repo ?? ''
-  const repoView =
-    repoFiles !== null && repoFiles.repo === editedId ? repoFiles : null
   // 38 F: the projector and the draft model, read through the same folder.
   // A saved `mmproj-url` is the projector's source (40 F.4): its bound `mmproj`
   // is the bff's own write, not a file the picker holds.
@@ -1437,25 +1348,9 @@ function Content({
     heldUrl !== '' ? '' : (loaded.values['mmproj'] ?? '').trim()
   const savedDraft = (loaded.values['model-draft'] ?? '').trim()
   const savedDraftRepo = (loaded.values['hf-repo-draft'] ?? '').trim()
-  /** The main row: the checked quant's, else the read's default (40 F.3). */
-  const mainRow =
-    ctl.quantAt !== null && ctl.quants !== null
-      ? ctl.quants[ctl.quantAt]
-      : repoView?.files.find((r) => r.default)
-  /** The Repo file list's state (40 F.2): the read's answer, `typed` while a
-   * repo is edited and not read. */
-  const listState =
-    repoView !== null
-      ? repoView.state === 'loading'
-        ? null
-        : repoView.state
-      : editedId !== repoId && editedId !== ''
-        ? ('typed' as const)
-        : null
+  // Brief 49 (49.3): the page reads no repo listing; the download keys the
+  // projector holds come from the read (40 F.4, F.12).
   const projectorSide: ProjectorSide = {
-    repo: repoView?.repo ?? '',
-    projectors: repoView?.state === 'ready' ? repoView.projectors : null,
-    paired: mainRow?.sidecars?.mmproj ?? null,
     heldUrl,
     noMmproj: (loaded.values['no-mmproj'] ?? '') === 'true',
   }
@@ -1464,7 +1359,6 @@ function Content({
     parent: ctl,
     savedFile: savedMmproj,
     savedRepo: '',
-    mainRepo: source === 'hf',
     projector: projectorSide,
     open: memory.isOpen('assets'),
     onSession: (to) => {
@@ -1473,27 +1367,7 @@ function Content({
     },
     openSignIn: () => askSignIn.open(),
   })
-  /** The draft's list side (40 F.9 to F.11): the rows of the repo as edited, the
-   * drafter the main row pairs, and whether the saved draft names the saved
-   * main repo. */
-  const mainPaired = mainRow?.sidecars?.drafter?.file ?? null
-  // Whether the saved draft names the main model's repo (40 F.10): only a
-  // same-repo draft keeps a row in this list (brief 46, 46.10), so a local or
-  // another repo's plain draft adds none.
-  const draftSameRepo = repoId !== '' && repoOf(savedDraftRepo)?.repo === repoId
   const draftList: DraftSide = {
-    repo: repoView?.repo ?? '',
-    rows:
-      repoView?.state === 'ready'
-        ? draftListRows(
-            repoView.drafters,
-            repoView.files,
-            mainPaired,
-            draftSameRepo ? savedDraft : '',
-          )
-        : null,
-    paired: mainPaired,
-    sameRepo: draftSameRepo,
     // The file's spec-type, not the draft's: a rebase keeps the user's composed
     // value in the draft, and a Use this value must take the fresh one (40 F.12).
     held: loaded.values['spec-type'] ?? '',
@@ -1503,7 +1377,6 @@ function Content({
     parent: ctl,
     savedFile: savedDraft,
     savedRepo: savedDraftRepo,
-    mainRepo: source === 'hf',
     list: draftList,
     open: memory.isOpen('assets'),
     onSession: (to) => {
@@ -1514,101 +1387,6 @@ function Content({
   })
   const pickers = [mm, draftPick]
   const anyPickerDirty = pickers.some((p) => p.dirty)
-  // 40 F.2 (brief 1.4): the listing is read while the card is open and the main
-  // model is a repo, and either picker has From the model's repo checked.
-  const wantsRepo =
-    memory.isOpen('assets') &&
-    source === 'hf' &&
-    repoId !== '' &&
-    editedId === repoId &&
-    (mm.source === 'repo' || draftPick.source === 'repo')
-  const { setAlert: setMmAlert, setStatus: setMmStatus } = mm
-  const { setAlert: setDraftAlert } = draftPick
-  useEffect(() => {
-    // The read's status and alert show in the projector's box and the draft's.
-    const setRepoAlert = (a: Parameters<typeof setMmAlert>[0]) => {
-      setMmAlert(a)
-      setDraftAlert(a)
-    }
-    // Edited away from the saved repo, its read is no longer the page's: a
-    // return to it reads again.
-    if (!wantsRepo) {
-      if (editedId !== repoId) repoReadFor.current = null
-      return
-    }
-    if (repoReadFor.current === repoId) return
-    repoReadFor.current = repoId
-    const mine = ++repoListing.current
-    setRepoFiles({
-      repo: repoId,
-      state: 'loading',
-      projectors: [],
-      drafters: [],
-      files: [],
-    })
-    setRepoAlert(null)
-    setMmStatus(t('hf-quants-loading', repoId))
-    void (async () => {
-      let reply: Reply | undefined
-      try {
-        reply = await call(`/api/hf/files?repo=${encodeURIComponent(savedHf)}`)
-      } catch {
-        reply = undefined
-      }
-      if (repoListing.current !== mine) return
-      setMmStatus('')
-      const listing = reply?.ok === true ? listingOf(reply.body) : null
-      if (listing !== null) {
-        setRepoFiles({ repo: repoId, state: 'ready', ...listing })
-        return
-      }
-      setRepoFiles({
-        repo: repoId,
-        state: 'failed',
-        projectors: [],
-        drafters: [],
-        files: [],
-      })
-      if (reply !== undefined && sessionEnded(reply)) {
-        signInTo.current = 'folder'
-        signInFor.current = 'mmproj'
-        setRepoAlert({
-          text: t('session-ended-retry'),
-          signIn: true,
-          list: true,
-        })
-        return
-      }
-      if (reply !== undefined && sessionRevoked(reply)) {
-        setRepoAlert({ text: t('session-revoked'), signIn: false, list: true })
-        return
-      }
-      const cause =
-        reply === undefined
-          ? t('request-failed')
-          : (refusalOf(reply.body, HF_REFUSALS)?.text ?? t('api-hf-bad-answer'))
-      setRepoAlert({
-        text: t('repo-files-failed', repoId, cause),
-        signIn: false,
-        list: true,
-      })
-    })()
-  }, [
-    wantsRepo,
-    repoId,
-    editedId,
-    savedHf,
-    readTick,
-    setMmAlert,
-    setMmStatus,
-    setDraftAlert,
-  ])
-  // The projector's list is not drawn while its read runs; the gate stays open
-  // until the read answers (40 F.7).
-  const repoPending =
-    mm.source === 'repo' &&
-    editedId !== '' &&
-    (repoView === null || repoView.state === 'loading')
   // The rules of the Vision card, the draft rows and the Speculative card's
   // groups follow the values as edited, before Save (38 F.8, 40 F.12).
   const heldSpec = loaded.values['spec-type'] ?? ''
@@ -1641,7 +1419,7 @@ function Content({
   const specNow = composedSpec()
   const gateValues = {
     ...loaded.values,
-    mmproj: repoPending ? 'read' : mm.file,
+    mmproj: mm.file,
     'model-draft': draftPick.file,
     'hf-repo-draft': draftPick.repo,
     ...(specNow === undefined ? {} : { 'spec-type': specNow ?? '' }),
@@ -1658,35 +1436,18 @@ function Content({
           : (specNow ?? ''),
     },
   }
-  /** A switch of the source, with the gated line of the picker dropped (33 E3.3). */
-  const chooseSource = (next: 'file' | 'hf') => {
-    setSource(next)
-    ctl.dropGated()
-  }
-  /** The picker holds a value the saved source does not (22 E.3): another
-   * choice, or a field edited to another file or quant. A kept value, an
-   * unedited field, is never a change. */
-  const sameQuant =
-    ctl.hfPick !== null &&
-    ctl.hfPick['hf-repo'] === savedRepo &&
-    (ctl.hfPick['hf-file'] ?? '') === savedHfFile
-  const pickerDirty =
-    source !== null &&
-    (source !== savedKind ||
-      (source === 'file'
-        ? touched.file && ctl.picked !== savedModel
-        : touched.hf && !sameQuant))
-  /** The kept lines (22 E.2): the saved file the folder does not list, and the
-   * saved repo until its quants are shown. */
+  /** The picker holds a value the saved file is not (22 E.3): the field edited
+   * to another file. A kept value, an unedited field, is never a change. */
+  const pickerDirty = fileTouched && ctl.picked !== savedModel
+  /** The kept line (22 E.2): the saved file the folder does not list. */
   const listedSaved =
     ctl.folder.state === 'ready' &&
     ctl.folder.rows.some((r) => r.path === savedModel)
   const fileKept =
-    !touched.file &&
+    !fileTouched &&
     savedModel !== '' &&
     !listedSaved &&
     ctl.folder.state !== 'loading'
-  const hfKept = !touched.hf && savedRepo !== '' && ctl.quants === null
   /** A source this page cannot change (22 E.2, decision 12). */
   const otherSource: [string, string] | null =
     savedKind !== null
@@ -1694,6 +1455,22 @@ function Content({
       : ((['model-url', 'docker-repo'] as const)
           .map((key): [string, string] => [key, loaded.values[key] ?? ''])
           .find(([, value]) => value !== '') ?? null)
+  /** Brief 49 (49.4, 49.9): the notice above the Model file field, first in the
+   * picker's box, the combobox described by it: a held `hf-repo` with no model
+   * says Save drops it and where a download starts now; `model-url` or
+   * `docker-repo` says the page cannot remove them and every save is refused. */
+  const heldNotice: { id: string; text: string } | null =
+    savedKind === 'hf'
+      ? {
+          id: `${pickId}-download`,
+          text: t('model-source-download', savedRepo),
+        }
+      : otherSource !== null
+        ? {
+            id: `${pickId}-other`,
+            text: t('model-source-other', otherSource[0], otherSource[1]),
+          }
+        : null
   // A second Save while one runs sends nothing (137).
   const saving = useRef(false)
   const bar = useSaveBarPadding()
@@ -1718,7 +1495,22 @@ function Content({
       .map((type) => [`spec-type:${type}`, '']),
   )
   // 40 F.12: the Drafter row shows the spec-type the draft picker writes, as edited.
-  const dirty = Object.keys(changes).length > 0 || pickerDirty || anyPickerDirty
+  // 49.6, 49.7: what a save drops of a held download key (49.8) is no edit of
+  // its own: the nulls of the download keys, and the spec-type the draft's
+  // entries leave with the held `hf-repo-draft`, leave the page clean until the
+  // visitor edits. An edit of those keys is a box's or the draft picker's, and
+  // a dirty picker counts below.
+  const specTouched = Object.keys(boxChanges).length > 0 || draftPick.dirty
+  const edits = Object.fromEntries(
+    Object.entries(changes).filter(
+      ([key, value]) =>
+        !(
+          (value === null && DROPPED_KEYS.has(key)) ||
+          (key === 'spec-type' && !specTouched)
+        ),
+    ),
+  )
+  const dirty = Object.keys(edits).length > 0 || pickerDirty || anyPickerDirty
   // 22 E.7: the summary follows the saved values: the model's file name, or the
   // Hugging Face repo when there is no model.
   const summaryName = modelFileName(loaded.values) || savedRepo
@@ -1909,19 +1701,14 @@ function Content({
       if (send === (loaded.values[row.key] ?? null)) continue
       values[row.key] = send
     }
-    // 22 E.4: the picker's keys, only while the picker is dirty. A file clears
-    // the Hugging Face pair the document holds, a quant clears the file.
-    if (pickerDirty && source === 'file' && ctl.picked !== '') {
+    // 22 E.4, brief 49 (49.5, 49.8): the file pick, only while the picker is
+    // dirty; a pick clears the held `hf-repo`, for a section left with no model
+    // would be refused. Every save drops the held `hf-file` too (49.8).
+    if (pickerDirty && ctl.picked !== '') {
       values['model'] = ctl.picked
       if (savedRepo !== '') values['hf-repo'] = null
-      if (savedHfFile !== '') values['hf-file'] = null
-    } else if (pickerDirty && source === 'hf' && ctl.hfPick !== null) {
-      values['hf-repo'] = ctl.hfPick['hf-repo']
-      if (ctl.hfPick['hf-file'] !== undefined)
-        values['hf-file'] = ctl.hfPick['hf-file']
-      else if (savedHfFile !== '') values['hf-file'] = null
-      if (savedModel !== '') values['model'] = null
     }
+    if (savedHfFile !== '') values['hf-file'] = null
     for (const p of pickers) Object.assign(values, p.changes())
     // 42 NG: the picker and the boxes share one spec-type, never two views.
     const spec = composedSpec()
@@ -2025,20 +1812,20 @@ function Content({
               },
       )
     })
-    // The first clash of a picker takes the focus on its control: the repo field,
-    // or the checked radio of the projector or the draft (40 F.13).
+    // The first clash of a picker takes the focus on its control: the Model file
+    // combobox for the model and the download pair (brief 49: their line sits
+    // under that field), else the checked radio of the projector or the draft
+    // (40 F.13).
     const pickerFocus =
       first === undefined
         ? null
-        : first.key === 'model'
+        : first.key === 'model' || HF_KEYS.includes(first.key)
           ? pickIds.file
-          : HF_KEYS.includes(first.key)
-            ? pickIds.hf
-            : MM_KEYS.includes(first.key)
-              ? radioId(mm.ids, mm.source)
-              : DRAFT_KEYS.includes(first.key)
-                ? radioId(draftPick.ids, draftPick.source)
-                : null
+          : MM_KEYS.includes(first.key)
+            ? radioId(mm.ids, mm.source)
+            : DRAFT_KEYS.includes(first.key)
+              ? radioId(draftPick.ids, draftPick.source)
+              : null
     if (pickerFocus !== null) {
       memory.open('assets')
       document.getElementById(pickerFocus)?.focus()
@@ -2069,20 +1856,16 @@ function Content({
 
   /** Brief 41 (F1.7, D1): "Use this value" on the model file: the picker goes
    * back to the fresh file, so the next Save does not send the pick. */
-  function takeMainElsewhere(focusId: string = pickIds.file) {
+  function takeMainElsewhere() {
     flushSync(() => {
-      setSource(savedKind)
-      setTouched({ file: false, hf: false })
+      setFileTouched(false)
       setPickErrors({})
       setPickStatus('')
       setPickAlert(null)
-      ctl.reset({
-        text: loaded.values['model'] ?? '',
-        hfText: loaded.values['hf-repo'] ?? '',
-      })
-      setClashes((c) => withoutKeys(c, ['model', 'hf-repo', 'hf-file']))
+      ctl.reset({ text: loaded.values['model'] ?? '' })
+      setClashes((c) => withoutKeys(c, ['model', ...HF_KEYS]))
     })
-    document.getElementById(focusId)?.focus()
+    document.getElementById(pickIds.file)?.focus()
   }
 
   /** "Use this value" on a projector or a draft (40 F.14): the picker goes back
@@ -2114,22 +1897,19 @@ function Content({
     }
   }
 
-  /** The model file's line under its picker while the pick clashes (D1). */
-  const modelFresh = clashes['model']
-  const pickElsewhere =
-    'model' in clashes && 'model' in changes
-      ? {
+  /** Brief 49 (49.1): the model file's line under its field while one of the
+   * three keys it owns clashed (D1, 40 F.13): the first clashing key's fresh
+   * value, or none. */
+  const pickElsewhere = (() => {
+    const key = ['model', ...HF_KEYS].find((one) => one in clashes)
+    return key === undefined
+      ? undefined
+      : {
           id: `${pickIds.file}-elsewhere`,
-          value: modelFresh ?? null,
+          value: clashes[key] ?? null,
           onUse: () => takeMainElsewhere(),
         }
-      : undefined
-  /** The repo field's line (40 F.13, F.14). */
-  const hfElsewhere = clashLine(
-    ['hf-repo', 'hf-file'],
-    `${pickIds.hf}-elsewhere`,
-    () => takeMainElsewhere(pickIds.hf),
-  )
+  })()
   /** The projector's and the draft's lines (40 F.13, F.14). */
   const mmElsewhere = clashLine(MM_KEYS, `${mm.ids.file}-elsewhere`, () =>
     takeOptionalElsewhere(MM_KEYS, mm),
@@ -2173,16 +1953,17 @@ function Content({
           ] as const,
       )
       .filter((one): one is [CheckedRow, string] => one[1] !== undefined)
-    // 22 E.5: a dirty picker with nothing picked says so; a kept value never.
-    const pickMarks: { model?: string; hf?: string } = {}
-    if (pickerDirty && source === 'file' && ctl.picked === '')
-      pickMarks.model = t('field-error-pick-file')
-    if (pickerDirty && source === 'hf' && ctl.hfPick === null)
-      pickMarks.hf = t('field-error-pick-quant')
+    // 22 E.5, brief 49 (49.5): the Model file field says so when nothing is
+    // picked and the picker is dirty, or while the read holds an `hf-repo` and
+    // no file is picked, also when only other fields were edited; a kept value
+    // never.
+    const pickMark =
+      ctl.picked === '' && (pickerDirty || savedRepo !== '')
+        ? t('field-error-pick-file')
+        : undefined
     const optionalMarks = pickers.map((p) => p.marks())
     const pickFails =
-      pickMarks.model !== undefined ||
-      pickMarks.hf !== undefined ||
+      pickMark !== undefined ||
       optionalMarks.some(
         (m) =>
           m.model !== undefined || m.hf !== undefined || m.list !== undefined,
@@ -2194,7 +1975,7 @@ function Content({
         fields.set(
           Object.fromEntries(failures.map(([row, error]) => [row.key, error])),
         )
-        setPickErrors(pickMarks)
+        setPickErrors(pickMark === undefined ? {} : { model: pickMark })
         pickers.forEach((p, at) => p.setErrors(optionalMarks[at]!))
       })
       const first = failures[0]
@@ -2205,17 +1986,14 @@ function Content({
           (m) =>
             m.model !== undefined || m.hf !== undefined || m.list !== undefined,
         )
-        const marked =
-          pickMarks.model !== undefined || pickMarks.hf !== undefined
-        const target = marked
-          ? pickMarks.model !== undefined
+        const target =
+          pickMark !== undefined
             ? pickIds.file
-            : pickIds.hf
-          : optionalMarks[at]!.model !== undefined
-            ? pickers[at]!.ids.file
-            : optionalMarks[at]!.list !== undefined
-              ? pickers[at]!.checkedId()
-              : pickers[at]!.ids.hf
+            : optionalMarks[at]!.model !== undefined
+              ? pickers[at]!.ids.file
+              : optionalMarks[at]!.list !== undefined
+                ? radioId(pickers[at]!.ids, pickers[at]!.source)
+                : pickers[at]!.ids.hf
         document.getElementById(target)?.focus()
         return
       }
@@ -2260,7 +2038,7 @@ function Content({
       // empty (156).
       setDraft((d) => (d === sent ? next.values : d))
       // What was saved is the picker's saved value now (22 E.3).
-      setTouched({ file: false, hf: false })
+      setFileTouched(false)
       setPickErrors({})
       pickers.forEach((p) => p.saved())
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
@@ -2319,12 +2097,7 @@ function Content({
               ? draftPick
               : null
         if (optional !== null) {
-          const slot =
-            optional.source === 'repo'
-              ? 'list'
-              : answer.field === 'hf-repo-draft'
-                ? 'hf'
-                : 'model'
+          const slot = answer.field === 'hf-repo-draft' ? 'hf' : 'model'
           flushSync(() => {
             alerts.setAlert({ text: t('save-refused', answer.text) })
             optional.setErrors({ [slot]: answer.text })
@@ -2332,13 +2105,7 @@ function Content({
           })
           memory.open('assets')
           document
-            .getElementById(
-              slot === 'list'
-                ? optional.checkedId()
-                : slot === 'hf'
-                  ? optional.ids.hf
-                  : optional.ids.file,
-            )
+            .getElementById(slot === 'hf' ? optional.ids.hf : optional.ids.file)
             ?.focus()
           if (answer.key === 'model-profile-model-not-listed')
             void ctl.readFolder()
@@ -2539,17 +2306,13 @@ function Content({
     setBoxed(numberStates(loaded.values))
     fields.set({})
     setClashes({})
-    // 22 E.3: the picker goes back to what is saved: its choice, the kept
-    // values, the typed filter and the quant list gone.
-    setSource(savedKind)
-    setTouched({ file: false, hf: false })
+    // 22 E.3, brief 49: the picker goes back to what is saved: the kept
+    // value, the typed filter gone.
+    setFileTouched(false)
     setPickErrors({})
     setPickStatus('')
     setPickAlert(null)
-    ctl.reset({
-      text: loaded.values['model'] ?? '',
-      hfText: loaded.values['hf-repo'] ?? '',
-    })
+    ctl.reset({ text: loaded.values['model'] ?? '' })
     if (
       ctl.folder.state === 'ready' &&
       ctl.folder.rows.some((r) => r.path === savedModel)
@@ -2773,67 +2536,39 @@ function Content({
             <dl className="assets">
               {assetRows(doc).slice(0, 1).map(AssetItem)}
             </dl>
-            {/* 22 E.1: the Model file row is the source picker, right after the
-                Engine row; the other rows stay read-only. */}
+            {/* 22 E.1, brief 49 (49.1): the Model file row is the source
+                picker, right after the Engine row; the other rows stay
+                read-only. */}
             {/* 39 DL1.2: the picker's box, marked when changed, holds its
-                fieldset, its fields, its status line and its alert. */}
+                field, its status line and its alert, and first the notice of
+                a held download key or source (49.4, 49.9). */}
             <div
               className={
                 pickerDirty ? 'source-picker changed' : 'source-picker'
               }
             >
-              <fieldset
-                className="field"
-                aria-labelledby={`${pickId}-label`}
-                aria-describedby={pickerDirty ? `${pickId}-changed` : undefined}
-              >
-                <legend>
-                  <span className="field-label" id={`${pickId}-label`}>
-                    {t('model-source-legend')}
-                  </span>
-                </legend>
-                {source === null && otherSource !== null && (
-                  <p className="notice">
-                    {t('model-source-other', otherSource[0], otherSource[1])}
-                  </p>
-                )}
-                <div className="field-control">
-                  <label>
-                    <input
-                      type="radio"
-                      name={`${pickId}-source`}
-                      checked={source === 'file'}
-                      onChange={() => {
-                        ctl.invalidate()
-                        chooseSource('file')
-                      }}
-                    />
-                    {t('model-source-file')}
-                  </label>
-                  <label>
-                    <input
-                      type="radio"
-                      name={`${pickId}-source`}
-                      checked={source === 'hf'}
-                      onChange={() => {
-                        ctl.invalidate()
-                        chooseSource('hf')
-                      }}
-                    />
-                    {t('model-source-hf')}
-                  </label>
-                </div>
-                {pickerDirty && <ChangedText id={pickId} />}
-              </fieldset>
+              {heldNotice !== null && (
+                <p className="notice" id={heldNotice.id}>
+                  {heldNotice.text}
+                </p>
+              )}
+              {pickerDirty && <ChangedText id={pickId} />}
               <ModelSourceFields
                 elsewhere={pickElsewhere}
-                hfElsewhere={hfElsewhere}
                 ctl={ctl}
-                source={source}
+                source="file"
+                noHf
                 errors={pickErrors}
                 fileNote={fileKept ? t('model-file-kept') : undefined}
-                hfNote={hfKept ? t('hf-repo-kept') : undefined}
                 hideCount={fileKept && ctl.folder.state === 'ready'}
+                fileDescribed={
+                  [
+                    heldNotice?.id,
+                    pickerDirty ? `${pickId}-changed` : undefined,
+                  ]
+                    .filter((one) => one !== undefined)
+                    .join(' ') || undefined
+                }
                 onSignIn={() => {
                   signInTo.current = 'folder'
                   askSignIn.open()
@@ -2863,19 +2598,6 @@ function Content({
               picker={mm}
               label={MMPROJ}
               fileLabel={t('model-profile-mmproj-file')}
-              repoList={
-                <RepoFileList
-                  picker={mm}
-                  label={MMPROJ}
-                  repo={repoId}
-                  state={listState}
-                  onRead={() => {
-                    repoReadFor.current = null
-                    setReadTick((n) => n + 1)
-                  }}
-                  openSignIn={() => askSignIn.open()}
-                />
-              }
               elsewhere={mmElsewhere}
               onSignIn={() => {
                 signInTo.current = 'folder'
@@ -2889,26 +2611,6 @@ function Content({
               label={t('model-profile-draft-model')}
               fileLabel={t('model-profile-draft-model-file')}
               fileWords={t('model-profile-model-file')}
-              hfLabel={t('model-profile-draft-hf-repo')}
-              hfWords={t('model-profile-hf-repo')}
-              status={
-                repoView?.state === 'loading' && draftPick.source === 'repo'
-                  ? t('hf-quants-loading', repoId)
-                  : undefined
-              }
-              repoList={
-                <RepoFileList
-                  picker={draftPick}
-                  label={t('model-profile-draft-model')}
-                  repo={repoId}
-                  state={listState}
-                  onRead={() => {
-                    repoReadFor.current = null
-                    setReadTick((n) => n + 1)
-                  }}
-                  openSignIn={() => askSignIn.open()}
-                />
-              }
               elsewhere={draftElsewhere}
               onSignIn={() => {
                 signInTo.current = 'folder'

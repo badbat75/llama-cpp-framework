@@ -1378,23 +1378,6 @@ const STATES = [
     ],
   },
   {
-    name: 'model-profile-search-opener',
-    probe: 'search-opener',
-    set: 'session=admin',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      {
-        click: '#model-profile-assets-toggle',
-        then: `main fieldset:has(legend:has-text("${S['model-source-legend']}"))`,
-      },
-      {
-        click: `main fieldset:has(legend:has-text("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
-        then: `main button:has-text("${S['hf-search-open'] ?? 'Search Hugging Face'}")`,
-      },
-    ],
-  },
-  {
     // Brief 38 (38 S.12, 38S): the same dialog after a search with no match
     // (stub.py `hfsearch=empty`): the hf-search-none line, no list.
     name: 'model-search-empty',
@@ -1505,35 +1488,6 @@ const STATES = [
     ],
   },
   {
-    // Brief 22 (22 E.8, 22E): the model profile page with the Assets card opened
-    // and "A Hugging Face repo" checked after Show quants, so the check reads
-    // the picker's radios, the repo field and the quant radios in the card at
-    // 320 px and at 200 % text. The keys are 22E's (`model-source-legend`):
-    // until they land the chain finds no group and the state fails, as it asks.
-    name: 'model-profile-source',
-    set: 'session=admin',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      {
-        click: '#model-profile-assets-toggle',
-        then: `main fieldset:has(> legend :text-is("${S['model-source-legend']}"))`,
-      },
-      {
-        click: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
-        then: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`,
-      },
-      {
-        fill: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`,
-        value: 'ggml-org/gemma-3-1b-it-GGUF',
-      },
-      {
-        click: `main button:has-text("${S['hf-show-quants']}"):visible`,
-        then: `main fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
-      },
-    ],
-  },
-  {
     // Brief 38 (38 F.1, F.11, 38F): the Assets card with the three pickers at
     // rest: the stub's profile names a projector and a draft model outside the
     // folder, so both show their kept line. No sideways scroll at 320 px, and
@@ -1572,74 +1526,11 @@ const STATES = [
     ],
   },
   {
-    // Brief 38 (38 F.4, F.5, 38F): the draft picker's Hugging Face choice, its
-    // Search dialog on step 2 with a repo's quants, the shared-tag quant (BF16,
-    // stub.py `HF_FILES`) disabled with its reason.
-    name: 'model-profile-draft-search-quants',
-    set: 'session=admin',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      {
-        click: '#model-profile-assets-toggle',
-        then: 'main fieldset:has(legend:has-text("Draft model")) input[type="radio"]',
-      },
-      {
-        click: `main fieldset:has(legend:has-text("Draft model")) label:has-text("${S['model-source-hf']}")`,
-        then: 'main button:has-text("Search Hugging Face"):has-text("Draft model")',
-      },
-      {
-        click: 'main button:has-text("Search Hugging Face"):has-text("Draft model")',
-        then: `dialog[open] h2:has-text("${S['hf-search-title']}")`,
-      },
-      { fill: 'dialog[open] input[type="search"]', value: 'qwen3' },
-      {
-        click: `dialog[open] form[role="search"] button:has-text("${S['hf-search-button']}")`,
-        then: 'dialog[open] ul button',
-      },
-      {
-        click: 'dialog[open] ul li:first-child button',
-        then: `dialog[open] fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
-      },
-      {
-        wait: `dialog[open] :text("${S['hf-quant-draft-ambiguous'] ?? 'Several files share this tag'}")`,
-      },
-    ],
-  },
-  {
-    // Brief 38 (38 F.5, 38F review D1): the draft picker's own quant list, a
-    // repo typed in its field and Show quants pressed: the shared-tag quant
-    // (BF16, stub.py `HF_FILES`) is disabled, its text at the other quants' x
-    // on one line and its reason on the next line at that x.
-    name: 'model-profile-draft-field-quants',
-    probe: 'draft-quants',
-    set: 'session=admin',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      {
-        click: '#model-profile-assets-toggle',
-        then: 'main fieldset:has(legend:has-text("Draft model")) input[type="radio"]',
-      },
-      {
-        click: `main fieldset:has(legend:has-text("Draft model")) label:has-text("${S['model-source-hf']}")`,
-        then: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
-      },
-      {
-        fill: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
-        value: 'unsloth/Qwen3-8B-GGUF',
-      },
-      {
-        click: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`,
-        then: 'main .hf-quants input[type="radio"]:disabled',
-      },
-    ],
-  },
-  {
-    // Brief 39 (DL1.3 to DL1.6): the Assets card with the Hugging Face choice
-    // picked in the main model's picker and in the draft's, measured at rest:
-    // the changed bar beside the draft picker, its three choices stacked, the
-    // legends on their first choice's line, and the Show quants and Search rows.
+    // Brief 39 (DL1.3 to DL1.5), as brief 49 (CM7e, section 3) rewrites it: the
+    // Assets card with the draft's None picked (the stub's default draft is
+    // `draft=file`, so "A model file" is already checked and would not change),
+    // so its changed bar sits beside its picker; the Model file field is found by
+    // its combobox's label (it has no legend and no radio group any more).
     name: 'model-profile-picker-geometry',
     probe: 'picker-geometry',
     set: 'session=admin',
@@ -1651,106 +1542,32 @@ const STATES = [
         then: 'main fieldset:has(> legend :text-is("Draft model")) input[type="radio"]',
       },
       {
-        click: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`,
-        then: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`,
+        click: `main fieldset:has(> legend :text-is("Draft model")) label:has-text("${S['model-source-none']}")`,
+        then: 'main .source-picker.changed',
+      },
+    ],
+  },
+  {
+    // Brief 49 (CM7e, section 3): a profile holding downloads the page no longer
+    // offers: the main model's hf-repo (stub.py `main=repo`), the projector's
+    // mmproj-url (`projector=url`) and the draft's hf-repo-draft (`draft=repo`).
+    // The Assets card shows the notice of the main model and the two held lines,
+    // with their wrap read at 320 px by the sideways-scroll check of every state.
+    name: 'model-profile-download-held',
+    set: 'session=admin&main=repo&projector=url&draft=repo',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main p.notice:has-text("${(S['model-source-download'] ?? 'model-source-download').slice(0, 30)}")`,
       },
       {
-        click: `main fieldset:has(> legend :text-is("Draft model")) label:has-text("${S['model-source-hf']}")`,
-        then: `main .field:has(label .visually-hidden:text-is("${S['model-profile-draft-hf-repo']}")) input[type="text"]:visible`,
+        wait: `main fieldset:has(> legend :text-is("MMProj")) p.after-radios:has-text("${(S['mmproj-download-dropped'] ?? 'mmproj-download-dropped').slice(0, 30)}")`,
       },
-    ],
-  },
-  // Brief 40 (19c-Fa, 40 F.8): the profile's main model is the repo HF_REPO
-  // (stub.py `main=repo`), the Assets card open: the projector's three choices
-  // stacked, From the model's repo checked with its Repo file list, and each of
-  // its lines in the control column.
-  ...[
-    ['model-profile-repo-assets', '', `main fieldset.hf-quants:has(legend :text-is("${S['model-profile-repo-file']}")) input[type="radio"]`],
-    ['model-profile-repo-empty', '&projector=empty', `main p:has-text("${(S['mmproj-repo-empty'] ?? '').slice(-28)}")`],
-    ['model-profile-repo-kept', '&projector=urlkept', `main p:has-text("${(S['mmproj-url-kept'] ?? '').slice(0, 14)}")`],
-    ['model-profile-repo-failed', '&hffiles=refused', `main button:text-is("${S['read-again']}")`],
-  ].map(([name, extra, then]) => ({
-    name,
-    probe: 'repo-assets',
-    set: `session=admin&main=repo${extra}`,
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [{ click: '#model-profile-assets-toggle', then }],
-  })),
-  // Brief 40, review of 19c-Fa: a repo typed in the edit (advice 1), before and
-  // after its Show quants, and a saved projector URL with the main model
-  // switched to a file (40 F.4a).
-  ...[
-    ['model-profile-repo-typed', [], `main p:has-text("${(S['mmproj-repo-show-quants'] ?? '').slice(0, 20)}")`],
-    ['model-profile-repo-typed-shown', [{ click: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`, then: `main fieldset.hf-quants:has(legend :text-is("${S['model-profile-repo-file']}")) input[type="radio"]` }], null],
-  ].map(([name, more]) => ({
-    name,
-    probe: 'repo-assets',
-    set: 'session=admin&main=file&projector=none',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      { click: '#model-profile-assets-toggle', then: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")` },
-      { click: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-hf']}")`, then: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible` },
-      { fill: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) input[type="text"]:visible`, value: 'ggml-org/gemma-3-1b-it-GGUF' },
-      ...(name === 'model-profile-repo-typed' ? [{ wait: `main p:has-text("${(S['mmproj-repo-show-quants'] ?? '').slice(0, 20)}")` }] : more),
-    ],
-  })),
-  // Brief 40 (19c-Fb, 40 F.16): the draft from the main model's repo
-  // (stub.py `draft=repo`, `draft=unfiled`), a draft refusal under its list
-  // (`draftput`), and the clash lines of the three pickers after a 409
-  // (`conflict=1` with `main=repo`).
-  ...[
-    ['model-profile-repo-draft', '&draft=repo', []],
-    ['model-profile-repo-draft-unfiled', '&draft=unfiled', [{ wait: `main p:has-text("${(S['draft-repo-unfiled'] ?? '').slice(0, 24)}")` }]],
-    // The saved draft is the plain row, so clicking the MTP drafter is a real change (draft=repo saves that drafter already).
-    ['model-profile-repo-draft-refused', '&draft=plainrow&draftput=model-profile-draft-is-model', [
-      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("MTP drafter")`, then: 'main .save-bar button.primary' },
-      { click: 'main .save-bar button.primary', then: `main p:has-text("${(S['api-model-profile-draft-is-model'] ?? '').slice(-30)}")` },
-    ]],
-    ['model-profile-repo-rebased', '&draft=repo&conflict=1&moved=0', [
-      { click: `main .field:has(label:text-is("${S['model-profile-hf-repo']}")) button:has-text("${S['hf-show-quants']}"):visible`, then: `main fieldset:has(legend :text-is("${S['hf-quant-legend']}")) label:has-text("F16")` },
-      { click: `main fieldset:has(legend :text-is("${S['hf-quant-legend']}")) label:has-text("F16")`, then: 'main .save-bar button.primary' },
-      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("MMProj")) label:has-text("-F32")`, then: 'main .save-bar button.primary' },
-      { click: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) label:has-text("MTP drafter")`, then: 'main .save-bar button.primary' },
-      { click: 'main .save-bar button.primary', then: 'main .field-elsewhere' },
-      { wait: 'main .save-bar [role="alert"]' },
-    ]],
-  ].map(([name, extra, more]) => ({
-    name,
-    probe: 'repo-draft',
-    set: `session=admin&main=repo${extra}`,
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      { click: '#model-profile-assets-toggle', then: `main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) input[type="radio"]` },
-      ...more,
-    ],
-  })),
-  {
-    // Brief 46 (19e-A, 46.3): From the model's repo over a repo with no drafter
-    // shows the empty line and refuses Save. No repo-draft probe: it needs the
-    // Repo file list, which the empty line replaces.
-    name: 'model-profile-repo-draft-empty',
-    set: 'session=admin&main=repo&draftlist=none-drafters',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      { click: '#model-profile-assets-toggle', then: 'main fieldset:has(> legend .field-label:text-is("Draft model")) input[type=radio]' },
-      { click: `main fieldset:has(> legend .field-label:text-is("Draft model")) label:has-text("${S['model-source-from-repo']}")`, then: `main p:has-text("${(S['draft-repo-empty'] ?? '').slice(4, 23)}")` },
-      { click: 'main .save-bar button.primary', then: `main p:has-text("${(S['field-error-no-drafter'] ?? '').slice(0, 24)}")` },
-    ],
-  },
-  {
-    // Brief 46 (19e-A, 46.10): the saved plain row of the repo, its kept row
-    // probed at 320 px (repo-draft-kept), in place of the removed main-row check.
-    name: 'model-profile-repo-draft-kept',
-    probe: 'repo-draft-kept',
-    set: 'session=admin&main=repo&draft=plainrow',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      { click: '#model-profile-assets-toggle', then: 'main fieldset.hf-quants:has(legend .visually-hidden:text-is("Draft model")) input[type="radio"]' },
+      {
+        wait: `main fieldset:has(> legend :text-is("Draft model")) p.after-radios:has-text("${(S['draft-download-dropped'] ?? 'draft-download-dropped').slice(0, 30)}")`,
+      },
     ],
   },
   {
@@ -1809,17 +1626,6 @@ const STATES = [
       { fill: '#model-profile-spec-ngram-simple-size-n-control', value: '0', then: '#model-profile-spec-ngram-simple-size-n-control' },
       { click: '#model-profile-spec-type\\:ngram-simple-control', then: '#model-profile-spec-type\\:ngram-simple-control[aria-expanded="false"]' },
       { click: 'main .save-bar button.primary', then: '#model-profile-spec-ngram-simple-size-n-error' },
-    ],
-  },
-  {
-    name: 'model-profile-repo-url-dropped',
-    probe: 'repo-assets',
-    set: 'session=admin&main=repo&projector=url',
-    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
-    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
-    opens: [
-      { click: '#model-profile-assets-toggle', then: `main fieldset.hf-quants:has(legend :text-is("${S['model-profile-repo-file']}")) input[type="radio"]` },
-      { click: `main fieldset:has(> legend :text-is("${S['model-source-legend']}")) label:has-text("${S['model-source-file']}")`, then: `main p:has-text("${(S['mmproj-url-dropped'] ?? '').slice(-30)}")` },
     ],
   },
   {
@@ -3520,14 +3326,17 @@ async function searchRows(page, width) {
  *  `.field-label` box or of the Project URL term. */
 async function pickerSpacing(page, width) {
   return page.evaluate(
-    ([w, modelLegend, projectUrl]) => {
+    ([w, modelLabel, projectUrl]) => {
       const body = document.getElementById('model-profile-assets-body')
       if (!body) return ['picker spacing: no Assets body (38 F.11)']
       const legend = (text) =>
         [...body.querySelectorAll('legend')].find((l) => l.textContent.trim() === text)
       const term = [...body.querySelectorAll('dt')].find((d) => d.textContent.trim() === projectUrl)
+      // 49.1: the Model file field has no legend; its combobox's label starts it.
+      const modelField = [...body.querySelectorAll('[role="combobox"]')]
+        .find((c) => c.labels?.[0]?.textContent.includes(modelLabel))?.labels[0]
       const starts = [
-        ['Model', legend(modelLegend)],
+        ['Model file', modelField],
         ['MMProj', legend('MMProj')],
         ['Draft model', legend('Draft model')],
         ['Project URL', term],
@@ -3560,26 +3369,24 @@ async function pickerSpacing(page, width) {
       }
       return found
     },
-    [width, S['model-source-legend'], S['model-profile-project-url']],
+    [width, S['model-profile-model-file'], S['model-profile-project-url']],
   )
 }
 
-/** 39 DL1.3 to DL1.6 (39 DL1, decisions 2 to 5), element boxes only. The draft
- *  picker's bar is its box's ::before: its top, bottom and left as computed, read
- *  against the box. At 1280 px the Model and MMProj rows are 40 px high, their
- *  first choices share a top, and each legend's centre is its first choice's
- *  centre. The draft's three choices are one per line, 8 px apart, at one left.
- *  Show quants is 8 px under each Hugging Face repo field, and Search is 8 px
- *  under Show quants or 8 px to its right on the same top. */
+/** 39 DL1.3 to DL1.5 as brief 49 keeps them (CM7e, section 3), element boxes
+ *  only: the draft picker's bar beside the whole picker, its two choices one per
+ *  line at one left, 8 px apart, and at 1280 px the MMProj and Draft model
+ *  legends centred on their first choice. The Model file field has no legend and
+ *  no radio group (49.1): its box is found by its combobox's label. */
 async function pickerGeometry(page, width) {
   return page.evaluate(
-    ([w, mainLegend, mmLegend, draftLegend, showText, searchText]) => {
+    ([w, mmLegend, draftLegend, modelLabel]) => {
       const found = []
       const body = document.getElementById('model-profile-assets-body')
       if (!body) return ['picker geometry: no Assets body (39 DL1)']
       const legend = (text) =>
         [...body.querySelectorAll('legend')].find((l) => l.textContent.trim() === text)?.querySelector('.field-label')
-      const named = { Model: legend(mainLegend), MMProj: legend(mmLegend), 'Draft model': legend(draftLegend) }
+      const named = { MMProj: legend(mmLegend), 'Draft model': legend(draftLegend) }
       const missing = Object.keys(named).filter((n) => !named[n])
       if (missing.length) return [`picker geometry: missing the legend of ${missing.join(', ')} (39 DL1)`]
       const visible = (el) => {
@@ -3591,6 +3398,12 @@ async function pickerGeometry(page, width) {
       const space3 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-3'))
       const pickerOf = (name) => named[name].closest('.source-picker')
       const choicesOf = (picker) => [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) > .field-control > label')]
+
+      // 49.1: the Model file box, found by the label of its combobox.
+      const modelBox = [...body.querySelectorAll('[role="combobox"]')]
+        .find((c) => c.labels?.[0]?.textContent.includes(modelLabel))
+        ?.closest('.source-picker')
+      if (!modelBox) found.push('picker geometry: no Model file box (49.1)')
 
       // DL1.3: the draft's bar beside the whole picker.
       const draft = pickerOf('Draft model')
@@ -3606,7 +3419,7 @@ async function pickerGeometry(page, width) {
         if (Math.abs(barTop - legendTop) > 1)
           found.push(`picker geometry: the draft bar starts at ${barTop.toFixed(1)}, its legend at ${legendTop.toFixed(1)}, at ${w} px (39 DL1.3)`)
         let low = -Infinity
-        for (const n of draft.querySelectorAll('input[type="text"], button, p, label')) if (visible(n)) low = Math.max(low, rect(n).bottom)
+        for (const n of draft.querySelectorAll('input[type="text"], button, p, label, .field-control')) if (visible(n)) low = Math.max(low, rect(n).bottom)
         if (low === -Infinity) found.push(`picker geometry: no visible line in the draft picker at ${w} px (39 DL1.3)`)
         else if (Math.abs(barBottom - low) > 1)
           found.push(`picker geometry: the draft bar ends at ${barBottom.toFixed(1)}, its lowest line at ${low.toFixed(1)}, at ${w} px (39 DL1.3)`)
@@ -3615,243 +3428,33 @@ async function pickerGeometry(page, width) {
           found.push(`picker geometry: the draft bar starts at x ${barLeft.toFixed(1)}, wanted ${want.toFixed(1)} at ${w} px (39 DL1.3)`)
       }
 
-      // DL1.4: the draft's three choices, one per line; the two-choice groups share a row at 1280 px.
-      if (draft) {
-        const three = choicesOf(draft)
-        // 40 F.1: with a repo main model the draft has four choices.
-        if (three.length !== 4) found.push(`picker geometry: the draft has ${three.length} choices, wanted 4 (39 DL1.4, 40 F.1)`)
-        else {
-          const lefts = three.map((l) => rect(l).left)
-          if (Math.max(...lefts) - Math.min(...lefts) > 1) found.push(`picker geometry: the draft choices start at different x at ${w} px (39 DL1.4)`)
-          for (let i = 0; i < three.length - 1; i++) {
-            const gap = rect(three[i + 1]).top - rect(three[i]).bottom
-            if (Math.abs(gap - 8) > 1) found.push(`picker geometry: ${gap.toFixed(1)} px between the draft choices ${i + 1} and ${i + 2}, wanted 8 at ${w} px (39 DL1.4)`)
-          }
+      // 49 D2 (brief 49 designer review D2): a two-choice group keeps its row, so
+      // at 1280 px the two choices of each group share one top within 1 px. This
+      // replaces the 8 px stack of 39 DL1.4 for the draft's group.
+      if (w === 1280) {
+        for (const name of ['MMProj', 'Draft model']) {
+          const two = choicesOf(pickerOf(name))
+          if (two.length !== 2) found.push(`picker geometry: ${name} has ${two.length} choices, wanted 2 (49 D2)`)
+          else if (Math.abs(rect(two[0]).top - rect(two[1]).top) > 1)
+            found.push(`picker geometry: the ${name} choices start at tops ${rect(two[0]).top.toFixed(1)} and ${rect(two[1]).top.toFixed(1)}, wanted one row at ${w} px (49 D2)`)
         }
       }
       if (w === 1280) {
-        for (const name of ['Model']) {
-          const pair = choicesOf(pickerOf(name))
-          if (pair.length !== 2 || Math.abs(rect(pair[1]).top - rect(pair[0]).top) > 1)
-            found.push(`picker geometry: the two ${name} choices do not share a top at 1280 px (39 DL1.4)`)
-        }
-        // DL1.5: the legend centred on its first choice; DL1.5: Model and MMProj rows 40 px high.
-        for (const name of ['Model', 'MMProj', 'Draft model']) {
+        // DL1.5: the legend centred on its first choice.
+        for (const name of ['MMProj', 'Draft model']) {
           const first = choicesOf(pickerOf(name))[0]
           if (!first) { found.push(`picker geometry: no first choice in ${name} (39 DL1.5)`); continue }
           const gap = Math.abs(centre(rect(named[name])) - centre(rect(first)))
           if (gap > 1) found.push(`picker geometry: the ${name} legend centre is ${gap.toFixed(1)} px off its first choice at 1280 px (39 DL1.5)`)
         }
-        for (const name of ['Model']) {
-          const row = pickerOf(name).querySelector(':scope > fieldset:not(.hf-quants) > .field-control')
-          if (!row) found.push(`picker geometry: no choice row in ${name} (39 DL1.5)`)
-          else if (Math.abs(rect(row).height - 40) > 1) found.push(`picker geometry: the ${name} choice row is ${rect(row).height.toFixed(1)} px high, wanted 40 at 1280 px (39 DL1.5)`)
-        }
-      }
-
-      // DL1.6: the Show quants and Search rows of each Hugging Face choice.
-      for (const name of ['Model', 'Draft model']) {
-        const picker = pickerOf(name)
-        const repo = [...picker.querySelectorAll('input[type="text"]:not([role])')].find(visible)
-        const buttons = [...picker.querySelectorAll('button')].filter(visible)
-        const show = buttons.find((b) => b.textContent.trim() === showText)
-        const search = buttons.find((b) => b.textContent.trim().startsWith(searchText))
-        if (!repo) { found.push(`picker geometry: the ${name} Hugging Face repo field is not shown (39 DL1.6)`); continue }
-        if (!show) { found.push(`picker geometry: no Show quants button under ${name} (39 DL1.6)`); continue }
-        if (!search) { found.push(`picker geometry: no Search button under ${name} (39 DL1.6)`); continue }
-        const gap = rect(show).top - rect(repo).bottom
-        if (Math.abs(gap - 8) > 1) found.push(`picker geometry: Show quants ${gap.toFixed(1)} px under the ${name} repo field, wanted 8 at ${w} px (39 DL1.6)`)
-        const s = rect(search)
-        const h = rect(show)
-        if (Math.abs(s.top - h.top) <= 1) {
-          const across = s.left - h.right
-          if (Math.abs(across - 8) > 1) found.push(`picker geometry: ${across.toFixed(1)} px from Show quants to Search in the ${name} row, wanted 8 at ${w} px (39 DL1.6)`)
-        } else {
-          const below = s.top - h.bottom
-          if (Math.abs(below - 8) > 1) found.push(`picker geometry: Search ${below.toFixed(1)} px under Show quants in the ${name} row, wanted 8 at ${w} px (39 DL1.6)`)
-        }
+        // DL1.5: the MMProj choice row 40 px high.
+        const row = pickerOf('MMProj').querySelector(':scope > fieldset:not(.hf-quants) > .field-control')
+        if (!row) found.push('picker geometry: no choice row in MMProj (39 DL1.5)')
+        else if (Math.abs(rect(row).height - 40) > 1) found.push(`picker geometry: the MMProj choice row is ${rect(row).height.toFixed(1)} px high, wanted 40 at 1280 px (39 DL1.5)`)
       }
       return found
     },
-    [
-      width,
-      S['model-source-legend'],
-      'MMProj',
-      S['model-profile-draft-model'],
-      S['hf-show-quants'],
-      S['hf-search-open'],
-    ],
-  )
-}
-
-/** 40 F.16 (brief 40, 19c-Fb), element boxes only, in the Draft model picker:
- *  its four choices one per line at one x, 8 px apart; at 1280 px the Repo file
- *  legend's centre on its first radio label's and every visible line, button and
- *  clash line at the radios' x; a line after the list or the choices 16 px under
- *  the last label; every picker's clash line and Use button inside its picker
- *  box at the radios' x. The Repo file list holds drafters only (46.2), so no
- *  main-row check. */
-async function repoDraft(page, width) {
-  return page.evaluate(
-    ([w, repoFile, fromRepo]) => {
-      const found = []
-      const body = document.getElementById('model-profile-assets-body')
-      if (!body) return ['repo draft: no Assets body (40 F.16)']
-      const rect = (el) => el.getBoundingClientRect()
-      const visible = (el) => { const r = rect(el); return r.width > 0 && r.height > 0 }
-      const centre = (r) => r.top + r.height / 2
-      const pickers = [...body.querySelectorAll('.source-picker')]
-      for (const picker of pickers) {
-        const name = picker.querySelector(':scope > fieldset:not(.hf-quants) > legend')?.textContent.trim() ?? '?'
-        const choices = [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) > .field-control > label')]
-        const list = [...picker.querySelectorAll('fieldset.hf-quants')].find((f) => f.querySelector('legend .field-label')?.textContent.trim() === repoFile && visible(f))
-        const rows = list ? [...list.querySelectorAll(':scope > .field-control > label')] : []
-        const x = rows.length ? rect(rows[0]).left : choices.length ? rect(choices[0]).left : null
-        const box = rect(picker)
-        // Every picker's clash line and its button (40 F.16).
-        for (const el of [...picker.querySelectorAll('.field-elsewhere, .field-elsewhere-use')].filter(visible)) {
-          const r = rect(el)
-          if (r.left < box.left - 1 || r.right > box.right + 1) found.push(`repo draft: ${name}'s clash ${el.tagName} leaves its box at ${w} px (40 F.16)`)
-          if (w === 1280 && x !== null && Math.abs(r.left - x) > 1) found.push(`repo draft: ${name}'s clash ${el.tagName} starts ${(r.left - x).toFixed(1)} px from the radios' x at 1280 px (40 F.16)`)
-        }
-        if (name !== 'Draft model') continue
-        if (choices.length !== 4 || choices[1].textContent.trim() !== fromRepo) found.push(`repo draft: ${choices.length} draft choices, wanted 4 with From the model's repo second (40 F.1)`)
-        else {
-          const lefts = choices.map((l) => rect(l).left)
-          if (Math.max(...lefts) - Math.min(...lefts) > 1) found.push(`repo draft: the draft choices start at different x at ${w} px (40 F.16)`)
-          for (let i = 0; i < 3; i++) {
-            const gap = rect(choices[i + 1]).top - rect(choices[i]).bottom
-            if (Math.abs(gap - 8) > 1) found.push(`repo draft: ${gap.toFixed(1)} px between draft choices ${i + 1} and ${i + 2} at ${w} px (40 F.16)`)
-          }
-        }
-        if (!list) { found.push(`repo draft: no visible draft Repo file list at ${w} px (40 F.9)`); continue }
-        if (w === 1280) {
-          const lab = list.querySelector('legend .field-label')
-          // A first row may wrap: its radio's centre is its first line's.
-          const gap = Math.abs(centre(rect(lab)) - centre(rect(rows[0].querySelector('input'))))
-          if (gap > 1) found.push(`repo draft: the Repo file legend centre is ${gap.toFixed(1)} px off its first radio at 1280 px (40 F.16)`)
-          const lines = [...picker.querySelectorAll('p, button')].filter(visible).filter((el) => !el.closest('label'))
-          for (const el of lines) {
-            const d = rect(el).left - x
-            if (Math.abs(d) > 1) found.push(`repo draft: "${el.textContent.trim().slice(0, 40)}" starts ${d.toFixed(1)} px from the radios' x at 1280 px (40 F.16, 1.11)`)
-          }
-        }
-        const after = (last, what) => {
-          const next = [...picker.querySelectorAll('p, [role="alert"], button')].filter(visible).filter((el) => !el.closest('label')).find((p) => rect(p).top >= last.bottom - 1)
-          if (next) {
-            const gap = rect(next).top - last.bottom
-            if (Math.abs(gap - 16) > 1) found.push(`repo draft: "${next.textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last ${what}, wanted 16 at ${w} px (40 F.16, 1.11)`)
-          }
-        }
-        after(rect(rows[rows.length - 1]), 'Repo file label')
-        const lastChoice = rect(choices[choices.length - 1])
-        const between = [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) p')].filter(visible)
-        if (between.length) {
-          const gap = rect(between[0]).top - lastChoice.bottom
-          if (Math.abs(gap - 16) > 1) found.push(`repo draft: "${between[0].textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last draft choice, wanted 16 at ${w} px (40 F.16, 1.11)`)
-        }
-      }
-      return found
-    },
-    [width, S['model-profile-repo-file'], S['model-source-from-repo']],
-  )
-}
-
-/** 46.10 (19e-A): repoDraft, and at 320 px the kept row (the saved plain
- *  model of the repo) is a real radio, checked, its words starting right of
- *  its radio and its note muted: the main row's check, pointed at the kept row. */
-async function repoDraftKept(page, width) {
-  const found = await repoDraft(page, width)
-  if (width !== 320) return found
-  return found.concat(
-    await page.evaluate((note) => {
-      const found = []
-      const body = document.getElementById('model-profile-assets-body')
-      const row = body && [...body.querySelectorAll('fieldset.hf-quants label')].find((l) => l.textContent.includes(note))
-      if (!row) return ['repo draft kept: no kept row at 320 px (46.10)']
-      const input = row.querySelector('input')
-      if (input.type !== 'radio') found.push('repo draft kept: the kept row is not a radio (46.12)')
-      if (!input.checked) found.push('repo draft kept: the kept row is not checked (46.10)')
-      const radio = input.getBoundingClientRect()
-      const range = document.createRange()
-      range.selectNodeContents(row)
-      range.setStartAfter(input)
-      const lefts = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.left)
-      if (lefts.length > 0 && Math.min(...lefts) < radio.right) found.push("repo draft kept: the kept row's words wrap under its radio at 320 px (40 F.16)")
-      const muted = [...row.querySelectorAll('.muted')].find((m) => m.textContent.includes(note))
-      if (!muted) found.push("repo draft kept: the kept row's note is not muted (46.10)")
-      return found
-    }, S['draft-repo-kept-row']),
-  )
-}
-
-/** 40 F.8 (brief 40, 19c-Fa), element boxes only, in the MMProj picker: its
- *  three choices one per line at one x, 8 px apart; at 1280 px the Repo file
- *  legend's centre on its first radio label's; every visible line (`p`) and the
- *  Read again button at the list's radios' left x (the choices' x when there is
- *  no list), and a line right after the list 16 px under its last label; no
- *  `mmproj-from-repo` words left. */
-async function repoAssets(page, width) {
-  return page.evaluate(
-    ([w, mmLegend, repoFile, readAgain, fromRepo]) => {
-      const found = []
-      const body = document.getElementById('model-profile-assets-body')
-      if (!body) return ['repo assets: no Assets body (40 F.8)']
-      const rect = (el) => el.getBoundingClientRect()
-      const visible = (el) => { const r = rect(el); return r.width > 0 && r.height > 0 }
-      const centre = (r) => r.top + r.height / 2
-      const legend = [...body.querySelectorAll('legend')].find((l) => l.textContent.trim() === mmLegend)
-      const picker = legend?.closest('.source-picker')
-      if (!picker) return ['repo assets: no MMProj picker (40 F.8)']
-      const choices = [...picker.querySelectorAll(':scope > fieldset:not(.hf-quants) > .field-control > label')]
-      // Three with a repo main model (40 F.1), two under a file one (40 F.4a).
-      const repoMain = choices.some((l) => l.textContent.trim() === fromRepo)
-      if (choices.length !== (repoMain ? 3 : 2)) found.push(`repo assets: ${choices.length} MMProj choices, wanted ${repoMain ? 3 : 2} (40 F.1)`)
-      else if (repoMain) {
-        const lefts = choices.map((l) => rect(l).left)
-        if (Math.max(...lefts) - Math.min(...lefts) > 1) found.push(`repo assets: the MMProj choices start at different x at ${w} px (40 F.8)`)
-        for (let i = 0; i < 2; i++) {
-          const gap = rect(choices[i + 1]).top - rect(choices[i]).bottom
-          if (Math.abs(gap - 8) > 1) found.push(`repo assets: ${gap.toFixed(1)} px between MMProj choices ${i + 1} and ${i + 2}, wanted 8 at ${w} px (40 F.8)`)
-        }
-      }
-      const list = [...picker.querySelectorAll('fieldset.hf-quants')].find((f) => f.querySelector('legend .field-label')?.textContent.trim() === repoFile && visible(f))
-      const rows = list ? [...list.querySelectorAll(':scope > .field-control > label')] : []
-      if (w === 1280 && list) {
-        const lab = list.querySelector('legend .field-label')
-        const gap = Math.abs(centre(rect(lab)) - centre(rect(rows[0])))
-        if (gap > 1) found.push(`repo assets: the Repo file legend centre is ${gap.toFixed(1)} px off its first radio at 1280 px (40 F.8)`)
-      }
-      if (w === 1280) {
-        const x = rows.length ? rect(rows[0]).left : choices.length ? rect(choices[0]).left : null
-        const lines = [...picker.querySelectorAll('p')].filter(visible)
-        const again = [...picker.querySelectorAll('button')].filter((b) => visible(b) && b.textContent.trim() === readAgain)
-        for (const el of [...lines, ...again]) {
-          const d = rect(el).left - x
-          if (Math.abs(d) > 1) found.push(`repo assets: "${el.textContent.trim().slice(0, 40)}" starts ${d.toFixed(1)} px from the radios' x at 1280 px (40 F.8, 1.11)`)
-        }
-      }
-      if (rows.length) {
-        const last = rect(rows[rows.length - 1])
-        const next = [...picker.querySelectorAll('p')].filter(visible).find((p) => rect(p).top >= last.bottom - 1)
-        if (next) {
-          const gap = rect(next).top - last.bottom
-          if (Math.abs(gap - 16) > 1) found.push(`repo assets: "${next.textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last Repo file label, wanted 16 at ${w} px (40 F.8, 1.11)`)
-        }
-      }
-      // 1.11: a line or alert right after the radio group starts 16 px under its last label.
-      if (choices.length && !list) {
-        const last = rect(choices[choices.length - 1])
-        const next = [...picker.querySelectorAll('p, [role="alert"]')].filter(visible).find((p) => rect(p).top >= last.bottom - 1)
-        if (next) {
-          const gap = rect(next).top - last.bottom
-          if (Math.abs(gap - 16) > 1) found.push(`repo assets: "${next.textContent.trim().slice(0, 40)}" ${gap.toFixed(1)} px under the last MMProj choice, wanted 16 at ${w} px (40 F.8, 1.11)`)
-        }
-      }
-      if (body.textContent.includes("downloads the repo's projector by itself")) found.push('repo assets: a mmproj-from-repo line remains (40 F.8)')
-      return found
-    },
-    [width, 'MMProj', S['model-profile-repo-file'], S['read-again'], S['model-source-from-repo']],
+    [width, 'MMProj', S['model-profile-draft-model'], S['model-profile-model-file']],
   )
 }
 
@@ -4112,9 +3715,6 @@ const PROBES = {
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
-  'repo-assets': repoAssets,
-  'repo-draft': repoDraft,
-  'repo-draft-kept': repoDraftKept,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText }

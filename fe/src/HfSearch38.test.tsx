@@ -1,6 +1,6 @@
 // Brief 38 (fe/briefs/38-file-pickers.md), slice 38S: the Search Hugging Face
-// dialog on the main model's Hugging Face choice, on both hosts (the New model
-// profile form and the model profile page's Assets card). 38 S.12 is the
+// dialog on the main model's Hugging Face choice of the New model profile form.
+// Brief 49 (CM7e) removed the page's Assets card host; 38 S.12 is the
 // designer's review; its dialog states are the Search states of fe/ux/check.js.
 // The new texts are the brief's section 4 English, written as literals here (the
 // strings file is the coder's): a pin that read them through the file would be
@@ -21,11 +21,10 @@ import App from './App.tsx'
 import {
   HF_FILES,
   HF_REPO,
-  deferred,
   en,
+  deferred,
   fakeBff,
   hfFilesBody,
-  modelProfileDoc,
   reply,
   startAt,
   stubDialog,
@@ -52,9 +51,6 @@ const T = {
     `No GGUF repo on Hugging Face matches ${q}. Try fewer or other words.`,
   picked: (v: string) => `${v} picked.`,
 }
-
-const ID = 'Qwen3-27B'
-const OUTSIDE = '/elsewhere/odd-model.gguf'
 
 type Repo = {
   repo: string
@@ -166,36 +162,11 @@ const create: Host = {
   },
 }
 
-const assets: Host = {
-  name: 'Assets card',
-  async open(options = {}) {
-    startAt(`#/profiles/model/${ID}`)
-    localStorage.setItem('pai-cards:model-profile', '[]')
-    const bff = fakeBff({
-      modelProfile: () =>
-        reply(200, modelProfileDoc({ model: OUTSIDE }, { revision: 'r1' })),
-      ...options,
-    })
-    render(<App />)
-    const main = screen.getByRole('main')
-    await within(main).findByRole('heading', { level: 1, name: ID })
-    await waitFor(() =>
-      expect(
-        document.getElementById('model-profile-assets-body'),
-      ).not.toBeNull(),
-    )
-    return {
-      bff,
-      root: document.getElementById('model-profile-assets-body')!,
-      main,
-    }
-  },
-}
+// Brief 49 (CM7e): the Assets card has no Hugging Face choice, so the host
+// loops run the create form alone.
+const HOSTS = [create]
 
-const HOSTS = [create, assets]
-
-/** 38 F: the Assets card also has the draft's Hugging Face radio; the main
- * model's is the first. */
+/** The create form's Hugging Face radio (the first of the two forms' radios). */
 const mainHf = (root: HTMLElement) =>
   within(root).getAllByRole('radio', {
     name: en('model-source-hf'),

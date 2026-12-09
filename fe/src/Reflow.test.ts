@@ -257,6 +257,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // Brief 48, slice CM7c (48.33, the delete-files confirm of a model profile):
       // a file name in a check row of the list breaks anywhere at 320 px.
       '.delete-files .check = anywhere',
+      // Brief 49, slice CM7e (brief 49 designer review D1, 2026-12-09): the URL
+      // or repo of a held download, one unbroken word after the radio group,
+      // scrolls the page sideways at 320 px and at 200 % text; the line breaks it.
+      '.source-picker .after-radios = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))

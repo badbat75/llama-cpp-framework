@@ -831,17 +831,11 @@ export const EN: Record<string, string> = {
   // 2026-11-25 check's P.9a text, which replaces the 22P table's, and
   // `hf-quants-empty` is out of the strings list with it (the bff answers a repo
   // with no GGUF 502 `hf-bad-answer`, never a 200 with no files).
-  // `hf-repo-kept` is NOT here: it is the text of 22 E.2, and the strings check
-  // refuses a value no code uses; the 22E slice adds it to both files.
   'model-source-hf': 'A Hugging Face repo',
   'model-profile-hf-repo': 'Hugging Face repo',
-  // 38 F (amended): the draft's repo textbox.
-  'model-profile-draft-hf-repo': 'Draft model Hugging Face repo',
   // Brief 39 (DL1.1): the projector's and the draft's combobox names.
   'model-profile-mmproj-file': 'MMProj file',
   'model-profile-draft-model-file': 'Draft model file',
-  'model-profile-hf-repo-hint':
-    "The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. The instance downloads it the first time it loads this profile. Gated repos need the Hugging Face account connected on this node's page; private repos cannot be listed.",
   // Brief 33, slice E1 (section 4): the Hugging Face account section of Node info.
   'hf-title': 'Hugging Face account',
   'hf-account-loading': 'Reading the account…',
@@ -1014,12 +1008,18 @@ export const EN: Record<string, string> = {
   // Sub-slice 2h.10 (fe/briefs/02h-model-profile-save.md, criteria 195, 196): the
   // Assets card intro, and the name of the section jump list.
   // Brief 22 (22E, revised 2026-11-29): the picker on the Assets card.
-  'model-source-legend': 'Model',
   'model-file-kept':
     "Kept as saved: this file is not in the models folder's list. Pick a file from the list to change it.",
-  'hf-repo-kept': 'Kept as saved. Show quants to pick another quant.',
+  // Brief 49 section 2 (CM7e): the held downloads of the page, and the notice
+  // of a main model whose only source is a held download.
   'model-source-other':
-    'This profile loads its model from {0} = {1}, which this page cannot change. Picking a file or a repo here adds a source; {0} stays as it is.',
+    'This profile loads its model from {0} = {1}, a download, which model profiles no longer hold and this page cannot remove, so every save is refused. Remove {0} from the profile in models.ini on the node, or create a new model profile.',
+  'model-source-download':
+    'This profile still names a download, hf-repo = {0}, which model profiles no longer hold. Pick its model file from the models folder, then save: Save removes the download. To download a model, create a new model profile from Hugging Face on the Models page.',
+  'mmproj-download-dropped':
+    'This profile still names a download, mmproj-url = {0}, which model profiles no longer hold, so Save removes it. Pick a projector file to keep a projector.',
+  'draft-download-dropped':
+    'This profile still names a download, hf-repo-draft = {0}, which model profiles no longer hold, so Save removes it with its file. Pick a drafter file to keep a draft model.',
   'api-model-profile-model-not-listed':
     '{0} is no longer in the models folder. Read the folder again and pick a file.',
   'api-model-profile-file-not-listed':
@@ -1030,51 +1030,15 @@ export const EN: Record<string, string> = {
     'Model profile {0} names its draft model twice, as a file and as a Hugging Face repo. Pick one of the two, or None.',
   'model-profile-assets-read-only':
     'The Project URL cannot be changed here yet; it stays as the file has it. The Drafter follows the draft model picked above, and the N-gram drafters follow the In use boxes under Speculative decoding.',
-  // Brief 40 section 3 (19c-Fa): the projector's repo choice, its lines and
-  // the refusals of the projector, as the brief words them.
-  'model-source-from-repo': "From the model's repo",
-  'model-profile-repo-file': 'Repo file',
-  'mmproj-repo-empty': '{0} has no projector file, so none is loaded.',
-  'mmproj-repo-unpaired':
-    'llama.cpp pairs none of these with this model by itself, so none is loaded until you pick one.',
-  'mmproj-url-kept':
-    "Kept as saved: {0} is not among this repo's projectors. Pick one to change it.",
-  'repo-files-failed': 'The files of {0} could not be read: {1}',
-  'mmproj-url-dropped':
-    "{0} comes from the model's repo, so Save drops it with a model file. Pick a projector file to keep a projector.",
-  'mmproj-repo-show-quants': "Show quants above to list this repo's files.",
-  'api-model-profile-projector-not-in-repo':
-    '{1} is not a projector of {0}, the repo the model comes from. Pick a projector from the list, a projector file, or None.',
-  'api-model-profile-bad-projector-url':
-    '{0} is not a projector this page can save. Pick the projector again from the list.',
   'api-model-profile-projector-off':
     'None takes no projector, but this model profile still names {0}. Pick None again, or a projector.',
-  // Brief 40 section 3 (19c-Fb): the draft's list, its lines and its refusals.
-  'draft-repo-drafter-row': '{0} drafter: {1}',
-  'draft-repo-model-row': 'Model: {0}',
-  'draft-repo-unfiled':
-    'Saved with no file, so llama.cpp could load the whole model again as the draft. Pick a file.',
-  'draft-repo-file-kept':
-    'Kept as saved: {1} of {0}. Show quants to pick a quant instead.',
-  'api-model-profile-draft-not-in-repo':
-    '{1} is not a file of {0}. Pick the draft model again from the list.',
-  'api-model-profile-draft-is-model':
-    '{0} is the main model itself, so it cannot be its own draft. Pick a drafter.',
-  'api-model-profile-draft-spec-type':
-    'The draft model picked runs as {1}, and spec-type does not name exactly that drafter. Pick the draft model again so this page writes it.',
-  'api-model-profile-draft-needs-file':
-    "A draft model from {0}, the model's own repo, must name a file, or llama.cpp could load the whole model again as the draft. Pick a file from the list.",
   // Brief 46 section A (19e-A): the Draft model picker lists only drafters.
-  'draft-repo-empty': '{0} has no drafter (MTP, DFlash, DSpark or Eagle3).',
-  'field-error-no-drafter':
-    'There is no drafter to pick here: choose None or another source.',
   'model-files-no-drafter':
     'No drafter in the models folder: llama.cpp knows one by mtp-, dflash-, dspark- or eagle3- in its file name.',
   'browse-none-drafter':
     'No drafter in the models folder: llama.cpp knows one by mtp-, dflash-, dspark- or eagle3- in its file name.',
   'draft-plain-kept':
     'Kept as saved: {0} is a plain model, not a drafter, and this page no longer offers one. It still loads; pick a drafter or None to change it.',
-  'draft-repo-kept-row': 'kept as saved, a plain model, not a drafter',
   'model-profile-jump-label': 'On this page',
   // Slice 2e.1 (fe/briefs/02e-model-profile-cards.md, criterion 95): the Resource /
   // context and Embeddings cards, and the pooling options the shared texts of

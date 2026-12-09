@@ -1,10 +1,8 @@
 // Brief 46 (fe/briefs/46-drafters-only.md), slice 19e-A: the Draft model picker
 // lists only the drafters the manager recognises (MTP, DFlash, DSpark, Eagle3),
-// from the model's repo and from the models folder and Browse. "46.n" is the
-// brief's criterion n; this file pins 46.1 and 46.3 to 46.12. 46.2 (the list
-// holds drafters only) and 46.5's missing Show every .gguf file are pinned by
-// the amended pins in SameRepo40b, DraftRows42 and FilePickers38F, which are
-// listed in the report.
+// from the models folder and Browse. "46.n" is the brief's criterion n. Brief 49
+// (CM7e) removed the draft's repo choice from the page, so the pins of the repo
+// list are gone with it; the folder's rules stay here.
 //
 // The texts are the brief's English as literals or through `en()`, which reads
 // the EN mirror in test/bff.ts (it carries the 19e-A keys). 46.11 reads
@@ -29,16 +27,12 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { fieldId } from './ModelProfileCards.tsx'
-import { fileSize } from './ModelSource.tsx'
 import strings from './strings/en_US.json'
 import {
-  HF_FILES,
-  HF_REPO,
   MODELS_DIR,
   MODEL_FILES,
   en,
   fakeBff,
-  hfFilesBody,
   modelProfileDoc,
   queryText,
   reply,
@@ -46,18 +40,13 @@ import {
   stubDialog,
   type BffOptions,
   type HfDrafterRow,
-  type HfFileRow,
   type ModelFileRow,
 } from './test/bff.ts'
 
 const ID = 'Qwen3-27B'
 const LISTED = `${MODELS_DIR}/qwen/Qwen3-27B-Q8_0.gguf`
-const HF_VALUE = `${HF_REPO}:Q4_K_M`
-const DRAFTER = 'gemma-3-1b-it-mtp-draft.gguf'
 const MTP_FOLDER = `${MODELS_DIR}/qwen/Qwen3-27B-mtp-draft.gguf`
 const PLAIN_IN = `${MODELS_DIR}/models/plain-model.gguf`
-const PLAIN_REPO = 'gemma-3-1b-it-Q3_K_S.gguf'
-const PLAIN_LISTED = 'gemma-3-1b-it-Q4_K_S.gguf'
 const OTHER = 'other-org/Other-GGUF'
 const DFLASH: HfDrafterRow = {
   file: 'gemma-3-1b-it-dflash-draft.gguf',
@@ -141,30 +130,9 @@ async function page(
 }
 
 /** The page of a repo main model (`hf-repo` tag held, no file). */
-const repo = (values: Record<string, string> = {}, options: BffOptions = {}) =>
-  page({ model: '', 'hf-repo': HF_VALUE, ...values }, options)
-
-/** The listing answer: `rows` and `extra` replace the default members. */
-const listing = (
-  rows: HfFileRow[] = HF_FILES,
-  extra: Record<string, unknown> = {},
-): BffOptions => ({ hfFiles: () => reply(200, hfFilesBody(rows, extra)) })
-
-/** GET answers in order, the last one repeated (41 F1.1's helper). */
-function reads(...answers: Array<() => Response | Promise<Response>>) {
-  let n = 0
-  return () => {
-    const answer = answers[Math.min(n, answers.length - 1)]!
-    n += 1
-    return answer()
-  }
-}
-
 const body = () => document.getElementById('model-profile-assets-body')!
 const group = (name: string) => within(body()).getByRole('group', { name })
 /** The draft's source picker box (its radios and its combobox or list). */
-const draftBox = () =>
-  group('Draft model').closest('.source-picker') as HTMLElement
 const draftCombo = () =>
   within(body()).getByRole('combobox', {
     name: 'Draft model file',
@@ -182,10 +150,6 @@ const saveButton = (main: HTMLElement) =>
   within(main).getByRole('button', { name: en('save-button') })
 const isClean = (main: HTMLElement) =>
   saveButton(main).getAttribute('aria-disabled') === 'true'
-const labelOf = (r: HTMLInputElement) =>
-  r.labels?.[0]?.textContent?.trim() ?? ''
-const rowName = (label: string) => label.split(', ')[0]!
-
 function press(el: HTMLElement) {
   el.focus()
   fireEvent.click(el)
@@ -231,34 +195,6 @@ async function pickIn(box: HTMLInputElement, text: string) {
 }
 
 /** The draft's Repo file list; the test fails while it is not on the page. */
-function draftList(): HTMLElement {
-  const el = within(body()).queryByRole('group', {
-    name: 'Draft model Repo file',
-  })
-  expect(el, 'the draft Repo file list').not.toBeNull()
-  return el as HTMLElement
-}
-const draftRows = () =>
-  within(draftList()).getAllByRole('radio') as HTMLInputElement[]
-
-/** The draft row whose label starts with `prefix`, once it is listed. */
-async function draftRowOf(prefix: string): Promise<HTMLInputElement> {
-  return waitFor(() => {
-    const el = draftRows().find((r) => labelOf(r).startsWith(prefix))
-    expect(el, `a draft row ${prefix}`).toBeDefined()
-    return el!
-  })
-}
-async function pickDraftRow(prefix: string): Promise<HTMLInputElement> {
-  const el = await draftRowOf(prefix)
-  press(el)
-  return el
-}
-
-const drafterName = (file: string) => `MTP drafter: ${file}`
-const model = (tag: string) => en('draft-repo-model-row', tag)
-
-/** Opens every collapsed card of the page, as a visitor does to reach its fields. */
 function openCards(main: HTMLElement) {
   for (const b of main.querySelectorAll<HTMLElement>(
     '.card h3 button[aria-expanded="false"]',
@@ -334,38 +270,6 @@ test('46.1 (guard): the main model picker still hides the drafters of the folder
 })
 
 // ── 46.3 ────────────────────────────────────────────────────────────────────
-
-test("46.3: From the model's repo with no drafter shows draft-repo-empty with the repo id under the draft choice", async () => {
-  await repo({}, listing(HF_FILES, { drafters: [] }))
-  press(draftRadio(T.fromRepo))
-  await waitFor(() =>
-    expect(
-      queryText(draftBox(), en('draft-repo-empty', HF_REPO)),
-      'the empty line',
-    ).not.toBeNull(),
-  )
-})
-
-test("46.3: Save with From the model's repo checked and no drafter refuses with field-error-no-drafter, sends nothing, focuses the choice and names the error on the group", async () => {
-  const { bff, main } = await repo(
-    { 'spec-type': '' },
-    listing(HF_FILES, { drafters: [] }),
-  )
-  press(draftRadio(T.fromRepo))
-  fireEvent.click(saveButton(main))
-  await waitFor(() =>
-    expect(
-      queryText(draftBox(), en('field-error-no-drafter')),
-      'the error',
-    ).not.toBeNull(),
-  )
-  expect(puts(bff), 'nothing sent').toHaveLength(0)
-  expect(document.activeElement).toBe(draftRadio(T.fromRepo))
-  expect(
-    described(group('Draft model')),
-    'the group names the error',
-  ).toContain(en('field-error-no-drafter'))
-})
 
 // ── 46.4 ────────────────────────────────────────────────────────────────────
 
@@ -527,123 +431,17 @@ test('46.9: a saved plain draft inside the folder is checked with its path, draf
 
 // ── 46.10 ───────────────────────────────────────────────────────────────────
 
-test('46.10: a saved plain model of the repo is the last row of the list, checked, as Model: <file> with the kept note', async () => {
-  await repo(
-    { 'hf-repo-draft': HF_REPO, 'model-draft': PLAIN_REPO, 'spec-type': '' },
-    listing(),
-  )
-  await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
-  const last = draftRows()[draftRows().length - 1]!
-  expect(labelOf(last)).toBe(
-    `${model(PLAIN_REPO)}, ${en('draft-repo-kept-row')}`,
-  )
-  expect(last.type, 'a real radio').toBe('radio')
-  expect(last.checked, 'checked').toBe(true)
-})
-
-test('46.10: a saved plain model listed in the repo names its tag and size on the kept row', async () => {
-  await repo(
-    { 'hf-repo-draft': HF_REPO, 'model-draft': PLAIN_LISTED, 'spec-type': '' },
-    listing(),
-  )
-  await waitFor(() => expect(draftRows().length).toBeGreaterThan(0))
-  const last = draftRows()[draftRows().length - 1]!
-  expect(labelOf(last)).toBe(
-    `${model('Q4_K_S')}, ${fileSize(2_200_000_000)}, ${en('draft-repo-kept-row')}`,
-  )
-  expect(last.checked).toBe(true)
-})
-
-test('46.10: picking a drafter leaves the kept row listed and unchecked; clicking it checks it again, and the page is clean', async () => {
-  const { main } = await repo(
-    { 'hf-repo-draft': HF_REPO, 'model-draft': PLAIN_REPO, 'spec-type': '' },
-    listing(),
-  )
-  await pickDraftRow(drafterName(DRAFTER))
-  const kept = draftRows()[draftRows().length - 1]!
-  expect(rowName(labelOf(kept)), 'the kept row stays listed').toBe(
-    model(PLAIN_REPO),
-  )
-  expect(kept.checked, 'unchecked after the drafter pick').toBe(false)
-  press(kept)
-  expect(kept.checked, 'checked again').toBe(true)
-  expect(isClean(main), 'nothing to save').toBe(true)
-})
-
-test('46.10: a save that replaced the kept file removes its row', async () => {
-  const drafted = {
-    'hf-repo-draft': HF_REPO,
-    'model-draft': DRAFTER,
-    'spec-type': 'draft-mtp',
-  }
-  const { bff, main } = await repo(
-    { 'hf-repo-draft': HF_REPO, 'model-draft': PLAIN_REPO, 'spec-type': '' },
-    {
-      ...listing(),
-      // A fresh read after the save holds the drafter; the page's own
-      // baseline moving with the save is the same answer.
-      modelProfile: reads(
-        () =>
-          reply(
-            200,
-            modelProfileDoc(
-              {
-                model: '',
-                'hf-repo': HF_VALUE,
-                'hf-repo-draft': HF_REPO,
-                'model-draft': PLAIN_REPO,
-                'spec-type': '',
-              },
-              { revision: 'r1' },
-            ),
-          ),
-        () =>
-          reply(
-            200,
-            modelProfileDoc(
-              { model: '', 'hf-repo': HF_VALUE, ...drafted },
-              { revision: 'r2' },
-            ),
-          ),
-      ),
-    },
-  )
-  // The precondition: the kept row is listed before the save replaces it.
-  await waitFor(() =>
-    expect(
-      draftRows().some((r) => labelOf(r).startsWith(model(PLAIN_REPO))),
-      'the kept row before the save',
-    ).toBe(true),
-  )
-  await pickDraftRow(drafterName(DRAFTER))
-  fireEvent.click(saveButton(main))
-  await waitFor(() => expect(puts(bff)).toHaveLength(1))
-  await waitFor(() =>
-    expect(
-      draftRows().some((r) => labelOf(r).startsWith(model(PLAIN_REPO))),
-      'no kept row after the save',
-    ).toBe(false),
-  )
-})
-
 // ── 46.11 ───────────────────────────────────────────────────────────────────
 
-test('46.11: en_US.json holds the 19e-A texts of brief 46 section A, and the retired keys are gone', () => {
+test('46.11: en_US.json holds the 19e-A texts of brief 46 section A that brief 49 keeps, and the retired keys are gone', () => {
   const file = strings as Record<string, string | undefined>
   const TEXTS: Record<string, string> = {
-    'draft-repo-empty': '{0} has no drafter (MTP, DFlash, DSpark or Eagle3).',
-    'field-error-no-drafter':
-      'There is no drafter to pick here: choose None or another source.',
     'model-files-no-drafter':
       'No drafter in the models folder: llama.cpp knows one by mtp-, dflash-, dspark- or eagle3- in its file name.',
     'browse-none-drafter':
       'No drafter in the models folder: llama.cpp knows one by mtp-, dflash-, dspark- or eagle3- in its file name.',
     'draft-plain-kept':
       'Kept as saved: {0} is a plain model, not a drafter, and this page no longer offers one. It still loads; pick a drafter or None to change it.',
-    'draft-repo-kept-row': 'kept as saved, a plain model, not a drafter',
-    'draft-repo-model-row': 'Model: {0}',
-    'api-model-profile-draft-is-model':
-      '{0} is the main model itself, so it cannot be its own draft. Pick a drafter.',
     'model-profile-speculative-intro':
       'Draft model applies to the drafter picked in Assets (draft-mtp, draft-dflash, draft-dspark, draft-eagle3). An n-gram drafter drafts from the text already in the context, needs no draft model and can run beside one: tick In use to run it and show its settings; unticked, they are hidden, stay in the file and are saved as they are.',
   }
@@ -651,81 +449,4 @@ test('46.11: en_US.json holds the 19e-A texts of brief 46 section A, and the ret
     expect(file[key], `strings/en_US.json ${key}`).toBe(text)
   for (const gone of ['draft-repo-main', 'draft-repo-model-row-file'])
     expect(file[gone], `${gone} is retired`).toBeUndefined()
-})
-
-// ── 46.12 ───────────────────────────────────────────────────────────────────
-
-test("46.12: choosing From the model's repo moves no focus: the focus stays where it was", async () => {
-  const { main } = await repo({ 'spec-type': '' })
-  saveButton(main).focus()
-  fireEvent.click(draftRadio(T.fromRepo))
-  await flush()
-  expect(document.activeElement).toBe(saveButton(main))
-})
-
-// ── 19e-A review defects (D1 to D3) ─────────────────────────────────────────
-
-test("46.3: From the model's repo on a repo main model whose saved draft is a local plain file adds no kept row and shows draft-repo-empty (19e-A review D1)", async () => {
-  await repo(
-    { 'model-draft': PLAIN_IN, 'spec-type': '' },
-    listing(HF_FILES, { drafters: [] }),
-  )
-  press(draftRadio(T.fromRepo))
-  await waitFor(() =>
-    expect(
-      queryText(draftBox(), en('draft-repo-empty', HF_REPO)),
-      'the empty line',
-    ).not.toBeNull(),
-  )
-  expect(
-    within(body()).queryAllByText(en('draft-repo-kept-row'), { exact: false }),
-    'no kept row',
-  ).toHaveLength(0)
-})
-
-test("46.3: Save with From the model's repo checked over a local plain draft and no drafter refuses with field-error-no-drafter and sends nothing (19e-A review D1)", async () => {
-  const { bff, main } = await repo(
-    { 'model-draft': PLAIN_IN, 'spec-type': '' },
-    listing(HF_FILES, { drafters: [] }),
-  )
-  press(draftRadio(T.fromRepo))
-  fireEvent.click(saveButton(main))
-  await waitFor(() =>
-    expect(
-      queryText(draftBox(), en('field-error-no-drafter')),
-      'the error',
-    ).not.toBeNull(),
-  )
-  expect(puts(bff), 'nothing sent').toHaveLength(0)
-})
-
-test("46.12: the draft-repo-empty line has an id, and the Draft model group's aria-describedby names it (19e-A review D2)", async () => {
-  await repo({ 'spec-type': '' }, listing(HF_FILES, { drafters: [] }))
-  press(draftRadio(T.fromRepo))
-  await waitFor(() =>
-    expect(
-      queryText(draftBox(), en('draft-repo-empty', HF_REPO)),
-      'the empty line',
-    ).not.toBeNull(),
-  )
-  const line = queryText(draftBox(), en('draft-repo-empty', HF_REPO))!
-  expect(line.id, 'the line has an id').not.toBe('')
-  expect(described(group('Draft model')), 'the group names the line').toContain(
-    en('draft-repo-empty', HF_REPO),
-  )
-})
-
-test('46.9: a saved repo plain draft switched to A model file shows no draft-plain-kept note, the note being for a saved file only (19e-A review D3)', async () => {
-  await repo(
-    { 'hf-repo-draft': HF_REPO, 'model-draft': PLAIN_REPO, 'spec-type': '' },
-    listing(),
-  )
-  expect(draftRadio(T.fromRepo).checked, "From the model's repo first").toBe(
-    true,
-  )
-  press(draftRadio(T.file))
-  expect(
-    queryText(body(), en('draft-plain-kept', PLAIN_REPO)),
-    'no kept note for a repo draft',
-  ).toBeNull()
 })

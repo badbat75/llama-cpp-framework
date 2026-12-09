@@ -24,7 +24,6 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
-  HF_REPO,
   MODELS_DIR,
   MODEL_FILES,
   en,
@@ -135,6 +134,11 @@ function labelName(el: HTMLElement): string {
 
 /** The picker box holding the radio fieldset of `legend`. */
 const pickerOf = (legend: string) => group(legend).parentElement as HTMLElement
+/** The Model file field's box (49.1: no fieldset, so no legend to find it by). */
+const mainBox = () =>
+  within(body())
+    .getByRole('combobox', { name: 'Model file' })
+    .closest('div.source-picker') as HTMLElement
 
 // ── 39 DL1.1: the labels ────────────────────────────────────────────────
 
@@ -166,41 +170,17 @@ test('39 DL1.1: the draft combobox is named Draft model file, its label showing 
   ).toBe('Draft model file')
 })
 
-test('39 DL1.1: the draft repo field is named Draft model Hugging Face repo, its label showing Hugging Face repo', async () => {
-  await page()
-  press(radio(DRAFT, 'A Hugging Face repo'))
-  const field = within(body()).getByRole('textbox', {
-    name: 'Draft model Hugging Face repo',
-  }) as HTMLInputElement
-  const label = field.labels?.[0]
-  expect(label, 'the field has a label').toBeTruthy()
-  expect(visibleText(label!), 'the visible words').toBe('Hugging Face repo')
-  expect(
-    label!.querySelector('[aria-hidden="true"]')?.textContent?.trim(),
-    'the visible words are aria-hidden',
-  ).toBe('Hugging Face repo')
-  expect(
-    label!.querySelector('.visually-hidden')?.textContent?.trim(),
-    'the full name is visually hidden in the same label',
-  ).toBe('Draft model Hugging Face repo')
-  expect(
-    within(body()).getByRole('button', {
-      name: 'Search Hugging Face for Draft model Hugging Face repo',
-    }),
-    'the Search name is kept',
-  ).toBeTruthy()
-})
-
-test('39 DL1.1: the legends stay Model, MMProj and Draft model, and no two textboxes or comboboxes of the Assets card share a name, in either draft source', async () => {
+test('39 DL1.1: the legends stay MMProj and Draft model, the Model file field has none (49.1), and no two textboxes or comboboxes of the Assets card share a name, in the draft source', async () => {
   // The Assets card only: the N-gram fields of the Speculative card already
   // share names (Lookup n-gram, Draft m-gram), outside this slice.
   await page()
-  for (const legend of [MAIN, MM, DRAFT])
+  for (const legend of [MM, DRAFT])
     expect(group(legend).querySelector('legend')?.textContent?.trim()).toBe(
       legend,
     )
+  expect(within(body()).queryByRole('group', { name: MAIN })).toBeNull()
   press(radio(MM, 'A projector file'))
-  for (const draftSource of ['A model file', 'A Hugging Face repo']) {
+  for (const draftSource of ['A model file']) {
     press(radio(DRAFT, draftSource))
     const controls = [
       ...within(body()).queryAllByRole('textbox'),
@@ -215,71 +195,24 @@ test('39 DL1.1: the legends stay Model, MMProj and Draft model, and no two textb
 
 // ── 39 DL1.2: one box per picker, the mark on it ────────────────────────
 
-test('39 DL1.2: each of the three radio fieldsets has a parent div.source-picker of its own', async () => {
+test('39 DL1.2: each picker has a div.source-picker of its own: the Model file field (49.1), and the MMProj and Draft model fieldsets', async () => {
   await page()
-  const boxes = [MAIN, MM, DRAFT].map(pickerOf)
-  for (const [i, box] of boxes.entries()) {
-    expect(box.tagName, `${[MAIN, MM, DRAFT][i]}'s parent`).toBe('DIV')
+  const boxes = [mainBox(), pickerOf(MM), pickerOf(DRAFT)]
+  for (const box of boxes) {
+    expect(box.tagName, "the box's tag").toBe('DIV')
     expect(box.classList.contains('source-picker')).toBe(true)
+  }
+  for (const box of [pickerOf(MM), pickerOf(DRAFT)])
     expect(
       box.querySelectorAll('fieldset input[type="radio"]').length > 0,
     ).toBe(true)
-  }
   expect(new Set(boxes).size, 'three boxes').toBe(3)
-})
-
-test('39 DL1.2: the model picker box holds its combobox, Browse, its repo field, Show quants, Search and its own status line', async () => {
-  await page()
-  const box = pickerOf(MAIN)
-  expect(box.classList.contains('source-picker'), 'one box').toBe(true)
-  const w = within(box)
-  w.getByRole('combobox', { name: 'Model file' })
-  w.getByRole('button', { name: 'Browse files for Model file' })
-  expect(box.querySelector(':scope > p[role="status"]')).not.toBeNull()
-  press(radio(MAIN, 'A Hugging Face repo'))
-  w.getByRole('textbox', { name: 'Hugging Face repo' })
-  w.getByRole('button', { name: en('hf-show-quants') })
-  w.getByRole('button', { name: /^Search Hugging Face/ })
-})
-
-// Amended by 40 F.8 (brief 40, 19c-Fa): the mmproj-from-repo note leaves the
-// projector box; with a Hugging Face model the box offers From the model's repo.
-test("39 DL1.2 (40 F.8): the projector box holds its combobox, Browse, its status line and, with a Hugging Face model, From the model's repo and no mmproj-from-repo note", async () => {
-  await page()
-  press(radio(MM, 'A projector file'))
-  const box = pickerOf(MM)
-  within(box).getByRole('combobox', { name: 'MMProj file' })
-  within(box).getByRole('button', { name: 'Browse files for MMProj file' })
-  expect(box.querySelector(':scope > p[role="status"]')).not.toBeNull()
-  press(radio(MAIN, 'A Hugging Face repo'))
-  radio(MM, "From the model's repo")
-  expect(box.textContent).not.toContain(
-    "With a Hugging Face model, llama.cpp downloads the repo's projector by itself",
-  )
-})
-
-test('39 DL1.2: the draft box holds its combobox and Browse, its repo field, Show quants, Search and its status line', async () => {
-  await page()
-  const box = pickerOf(DRAFT)
-  const w = within(box)
-  press(radio(DRAFT, 'A model file'))
-  w.getByRole('combobox', { name: 'Draft model file' })
-  w.getByRole('button', { name: 'Browse files for Draft model file' })
-  press(radio(DRAFT, 'A Hugging Face repo'))
-  fireEvent.change(
-    w.getByRole('textbox', { name: 'Draft model Hugging Face repo' }),
-    { target: { value: HF_REPO } },
-  )
-  w.getByRole('button', { name: en('hf-show-quants') })
-  w.getByRole('button', {
-    name: 'Search Hugging Face for Draft model Hugging Face repo',
-  })
-  expect(box.querySelector(':scope > p[role="status"]')).not.toBeNull()
 })
 
 test('39 DL1.2: unchanged, no picker box and no radio fieldset is marked', async () => {
   await page()
-  for (const legend of [MAIN, MM, DRAFT]) {
+  expect(mainBox().classList.contains('changed')).toBe(false)
+  for (const legend of [MM, DRAFT]) {
     expect(pickerOf(legend).classList.contains('source-picker')).toBe(true)
     expect(pickerOf(legend).classList.contains('changed'), legend).toBe(false)
     expect(group(legend).classList.contains('changed'), legend).toBe(false)
@@ -288,7 +221,7 @@ test('39 DL1.2: unchanged, no picker box and no radio fieldset is marked', async
 
 test.each([
   { legend: MM, choice: 'A projector file' },
-  { legend: DRAFT, choice: 'A Hugging Face repo' },
+  { legend: DRAFT, choice: 'A model file' },
 ])(
   '39 DL1.2: $legend changed marks its div.source-picker alone, not the fieldset, whose description still ends with the changed text; the closed card reads Assets 1 changed',
   async ({ legend, choice }) => {
@@ -308,8 +241,11 @@ test.each([
       document.getElementById(ids.at(-1) ?? '')?.textContent,
       'the last description',
     ).toBe(en('field-changed'))
-    for (const other of [MAIN, MM, DRAFT].filter((l) => l !== legend))
+    for (const other of [MM, DRAFT].filter((l) => l !== legend))
       expect(pickerOf(other).classList.contains('changed'), other).toBe(false)
+    expect(mainBox().classList.contains('changed'), 'the Model file box').toBe(
+      false,
+    )
     const title = en('model-profile-assets')
     const toggle = within(
       within(main).getByRole('heading', { level: 3, name: title }),

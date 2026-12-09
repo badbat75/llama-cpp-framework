@@ -4140,6 +4140,7 @@ div.field > div > p.muted {
 
 .source-picker .after-radios {
   margin-top: var(--space-2);
+  overflow-wrap: anywhere;
 }
 
 /* 40 F.8 (brief 1.11): a line of the list's own wrapper starts 16 px below the

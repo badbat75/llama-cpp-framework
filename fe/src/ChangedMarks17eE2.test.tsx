@@ -8,7 +8,7 @@
 // three are E1's, so E2 cannot pass before E1. Test names cite `17 U17e.n`.
 //
 // U17e.12 runs on the model profile page; U17e.13 is the Assets card (the
-// picker's fieldset `Model`, named by model-source-legend); U17e.14 and .15
+// Model file field's box, brief 49.1, has no fieldset); U17e.14 and .15
 // run on the entry page; U17e.16 is the UX check's state, pinned as text.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -50,7 +50,6 @@ const MODEL_HASH = `#/profiles/model/${MODEL}`
 const MODEL_PUT = ['PUT', `/api/profiles/model/${MODEL}`] as const
 const TEMP = en('model-profile-temperature')
 const ASSETS = en('model-profile-assets')
-const SOURCE = en('model-source-legend')
 
 // ── The entry page (17 U17e.14, .15) ─────────────────────────────────────
 
@@ -289,12 +288,14 @@ test('17 U17e.12: a saved page clears the Temperature mark', async () => {
 
 // ── 17 U17e.13: the Assets card's source ─────────────────────────────────
 
-test('17 U17e.13 (39 DL1.2): picking another model file marks the source picker\'s div.source-picker, not its fieldset, and the closed Assets card reads "Assets 1 changed"', async () => {
+test('17 U17e.13 (39 DL1.2, 49.1): picking another model file marks the source picker\'s div.source-picker, and the closed Assets card reads "Assets 1 changed"', async () => {
   const { main } = await modelPage()
-  const picker = await within(main).findByRole('group', { name: SOURCE })
+  // Brief 49.1: the Model file field is no fieldset; its combobox carries the
+  // changed text in its own description, and the box is the picker's mark.
   const box = within(main).getByRole('combobox', {
     name: en('model-profile-model-file'),
   })
+  const picker = box
   box.focus()
   fireEvent.keyDown(box, { key: 'ArrowDown' })
   fireEvent.click(
@@ -307,14 +308,10 @@ test('17 U17e.13 (39 DL1.2): picking another model file marks the source picker\
   expect(wrap!.classList.contains('changed'), 'the picker box is marked').toBe(
     true,
   )
-  expect(
-    picker.classList.contains('changed'),
-    '39 DL1.2: the fieldset is not',
-  ).toBe(false)
   const described = (picker.getAttribute('aria-describedby') ?? '').split(' ')
   expect(
     document.getElementById(described.at(-1)!)?.textContent,
-    'the fieldset still says it is changed, last',
+    'the combobox describes itself with the changed text, last',
   ).toBe(en('field-changed'))
   expect(
     main.querySelectorAll('.field.changed, .source-picker.changed'),
@@ -325,19 +322,6 @@ test('17 U17e.13 (39 DL1.2): picking another model file marks the source picker\
     toggleNamed(main, `${ASSETS} ${words('card-changed', '1')}`),
     'the closed card counts 1',
   ).toBeTruthy()
-})
-
-test("17 U17e.13 (39 DL1.2): the other source picked with nothing picked yet marks the source picker's div.source-picker", async () => {
-  const { main } = await modelPage()
-  const picker = await within(main).findByRole('group', { name: SOURCE })
-  fireEvent.click(
-    within(picker).getByRole('radio', { name: en('model-source-hf') }),
-  )
-  expect(
-    picker.closest('div.source-picker')?.classList.contains('changed'),
-    'marked with nothing picked',
-  ).toBe(true)
-  expect(picker.classList.contains('changed'), 'not the fieldset').toBe(false)
 })
 
 // ── 17 U17e.14: the entry page's number, select and checkbox ─────────────

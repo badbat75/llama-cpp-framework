@@ -5,12 +5,13 @@
 // states of fe/ux/check.js. The new texts are the brief's section 4 English,
 // written as literals here (the strings file is the coder's): a pin that read
 // them through the file would be a tautology.
+// Brief 49 (CM7e) removed the Hugging Face choices of the projector and the draft
+// from this page: their tests are gone (NoHf49.test.tsx holds the page's rules now).
 //
-// Assumptions the brief leaves open (named in the report): the three pickers are
-// told apart by their order (F.1: model, projector, draft), the projector's
+// Assumptions the brief leaves open (named in the report): the pickers are
+// told apart by their order (model, projector, draft), the projector's
 // combobox is named `MMProj file` and the draft file's `Draft model file`
-// (F.10, renamed by brief 39 DL1.1), the draft's repo field is named
-// `Draft model Hugging Face repo` (amended brief),
+// (F.10, renamed by brief 39 DL1.1),
 // and a picker's refusal and focus are judged by document position between the
 // picker's first radio and the next picker's.
 import {
@@ -25,15 +26,12 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import {
-  HF_FILES,
   HF_REPO,
   MODELS_DIR,
   MODEL_FILES,
   accName,
-  deferred,
   en,
   fakeBff,
-  hfFilesBody,
   modelProfileDoc,
   reply,
   startAt,
@@ -47,25 +45,17 @@ const T = {
   file: 'A model file',
   // 38 F.1 (amended in the 38F review): the projector's own radio text.
   mmFile: 'A projector file',
-  hf: 'A Hugging Face repo',
   browseModel: 'Browse files for Model file',
   browseMm: 'Browse files for MMProj file',
   browseDraft: 'Browse files for Draft model file',
   titleMm: 'Choose the projector file',
   titleDraft: 'Choose the draft model file',
-  titleSearch: 'Search Hugging Face',
   filter: 'Filter',
   showAll: 'Show every .gguf file',
   choose: 'Choose',
   cancel: 'Cancel',
   noneOfKind:
     'No file in the models folder looks like one for this field. Show every .gguf file to pick another.',
-  fromRepo: (name: string) =>
-    `With a Hugging Face model, llama.cpp downloads the repo's projector by itself (${name}), so this can stay None.`,
-  fromRepoUnnamed:
-    "With a Hugging Face model, llama.cpp downloads the repo's projector by itself when it has one, so this can stay None.",
-  ambiguous:
-    'Several files share this tag, and a draft model can name only a tag: pick another quant.',
 }
 
 const ID = 'Qwen3-27B'
@@ -77,7 +67,6 @@ const MM_SUB = `${MODELS_DIR}/vision/mmproj-gemma-F16.gguf`
 // is a drafter of the folder. Was: gemma/gemma-3-12b-it-Q4_K_M.gguf (a plain model).
 const DRAFT_FILE = `${MODELS_DIR}/qwen/Qwen3-27B-mtp-draft.gguf`
 const DRAFT_REPO = `${HF_REPO}:Q4_K_M`
-const SEARCH_REPO = 'unsloth/Qwen3-8B-GGUF'
 
 const FILES: ModelFileRow[] = [
   ...MODEL_FILES,
@@ -88,26 +77,6 @@ const FILES: ModelFileRow[] = [
     category: 'vision',
   },
 ]
-
-const SEARCH = {
-  query: 'qwen3',
-  sort: 'downloads',
-  spec: null,
-  more: false,
-  repos: [
-    {
-      repo: SEARCH_REPO,
-      downloads: 1000,
-      likes: 10,
-      updated: '2026-11-20T10:00:00.000Z',
-      gated: false,
-      params: 8_200_000_000,
-      kind: 'dense',
-      quants: ['Q4_K_M'],
-      mmproj: false,
-    },
-  ],
-}
 
 let dialogs: ReturnType<typeof stubDialog>
 
@@ -137,7 +106,6 @@ async function page(
   localStorage.setItem('pai-cards:model-profile', '[]')
   const bff = fakeBff({
     modelFiles: FILES,
-    hfSearch: SEARCH,
     modelProfile: () =>
       reply(
         200,
@@ -159,8 +127,6 @@ async function page(
 
 const body = () => document.getElementById('model-profile-assets-body')!
 const folderReads = (bff: Bff) => bff.to('GET', '/api/node/model-files')
-const hfReads = (bff: Bff) =>
-  bff.calls.filter((c) => c.path.startsWith('/api/hf/files?'))
 const puts = (bff: Bff) => bff.calls.filter((c) => c.method === 'PUT')
 
 function press(el: HTMLElement) {
@@ -186,10 +152,16 @@ const mm = () => ({
   none: radiosNamed(T.none)[0]!,
   file: radiosNamed(T.mmFile)[0]!,
 })
+// Brief 49 removed the main Model group: the draft's radios are read inside its own group.
+const draftGroup = () =>
+  within(body()).getByRole('group', { name: 'Draft model' })
 const draft = () => ({
-  none: radiosNamed(T.none)[1]!,
-  file: radiosNamed(T.file)[1]!,
-  hf: radiosNamed(T.hf)[1]!,
+  none: within(draftGroup()).getByRole('radio', {
+    name: T.none,
+  }) as HTMLInputElement,
+  file: within(draftGroup()).getByRole('radio', {
+    name: T.file,
+  }) as HTMLInputElement,
 })
 const mmBox = () =>
   within(body()).getByRole('combobox', {
@@ -199,12 +171,6 @@ const draftBox = () =>
   within(body()).getByRole('combobox', {
     name: 'Draft model file',
   }) as HTMLInputElement
-/** The draft's repo field, named by `model-profile-draft-hf-repo`. */
-const draftRepo = () =>
-  within(body()).getByRole('textbox', {
-    name: 'Draft model Hugging Face repo',
-  }) as HTMLInputElement
-
 async function pickIn(box: HTMLInputElement, text: string) {
   box.focus()
   fireEvent.keyDown(box, { key: 'ArrowDown' })
@@ -236,47 +202,10 @@ async function openBrowse(button: string, title: string) {
   return dlg(title)
 }
 
-/** The draft's Hugging Face choice, the repo typed, Show quants read. */
-async function draftQuants(repo = HF_REPO) {
-  press(draft().hf)
-  fireEvent.change(draftRepo(), { target: { value: repo } })
-  press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
-  await within(body()).findByRole('group', { name: en('hf-quant-legend') })
-}
-
-function quantRadio(root: HTMLElement, tag: string): HTMLInputElement {
-  return (within(root).getAllByRole('radio') as HTMLInputElement[]).find((r) =>
-    r.labels?.[0]?.textContent?.startsWith(tag),
-  )!
-}
-
-const searchOpener = () =>
-  within(body()).getByRole('button', {
-    name: 'Search Hugging Face for Draft model Hugging Face repo',
-  })
-
 const follows = (a: Node, b: Node) =>
   Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 // ── 38 F.1 ──────────────────────────────────────────────────────────────────
-
-test('38 F.1: the Assets card shows the choices in the GUI order: the model source, then the projector (None, A projector file), then the draft model (None, A model file, A Hugging Face repo); the main model has no None', async () => {
-  await page()
-  const names = (
-    within(body()).getAllByRole('radio') as HTMLInputElement[]
-  ).map((r) => r.labels?.[0]?.textContent?.trim())
-  expect(names).toEqual([T.file, T.hf, T.none, T.mmFile, T.none, T.file, T.hf])
-})
-
-test('38 F.1: each optional picker is a radio group named by its legend, the projector MMProj and the draft Draft model', async () => {
-  await page()
-  const legend = (r: HTMLInputElement) =>
-    r.closest('fieldset')?.querySelector('legend')?.textContent?.trim()
-  expect(legend(mm().none)).toBe('MMProj')
-  expect(legend(mm().file)).toBe('MMProj')
-  expect(legend(draft().none)).toBe('Draft model')
-  expect(legend(draft().hf)).toBe('Draft model')
-})
 
 test('38 F.1: the MMProj and Draft model rows of the read-only list are gone, the Project URL, Drafter and N-gram drafters stay', async () => {
   await page({ mmproj: MM_TOP, 'model-draft': DRAFT_FILE })
@@ -307,12 +236,6 @@ test('38 F.1: a listed projector and a listed draft file check A model file with
   expect(mmBox().value).toBe(MM_TOP)
   expect(draft().file.checked).toBe(true)
   expect(draftBox().value).toBe(DRAFT_FILE)
-})
-
-test('38 F.1: a saved hf-repo-draft checks A Hugging Face repo with the repo text', async () => {
-  await page({ 'hf-repo-draft': DRAFT_REPO })
-  expect(draft().hf.checked).toBe(true)
-  expect(draftRepo().value).toBe(DRAFT_REPO)
 })
 
 // ── 38 F.2 ──────────────────────────────────────────────────────────────────
@@ -391,30 +314,6 @@ test('38 F.2: Cancel leaves the projector unchanged and the focus on its Browse'
 
 // ── 38 F.3 ──────────────────────────────────────────────────────────────────
 
-test('38 F.3: the projector has no Hugging Face choice and no Search button: two Hugging Face radios (model, draft) and two Search buttons in all', async () => {
-  await page()
-  press(mm().file)
-  expect(radiosNamed(T.hf)).toHaveLength(2)
-  const searches = within(body()).queryAllByRole('button', {
-    name: /^Search Hugging Face for (Draft model )?Hugging Face repo$/,
-    hidden: true,
-  })
-  expect(searches.map(accName)).toHaveLength(2)
-})
-
-// Amended by 40 F.8 (brief 40, 19c-Fa): the mmproj-from-repo note is gone, so
-// the sentences T.fromRepo and T.fromRepoUnnamed must not show, before or after
-// a quant is checked. The From the model's repo choice is pinned in SameRepo40a.
-test('38 F.3 (40 F.8): with the model source a repo no mmproj-from-repo note shows, before or after a quant is checked', async () => {
-  await page({ model: '', 'hf-repo': `${HF_REPO}:Q4_K_M` })
-  expect(body().textContent).not.toContain(T.fromRepoUnnamed)
-  press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
-  await within(body()).findByRole('group', { name: en('hf-quant-legend') })
-  expect(body().textContent).not.toContain(T.fromRepo('mmproj-F16.gguf'))
-  press(quantRadio(body(), 'Q8_0'))
-  expect(body().textContent).not.toContain(T.fromRepoUnnamed)
-})
-
 test('38 F.3: with the model source a file the projector line is not shown', async () => {
   await page()
   expect(body().textContent).not.toContain('downloads the repo')
@@ -451,157 +350,7 @@ test('38 F.4: the draft file choice has Browse "Choose the draft model file" lis
   )
 })
 
-test('38 F.4: the draft Hugging Face choice has Show quants (one listing read) and Search Hugging Face', async () => {
-  const { bff } = await page()
-  press(draft().hf)
-  expect(searchOpener()).toBeTruthy()
-  await draftQuants()
-  expect(hfReads(bff)).toHaveLength(1)
-  expect(
-    (within(body()).getAllByRole('radio') as HTMLInputElement[]).filter((r) =>
-      r.labels?.[0]?.textContent?.startsWith('Q8_0'),
-    ),
-  ).toHaveLength(1)
-})
-
-test('38 F.4: Search for the draft fills the repo text with the quant value, checks it, closes, focuses its opener and says quant-picked', async () => {
-  const { bff, main } = await page()
-  press(draft().hf)
-  const opener = searchOpener()
-  press(opener)
-  const d = await screen.findByRole('dialog', { name: T.titleSearch })
-  fireEvent.change(within(d).getByRole('searchbox', { name: 'Search' }), {
-    target: { value: 'qwen3' },
-  })
-  press(within(d).getByRole('button', { name: 'Search' }))
-  press(await within(d).findByRole('button', { name: SEARCH_REPO }))
-  await within(d).findByRole('heading', { level: 3, name: SEARCH_REPO })
-  await within(d).findAllByRole('radio')
-  press(quantRadio(d, 'Q4_K_M'))
-  press(within(d).getByRole('button', { name: T.choose }))
-  await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: T.titleSearch })).toBeNull(),
-  )
-  expect(draft().hf.checked).toBe(true)
-  expect(draftRepo().value).toBe(DRAFT_REPO)
-  expect(quantRadio(body(), 'Q4_K_M').checked).toBe(true)
-  expect(document.activeElement).toBe(opener)
-  expect(body().textContent).toContain(`${DRAFT_REPO} picked.`)
-  expect(hfReads(bff), 'the listing of step 2 only').toHaveLength(1)
-  expect(isClean(main)).toBe(false)
-})
-
 // ── 38 F.5 ──────────────────────────────────────────────────────────────────
-
-test('38 F.5: in the field a draft quant whose value has hf-file is disabled with hf-quant-draft-ambiguous beside it, the others enabled', async () => {
-  await page()
-  await draftQuants()
-  expect(quantRadio(body(), 'BF16').disabled).toBe(true)
-  expect(quantRadio(body(), 'Q8_0').disabled).toBe(false)
-  expect(within(body()).getByText(T.ambiguous)).toBeTruthy()
-})
-
-test('38 F.5: in the Search dialog step 2 the same quant is disabled with the same text, and a default that is ambiguous checks nothing', async () => {
-  const ambiguousDefault: typeof HF_FILES = HF_FILES.map((r) => ({
-    ...r,
-    default: r.tag === 'BF16',
-  }))
-  await page({}, { hfFiles: ambiguousDefault })
-  press(draft().hf)
-  press(searchOpener())
-  const d = await screen.findByRole('dialog', { name: T.titleSearch })
-  fireEvent.change(within(d).getByRole('searchbox', { name: 'Search' }), {
-    target: { value: 'qwen3' },
-  })
-  press(within(d).getByRole('button', { name: 'Search' }))
-  press(await within(d).findByRole('button', { name: SEARCH_REPO }))
-  await within(d).findAllByRole('radio')
-  expect(quantRadio(d, 'BF16').disabled).toBe(true)
-  expect(quantRadio(d, 'Q8_0').disabled).toBe(false)
-  expect(within(d).getByText(T.ambiguous)).toBeTruthy()
-  expect(
-    (within(d).getAllByRole('radio') as HTMLInputElement[]).filter(
-      (r) => r.checked,
-    ),
-  ).toHaveLength(0)
-  expect(
-    within(d)
-      .getByRole('button', { name: T.choose })
-      .getAttribute('aria-disabled'),
-  ).toBe('true')
-})
-
-test('38 F.5: the main model keeps the ambiguous quant enabled (only the draft refuses it)', async () => {
-  await page({ model: '', 'hf-repo': `${HF_REPO}:Q4_K_M` })
-  press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
-  await within(body()).findByRole('group', { name: en('hf-quant-legend') })
-  expect(quantRadio(body(), 'BF16').disabled).toBe(false)
-  expect(body().textContent).not.toContain(T.ambiguous)
-})
-
-test('38 F.5 (38F review): in the field the disabled ambiguous quant is muted and its reason sits on its own muted line inside its label', async () => {
-  await page()
-  await draftQuants()
-  const label = quantRadio(body(), 'BF16').labels![0]!
-  const reason = within(label).getByText(T.ambiguous)
-  expect(reason, 'the reason is its own element, not the label').not.toBe(label)
-  expect(reason.classList.contains('muted'), 'the reason is muted').toBe(true)
-  expect(
-    label.classList.contains('muted') ||
-      [...label.querySelectorAll('.muted')].some(
-        (el) => el !== reason && /^BF16/.test(el.textContent ?? ''),
-      ),
-    'the quant text is muted while disabled',
-  ).toBe(true)
-  const ok = quantRadio(body(), 'Q8_0').labels![0]!
-  expect(ok.classList.contains('muted'), 'an enabled quant is not muted').toBe(
-    false,
-  )
-})
-
-test('38 F.5: in the field the disabled quant label holds the radio and ONE wrapper span holding the quant text and the reason, as step 2 does (38F review D1)', async () => {
-  await page()
-  await draftQuants()
-  const radio = quantRadio(body(), 'BF16')
-  const label = radio.labels![0]!
-  const kids = [...label.children]
-  expect(
-    kids.map((el) => el.tagName),
-    'the label element children: the radio and one span',
-  ).toEqual(['INPUT', 'SPAN'])
-  expect(kids[0]).toBe(radio)
-  const wrap = kids[1]!
-  const reason = within(label).getByText(T.ambiguous)
-  expect(reason).not.toBe(wrap)
-  expect(wrap.contains(reason), 'the reason is inside the wrapper').toBe(true)
-  const text = [...wrap.querySelectorAll('span')].find(
-    (el) => el !== reason && /^BF16/.test(el.textContent ?? ''),
-  )
-  expect(text, 'the quant text span is inside the wrapper').toBeTruthy()
-})
-
-test('38 F.5 (38F review): step 2 of the Search dialog draws the disabled quant the same way', async () => {
-  await page()
-  press(draft().hf)
-  press(searchOpener())
-  const d = await screen.findByRole('dialog', { name: T.titleSearch })
-  fireEvent.change(within(d).getByRole('searchbox', { name: 'Search' }), {
-    target: { value: 'qwen3' },
-  })
-  press(within(d).getByRole('button', { name: 'Search' }))
-  press(await within(d).findByRole('button', { name: SEARCH_REPO }))
-  await within(d).findAllByRole('radio')
-  const label = quantRadio(d, 'BF16').labels![0]!
-  const reason = within(label).getByText(T.ambiguous)
-  expect(reason).not.toBe(label)
-  expect(reason.classList.contains('muted')).toBe(true)
-  expect(
-    label.classList.contains('muted') ||
-      [...label.querySelectorAll('.muted')].some(
-        (el) => el !== reason && /^BF16/.test(el.textContent ?? ''),
-      ),
-  ).toBe(true)
-})
 
 test('38 F.11 (38F review): every status line of the Assets card stays rendered when empty (no hidden, a live region)', async () => {
   await page()
@@ -639,18 +388,6 @@ test('38 F.6: a picked draft file is saved as model-draft, and a held hf-repo-dr
   expect('mmproj' in values).toBe(false)
 })
 
-test('38 F.6: a picked draft quant is saved as hf-repo-draft with the quant value, and a held model-draft is sent empty', async () => {
-  const { bff, main } = await page({ 'model-draft': DRAFT_FILE })
-  await draftQuants()
-  press(quantRadio(body(), 'Q8_0'))
-  fireEvent.click(saveButton(main))
-  await waitFor(() => expect(puts(bff)).toHaveLength(1))
-  const values = sentValues(bff)
-  expect(values['hf-repo-draft']).toBe(`${HF_REPO}:Q8_0`)
-  emptied(values, 'model-draft')
-  expect('hf-file' in values, 'no hf-file for a draft').toBe(false)
-})
-
 test('38 F.6: None on both pickers sends the keys the profile held empty and nothing else of the picker', async () => {
   const { bff, main } = await page({
     mmproj: MM_TOP,
@@ -668,22 +405,24 @@ test('38 F.6: None on both pickers sends the keys the profile held empty and not
   )
 })
 
-test('38 F.6: None on a held hf-repo-draft sends it empty', async () => {
-  const { bff, main } = await page({ 'hf-repo-draft': DRAFT_REPO })
-  press(draft().none)
+test('38 F.6: a held hf-repo-draft is sent empty by a save with another edit', async () => {
+  const { bff, main } = await page({
+    'hf-repo-draft': DRAFT_REPO,
+    'top-k': '20',
+  })
+  fireEvent.change(within(main).getByRole('textbox', { name: 'Top-K' }), {
+    target: { value: '7' },
+  })
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   emptied(sentValues(bff), 'hf-repo-draft')
 })
 
-test('38 F.6: the draft with no file picked says field-error-pick-file at Save and with no quant checked field-error-pick-quant, and sends nothing', async () => {
+test('38 F.6: the draft with no file picked says field-error-pick-file at Save and sends nothing', async () => {
   const { bff, main } = await page()
   press(draft().file)
   fireEvent.click(saveButton(main))
   await within(body()).findByText(en('field-error-pick-file'))
-  press(draft().hf)
-  fireEvent.click(saveButton(main))
-  await within(body()).findByText(en('field-error-pick-quant'))
   expect(puts(bff)).toHaveLength(0)
 })
 
@@ -706,7 +445,7 @@ test('38 F.7: a projector outside the folder is kept: its path in the box, model
     expect(k in values, `${k} is not sent`).toBe(false)
 })
 
-test('38 F.7: a draft file outside the folder and a draft repo are kept the same way, saved unchanged', async () => {
+test('38 F.7: a draft file outside the folder is kept the same way, saved unchanged', async () => {
   const { bff, main } = await page({
     'model-draft': OUTSIDE,
     'top-k': '20',
@@ -721,18 +460,6 @@ test('38 F.7: a draft file outside the folder and a draft repo are kept the same
   fireEvent.click(saveButton(main))
   await waitFor(() => expect(puts(bff)).toHaveLength(1))
   expect('model-draft' in sentValues(bff)).toBe(false)
-  cleanup()
-  startAt('')
-  const again = await page({ 'hf-repo-draft': DRAFT_REPO, 'top-k': '20' })
-  expect(draft().hf.checked).toBe(true)
-  expect(body().textContent).toContain(en('hf-repo-kept'))
-  expect(hfReads(again.bff), 'no listing until Show quants').toHaveLength(0)
-  fireEvent.change(within(again.main).getByRole('textbox', { name: 'Top-K' }), {
-    target: { value: '7' },
-  })
-  fireEvent.click(saveButton(again.main))
-  await waitFor(() => expect(puts(again.bff)).toHaveLength(1))
-  expect('hf-repo-draft' in sentValues(again.bff)).toBe(false)
 })
 
 // ── 38 F.8 ──────────────────────────────────────────────────────────────────
@@ -803,30 +530,6 @@ const REFUSALS: Refusal[] = [
       await pickIn(draftBox(), 'mtp-draft')
     },
     () => draftBox(),
-    'draft',
-  ],
-  [
-    'hf-repo-invalid',
-    'hf-repo-draft',
-    [HF_REPO],
-    en('api-hf-repo-invalid', HF_REPO),
-    async () => {
-      await draftQuants()
-      press(quantRadio(body(), 'Q8_0'))
-    },
-    () => draftRepo(),
-    'draft',
-  ],
-  [
-    'model-profile-file-not-listed',
-    'hf-repo-draft',
-    [HF_REPO, 'Q8_0'],
-    en('api-model-profile-file-not-listed', HF_REPO, 'Q8_0'),
-    async () => {
-      await draftQuants()
-      press(quantRadio(body(), 'Q8_0'))
-    },
-    () => draftRepo(),
     'draft',
   ],
 ]
@@ -953,21 +656,3 @@ test('38 F: opening the card reads the models folder once for the model, the pro
 })
 
 // ── An older listing never lands on the draft after a source switch ─────────
-
-test('38 F.4: switching the draft back to None while Show quants is read leaves the page clean and no quant shown when the answer lands', async () => {
-  const slow = deferred()
-  const { main } = await page({}, { hfFiles: () => slow.promise })
-  press(draft().hf)
-  fireEvent.change(draftRepo(), { target: { value: HF_REPO } })
-  press(within(body()).getByRole('button', { name: en('hf-show-quants') }))
-  press(draft().none)
-  await act(async () => {
-    slow.resolve(reply(200, hfFilesBody()))
-    await Promise.resolve()
-  })
-  await flush()
-  expect(isClean(main)).toBe(true)
-  expect(
-    within(body()).queryByRole('group', { name: en('hf-quant-legend') }),
-  ).toBeNull()
-})

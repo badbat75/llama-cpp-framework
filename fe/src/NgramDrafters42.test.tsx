@@ -22,16 +22,12 @@ import { fieldId } from './ModelProfileCards.tsx'
 import { instanceProfileModelHref } from './route.ts'
 import strings from './strings/en_US.json'
 import {
-  HF_FILES,
-  HF_REPO,
   MODELS_DIR,
   MODEL_FILES,
   MODEL_PROFILE_ID,
   type BffOptions,
-  type HfDrafterRow,
   en,
   fakeBff,
-  hfFilesBody,
   instanceProfileModelEntryDoc,
   modelProfileDoc,
   reply,
@@ -41,16 +37,6 @@ import {
 
 const ID = 'Qwen3-27B'
 const LISTED = `${MODELS_DIR}/qwen/Qwen3-27B-Q8_0.gguf`
-const HF_VALUE = `${HF_REPO}:Q4_K_M`
-const DRAFTER = 'gemma-3-1b-it-mtp-draft.gguf'
-const DFLASH: HfDrafterRow = {
-  file: 'gemma-3-1b-it-dflash-draft.gguf',
-  kind: 'dflash',
-  specType: 'draft-dflash',
-  shards: 1,
-  size: 250_000_000,
-  sha256: 'a'.repeat(40),
-}
 const ALLOWED = 'draft-mtp, draft-dflash, draft-simple, ngram-mod, ngram-simple'
 const PROFILE = 'office'
 const SERVER = 'office-server'
@@ -132,34 +118,6 @@ async function form(
   return { bff, main }
 }
 
-/** The page of a repo main model, with the listing that holds DFLASH as a drafter. */
-async function repoForm(
-  values: Record<string, string>,
-): Promise<{ bff: Bff; main: HTMLElement }> {
-  startAt(`#/profiles/model/${ID}`)
-  localStorage.setItem('pai-cards:model-profile', '[]')
-  const bff = fakeBff({
-    modelFiles: MODEL_FILES,
-    modelProfile: () =>
-      reply(
-        200,
-        modelProfileDoc(
-          { model: '', 'hf-repo': HF_VALUE, ...values },
-          { revision: 'r1' },
-        ),
-      ),
-    hfFiles: () => reply(200, hfFilesBody(HF_FILES, { drafters: [DFLASH] })),
-  })
-  render(<App />)
-  const main = screen.getByRole('main')
-  await within(main).findByRole('heading', { level: 1, name: ID })
-  await waitFor(() =>
-    expect(document.getElementById('model-profile-assets-body')).not.toBeNull(),
-  )
-  await flush()
-  return { bff, main }
-}
-
 const groupOf = (main: HTMLElement, name: string) =>
   within(main).getByRole('group', { name })
 /** The In use box of an n-gram group: the checkbox `draft with <type>`. */
@@ -185,7 +143,6 @@ const described = (el: Element) =>
     .map((id) => document.getElementById(id)?.textContent ?? '')
     .join(' | ')
 const marked = (el: Element) => described(el).includes(S('field-changed'))
-const body = () => document.getElementById('model-profile-assets-body')!
 const saveButton = (main: HTMLElement) =>
   within(main).getByRole('button', { name: en('save-button') })
 const puts = (bff: Bff) => bff.calls.filter((c) => c.method === 'PUT')
@@ -360,53 +317,6 @@ test('42 NG.4: a tick then an untick sends no spec-type (an edited field of the 
 
 // ── 42 NG.5 ─────────────────────────────────────────────────────────────────
 
-test('42 NG.5: a DFlash drafter picked from the repo with ngram-simple ticked saves one spec-type: the draft first, then the n-gram entries held and ticked', async () => {
-  const { bff, main } = await repoForm({ 'spec-type': 'draft-mtp,ngram-mod' })
-  // Brief 43 1.2: the card's Draft model group shares this name; its radios
-  // are the Assets picker's, so the query is scoped to the Assets body.
-  fireEvent.click(
-    within(
-      within(body()).getByRole('group', { name: 'Draft model' }),
-    ).getByRole('radio', { name: "From the model's repo" }),
-  )
-  const row = await waitFor(() => {
-    const el = within(
-      within(document.body).getByRole('group', {
-        name: 'Draft model Repo file',
-      }),
-    )
-      .getAllByRole('radio')
-      .find((r) =>
-        ((r as HTMLInputElement).labels?.[0]?.textContent ?? '').includes(
-          DFLASH.file,
-        ),
-      )
-    expect(el, 'the DFlash row').toBeDefined()
-    return el as HTMLInputElement
-  })
-  fireEvent.click(row)
-  tick(main, 'ngram-simple')
-  const values = await saveOne(main, bff)
-  expect(values['spec-type']).toBe('draft-dflash,ngram-mod,ngram-simple')
-})
-
-test('42 NG.5: the draft moved to None and ngram-mod unticked, one save sends spec-type null', async () => {
-  const { bff, main } = await repoForm({
-    'hf-repo-draft': HF_REPO,
-    'model-draft': DRAFTER,
-    'spec-type': 'draft-mtp,ngram-mod',
-  })
-  // Brief 43 1.2: the Assets picker's radios, not the card's Draft model group.
-  fireEvent.click(
-    within(
-      within(body()).getByRole('group', { name: 'Draft model' }),
-    ).getByRole('radio', { name: 'None' }),
-  )
-  tick(main, 'ngram-mod')
-  const values = await saveOne(main, bff)
-  expect(values).toHaveProperty('spec-type', null)
-})
-
 // ── 42 NG.6 ─────────────────────────────────────────────────────────────────
 
 test('42 NG.6: unticking ngram-mod after editing its Match length sends the edited value and the new spec-type', async () => {
@@ -507,13 +417,10 @@ async function clash(
   base: Record<string, string>,
   fresh: Record<string, string> | null,
   edit: (main: HTMLElement) => void,
-  repo = false,
 ) {
   let reads = 0
   const doc = (values: Record<string, string> | null, revision: string) => {
-    const model: Record<string, string> = repo
-      ? { model: '', 'hf-repo': HF_VALUE }
-      : { model: LISTED }
+    const model: Record<string, string> = { model: LISTED }
     if (values === null) return modelProfileDoc({}, { revision, values: model })
     return modelProfileDoc({ ...model, ...values }, { revision })
   }
@@ -525,12 +432,6 @@ async function clash(
     },
     modelProfileSave: () =>
       reply(409, { key: 'model-profile-changed-elsewhere', args: [] }),
-    ...(repo
-      ? {
-          hfFiles: () =>
-            reply(200, hfFilesBody(HF_FILES, { drafters: [DFLASH] })),
-        }
-      : {}),
   })
   startAt(`#/profiles/model/${ID}`)
   localStorage.setItem('pai-cards:model-profile', '[]')
@@ -604,92 +505,10 @@ test('42 NG.9 (c): the user unticks ngram-simple, the file has no spec-type: no 
   expect(puts(bff)).toHaveLength(1)
 })
 
-test('42 NG.9 (d): the user picks another draft row, the file changes only the n-gram entries: no line on the Draft model picker, ngram-mod ticked', async () => {
-  const { main } = await clash(
-    {
-      'hf-repo-draft': HF_REPO,
-      'model-draft': DRAFTER,
-      'spec-type': 'draft-mtp',
-    },
-    {
-      'hf-repo-draft': HF_REPO,
-      'model-draft': DRAFTER,
-      'spec-type': 'draft-mtp,ngram-mod',
-    },
-    () => {
-      fireEvent.click(
-        within(
-          within(body()).getByRole('group', { name: 'Draft model' }),
-        ).getByRole('radio', { name: "From the model's repo" }),
-      )
-      const rows = within(
-        within(document.body).getByRole('group', {
-          name: 'Draft model Repo file',
-        }),
-      ).getAllByRole('radio') as HTMLInputElement[]
-      // AMENDED by 46.2 (19e-A): the list holds drafters only, so the Q2_K model row is gone; pick the drafter row.
-      fireEvent.click(
-        rows.find((r) =>
-          (r.labels?.[0]?.textContent ?? '').includes(DFLASH.file),
-        )!,
-      )
-    },
-    true,
-  )
-  noClashOnBoxes(main)
-  const picker = within(body()).getByRole('group', { name: 'Draft model' })
-  expect(described(picker)).not.toMatch(/Changed elsewhere/)
-  expect(boxOf(main, 'ngram-mod').checked).toBe(true)
-})
-
-/** The Speculative decoding card's toggle, found by its text (the count moves its name). */
 const cardToggle = (main: HTMLElement) =>
   [...main.querySelectorAll('h3')]
     .find((h) => h.textContent?.startsWith(CARD))!
     .querySelector('button')!
-
-test('42 NG.9 round 2 (1): the user ticks only an In use box, the file changes the draft entry: the Draft model picker shows no clash line and no Use this value, the bar does not name it, and the draft follows the file', async () => {
-  const { main } = await clash(
-    {
-      'hf-repo-draft': HF_REPO,
-      'model-draft': DRAFTER,
-      'spec-type': 'draft-mtp',
-    },
-    {
-      'hf-repo-draft': HF_REPO,
-      'model-draft': DFLASH.file,
-      'spec-type': 'draft-dflash',
-    },
-    (m) => tick(m, 'ngram-simple'),
-    true,
-  )
-  const picker = within(body()).getByRole('group', { name: 'Draft model' })
-  expect(
-    described(picker),
-    'no clash line on the Draft model picker',
-  ).not.toMatch(/Changed elsewhere/)
-  expect(
-    screen.queryAllByRole('button', { name: /^Use this value for/ }),
-    'no Use this value',
-  ).toHaveLength(0)
-  for (const alert of within(main).queryAllByRole('alert'))
-    expect(
-      alert.textContent ?? '',
-      'the bar names no Draft model',
-    ).not.toContain(en('model-profile-draft-model'))
-  const dflash = [
-    ...within(
-      within(body()).getByRole('group', { name: 'Draft model Repo file' }),
-    ).getAllByRole('radio'),
-  ].find((r) =>
-    ((r as HTMLInputElement).labels?.[0]?.textContent ?? '').includes(
-      DFLASH.file,
-    ),
-  ) as HTMLInputElement | undefined
-  expect(dflash, 'the DFlash row is listed').toBeDefined()
-  expect(dflash!.checked, 'the draft follows the fresh file').toBe(true)
-  expect(boxOf(main, 'ngram-simple').checked, 'the user tick stays').toBe(true)
-})
 
 test('42 NG.9 round 2 (2): with the Speculative decoding card closed, a 422 on spec-type opens the card, shows the line under its box and focuses the box', async () => {
   const line = S('api-not-one-of', 'spec-type', 'ngram-foo', ALLOWED)

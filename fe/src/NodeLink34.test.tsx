@@ -583,7 +583,7 @@ test('NL.9: en_US.json gives the gated-repo link and the hint their new words, a
     "Hugging Face account on this node's page",
   )
   expect(
-    table['model-profile-hf-repo-hint'],
+    table['model-profile-hf-download-hint'],
     'the hint names the page',
   ).toContain("connected on this node's page;")
   expect(

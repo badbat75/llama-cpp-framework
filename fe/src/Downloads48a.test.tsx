@@ -347,7 +347,7 @@ test('48.2: while the request runs the status line reads Starting the download a
 
 // ── 48.3: the hint and the sidecars ──────────────────────────────────────
 
-test('48.3: the repo field About text is the download hint, not the page hint', async () => {
+test('48.3: the repo field About text is the download hint', async () => {
   const { main } = await loaded()
   const form = await openHf(main)
   const field = hfBox(form).closest('.field') as HTMLElement
@@ -361,10 +361,6 @@ test('48.3: the repo field About text is the download hint, not the page hint', 
     within(field).getByText(en('model-profile-hf-download-hint')),
     'the download hint',
   ).toBeDefined()
-  expect(
-    within(field).queryByText(en('model-profile-hf-repo-hint')),
-    'no page hint',
-  ).toBeNull()
 })
 
 test('48.3: under the quants a picked quant shows its projector line, then its drafter line, as plain muted paragraphs; a quant with no sidecars shows neither', async () => {

@@ -765,6 +765,7 @@ export function ModelSourceFields({
   hfHint,
   elsewhere,
   hfElsewhere,
+  fileDescribed,
 }: {
   ctl: ModelSource
   source: 'file' | 'hf' | 'repo' | null
@@ -789,12 +790,15 @@ export function ModelSourceFields({
   /** The fields' About toggles and hints: the main model's only. */
   about?: boolean
   /** The repo field's About text: the create form's download hint (brief 48,
-   *  48.3); the page's own keeps the default. */
+   *  48.3). */
   hfHint?: string
   /** Brief 41 (D1): the file's pick changed elsewhere; its line sits under the field. */
   elsewhere?: ElsewhereProp
   /** Brief 41 (F1.7): the repo's pick changed elsewhere; its line sits under the repo field (40 F.13). */
   hfElsewhere?: ElsewhereProp
+  /** Brief 49: ids the file combobox describes itself with beyond the above,
+   *  the host's own lines (the page's notice and changed text) last. */
+  fileDescribed?: string
 }) {
   const { ids } = ctl
   const describes = (
@@ -920,7 +924,14 @@ export function ModelSourceFields({
             // options keep the focus, so a click on one is no blur.
             ctl.setListOpen(false)
           }}
-          {...describes(ids.file, errors.model, fileNote, elsewhere?.id)}
+          {...describes(
+            ids.file,
+            errors.model,
+            fileNote,
+            [elsewhere?.id, fileDescribed]
+              .filter((id) => id !== undefined)
+              .join(' ') || undefined,
+          )}
         />
         <FileBrowse ctl={ctl} kind={ctl.kind} label={fileLabel} />
       </CreateField>
@@ -930,9 +941,7 @@ export function ModelSourceFields({
             id={ids.hf}
             label={hfLabel}
             words={hfWords}
-            hint={
-              about ? (hfHint ?? t('model-profile-hf-repo-hint')) : undefined
-            }
+            hint={about ? hfHint : undefined}
             error={errors.hf}
             hidden={source !== 'hf'}
             after={

@@ -138,18 +138,13 @@ STATE = {
     # The Hugging Face listing of the New model profile form (brief 33 E3): `refused`
     # answers the repo as not shown (the state `hf-repo-refused` of check.js).
     "hffiles": "ok",
-    # Brief 40 (19c-Fa, the states `model-profile-repo-*` of check.js): `main=repo`
-    # makes the model profile's main model the Hugging Face repo `HF_REPO` (no
-    # `model`, no `mmproj`), so both optional pickers offer From the model's repo
-    # and the page reads the listing's `projectors`. `projector=empty` answers no
-    # projector; `projector=urlkept` saves a `mmproj-url` the listing lacks,
-    # `projector=url` one it has (40 F.4a); `main=file&projector=none` drops the
-    # file main model's `mmproj` (a repo typed in the edit).
+    # Brief 49 (CM7e, the state `model-profile-download-held` of check.js):
+    # `main=repo` holds the main model's download `hf-repo` (no `model`, no
+    # `mmproj`), `projector=url` the projector's `mmproj-url` alone, and
+    # `draft=repo` the draft's `hf-repo-draft` alone (the two switches of the
+    # held download; `draft=file` is the default).
     "main": "file",
     "projector": "rows",
-    # Brief 40 (19c-Fb, the states `model-profile-repo-draft*` of check.js):
-    # with `main=repo`, `draft=repo` saves the draft as the repo's MTP drafter
-    # (hf-repo-draft, model-draft, spec-type), `draft=unfiled` the repo alone;
     # `draftput=<key>` answers a model profile save 422 with that key, field
     # `model-draft` (`hf-repo-draft` for draft-needs-file).
     "draft": "file",
@@ -1370,8 +1365,6 @@ class Handler(SimpleHTTPRequestHandler):
             # Brief 33 E3 (the state `hf-repo-refused`): the repo is not shown.
             if STATE["hffiles"] == "refused":
                 return self.json(404, {"key": "hf-repo-unavailable", "args": [HF_REPO]})
-            if STATE["projector"] == "empty":
-                return self.json(200, dict(HF_FILES, projectors=[]))
             if STATE["draftlist"] == "none-drafters":
                 return self.json(200, dict(HF_FILES, drafters=[]))
             return self.json(200, HF_FILES)
@@ -1412,39 +1405,28 @@ class Handler(SimpleHTTPRequestHandler):
                     values["override-tensor"] = OT_RULES
                     doc["values"] = values
                 if STATE["main"] == "repo":
-                    # Brief 40: the main model from the repo, its own projector.
+                    # Brief 49 (CM7e): a held download, the main model's hf-repo and
+                    # no file of its own (the page offers no Hugging Face choice).
                     values = {
                         k: v
                         for k, v in doc["values"].items()
                         if k not in ("model", "mmproj")
                     }
                     values["hf-repo"] = f"{HF_REPO}:Q4_K_M"
-                    if STATE["projector"] == "urlkept":
-                        values["mmproj-url"] = (
-                            f"https://huggingface.co/{HF_REPO}/resolve/main/old/mmproj-Q8_0.gguf"
-                        )
                     doc["values"] = values
-                if STATE["main"] == "repo" and STATE["draft"] == "plainrow":
-                    # 46.10 (19e-A): a saved plain model of the repo, not a drafter.
-                    values = dict(doc["values"])
-                    values["hf-repo-draft"] = HF_REPO
-                    values["model-draft"] = "gemma-3-1b-it-Q3_K_S.gguf"
-                    doc["values"] = values
-                if STATE["main"] == "repo" and STATE["draft"] in ("repo", "unfiled"):
-                    # 40 F.10: the draft from the main model's own repo.
+                if STATE["main"] == "repo" and STATE["draft"] == "repo":
+                    # Brief 49 (CM7e): a held draft download, hf-repo-draft alone.
                     values = {
                         k: v for k, v in doc["values"].items() if k != "model-draft"
                     }
                     values["hf-repo-draft"] = HF_REPO
-                    if STATE["draft"] == "repo":
-                        values["model-draft"] = HF_FILES["drafters"][0]["file"]
-                        values["spec-type"] = "draft-mtp"
                     doc["values"] = values
                 if STATE["main"] == "repo" and STATE["projector"] == "url":
-                    # 40 F.4a: a saved URL of a listed projector, its bound path.
-                    values = dict(doc["values"])
+                    # Brief 49 (CM7e): a held projector download, mmproj-url alone.
+                    values = {
+                        k: v for k, v in doc["values"].items() if k != "mmproj"
+                    }
                     values["mmproj-url"] = HF_FILES["projectors"][0]["url"]
-                    values["mmproj"] = "/m/derived/mmproj-BF16.gguf"
                     doc["values"] = values
                 if STATE["main"] == "file" and STATE["projector"] == "none":
                     # 40 F.2 (advice 1): a file main model with no projector,
