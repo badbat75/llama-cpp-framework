@@ -136,7 +136,7 @@ runtime (axum).
 | Route | Answer |
 | --- | --- |
 | `GET /api/version` | `{"version": "<framework version>", "name": "<host name>", "os": {"name": <text|null>, "version": <text|null>, "kernel": <text|null>}}` (e52480d: `name` as `GET /api/node` answers it, `os` read by the bff itself with `pai_core::host::os`, the machine the bff runs on), for a signed-in user; 401 `session-required` with no session, the manager not asked. The read asks the manager nothing and leaves the session's idle deadline where it was |
-| `GET /api/instances` | `[{"id": "<id>", "label": "<text>|null", "engine": "llama.cpp", "serverProfile": "<profile>|null", "state": "<state>", "port": <n>, "tags": [<text>, ...], "instanceTags": [<text>, ...], "boot": <bool>, "removable": <bool>, "instanceProfile": "<profile>|null", "hostname": "<host>|null", "converged": <bool>, "reason": {"key", "args"}|null, "warning": {"key", "args"}|null, "pendingRestart": <bool>}]` from `private-ai-manager`, for a signed-in user; 401 `session-required` with no session, the manager not connected to. The session gates the read and is not its principal: the list, the states, the server profiles, the ports, the tags, the labels and the start-at-boot flag are what the manager answers of the bff's own account, and the idle deadline stays where it was, the page polling this read ([below](#the-instances-from-the-manager)) |
+| `GET /api/instances` | `[{"id": "<id>", "label": "<text>|null", "engine": "llama.cpp", "serverProfile": "<profile>|null", "state": "<state>", "port": <n>, "tags": [<text>, ...], "instanceTags": [<text>, ...], "boot": <bool>, "removable": <bool>, "instanceProfile": "<profile>|null", "hostname": "<host>|null", "converged": <bool>, "reason": {"key", "args"}|null, "pendingRestart": <bool>}]` from `private-ai-manager`, for a signed-in user; 401 `session-required` with no session, the manager not connected to. The session gates the read and is not its principal: the list, the states, the server profiles, the ports, the tags, the labels and the start-at-boot flag are what the manager answers of the bff's own account, and the idle deadline stays where it was, the page polling this read ([below](#the-instances-from-the-manager)) |
 | `POST /api/instances` | `{"engine", "instanceProfile"}` in, both strings, and an optional `label` (text): 201 `{"id", "port"}` with the id the manager drew and the port it picked from the range, once the manager wrote the instance, for a signed-in user, as that user, under the write's 15 s. An optional `id` must be a string when present and is never checked or sent: no id of the body reaches the manager. A body that is not those strings, and a body that still names `serverProfile`, are 400 `instance-malformed`, the manager not connected to; every rule of the instance itself is the manager's and keeps its key ([below](#creating-and-removing-an-instance)) |
 | `DELETE /api/instances/{id}` | 204 with no body once the manager took the instance away, for a signed-in user, as that user, under the write's 15 s: 409 `instance-running` `[display name]` for one that is up and `instance-rekeying` `[display name]` for one the manager is moving (M8), 404 `client-no-instance` for an id the record does not name ([below](#creating-and-removing-an-instance)) |
 | `PUT /api/instances/{id}/profile` | `{"instanceProfile": "<name>"}` in: 200 with the affected answer `{"running", "notConverged"}`, for a signed-in user, as that user, under the write's 15 s: 400 `profile-malformed` for a body that is not that one string, 404 `client-no-instance` for an id the record does not name, 422 `no-instance-profile-named` for a pool with no such section, 409 `stale-revision`, 409 `address-in-use`, 409 `bff-port-in-use` and 409 `gateway-port-in-use` ([below](#the-instances-profile-and-address)) |
@@ -240,7 +240,7 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
 
 | Status | Body | When |
 | --- | --- | --- |
-| 200 | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "converged", "reason", "warning", "pendingRestart"}]` in the manager's order, `[]` when there is none | Every call answered; an instance removed between the calls is left out |
+| 200 | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "converged", "reason", "pendingRestart"}]` in the manager's order, `[]` when there is none | Every call answered; an instance removed between the calls is left out |
 | 401 | `{"key": "session-required", "args": []}` | The request's cookie names no live session: `connect` is never called, no `Set-Cookie` goes out |
 | 503 | `{"key": "client-unavailable", "args": []}` | No manager to reach (none running, macOS), or no full answer within 5 s |
 | 502 | `{"key": "client-not-authorized", "args": []}` | The manager refused a call |
@@ -279,14 +279,12 @@ their `usedBy`, on the same connect as the signed-in user (IP4g: [below](#the-se
   `instances.ini` binds, and the `Hostname` of that section, each `null` when the record carries
   neither, the instance taking its bind from its server profile then. The page reads them, and the two
   writes of [below](#the-instances-profile-and-address) are what change them.
-- **`converged`, `reason`, `warning` and `pendingRestart` are the manager's states of the row**, read off
-  `Instances` (IP4d, 870fa961; `warning` DW4, c6ad4bde): `converged` false goes with a `reason` of `{"key", "args"}`, the
+- **`converged`, `reason` and `pendingRestart` are the manager's states of the row**, read off
+  `Instances` (IP4d, 870fa961): `converged` false goes with a `reason` of `{"key", "args"}`, the
   manager's key of the check the row fails and its args, `pendingRestart` is true when the running
-  instance is not what the render says. `warning` carries the same shape for the manager's derived
-  download warning ([ARCHITECTURE.md](../../ARCHITECTURE.md) "A download the instance cannot write"):
-  today the key `models-dir-not-writable`, its args `[model profile, instance, folder, account]`, and
-  it never refuses a Start. An instance with no `Instances` row is `converged` true, no
-  `reason`, no `warning` and `pendingRestart` false: the four are extra, like the port and the tags.
+  instance is not what the render says. An instance with no `Instances` row is `converged` true, no
+  `reason` and `pendingRestart` false: the three are extra, like the port and the tags. The download
+  warning DW5 added as `warning` is gone since CM8a (6bed1b97).
 - **A new connection per request**, so a manager started after the bff is seen at the next request.
   The connect and the calls run on a blocking thread under one 5 s timeout (`MANAGER_TIMEOUT` in
   `lib.rs`) that covers the connect. The routes that write a file, the server save, the model profile
