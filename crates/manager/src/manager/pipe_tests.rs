@@ -3041,11 +3041,12 @@ fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
     );
 }
 
-/// DW4 8: the row the pipe answers writes the warning as `{key, args}` (the
-/// reason's shape), and as JSON `null` when the instance has none.
+/// CM8 1: the row the pipe answers carries no `warning` key, an instance with no
+/// warning or with one alike (ARCHITECTURE.md "DW1 to DW7 and the dedup key",
+/// point 10).
 #[test]
-fn dw4_8_instance_row_writes_the_warning_or_null() {
-    let mut info = pai_core::client::InstanceInfo {
+fn cm8_1_instance_row_carries_no_warning_key() {
+    let info = pai_core::client::InstanceInfo {
         id: "lab".into(),
         engine: "llama.cpp".into(),
         server_profile: None,
@@ -3059,27 +3060,10 @@ fn dw4_8_instance_row_writes_the_warning_or_null() {
         instance_profile: None,
         hostname: None,
         display: "lab".into(),
-        warning: None,
     };
+    let row = instance_row(&info);
     assert!(
-        instance_row(&info)["warning"].is_null(),
-        "DW4 8: an instance with no warning answers null"
-    );
-    info.warning = Some(pai_core::client::NotConverged {
-        key: "models-dir-not-writable".into(),
-        args: vec![
-            "b2c3d4e5".into(),
-            "lab".into(),
-            "/mnt/models".into(),
-            "private-ai".into(),
-        ],
-    });
-    assert_eq!(
-        instance_row(&info)["warning"],
-        json!({
-            "key": "models-dir-not-writable",
-            "args": ["b2c3d4e5", "lab", "/mnt/models", "private-ai"],
-        }),
-        "DW4 8: the row carries the warning as the reason's key and args"
+        row.get("warning").is_none(),
+        "CM8 1: the row has no `warning` key: {row}"
     );
 }

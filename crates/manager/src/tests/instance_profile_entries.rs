@@ -1256,15 +1256,15 @@ pub(crate) fn ip3b_pool_is_one_file_e2e() {
     );
 }
 
-/// E2E phase: DEDUP. The render of every instance carries `dedup-cache-models
-/// = true` in its `[*]`, also when the pool has no `[*]` of its own: the key is
-/// the manager's, never the pool's (`PLAN.md`, "the duplicate cache model").
-pub(crate) fn dedup_cache_models_e2e() {
+/// E2E phase: CM8. No render's `[*]` carries `dedup-cache-models`, also when
+/// the pool has no `[*]` of its own (ARCHITECTURE.md "DW1 to DW7 and the dedup
+/// key"): no instance sees a cache, so the key has nothing left to hide.
+pub(crate) fn no_dedup_cache_models_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
     let path = seed(dir.path(), &sys, "ctx-size = 1024\n");
-    // The pool with no `[*]` at all: the render must open one for the key.
+    // The pool with no `[*]` at all.
     std::fs::write(
         sys.join(POOL),
         format!("[b2c3d4e5]\nmodel = {path}\ntemp = 0.7\n"),
@@ -1274,12 +1274,12 @@ pub(crate) fn dedup_cache_models_e2e() {
     m.start_up();
     assert!(
         m.render_failures().is_empty(),
-        "DEDUP e2e: the pool without `[*]` renders"
+        "CM8 e2e: the pool without `[*]` renders"
     );
     for id in ["desk", "lab"] {
         let text = std::fs::read_to_string(sys.join(format!("models@{id}.ini")))
-            .unwrap_or_else(|e| panic!("DEDUP e2e: {id} has a render to read: {e}"));
-        let values: Vec<String> = pai_core::ini::parse_sections(&text)
+            .unwrap_or_else(|e| panic!("CM8 e2e: {id} has a render to read: {e}"));
+        let carried: Vec<String> = pai_core::ini::parse_sections(&text)
             .into_iter()
             .filter(|s| s.id == "*")
             .flat_map(|s| {
@@ -1290,10 +1290,9 @@ pub(crate) fn dedup_cache_models_e2e() {
                     .collect::<Vec<_>>()
             })
             .collect();
-        assert_eq!(
-            values,
-            vec!["true".to_string()],
-            "DEDUP e2e: the render of {id} carries `dedup-cache-models = true` once in `[*]`: {text}"
+        assert!(
+            carried.is_empty(),
+            "CM8 e2e: the render of {id} carries no `dedup-cache-models`: {text}"
         );
     }
 }

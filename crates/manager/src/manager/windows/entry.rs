@@ -156,13 +156,6 @@ fn run_manager(report: Report) -> std::io::Result<()> {
             rekeying.rekey_instances();
         });
     }
-    // DW4b: the warnings fill once the service reports running, in a thread
-    // nothing joins: the probe's bound never delays the service's start, and
-    // until the refresh runs the warning list answers empty.
-    let warnings = manager.clone();
-    std::thread::spawn(move || {
-        warnings.refresh_warnings();
-    });
     pipe_server::serve(manager)
 }
 

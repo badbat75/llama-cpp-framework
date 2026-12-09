@@ -1572,7 +1572,6 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
             converged: true,
             reason: None,
             pending_restart: false,
-            warning: None,
             instance_profile: None,
             hostname: None,
             // UL1 STUB fill (UL1b): the fixture's row carries no display.
@@ -3131,7 +3130,6 @@ fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
         converged: true,
         reason: None,
         pending_restart: false,
-        warning: None,
         instance_profile: Some(IP7E_PROFILE.into()),
         hostname: Some(IP7E_HOST.into()),
         display: format!("{id}-label"),
@@ -3233,46 +3231,26 @@ fn ip7e_list_marks_the_instance_that_needs_a_restart() {
     );
 }
 
-/// The download warning DW7 prints under a row: the keyed text of
-/// `models-dir-not-writable` with its four values filled (cli.toml). Pinned
-/// as a literal: the strings file is the production side of the check.
-const DW7_WARNING_TEXT: &str = "Model profile dl1234ab cannot be downloaded by instance ip7ewarn: its account llama cannot write /var/lib/private-ai/models, so the engine cannot fetch the model there. Give llama write access to /var/lib/private-ai/models and start the instance again.";
+/// The download warning DW7 printed under a row before CM8 retired it: the
+/// keyed text of `models-dir-not-writable` with its four values filled
+/// (cli.toml). Pinned as a literal: the strings file is the production side.
+const RETIRED_WARNING_TEXT: &str = "Model profile dl1234ab cannot be downloaded by instance ip7ewarn: its account llama cannot write /var/lib/private-ai/models, so the engine cannot fetch the model there. Give llama write access to /var/lib/private-ai/models and start the instance again.";
 
+/// CM8 1: `pai instance list` prints no download warning line, even for a row
+/// the manager answers with one (ARCHITECTURE.md "DW1 to DW7 and the dedup
+/// key", point 10): no row carries a warning any more.
 #[test]
-fn dw7_list_prints_the_warning_of_a_row() {
-    let mut warned = ip7e_row("ip7ewarn");
-    warned.warning = Some(pai_core::client::NotConverged {
-        key: "models-dir-not-writable".into(),
-        args: vec![
-            "dl1234ab".into(),
-            "ip7ewarn".into(),
-            "/var/lib/private-ai/models".into(),
-            "llama".into(),
-        ],
-    });
+fn cm8_1_list_prints_no_download_warning_line() {
+    let warned = ip7e_row("ip7ewarn");
     let out = ip7d_out(
-        "cli::tests::dw7_list_prints_the_warning_of_a_row",
+        "cli::tests::cm8_1_list_prints_no_download_warning_line",
         move || Ip7dManager::new().with_instances(vec![warned]),
         &["instance", "list"],
     );
     let Some(out) = out else { return };
     assert!(
-        out.contains(DW7_WARNING_TEXT),
-        "the warning of the row is not printed with its args filled:\n{out}"
-    );
-}
-
-#[test]
-fn dw7_list_prints_nothing_extra_for_a_row_without_a_warning() {
-    let out = ip7d_out(
-        "cli::tests::dw7_list_prints_nothing_extra_for_a_row_without_a_warning",
-        move || Ip7dManager::new().with_instances(vec![ip7e_row("ip7eclean")]),
-        &["instance", "list"],
-    );
-    let Some(out) = out else { return };
-    assert!(
-        !out.contains("cannot be downloaded by instance"),
-        "a row with no warning prints a warning text:\n{out}"
+        !out.contains(RETIRED_WARNING_TEXT) && !out.contains("cannot be downloaded by instance"),
+        "CM8 1: the list prints a download warning line:\n{out}"
     );
 }
 

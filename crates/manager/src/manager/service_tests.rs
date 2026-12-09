@@ -3065,23 +3065,19 @@ pub(crate) fn manager_checks_e2e() {
         );
         assert_eq!(
             read("models@default.ini"),
-            Some(crate::tests::with_dedup_block(
-                &pai_core::assign::render_profile(
-                    &flagged(&["a", "b", "c"]),
-                    &entries_text(&e_split),
-                    "default",
-                )
+            Some(pai_core::assign::render_profile(
+                &flagged(&["a", "b", "c"]),
+                &entries_text(&e_split),
+                "default",
             )),
             "default's render holds the one preset it is told"
         );
         assert_eq!(
             read("models@lan-2.ini"),
-            Some(crate::tests::with_dedup_block(
-                &pai_core::assign::render_profile(
-                    &flagged(&["a", "b", "c"]),
-                    &entries_text(&e_split),
-                    "lan-2",
-                )
+            Some(pai_core::assign::render_profile(
+                &flagged(&["a", "b", "c"]),
+                &entries_text(&e_split),
+                "lan-2",
             )),
             "lan-2's render holds every preset of the pool"
         );
@@ -8433,12 +8429,7 @@ pub(crate) fn manager_instance_crud_e2e() {
         );
         assert_eq!(
             text_of("models@newone.ini"),
-            // The pool's `[*]` gains the manager's key after its own line.
-            pai_core::assign::render(POOL, "", None).replacen(
-                "on = true\n",
-                "on = true\ndedup-cache-models = true\n",
-                1
-            ),
+            pai_core::assign::render(POOL, "", None),
             "the render is the manager's own, of the pool with the new instance \
              assigned nothing"
         );
@@ -10028,11 +10019,7 @@ pub(crate) fn manager_render_failure_e2e() {
     }
     assert_eq!(
         read("models@lan-3.ini"),
-        Some(crate::tests::with_dedup_block(&render(
-            &pool,
-            "",
-            Some(section("lan-3").as_str())
-        ))),
+        Some(render(&pool, "", Some(section("lan-3").as_str()))),
         "every instance rendered, before anything is broken"
     );
 
@@ -10064,11 +10051,7 @@ pub(crate) fn manager_render_failure_e2e() {
     );
     assert_eq!(
         read("models@lan-3.ini"),
-        Some(crate::tests::with_dedup_block(&render(
-            &hand,
-            "",
-            Some(section("lan-3").as_str())
-        ))),
+        Some(render(&hand, "", Some(section("lan-3").as_str()))),
         "lan-3, after both failures in id order, holds the pool on disk"
     );
     for id in ["default", "lan-2"] {
@@ -10130,11 +10113,7 @@ pub(crate) fn manager_render_failure_e2e() {
     );
     assert_eq!(
         read("models@lan-3.ini"),
-        Some(crate::tests::with_dedup_block(&render(
-            &written,
-            "",
-            Some(section("lan-3").as_str())
-        ))),
+        Some(render(&written, "", Some(section("lan-3").as_str()))),
         "the write's render runs past both failures"
     );
 
@@ -10157,11 +10136,7 @@ pub(crate) fn manager_render_failure_e2e() {
     );
     assert_eq!(
         read("models@default.ini"),
-        Some(crate::tests::with_dedup_block(&render(
-            &written,
-            "",
-            Some(section("default").as_str())
-        ))),
+        Some(render(&written, "", Some(section("default").as_str()))),
         "default's render lands once its path is free"
     );
 }
@@ -15461,12 +15436,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
         listing()
             .into_iter()
             .filter(|name| name.starts_with("models@"))
-            .map(|name| {
-                (
-                    name.clone(),
-                    crate::tests::without_dedup_line(bytes_of(&name)),
-                )
-            })
+            .map(|name| (name.clone(), bytes_of(&name)))
             .collect()
     };
 
@@ -15876,7 +15846,7 @@ pub(crate) fn manager_model_profile_delete_e2e() {
              the pool's own header: {gpu_after}"
         );
         assert_eq!(
-            crate::tests::without_dedup_line(bytes_of("models@lan-3.ini")),
+            bytes_of("models@lan-3.ini"),
             plain_before,
             "the render of an instance running a profile that lists nothing keeps its bytes"
         );
@@ -16603,10 +16573,7 @@ pub(crate) fn manager_gt5a_rocm_load_mode_e2e() {
         );
         assert_eq!(
             keys_of(&r, "*"),
-            vec![
-                "dedup-cache-models = true".to_string(),
-                format!("load-mode = {value}"),
-            ],
+            vec![format!("load-mode = {value}"),],
             "GT5a 3: an explicit pool `[*]` value is kept and nothing else is added: {r}"
         );
     }
@@ -16628,10 +16595,9 @@ pub(crate) fn manager_gt5a_rocm_load_mode_e2e() {
         keys_of(&r, "*"),
         vec![
             "ctx-size = 4096".to_string(),
-            "dedup-cache-models = true".to_string(),
             "load-mode = none".to_string(),
         ],
-        "GT5a 9: the pool's `[*]` key is kept and `load-mode = none` and the dedup key are added to it: {r}"
+        "GT5a 9: the pool's `[*]` key is kept and `load-mode = none` is added to it: {r}"
     );
     assert_eq!(
         pai_core::ini::text::section_text(&r, "a"),
@@ -20956,13 +20922,9 @@ pub(crate) fn manager_model_profile_name_e2e() {
                 .expect("render");
         assert_eq!(
             headers(&rendered),
-            // The manager's `[*]` (PLAN.md, "the duplicate cache model") leads the render.
-            std::iter::once("[*]".to_string())
-                .chain(
-                    headers(RENDER)
-                        .iter()
-                        .map(|h| h.replace("[Qwen]", "[Qwen-Fast]")),
-                )
+            headers(RENDER)
+                .iter()
+                .map(|h| h.replace("[Qwen]", "[Qwen-Fast]"))
                 .collect::<Vec<String>>(),
             "only the renamed model's header moves in the render"
         );
@@ -20973,7 +20935,7 @@ pub(crate) fn manager_model_profile_name_e2e() {
                 .expect("lan render");
         assert_eq!(
             headers(&lan),
-            vec!["[*]".to_string(), "[Fast]".to_string()],
+            vec!["[Fast]".to_string()],
             "the instance that does not list the model has no Qwen header"
         );
     }
@@ -23090,18 +23052,15 @@ pub(crate) fn p2_the_last_port_of_the_range_is_proposed_when_the_rest_are_held_e
     );
 }
 
-// ── DEDUP: every render's `[*]` carries `dedup-cache-models = true` ──────────
+// ── CM8: no render carries `dedup-cache-models` ─────────────────────────────
 //
-// PLAN "the duplicate cache model" (user, 2026-12-06). llama-server v1.1.1 lists
-// a profile with `hf-repo` twice (the preset entry and the cache entry its
-// startup scan registers); the preset-only key `dedup-cache-models` hides the
-// duplicate, and in `[*]` it applies to every preset. The manager writes it in
-// the render of every instance, never as a user setting, as `true` (llama.cpp's
-// `common_arg_utils::is_truthy` accepts `true`). Unlike GT5a this is no Linux
-// rule. The pins read the text the wrapper answers, so no data root is needed.
+// ARCHITECTURE.md "DW1 to DW7 and the dedup key" (point 10): no instance sees
+// a cache any more, so the preset-only key that hid the cache's duplicate goes
+// out of every render. The pins read the text the wrapper answers, so no data
+// root is needed.
 
 /// The values of `dedup-cache-models` in the `[*]` section of `text`, key
-/// letter case ignored, in the file's order: exactly one `true` is the rule.
+/// letter case ignored, in the file's order.
 fn dedup_values(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for section in pai_core::ini::parse_sections(text) {
@@ -23116,32 +23075,27 @@ fn dedup_values(text: &str) -> Vec<String> {
     out
 }
 
-/// DEDUP 1: a render whose pool has no `[*]` of its own still gets the key in
-/// a `[*]` section the render opens.
+/// CM8 1: a render of a pool with no `[*]` of its own, through the real render,
+/// opens no `[*]` and writes no dedup key.
 #[test]
-fn dedup_cache_models_1_render_without_global_section_gets_the_key() {
-    let render = "; generated\n\n[b2c3d4e5]\nmodel = /models/a.gguf\ntemp = 0.7\n";
-    let text = super::with_dedup_cache_models(render.to_string());
-    assert_eq!(
-        dedup_values(&text),
-        vec!["true".to_string()],
-        "DEDUP 1: the render's `[*]` carries `dedup-cache-models = true` once: {text}"
-    );
+fn cm8_1_render_without_global_section_gets_no_dedup_key() {
+    let pool = "[b2c3d4e5]\nmodel = /models/a.gguf\ntemp = 0.7\n";
+    let text = render_instance("default", pool, "", "");
     assert!(
-        text.contains("[b2c3d4e5]\nmodel = /models/a.gguf\ntemp = 0.7\n"),
-        "DEDUP 1: the model section is left as it was: {text}"
+        dedup_values(&text).is_empty(),
+        "CM8 1: no render's `[*]` carries `dedup-cache-models`: {text}"
     );
 }
 
-/// DEDUP 2: a pool `[*]` with other keys keeps them, and the key appears once.
+/// CM8 2: a pool `[*]` with other keys renders with its keys and no dedup key,
+/// through the real render.
 #[test]
-fn dedup_cache_models_2_pool_global_section_keeps_its_keys() {
-    let render = "[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
-    let text = super::with_dedup_cache_models(render.to_string());
-    assert_eq!(
-        dedup_values(&text),
-        vec!["true".to_string()],
-        "DEDUP 2: the key appears exactly once in `[*]`: {text}"
+fn cm8_2_pool_global_section_gets_no_dedup_key() {
+    let pool = "[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
+    let text = render_instance("default", pool, "", "");
+    assert!(
+        dedup_values(&text).is_empty(),
+        "CM8 2: the pool's `[*]` holds no `dedup-cache-models`: {text}"
     );
     assert_eq!(
         pai_core::ini::section_keys(&text, "*")
@@ -23149,34 +23103,6 @@ fn dedup_cache_models_2_pool_global_section_keeps_its_keys() {
             .find(|(k, _)| k == "top-p")
             .map(|(_, v)| v),
         Some("0.9".to_string()),
-        "DEDUP 2: the pool's own `[*]` key stays: {text}"
+        "CM8 2: the pool's own `[*]` key stays: {text}"
     );
-}
-
-/// DEDUP 3: a user's own `dedup-cache-models` in the pool does not make a second
-/// line; the manager's `true` wins, as its other forced keys do.
-#[test]
-fn dedup_cache_models_3_users_own_key_is_replaced_not_duplicated() {
-    let render = "[*]\ndedup-cache-models = 0\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
-    let text = super::with_dedup_cache_models(render.to_string());
-    assert_eq!(
-        dedup_values(&text),
-        vec!["true".to_string()],
-        "DEDUP 3: one `dedup-cache-models`, the manager's `true`: {text}"
-    );
-}
-
-/// DEDUP 4: a render that already carries the key is answered unchanged, so a
-/// second render of the same pool does not grow `[*]`.
-#[test]
-fn dedup_cache_models_4_wrapping_twice_keeps_one_line() {
-    let render = "[*]\ntop-p = 0.9\n\n[b2c3d4e5]\nmodel = /models/a.gguf\n";
-    let once = super::with_dedup_cache_models(render.to_string());
-    let twice = super::with_dedup_cache_models(once.clone());
-    assert_eq!(
-        dedup_values(&twice),
-        vec!["true".to_string()],
-        "DEDUP 4: a second pass leaves one key: {twice}"
-    );
-    assert_eq!(twice, once, "DEDUP 4: a second pass changes no byte");
 }

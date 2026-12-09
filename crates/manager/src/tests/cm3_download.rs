@@ -1,6 +1,6 @@
 //! CM3 (ARCHITECTURE.md "An instance serves only its own model profiles", slice
 //! CM3): the manager's download verbs, against a fake download child (the
-//! `DownloadChild` seam, as DW3 fakes `WriteProbe`). Every phase redirects the
+//! `DownloadChild` seam, faked in-process). Every phase redirects the
 //! data root and runs through `isolated` (the `#[test]`s of `mod.rs`).
 //!
 //! On Windows only CM3 9 runs here (the rest are `cfg(not(windows))` in `mod.rs`), so

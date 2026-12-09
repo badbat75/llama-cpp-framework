@@ -857,7 +857,7 @@ async fn version(
 
 /// `GET /api/instances`: `[{"id", "label", "engine", "serverProfile", "state",
 /// "port", "tags", "instanceTags", "boot", "removable", "instanceProfile",
-/// "hostname", "converged", "reason", "warning", "pendingRestart"}]` in the manager's order, to a
+/// "hostname", "converged", "reason", "pendingRestart"}]` in the manager's order, to a
 /// signed-in reader, or
 /// `{"key": <strings key>, "args": []}`, never the manager's detail. The
 /// manager's row of the instance carries the server profile it runs, named as
@@ -876,11 +876,9 @@ async fn version(
 /// running one, whatever its state). `instanceProfile` is
 /// the instance profile the record binds and `hostname` the host of its
 /// section, each `null` when the record carries neither: the instance then takes
-/// its bind from its server profile. `converged`, `reason`, `warning` and
-/// `pendingRestart` are the manager's states of the row: `converged` false goes
-/// with a `reason` of `{"key", "args"}` naming the check the row fails,
-/// `warning` carries the same shape for a download the instance cannot write
-/// (`null` when the row carries none or answers no row), and `pendingRestart` is
+/// its bind from its server profile. `converged`, `reason` and `pendingRestart`
+/// are the manager's states of the row: `converged` false goes with a `reason`
+/// of `{"key", "args"}` naming the check the row fails, and `pendingRestart` is
 /// true when the running instance is not what the render says. With no live
 /// session the answer is 401 `session-required`, the manager is not connected
 /// to, and no `Set-Cookie` goes out. The session gates the read and is not its
@@ -927,9 +925,6 @@ async fn instances(
                     "reason": row
                         .and_then(|row| row.reason.clone())
                         .map(|reason| serde_json::json!({ "key": reason.key, "args": reason.args })),
-                    "warning": row
-                        .and_then(|row| row.warning.clone())
-                        .map(|warning| serde_json::json!({ "key": warning.key, "args": warning.args })),
                     "pendingRestart": row.is_some_and(|row| row.pending_restart),
                 })),
                 Err(ClientError::NoInstance) => {}

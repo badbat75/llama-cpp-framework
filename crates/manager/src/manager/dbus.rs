@@ -602,25 +602,6 @@ where
         .await
     }
 
-    /// `InstanceWarnings`: the derived warning of every instance that has one
-    /// (DW4, ARCHITECTURE.md "A download the instance cannot write"),
-    /// `a(ssas)`, one row `(s id, s warning key, as warning args)` per warned
-    /// instance, the unwarned left out. The sibling method of
-    /// [`Self::instance_states`]: a grown states row would fail the whole
-    /// decode against an older manager, so the warning rides its own method,
-    /// which the client merges into the list by id and reads as no warnings on
-    /// `UnknownMethod`. No `As` form: answered to any caller, as
-    /// `InstanceStates` is.
-    async fn instance_warnings(&self) -> Vec<(String, String, Vec<String>)> {
-        self.core(|m| {
-            m.instances()
-                .into_iter()
-                .filter_map(|i| i.warning.map(|w| (i.id, w.key, w.args)))
-                .collect()
-        })
-        .await
-    }
-
     /// `ServerProfiles`: one row per server profile of the node, `a(ssqass)`,
     /// the last field the id of the instance that runs it (the empty string
     /// when no instance does). Answered to any caller, as the list of instances
@@ -2576,16 +2557,6 @@ pub fn build_manager(
     .with_node_facts(HostNodeFacts::for_node())
     // The framework's own units (the web service and the gateway) over systemd.
     .with_components(SystemdComponents::new(client))
-    // The write probe of a download the instance cannot write (DW3): the
-    // manager's own executable, run as the instance account over the design's
-    // bound. A manager that cannot name its own executable fails closed: the
-    // probe cannot spawn, and every write that adds a download source is
-    // refused.
-    .with_write_probe(super::write_probe::ProbeSpawner::new(
-        std::env::current_exe().unwrap_or_default(),
-        super::service::INSTANCE_GROUP,
-        super::write_probe::PROBE_BOUND,
-    ))
     // CM3: the download child, the manager's own executable run as the
     // instance account with the same privilege drop as the probe, without a
     // bound: a download runs as long as the transfer takes.
@@ -2637,13 +2608,6 @@ pub fn serve() -> zbus::Result<Connection> {
             rekey.rekey_instances();
         });
     }
-    // DW4b: the warnings fill once the name is owned, in a thread nothing
-    // joins: the probe's bound never delays the service's start, and until the
-    // refresh runs the warning list answers empty (`refresh_warnings`).
-    let warnings = core;
-    std::thread::spawn(move || {
-        warnings.refresh_warnings();
-    });
     Ok(connection)
 }
 

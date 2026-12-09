@@ -900,28 +900,6 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                             }
                         }
                     };
-                    // The derived warning of a download the instance cannot
-                    // write (DW4), the reason's shape read the same way: `null`,
-                    // a missing field and a row of an older manager that answers
-                    // none all read no warning.
-                    let warning = match row.get("warning") {
-                        None | Some(Value::Null) => None,
-                        Some(value) => {
-                            let key = value.get("key").and_then(Value::as_str);
-                            let args = value.get("args").and_then(Value::as_array).map(|list| {
-                                list.iter()
-                                    .filter_map(|a| a.as_str().map(str::to_string))
-                                    .collect::<Vec<String>>()
-                            });
-                            match (key, args) {
-                                (Some(key), Some(args)) => Some(NotConverged {
-                                    key: key.to_string(),
-                                    args,
-                                }),
-                                _ => return Err(ClientError::Other(v.to_string())),
-                            }
-                        }
-                    };
                     out.push(InstanceInfo {
                         id,
                         engine,
@@ -950,7 +928,6 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         // no display, the way a row answering no `label` reads
                         // no label.
                         display: text(row, "display").unwrap_or_default(),
-                        warning,
                     })
                 }
                 _ => return Err(ClientError::Other(v.to_string())),

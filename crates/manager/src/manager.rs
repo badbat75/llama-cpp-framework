@@ -26,8 +26,9 @@ pub mod service;
 pub mod vulkan_child;
 // The Windows side's decisions, OS-neutral (the Win32 glue is cfg(windows)).
 pub mod windows;
-// DW2 (ARCHITECTURE.md "A download the instance cannot write"): the probe child
-// `probe-write` and its spawner as the instance account.
+// CM8 (ARCHITECTURE.md "DW1 to DW7 and the dedup key"): the `probe-write`
+// child is retired; the module keeps only the group list the download,
+// removal and adoption children share.
 pub mod write_probe;
 // CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"): the
 // manager's model downloads, the job's placement, profile and origin row.
@@ -65,11 +66,6 @@ pub enum ManagerCommand {
     /// and node info", AN2). A hidden subcommand: the manager runs it, nobody
     /// types it, so the usage text does not name it.
     VulkanProbe,
-    /// `probe-write <dir>...`: the hidden child `write_probe::ProbeSpawner`
-    /// runs as the instance account. It creates and removes a probe file in
-    /// each folder and prints the first refused one on stderr (DW2). Nobody
-    /// types it, so the usage text does not name it.
-    ProbeWrite(Vec<std::path::PathBuf>),
     /// `download-job <repo> <file> <sidecars> <models_dir>`: the hidden child
     /// `download::DownloadSpawner` runs as the instance account (CM3). It
     /// fetches the files and prints its progress and its result on stdout.
@@ -98,8 +94,7 @@ pub enum ArgsError {
     MissingId,
     /// The first argument past a complete command.
     ExtraArgument(String),
-    /// `probe-write`, `download-job`, `remove-files` or `adopt-cache` without
-    /// its arguments.
+    /// `download-job`, `remove-files` or `adopt-cache` without its arguments.
     MissingFolder,
 }
 
@@ -123,14 +118,6 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             return Err(ArgsError::ExtraArgument(arg.clone()));
         }
         return Ok(ManagerCommand::VulkanProbe);
-    }
-    if command == "probe-write" {
-        if rest.is_empty() {
-            return Err(ArgsError::MissingFolder);
-        }
-        return Ok(ManagerCommand::ProbeWrite(
-            rest.iter().map(std::path::PathBuf::from).collect(),
-        ));
     }
     if command == "download-job" {
         let mut args = rest.iter();
@@ -636,18 +623,6 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             // command is the Linux unit's start-post.
             #[cfg(not(target_os = "linux"))]
             return Err((1, strings::t("manager-wait-ready-unavailable")));
-        }
-        // The hidden child `write_probe::ProbeSpawner` spawns (DW2): exit 0
-        // when every folder takes a probe file, else 1 with the first refused
-        // folder on stderr, as its one line.
-        ManagerCommand::ProbeWrite(dirs) => {
-            return Ok(match write_probe::probe_dirs(&dirs) {
-                Ok(()) => 0,
-                Err(refused) => {
-                    eprintln!("{}", refused.display());
-                    1
-                }
-            });
         }
         // The hidden child `download::DownloadSpawner` spawns (CM3): it runs
         // as the instance account, fetches the files and prints its progress

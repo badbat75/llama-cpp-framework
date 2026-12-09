@@ -1270,7 +1270,6 @@ fn v3a_instance(id: &str, label: Option<&str>, port: u16) -> InstanceInfo {
         converged: true,
         reason: None,
         pending_restart: false,
-        warning: None,
         instance_profile: None,
         hostname: None,
         display: label.map_or_else(|| format!("llama.cpp :{port}"), String::from),

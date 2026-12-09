@@ -253,14 +253,6 @@ pub struct InstanceInfo {
     /// draws it from the section; a pipe row of a manager that answers no
     /// `display` reads empty.
     pub display: String,
-    /// The derived warning of a download the instance cannot write (DW4,
-    /// ARCHITECTURE.md, "A download the instance cannot write"): the keyed
-    /// check that says a download source in its render writes to a folder the
-    /// instance account cannot write, with the four values it names, the same
-    /// `{key, args}` shape `reason` carries. `None` for an instance whose
-    /// render holds no such source or whose folders pass; a manager of a
-    /// protocol that answers none of them reads no warning.
-    pub warning: Option<NotConverged>,
 }
 
 /// One instance's not-converged reason: the keyed check that refused to write

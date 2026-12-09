@@ -69,7 +69,7 @@ pub struct ChildResult {
 
 /// The seam of the download child. The production implementation spawns the
 /// hidden `download-job` subcommand as the instance account; a test implements
-/// it in-process (as DW3 fakes `WriteProbe`).
+/// it in-process (as the CM3 tests' fake download child does).
 pub trait DownloadChild: Send + Sync {
     fn run(
         &self,
@@ -254,6 +254,7 @@ fn placed_path_refused(path: &Path) -> ManagerError {
 /// The refusal of a cancel or discard of a job the manager no longer holds
 /// (CM6): the keyed `download-unknown` naming the job, so the bff answers its
 /// 404 rather than a transport failure.
+#[cfg(not(windows))]
 fn unknown_job(job: &str) -> ManagerError {
     ManagerError::Invalid(pai_core::checks::Refusal {
         key: "download-unknown",

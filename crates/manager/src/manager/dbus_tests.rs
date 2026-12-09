@@ -3395,9 +3395,7 @@ pub(crate) fn manager_dbus_model_profiles_e2e() {
             .map(|name| {
                 (
                     name.clone(),
-                    crate::tests::without_dedup_line(
-                        std::fs::read(sys.join(&name)).expect("render"),
-                    ),
+                    std::fs::read(sys.join(&name)).expect("render"),
                 )
             })
             .collect()

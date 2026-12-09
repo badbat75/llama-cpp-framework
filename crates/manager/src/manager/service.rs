@@ -1241,18 +1241,6 @@ pub fn addresses_collide(a: &Binding, b: &Binding) -> bool {
     a.port == b.port && (wildcard(a) || wildcard(b) || a.ips.iter().any(|ip| b.ips.contains(ip)))
 }
 
-/// The default write probe (DW3): every folder answers writable, for a manager
-/// no daemon wires one into (the tests, and the Windows manager, whose own
-/// probe answers the same). The Linux daemon wires
-/// [`super::write_probe::ProbeSpawner`] in (`dbus.rs` `build_manager`).
-struct NoWriteProbe;
-
-impl super::write_probe::WriteProbe for NoWriteProbe {
-    fn check(&self, _dirs: &[std::path::PathBuf]) -> Result<(), Option<std::path::PathBuf>> {
-        Ok(())
-    }
-}
-
 /// The manager: the operations the D-Bus service / named pipe expose. It is
 /// shared by every caller at once: only writes run one at a time.
 pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
@@ -1265,10 +1253,6 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     passwords: Box<dyn PasswordChecker + Send + Sync>,
     /// The GPU totals the memory check of a model profile measure against.
     gpus: Box<dyn GpuTotals + Send + Sync>,
-    /// The write probe of a download the instance cannot write (DW3): asked by
-    /// the writes that add a download source to an instance's render, before
-    /// anything is written.
-    write_probe: Box<dyn super::write_probe::WriteProbe + Send + Sync>,
     /// The node's own facts the node-info read answers (AN3).
     node: Box<dyn NodeFacts + Send + Sync>,
     /// NS2: the framework's own units.
@@ -1312,15 +1296,6 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// against no card (IP3c review 8). Written by the pass, under the `writing`
     /// lock, and read by [`Self::convergence`].
     not_converged: std::sync::Mutex<Vec<(String, pai_core::checks::Refusal)>>,
-    /// DW4 (ARCHITECTURE.md "A download the instance cannot write"): the
-    /// instances whose render holds a download source the write probe refuses
-    /// or cannot answer, in the pass's order, each with the keyed warning it
-    /// carries. Memory only and derived like [`Self::not_converged`]:
-    /// recomputed at the start render, after every write and by
-    /// `Start`/`Restart`, an instance a pass skips keeping its last row, and
-    /// never stored. Written under the `writing` lock, and read by
-    /// [`Self::warning`].
-    warnings: std::sync::Mutex<Vec<(String, pai_core::checks::Refusal)>>,
     /// CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"):
     /// the download child this manager runs its jobs with
     /// ([`super::download::DownloadChild`]); `None` until a daemon wires one
@@ -1360,7 +1335,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             group: Box::new(SystemGroup),
             passwords: Box::new(SystemPasswords),
             gpus: Box::new(NoGpus),
-            write_probe: Box::new(NoWriteProbe),
             node: Box::new(NoNodeFacts),
             components: Box::new(NoComponents),
             action_log: Box::new(NoActionLog),
@@ -1374,7 +1348,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             writing: std::sync::Mutex::new(()),
             rekey_failed: std::sync::atomic::AtomicBool::new(false),
             not_converged: std::sync::Mutex::new(Vec::new()),
-            warnings: std::sync::Mutex::new(Vec::new()),
             gateway_notes: std::sync::Mutex::new(super::gateway::Notes::default()),
             #[cfg(not(windows))]
             download_child: None,
@@ -1408,17 +1381,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`GpuTotals::gpus`] answers, in place of [`NoGpus`].
     pub fn with_gpus(mut self, gpus: impl GpuTotals + Send + Sync + 'static) -> Self {
         self.gpus = Box::new(gpus);
-        self
-    }
-
-    /// This manager asking `probe` whether the instance account can write a
-    /// download's folders, in place of [`NoWriteProbe`]. The daemon wires
-    /// [`super::write_probe::ProbeSpawner`]; a test wires its fake.
-    pub fn with_write_probe(
-        mut self,
-        probe: impl super::write_probe::WriteProbe + Send + Sync + 'static,
-    ) -> Self {
-        self.write_probe = Box::new(probe);
         self
     }
 
@@ -1592,10 +1554,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.rekeying_check(id)?;
             existing_id(id)?;
             has_profiles(id)?;
-            // DW4: the start recomputes the instance's warning, before the
-            // service manager is asked. The warning never refuses a start: a
-            // router serves its other model profiles.
-            self.recompute_warning(id);
             self.service.start(id).map_err(ManagerError::Service)
         };
         let answer = run();
@@ -1632,9 +1590,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             self.rekeying_check(id)?;
             existing_id(id)?;
             has_profiles(id)?;
-            // DW4: the restart recomputes the instance's warning, before the
-            // service manager is asked. The warning never refuses a restart.
-            self.recompute_warning(id);
             self.service.restart(id).map_err(ManagerError::Service)
         };
         let answer = run();
@@ -1850,194 +1805,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         )
     }
 
-    /// DW3 (ARCHITECTURE.md "A download the instance cannot write"): refuses a
-    /// write that ADDS a download source to an instance's render, before
-    /// anything is written. The three texts are the files these writes are, as
-    /// the write leaves them: the models pool, the record, the instance profile
-    /// pool; `None` is the file as it stands on disk. Every instance of
-    /// [`crate::paths::instance_ids`] renders from both states (the render
-    /// today from what is on disk), and a source the new render holds that
-    /// today's lacks is one the write adds: a write that adds none never asks
-    /// the probe, however unwritable the folder is. The probe is asked once
-    /// over the distinct folders of every added source; a refusal names that
-    /// folder, and an answer the probe cannot give (`Err(None)`) refuses too,
-    /// naming the node's models folder (fail closed). The refusal is
-    /// `models-dir-not-writable` with [model profile, instance, folder,
-    /// account], the first added source in id order whose folder was refused.
-    fn check_download_sources(
-        &self,
-        pool: Option<&str>,
-        record: Option<&str>,
-        profiles: Option<&str>,
-    ) -> Result<(), pai_core::checks::Refusal> {
-        let (disk_record, disk_profiles, assignments) = assignment_files();
-        let disk_pool = engine_file_text("models.ini");
-        let off = engine_file_text(MODELS_DISABLED_FILE);
-        let pool = pool.unwrap_or(disk_pool.as_str());
-        let record = record.unwrap_or(disk_record.as_str());
-        let profiles = profiles.unwrap_or(disk_profiles.as_str());
-        let names = format!("{pool}\n{off}");
-        // One entry per source the write adds, in id order then render order:
-        // the instance, the (model profile, key, value), and the folder the
-        // source's first download writes to.
-        let models_dir = std::path::PathBuf::from(self.models_dir());
-        let mut added: Vec<(String, (String, String, String), std::path::PathBuf)> = Vec::new();
-        for id in crate::paths::instance_ids() {
-            let was = download_sources(&render_of(&id, &disk_pool, &off));
-            let assignment = assignment_text(record, profiles, &assignments, &id);
-            let next = pai_core::assign::render(pool, &off, assignment.as_deref());
-            for source in download_sources(&next) {
-                if !was.contains(&source) {
-                    let folder = download_source_folder(&source, &models_dir);
-                    added.push((id.clone(), source, folder));
-                }
-            }
-        }
-        if added.is_empty() {
-            return Ok(());
-        }
-        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-        for (_, _, folder) in &added {
-            if !dirs.contains(folder) {
-                dirs.push(folder.clone());
-            }
-        }
-        let (folder, at) = match self.write_probe.check(&dirs) {
-            Ok(()) => return Ok(()),
-            Err(Some(dir)) => {
-                let at = added
-                    .iter()
-                    .position(|(_, _, folder)| *folder == dir)
-                    .unwrap_or(0);
-                (dir, at)
-            }
-            // Fail closed: a probe that cannot answer refuses on the node's own
-            // models folder.
-            Err(None) => (models_dir, 0),
-        };
-        let (id, (profile, _, _), _) = &added[at];
-        Err(pai_core::checks::Refusal {
-            key: "models-dir-not-writable",
-            values: vec![
-                model_label(&names, profile),
-                id.clone(),
-                folder.display().to_string(),
-                // The account the instances run as, the refusal's last value.
-                INSTANCE_GROUP.to_string(),
-            ],
-        })
-    }
-
-    /// DW4 (ARCHITECTURE.md "A download the instance cannot write"): the
-    /// warning of instance `id`, or `None` when it has none: its render holds
-    /// no download source, or the probe passes every folder those sources
-    /// write. An instance whose render holds no download source never asks
-    /// the probe. A refusal names the first source in the render's order whose
-    /// folder was refused, the same `models-dir-not-writable` with
-    /// [model profile, instance, folder, account] a write is refused with; an
-    /// answer the probe cannot give (`Err(None)`) warns too, on the node's
-    /// models folder (fail closed, as the write's refusal does). A render of
-    /// the files as they stand: the pool, the record and the instance profiles.
-    fn download_warning(&self, id: &str) -> Option<pai_core::checks::Refusal> {
-        let record = engine_file_text(INSTANCES_FILE);
-        let names = format!(
-            "{}\n{}",
-            engine_file_text("models.ini"),
-            engine_file_text(MODELS_DISABLED_FILE)
-        );
-        let sources = download_sources(&render_of_id(id, &record));
-        if sources.is_empty() {
-            return None;
-        }
-        let models_dir = std::path::PathBuf::from(self.models_dir());
-        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-        for source in &sources {
-            let folder = download_source_folder(source, &models_dir);
-            if !dirs.contains(&folder) {
-                dirs.push(folder);
-            }
-        }
-        let (folder, at) = match self.write_probe.check(&dirs) {
-            Ok(()) => return None,
-            Err(Some(dir)) => {
-                let at = sources
-                    .iter()
-                    .position(|source| download_source_folder(source, &models_dir) == dir)
-                    .unwrap_or(0);
-                (dir, at)
-            }
-            // Fail closed: a probe that cannot answer warns on the node's own
-            // models folder.
-            Err(None) => (models_dir, 0),
-        };
-        let (profile, _, _) = &sources[at];
-        Some(pai_core::checks::Refusal {
-            key: "models-dir-not-writable",
-            values: vec![
-                model_label(&names, profile),
-                id.to_string(),
-                folder.display().to_string(),
-                // The account the instances run as, the warning's last value.
-                INSTANCE_GROUP.to_string(),
-            ],
-        })
-    }
-
-    /// DW4: recomputes the warning of instance `id` and stores it, setting or
-    /// replacing the row when the probe refuses and taking it away when it
-    /// passes. The probe runs outside the [`Self::warnings`] lock, which is
-    /// taken only to store the answer. The caller holds the `writing` lock
-    /// (every write's render pass, `Start`/`Restart` and the warning refresh
-    /// do), so a recompute asks one probe per changed instance that holds a
-    /// download source, each bounded by the probe's timeout, under the
-    /// `writing` lock.
-    fn recompute_warning(&self, id: &str) {
-        let warning = self.download_warning(id);
-        let mut warnings = self.warnings.lock().unwrap_or_else(|e| e.into_inner());
-        warnings.retain(|(row, _)| row != id);
-        if let Some(warning) = warning {
-            warnings.push((id.to_string(), warning));
-        }
-    }
-
-    /// DW4: every instance's warning over, [`Self::recompute_warning`] for each
-    /// id of the record, and the rows of instances the record no longer lists
-    /// dropped. It runs once the bus name is owned (Linux) or the service
-    /// reports running (Windows), in a thread nothing joins: the probe's bound
-    /// never delays the service's start, and until it runs the warning list is
-    /// empty. The `writing` lock is taken here, as every recompute's caller
-    /// holds it.
-    pub(crate) fn refresh_warnings(&self) {
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-        self.refresh_warnings_locked();
-    }
-
-    /// [`Self::refresh_warnings`] under the `writing` lock its caller holds:
-    /// the rows of instances the record no longer lists dropped, then every id
-    /// of the record recomputed.
-    fn refresh_warnings_locked(&self) {
-        let ids = crate::paths::instance_ids();
-        {
-            let mut warnings = self.warnings.lock().unwrap_or_else(|e| e.into_inner());
-            warnings.retain(|(row, _)| ids.contains(row));
-        }
-        for id in &ids {
-            self.recompute_warning(id);
-        }
-    }
-
-    /// DW4: the warning of instance `id`, as [`Self::instances`] reads it: the
-    /// keyed refusal the last pass left for it, read from memory and measured
-    /// nowhere here, like [`Self::convergence`].
-    fn warning(&self, id: &str) -> Option<pai_core::checks::Refusal> {
-        self.warnings
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .find(|(row, _)| row == id)
-            .map(|(_, refusal)| refusal.clone())
-    }
-
     fn check_and_write(
         &self,
         file: &ConfigFile,
@@ -2061,12 +1828,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // refused that key, not the pair's judge.
         if matches!(file, ConfigFile::Models) {
             self.check_projectors(contents)
-                .map_err(ManagerError::Invalid)?;
-        }
-        // DW3: a pool save that puts a download source into an instance's
-        // render meets the probe before a byte is written.
-        if matches!(file, ConfigFile::Models) {
-            self.check_download_sources(Some(contents), None, None)
                 .map_err(ManagerError::Invalid)?;
         }
         if let ConfigFile::ServerProfile(id) = file {
@@ -3478,12 +3239,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     model,
                 ));
             }
-            // The pool the add leaves, and DW3: an entry that brings a download
-            // source into the render of an instance running this profile meets
-            // the probe before a byte is written.
             let next = pai_core::instance_profiles::add_entry(&text, profile, model);
-            self.check_download_sources(None, None, Some(&next))
-                .map_err(ManagerError::Invalid)?;
             // The instances the write touches: the ones running this profile
             // whose pair the write moved off the pair their launch recorded, in
             // the record's own order, beside the instances whose pair the fit
@@ -3708,11 +3464,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             }
             let text =
                 pai_core::ini::text::set_key(&record, instance, INSTANCE_PROFILE_KEY, profile);
-            // DW3: a switch to a profile whose entries bring a download source
-            // into the instance's render meets the probe before the record is
-            // written.
-            self.check_download_sources(None, Some(&text), None)
-                .map_err(ManagerError::Invalid)?;
             // The record carries the instance profile and the address of every
             // instance, so the write re-renders them all: the answer is the
             // states it left (IP3c), read from the pass it ran.
@@ -4231,7 +3982,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // carrying the record's address. Every other instance's pair stands
             // and is left byte for byte; a pair the pass cannot write is the
             // create's own failure.
-            let pass = self.render_all_locked(true);
+            let pass = self.render_all_locked();
             if let Some(err) = self.write_failure(&pass) {
                 return Err(err);
             }
@@ -4495,14 +4246,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         .map(|v| v.trim().to_string())
                         .filter(|v| !v.is_empty()),
                     display: pai_core::ids::instance_display(&record, &section.id),
-                    // The derived warning (DW4): the rows the last pass left in
-                    // memory, like the reason above, measured nowhere here.
-                    warning: self.warning(&section.id).map(|refusal| {
-                        pai_core::client::NotConverged {
-                            key: refusal.key.to_string(),
-                            args: refusal.values,
-                        }
-                    }),
                 }
             })
             .collect();
@@ -4578,11 +4321,9 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// Writes the render of every instance and answers with the instances
     /// whose render did not land, in id order, each with the failure that
-    /// stopped it: empty when every render landed. The warnings answer over the
-    /// render too (DW4b): [`Self::refresh_warnings`] runs after it, so a re-key
-    /// that moved the record's ids or a read after a write answers the warnings
-    /// the files give now. [`Self::rekey_instances`] hands the result to
-    /// [`Self::report_render_failures`], so a render that failed is not silent.
+    /// stopped it: empty when every render landed. [`Self::rekey_instances`]
+    /// hands the result to [`Self::report_render_failures`], so a render that
+    /// failed is not silent.
     ///
     /// Every instance the record lists is rendered, an instance given no model
     /// profile included: its render is the pool's global section and no model
@@ -4590,9 +4331,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// (`ARCHITECTURE.md`, "Instance profiles", the placement and memory
     /// amendment).
     pub fn render_failures(&self) -> Vec<(String, ManagerError)> {
-        let failures = self.render_locked();
-        self.refresh_warnings();
-        failures
+        self.render_locked()
     }
 
     /// The render of every instance under the `writing` lock a write holds, so
@@ -4600,13 +4339,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// disk, its last good pair: sources that grew while the manager was away
     /// keep their bytes and are reported, a pair that stands is skipped, so a
     /// render over a tree that stands writes no byte and asks the GPUs for
-    /// nothing (IP3c, IP2 review D1). The render asks the write probe nothing
-    /// (DW4b): [`Self::render_failures`] answers the warnings over it, and the
-    /// manager's start fills them once the name is owned or the service reports
-    /// running ([`Self::refresh_warnings`]).
+    /// nothing (IP3c, IP2 review D1).
     fn render_locked(&self) -> Vec<(String, ManagerError)> {
         let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-        self.render_all_locked(false)
+        self.render_all_locked()
     }
 
     /// One record per render that did not land, in the action log's own
@@ -4828,9 +4564,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// and the stray `assignments.ini` rule), reporting what did not land, then
     /// write the render of every instance and answer with the ones that did not
     /// land, for the caller to report as it logs (Linux `dbus::serve`, Windows
-    /// `windows::entry`). The start asks the write probe nothing (DW4b): the
-    /// warnings fill once the bus name is owned or the service reports running,
-    /// in a thread nothing joins ([`Self::refresh_warnings`]).
+    /// `windows::entry`).
     pub fn start_up(&self) -> Vec<(String, ManagerError)> {
         let migrated = self.migrate_model();
         self.report_migrations(&migrated);
@@ -5182,9 +4916,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// The render of every instance, taken under the `writing` lock by
     /// [`Self::render_locked`] and by a write: a render is the pool as it
-    /// is on disk, so it belongs with the write that changed it. `warn` decides
-    /// whether an instance whose render changed recomputes its warning: a
-    /// write's pass does (DW4), the start's asks nothing (DW4b). One record
+    /// is on disk, so it belongs with the write that changed it. One record
     /// comes back per instance whose pair did not land, in the record's order:
     /// the fit check that refused it (`ManagerError::Invalid`) or the IO error
     /// that stopped the write; a render that cannot be written does not stop
@@ -5202,7 +4934,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// its bytes and is reported not converged. The pass's keyed refusals are
     /// kept in memory, the rows a read answers until the next pass measures the
     /// tree again (IP3c review 8).
-    fn render_all_locked(&self, warn: bool) -> Vec<(String, ManagerError)> {
+    fn render_all_locked(&self) -> Vec<(String, ManagerError)> {
         let dir = crate::paths::engine_config_dir();
         let on_disk = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
         let io = |e: std::io::Error| ManagerError::Io(e.kind());
@@ -5234,15 +4966,6 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             let same = pair_stands(&id, &pair);
             if migrated && same {
                 continue;
-            }
-            // DW4: the warning of this instance recomputes from the render the
-            // pass gives, when the pass answers warnings (`warn`): a write's
-            // pass does, the start's asks nothing (DW4b). An instance whose
-            // pair stands is skipped above and keeps its last row, so a write
-            // that changes no render of an instance never asks the probe about
-            // it (DW3's rule, kept).
-            if warn {
-                self.recompute_warning(&id);
             }
             // The fit checks of this one instance's pair: a render that does not
             // fit on this instance's cards keeps its bytes, and the instance is
@@ -5405,7 +5128,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// instance's fit checks measure the render against its pair on disk
     /// ([`Self::render_all_locked`]).
     fn render_pass(&self) -> RenderPass {
-        let pass = self.render_all_locked(true);
+        let pass = self.render_all_locked();
         match self.write_failure(&pass) {
             Some(err) => Err(err),
             None => Ok(pass
@@ -7283,14 +7006,12 @@ fn entry_models(profiles: &str, profile: &str) -> Vec<String> {
 /// (`ARCHITECTURE.md`, "Instance profiles", the placement and memory
 /// amendment). The render of a ROCm instance carries the load rule of
 /// `ARCHITECTURE.md` "ROCm instances load models with `load-mode = none`"
-/// (GT5a), added by [`with_rocm_load_mode`]. Every render carries
-/// `dedup-cache-models = true` in `[*]` (PLAN.md, "the duplicate cache model"),
-/// added by [`with_dedup_cache_models`].
+/// (GT5a), added by [`with_rocm_load_mode`].
 fn render_instance(id: &str, pool: &str, profiles: &str, profile: &str) -> String {
-    with_dedup_cache_models(with_rocm_load_mode(
+    with_rocm_load_mode(
         id,
         pai_core::assign::render_profile(pool, profiles, profile),
-    ))
+    )
 }
 
 /// The record is in the new shape: every section of it names its instance
@@ -7474,13 +7195,11 @@ fn server_profile_names() -> Vec<String> {
 /// file answers the instance's section as it stands. The render of a ROCm
 /// instance carries the load rule of `ARCHITECTURE.md` "ROCm instances load
 /// models with `load-mode = none`" (GT5a), added by [`with_rocm_load_mode`].
-/// Every render carries `dedup-cache-models = true` in `[*]` (PLAN.md, "the
-/// duplicate cache model"), added by [`with_dedup_cache_models`].
 fn render_of(id: &str, enabled: &str, disabled: &str) -> String {
-    with_dedup_cache_models(with_rocm_load_mode(
+    with_rocm_load_mode(
         id,
         pai_core::assign::render(enabled, disabled, assignment_of(id).as_deref()),
-    ))
+    )
 }
 
 /// The model list of instance `id`, spelled as `assignments.ini` spells it: a
@@ -7573,32 +7292,6 @@ fn with_rocm_load_mode(id: &str, text: String) -> String {
 #[cfg(not(target_os = "linux"))]
 fn with_rocm_load_mode(_id: &str, text: String) -> String {
     text
-}
-
-/// The render `text` of every instance, with `dedup-cache-models = true` in its
-/// `[*]` section (PLAN.md, "the duplicate cache model"): llama-server lists a
-/// profile with `hf-repo` twice, the preset entry and the HF cache entry its
-/// startup scan registers, and the preset-only key `dedup-cache-models` hides
-/// the duplicate; in `[*]` it applies to every preset. The key is the
-/// manager's, never a user setting: a pool's own value is replaced by it, and a
-/// render that already carries it comes back unchanged, so wrapping twice
-/// changes no byte. A pool with no `[*]` gets one the render opens after its
-/// header line, as [`with_rocm_load_mode`] opens one. Unlike the ROCm load
-/// rule this is no Linux rule: every OS's render carries the key.
-fn with_dedup_cache_models(text: String) -> String {
-    if pai_core::ini::text::section_text(&text, "*").is_some() {
-        return pai_core::ini::text::set_key(&text, "*", "dedup-cache-models", "true");
-    }
-    // The pool has no `[*]`: the render opens one after its header line, in the
-    // render's line ending and with the blank line that separates two sections,
-    // the way [`with_rocm_load_mode`] opens one.
-    let eol = pai_core::ini::detect_eol(&text);
-    let head = text.find('\n').map(|i| i + 1).unwrap_or(text.len());
-    format!(
-        "{}[*]{eol}dedup-cache-models = true{eol}{eol}{}",
-        &text[..head],
-        &text[head..]
-    )
 }
 
 /// Whether the render `text` carries a `load-mode` in its `[*]` section: the
@@ -8080,37 +7773,6 @@ fn missing_model_files(render: &str, cwd: &std::path::Path) -> Vec<(String, Stri
         }
     }
     missing
-}
-
-/// The download sources a render holds (DW3): the (model profile, key, value)
-/// of every section holding a not-blank key of [`pai_core::checks::DOWNLOAD_KEYS`],
-/// in the render's order, the rule [`pai_core::checks::download_targets`] reads.
-fn download_sources(render: &str) -> Vec<(String, String, String)> {
-    let mut out = Vec::new();
-    for section in pai_core::ini::parse_sections(render) {
-        for key in pai_core::checks::DOWNLOAD_KEYS {
-            let Some(value) = section.keys.get(key).filter(|v| !v.trim().is_empty()) else {
-                continue;
-            };
-            out.push((section.id.clone(), key.to_string(), value.clone()));
-        }
-    }
-    out
-}
-
-/// The folder [`pai_core::checks::download_targets`] gives one download source:
-/// the render of its own section alone, so the folder is the one the engine's
-/// first write to that source meets (DW3).
-fn download_source_folder(
-    source: &(String, String, String),
-    models_dir: &std::path::Path,
-) -> std::path::PathBuf {
-    let render = format!("[{}]\n{} = {}\n", source.0, source.1, source.2);
-    pai_core::checks::download_targets(&render, models_dir)
-        .into_iter()
-        .next()
-        .map(|(_, folder)| folder)
-        .unwrap_or_default()
 }
 
 // ── The model profile memory check (ARCHITECTURE.md step 10, item 13) ──────

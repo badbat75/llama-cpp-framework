@@ -137,7 +137,6 @@ fn full_row(
         converged,
         reason,
         pending_restart,
-        warning: None,
         instance_profile: profile.map(str::to_string),
         hostname: hostname.map(str::to_string),
         // UL1 STUB fill (UL1b): the fixture's row carries no display.
@@ -1084,7 +1083,6 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "hostname": "127.0.0.1",
                 "converged": true,
                 "reason": null,
-                "warning": null,
                 "pendingRestart": false
             },
             {
@@ -1102,7 +1100,6 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "hostname": null,
                 "converged": true,
                 "reason": null,
-                "warning": null,
                 "pendingRestart": true
             },
             {
@@ -1120,7 +1117,6 @@ async fn the_rows_answer_the_new_keys_for_the_three_states() {
                 "hostname": null,
                 "converged": false,
                 "reason": { "key": "over-memory", "args": ["alpha1", "2"] },
-                "warning": null,
                 "pendingRestart": false
             }
         ]),

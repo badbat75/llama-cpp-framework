@@ -13,31 +13,6 @@
 //! beside these tests, and the redirect of a phase's child is process-wide.
 use pai_core::isolated::isolated;
 
-/// `text`, a render of a pool with no `[*]`, with the `[*]` section the manager
-/// opens for `dedup-cache-models = true` (PLAN.md, "the duplicate cache model")
-/// after its header line: the expected text of a pin that compares a whole
-/// render with the one `pai_core` writes.
-pub(crate) fn with_dedup_block(text: &str) -> String {
-    let head = text.find('\n').map_or(text.len(), |i| i + 1);
-    format!(
-        "{}[*]\ndedup-cache-models = true\n\n{}",
-        &text[..head],
-        &text[head..]
-    )
-}
-
-/// The bytes of a render with the manager's `dedup-cache-models` line taken
-/// out, the `[*]` section it opened for a pool with none included. A pin that
-/// compares two renders of the manager's own takes both through it, so the
-/// comparison still holds every other byte.
-pub(crate) fn without_dedup_line(bytes: Vec<u8>) -> Vec<u8> {
-    String::from_utf8(bytes)
-        .expect("a render is UTF-8")
-        .replacen("[*]\ndedup-cache-models = true\n\n", "", 1)
-        .replacen("dedup-cache-models = true\n", "", 1)
-        .into_bytes()
-}
-
 // pai-core's D-Bus client against the interface (Linux only).
 #[cfg(target_os = "linux")]
 mod dbus_client;
@@ -76,10 +51,6 @@ mod assignments_lint;
 // record. Every phase redirects the data root, so each runs as an isolated
 // test below.
 mod instance_profile_entries;
-// DW3 (ARCHITECTURE.md "A download the instance cannot write", slice 3): the refusal of a
-// write that adds a download source when the write probe refuses. Every phase redirects the
-// data root, so each runs as an isolated test below.
-mod dw3_write_probe;
 // CM3 (ARCHITECTURE.md "An instance serves only its own model profiles"): the
 // download verbs against a fake child. Every phase redirects the data root, so
 // each runs as an isolated test at the end of this file.
@@ -105,10 +76,6 @@ pub(crate) mod cm5_adopt;
 // isolated test at the end of this file.
 pub(crate) mod cm4_download_keys;
 
-// DW4 (ARCHITECTURE.md, "A download the instance cannot write", slice 4): the
-// warning of an instance whose download source the probe refuses. Each phase
-// redirects the data root, so each runs as an isolated test below.
-mod dw4_warning;
 // K1 (ARCHITECTURE.md "(11) The projector and the draft from the main model's repo", (b)):
 // the manager binds `mmproj-url` to its derived `mmproj` on both model profile write paths.
 // The phase redirects the data root, so it runs as an isolated test below.
@@ -209,148 +176,12 @@ fn manager_model_file_check_e2e() {
     );
 }
 
-#[test]
-fn dw3_1_save_adding_hf_repo_refused_nothing_written() {
-    isolated(
-        "tests::dw3_1_save_adding_hf_repo_refused_nothing_written",
-        dw3_write_probe::dw3_1_save_adding_hf_repo_refused_nothing_written,
-    );
-}
-
-#[test]
-fn dw3_2_save_of_other_profile_with_source_standing_lands() {
-    isolated(
-        "tests::dw3_2_save_of_other_profile_with_source_standing_lands",
-        dw3_write_probe::dw3_2_save_of_other_profile_with_source_standing_lands,
-    );
-}
-
-#[test]
-fn dw3_3_save_adding_hf_repo_is_refused_when_probe_passes() {
-    isolated(
-        "tests::dw3_3_save_adding_hf_repo_is_refused_when_probe_passes",
-        dw3_write_probe::dw3_3_save_adding_hf_repo_is_refused_when_probe_passes,
-    );
-}
-
-#[test]
-fn dw3_4_write_adding_no_source_never_calls_probe() {
-    isolated(
-        "tests::dw3_4_write_adding_no_source_never_calls_probe",
-        dw3_write_probe::dw3_4_write_adding_no_source_never_calls_probe,
-    );
-}
-
-#[test]
-fn dw3_6_entry_add_bringing_hf_repo_refused() {
-    isolated(
-        "tests::dw3_6_entry_add_bringing_hf_repo_refused",
-        dw3_write_probe::dw3_6_entry_add_bringing_hf_repo_refused,
-    );
-}
-
-#[test]
-fn dw3_7_profile_switch_bringing_hf_repo_refused() {
-    isolated(
-        "tests::dw3_7_profile_switch_bringing_hf_repo_refused",
-        dw3_write_probe::dw3_7_profile_switch_bringing_hf_repo_refused,
-    );
-}
-
-#[test]
-fn dw4_1_refused_download_source_reads_the_warning() {
-    isolated(
-        "tests::dw4_1_refused_download_source_reads_the_warning",
-        dw4_warning::dw4_1_refused_download_source_reads_the_warning,
-    );
-}
-
-#[test]
-fn dw4_2_unanswerable_probe_reads_the_warning_on_node_folder() {
-    isolated(
-        "tests::dw4_2_unanswerable_probe_reads_the_warning_on_node_folder",
-        dw4_warning::dw4_2_unanswerable_probe_reads_the_warning_on_node_folder,
-    );
-}
-
-#[test]
-fn dw4_3_instance_without_download_source_reads_none() {
-    isolated(
-        "tests::dw4_3_instance_without_download_source_reads_none",
-        dw4_warning::dw4_3_instance_without_download_source_reads_none,
-    );
-}
-
-#[test]
-fn dw4_5_start_is_not_refused_by_the_warning() {
-    isolated(
-        "tests::dw4_5_start_is_not_refused_by_the_warning",
-        dw4_warning::dw4_5_start_is_not_refused_by_the_warning,
-    );
-}
-
-#[test]
-fn dw4_6_start_after_probe_passes_clears_the_warning() {
-    isolated(
-        "tests::dw4_6_start_after_probe_passes_clears_the_warning",
-        dw4_warning::dw4_6_start_after_probe_passes_clears_the_warning,
-    );
-}
-
 #[cfg(target_os = "linux")]
 #[test]
-fn dw4_7_bus_client_reads_the_warning() {
+fn cm8_1_bus_has_no_instance_warnings() {
     isolated(
-        "tests::dw4_7_bus_client_reads_the_warning",
-        dbus_client::dw4_7_bus_client_reads_the_warning,
-    );
-}
-
-#[test]
-fn dw4b_1_restart_is_not_refused_by_the_warning() {
-    isolated(
-        "tests::dw4b_1_restart_is_not_refused_by_the_warning",
-        dw4_warning::dw4b_1_restart_is_not_refused_by_the_warning,
-    );
-}
-
-#[test]
-fn dw4b_2_restart_clears_the_warning_once_the_probe_passes() {
-    isolated(
-        "tests::dw4b_2_restart_clears_the_warning_once_the_probe_passes",
-        dw4_warning::dw4b_2_restart_clears_the_warning_once_the_probe_passes,
-    );
-}
-
-#[test]
-fn dw4b_3_write_leaving_the_pair_standing_asks_no_probe() {
-    isolated(
-        "tests::dw4b_3_write_leaving_the_pair_standing_asks_no_probe",
-        dw4_warning::dw4b_3_write_leaving_the_pair_standing_asks_no_probe,
-    );
-}
-
-#[test]
-fn dw4b_4_removing_the_download_source_drops_the_warning() {
-    isolated(
-        "tests::dw4b_4_removing_the_download_source_drops_the_warning",
-        dw4_warning::dw4b_4_removing_the_download_source_drops_the_warning,
-    );
-}
-
-#[test]
-fn dw4b_5_start_up_asks_the_probe_nothing() {
-    isolated(
-        "tests::dw4b_5_start_up_asks_the_probe_nothing",
-        dw4_warning::dw4b_5_start_up_asks_the_probe_nothing,
-    );
-}
-
-#[test]
-fn dw4b_6_warning_step_fills_the_warnings_after_start() {
-    isolated(
-        "tests::dw4b_6_warning_step_fills_the_warnings_after_start",
-        dw4_warning::dw4b_6_warning_step_fills_the_warnings_after_start,
+        "tests::cm8_1_bus_has_no_instance_warnings",
+        dbus_client::cm8_1_bus_has_no_instance_warnings,
     );
 }
 
@@ -771,12 +602,11 @@ fn k1_projector_stale_pair_e2e() {
 }
 
 #[test]
-fn dedup_cache_models_e2e() {
-    // ── DEDUP: every render's `[*]` carries `dedup-cache-models = true` ──
-    // (PLAN.md, "the duplicate cache model": the manager's key, never the user's.)
+fn no_dedup_cache_models_e2e() {
+    // ── CM8: no render's `[*]` carries `dedup-cache-models` ──────────────────
     isolated(
-        "tests::dedup_cache_models_e2e",
-        instance_profile_entries::dedup_cache_models_e2e,
+        "tests::no_dedup_cache_models_e2e",
+        instance_profile_entries::no_dedup_cache_models_e2e,
     );
 }
 
