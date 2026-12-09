@@ -99,7 +99,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
 the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: on this node the instances' ports (39740683 from 8581 to 23620, the stopped `e3c2f44b` from 8580 to 23621: the user's
 commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); a later polish (brief 35's review): the profile switch's `bff-port-in-use` and `gateway-port-in-use` could name the port
-and point to the Address section; the web test `DownloadRefusal44b` 44b.5 failed once in a loaded full run and passed alone (2026-12-09), so it may wait on a fixed tick like the files 13e fixed; brief 53's design advice for a later polish: `.field-elsewhere { margin: 0 }` so the clash line sits 8 px from the box above and from its button everywhere, and `.radio-list` padded only at the top
+and point to the Address section; brief 53's design advice for a later polish: `.field-elsewhere { margin: 0 }` so the clash line sits 8 px from the box above and from its button everywhere, and `.radio-list` padded only at the top
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
 

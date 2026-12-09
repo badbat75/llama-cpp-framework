@@ -143,10 +143,12 @@ test('44b.1: a model profile save the manager refuses with models-dir-not-writab
     name: cardHeadings()[0]!,
   })
   fireEvent.change(
-    within(main).getByRole('combobox', { name: en('model-profile-pooling') }),
+    await within(main).findByRole('combobox', {
+      name: en('model-profile-pooling'),
+    }),
     { target: { value: 'rank' } },
   )
-  press(within(main).getByRole('button', { name: en('save-button') }))
+  press(await within(main).findByRole('button', { name: en('save-button') }))
   await waitFor(() =>
     expect(
       bff.calls.filter((c) => c.method === 'PUT' && c.path === MODEL_PUT),
@@ -211,7 +213,7 @@ test('44b.2: a model profile create from a file the manager refuses with models-
     within(form).getByRole('textbox', { name: en('model-profile-name') }),
     'New-Model',
   )
-  const box = within(form).getByRole('combobox', {
+  const box = await within(form).findByRole('combobox', {
     name: en('model-profile-model-file'),
   })
   await waitFor(() =>
@@ -219,7 +221,7 @@ test('44b.2: a model profile create from a file the manager refuses with models-
   )
   fireEvent.keyDown(box, { key: 'ArrowDown', code: 'ArrowDown' })
   fireEvent.keyDown(box, { key: 'Enter', code: 'Enter' })
-  press(within(form).getByRole('button', { name: en('create-button') }))
+  press(await within(form).findByRole('button', { name: en('create-button') }))
   await waitFor(() => expect(bff.to('POST', CREATE)).toHaveLength(1))
   await expectAlert(main, words(MODEL))
   expect(invalidFields(form), 'no field of the form marked invalid').toBe(0)
@@ -238,10 +240,12 @@ test('44b.3: a model profile copy the manager refuses with models-dir-not-writab
   )
   press(within(form).getByRole('radio', { name: en('model-source-copy') }))
   fireEvent.change(
-    within(form).getByRole('combobox', { name: en('model-profile-copy-from') }),
+    await within(form).findByRole('combobox', {
+      name: en('model-profile-copy-from'),
+    }),
     { target: { value: 'Old-Coder' } },
   )
-  press(within(form).getByRole('button', { name: en('create-button') }))
+  press(await within(form).findByRole('button', { name: en('create-button') }))
   await waitFor(() => expect(bff.to('POST', CREATE)).toHaveLength(1))
   await expectAlert(main, words(MODEL))
   expect(invalidFields(form), 'no field of the form marked invalid').toBe(0)
@@ -302,14 +306,17 @@ test('44b.4: an instance profile entry add the manager refuses with models-dir-n
   const form = await within(main).findByRole('form', {
     name: en('instance-profile-models-add-title'),
   })
-  fireEvent.change(
-    within(form).getByRole('combobox', {
-      name: en('instance-profile-models-add-label'),
-    }),
-    { target: { value: 'gemma-3-12b-it' } },
+  const addBox = await within(form).findByRole('combobox', {
+    name: en('instance-profile-models-add-label'),
+  })
+  await waitFor(() =>
+    expect(
+      addBox.querySelectorAll('option[value="gemma-3-12b-it"]').length,
+    ).toBe(1),
   )
+  fireEvent.change(addBox, { target: { value: 'gemma-3-12b-it' } })
   press(
-    within(form).getByRole('button', {
+    await within(form).findByRole('button', {
       name: en('instance-profile-models-add-button'),
     }),
   )
@@ -343,14 +350,15 @@ test('44b.5: an instance profile switch the manager refuses with models-dir-not-
     name: en('instance-profile-title'),
   })
   const section = heading.closest('section') as HTMLElement
-  fireEvent.change(
-    within(section).getByRole('combobox', {
-      name: en('instance-profile-switch-label'),
-    }),
-    { target: { value: 'edge' } },
+  const switchBox = await within(section).findByRole('combobox', {
+    name: en('instance-profile-switch-label'),
+  })
+  await waitFor(() =>
+    expect(switchBox.querySelectorAll('option[value="edge"]').length).toBe(1),
   )
+  fireEvent.change(switchBox, { target: { value: 'edge' } })
   press(
-    within(section).getByRole('button', {
+    await within(section).findByRole('button', {
       name: en('instance-profile-switch'),
     }),
   )

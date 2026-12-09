@@ -152,7 +152,7 @@ the isolated e2e phases, `PAI_TEST_ISOLATED_BOUND_MS`) is in `crates/README.md` 
   brief names without words are read from `en_US.json` itself, with a `KEYS` list test naming the missing.
 - Run the whole suite once after changing the shared fake. Keep a shared route's DEFAULT the shape pages read
   TODAY; let the slice's suites carry the new shape.
-- Settle before asserting: `findBy*` after any navigation, `arrived` for focus/title, `quiet` before a call
+- Settle before asserting: `findBy*` after any navigation, `arrived` for focus/title, `quiet` before a call; before `fireEvent.change` on a select, `waitFor` its `<option value=...>` (jsdom drops an unmatched value silently)
   count (real timers only), every async element before a `tabbable(main)` snapshot. A file whose reds are
   missing elements uses `vi.useFakeTimers({ shouldAdvanceTime: true })`.
 - Fan-outs to sweep and name in the report: a new focusable control moves every tab-order list (grep the
