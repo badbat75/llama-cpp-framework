@@ -5248,3 +5248,160 @@ async fn ng10_an_ngram_change_with_no_drafter_reads_no_hf_and_saves() {
     let want = base.replace("spec-type = ngram-mod\r\n", "spec-type = ngram-simple\r\n");
     assert_eq!(app.app.file_text(MODELS).as_deref(), Some(want.as_str()));
 }
+
+/// CM7h-a (brief 51 section 1): `FILE_ON` with a held `model-url` and `docker-repo`
+/// in `[alpha]`, the two keys the web page removes with `null`.
+const FILE_ON_HELD_SOURCE: &str = "\
+; The presets llama-server is offered (--models-preset).\r\n\
+[alpha]\r\n\
+model = C:\\Models\\alpha.gguf\r\n\
+model-url = https://example.invalid/alpha.gguf\r\n\
+docker-repo = ai/alpha:latest\r\n\
+ctx-size = 4096 ; the context the page shows\r\n\
+n-gpu-layers = 99\r\n\
+\r\n\
+[Qwen]\r\n\
+model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
+load-on-startup = 1\r\n\
+temp = 0.7\r\n\
+";
+
+/// CM7h-a (brief 51 section 1): `FILE_ON_HELD_SOURCE` with the `model-url` line
+/// removed, every other line as it was.
+const ON_NO_URL: &str = "\
+; The presets llama-server is offered (--models-preset).\r\n\
+[alpha]\r\n\
+model = C:\\Models\\alpha.gguf\r\n\
+docker-repo = ai/alpha:latest\r\n\
+ctx-size = 4096 ; the context the page shows\r\n\
+n-gpu-layers = 99\r\n\
+\r\n\
+[Qwen]\r\n\
+model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
+load-on-startup = 1\r\n\
+temp = 0.7\r\n\
+";
+
+/// CM7h-a (brief 51 section 1): `FILE_ON_HELD_SOURCE` with the `docker-repo` line
+/// removed, every other line as it was.
+const ON_NO_DOCKER: &str = "\
+; The presets llama-server is offered (--models-preset).\r\n\
+[alpha]\r\n\
+model = C:\\Models\\alpha.gguf\r\n\
+model-url = https://example.invalid/alpha.gguf\r\n\
+ctx-size = 4096 ; the context the page shows\r\n\
+n-gpu-layers = 99\r\n\
+\r\n\
+[Qwen]\r\n\
+model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
+load-on-startup = 1\r\n\
+temp = 0.7\r\n\
+";
+
+/// CM7h-a: a `null` for `model-url` in the save body is the removal the page sends:
+/// 2xx, and the section the manager writes has no `model-url` line.
+#[tokio::test]
+async fn cm7h_a_null_model_url_removes_the_key_and_is_saved() {
+    let app = app_holding(FILE_ON_HELD_SOURCE, FILE_OFF);
+    let revision = rev(MODELS, FILE_ON_HELD_SOURCE, ALPHA);
+    let rep = app
+        .save_on_revision(
+            ALPHA,
+            &revision,
+            json!({ "model": "C:\\Models\\alpha.gguf", "model-url": Value::Null }),
+        )
+        .await;
+    rep.assert_saved(&rev(MODELS, ON_NO_URL, ALPHA), &[], &[]);
+    let text = app.file_text(MODELS).expect("models.ini");
+    assert!(
+        !section_of(&text, ALPHA).contains("model-url"),
+        "the section holds no model-url after the save: {text:?}"
+    );
+    assert!(
+        section_of(&text, ALPHA).contains("docker-repo = ai/alpha:latest"),
+        "the other held key is not touched: {text:?}"
+    );
+}
+
+/// CM7h-a: the same for `docker-repo`, the one key of the pair that goes with it.
+#[tokio::test]
+async fn cm7h_a_null_docker_repo_removes_the_key_and_is_saved() {
+    let app = app_holding(FILE_ON_HELD_SOURCE, FILE_OFF);
+    let revision = rev(MODELS, FILE_ON_HELD_SOURCE, ALPHA);
+    let rep = app
+        .save_on_revision(
+            ALPHA,
+            &revision,
+            json!({ "model": "C:\\Models\\alpha.gguf", "docker-repo": Value::Null }),
+        )
+        .await;
+    rep.assert_saved(&rev(MODELS, ON_NO_DOCKER, ALPHA), &[], &[]);
+    let text = app.file_text(MODELS).expect("models.ini");
+    assert!(
+        !section_of(&text, ALPHA).contains("docker-repo"),
+        "the section holds no docker-repo after the save: {text:?}"
+    );
+    assert!(
+        section_of(&text, ALPHA).contains("model-url = https://example.invalid/alpha.gguf"),
+        "the other held key is not touched: {text:?}"
+    );
+}
+
+/// CM7h-a failure path: a string for either removal key is no removal, so it stays
+/// 400 and reaches no manager. Day-one green: the bff refuses every key outside the list.
+#[tokio::test]
+async fn cm7h_a_a_string_for_model_url_or_docker_repo_is_400_and_reaches_no_manager() {
+    let app = app_holding(FILE_ON_HELD_SOURCE, FILE_OFF);
+    let revision = rev(MODELS, FILE_ON_HELD_SOURCE, ALPHA);
+    for (key, value) in [
+        ("model-url", "https://x"),
+        ("docker-repo", "ai/alpha:latest"),
+    ] {
+        let rep = app
+            .save_on_revision(ALPHA, &revision, json!({ key: value }))
+            .await;
+        rep.assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed");
+    }
+    // Neither a string nor `null` for either key: each is malformed too.
+    for key in ["model-url", "docker-repo"] {
+        for value in [json!(["x"]), json!(1), json!(true), json!({})] {
+            let rep = app
+                .save_on_revision(ALPHA, &revision, json!({ key: value }))
+                .await;
+            rep.assert_error(StatusCode::BAD_REQUEST, "model-profiles-malformed");
+        }
+    }
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
+    assert!(app.no_write_asked(), "nothing written");
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(FILE_ON_HELD_SOURCE));
+}
+
+/// CM7h-a guard: a section that holds only `model-url`, with no `model` in the body
+/// or the section: the removal leaves no source, so the save is refused with
+/// `model-profile-bad-source` and the file is unchanged. Day-one green on today's code.
+#[tokio::test]
+async fn cm7h_a_removing_the_only_source_is_refused_bad_source_and_writes_nothing() {
+    let file = "\
+; The presets llama-server is offered (--models-preset).\r\n\
+[alpha]\r\n\
+model-url = https://example.invalid/alpha.gguf\r\n\
+ctx-size = 4096 ; the context the page shows\r\n\
+\r\n\
+[Qwen]\r\n\
+model = /models/Qwen3.8-27B-Q8_0.gguf\r\n\
+load-on-startup = 1\r\n\
+temp = 0.7\r\n\
+";
+    let app = app_holding(file, FILE_OFF);
+    let revision = rev(MODELS, file, ALPHA);
+    let rep = app
+        .save_on_revision(ALPHA, &revision, json!({ "model-url": Value::Null }))
+        .await;
+    assert_eq!(rep.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", rep.body);
+    assert_eq!(
+        rep.json(),
+        json!({ "key": "model-profile-bad-source", "args": ["alpha"], "field": "model" }),
+    );
+    assert!(app.no_write_asked(), "nothing written: {:?}", app.writes());
+    assert_eq!(app.file_text(MODELS).as_deref(), Some(file));
+}

@@ -1951,15 +1951,21 @@ pub(crate) fn body_to_text(body: &[u8], file_text: &str, id: &str) -> ModelProfi
     }
 }
 
+/// The two keys the save takes with a JSON null only, the null removing the key
+/// from the file: a value of any other kind for one of them is a 400. They stay
+/// out of `checks::WEB_MODEL_PROFILE_KEYS`, the list `pai-core` pins.
+const NULL_ONLY_KEYS: [&str; 2] = ["model-url", "docker-repo"];
+
 /// The body of `PUT /api/profiles/model/{id}`, read and checked, the file it edits
 /// looked at nowhere: the revision it carries and its edits, sorted by key
 /// ([`Edits`]) whatever the order the body's `values` map came in.
 ///
 /// Every key of `values` must be in `checks::WEB_MODEL_PROFILE_KEYS` (the list lives in
 /// `pai-core`, pinned against `pai-app` `model_profiles::render_section`; this crate
-/// keeps no copy of it), matched in the exact spelling of the list: a key in
-/// another letter case is as unknown as a name no reader knows, because
-/// llama-server knows a key only in its own case. Every set value is a string
+/// keeps no copy of it) or one of [`NULL_ONLY_KEYS`], matched in the exact spelling
+/// of the lists: a key in another letter case is as unknown as a name no reader
+/// knows, because llama-server knows a key only in its own case. A
+/// [`NULL_ONLY_KEYS`] key takes a JSON null and nothing else. Every set value is a string
 /// that is not empty after trimming spaces and tabs, holds no control character
 /// other than a tab, and starts and ends with a space the reader keeps: the
 /// parser (`pai_core::ini`) reads a value with `str::trim`, which knows every
@@ -1982,10 +1988,10 @@ fn parse_body(body: &Value) -> Result<(String, Edits), BodyError> {
         return Err(BodyError::Malformed);
     };
     // The keys first: one name the web may not write refuses the whole body.
-    if !values
-        .keys()
-        .all(|key| checks::WEB_MODEL_PROFILE_KEYS.contains(&key.as_str()))
-    {
+    if !values.keys().all(|key| {
+        checks::WEB_MODEL_PROFILE_KEYS.contains(&key.as_str())
+            || NULL_ONLY_KEYS.contains(&key.as_str())
+    }) {
         return Err(BodyError::Malformed);
     }
     // The values, read in full before one byte is written: a string is the text
@@ -1995,6 +2001,11 @@ fn parse_body(body: &Value) -> Result<(String, Edits), BodyError> {
     let mut edits: Edits = Vec::with_capacity(values.len());
     let mut markers: Vec<String> = Vec::new();
     for (key, value) in values {
+        // A null-only key takes the null and nothing else: a string for one of
+        // them is no removal, so it is as malformed as an unknown key.
+        if NULL_ONLY_KEYS.contains(&key.as_str()) && !value.is_null() {
+            return Err(BodyError::Malformed);
+        }
         match value {
             Value::Null => edits.push((key.clone(), None)),
             Value::String(text) => {
