@@ -6435,6 +6435,63 @@ chose:
     a save's `running` (it already reads `pendingRestart`, once after the deploy).
 - **IP6** (briefs 26, 16 and the Overview): the two marks and the status lists.
 
+### Amendment: the instance profile switch judges the address it leaves (architect, 2026-12-09): proposed, not built
+
+IP4's contract lists 409 `address-in-use [instance]` on `PUT /api/instances/{id}/profile`, and
+`check_binding`'s doc names "the switch of an instance" among its callers, but
+`Manager::set_instance_profile` (`service.rs` about l.3490) runs no address check: the address write
+(`set_instance_address`), the create and the server profile save (`check_address`) do.
+
+**What a switch can move** (checked 2026-12-09). The instance's address is its server profile's with
+the record's `Hostname` and `Port` over it (`instance_cfg`, `launch::with_record_address`), and the
+switch changes only the server profile. Every section a verb writes carries `Port` (the create's
+`append_record`, `set_instance_address`; the shipped `crates/core/defaults/instances.ini`), and the
+port rules are host-blind: one port per engine (`port_taken_by_engine`, "Uniqueness"), the components'
+ports whatever the address (`component_port_taken`, "Default TCP ports"; NS4 rule 4 keeps a component
+move off an instance's port). A switch therefore moves at most the host, and two bindings collide only
+on one port: **no clash is reachable through the verbs.** It is reachable from a section with no
+`Port`, whose port the server profile then supplies (server profiles still carry `Port` and
+`Hostname`: the bff's server form, `server_profiles.rs`): the IP migration leaves such a section when
+the old profile named neither key (`migrate_model.rs` about l.345), and a hand edit can. The switch
+then lands the instance on another instance's, the web UI's or the gateway's port unchecked; the
+second listener fails to bind, and when that is the bff at its next restart the web UI is gone with
+no page to say why. The new host is not resolved either (the server profile's save resolved it; DNS
+or a hand edit can have moved since).
+
+| Option | Cost | Risk |
+| --- | --- | --- |
+| **A. The switch judges the address the instance would have after it (recommended)** | About fifteen lines over helpers that exist; one tester and coder round; no new key, no transport or bff change (the bff's `write_failure` already maps every refusal) | A clash already on disk from a hand edit refuses a switch that did not cause it; the address write is the way out, and the instance could not start there anyway |
+| B. Write the invariant ("the record's `Port` is the instance's port") and drop the rows from the docs | Docs only | The Port-less shape stays unchecked; any later change that writes a section without `Port` reopens the hole silently |
+
+**The rule (A).** After its own checks (`NoInstance`, `NoInstanceProfile`, `Changed`, in today's
+order), `set_instance_profile` builds the config the instance would launch with: the text of the
+server profile the NEW instance profile names (`server@<that>.ini`), with the record's `Hostname` and
+`Port` of the instance's section over it, as `instance_cfg` does. A new profile naming no server
+profile, or one whose file cannot be read, is judged on nothing (as `check_binding` skips such an
+instance: its launch refuses it). Then, in the address write's order: `binding` (a host that does not
+resolve is `UnresolvableHost`), `component_port_taken` of its port, `check_binding` with the instance
+itself out of the walk, `port_taken_by_engine` of its port. Every refusal is the existing
+`ManagerError`, nothing written; the bff answers as on the address route: 409 `address-in-use`
+`[instance]`, 409 `bff-port-in-use` `[]`, 409 `gateway-port-in-use` `[]`, 422 `invalid-hostname`
+`[host]`. A success answers the affected answer as today. `SetInstanceProfileServer` (the pool's
+pointer, every instance on that profile) has the same exposure; the same judgment per instance whose
+section names the profile is slice IA2, which can wait.
+
+**Slices.**
+- **IA1** (manager only). Done when, through `set_instance_profile` with nothing written on a refusal
+  (record bytes unchanged): a section with no `Port` switched to a profile whose server profile's
+  `Port` is another instance's port is `AddressInUse` naming that instance; the same with the port of
+  `bff.ini`'s `Listen` names the web service and of `gateway.ini` the gateway; a server profile whose
+  `Hostname` the test resolver refuses is `UnresolvableHost`; and a section carrying `Port` switched to
+  a profile whose server profile binds another host on another instance's port is accepted (the
+  record's port wins). The fixtures write the server profiles and the record directly (the verbs
+  cannot make these shapes), and the server profile id differs from the instance id.
+- **IA2** (manager only, can wait). The same judgment in `set_instance_profile_server`, for each
+  instance whose record section names `profile`. Done when: the Port-less case above, through that
+  verb, is refused with the pool's bytes unchanged.
+- Docs after IA1 (`docs`): `crates/bff/README.md` (both rows of the route) and
+  `fe/briefs/api-contract.md` keep the three 409 rows and add 422 `invalid-hostname`.
+
 ## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27); built 2026-11-29, GR4 and GR5 waiting for the user's Windows and macOS CI runs
 
 The requirement (user, relayed 2026-11-26, narrowed 2026-11-27): the native GUI `pai-config` is
