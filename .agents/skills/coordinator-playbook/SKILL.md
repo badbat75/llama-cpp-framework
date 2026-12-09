@@ -160,7 +160,8 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   as a note, not as a blocking question, and the work carries on without it.
 
 ## Pitfalls
-
+- Never run `xtask build framework` while a web slice has uncommitted fe/ work: it runs `npm ci` (reinstalling fe/node_modules under the running coders and testers) and embeds the working tree's half-done fe/ into the bff; deploy only when fe/ is clean (2026-12-09).
+- A wait loop on `pgrep -f "<pattern>"` (a title, `node check.js`) never ends: its own shell's command line holds the pattern, so pgrep matches itself (lost hours on 2026-11-29 and 2026-12-08); wait on the PID (`while kill -0 <pid>`), on the task notification, or use `"[n]ode check.js"`; never `kill` a `pgrep -f` match blindly.
 - A slice that changes a wire shape across three or more crates (UL1b: manager, both transports, both clients, bff, cli, app)
   took six rounds: split it per crate group (manager and its transports; the core clients; bff, cli and app), each with its own
   Done when, and list in the brief every call site of a changed verb or refusal (grep them first), or the coder fixes only the ones it finds.
@@ -168,35 +169,19 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
   checklist of file, line and expected value, and stop a run at 2 hours.
 - Before dictating an order of manager calls in a brief, read the manager's refusals for each call: IP7f's "entries before models.ini" was refused by add_instance_profile_model (no-model-profile-named), and a fake that accepts what the manager refuses hides it (2026-11-29).
 - `git add <paths> && git commit` commits the WHOLE index, including a file another agent staged (a `git rm`): IP6d's commit carried IP4f's deletion of crates/bff/src/instance_profiles.rs and broke main. Commit with `git commit -- <paths>` (only those paths) and check `git show --stat HEAD` before pushing (2026-11-29).
-- A wait loop `while pgrep -f "title X"` matches its own `bash -c` command line and never ends: wait on the PID (`while kill -0 <pid>`) instead (2026-11-29).
-
 - A growing log is not progress. Every 30 minutes also check that the agent's Write and Edit calls land in the repository (`grep -oE "(Write|Edit) [^ ]+" <log>` plus `git status`). IP6c's coder made 91 reads in 85 minutes, wrote nothing but a package.json in a private /tmp copy, and its log kept growing. For a front-end coder on a large module, brief it to work in the repository, start writing within 10 tool calls, and read only the line ranges it needs (2026-11-28).
 - An agent's `python3 - <<EOF` rewrite script can outlive its opencode run, spinning at 100% CPU with no reader (regex backtracking): the liveness check lists `ps -eo pid,etime,pcpu,cmd | grep 'python3 -$'` too, and kills such orphans by PID once their run has ended.
-
-- `xtask build framework` runs `npm ci` and `npm run build` in `fe/`, so a deploy while the designer's UX check or a Vitest run is going pulls `fe/node_modules` and `fe/dist` from under it: deploy only when no web UI agent is running (2026-11-26).
 - An interrupted `xtask install` of llama.cpp leaves dpkg half-configured and `apt-get` then refuses on the `Breaks:` between the engine and its runtimes; `sudo dpkg -i` of the engine, rocm and cuda debs together repairs it (2026-11-26). Before installing a new engine, check `ldd /usr/bin/llama-server` and the ggml libraries for "not found" in the staged tree.
 - An OpenCode run that ends its report and then prints `waiting for 1 background job` never exits (2026-11-25, twice): read its report from the log, kill the run by PID and start the next agent of the chain by hand (the `&&` chain stops on the kill). Briefs say: every command in the foreground.
-
 - A designer review that names a CSS fix as a guess ("try X", "about 7rem"): ask the designer to measure it first by injecting it with `page.addStyleTag` in its three browsers, then brief the tester with the measured CSS (2026-11-24: 22D4 D5 to D8 took four tester-coder rounds, D7's untried `contain: inline-size` broke the text).
-
 - A slice that adds a server or model profile key: before briefing, list every surface a user sets it from (the web UI form, `pai`) and queue each one missing in PLAN (2026-11-24: GT1 built `RocmHostMemoryGtt` without the Server page field; the user had to ask).
-
 - `server@<id>.ini` can hold `OpencodeApiKey`: read it with `grep -vE "Key|Token|Secret"` (or key-scoped), never whole (2026-11-24: a full read showed the key in the session output).
-
 - A local-model coder can loop reading (the same brief section and greps again and again after a context compaction) while its log keeps growing: at each liveness check past 30 minutes look at `git diff --stat` of the production files it was given; unchanged means stuck, so stop it and relaunch on a narrower brief (one area of files, exact paths and lines, first step "run these red tests, then edit this file"). 2026-11-24: 22D4's coder read for 1 h 40 min and only added strings.
-
 - Trouble with the local model (Strata :8580 stalls, out-of-memory, cut OpenCode runs) goes as a message, facts only, to the Claude agent working in `/mnt/data/git/strata-framework` (ListAgents), never a restart of Strata without the user (user, 2026-11-24).
-
 - A layout request ("a minus beside the status") can be read two ways; before briefing the tester, show the user the designer's layout as an ASCII preview in AskUserQuestion and build only on a yes (2026-11-24: 22D2 put the minus on the profile page, the user meant the list rows, a whole slice redone as 22D4).
 - The liveness check sees only OpenCode runs and stubs in the shell; a Claude subagent (designer, architect, reviewer) is invisible to `ps` and to TaskList. Its notification "is waiting on its own background work" means a command of its own still runs: note the time and, at the next check, stop it with TaskStop if it has not reported within 30 minutes (2026-11-24: a designer sat 11 h 50 min on a hung command, unnoticed).
-- Agents defined in a new `.claude/agents` directory appear only after a new session starts: if an agent
-  type is missing, start one before doing its work yourself.
-- OpenCode's first answer after a file changes can be stale: `opencode debug agents` gave `[]`, and
-  `debug config` missed a new file. Query again before believing it.
 - An OpenCode brief with backticks or `<...>` inside a double-quoted shell argument is run as command
   substitution: the run dies before opencode starts (no log, exit 1, nothing changed).
-- A waiter `until ! pgrep -f "<title>"` never ends: `pgrep -f` matches the waiter's own command line, and
-  an hour went by after the agent had finished.
 - Exit code 0 does not mean the agent finished: now and then the local model writes a tool call as plain
   text (`<tool_call><function=bash>...`), OpenCode takes it for the final answer and ends the run,
   leaving the work half done in the tree. Rerun the same brief, telling the agent to read the
@@ -205,8 +190,6 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - OpenCode agents on the local model wander out of their brief when their context fills (one rewrote two
   `fe/` tests before dying at compaction), and a run can lose its task at a compaction and write an
   unrelated file at the repo root.
-- `git add X && git commit` commits the whole index, including what an agent staged with `git mv` while
-  it works.
 - A rewrite of a skill by the local model invents facts (names of files and functions that never existed,
   a false lesson about the tree): have an independent agent grep every named path and identifier before
   committing it, and give the correction to a Claude agent.
@@ -215,11 +198,9 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - A coder was reaped for memory when two cargo builds ran at once.
 - A tester proving a flake fix may start CPU burners (16 `while :; do :; done` loops, its playbook's load harness) and leave them spinning beside Strata: say "no synthetic load" in follow-up briefs, and on a liveness check stop leftover burners by PID.
 - An agent may launch `find /` and leave it hanging in D state for many minutes: check `pgrep -x find` on liveness checks and stop it by PID; brief docs runs with the source URL so they need not search the disk.
-- A wait loop that tests `pgrep -f "<titles>"` matches its own shell, whose command line holds the same text, and waits forever: wait on the chain's task notification, or match with `pgrep -f "^opencode run.*title X"`.
 - A run can end with `Error: Failed to execute statement` (the store locked, from `--standalone` writers): the work so far is in the tree; relaunch the same brief with a CONTINUATION note.
 - An `opencode run` whose log has not grown in 15 minutes and that has no child process (only its `opencode-pty` daemon) is waiting on a model request that never comes back, while Strata serves the other agents (seen twice on 2026-11-28; the request never reached Strata). Stop it by PID with its children, and restart it with a brief to finish from its partial edits.
 - With several chains in one tree, one agent's `git checkout`/`restore`/`stash` of a shared file wipes another's uncommitted slice (IP6c lost its page on 2026-11-28, cause not traced). Every brief for a parallel chain says: never run `git checkout`, `git restore`, `git stash` or `git reset`.
-- A waiter `while pgrep -f "<title>"` matches its own `bash -c` command line and never ends; wait on a PID (`while kill -0 <pid>`) instead, and never `kill` a `pgrep -f` result unchecked: it matches your own shell too.
 - A Claude subagent that put a run in the background can wait forever on a process already gone: on a liveness check, compare its output mtime with ps and tell it to run in the foreground, or stop it and give its files to a fresh one.
 - A slice that bumps LLAMA_CPP_REVISION stays on a branch until the engine's install go-ahead: the framework then requires that engine.
 - A review fix is briefed tester first, coder after: briefed together, the code lands before the red.
