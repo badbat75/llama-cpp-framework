@@ -27,6 +27,7 @@ import {
   reply,
   serverDoc,
   serverProfileDoc,
+  quiet,
   startAt,
 } from './test/bff.ts'
 
@@ -183,7 +184,7 @@ for (const page of PAGES) {
     // The save bar's passive effect (the keydown listener) settles after the open.
     await act(async () => {})
     expect(chord(document.body), 'the save dialog stays prevented').toBe(false)
-    await act(async () => {})
+    await quiet(bff)
     expect(puts(bff), 'nothing is saved').toHaveLength(0)
   })
 
@@ -194,7 +195,7 @@ for (const page of PAGES) {
     chord(document.body)
     await waitFor(() => expect(puts(bff)).toHaveLength(1))
     chord(document.body)
-    await act(async () => {})
+    await quiet(bff)
     expect(puts(bff), 'the second press is ignored').toHaveLength(1)
     gate.resolve(reply(200, { revision: 'r2', running: [], notConverged: [] }))
   })
@@ -235,7 +236,7 @@ test('23 A8.1 (round 2): Ctrl+Shift+S and Ctrl+Alt+S neither save nor get preven
     })
     expect(notPrevented, JSON.stringify(extra)).toBe(true)
   }
-  await act(async () => {})
+  await quiet(bff)
   expect(puts(bff), 'nothing is saved').toHaveLength(0)
 })
 
@@ -253,7 +254,7 @@ test('23 A8.1 (round 2): with the bar’s Save switched off by a save that runs,
   expect(chord(document.body), 'the browser’s dialog stays prevented').toBe(
     false,
   )
-  await act(async () => {})
+  await quiet(bff)
   expect(puts(bff)).toHaveLength(1)
   gate.resolve(reply(200, { revision: 'r2', running: [], notConverged: [] }))
 })
@@ -276,7 +277,7 @@ test('23 A8.1 (round 2): a keydown that repeats does not press Save', async () =
     ctrlKey: true,
     repeat: true,
   })
-  await act(async () => {})
+  await quiet(bff)
   expect(puts(bff), 'a held key does not save').toHaveLength(0)
 })
 
@@ -304,7 +305,7 @@ test('23 A8.1 (round 2): a keydown with no key (as an autofill sends) does not t
   const event = new KeyboardEvent('keydown', { ctrlKey: true, bubbles: true })
   Object.defineProperty(event, 'key', { value: undefined })
   document.body.dispatchEvent(event)
-  await act(async () => {})
+  await quiet(bff)
   window.removeEventListener('error', onError)
   expect(errors, 'the handler threw nothing').toEqual([])
   expect(puts(bff), 'and saved nothing').toHaveLength(0)

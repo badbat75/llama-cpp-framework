@@ -412,8 +412,12 @@ test('48.16: Discard sends discard=1, reads Discarding while it runs, then the p
       'sent with discard=1',
     ).toBe(1),
   )
-  const discarding = buttonIn(panel, en('download-discarding'))
-  expect(discarding.getAttribute('aria-disabled'), 'aria-disabled').toBe('true')
+  await waitFor(() =>
+    expect(
+      buttonIn(panel, en('download-discarding')).getAttribute('aria-disabled'),
+      'aria-disabled',
+    ).toBe('true'),
+  )
   await act(async () => {
     discarded = true
     gate.resolve(reply(204))
@@ -429,8 +433,10 @@ test('48.16: Discard sends discard=1, reads Discarding while it runs, then the p
   )
   const line = within(main).getByText(en('download-discarded', JOB_NAME))
   expect(line.closest('[role="status"]'), 'the list status line').not.toBeNull()
-  expect(document.activeElement, 'focus on the page heading').toBe(
-    document.getElementById('page-heading'),
+  await waitFor(() =>
+    expect(document.activeElement, 'focus on the page heading').toBe(
+      document.getElementById('page-heading'),
+    ),
   )
 })
 

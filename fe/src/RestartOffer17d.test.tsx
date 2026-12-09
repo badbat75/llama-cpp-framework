@@ -475,12 +475,16 @@ test('16 17d.4: running true with restart [] keeps save-saved-restart and shows 
   const running = await modelSave(() =>
     reply(200, { revision: 'r2', running: true, restart: [] }),
   )
-  expect(text(barStatus(running.main))).toBe(en('save-saved-restart'))
+  await waitFor(() =>
+    expect(text(barStatus(running.main))).toBe(en('save-saved-restart')),
+  )
   expect(offerButtons(running.main), 'no id to offer: no button').toEqual([])
   const stopped = await modelSave(() =>
     reply(200, { revision: 'r2', running: false, restart: [] }),
   )
-  expect(text(barStatus(stopped.main))).toBe(en('save-saved'))
+  await waitFor(() =>
+    expect(text(barStatus(stopped.main))).toBe(en('save-saved')),
+  )
   expect(offerButtons(stopped.main)).toEqual([])
 })
 

@@ -411,15 +411,24 @@ test('22 D.3: after a delete of one profile the address of another is read and s
   const group = await confirmGroup(main)
   press(confirmIn(group, 'confirm-delete'))
   const done = await within(main).findByText(en('model-profile-deleted', ID))
-  expect(
-    document.activeElement,
-    'the page of the delete is the paragraph',
-  ).toBe(done)
+  await waitFor(() =>
+    expect(
+      document.activeElement,
+      'the page of the delete is the paragraph',
+    ).toBe(done),
+  )
   // A new address: the page of another profile, read from its own file.
   navigate(OTHER_HASH)
-  await flushTasks()
   const h1 = await within(main).findByRole('heading', { level: 1, name: OTHER })
   expect(document.activeElement, 'its h1 takes the focus').toBe(h1)
+  // The read of the new profile has landed when its card and its delete show.
+  await within(main).findByRole('heading', {
+    level: 3,
+    name: en('model-profile-assets'),
+  })
+  await within(main).findByRole('button', {
+    name: en('model-profile-delete'),
+  })
   expect(
     within(main).queryByText(en('model-profile-deleted', ID)),
     'the deleted paragraph of the first id is gone',
@@ -432,13 +441,6 @@ test('22 D.3: after a delete of one profile the address of another is read and s
     bff.to('GET', OTHER_ROUTE).length,
     'the new profile was read',
   ).toBeGreaterThan(0)
-  await within(main).findByRole('heading', {
-    level: 3,
-    name: en('model-profile-assets'),
-  })
-  await within(main).findByRole('button', {
-    name: en('model-profile-delete'),
-  })
 })
 
 // ── 22 D.3: the id is percent-encoded in the address ────────────────────
@@ -473,12 +475,14 @@ test('22 D.3: a profile whose id needs encoding is deleted at a percent-encoded 
     bff.to('GET', SPACED_ROUTE).length,
     'guard, green today: the page read this profile at the encoded address too',
   ).toBeGreaterThan(0)
-  await flushTasks()
   const done = await within(main).findByText(
     en('model-profile-deleted', SPACED),
   )
   expect(done.getAttribute('tabindex'), 'the paragraph of 22 D.3').toBe('-1')
-  expect(document.activeElement, 'and it has the focus').toBe(done)
+  // The focus is moved by the paragraph's effect, after the render that shows it.
+  await waitFor(() =>
+    expect(document.activeElement, 'and it has the focus').toBe(done),
+  )
   expect(
     within(main)
       .getByRole('link', { name: en('model-profile-back') })

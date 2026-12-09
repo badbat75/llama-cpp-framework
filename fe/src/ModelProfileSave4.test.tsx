@@ -246,6 +246,22 @@ async function flush() {
   })
 }
 
+/** Lets the clock stay where it is until `check` passes: at most 200 tries,
+ * each one a turn of the microtask queue, then the check's own failure. */
+async function until(check: () => void) {
+  for (let i = 0; i < 200; i++) {
+    try {
+      check()
+      return
+    } catch {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+    }
+  }
+  check()
+}
+
 /** Moves the clock by `ms` in one step, then flushes. */
 async function advance(ms: number) {
   await act(async () => {
@@ -715,8 +731,7 @@ test('2h.148: a save held to the fe 120 s limit shows save-timeout; the edits st
   })
   pick(main, MODE, 'false')
   fireEvent.click(saveButton(main))
-  await flush()
-  expect(bff.to('PUT', PUT)).toHaveLength(1)
+  await until(() => expect(bff.to('PUT', PUT)).toHaveLength(1))
   await advance(119_999)
   expect(h.signals[0]?.aborted, 'not aborted at 119 999 ms').toBe(false)
   expect(
@@ -737,8 +752,7 @@ test('2h.148: a save held to the fe 120 s limit shows save-timeout; the edits st
     en('save-unsaved'),
   )
   fireEvent.click(saveButton(main))
-  await flush()
-  expect(bff.to('PUT', PUT)).toHaveLength(2)
+  await until(() => expect(bff.to('PUT', PUT)).toHaveLength(2))
   // Embedding mode off is sent as null, the key removed (table 133).
   expect(sentBody(bff, 2), 'the same revision, the key removed').toMatchObject({
     revision: 'r1',

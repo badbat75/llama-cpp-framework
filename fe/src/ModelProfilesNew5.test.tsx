@@ -226,8 +226,9 @@ async function signInDialog(form: HTMLElement) {
     'hunter2',
   )
   fireEvent.click(within(d).getByRole('button', { name: en('signin-submit') }))
-  await flushTasks()
-  expect(screen.queryByRole('dialog'), 'the dialog closed').toBeNull()
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog'), 'the dialog closed').toBeNull(),
+  )
 }
 
 // ── 22 P.10, P.10a: the refusals ───────────────────────────────────────
@@ -339,14 +340,17 @@ test('22 P.10: a 401 says session-ended-retry with a Sign in after it; the Sign 
     'hunter2',
   )
   fireEvent.click(within(d).getByRole('button', { name: en('signin-submit') }))
-  await flushTasks()
+  await waitFor(() =>
+    expect(document.activeElement, 'the focus returns to the button').toBe(
+      button,
+    ),
+  )
   expect(screen.queryByRole('dialog'), 'the dialog closed').toBeNull()
   expect(
     within(form).queryByText(en('session-ended-retry')),
     'the alert is gone',
   ).toBeNull()
   expect(box.value, 'the field keeps its text').toBe(HF_REPO)
-  expect(document.activeElement, 'the focus returns to the button').toBe(button)
   expect(hfReads(bff), 'nothing is sent again').toHaveLength(1)
   cleanup()
   vi.unstubAllGlobals()

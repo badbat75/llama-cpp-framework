@@ -47,7 +47,6 @@
 // missing key. The fake bff's EN map carries the six sentences section 3 and
 // section 4 give, which `1a strings` in App.test.tsx pins against the file.
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -208,12 +207,6 @@ async function loaded(options: BffOptions = {}) {
   await within(r.main).findByRole('heading', { level: 1, name: MODEL })
   await quiet(r.bff)
   return r
-}
-
-function flushTasks(n = 2) {
-  return act(async () => {
-    for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0))
-  })
 }
 
 function text(el: Element | null): string {
@@ -858,8 +851,11 @@ test('26.11: a refusal with a field goes under that field, marked, and the bar s
   const ctx = boxOf('ctx-size')
   typeInto(ctx, '0')
   await save(main, bff)
-  await flushTasks(6)
-  expect(ctx.getAttribute('aria-invalid'), 'the field is marked').toBe('true')
+  await waitFor(() =>
+    expect(ctx.getAttribute('aria-invalid'), 'the field is marked').toBe(
+      'true',
+    ),
+  )
   expect(described(ctx), 'the field error is its description').toContain(
     sentence,
   )
@@ -887,11 +883,12 @@ test('R9: a device outside the server profile is marked on that device field, wi
   fireEvent.change(draft, { target: { value: 'ROCm0' } })
   expect(draft.value, 'an edit is needed to save').toBe('ROCm0')
   await save(main, bff)
-  await flushTasks(6)
-  expect(
-    described(draft),
-    'the field answers with the entry page rule',
-  ).toContain(sentence)
+  await waitFor(() =>
+    expect(
+      described(draft),
+      'the field answers with the entry page rule',
+    ).toContain(sentence),
+  )
 })
 
 test('26.11: a refusal with no field answers in the bar with the keys and texts the model profile save uses, and the session answers as on the other pages', async () => {
@@ -918,8 +915,9 @@ test('26.11: a refusal with no field answers in the bar with the keys and texts 
     const { bff, main } = await loaded({ instanceProfileModelSave: answer })
     typeInto(boxOf('ctx-size'), '16384')
     await save(main, bff)
-    await flushTasks(6)
-    expect(text(alertOf(bar(main), sentence)), sentence).toBe(sentence)
+    await waitFor(() =>
+      expect(text(alertOf(bar(main), sentence)), sentence).toBe(sentence),
+    )
     cleanup()
   }
 })
@@ -969,7 +967,7 @@ test('26.11, 26.12: a save answering running leaves the restart offer in the bar
   })
   typeInto(boxOf('ctx-size'), '16384')
   await save(main, bff)
-  await flushTasks(6)
+  await waitFor(() => expect(offerButtons(bar(main))).toHaveLength(2))
   const buttons = offerButtons(bar(main))
   expect(
     buttons.map((b) => text(b)),
@@ -990,11 +988,12 @@ test('26.11, 26.12: a save answering running leaves the restart offer in the bar
     'the offer says it is restarting',
   ).toBe(words('restart-offer-running', 'coder'))
   gate.resolve(reply(204))
-  await flushTasks(6)
-  expect(
-    text(statusOf(bar(main), words('restart-offer-sent', 'coder'))),
-    'the answer',
-  ).toBe(words('restart-offer-sent', 'coder'))
+  await waitFor(() =>
+    expect(
+      text(statusOf(bar(main), words('restart-offer-sent', 'coder'))),
+      'the answer',
+    ).toBe(words('restart-offer-sent', 'coder')),
+  )
 })
 
 test('26.11, 26.12: a save answering an empty running list leaves no restart offer in the bar', async () => {
@@ -1006,11 +1005,12 @@ test('26.11, 26.12: a save answering an empty running list leaves no restart off
   })
   typeInto(boxOf('ctx-size'), '16384')
   await save(main, bff)
-  await flushTasks(6)
-  expect(
-    text(barStatus(main)),
-    'the save landed: the absence is the empty list, not a failed write',
-  ).toBe(words('save-saved'))
+  await waitFor(() =>
+    expect(
+      text(barStatus(main)),
+      'the save landed: the absence is the empty list, not a failed write',
+    ).toBe(words('save-saved')),
+  )
   expect(
     offerButtons(bar(main)),
     'no running instance: the bar shows no Restart',

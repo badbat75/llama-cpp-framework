@@ -297,14 +297,18 @@ for (const [key, field, args, text, target] of REFUSALS) {
     press(document.getElementById('model-profile-assets-toggle')!)
     fireEvent.click(saveButton(main))
     await within(body()).findByText(text)
-    expect(body().hasAttribute('hidden'), 'the card opened').toBe(false)
-    expect(target().getAttribute('aria-invalid')).toBe('true')
-    expect(
-      within(main)
-        .getAllByRole('alert')
-        .some((a) => a.textContent?.includes(en('save-refused', text))),
-      'the bar says save-refused',
-    ).toBe(true)
+    // The field's mark and the bar's alert land in the answer's renders, which
+    // a later task may finish: wait for all three, then check each.
+    await waitFor(() => {
+      expect(body().hasAttribute('hidden'), 'the card opened').toBe(false)
+      expect(target().getAttribute('aria-invalid')).toBe('true')
+      expect(
+        within(main)
+          .getAllByRole('alert')
+          .some((a) => a.textContent?.includes(en('save-refused', text))),
+        'the bar says save-refused',
+      ).toBe(true)
+    })
   })
 }
 
@@ -351,14 +355,17 @@ test('22 E.7: the summary names the model’s file name, or the hf-repo when mod
 test('22 E.2 (round 2): for a saved file the folder lists, the kept note is not shown while the folder is still loading', async () => {
   const gate = deferred()
   await page({ model: LISTED }, { modelFiles: () => gate.promise })
+  await within(body()).findByText(en('model-files-loading'))
   expect(
     within(body()).queryAllByText(/Kept as saved: this file/),
     'not while the folder loads',
   ).toHaveLength(0)
   await act(async () => {
     gate.resolve(reply(200, modelFilesBody()))
-    await new Promise((r) => setTimeout(r, 0))
   })
+  await waitFor(() =>
+    expect(within(body()).queryByText(en('model-files-loading'))).toBeNull(),
+  )
   expect(
     within(body()).queryAllByText(/Kept as saved: this file/),
   ).toHaveLength(0)

@@ -335,10 +335,12 @@ test('17 U17f.5: after a copy the status reads Copied., the focus stays on the b
   expect(document.activeElement, 'the focus on the button').toBe(button)
 
   fireEvent.click(button)
-  expect(
-    statusOf(button)?.textContent,
-    'the status empties before the second copy lands',
-  ).toBe('')
+  await waitFor(() =>
+    expect(
+      statusOf(button)?.textContent,
+      'the status empties before the second copy lands',
+    ).toBe(''),
+  )
   release()
   await waitFor(() => expect(statusOf(button)?.textContent).toBe(COPIED))
   expect(writeText).toHaveBeenCalledTimes(2)

@@ -961,14 +961,6 @@ test('198g, the model profile page: an answer that arrives once the form is clea
   )
 })
 
-/** Flushes the answer's promise chain, so a "no alert" check runs after the
- * answer was read (the answer of a held PUT arrives outside an act). */
-async function settled() {
-  await act(async () => {
-    for (let i = 0; i < 25; i += 1) await Promise.resolve()
-  })
-}
-
 /** 198h's last scenario, on one page: the edit undone while the held PUT runs
  * (the bar says save-saving), then the 500 lands on a clean form: no alert,
  * nothing announced, the status line empty (198g, 01's 33b). */
@@ -1000,7 +992,13 @@ async function answerOnClean(
   await act(async () => {
     gate.resolve(reply(500, {}))
   })
-  await settled()
+  // The answer of a held PUT arrives outside an act: the save stops saving
+  // once it has landed, and only then the "no alert" checks run.
+  await waitFor(() =>
+    expect(save.textContent, 'the answer landed: the button stops saving').toBe(
+      en('save-button'),
+    ),
+  )
   expectNotAnnounced(main, FAILED, 'the 500 on a clean form')
   expectClean(main, status, 'the 500 on a clean form')
   expectNoAlert(status, 'the 500 on a clean form')

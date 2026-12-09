@@ -210,13 +210,6 @@ function makeDirty(main: HTMLElement) {
   pick(main, MODE, select.value === 'true' ? 'false' : 'true')
 }
 
-/** Lets jsdom's queued tasks (a hashchange, a history traversal) run. */
-async function flushTasks(n = 2) {
-  await act(async () => {
-    for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0))
-  })
-}
-
 /** Types `hash` in the address bar: jsdom fires the hashchange in a task. */
 async function typeHash(hash: string) {
   await act(async () => {
@@ -621,12 +614,13 @@ test('2h.140: model-profile-back and a nav link while the model profile form is 
   ).toBe(true)
   expect(document.activeElement, 'Keep editing is focused').toBe(keepButton(d))
   fireEvent.click(keepButton(d))
-  await flushTasks()
+  await waitFor(() =>
+    expect(document.activeElement, 'focus back on the link').toBe(back),
+  )
   expect(window.location.hash, 'the address is the model profile again').toBe(
     HASH,
   )
   expect(selectOf(main, MODE).value, 'the edit stays').toBe('false')
-  expect(document.activeElement, 'focus back on the link').toBe(back)
   // A nav link asks the same; Discard changes goes on.
   const link = navLink(en('nav-model-profiles'))
   link.focus()
@@ -667,9 +661,8 @@ test('2h.140: a typed hash and Back while the model profile form is dirty are pu
   )
   expect(document.activeElement, 'Keep editing is focused').toBe(keepButton(d))
   fireEvent.click(keepButton(d))
-  await flushTasks()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(window.location.hash).toBe(HASH)
-  expect(screen.queryByRole('dialog')).toBeNull()
 
   // Back while dirty, on a page of its own. The typed hash above cannot be
   // followed by a Back: the guard's put-back is a replaceState on the entry
@@ -690,11 +683,12 @@ test('2h.140: a typed hash and Back while the model profile form is dirty are pu
   )
   expect(selectOf(second.main, MODE).value, 'the edit stays').toBe('true')
   fireEvent.click(keepButton(d2))
-  await flushTasks()
-  expect(
-    screen.queryByRole('dialog'),
-    'Keep editing closes it, the model profile page stays',
-  ).toBeNull()
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog'),
+      'Keep editing closes it, the model profile page stays',
+    ).toBeNull(),
+  )
   // Clean: the same two navigations go through, nobody asks.
   cleanup()
   vi.unstubAllGlobals()
@@ -709,8 +703,8 @@ test('2h.140: a typed hash and Back while the model profile form is dirty are pu
     name: en('model-profiles-title'),
   })
   await pressBack()
-  expect(screen.queryByRole('dialog'), 'clean: Back asks nothing').toBeNull()
   await within(third.main).findByRole('heading', { level: 1, name: ID })
+  expect(screen.queryByRole('dialog'), 'clean: Back asks nothing').toBeNull()
 })
 
 test('2h.140: a closing tab is blocked only while the model profile form is dirty, and Sign out asks first: Keep editing signs out nobody, Discard changes signs out', async () => {
@@ -731,12 +725,13 @@ test('2h.140: a closing tab is blocked only while the model profile form is dirt
   fireEvent.click(signOut)
   const d = await discardDialog()
   fireEvent.click(keepButton(d))
-  await act(async () => {})
+  await waitFor(() =>
+    expect(document.activeElement, 'focus back on Sign out').toBe(signOut),
+  )
   expect(
     bff.to('DELETE', '/api/session'),
     'Keep signs out nobody',
   ).toHaveLength(0)
-  expect(document.activeElement, 'focus back on Sign out').toBe(signOut)
   fireEvent.click(signOut)
   const d2 = await discardDialog()
   fireEvent.click(confirmButton(d2))
@@ -752,18 +747,20 @@ test('2h.140: a page that has just saved reports no unsaved changes: Sign out si
   await save(main, bff)
   await waitFor(() => expect(status(main).textContent).toBe(en('save-saved')))
   // The bar's text is the render's; the report to the app goes in a passive
-  // effect: let it land, so this asks about the settled page, not a lag.
-  await flushTasks()
-  expect(unloadBlocked(), 'a saved page has nothing to lose').toBe(false)
+  // effect: wait for it to land, so this asks about the settled page, not a lag.
+  await waitFor(() =>
+    expect(unloadBlocked(), 'a saved page has nothing to lose').toBe(false),
+  )
   const signOut = signOutButton()
   signOut.focus()
   fireEvent.click(signOut)
-  await act(async () => {})
+  await waitFor(() =>
+    expect(
+      bff.to('DELETE', '/api/session'),
+      'no dialog: straight out',
+    ).toHaveLength(1),
+  )
   expect(screen.queryByRole('dialog'), 'a saved page asks nothing').toBeNull()
-  expect(
-    bff.to('DELETE', '/api/session'),
-    'no dialog: straight out',
-  ).toHaveLength(1)
 })
 
 // The product link (01's 38) and the browser's Forward.
@@ -797,8 +794,8 @@ test('2h.140: the browser Forward while the model profile form is dirty is put b
     name: en('model-profiles-title'),
   })
   await pressBack()
-  expect(screen.queryByRole('dialog'), 'clean: Back asks nothing').toBeNull()
   await within(main).findByRole('heading', { level: 1, name: ID })
+  expect(screen.queryByRole('dialog'), 'clean: Back asks nothing').toBeNull()
   const select = selectOf(main, MODE)
   makeDirty(main)
   await pressForward()
@@ -810,7 +807,7 @@ test('2h.140: the browser Forward while the model profile form is dirty is put b
     en('save-unsaved'),
   )
   fireEvent.click(keepButton(d))
-  await flushTasks()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(
     window.location.hash,
     'Keep editing keeps the model profile page',

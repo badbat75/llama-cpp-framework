@@ -203,6 +203,7 @@ test('16 17a.1: signed out, #/profiles/server is the sign-in page with signin-re
     }),
     'the list page is not there',
   ).toBeNull()
+  await quiet(bff)
   expect(listReads(bff), 'nothing is read').toHaveLength(0)
 })
 
@@ -237,6 +238,7 @@ test('16 17a.1: the ids . and .. of a server profile show server-profile-gone, t
     expect(before(h1, shown), `${hash}: the sentence is below the h1`).toBe(
       true,
     )
+    await quiet(bff)
     expect(listReads(bff), `${hash}: not even the pool`).toHaveLength(0)
     expect(
       bff.calls.filter((c) => c.path.startsWith('/api/profiles/server/')),
@@ -257,6 +259,7 @@ test('16 17a.1: a bad escape in the id is the not-found page, and nothing is rea
   })
   expect(document.title).toBe(en('page-title', en('not-found')))
   expect(document.activeElement, 'the not-found h1 takes the focus').toBe(h1)
+  await quiet(bff)
   expect(
     bff.calls.filter((c) => c.path.startsWith('/api/profiles/server/')),
   ).toHaveLength(0)
