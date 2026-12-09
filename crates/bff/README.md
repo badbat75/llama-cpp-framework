@@ -146,7 +146,8 @@ runtime (axum).
 | `POST /api/downloads` | `{"repo", "file", "sidecars", "name"}` in: 202 `{"job"}` once the manager started a Hugging Face download, for a signed-in user, under the write's 15 s ([below](#downloads)) |
 | `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
 | `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
-| `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason}`, and the gateway unit), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
+| `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason, default}`, `default` the text of the value the node uses when its file says nothing, added by the bff from the `pai-core` constants (144a1f00), and the gateway unit), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
+| `PUT /api/settings/{setting}` | `{"value", "expected"}` in, both strings, `expected` the file's line the page read (`""` for none) and an empty `value` removing the line: 204 with no body once the manager wrote it, for a signed-in user, as that user, under the write's 15 s (NS4b, 144a1f00; `gateway.listen` and `node.engine-ports`, [below](#the-node)) |
 | `POST /api/session` | Signs in, for anyone: `{"user"}` and the session cookie ([below](#the-session)) |
 | `GET /api/session` | `{"user"}` of the cookie's session, for anyone |
 | `DELETE /api/session` | Signs out, for anyone: 204, the cookie cleared |
@@ -476,6 +477,24 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
   a folder or unreadable is a 200 with `files: []` and `error` the keyed `models-dir-unreadable`
   naming it: the picker shows an empty list with a text, the call does not fail. **The New model profile form reads it**
   (`fe/src/ModelSource.tsx`).
+- **A node setting is written by `PUT /api/settings/{setting}`** (`node.rs` `settings_write`, NS4b,
+  144a1f00): the manager's `SetNodeSettingAs` as the signed-in user, which judges the value alone
+  ([crates/README.md](../README.md#through-the-manager-linux-windows), "The node settings"); the
+  manager writes `gateway.listen` and `node.engine-ports`, not yet the other two names of the
+  list. The checks answer in this order: 401 `session-required` with no session, the manager not
+  asked; 413 `payload-too-large` over `origin::MAX_BODY`; 400 `settings-malformed` for a body that is
+  not those two strings, before 404 `node-setting-unknown` `[setting]` for a name outside the four of
+  `GET /api/settings`, neither asking the manager. The manager's refusals: 422 `{key, args, field}`
+  for a refused value, its check's key and values, `field` the setting's name; 422 `{key, args}` with
+  no `field` for an address another holder has, `bff-port-in-use` `[]`, `gateway-port-in-use` `[]` or
+  `address-in-use` `[instance]`; 409 `node-setting-changed` when the file's line is no longer
+  `expected`; 403 `session-not-administrator`, which ends the session; 502 `client-service-failed`
+  when the service manager refused the gateway's restart, its message out of the body; on the time
+  limit 503 `client-unavailable` while the write was never handed over the manager and 504
+  `client-timeout` once it was, the outcome unknown. `tests/node_setting_write.rs` (8 tests) pins
+  the 401, the 204 as the signed-in user, the 422 with `field`, the 409, the 404, the 403 and the
+  400; the per-holder `AddressInUse` mapping, the 502, the 413 and the 503/504 split are the code's
+  mapping, untested (`PLAN.md` NS4b). No page calls it yet (NS4c, brief 55).
 
 ## The session
 
@@ -1557,7 +1576,7 @@ written, no write asked.
 
 | Route | Answers |
 | --- | --- |
-| `PUT /api/instances/{id}/profile` | `{"instanceProfile": "<name>"}` in, one string, a body nothing can be made of being 400 `profile-malformed` with the manager not connected to. The revision is the pool's text of the profile named, read with the one verb that answers one profile (`instance_profile`, as on the pool's routes): a pool with no such section is 422 `no-instance-profile-named`, with no write asked. 200 with the affected answer. 409 `address-in-use` `[the other instance]` when the profile's address is another instance's, 409 `bff-port-in-use` `[]` or `gateway-port-in-use` `[]` when the manager names the web service or the gateway as the holder (`pai_core::bff_cfg::SERVICE_NAME`, `gateway_cfg::SERVICE_NAME`; any address, the port alone), 409 `stale-revision` with no args when the pool moved between the read and the write, 502 `client-other` for the manager's `Io`. |
+| `PUT /api/instances/{id}/profile` | `{"instanceProfile": "<name>"}` in, one string, a body nothing can be made of being 400 `profile-malformed` with the manager not connected to. The revision is the pool's text of the profile named, read with the one verb that answers one profile (`instance_profile`, as on the pool's routes): a pool with no such section is 422 `no-instance-profile-named`, with no write asked. 200 with the affected answer. The manager judges the address the instance would launch with (IA1, dc2c1936: the new profile's server profile with the record's `Hostname` and `Port` over it, the instance itself left out) as the address write judges one: 409 `address-in-use` `[the other instance]` when it is another instance's, 422 `invalid-hostname` `[host]` for a host that does not resolve (the shared mapping, untested on this route), 409 `bff-port-in-use` `[]` or `gateway-port-in-use` `[]` when the manager names the web service or the gateway as the holder (`pai_core::bff_cfg::SERVICE_NAME`, `gateway_cfg::SERVICE_NAME`; any address, the port alone), 409 `stale-revision` with no args when the pool moved between the read and the write, 502 `client-other` for the manager's `Io`. |
 | `PUT /api/instances/{id}/address` | `{"hostname", "port"}` in: the port a string, and a `null` hostname the empty host, the key the manager takes away. A body that is not an object, a missing key, a port that is not a string, and a hostname that is neither a string nor `null`, are 400 `address-malformed`. The revision is the `instances.ini` text read here, a file the manager has not written read as the empty text. 200 with the affected answer. 422 `invalid-port` `[key, value, min, max]` (the manager's `not-whole-number-in-range` renamed, as on the pool's routes), 422 `invalid-hostname` `[host]`, 409 `address-in-use` `[the other instance]`, 409 `bff-port-in-use` `[]` and 409 `gateway-port-in-use` `[]` (the web service or the gateway holds the port), 409 `stale-revision`, 502 `client-other`. |
 
 - **Neither carries a `field`**: an address in use, a port out of the range and a host that does not
