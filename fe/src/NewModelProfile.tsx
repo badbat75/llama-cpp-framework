@@ -629,7 +629,7 @@ function NewProfileForm({
               {t('model-profile-start-from')}
             </span>
           </legend>
-          <div className="field-control">
+          <div className="field-control radio-list">
             <label htmlFor={fileRadioId}>
               <input
                 id={fileRadioId}

@@ -1917,13 +1917,10 @@ fieldset {
   margin-top: calc((var(--lh) * var(--fs-body) - 1.25rem) / 2);
 }
 
-/* The Draft model picker's three choices stack, one per line, as the quants do
-   (39 DL1.4, decision 3). The two-choice groups keep their row. The quants
-   fieldset is no radio group of the picker. */
-.source-picker
-  > fieldset.field:not(.hf-quants)
-  > .field-control:has(> label:nth-child(3))
-  > label {
+/* A radio group that stacks its choices, one per line (brief 53, 53.5): the
+   create form's Start from. The room between two labels is the field control's
+   own `--space-2` row gap. */
+.radio-list > label {
   flex-basis: 100%;
 }
 
@@ -1944,12 +1941,26 @@ fieldset {
 
 /* The clash line (brief 41, DESIGN.md 5.2): its value wraps anywhere, and its
    Use this value button keeps its own width. */
+.field-elsewhere {
+  color: var(--muted);
+}
+
 .field-elsewhere .mono {
   overflow-wrap: anywhere;
 }
 
 .field-elsewhere-use {
   justify-self: start;
+}
+
+/* --space-1 inside a field grid (its 4 px row gap joins it), --space-2 in a plain block such as the file picker's after-block; a button followed only by hidden nodes takes no margin. */
+.field-elsewhere-use:has(~ :not(.visually-hidden, [hidden], :empty)) {
+  margin-bottom: var(--space-1);
+}
+
+:not(.field)
+  > .field-elsewhere-use:has(~ :not(.visually-hidden, [hidden], :empty)) {
+  margin-bottom: var(--space-2);
 }
 
 .field-hint p {
@@ -2007,6 +2018,11 @@ fieldset {
      first choice lines up with the legend (39 DL1.5, decision 4). Only the
      radio groups of a picker, not its quants. */
   .source-picker > fieldset.field:not(.hf-quants) > .field-control {
+    padding-block: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
+  }
+  /* The create form's Start from stacks its choices and carries the same
+     padding, so its legend sits on the first radio's line (brief 53, 53.6). */
+  .radio-list {
     padding-block: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
   }
   /* 40 F.8: the Repo file legend sits on its first radio line, as the picker's

@@ -712,6 +712,9 @@ export function GpuFieldset({
           )}
         </p>
       ) : null}
+      {elsewhere === undefined ? null : (
+        <ElsewhereLine label={t('model-profile-gpus')} elsewhere={elsewhere} />
+      )}
       <ul role="list" className="check-list gpu-rows">
         {all.map((row, i) => {
           // One list, keyed by id, holding the GPU rows and nothing else
@@ -800,9 +803,6 @@ export function GpuFieldset({
         </p>
       ) : null}
       {changed && <ChangedText id="model-profile-gpu-devices" />}
-      {elsewhere === undefined ? null : (
-        <ElsewhereLine label={t('model-profile-gpus')} elsewhere={elsewhere} />
-      )}
     </fieldset>
   )
 }

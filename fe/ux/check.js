@@ -1139,6 +1139,7 @@ const STATES = [
     // only form. The state names the opener by its id, so it fails until the
     // slice lands, as 22 C.10a asks.
     name: 'model-profiles-new',
+    probe: 'start-from-stack',
     set: 'session=admin',
     hash: '#/profiles/model',
     expect: [
@@ -2121,6 +2122,7 @@ const STATES = [
     // each fresh value under its field with Use this value, the bar's alert
     // naming both fields.
     name: 'model-profile-rebased',
+    probe: 'clash-geometry',
     set: 'session=admin&conflict=1&moved=0',
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
@@ -2154,6 +2156,7 @@ const STATES = [
     // unticks the last GPU and saves, so the fieldset ends with its clash line
     // and Use this value.
     name: 'instance-profile-entry-rebased',
+    probe: 'clash-geometry',
     set: 'session=admin&conflict=1&moved=0',
     hash: ENTRY,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
@@ -4072,6 +4075,104 @@ async function heldGeometry(page, width) {
   }, width)
 }
 
+// Brief 53 (fe/briefs/53-clash-line-and-start-from.md, section 3). clashGeometry:
+// the clash line is body size (53.1), a visible box after Use this value sits
+// 8 px under it (53.2), and on the entry page at 1280 px the line and its button
+// start at the first GPU row's label (53.4). Gates itself: 53.4 needs the GPUs line.
+async function clashGeometry(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    // A visually hidden span (the 1x1 `#...-changed` of a control) is no box.
+    const visible = (el) => {
+      if (el.hidden || el.classList.contains('visually-hidden')) return false
+      const r = el.getBoundingClientRect()
+      return r.height > 0 && r.width > 0 && getComputedStyle(el).visibility !== 'hidden'
+    }
+    const lines = [...document.querySelectorAll('main p.field-elsewhere')]
+    if (lines.length === 0) return [`clash geometry: no clash line on the page at ${w} px (53.1)`]
+    const ref = document.createElement('p')
+    ref.style.fontSize = 'var(--fs-body)'
+    document.querySelector('main').appendChild(ref)
+    const body = parseFloat(getComputedStyle(ref).fontSize)
+    ref.remove()
+    lines.forEach((line, i) => {
+      const size = parseFloat(getComputedStyle(line).fontSize)
+      if (Math.abs(size - body) > 0.5)
+        found.push(`clash geometry: clash line ${i + 1} is ${size} px, the body is ${body} px, at ${w} px (53.1)`)
+    })
+    const nextBox = (node, stop) => {
+      for (let at = node; at && at !== stop; at = at.parentElement)
+        for (let s = at.nextElementSibling; s; s = s.nextElementSibling) if (visible(s)) return s
+      return null
+    }
+    for (const line of lines) {
+      const use = line.nextElementSibling
+      if (!use || use.tagName !== 'BUTTON') {
+        found.push(`clash geometry: no Use this value button after a clash line at ${w} px (53.2)`)
+        continue
+      }
+      const box = use.closest('.field, .source-picker, fieldset')
+      const next = box ? nextBox(use, box) : null
+      if (!next) {
+        // Last visible box of its field: the field below does not move, so the
+        // button adds no margin of its own (a proxy for the next field's top,
+        // which has no baseline here).
+        const mb = parseFloat(getComputedStyle(use).marginBottom)
+        if (Math.abs(mb) > 0.5)
+          found.push(`clash geometry: Use this value, the field's last box, has margin-bottom ${mb} px, wanted 0 (the next field moves) at ${w} px (53.2)`)
+        continue
+      }
+      const gap = next.getBoundingClientRect().top - use.getBoundingClientRect().bottom
+      if (Math.abs(gap - 8) > 1)
+        found.push(`clash geometry: ${gap.toFixed(1)} px from Use this value to the next box, wanted 8, at ${w} px (53.2)`)
+    }
+    const deviceLine = document.getElementById('model-profile-device-elsewhere')
+    const firstLabel = document.querySelector('ul.gpu-rows label')
+    if (w === 1280 && deviceLine && firstLabel) {
+      const want = firstLabel.getBoundingClientRect().left
+      const button = deviceLine.nextElementSibling
+      if (Math.abs(deviceLine.getBoundingClientRect().left - want) > 1)
+        found.push(`clash geometry: the GPUs line starts at x ${deviceLine.getBoundingClientRect().left.toFixed(1)}, the first row at ${want.toFixed(1)} (53.4)`)
+      if (button && Math.abs(button.getBoundingClientRect().left - want) > 1)
+        found.push(`clash geometry: Use this value starts at x ${button.getBoundingClientRect().left.toFixed(1)}, the first row at ${want.toFixed(1)} (53.4)`)
+    }
+    return found
+  }, width)
+}
+
+// Brief 53 (section 3). startFromStack: the New model profile form's Start from
+// choices, three with a pool, one per line at 8 px (53.5), at least 24 px high,
+// and from 45em the legend's centre on the first choice's (53.6).
+async function startFromStack(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const control = document.querySelector('main form .radio-list')
+    if (!control) return [`start-from stack: no radio-list in the form at ${w} px (53.5)`]
+    const labels = [...control.querySelectorAll(':scope > label')]
+    if (labels.length !== 3) found.push(`start-from stack: ${labels.length} choices, wanted 3 with a pool, at ${w} px (53.5)`)
+    const rects = labels.map((l) => l.getBoundingClientRect())
+    rects.forEach((r, i) => {
+      if (r.height < 24) found.push(`start-from stack: choice ${i + 1} is ${r.height.toFixed(1)} px high, wanted 24, at ${w} px (53.5)`)
+      if (i === 0) return
+      if (Math.abs(r.left - rects[0].left) > 1)
+        found.push(`start-from stack: choice ${i + 1} starts at x ${r.left.toFixed(1)}, the first at ${rects[0].left.toFixed(1)}, at ${w} px (53.5)`)
+      const gap = r.top - rects[i - 1].bottom
+      if (Math.abs(gap - 8) > 1)
+        found.push(`start-from stack: ${gap.toFixed(1)} px between choices ${i} and ${i + 1}, wanted 8, at ${w} px (53.5)`)
+    })
+    if (w >= 720 && rects.length > 0) {
+      const legend = control.closest('fieldset')?.querySelector('legend .field-label')
+      if (!legend) found.push(`start-from stack: no legend label at ${w} px (53.6)`)
+      else {
+        const centre = (r) => r.top + r.height / 2
+        const d = Math.abs(centre(legend.getBoundingClientRect()) - centre(rects[0]))
+        if (d > 1) found.push(`start-from stack: the legend centre is ${d.toFixed(1)} px from the first choice, wanted 0, at ${w} px (53.6)`)
+      }
+    }
+    return found
+  }, width)
+}
+
 const PROBES = {
   'draft-rows': draftRows,
   'ngram': ngramCard,
@@ -4091,6 +4192,8 @@ const PROBES = {
   'instance-profile-models-narrow': instanceProfileModelsNarrow,
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
+  'clash-geometry': clashGeometry,
+  'start-from-stack': startFromStack,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText }

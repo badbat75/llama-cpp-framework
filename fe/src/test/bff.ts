@@ -264,7 +264,7 @@ export const EN: Record<string, string> = {
     'The manager could not read {0}, so the value in use is not known.',
   // Brief 36 (NS3b.5): a refused models folder.
   'api-node-models-dir-refused':
-    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or contains a semicolon, so the instances use the default models folder. Write an absolute path without a semicolon.',
+    'ModelsDir in the [Node] section of manager.ini reads "{0}", which is not an absolute path or contains a semicolon or a number sign (#), so the instances use the default models folder. Write an absolute path without either.',
   'api-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
   'api-bff-port-in-use':

@@ -135,7 +135,7 @@ export function ElsewhereLine({
     <>
       <p
         id={elsewhere.id}
-        className={`field-hint field-elsewhere${className === undefined ? '' : ` ${className}`}`}
+        className={`field-elsewhere${className === undefined ? '' : ` ${className}`}`}
       >
         {elsewhere.value === null ? (
           t('field-changed-elsewhere-unset')

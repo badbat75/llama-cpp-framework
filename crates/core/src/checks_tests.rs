@@ -3559,3 +3559,21 @@ fn cm4c_3_models_file_refuses_a_section_holding_hf() {
     let refusal = models_file(text, "", "", None).expect_err("hf");
     assert_eq!(refusal.key, "model-profile-download-key");
 }
+
+/// Brief 53.9 (fe/briefs/53-clash-line-and-start-from.md): `pai`'s models folder
+/// refusal words both refused characters, the number sign in parentheses, and
+/// carries no bare `;`. The file is read as its parse, not through `strings::fill`
+/// (the reader is process-wide, so another test may have set it).
+#[test]
+fn the_models_folder_refusal_names_the_semicolon_and_the_number_sign_in_cli_strings() {
+    let cli = crate::strings::parse(include_str!("../strings/cli.toml"));
+    let text = cli
+        .get("node-models-dir-refused")
+        .expect("node-models-dir-refused is a key of cli.toml");
+    let filled = text.replace("{0}", "relative/models");
+    assert!(filled.contains("relative/models"), "{filled}");
+    assert!(filled.contains("semicolon"), "{filled}");
+    assert!(filled.contains("number sign (#)"), "{filled}");
+    assert_eq!(filled.matches('#').count(), 1, "one number sign: {filled}");
+    assert!(!filled.contains(';'), "no bare ; in {filled}");
+}

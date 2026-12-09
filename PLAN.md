@@ -99,7 +99,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
 the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: on this node the instances' ports (39740683 from 8581 to 23620, the stopped `e3c2f44b` from 8580 to 23621: the user's
 commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); a later polish (brief 35's review): the profile switch's `bff-port-in-use` and `gateway-port-in-use` could name the port
-and point to the Address section
+and point to the Address section; the web test `DownloadRefusal44b` 44b.5 failed once in a loaded full run and passed alone (2026-12-09), so it may wait on a fixed tick like the files 13e fixed; brief 53's design advice for a later polish: `.field-elsewhere { margin: 0 }` so the clash line sits 8 px from the box above and from its button everywhere, and `.radio-list` padded only at the top
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
 
@@ -112,7 +112,7 @@ secrets). A change to the web UI's own address asks for confirmation naming the 
 service and shows a link to the new address (user's choice). Design first (the architect: who writes these
 root-owned files and restarts the services, through the manager as the signed-in administrator; the designer:
 the menu and its pages), then slices per category. Built: NS1 (checks, key writer), NS2 (the manager's `NodeSettings` read), NS2b (the read half of the real unit control,
-systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page), NS3b (the System and Gateway pages, read only), DL1 (the design leftovers of 38F and NS3b, brief 39). Next: follow-ups in one small slice (19d-F1's design advice 3 to 5: 8 px between Use this value and the model file picker's status, the clash value at body size, the GPUs clash line next to the checked rows; and the two of DL1: `pai`'s `cli.toml` text for that refusal reworded alike, and the create form's three "Start from" choices stacked as DL1 stacks the draft's), then NS4 to NS8, NS7 (the gateway switch) right after NS4 since a stopped gateway has no action on its page. Done when each category's keys are read and saved from its
+systemd and the SCM, wired into the manager), NS3 (`GET /api/settings`, the Settings menu and its read-only Network page), NS3b (the System and Gateway pages, read only), DL1 (the design leftovers of 38F and NS3b, brief 39). Built: brief 53 (19d-F1's design advice 3 to 5 and DL1's two leftovers: the clash line at body size, 8 px under Use this value, the GPUs clash line above the rows, `pai`'s models-folder refusal reworded, the create form's Start from stacked). Next: then NS4 to NS8, NS7 (the gateway switch) right after NS4 since a stopped gateway has no action on its page. Done when each category's keys are read and saved from its
 page, each save checked as `pai` checks it, and the web UI's own move ends on the new address.
 
 **Bugs first (user, 2026-12-01):** the open defects come before any other step but 13f (user, 2026-12-04: Settings right after 13e), in this order:
