@@ -33,25 +33,29 @@
 //! SetModelProfileTags(s profile, as tags)
 //! SetModelProfileTagsAs(s principal, s profile, as tags)
 //! ModelInfo(s profile) -> (s model, (b has_info, t block_count, b moe,
-//!                                    t expert_count, t expert_used),
+//!                                    t expert_count, t expert_used,
+//!                                    a(st) tensors, b tensors_truncated),
 //!                          (s key, as args))
 //! ModelInfoAs(s principal, s profile)    (the same reply)
-//! NodeInfo() -> (s name, s version, s kernel, s vulkan, a(sssssbss) gpus)
+//! NodeInfo() -> (s name, s version, s kernel, s vulkan, a(sssssbssstt) gpus,
+//!                t memory_read_at)  (a GPU row ends with memory reason,
+//!                                    total MiB, used MiB; the read time is 0
+//!                                    for none)
 //! NodeInfoAs(s principal)                (the same reply)
 //! ModelFiles() -> (s dir, a(sttbs) files, b truncated, (s key, as args))
 //! ModelFilesAs(s principal)              (the same reply)
-//! LinkedFiles(s profile) -> a(sssastasb)  (role word, path, every shard's
+//! LinkedFiles(s profile) -> a(ssastasb)  (role word, path, every shard's
 //!                                          path, size, the other profiles
 //!                                          that link it, deletable)
 //! LinkedFilesAs(s principal, s profile)   (the same reply)
 //! DeleteModelProfileWithFiles(s profile, as roles, b even_if_shared)
-//!   -> (a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as outside)
+//!   -> (a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside)
 //! DeleteModelProfileWithFilesAs(s principal, s profile, as roles,
 //!                               b even_if_shared)   (the same reply)
 //! StartDownload(s repo, s file, as sidecars, s name) -> s  (the drawn id)
 //! StartDownloadAs(s principal, s repo, s file, as sidecars, s name)
 //!                                   (the same reply)
-//! Downloads() -> a(sssttssss)  (job, state word, bytes done, bytes total, the
+//! Downloads() -> a(ssttssss)  (job, state word, bytes done, bytes total, the
 //!                            profile a done job created, the error of a
 //!                            failed one: each empty when unset, then the
 //!                            profile name and the repository the job asked
@@ -185,12 +189,12 @@ type ModelInfoRow = (
 
 /// One row of `LinkedFiles`, as the bus answers it: `(s role, s path,
 /// as files, t size, as used_by, b deletable)`, the whole list one
-/// `a(sssastasb)`. `role` is the wire word of `pai_core::client::role_word`
+/// `a(ssastasb)`. `role` is the wire word of `pai_core::client::role_word`
 /// (`model`, `mmproj`, `draft`); the bus has no null, so every field is there.
 type LinkedFileBusRow = (String, String, Vec<String>, u64, Vec<String>, bool);
 
 /// The `DeleteModelProfileWithFiles` reply as the bus answers it:
-/// `(a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as outside)`:
+/// `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside)`:
 /// the child's report as four lists (each removed and failed file with its
 /// size or message, each kept entry with the profiles that hold it, the
 /// folders emptied after them) and the names of the files kept outside the
@@ -205,7 +209,7 @@ type DeletedFilesBusRow = (
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
 /// t total, s profile, s error, s name, s repo)`, the whole list one
-/// `a(sssttssss)`. `state` is the word `download_state_of_word` reads back
+/// `a(ssttssss)`. `state` is the word `download_state_of_word` reads back
 /// (`running`, `done`, `failed`, `cancelled`); the bus has no null, so a row
 /// with no profile or no error carries the empty string, which the client
 /// reads as none. `name` and `repo` (CM6m 1) are the profile name and the
@@ -1055,7 +1059,7 @@ impl ManagerClient for DbusClient {
         })
     }
     fn linked_files(&self, profile: &str) -> Result<Vec<LinkedFileRow>, ClientError> {
-        // `a(sssastasb)`: the role's wire word, the path, every shard's path,
+        // `a(ssastasb)`: the role's wire word, the path, every shard's path,
         // the bytes on disk, the other profiles that link it and the delete's
         // verdict. A role word this protocol does not know is no answer.
         let rows: Vec<LinkedFileBusRow> = match self.acting() {
@@ -1088,7 +1092,7 @@ impl ManagerClient for DbusClient {
         roles: &[crate::linked_files::Role],
         even_if_shared: bool,
     ) -> Result<DeletedFiles, ClientError> {
-        // `(a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as
+        // `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as
         // outside)`: the child's report as four lists and the names of the
         // files kept outside the models folder. The roles go as the wire words
         // of `pai_core::client::role_word`.
@@ -1140,7 +1144,7 @@ impl ManagerClient for DbusClient {
         Ok(id)
     }
     fn downloads(&self) -> Result<Vec<DownloadJob>, ClientError> {
-        // `a(sssttssss)`: the job, the state's word, the bytes done and the
+        // `a(ssttssss)`: the job, the state's word, the bytes done and the
         // total, the profile a done job created and the error of a failed
         // one, the profile name and the repository the job asked for (CM6m 1).
         // A state word this protocol does not know is no answer.

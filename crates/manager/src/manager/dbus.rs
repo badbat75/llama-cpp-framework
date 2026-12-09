@@ -385,7 +385,7 @@ fn model_files_row(reply: pai_core::client::ModelFilesReply) -> ModelFilesRow {
 }
 
 /// One row of `LinkedFiles`, as the bus answers it: `(s role, s path,
-/// as files, t size, as used_by, b deletable)`, the list `a(sssastasb)`.
+/// as files, t size, as used_by, b deletable)`, the list `a(ssastasb)`.
 /// `role` is the wire word of `pai_core::client::role_word` (`model`,
 /// `mmproj`, `draft`); the bus has no null, so a row always carries every
 /// field.
@@ -411,7 +411,7 @@ fn linked_file_rows(rows: Vec<super::remove_files::LinkedRow>) -> Vec<LinkedFile
 }
 
 /// The `DeleteModelProfileWithFiles` reply as the bus answers it:
-/// `(a(st) removed, a(sa) kept, a(st) failed, as dirs_removed, as outside)`:
+/// `(a(st) removed, a(sas) kept, a(ss) failed, as dirs_removed, as outside)`:
 /// the child's report as four lists (each removed and failed file with its
 /// size or message, each kept entry with the profiles that hold it, the
 /// folders emptied after them) and the names of the files kept outside the
@@ -490,7 +490,7 @@ fn download_state_word(state: super::download::JobState) -> &'static str {
 
 /// One row of `Downloads`, as the bus answers it: `(s job, s state, t done,
 /// t total, s profile, s error, s name, s repo)`, the whole list one
-/// `a(sssttssss)`. `state` is the word of `download_state_word`; the bus has
+/// `a(ssttssss)`. `state` is the word of `download_state_word`; the bus has
 /// no null, so a row with no profile or no error carries the empty string, as
 /// every other row's absent text does. `name` and `repo` (CM6m 1) are the
 /// profile name and the repository the job asked for.
@@ -713,7 +713,7 @@ where
     }
 
     /// `LinkedFiles`: the files a model profile's section links,
-    /// `a(sssastasb)`, the rows of `linked_file_rows`: the role's wire word,
+    /// `a(ssastasb)`, the rows of `linked_file_rows`: the role's wire word,
     /// the path, every shard's path, the bytes on disk, the other profiles
     /// that link the file and whether the delete may take it (CM3b). Guarded
     /// as `configure` is: a caller with no right is refused with nothing read.
