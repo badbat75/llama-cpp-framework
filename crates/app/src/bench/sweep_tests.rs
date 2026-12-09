@@ -1403,31 +1403,77 @@ fn placement_an_unset_fit_drops_its_comment_too() {
     );
 }
 
-/// The other half: a `fit` the file already carries stays, and its comment with it.
+/// The other half: a `fit` the file already carries stays, and a comment already
+/// in its section stays with it. A section with no fit comment gets none added.
 #[test]
 fn placement_a_set_fit_keeps_its_line_and_comment() {
     use crate::server_control::fake;
-    let log = fake::log();
-    let c = placement_fake(&log).with_file(
-        "models.ini",
-        "[Qwen]\nmodel = /models/Qwen.gguf\nfit = on\nspec-draft-n-max = 6\n",
+    let run = |text: &str| -> String {
+        let log = fake::log();
+        let c = placement_fake(&log).with_file("models.ini", text);
+        let files = c.files.clone();
+        fake::scoped(fake::backend(c), || {
+            set_key("Qwen", "spec-draft-n-max", "8").expect("the model key is written")
+        });
+        let written = files
+            .lock()
+            .unwrap()
+            .get("models.ini")
+            .cloned()
+            .expect("models.ini is written");
+        written
+    };
+    let with_comment = run(
+        "[Qwen]\nmodel = /models/Qwen.gguf\n; fit = on lets llama.cpp fit the context. Always written by pai.\nfit = on\nspec-draft-n-max = 6\n",
     );
+    assert!(
+        emits(&with_comment, "fit") && with_comment.contains("fit = on\n"),
+        "the fit the file carried stays: {with_comment}"
+    );
+    assert!(
+        with_comment.contains("; fit = on lets llama.cpp fit the context. Always written by pai."),
+        "the comment already in the section stays: {with_comment}"
+    );
+    let without = run("[Qwen]\nmodel = /models/Qwen.gguf\nfit = on\nspec-draft-n-max = 6\n");
+    assert!(
+        !without.contains("; fit = on lets llama.cpp"),
+        "no fit comment is added to a section that had none: {without}"
+    );
+}
+
+// The sweep's put-back of a key rewrites the section it sweeps: the same
+// hand-written section as the save pins, with its key order, comment and blank
+// line. Only the put-back line may change.
+#[test]
+fn sweep_put_back_edits_only_the_changed_line_of_a_hand_written_section() {
+    use crate::server_control::fake::{self, FakeClient};
+    use pai_core::client::InstanceState;
+    let text = "; my own notes, not pai's\n\
+[qwen]\n\
+backend-sampling = false\n\
+; the one I tuned last week\n\
+model = /models/qwen.gguf\n\
+\n\
+parallel = 2\n\
+[other]\n\
+model = /models/other.gguf\n\
+parallel = 1\n";
+    let log = fake::log();
+    let c = FakeClient::new(&log, InstanceState::Inactive).with_file("models.ini", text);
     let files = c.files.clone();
     fake::scoped(fake::backend(c), || {
-        set_key("Qwen", "spec-draft-n-max", "8").expect("the model key is written")
-    });
+        super::set_key("qwen", "backend-sampling", "true")
+    })
+    .expect("the put-back writes");
     let written = files
         .lock()
         .unwrap()
         .get("models.ini")
         .cloned()
-        .expect("models.ini is written");
-    assert!(
-        emits(&written, "fit") && written.contains("fit = on"),
-        "the fit the file carried stays: {written}"
-    );
-    assert!(
-        written.contains("; fit = on lets llama.cpp") && written.contains("Always written"),
-        "its comment stays with it: {written}"
+        .unwrap_or_default();
+    assert_eq!(
+        written,
+        text.replace("backend-sampling = false\n", "backend-sampling = true\n"),
+        "only the put-back line may differ"
     );
 }

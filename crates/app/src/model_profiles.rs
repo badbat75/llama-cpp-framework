@@ -1434,9 +1434,11 @@ fn move_between(
     Ok(())
 }
 
-/// Write (replace) the model profile's section in the file it lives in (`home_of`):
+/// Write the model profile's section in the file it lives in (`home_of`):
 /// models.ini, or the disabled file for a model profile that is switched off, so an
-/// edit never switches it back on as a side effect.
+/// edit never switches it back on as a side effect. An existing section is edited
+/// key by key in place (`edit_section`); a section the file does not have is
+/// written whole (`render_section`).
 ///
 /// Side effect: on the FIRST save, when server.ini has no `ModelsDir` yet, this
 /// also seeds it, inferred from the model's path (its `models\` grandparent),
@@ -1453,12 +1455,16 @@ pub fn save(model_profile: &ModelProfile) -> io::Result<()> {
     let text = files.read(file)?.unwrap_or_default();
     let mut body = render_section(model_profile);
     if files.kind() == server_control::Kind::Manager {
-        body = without_unset_fit(&body, &text, &model_profile.id);
+        body = without_unset_fit(&body, &model_profile.id);
     }
-    files.write(
-        file,
-        &ini::text::replace_section(&text, &model_profile.id, &body),
-    )?;
+    // An existing section is edited key by key, so a hand-written section keeps
+    // its own layout; only a section the file does not have is written whole.
+    let written = if ini::text::section_text(&text, &model_profile.id).is_some() {
+        edit_section(&text, &model_profile.id, &body)
+    } else {
+        ini::text::replace_section(&text, &model_profile.id, &body)
+    };
+    files.write(file, &written)?;
     // Never where the instance default is in force (`seeds_models_dir`).
     if server_cfg::seeds_models_dir(
         &server_cfg::load().unwrap_or_default(),
@@ -1594,16 +1600,143 @@ const FIT_COMMENT: &str = concat!(
 
 /// Under the manager `models.ini` refuses a placement key (`checks::model_profile_placement`),
 /// and the placement is the instance profile's entry. `fit` is the one key `render_section`
-/// writes whatever the profile holds, so a section the file had without it would gain a
-/// refused line: that line is left out, together with the comment block introducing it
-/// (`FIT_COMMENT`), which claims the key is "Always written". A `fit` the file already
-/// carried stays, as it was, comment and all.
-fn without_unset_fit(body: &str, text: &str, id: &str) -> String {
-    if ini::section_keys(text, id).iter().any(|(k, _)| k == "fit") {
-        return body.to_string();
-    }
+/// writes whatever the profile holds: a section the file had without it must not gain the
+/// refused line, and a `fit` the file already carries, in any case, is the file's own and a
+/// save keeps it as it was (comment and all). So the manager's body never carries the fit
+/// line, together with the comment block introducing it (`FIT_COMMENT`), which claims the
+/// key is "Always written"; `edit_section` spares the file's own fit line from its removal
+/// pass, the key the render holds but the manager's body leaves out.
+fn without_unset_fit(body: &str, id: &str) -> String {
     let body = ini::text::remove_key(body, id, "fit");
     body.replace(FIT_COMMENT, "")
+}
+
+/// An existing section edited in place, key by key: every key the render holds
+/// is set with `ini::text::set_key` (a changed line keeps its own line, an equal
+/// one keeps its bytes, a missing key is appended at the section's end), and a
+/// key the section has but the render no longer holds is removed with
+/// `ini::text::remove_key`. The render's comments and blank-line layout never
+/// reach an existing section: it keeps the hand-edits around its keys. Keys are
+/// matched case-insensitively, the way the INI readers match one: a line spelled
+/// in another case is rewritten by `set_key` into the case the engine knows, not
+/// dropped as an unknown key. The two comment-borne values follow their own
+/// marker lines (`set_marker`); the file's own `fit` is left out of the removal
+/// pass, the line the manager's stripped body no longer holds.
+fn edit_section(text: &str, id: &str, body: &str) -> String {
+    let rendered = ini::section_keys(body, id);
+    let mut out = text.to_string();
+    for (key, value) in &rendered {
+        out = ini::text::set_key(&out, id, key, value);
+    }
+    for (key, _) in ini::section_keys(text, id) {
+        // The manager's body never carries `fit` (`without_unset_fit`): a fit
+        // the file carries, in any case, is the file's own and stays as it was.
+        if key.eq_ignore_ascii_case("fit") {
+            continue;
+        }
+        if !rendered.iter().any(|(k, _)| k.eq_ignore_ascii_case(&key)) {
+            out = ini::text::remove_key(&out, id, &key);
+        }
+    }
+    // The comment-borne values: the render's marker lines carry them, so the
+    // body says what the section gets, a marker line there, nothing when the
+    // value is cleared.
+    out = set_marker(
+        &out,
+        id,
+        PROJECT_URL_MARKER,
+        marker_value(body, PROJECT_URL_MARKER),
+    );
+    out = set_marker(
+        &out,
+        id,
+        PLACEMENT_MARKER,
+        marker_value(body, PLACEMENT_MARKER),
+    );
+    out
+}
+
+/// The value the render's `marker` line in `body` carries, or empty when the
+/// render wrote no such line (the value cleared).
+fn marker_value<'a>(body: &'a str, marker: &str) -> &'a str {
+    body.lines()
+        .find_map(|line| line.strip_prefix(marker))
+        .map(str::trim)
+        .unwrap_or_default()
+}
+
+/// `text` with the named section's marker line for `marker` (a comment line
+/// carrying a value, `; url = `, `; placement = `) set to `value`: a value
+/// replaces its line in place, keeping the line's own ending, and a further
+/// line of the same marker goes with it, the way `set_key` collapses a repeated
+/// key; a cleared value removes the marker lines; a value set where the section
+/// had none adds the marker line alone, at the section's end, never the
+/// descriptive comment the render writes above it. Every other comment stays.
+fn set_marker(text: &str, id: &str, marker: &str, value: &str) -> String {
+    // The section's body span: the lines after the `[id]` header up to the
+    // next `[...]` header line, scoped the way `section_keys` scopes them.
+    let mut offset = 0usize;
+    let mut inside = false;
+    let mut start = text.len();
+    let mut end = text.len();
+    for line in text.split_inclusive('\n') {
+        let t = line.trim();
+        let header = t.strip_prefix('[').and_then(|s| s.strip_suffix(']'));
+        if inside {
+            if header.is_some() {
+                end = offset;
+                break;
+            }
+        } else if header.is_some_and(|name| name.trim().eq_ignore_ascii_case(id)) {
+            inside = true;
+            start = offset + line.len();
+        }
+        offset += line.len();
+    }
+    if !inside {
+        return text.to_string();
+    }
+    let eol = ini::detect_eol(text);
+    let mut new_body = String::with_capacity(end - start);
+    let mut set = false;
+    for line in text[start..end].split_inclusive('\n') {
+        if !line.trim_start().starts_with(marker) {
+            new_body.push_str(line);
+        } else if value.is_empty() {
+            // Cleared: the line goes, its ending with it.
+        } else if !set {
+            new_body.push_str(marker);
+            new_body.push_str(value);
+            // The line's own ending, and nothing when it has none: the rewrite
+            // of an unterminated final line leaves it unterminated.
+            new_body.push_str(&line[line.trim_end_matches(['\r', '\n']).len()..]);
+            set = true;
+        }
+        // A further marker line after the first goes as well: the section keeps
+        // one, the way `set_key` collapses a repeated key.
+    }
+    if !set && !value.is_empty() {
+        // Appended after the section's last real line, `tail` keeping the
+        // trailing blank lines, the way `set_key` appends a missing key; a
+        // header with no line ending of its own gains one there.
+        let trimmed = new_body.trim_end_matches(['\r', '\n']);
+        let tail = &new_body[trimmed.len()..];
+        new_body = if trimmed.is_empty() {
+            let head = if text[..start].ends_with('\n') {
+                ""
+            } else {
+                eol
+            };
+            format!("{head}{marker}{value}{eol}{tail}")
+        } else {
+            format!("{trimmed}{eol}{marker}{value}{tail}")
+        };
+    }
+    let mut out = String::with_capacity(text.len() + marker.len() + value.len());
+    out.push_str(&text[..start]);
+    out.push_str(&new_body);
+    out.push_str(&text[end..]);
+    out
 }
 
 /// A refusal of `pai_core::checks` as the error a save returns, its text in
@@ -1854,7 +1987,7 @@ pub fn render_section(p: &ModelProfile) -> String {
     let mut out = String::new();
     out.push_str(&format!("[{}]\r\n", p.id));
     out.push_str("; Generated by pai.\r\n");
-    out.push_str("; Saving this model profile in pai rewrites this whole section;\r\n");
+    out.push_str("; Saving this model profile in pai edits its keys in place;\r\n");
     out.push_str("; hand-edits to OTHER sections in this file are preserved.\r\n\r\n");
 
     if !p.project_url.trim().is_empty() {
