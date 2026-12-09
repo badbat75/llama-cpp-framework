@@ -904,7 +904,7 @@ fn result_value(result: &ChildResult) -> serde_json::Value {
 
 /// The bound of the child's exit once it has answered: past it the child is
 /// killed rather than waited on forever.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const JOB_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The bound of the child's stdout, in bytes (CM3b review S1): one line of the
@@ -912,12 +912,12 @@ const JOB_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 /// (`remove_files.rs`), its one report line read whole. A child that prints a
 /// line that never ends cannot fill the manager's memory; a line past the
 /// bound fails to parse and the job ends without its result.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(super) const REPORT_CAP: u64 = 1 << 20;
 
 /// The node's Hugging Face token for the job child's environment (M5g): the
 /// `AccessToken` of the `hf-token` file, `None` when the node has none.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn node_hf_token() -> Option<String> {
     let path = crate::paths::system_config_dir().join("hf-token");
     pai_core::ini::read_section(&path, "Hf")
@@ -931,13 +931,13 @@ fn node_hf_token() -> Option<String> {
 /// environment cleared plus `HF_TOKEN` when the node has one. Progress and the
 /// result are read from the child's stdout; a cancel closes its stdin (EOF,
 /// which keeps the partial for a resume).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub struct DownloadSpawner {
     exe: PathBuf,
     account: String,
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl DownloadSpawner {
     /// A spawner that runs `exe` as `account`.
     pub fn new(exe: impl Into<PathBuf>, account: &str) -> Self {
@@ -948,7 +948,7 @@ impl DownloadSpawner {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl DownloadChild for DownloadSpawner {
     fn run(
         &self,
@@ -1135,7 +1135,7 @@ impl DownloadChild for DownloadSpawner {
 }
 
 /// One line of the child's stdout this build reads.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 enum JobLine {
     Progress(Progress),
     /// The final line: the placed files, or the error message.
@@ -1145,7 +1145,7 @@ enum JobLine {
 /// `line` as one [`JobLine`], `None` for anything else (a line without the
 /// protocol's shape is noise the child should not print, and never stops the
 /// job).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn parse_job_line(line: &str) -> Option<JobLine> {
     use serde_json::Value;
     let value: Value = serde_json::from_str(line).ok()?;
@@ -1175,7 +1175,7 @@ fn parse_job_line(line: &str) -> Option<JobLine> {
 }
 
 /// The `{"result": {...}}` payload back into a [`ChildResult`].
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn result_of(result: &serde_json::Value) -> Result<ChildResult, String> {
     use serde_json::Value;
     let text = |key: &str| {

@@ -407,19 +407,19 @@ fn drop_origin_row(config_dir: &Path, models_dir: &Path, file: &Path) {
 
 /// The bound of the child's exit once it has answered: past it the child is
 /// killed rather than waited on forever, as the download job's is.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const JOB_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The production child: `exe remove-files <models_dir> <file>...` run as the
 /// instance account with CM3's privilege drop, the environment cleared. One
 /// report line comes back on its stdout.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub struct RemoveSpawner {
     exe: PathBuf,
     account: String,
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl RemoveSpawner {
     /// A spawner that runs `exe` as `account`.
     pub fn new(exe: impl Into<PathBuf>, account: &str) -> Self {
@@ -430,7 +430,7 @@ impl RemoveSpawner {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl RemoveChild for RemoveSpawner {
     fn run(&self, models_dir: &Path, files: &[PathBuf]) -> Result<Outcome, String> {
         use nix::unistd::{getgrouplist, setgid, setgroups, setuid, Gid, Group, User};
@@ -565,7 +565,7 @@ impl RemoveChild for RemoveSpawner {
 
 /// The child's one report line as an [`Outcome`]: `None` for anything else (an
 /// empty line, a line that is not the report's JSON).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn parse_report(line: &str) -> Option<Outcome> {
     use serde_json::Value;
     let value: Value = serde_json::from_str(line.trim()).ok()?;

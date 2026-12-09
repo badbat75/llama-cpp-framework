@@ -484,19 +484,19 @@ pub fn plan_writable(plan: &RepoPlan, models_dir: &Path) -> bool {
 
 /// The bound of the child's exit once it has answered, as the removal child's
 /// is: past it the child is killed rather than waited on forever.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const ADOPT_EXIT_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The production child: `exe adopt-cache <models_dir> <repo_dir>` run as the
 /// instance account with CM3's privilege drop, the environment cleared. One
 /// report line of the placed files comes back on its stdout.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub struct AdoptSpawner {
     exe: PathBuf,
     account: String,
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl AdoptSpawner {
     /// A spawner that runs `exe` as `account`.
     pub fn new(exe: impl Into<PathBuf>, account: &str) -> Self {
@@ -507,7 +507,7 @@ impl AdoptSpawner {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 impl AdoptChild for AdoptSpawner {
     fn run(&self, models_dir: &Path, repo_dir: &Path) -> Result<RepoPlan, AdoptRefusal> {
         use nix::unistd::{getgrouplist, setgid, setgroups, setuid, Gid, Group, User};
@@ -633,7 +633,7 @@ impl AdoptChild for AdoptSpawner {
 /// The child's one report line as the plan's repo, commit and placed files:
 /// `None` for anything else (an empty line, a line that is not the report's
 /// JSON).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn parse_report(line: &str) -> Option<(String, String, Vec<Placed>)> {
     use serde_json::Value;
     let value: Value = serde_json::from_str(line.trim()).ok()?;

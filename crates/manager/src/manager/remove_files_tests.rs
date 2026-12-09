@@ -234,7 +234,7 @@ fn cm3b_removal_child_body() {
 }
 
 /// Runs the child body over `files` below `models` and parses its report line.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn run_child_body(models: &Path, files: &[PathBuf]) -> Outcome {
     let exe = std::env::current_exe().expect("the test binary");
     let names: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
@@ -268,7 +268,7 @@ fn control_file(models: &Path) -> PathBuf {
 /// beside it, are refused by the child body: both stay on disk and are reported
 /// failed; the control below a subfolder is removed.
 #[test]
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn cm3b_removal_child_refuses_a_file_outside_the_subfolders_review_d2() {
     let dir = tempfile::tempdir().expect("tempdir");
     let models = dir.path().join("models");
@@ -302,7 +302,7 @@ fn cm3b_removal_child_refuses_a_file_outside_the_subfolders_review_d2() {
 /// CM3b review D2: a file reached through a parent folder that is a link to a
 /// folder outside ModelsDir is refused by the child body and not removed.
 #[test]
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn cm3b_removal_child_refuses_a_file_through_a_linked_parent_review_d2() {
     let dir = tempfile::tempdir().expect("tempdir");
     let models = dir.path().join("models");
@@ -332,7 +332,7 @@ fn cm3b_removal_child_refuses_a_file_through_a_linked_parent_review_d2() {
 /// CM3b review D2: a path with a `..` component is refused by the child body and
 /// not removed, even when it resolves to a file below a subfolder's sibling.
 #[test]
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn cm3b_removal_child_refuses_a_dot_dot_path_review_d2() {
     let dir = tempfile::tempdir().expect("tempdir");
     let models = dir.path().join("models");
