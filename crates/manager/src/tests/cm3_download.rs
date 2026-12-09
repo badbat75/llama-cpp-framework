@@ -7,6 +7,8 @@
 //! the fixtures it does not use are dead there.
 #![cfg_attr(windows, allow(dead_code))]
 
+#[cfg(not(windows))]
+use crate::manager::download::Job;
 use crate::manager::download::{
     origin_section, ChildResult, DownloadChild, DownloadRequest, DownloadRow, JobState,
     ModelOrigin, MODEL_ORIGINS_FILE,
@@ -151,6 +153,17 @@ struct Harness {
 }
 
 fn harness(plan: Plan) -> Harness {
+    harness_built(plan, |m| m)
+}
+
+/// The harness, with `wire` applied to the manager before it starts (CM6n 2 wires
+/// its staging remover in; the Windows build never does).
+fn harness_built(
+    plan: Plan,
+    wire: impl FnOnce(
+        Manager<FakeService, FakeAuthority, FakeResolver>,
+    ) -> Manager<FakeService, FakeAuthority, FakeResolver>,
+) -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
     let sys = crate::paths::engine_config_dir();
@@ -170,6 +183,7 @@ fn harness(plan: Plan) -> Harness {
     )
     .with_group(FakeGroup::new())
     .with_download_child(child);
+    let m = wire(m);
     m.start_up();
     let models = PathBuf::from(m.models_dir());
     std::fs::create_dir_all(&models).expect("models dir");
@@ -795,6 +809,129 @@ pub(crate) fn cm6m_3c_discard_drops_a_failed_job_from_the_list() {
             .all(|r| r.job != job),
         "CM6m 3c: a discarded failed job leaves the list"
     );
+}
+
+/// E2E phase: CM6n 1. A discarded job's id is never issued again: the next start
+/// after a discard gets an id that no earlier job had.
+pub(crate) fn cm6n_1_a_discarded_jobs_id_is_never_issued_again() {
+    let h = harness(Plan {
+        panic_once: true,
+        ..model_only()
+    });
+    let first = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6n 1: a job starts");
+    wait_for("the first job failed", || {
+        row(&h, &first).state == JobState::Failed
+    });
+    h.mgr
+        .discard_download(&alice(), &first)
+        .expect("CM6n 1: a failed job can be discarded");
+    let second = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6n 1: a start after the discard");
+    assert_ne!(
+        second, first,
+        "CM6n 1: the id of a discarded job is not drawn again"
+    );
+}
+
+/// E2E phase: CM6n 2. A discard removes the staging folder while the jobs lock is
+/// held, so a concurrent start cannot see it half removed. The remover records
+/// whether `try_lock` on the jobs fails (the lock held elsewhere) at the moment it
+/// runs; no sleep, the discard is the only caller.
+#[cfg(not(windows))]
+pub(crate) fn cm6n_2_a_discard_removes_the_staging_under_the_jobs_lock() {
+    use std::sync::TryLockError;
+    let seen: Arc<Mutex<Vec<(PathBuf, bool)>>> = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let remover = Box::new(move |path: &Path, jobs: &Mutex<Vec<Job>>| {
+        let held = matches!(jobs.try_lock(), Err(TryLockError::WouldBlock));
+        log.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((path.to_path_buf(), held));
+        std::fs::remove_dir_all(path)
+    });
+    let h = harness_built(
+        Plan {
+            partial: true,
+            ..model_only()
+        },
+        move |m| m.with_staging_remover(remover),
+    );
+    let job = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6n 2: a job starts");
+    let partial = h.models.join(PARTIAL_REL);
+    wait_for("the partial on disk", || partial.is_file());
+    h.mgr
+        .cancel_download(&alice(), &job)
+        .expect("CM6n 2: the cancel");
+    wait_for("the job cancelled", || {
+        row(&h, &job).state == JobState::Cancelled
+    });
+    h.mgr
+        .discard_download(&alice(), &job)
+        .expect("CM6n 2: a stopped job can be discarded");
+    let calls = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert_eq!(
+        calls.len(),
+        1,
+        "CM6n 2: the discard removes the staging folder once"
+    );
+    assert_eq!(
+        calls[0].0,
+        h.models.join(".pai-downloads"),
+        "CM6n 2: the folder removed is the staging folder"
+    );
+    assert!(
+        calls[0].1,
+        "CM6n 2: the jobs lock is held while the staging folder is removed"
+    );
+}
+
+/// E2E phase: CM6n 3 (review). A discard of a stopped job refuses `download-running`
+/// while another job runs, and the running job's partial stays in the shared
+/// staging folder.
+#[cfg(not(windows))]
+pub(crate) fn cm6n_3_a_discard_refuses_while_another_job_runs() {
+    let h = harness(Plan {
+        partial: true,
+        ..model_only()
+    });
+    let stopped = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6n 3: a job starts");
+    let partial = h.models.join(PARTIAL_REL);
+    wait_for("the stopped job's partial on disk", || partial.is_file());
+    h.mgr
+        .cancel_download(&alice(), &stopped)
+        .expect("CM6n 3: the cancel");
+    wait_for("the stopped job cancelled", || {
+        row(&h, &stopped).state == JobState::Cancelled
+    });
+    std::fs::remove_file(&partial).expect("CM6n 3: the stopped job's partial goes");
+    let running = h
+        .mgr
+        .start_download(&alice(), request(&[]))
+        .expect("CM6n 3: a second job starts");
+    wait_for("the running job's partial on disk", || partial.is_file());
+    let refused = h.mgr.discard_download(&alice(), &stopped);
+    assert!(
+        matches!(&refused, Err(ManagerError::Invalid(r)) if r.key == "download-running"),
+        "CM6n 3: a discard is refused download-running while another job runs: {refused:?}"
+    );
+    assert!(
+        partial.is_file(),
+        "CM6n 3: the running job's partial survives the refused discard"
+    );
+    h.mgr
+        .cancel_download(&alice(), &running)
+        .expect("CM6n 3: the running job is cancelled to end the phase");
 }
 
 /// Seeds one model profile whose `model` is the placed file, and its origin row when

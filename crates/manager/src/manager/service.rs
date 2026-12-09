@@ -1310,6 +1310,18 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// on the node, and every job shares its own state behind an `Arc`.
     #[cfg(not(windows))]
     pub(super) download_jobs: std::sync::Mutex<Vec<super::download::Job>>,
+    /// CM6n 1: the download job ids' source, a counter read and bumped under
+    /// the `download_jobs` lock, formatted `dl{n:08x}` from 1, so a discarded
+    /// job's id is never issued again. Unique for the manager's life; memory
+    /// only, like the jobs.
+    #[cfg(not(windows))]
+    pub(super) next_job: std::sync::atomic::AtomicU64,
+    /// CM6n 2: the folder a discard removes, run while the discard holds the
+    /// `download_jobs` lock, so a concurrent start never sees the staging
+    /// half removed; a test wires one with [`Self::with_staging_remover`], the
+    /// default removes the folder itself.
+    #[cfg(not(windows))]
+    pub(super) staging_remover: super::download::StagingRemover,
     /// CM3b (ARCHITECTURE.md "An instance serves only its own model profiles",
     /// decision 8): the removal child this manager runs its file deletes with
     /// ([`super::remove_files::RemoveChild`]); `None` until a daemon wires one
@@ -1353,6 +1365,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             download_child: None,
             #[cfg(not(windows))]
             download_jobs: std::sync::Mutex::new(Vec::new()),
+            #[cfg(not(windows))]
+            next_job: std::sync::atomic::AtomicU64::new(1),
+            #[cfg(not(windows))]
+            staging_remover: Box::new(|path, _| std::fs::remove_dir_all(path)),
             #[cfg(not(windows))]
             remove_child: None,
             #[cfg(not(windows))]
@@ -1510,6 +1526,23 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         random: impl Fn() -> Option<[u8; 32]> + Send + Sync + 'static,
     ) -> Self {
         self.key_random = Box::new(random);
+        self
+    }
+
+    /// This manager removing a discard's staging folder through `remover`, in
+    /// place of removing the folder itself; the discard holds the jobs lock
+    /// while the remover runs (CM6n 2), and `remover` sees it held. A test
+    /// wires one; the daemon keeps the default.
+    #[cfg(not(windows))]
+    pub fn with_staging_remover(mut self, remover: super::download::StagingRemover) -> Self {
+        self.staging_remover = remover;
+        self
+    }
+
+    /// On Windows there is no job (the verbs answer `not-on-this-os`), so a
+    /// wired remover is dropped there too (CM3 9, as `with_download_child`).
+    #[cfg(windows)]
+    pub fn with_staging_remover<Rem>(self, _remover: Rem) -> Self {
         self
     }
 

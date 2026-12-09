@@ -122,15 +122,21 @@ struct JobInner {
 
 /// One download job of the node: its state and progress behind atomics and
 /// mutexes, so the list reads a row while the job's thread writes it. Cheap to
-/// clone: every clone shares the one job. The id is drawn by
-/// [`Manager::start_download`] from the jobs it holds: a discard drops the
-/// stopped, not-done jobs (CM6m 3), so a drawn id is the first past the jobs
-/// that no held job takes.
+/// clone: every clone shares the one job. The id comes from the counter
+/// [`Manager::start_download`] reads and bumps under the jobs lock (CM6n 1),
+/// `dl{n:08x}` from 1, so a discarded job's id is never issued again.
 #[cfg(not(windows))]
 #[derive(Clone)]
 pub struct Job {
     inner: Arc<JobInner>,
 }
+
+/// The folder remover a discard runs while it holds the jobs lock (CM6n 2):
+/// the staging folder, and the jobs lock itself, so a wired remover sees the
+/// lock held. Wired on the manager with `with_staging_remover`.
+#[cfg(not(windows))]
+pub(super) type StagingRemover =
+    Box<dyn Fn(&Path, &Mutex<Vec<Job>>) -> std::io::Result<()> + Send + Sync>;
 
 #[cfg(not(windows))]
 impl Job {
@@ -569,17 +575,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     values: Vec::new(),
                 }));
             }
-            // CM6m 3: a discard drops jobs off the list, so the id is drawn as
-            // the first no held job takes, never `len + 1` (a discard makes
-            // that collide).
-            let mut draw = 1usize;
-            let id = loop {
-                let candidate = format!("dl{draw:08x}");
-                if !jobs.iter().any(|held| held.inner.id == candidate) {
-                    break candidate;
-                }
-                draw += 1;
-            };
+            // CM6n 1: the id comes from the counter read and bumped under this
+            // same lock, so a discarded job's id is never issued again.
+            let draw = self.next_job.fetch_add(1, Ordering::SeqCst);
+            let id = format!("dl{draw:08x}");
             let job = Job::new(id, request.name.clone(), request.repo.clone());
             jobs.push(job.clone());
             job
@@ -706,9 +705,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// `DiscardDownloadAs` (CM3): drops a stopped job's partials (the staging
     /// folder under ModelsDir, decision 2: a profile exists only after its job
     /// succeeded and the job removed its staging then, so what is left belongs
-    /// to the failed or cancelled jobs). A running job refuses `download-running`;
-    /// an unknown job is refused `download-unknown` naming it (CM6). On Windows
-    /// the verb answers `not-on-this-os`.
+    /// to the failed or cancelled jobs). While any job runs the verb refuses
+    /// `download-running` (the staging folder is shared, so it is removed only
+    /// while no job runs); an unknown job is refused `download-unknown` naming
+    /// it (CM6). On Windows the verb answers `not-on-this-os`.
     pub fn discard_download<W: AsRequester>(&self, who: &W, job: &str) -> Result<(), ManagerError> {
         #[cfg(windows)]
         {
@@ -719,21 +719,25 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         {
             let who = who.as_requester();
             self.authorize_as(&who, Action::Configure)?;
+            let staging = PathBuf::from(self.models_dir()).join(PARTIALS_DIR);
+            // CM6n 2: ONE guard of the jobs lock for the running check, the
+            // removal and the retain, so a concurrent start never sees the
+            // staging half removed.
+            let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
             {
-                let jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
-                let found = jobs
-                    .iter()
+                jobs.iter()
                     .find(|j| j.inner.id == job)
                     .ok_or_else(|| unknown_job(job))?;
-                if found.is_running() {
+                // The staging folder is shared: removing it while any job runs
+                // would delete that job's partial, so any running job refuses.
+                if jobs.iter().any(|j| j.is_running()) {
                     return Err(ManagerError::Invalid(pai_core::checks::Refusal {
                         key: "download-running",
                         values: Vec::new(),
                     }));
                 }
             }
-            let staging = PathBuf::from(self.models_dir()).join(PARTIALS_DIR);
-            match std::fs::remove_dir_all(&staging) {
+            match (self.staging_remover)(&staging, &self.download_jobs) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(ManagerError::Io(e.kind())),
@@ -741,8 +745,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             // CM6m 3: every stopped job that is not done leaves the list with
             // its partials; a done job stays listed, naming the profile it
             // created, and a running job is never dropped here (the check above
-            // refuses one, and the node runs one job at a time).
-            let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
+            // refuses while any job runs, so none is listed at this point).
             jobs.retain(|held| matches!(Job::state_of(held), JobState::Done | JobState::Running));
             Ok(())
         }

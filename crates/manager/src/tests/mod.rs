@@ -3079,6 +3079,33 @@ fn cm6m_3c_discard_drops_a_failed_job_from_the_list() {
 
 #[test]
 #[cfg(not(windows))]
+fn cm6n_1_a_discarded_jobs_id_is_never_issued_again() {
+    isolated(
+        "tests::cm6n_1_a_discarded_jobs_id_is_never_issued_again",
+        cm3_download::cm6n_1_a_discarded_jobs_id_is_never_issued_again,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6n_2_a_discard_removes_the_staging_under_the_jobs_lock() {
+    isolated(
+        "tests::cm6n_2_a_discard_removes_the_staging_under_the_jobs_lock",
+        cm3_download::cm6n_2_a_discard_removes_the_staging_under_the_jobs_lock,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn cm6n_3_a_discard_refuses_while_another_job_runs() {
+    isolated(
+        "tests::cm6n_3_a_discard_refuses_while_another_job_runs",
+        cm3_download::cm6n_3_a_discard_refuses_while_another_job_runs,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
 fn cm6m_4a_model_origin_reads_the_row_of_the_profiles_model_file() {
     isolated(
         "tests::cm6m_4a_model_origin_reads_the_row_of_the_profiles_model_file",
