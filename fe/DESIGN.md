@@ -982,7 +982,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   Face. A profile that still names a download key (`hf-repo`, `mmproj-url`, `hf-repo-draft`: a hand
   edit, since the manager refuses them on every write, CM4) says so in one line per picker, the key
   written as `key = value`, and its next save drops the key; a held `hf-repo` makes the Model file
-  required at Save. The notice opening a picker box keeps `--space-3` from the row above; the optional
+  required at Save. A held `model-url` or `docker-repo` (the main model's source, also beside a
+  `model`) says so in the box's notice, followed by a `.secondary` button "Remove `<key>`" on its own
+  line, `--space-2` below; Remove (or a file pick) makes the removal a pending edit with the changed
+  mark, the notice saying what Save removes, the focus on the Model file; Discard puts it back, no
+  Undo (brief 51). The notice opening a picker box keeps `--space-3` from the row above; the optional
   pickers' lines say only what Save removes and what to pick, at most 4 lines at 1280 px (brief 50). A
   refusal that focuses a control inside a picker box first scrolls the box's top into view, so the
   reason, the control and its error show together (brief 50).
