@@ -87,7 +87,7 @@ test('53.5: a .radio-list > label rule takes the full line: flex-basis 100%', ()
   ).not.toEqual([])
 })
 
-test('53.6: from 45em, the radio row of .radio-list takes the picker radio row padding, (--control-h minus one body line) / 2', () => {
+test('53.6: from 45em, the top of the radio row of .radio-list takes the picker radio row padding, (--control-h minus one body line) / 2 (54.6 keeps only this top half)', () => {
   const want = compact(
     'calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2)',
   )
@@ -95,13 +95,12 @@ test('53.6: from 45em, the radio row of .radio-list takes the picker radio row p
     (r) =>
       /min-width:\s*45em/.test(r.media) &&
       parts(r).some((p) => /\.radio-list\b/.test(p)) &&
-      (compact(prop(r.body, 'padding-block')) === want ||
-        (compact(prop(r.body, 'padding-top')) === want &&
-          compact(prop(r.body, 'padding-bottom')) === want)),
+      (compact(prop(r.body, 'padding-top')) === want ||
+        compact(prop(r.body, 'padding-block')).startsWith(want)),
   )
   expect(
     hits.map((r) => r.sel),
-    'a 45em rule reaching .radio-list with that padding',
+    'a 45em rule reaching .radio-list with that padding at the top',
   ).not.toEqual([])
 })
 

@@ -838,7 +838,7 @@ Each is one React component, reused by every page.
   "Changed elsewhere to `<value>`." (the value as the file holds it, in the monospace of Value
   lists, wrapping anywhere) or "Changed elsewhere: removed, so the default applies.", then a
   `.secondary` button "Use this value" at its own width, named "Use this value for `<label>`"
-  ([2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)), with `--space-2` between it and whatever follows in its field (brief 53). The GPUs field's line sits above its rows, after the card's read lines, so it stands next to the checked rows that lead the list and its button comes right before the checkbox its press focuses (brief 53). The line is in the description of the
+  ([2.5.3](https://www.w3.org/TR/WCAG22/#label-in-name)), with `--space-2` between it and whatever follows in its field (brief 53). The line sits `--space-2` below the control above it and `--space-2` above its button in every context (a field grid, the file picker's after-block, a radio row), and a paragraph's distance (16 px in a field grid) below a text line such as the GPUs card's read lines (brief 54). The GPUs field's line sits above its rows, after the card's read lines, so it stands next to the checked rows that lead the list and its button comes right before the checkbox its press focuses (brief 53). The line is in the description of the
   field's enabled controls (of its `fieldset` where several controls write one value: GPUs, Rules,
   the model source) after "Changed, not saved."; it is not an error (no `aria-invalid`, no danger
   colour). The button sets the fresh value, removes the line and focuses the field's first enabled
@@ -960,7 +960,7 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   size, and is centred on its text's first line (brief 32 L3.1). The radio and its text sit `--space-2` apart inside the label, and a
   wrapped text keeps to the right of the radio (brief 22, "22C2 review A2"). A short group of a few
   words each runs in a row and wraps (the server and instance profile forms' Start from). A list the visitor picks from by scanning (the
-  quants, and the New model profile form's source choices, `.radio-list`, the legend on the first line from 45em: brief 53) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
+  quants, and the New model profile form's source choices, `.radio-list`, the legend on the first line from 45em by padding the list's top only, so the next field is the usual 24 px below: briefs 53, 54) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
   24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
 - **Model source picker** (`ModelSource`, brief 22): on the New model profile form, a `fieldset` of
   radios, "A model file", "A Hugging Face repo" and "A copy of another model profile", then only the

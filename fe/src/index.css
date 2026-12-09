@@ -1943,6 +1943,20 @@ fieldset {
    Use this value button keeps its own width. */
 .field-elsewhere {
   color: var(--muted);
+  margin: var(--space-1) 0;
+}
+
+:not(.field) > .field-elsewhere {
+  margin-bottom: var(--space-2);
+}
+
+.field > p + .field-elsewhere {
+  margin-top: 0;
+}
+
+.field-control > .field-elsewhere {
+  flex-basis: 100%;
+  margin-bottom: 0;
 }
 
 .field-elsewhere .mono {
@@ -2023,7 +2037,7 @@ fieldset {
   /* The create form's Start from stacks its choices and carries the same
      padding, so its legend sits on the first radio's line (brief 53, 53.6). */
   .radio-list {
-    padding-block: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2);
+    padding-block: calc((var(--control-h) - var(--lh) * var(--fs-body)) / 2) 0;
   }
   /* 40 F.8: the Repo file legend sits on its first radio line, as the picker's
      own radio groups do (the quants list is not one of those). */

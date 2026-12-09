@@ -4126,6 +4126,33 @@ async function clashGeometry(page, width) {
       if (Math.abs(gap - 8) > 1)
         found.push(`clash geometry: ${gap.toFixed(1)} px from Use this value to the next box, wanted 8, at ${w} px (53.2)`)
     }
+    // Brief 54 (54.1, 54.2, 54.3): the line's room above and below. The box above
+    // is the nearest visible box before the line, walking up to the parent's
+    // previous sibling (the file picker's after-block holds the line first).
+    const prevBox = (node, stop) => {
+      for (let at = node; at && at !== stop; at = at.parentElement)
+        for (let s = at.previousElementSibling; s; s = s.previousElementSibling) if (visible(s)) return s
+      return null
+    }
+    for (const line of lines) {
+      const box = line.closest('.field, .source-picker, fieldset')
+      const above = box ? prevBox(line, box) : null
+      if (!above) {
+        found.push(`clash geometry: no visible box above a clash line at ${w} px (54.1)`)
+      } else {
+        // 8 px after a control or a control's row, 16 px after a text line (a paragraph).
+        const wanted = above.tagName === 'P' ? 16 : 8
+        const top = line.getBoundingClientRect().top - above.getBoundingClientRect().bottom
+        if (Math.abs(top - wanted) > 1)
+          found.push(`clash geometry: ${top.toFixed(1)} px above the clash line, wanted ${wanted} after a ${above.tagName === 'P' ? 'text line' : 'control'}, at ${w} px (${above.tagName === 'P' ? '54.3' : '54.1'})`)
+      }
+      const use = line.nextElementSibling
+      if (use && use.tagName === 'BUTTON') {
+        const under = use.getBoundingClientRect().top - line.getBoundingClientRect().bottom
+        if (Math.abs(under - 8) > 1)
+          found.push(`clash geometry: ${under.toFixed(1)} px from the clash line to Use this value, wanted 8, at ${w} px (54.2)`)
+      }
+    }
     const deviceLine = document.getElementById('model-profile-device-elsewhere')
     const firstLabel = document.querySelector('ul.gpu-rows label')
     if (w === 1280 && deviceLine && firstLabel) {
@@ -4160,6 +4187,25 @@ async function startFromStack(page, width) {
       if (Math.abs(gap - 8) > 1)
         found.push(`start-from stack: ${gap.toFixed(1)} px between choices ${i} and ${i + 1}, wanted 8, at ${w} px (53.5)`)
     })
+    // Brief 54.6: the last choice's bottom to the next field's label top, 24 px at 1280.
+    if (w === 1280 && rects.length > 0) {
+      const fieldset = control.closest('fieldset')
+      // A visually hidden node is no box (the `visible()` of clashGeometry).
+      const visible = (el) => {
+        if (el.hidden || el.classList.contains('visually-hidden')) return false
+        const r = el.getBoundingClientRect()
+        return r.height > 0 && r.width > 0 && getComputedStyle(el).visibility !== 'hidden'
+      }
+      let next = fieldset?.nextElementSibling
+      while (next && !visible(next)) next = next.nextElementSibling
+      const label = next?.querySelector('.field-label, label, legend')
+      if (!label) found.push(`start-from stack: no next field label after Start from at ${w} px (54.6)`)
+      else {
+        const gap = label.getBoundingClientRect().top - rects[rects.length - 1].bottom
+        if (Math.abs(gap - 24) > 1)
+          found.push(`start-from stack: ${gap.toFixed(1)} px from the last Start from choice to the next field label, wanted 24, at ${w} px (54.6)`)
+      }
+    }
     if (w >= 720 && rects.length > 0) {
       const legend = control.closest('fieldset')?.querySelector('legend .field-label')
       if (!legend) found.push(`start-from stack: no legend label at ${w} px (53.6)`)
