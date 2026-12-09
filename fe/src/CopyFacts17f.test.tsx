@@ -96,7 +96,7 @@ const ABOUT_TEXT = [
   'Source code: github.com/badbat75/llama-cpp-framework',
 ].join('\n')
 
-/** The node page's copied text (its first line is the host name, 34 NL.6) for the two times the page shows (`Read at` and `As of`),
+/** The node page's copied text (its first line is the host name, 34 NL.6) for the two times the page shows (`Read at` and the probe's `Measured by`, 52.7),
  * which depend on the local time zone, so they are read from the page's time
  * elements. */
 function nodeText(readAt: string, asOf: string): string {
@@ -130,7 +130,7 @@ function nodeText(readAt: string, asOf: string): string {
     "Driver: xe (part of the kernel, so its version is the kernel's)",
     'Vulkan driver: Not seen by Vulkan',
     'GPU memory',
-    `As of ${asOf}`,
+    `Measured by the engine's probe at ${asOf}: not a live reading.`,
     'CUDA0: NVIDIA GeForce RTX 5080',
     '15200 MiB free of 16304 MiB',
     'ROCm0: AMD Radeon AI PRO R9700',
@@ -244,7 +244,7 @@ test('17 U17f.4: Node info: one writeText with the host list, the engines, the G
     (el) => el.textContent ?? '',
   )
   expect(readAt, 'the Read at time is on the page').toBeTruthy()
-  expect(asOf, 'the As of time is on the page').toBeTruthy()
+  expect(asOf, 'the probe time is on the page').toBeTruthy()
   fireEvent.click(button)
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
   expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, asOf!)])

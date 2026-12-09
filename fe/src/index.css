@@ -2114,21 +2114,23 @@ h3 button:has(> .card-changed) {
   background: var(--accent);
 }
 
-/* A memory row of Node info (24 A5 R1): one block per device, its label as bold
-   as a GPU section's title, a --space-1 gap inside the block and --space-4
-   before the next one. */
-div:has(> [role='meter']) {
+/* A memory row of Node info (24 A5 R1, 52.6): one block per card, its label
+   as bold as a GPU section's title, a --space-1 gap inside the block and
+   --space-4 before the next one. The class is on every row of the section,
+   the probe's and the live one's, so a row that holds a reason reads like a
+   row that holds a meter. */
+.memory-row {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin-bottom: var(--space-4);
 }
 
-div:has(> [role='meter']) > p {
+.memory-row > p {
   margin: 0;
 }
 
-div:has(> [role='meter']) > p:first-child {
+.memory-row > p:first-child {
   font-weight: 700;
 }
 

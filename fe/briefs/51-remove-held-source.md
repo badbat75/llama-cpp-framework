@@ -38,7 +38,7 @@ the architect confirms it with that slice's test.
 ## 2. Design choices (and why)
 
 1. **Remove is a `.secondary` button right after the notice, outside it**, on its own line at its
-   own width, `--space-2` below the notice, start-aligned with it. Not inside the notice: a Notice is
+   own width, `--space-3` below the notice (51.2), start-aligned with it. Not inside the notice: a Notice is
    a flex row holding one run of text (`fe/DESIGN.md` "Notice"), and a button beside the text would
    squeeze it at 320 px. It reuses the clash line's pattern (a line, then a `.secondary` button that
    acts on it: "Use this value").
@@ -72,7 +72,8 @@ the architect confirms it with that slice's test.
 
 51.2 **Its place.** The button is the box's second child, after the notice and before the changed
      text and the Model file field; it starts at the notice's left edge (within 1 px), its top
-     `--space-2` below the notice's bottom, at its own width (not stretched), at least 40 px high
+     `--space-3` below the notice's bottom (amended 2026-12-09 at review from `--space-2`: the built
+     12 px gap reads well, coordinator's acceptance), at its own width (not stretched), at least 40 px high
      (the global button, [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
 
 51.3 **Remove.** Activating it (click, Enter or Space) sends nothing. The button is removed; the
@@ -109,8 +110,13 @@ the architect confirms it with that slice's test.
 51.8 **Closed card.** With the Assets card closed and the removal pending, its toggle counts the
      Model file as one changed field, as any picker edit does (17 U17e).
 
-51.9 **Keyboard and focus order** in the open Assets card: Remove, the Model file combobox, Browse,
-     the Model file About, then the optional pickers as 49 set; after Remove, the combobox first.
+51.9 **Keyboard and focus order** in the open Assets card: Remove, the Model file About, the Model
+     file combobox, Browse, then the optional pickers as 49 set; after Remove, the combobox first.
+     The About toggle stays in the label row, as on every field (`fe/DESIGN.md` 5.2, Hint), so the
+     order follows the reading order ([2.4.3](https://www.w3.org/TR/WCAG22/#focus-order)).
+     (Amended 2026-12-09 at review: the first text put About after Browse, which moved the toggle
+     out of the label row into the control column, stretched to its width, between Browse and the
+     folder line, with its hint opening above the control, on every model profile page.)
      Remove is a native `button`, so Enter and Space both act; nothing acts on focus or on hover
      ([3.2.1](https://www.w3.org/TR/WCAG22/#on-focus)).
 
@@ -120,7 +126,8 @@ the architect confirms it with that slice's test.
      `.secondary` and `.notice` tokens, already at AA ([1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum),
      [1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast)).
 
-**Screen reader**: Tab to Remove announces "Remove model-url, button"; the combobox reads "Model
+**Screen reader**: Tab to Remove announces "Remove model-url, button", the next Tab "About Model
+file, button, collapsed"; the combobox reads "Model
 file", then the notice, then (after Remove) "Changed, not saved.".
 
 ## 4. Strings (`fe/src/strings/en_US.json`)

@@ -1649,6 +1649,50 @@ const STATES = [
     probe: 'held-geometry',
   },
   {
+    // Brief 51 (CM7h, 51.1, 51.2, 51.10): a profile holding a model-url and no
+    // model: the notice leads the picker's box and the Remove button follows it,
+    // the URL wrapped inside the notice at 320 px and no sideways scroll.
+    name: 'model-profile-other-held',
+    set: 'session=admin&main=url',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main p.notice:has-text("${S['model-source-other'].slice(0, 30)}")`,
+      },
+      {
+        wait: `main .source-picker > button.secondary:has-text("${S['model-source-other-remove'].replace('{0}', 'model-url')}")`,
+      },
+    ],
+  },
+  {
+    // Brief 51 (CM7h, 51.3): the same profile after Remove: the notice turns into
+    // the removed text, the box is marked changed and the Remove button is gone.
+    name: 'model-profile-other-removed',
+    set: 'session=admin&main=url',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: `main p.notice:has-text("${S['model-source-other'].slice(0, 30)}")`,
+      },
+      {
+        click: `main .source-picker > button.secondary:has-text("${S['model-source-other-remove'].replace('{0}', 'model-url')}")`,
+        then: 'main .source-picker.changed',
+      },
+      {
+        gone: `main .source-picker > button.secondary:has-text("${S['model-source-other-remove'].replace('{0}', 'model-url')}")`,
+      },
+      {
+        wait: `main p.notice:has-text("${S['model-source-other-removed'].split('{1}')[0].replace('{0}', 'model-url')}")`,
+      },
+    ],
+  },
+  {
     // Brief 46 (19e-A, 46.9): the default profile's plain draft, kept as saved;
     // its line sits under the draft's box, the Assets card opened by its toggle.
     name: 'model-profile-draft-plain-kept',
@@ -2193,22 +2237,76 @@ const STATES = [
     // Brief 24 (24 A5.1, A5.2, A10.1): the node page with the GPU memory section:
     // the probe's three rows (two identical cards and the first seen again by
     // Vulkan, the last with a long name), each a label, the free text and a
-    // meter, with the As of line under the section's heading and the page's
+    // meter, with the probe's line under the section's heading and the page's
     // Read at line with its Read again, so the check reads the meter's fill
     // against its track in both themes and the rows at 320 px and 200 % text.
-    // The keys are A5's: until they land the markers read "undefined" or
-    // find nothing.
+    // Brief 52 (52.7): the line says the figure is the probe's, not a live
+    // reading, before the rows.
     name: 'node-gpu-memory',
     set: 'session=admin&node=ok&probe=node',
     hash: '#/node',
     expect: [
       { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-gpu-memory-title'] },
+      {
+        selector: 'p',
+        text: S['node-gpu-memory-probed'].split('{0}')[0],
+        message: 'the probe line (its words before {0})',
+      },
       { selector: '[role="meter"]', count: 3 },
       {
         selector: `main button:has-text("${S['read-again']}")`,
         message: 'Read again, under the heading, beside the Read at line',
       },
+    ],
+  },
+  {
+    // Brief 52 (52.12): node=live, the three cards of the host, each with its
+    // live reading: three meters, and the live line before the first row.
+    name: 'node-gpu-memory-live',
+    set: 'session=admin&node=live',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      {
+        selector: 'p',
+        text: S['node-gpu-memory-live'].split('{0}')[0],
+        message: 'the live line, its moment before {0}',
+      },
+      { selector: '[role="meter"]', count: 3 },
+    ],
+  },
+  {
+    // Brief 52 (52.12): node=mixed, the R9700 with a reading and two cards with
+    // no source: one meter, and the two no-source sentences.
+    name: 'node-gpu-memory-mixed',
+    set: 'session=admin&node=mixed',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      { selector: '[role="meter"]', count: 1 },
+      {
+        selector: 'p',
+        text: S['node-gpu-memory-no-source'],
+        count: 2,
+        message: 'the no-source sentence of each card with no reading',
+      },
+    ],
+  },
+  {
+    // Brief 52 (52.12): node=readfailed with the probe: the three cards whose
+    // read failed, so the sentence says so before the probe's line and rows.
+    name: 'node-gpu-memory-read-failed',
+    set: 'session=admin&node=readfailed&probe=node',
+    hash: '#/node',
+    expect: [
+      { selector: 'h2', text: S['node-gpu-memory-title'] },
+      {
+        selector: 'p',
+        text: S['node-gpu-memory-live-failed'],
+        message: 'the live read failed, before the probe line',
+      },
+      { selector: '[role="meter"]', count: 3 },
     ],
   },
   {
@@ -2235,6 +2333,8 @@ const STATES = [
       { selector: '#page-heading', text: HOST },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'h3', count: 32, message: 'one heading per GPU row' },
+      // Brief 52 (52.12): each of the 32 rows has a live reading, so 32 meters.
+      { selector: '[role="meter"]', count: 32, message: 'one meter per GPU row with a reading' },
     ],
   },
   {
@@ -2728,6 +2828,16 @@ async function openedChain(page, state) {
     }
     if (step.scroll !== undefined) {
       await page.locator(step.scroll).first().evaluate((e) => e.scrollIntoView({ block: 'start' }))
+      continue
+    }
+    // Brief 51 (CM7h): `gone` is an element an action took away: awaited as
+    // detached, the one step that checks an absence after a click.
+    if (step.gone !== undefined) {
+      try {
+        await page.locator(step.gone).first().waitFor({ state: 'detached', timeout: RENDER_MS })
+      } catch {
+        return [`opens: "${step.gone}" still on the page`]
+      }
       continue
     }
     const sel = step.click ?? step.fill

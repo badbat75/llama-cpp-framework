@@ -153,7 +153,7 @@ function meters(main: HTMLElement): HTMLElement[] {
 
 // ── 23 A5.1 (revised): the GPU memory section ───────────────────────────────
 
-test('23 A5.1: after the GPUs comes an h2 GPU memory, then `As of {time}` in local time in a time element carrying the moment as sent, before the first row', async () => {
+test('52.7 (23 A5.1 revised): in probe mode, after the GPUs comes an h2 GPU memory, then `Measured by the engine’s probe at {time}: not a live reading.` in local time in a time element carrying the moment as sent, before the first row', async () => {
   const { main } = await open()
   const gpus = within(main).getByRole('heading', {
     level: 2,
@@ -170,7 +170,7 @@ test('23 A5.1: after the GPUs comes an h2 GPU memory, then `As of {time}` in loc
   })
   const line = memorySection(main)[0]!
   expect(line.textContent, 'the first thing under the heading').toBe(
-    `As of ${shown}`,
+    en('node-gpu-memory-probed', shown),
   )
   const time = line.querySelector('time')
   expect(time?.getAttribute('datetime'), 'the moment as sent').toBe(
@@ -284,7 +284,7 @@ test('23 A10.1: under the h1 the page says `Read at {time}` in local time and of
   expect(before(line!, button), 'the button follows the line').toBe(true)
 })
 
-test('23 A10.1: Read again reads both routes again, keeps the page on screen while it runs, and says `Read again at {time}.` in a status line when it is done', async () => {
+test('23 A10.1 (52.9, probe mode): Read again reads both routes again, keeps the page on screen while it runs, and says `Read again at {time}.` in a status line when it is done', async () => {
   const gate = deferred()
   let reads = 0
   const { bff, main } = await open({
@@ -296,7 +296,7 @@ test('23 A10.1: Read again reads both routes again, keeps the page on screen whi
   const [n, p] = [nodeReads(), probeReads()]
   fireEvent.click(within(main).getByRole('button', { name: 'Read again' }))
   await waitFor(() => expect(nodeReads()).toBe(n + 1))
-  expect(probeReads(), 'the probe is read again too').toBe(p + 1)
+  expect(probeReads(), 'the probe waits for the node’s answer').toBe(p)
   expect(
     [...main.querySelectorAll('h3')].filter((h) =>
       /^GPU \d/.test(h.textContent ?? ''),
@@ -310,6 +310,10 @@ test('23 A10.1: Read again reads both routes again, keeps the page on screen whi
   await act(async () => {
     gate.resolve(reply(200, { ...NODE, gpus: GPUS }))
   })
+  // A probe-mode answer of the node is what reads the probe (52.9, design 5).
+  await waitFor(() =>
+    expect(probeReads(), 'the probe is read again too').toBe(p + 1),
+  )
   await waitFor(() =>
     expect(
       within(main)

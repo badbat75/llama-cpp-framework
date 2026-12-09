@@ -276,3 +276,86 @@ test('50.7 review D1 (guard, repeated focus): a second focusControl within 1 s d
       `observer ${index} disconnected after the window`,
     ).toHaveBeenCalled()
 })
+
+// CM7g (brief 50, the designer's open note): after ANY refused save, the focused
+// control and its error line end above the Save bar's top minus --space-3. The
+// generic path below is a control with a `.field` ancestor outside a picker box:
+// focusControl must measure the Save bar and scroll by the overlap too.
+
+/** A plain field (no picker box) with its control and error line, and the Save
+ *  bar, laid out by the rects the test gives. */
+function layoutField(controlTop: number, fieldBottom: number, barTop: number) {
+  document.body.innerHTML = `
+    <main>
+      <div class="field">
+        <input id="plain" />
+        <p class="field-error">Not one of the listed values.</p>
+      </div>
+    </main>
+    <div class="save-bar"></div>`
+  const control = document.getElementById('plain')!
+  const field = control.closest('.field')!
+  const bar = document.querySelector('.save-bar')!
+  vi.spyOn(control, 'getBoundingClientRect').mockReturnValue(
+    rect(controlTop, controlTop + 20),
+  )
+  vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(
+    rect(controlTop - 8, fieldBottom),
+  )
+  vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(
+    rect(barTop, barTop + 60),
+  )
+  return control as HTMLInputElement
+}
+
+test('CM7g (generic path): a control outside a picker box, whose field ends under the Save bar, scrolls the page by the overlap', () => {
+  // The bar starts at 500; its top less 12 is 488; the field ends at 560: 72.
+  const control = layoutField(480, 560, 500)
+  focusControl(control)
+  expect(scrolledBy(scrollBy), 'one scroll by the overlap').toEqual([72])
+})
+
+test('CM7g (generic path, cap): the scroll of a plain field stops at the control top', () => {
+  // The field ends at 600: the overlap is 112, but the control's top is 100.
+  const control = layoutField(100, 600, 500)
+  focusControl(control)
+  expect(scrolledBy(scrollBy), 'capped at the control top').toEqual([100])
+})
+
+test('CM7g (generic path, growth): a plain field that grows after the focus scrolls again by the new overlap', () => {
+  const control = layoutField(480, 560, 500)
+  focusControl(control)
+  const [observer] = observers
+  expect(
+    observer,
+    'an observer watches the field after the focus',
+  ).toBeDefined()
+  grow(control, 408, 514)
+  observer!.fire()
+  expect(
+    scrolledBy(scrollBy),
+    'the first scroll, then the new overlap',
+  ).toEqual([72, 26])
+})
+
+test('CM7g (guard): a control with no field and no picker box is only focused, with no scroll', () => {
+  document.body.innerHTML = `<main><input id="bare" /></main><div class="save-bar"></div>`
+  const control = document.getElementById('bare') as HTMLInputElement
+  vi.spyOn(control, 'getBoundingClientRect').mockReturnValue(rect(480, 500))
+  focusControl(control)
+  expect(document.activeElement, 'the control holds the focus').toBe(control)
+  expect(scrolledBy(scrollBy), 'no scroll').toEqual([])
+})
+
+test('CM7g (generic path, above the view): a plain field refused above the viewport is scrolled into view, as a native focus would', () => {
+  // The field's top is -48 and its control's top -40: above the viewport. The
+  // Save bar at 500 is clear of it, so no overlap scroll applies; the field must
+  // still be brought into view, with scrollIntoView block nearest.
+  const control = layoutField(-40, 20, 500)
+  const field = control.closest('.field') as HTMLElement
+  const intoView = vi.spyOn(field, 'scrollIntoView')
+  focusControl(control)
+  expect(intoView, 'the field scrolled into view').toHaveBeenCalledWith({
+    block: 'nearest',
+  })
+})

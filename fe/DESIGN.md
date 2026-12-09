@@ -572,7 +572,10 @@ Each is one React component, reused by every page.
     nothing **(preference)**. The key is then written; ticked, it is left unset.
   - **Hint** (the GUI's hint tooltip): hidden behind a toggle button after the label, visible text
     "About", accessible name "About `<label>`" (the label in a visually hidden span), `aria-expanded`,
-    `aria-controls` the hint. Each `\n` of the hint text starts a new paragraph. A tooltip is not used:
+    `aria-controls` the hint. It stays in the label row on every field, so in the Tab order it comes
+    before the field's controls; no field moves it after them (a toggle in the control column is
+    stretched to the column's width and opens its hint away from itself: brief 51 review,
+    2026-12-09). Each `\n` of the hint text starts a new paragraph. A tooltip is not used:
     it fails on touch and needs 1.4.13's rules **(preference)**.
   - **Error**: a paragraph under the control in `--danger`, starting with an error icon that has no
     text of its own (`Icon circle-alert`, brief 08 H8b.6; a long message wraps under it, inline); the control gets `aria-invalid="true"` and `aria-describedby` the error

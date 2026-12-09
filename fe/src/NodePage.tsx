@@ -255,13 +255,13 @@ function MemoryRow({
   const label = name === null ? id : t('node-gpu-memory-device', id, name)
   if (free === null || total === null)
     return (
-      <div>
+      <div className="memory-row">
         <p>{label}</p>
       </div>
     )
   const used = Math.min(total, Math.max(0, total - free))
   return (
-    <div>
+    <div className="memory-row">
       <p id={labelId}>{label}</p>
       <p>{t('node-gpu-memory', String(free), String(total))}</p>
       <div
@@ -277,20 +277,105 @@ function MemoryRow({
   )
 }
 
-/** The probe's memory (23 A5.1, as the match ruling of 2026-11-29 revises it):
- * its own section after the GPUs, one row per probe row that is not the CPU, in
- * the probe's order; the words for a probe with none, and the page's failure
- * with Read again for a read that answered nothing. */
+/** Whether the node reply carries a live reading of any card (52.2): the
+ * section is live on that alone; a probe-mode reply carries none, and the
+ * manager's reply, with `gpus` null, carries none either. */
+function isLive(node: NodeInfo | null | undefined): boolean {
+  return (
+    node != null &&
+    node.gpus != null &&
+    node.gpus.some((gpu) => gpu.memory != null)
+  )
+}
+
+/** One row of the live memory section (52.4, 52.5): the card numbered as the
+ * GPUs section above, named by its name and its PCI address, and the reading:
+ * the free and total MiB with a meter of the used part named by the label, or
+ * the muted sentence for the reason there is no reading (52.6). */
+function HostMemoryRow({ gpu, index }: { gpu: NodeGpu; index: number }) {
+  const labelId = useId()
+  const number = String(index + 1)
+  const label =
+    gpu.name != null && gpu.pci != null
+      ? t('node-gpu-memory-host', number, gpu.name, gpu.pci)
+      : gpu.pci != null
+        ? t('node-gpu-memory-host-unnamed', number, gpu.pci)
+        : gpu.name != null
+          ? t('node-gpu-title', number, gpu.name)
+          : t('node-gpu-title-unnamed', number)
+  if (gpu.memory == null)
+    return (
+      <div className="memory-row">
+        <p id={labelId}>{label}</p>
+        <p className="muted">
+          {gpu.memoryReason === 'memory-no-source'
+            ? t('node-gpu-memory-no-source')
+            : t('node-gpu-memory-read-failed')}
+        </p>
+      </div>
+    )
+  const { totalMib: total, usedMib: used } = gpu.memory
+  const free = Math.max(0, total - used)
+  const now = Math.min(total, Math.max(0, used))
+  return (
+    <div className="memory-row">
+      <p id={labelId}>{label}</p>
+      <p>{t('node-gpu-memory', String(free), String(total))}</p>
+      <div
+        role="meter"
+        aria-labelledby={labelId}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={now}
+      >
+        <span
+          style={{ width: total === 0 ? '0%' : `${(now / total) * 100}%` }}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** The memory section (52.2): live when the node reply carries a reading, the
+ * host's rows then and no probe row; otherwise the probe's rows as 23 A5.1
+ * revised them, with the sentence for a live read that failed before them
+ * (52.7), and the page's failure with Read again for a probe read that
+ * answered nothing. */
 function MemorySection({
+  node,
   probe,
   onRead,
 }: {
+  node: NodeInfo
   probe: GpuProbe | null
   onRead: () => Promise<void>
 }) {
+  if (isLive(node)) {
+    const at = node.memoryReadAt
+    return (
+      <>
+        <h2>{t('node-gpu-memory-title')}</h2>
+        {at != null && !Number.isNaN(Date.parse(at)) && (
+          <p>
+            <WithTime
+              text={t('node-gpu-memory-live')}
+              iso={at}
+              at={shown(new Date(at))}
+            />
+          </p>
+        )}
+        {node.gpus?.map((gpu, i) => (
+          <HostMemoryRow key={gpu.pci ?? String(i)} gpu={gpu} index={i} />
+        ))}
+      </>
+    )
+  }
+  const readFailed =
+    node.gpus?.some((gpu) => gpu.memoryReason === 'memory-read-failed') ?? false
   return (
     <>
       <h2>{t('node-gpu-memory-title')}</h2>
+      {readFailed && <p>{t('node-gpu-memory-live-failed')}</p>}
       {probe === null ? (
         <>
           <p>{t('node-failed')}</p>
@@ -302,7 +387,7 @@ function MemorySection({
             !Number.isNaN(Date.parse(probe.probedAt)) && (
               <p>
                 <WithTime
-                  text={t('node-gpus-probed')}
+                  text={t('node-gpu-memory-probed')}
                   iso={probe.probedAt}
                   at={shown(new Date(probe.probedAt))}
                 />
@@ -352,19 +437,28 @@ export default function NodePage({
   }, [])
   // A read runs: the page's Read again sends no second one.
   const reading = useRef(false)
+  // Orders the page's reads: each takes the counter's number before its
+  // /api/node request and keeps it, and an answer whose number the counter
+  // has moved past is a late one, dropped.
+  const readSeq = useRef(0)
   const [busy, setBusy] = useState(false)
 
-  /** Both routes, read together. A reread that fails keeps what the page last
-   * read (the node, and the probe where the probe's read failed); `true` when
-   * it brought a new node and the page took it, with the moment it says. */
+  /** The routes 52.2 gives, read in order: GET /api/node first, and
+   * GET /api/node/devices only when that reply is not live, so a live node
+   * waits for no probe. A reread that fails keeps what the page last read
+   * (the node, and the probe where the probe's read failed); the Date when it
+   * brought a new node and the page took it, with the moment it says. */
   const read = async (again: boolean): Promise<Date | null> => {
-    const [r, devices] = await Promise.all([readNode(), readGpuProbe()])
-    if (!mounted.current) return null
+    const seq = ++readSeq.current
+    const r = await readNode()
+    if (!mounted.current || readSeq.current !== seq) return null
     if (r.ended) {
       onSignedOut(r.revoked ? 'revoked' : 'ended')
       return null
     }
     if (again && r.node === null) return null
+    const devices = isLive(r.node) ? null : await readGpuProbe()
+    if (!mounted.current) return null
     const now = new Date()
     setNode(r.node)
     setProbe((last) => (again && devices === null ? last : devices))
@@ -373,21 +467,46 @@ export default function NodePage({
   }
 
   useEffect(() => {
-    void Promise.all([readNode(), readGpuProbe()]).then(([r, devices]) => {
+    void (async () => {
+      const r = await readNode()
       if (!mounted.current) return
       if (r.ended) {
         onSignedOut(r.revoked ? 'revoked' : 'ended')
         return
       }
+      const devices = isLive(r.node) ? null : await readGpuProbe()
+      if (!mounted.current) return
       setNode(r.node)
       setProbe(devices)
       setReadAt(new Date())
-    })
+    })()
   }, [onSignedOut])
 
-  /** Read again (23 A10.1): the page stays on screen while both routes are read,
-   * a second press while one runs sends none, and a status line says when it is
-   * done, never after a read that failed. */
+  // 52.10: while the section is live, one silent re-read when the tab comes
+  // back, so the user who stopped an instance comes back to the new figures.
+  // It writes no status line, moves no focus and signs nobody out: any answer
+  // but a live one changes nothing, and Read again's read runs on its own.
+  const live = isLive(node)
+  useEffect(() => {
+    if (!live) return
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || reading.current) return
+      const seq = ++readSeq.current
+      void (async () => {
+        const r = await readNode()
+        if (!mounted.current || readSeq.current !== seq || !isLive(r.node))
+          return
+        setNode(r.node)
+        setReadAt(new Date())
+      })()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [live])
+
+  /** Read again (23 A10.1, 52.9): the page stays on screen while the read
+   * runs, a second press while one runs sends none, and a status line says
+   * when it is done, never after a read that failed. */
   const readAgain = async () => {
     if (reading.current) return
     reading.current = true
@@ -469,7 +588,7 @@ export default function NodePage({
           ))}
           <h2>{t('node-gpus')}</h2>
           <GpuSection node={node} />
-          <MemorySection probe={probe} onRead={readAgain} />
+          <MemorySection node={node} probe={probe} onRead={readAgain} />
         </>
       )}
     </>

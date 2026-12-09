@@ -26,10 +26,15 @@ export type NodeOs = {
  * `VK_KHR_driver_properties`. */
 export type NodeGpuVulkan = { driver: string | null; info: string | null }
 
+/** One card's live VRAM, in MiB (52 brief section 0). */
+export type NodeGpuMemory = { totalMib: number; usedMib: number }
+
 /** One GPU, as the engine's probe saw it, in bus order. A null `version` means
  * the driver sets no module version, so its version is the kernel's; a null
  * `driver` means nothing is bound to the device; a null `vulkan` with the
- * reply's `vulkan` "ok" means Vulkan did not see this device. */
+ * reply's `vulkan` "ok" means Vulkan did not see this device. `memory` is the
+ * card's live VRAM, null when the reply carries no reading, and `memoryReason`
+ * the key of why there is none (52.1). */
 export type NodeGpu = {
   pci: string | null
   vendor: string | null
@@ -37,6 +42,8 @@ export type NodeGpu = {
   driver: string | null
   version: string | null
   vulkan: NodeGpuVulkan | null
+  memory: NodeGpuMemory | null
+  memoryReason: string | null
 }
 
 /** What the node's Vulkan device list answered. */
@@ -51,6 +58,9 @@ export type NodeInfo = {
   os: NodeOs | null
   vulkan: NodeVulkan | null
   gpus: NodeGpu[] | null
+  /** The moment of the cards' reading, as sent, null when no card has a
+   * reading (52.1). */
+  memoryReadAt: string | null
   /** The bff's own answer about the manager: the key of its `nodeInfo`, null
    * when the manager answered. */
   nodeInfoKey: string | null
@@ -93,6 +103,23 @@ function gpuVulkanIn(value: unknown): NodeGpuVulkan | null {
   return { driver: textIn(value.driver), info: textIn(value.info) }
 }
 
+/** One MiB figure: a finite number of at least 0, null for anything else
+ * (52.1). */
+function mibIn(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : null
+}
+
+/** One card's live VRAM: the two figures when both are readings, null when the
+ * reply carries no reading (52.1). */
+function memoryIn(value: unknown): NodeGpuMemory | null {
+  if (!isRecord(value)) return null
+  const totalMib = mibIn(value.totalMib)
+  const usedMib = mibIn(value.usedMib)
+  return totalMib === null || usedMib === null ? null : { totalMib, usedMib }
+}
+
 /** One GPU row: every field as text, null when the reply does not carry it. */
 function gpuIn(value: unknown): NodeGpu {
   const item = value as Record<string, unknown>
@@ -103,6 +130,8 @@ function gpuIn(value: unknown): NodeGpu {
     driver: textIn(item.driver),
     version: textIn(item.version),
     vulkan: gpuVulkanIn(item.vulkan),
+    memory: memoryIn(item.memory),
+    memoryReason: textIn(item.memoryReason),
   }
 }
 
@@ -193,6 +222,7 @@ export async function readNode(): Promise<{
         os: osIn(reply.body.os),
         vulkan: vulkanIn(reply.body.vulkan),
         gpus: gpusIn(reply.body.gpus),
+        memoryReadAt: textIn(reply.body.memoryReadAt),
         nodeInfoKey: nodeInfoKeyIn(reply.body.nodeInfo),
       },
       ended: false,

@@ -143,6 +143,9 @@ STATE = {
     # `mmproj`), `projector=url` the projector's `mmproj-url` alone, and
     # `draft=repo` the draft's `hf-repo-draft` alone (the two switches of the
     # held download; `draft=file` is the default).
+    # Brief 51 (CM7h, the states `model-profile-other-held` and
+    # `model-profile-other-removed` of check.js): `main=url` holds the main
+    # model's download `model-url` alone (no `model`, no `hf-repo`).
     "main": "file",
     "projector": "rows",
     # `draftput=<key>` answers a model profile save 422 with that key, field
@@ -853,6 +856,8 @@ GPUS = [
         "driver": "amdgpu",
         "version": "7.1.9.31600000",
         "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": None,
+        "memoryReason": "memory-no-source",
     },
     {
         "pci": "0000:0a:00.0",
@@ -861,6 +866,8 @@ GPUS = [
         "driver": "nvidia",
         "version": "580.95.05",
         "vulkan": {"driver": "NVIDIA", "info": "580.95.05"},
+        "memory": None,
+        "memoryReason": "memory-no-source",
     },
     {
         "pci": "0000:0f:00.0",
@@ -869,8 +876,115 @@ GPUS = [
         "driver": "xe",
         "version": None,
         "vulkan": None,
+        "memory": None,
+        "memoryReason": "memory-no-source",
     },
 ]
+
+# Brief 52 (52.12): node=live, two R9700s by PCI address and the iGPU, whose
+# total is its carve-out (2048 MiB).
+LIVE_GPUS = [
+    {
+        "pci": "0000:03:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon AI PRO R9700",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": {"totalMib": 32624, "usedMib": 2210},
+        "memoryReason": None,
+    },
+    {
+        "pci": "0000:07:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon AI PRO R9700",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": {"totalMib": 32624, "usedMib": 30100},
+        "memoryReason": None,
+    },
+    {
+        "pci": "0000:80:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon Graphics",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": {"totalMib": 2048, "usedMib": 391},
+        "memoryReason": None,
+    },
+]
+
+# Brief 52 (52.12): node=mixed, the R9700 with a reading and the NVIDIA and the
+# Intel with no source.
+MIXED_GPUS = [
+    {
+        "pci": "0000:03:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon AI PRO R9700",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": {"totalMib": 32624, "usedMib": 18210},
+        "memoryReason": None,
+    },
+    {
+        "pci": "0000:0a:00.0",
+        "vendor": "10de",
+        "name": "NVIDIA GeForce RTX 5090",
+        "driver": "nvidia",
+        "version": "580.95.05",
+        "vulkan": {"driver": "NVIDIA", "info": "580.95.05"},
+        "memory": None,
+        "memoryReason": "memory-no-source",
+    },
+    {
+        "pci": "0000:0f:00.0",
+        "vendor": "8086",
+        "name": "Intel Arc B580",
+        "driver": "xe",
+        "version": None,
+        "vulkan": None,
+        "memory": None,
+        "memoryReason": "memory-no-source",
+    },
+]
+
+# Brief 52 (52.12): node=readfailed, the three rows of LIVE_GPUS, each read failed.
+READFAILED_GPUS = [
+    {
+        "pci": "0000:03:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon AI PRO R9700",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": None,
+        "memoryReason": "memory-read-failed",
+    },
+    {
+        "pci": "0000:07:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon AI PRO R9700",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": None,
+        "memoryReason": "memory-read-failed",
+    },
+    {
+        "pci": "0000:80:00.0",
+        "vendor": "1002",
+        "name": "AMD Radeon Graphics",
+        "driver": "amdgpu",
+        "version": "7.1.9.31600000",
+        "vulkan": {"driver": "radv", "info": "Mesa 25.2.0"},
+        "memory": None,
+        "memoryReason": "memory-read-failed",
+    },
+]
+
 
 # GET /api/node (brief 13, 13 N.3, and brief 18 section 0): the host's name,
 # the framework's version, the engines with their backends, the operating
@@ -894,7 +1008,11 @@ NODE = {
     "os": OS,
     "vulkan": "ok",
     "gpus": GPUS,
+    "memoryReadAt": None,
 }
+NODE_LIVE = {**NODE, "gpus": LIVE_GPUS, "memoryReadAt": "2026-12-09T09:14:03Z"}
+NODE_MIXED = {**NODE, "gpus": MIXED_GPUS, "memoryReadAt": "2026-12-09T09:14:03Z"}
+NODE_READFAILED = {**NODE, "gpus": READFAILED_GPUS, "memoryReadAt": None}
 
 # node=down: the manager did not answer within 10 s. The reply is still 200,
 # `os`, `vulkan` and `gpus` are null and `nodeInfo` says why (brief 18 section
@@ -921,10 +1039,12 @@ LONG_GPUS = [
         "driver": LONG_TEXT,
         "version": LONG_TEXT,
         "vulkan": {"driver": LONG_TEXT, "info": LONG_TEXT},
+        "memory": {"totalMib": 32624, "usedMib": 16000},
+        "memoryReason": None,
     }
     for index in range(32)
 ]
-NODE_LONG = {**NODE, "name": LONG_TEXT[:253], "gpus": LONG_GPUS}
+NODE_LONG = {**NODE, "name": LONG_TEXT[:253], "gpus": LONG_GPUS, "memoryReadAt": "2026-12-09T09:14:03Z"}
 
 UNFIT_MODEL = "model-" + "a" * 58
 
@@ -941,7 +1061,7 @@ def unfit_fields():
     }
 
 
-NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG}
+NODE_BY_STATE = {"down": NODE_DOWN, "long": NODE_LONG, "live": NODE_LIVE, "mixed": NODE_MIXED, "readfailed": NODE_READFAILED}
 
 # GET /api/hf/account (brief 33 section 2, api-contract.md M5c): the body of
 # the state `hf=`, or None where the manager did not answer (the 503 route).
@@ -1396,6 +1516,18 @@ class Handler(SimpleHTTPRequestHandler):
                     # Brief 21: the Tensor placement state's three rules.
                     values = dict(doc["values"])
                     values["override-tensor"] = OT_RULES
+                    doc["values"] = values
+                if STATE["main"] == "url":
+                    # Brief 51 (CM7h): a held model-url alone, a long unbroken value
+                    # (51.10: the notice wraps it inside its border at 320 px).
+                    values = {
+                        k: v
+                        for k, v in doc["values"].items()
+                        if k not in ("model", "mmproj", "hf-repo")
+                    }
+                    values["model-url"] = (
+                        f"https://huggingface.co/{HF_REPO}/resolve/main/gemma-3-1b-it-Q4_K_M.gguf"
+                    )
                     doc["values"] = values
                 if STATE["main"] == "repo":
                     # Brief 49 (CM7e): a held download, the main model's hf-repo and

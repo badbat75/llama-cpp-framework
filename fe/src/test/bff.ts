@@ -1009,8 +1009,13 @@ export const EN: Record<string, string> = {
     "Kept as saved: this file is not in the models folder's list. Pick a file from the list to change it.",
   // Brief 49 section 2 (CM7e): the held downloads of the page, and the notice
   // of a main model whose only source is a held download.
+  // Brief 51 (CM7h, fe/briefs/51-remove-held-source.md, section 4): the held
+  // model-url or docker-repo has a Remove, and its removed text.
   'model-source-other':
-    'This profile loads its model from {0} = {1}, a download, which model profiles no longer hold and this page cannot remove, so every save is refused. Remove {0} from the profile in models.ini on the node, or create a new model profile.',
+    'This profile still names a download, {0} = {1}, which model profiles no longer hold, so every save is refused while it is there. Remove it, then save.',
+  'model-source-other-remove': 'Remove {0}',
+  'model-source-other-removed':
+    'Save removes {0} = {1}; Discard keeps it. The profile then loads the Model file below: pick one if it is empty.',
   'model-source-download':
     'This profile still names a download, hf-repo = {0}, which model profiles no longer hold. Pick its model file from the models folder, then save: Save removes the download. To download a model, create a new model profile from Hugging Face on the Models page.',
   'mmproj-download-dropped':
@@ -1568,6 +1573,18 @@ export const EN: Record<string, string> = {
   'node-gpu-memory': '{0} MiB free of {1} MiB',
   'node-gpu-memory-none': "No GPU was found by the engine's probe.",
   'node-gpus-probed': 'As of {0}',
+  // Brief 52 (52.3, 52.5 to 52.7): the live reading of each card and the words
+  // that say which kind of figure the section shows.
+  'node-gpu-memory-host': 'GPU {0}: {1} ({2})',
+  'node-gpu-memory-host-unnamed': 'GPU {0} ({1})',
+  'node-gpu-memory-live': 'Live reading at {0}',
+  'node-gpu-memory-probed':
+    "Measured by the engine's probe at {0}: not a live reading.",
+  'node-gpu-memory-no-source':
+    "No live reading: this card's driver does not report its memory.",
+  'node-gpu-memory-read-failed': "This card's memory could not be read.",
+  'node-gpu-memory-live-failed':
+    "The cards' memory could not be read live, so the engine's probe is shown.",
   'node-read-at': 'Read at {0}',
   'node-read-again-done': 'Read again at {0}.',
   'node-gpu-pci': 'PCI address',

@@ -12,7 +12,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from './App.tsx'
 import { fieldId } from './ModelProfileCards.tsx'
 import { instanceProfileModelHref } from './route.ts'
@@ -1086,4 +1086,70 @@ test('41 F1.13: strings/en_US.json holds the nine texts of the brief table and n
   }
   expect(file['api-model-profile-changed-elsewhere'], 'removed').toBeUndefined()
   expect(file['api-stale-revision-reread'], 'removed').toBeUndefined()
+})
+
+/** A DOMRect with the given top and bottom (jsdom draws no boxes). */
+function rect(top: number, bottom: number): DOMRect {
+  return {
+    top,
+    bottom,
+    left: 0,
+    right: 100,
+    width: 100,
+    height: bottom - top,
+    x: 0,
+    y: top,
+    toJSON() {},
+  } as DOMRect
+}
+
+test('CM7g (page, rebase): a clash on the model file picker focuses the picker through the Save-bar measure, so the page scrolls by the overlap', async () => {
+  // jsdom applies no sheet: --space-3 is set inline, as the Save-bar measure reads it.
+  document.documentElement.style.setProperty('--space-3', '12px')
+  const FRESH_MODEL = '/models/theirs.gguf'
+  const { main } = await openModel({
+    modelFiles: [MINE_ROW],
+    modelProfile: reads(
+      () => doc(BASE, 'r1'),
+      () =>
+        reply(
+          200,
+          modelProfileDoc(
+            { ...BASE },
+            { revision: 'r2', values: { ...BASE, model: FRESH_MODEL } },
+          ),
+        ),
+    ),
+    modelProfileSave: reads(
+      () => CONFLICT(),
+      () => reply(200, { revision: 'r3', running: [] }),
+    ),
+  })
+  openCards(main)
+  await pickMine(main)
+  const picker = await within(main).findByRole('combobox', {
+    name: en('model-profile-model-file'),
+  })
+  const scrollBy = vi.fn()
+  window.scrollBy = scrollBy as unknown as typeof window.scrollBy
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element) {
+      if (this.classList.contains('save-bar')) return rect(500, 560)
+      if (this.classList.contains('field') && this.contains(picker))
+        return rect(472, 560)
+      if (this === picker) return rect(480, 500)
+      return rect(0, 0)
+    },
+  )
+  typeIn(controlOf('temp'), '0.5')
+  fireEvent.click(saveButton(main))
+  await waitFor(() => expect(document.activeElement).toBe(picker))
+  expect(
+    scrollBy.mock.calls.map(
+      (args: unknown[]) => (args[0] as ScrollToOptions).top,
+    ),
+    'scrolled by the overlap above the bar',
+  ).toEqual([72])
+  vi.restoreAllMocks()
+  document.documentElement.style.removeProperty('--space-3')
 })

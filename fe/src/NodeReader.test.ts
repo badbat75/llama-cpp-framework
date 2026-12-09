@@ -19,6 +19,13 @@ import {
 
 afterEach(() => vi.unstubAllGlobals())
 
+/** A GPU row as 52.1 reads it: no reading, so memory and memoryReason are null. */
+const noReading = (gpu: NodeGpu) => ({
+  ...gpu,
+  memory: null,
+  memoryReason: null,
+})
+
 /**
  * What AN.7 says `readNode` answers: today's `NodeInfo`, with the three fields
  * brief 18 adds and the `nodeInfo` key. The cast is the test's promise that the
@@ -64,7 +71,9 @@ test('18 AN.7: the reply of section 0 gives the name, the version, the engines, 
     'the operating system, as an object of three strings',
   ).toEqual(OS)
   expect(node!.vulkan, 'the Vulkan answer').toBe('ok')
-  expect(node!.gpus, 'the GPUs, in the reply order').toEqual(GPUS)
+  expect(node!.gpus, 'the GPUs, in the reply order').toEqual(
+    GPUS.map(noReading),
+  )
   expect(
     node!.nodeInfoKey,
     'the bff answered the manager, so no key',
@@ -188,8 +197,8 @@ test('18 AN.7: an item that is not an object is left out, the ones that are stay
     GPUS[2]!,
   ])
   expect(node!.gpus, 'the two items that are objects, in order').toEqual([
-    good,
-    GPUS[2]!,
+    noReading(good),
+    noReading(GPUS[2]!),
   ])
 })
 
@@ -212,6 +221,8 @@ test('18 AN.7: a gpu row of fields that are not strings, an empty string, or lef
       driver: null,
       version: null,
       vulkan: null,
+      memory: null,
+      memoryReason: null,
     },
   ])
 })
@@ -226,6 +237,8 @@ test('18 AN.7: a gpu row leaving every field out reads a row of nulls', async ()
       driver: null,
       version: null,
       vulkan: null,
+      memory: null,
+      memoryReason: null,
     },
   ])
 })
@@ -242,6 +255,8 @@ test('18 AN.7: a row vulkan of driver radv and info null keeps the driver, one o
     driver: null,
     version: null,
     vulkan: { driver: 'radv', info: null },
+    memory: null,
+    memoryReason: null,
   })
   expect(await one({ driver: '', info: 7 })).toEqual({
     pci: '0000:03:00.0',
@@ -250,6 +265,8 @@ test('18 AN.7: a row vulkan of driver radv and info null keeps the driver, one o
     driver: null,
     version: null,
     vulkan: { driver: null, info: null },
+    memory: null,
+    memoryReason: null,
   })
   for (const bad of ['radv', 7, [], null, undefined])
     expect(
@@ -268,6 +285,8 @@ test('18 AN.7: the whole reply of section 7, sent as the bff sends it, reads the
       driver: 'amdgpu',
       version: '7.1.9.31600000',
       vulkan: { driver: 'radv', info: 'Mesa 25.2.0' },
+      memory: null,
+      memoryReason: null,
     },
     {
       pci: '0000:0a:00.0',
@@ -276,6 +295,8 @@ test('18 AN.7: the whole reply of section 7, sent as the bff sends it, reads the
       driver: 'nvidia',
       version: '580.95.05',
       vulkan: { driver: 'NVIDIA', info: '580.95.05' },
+      memory: null,
+      memoryReason: null,
     },
     {
       pci: '0000:0f:00.0',
@@ -284,6 +305,8 @@ test('18 AN.7: the whole reply of section 7, sent as the bff sends it, reads the
       driver: 'xe',
       version: null,
       vulkan: null,
+      memory: null,
+      memoryReason: null,
     },
   ])
 })

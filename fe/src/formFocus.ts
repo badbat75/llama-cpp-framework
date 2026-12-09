@@ -97,30 +97,31 @@ export function fieldControl(
   return fieldControls(key)[0] ?? null
 }
 
-/** Puts the focus on a control, first scrolling its source picker's box to
- * the top of the view and the field wrapper holding the control and its error
- * to the nearest edge when the control sits inside one (brief 50, 50.7 and
- * its review D1, WCAG 2.4.11): a refusal keeps its notice, its control and
- * its error in view together, and the focus ring is not cut at the sticky
- * Save bar's edge. */
+/** Puts the focus on a control. The field wrapper holding the control and its
+ * error scrolls to the nearest edge first, and for a control inside a source
+ * picker's box the box scrolls to the top of the view (brief 50, 50.7 and its
+ * review D1, WCAG 2.4.11). Any control a field holds is then focused without
+ * scrolling, and the page scrolls so the field, its error line and all,
+ * clears the sticky Save bar by --space-3 (CM7g): a refusal keeps its notice,
+ * its control and its error in view together, and the focus ring is not cut
+ * at the sticky Save bar's edge. A control with no field ancestor, or a page
+ * with no Save bar, takes the plain focus. */
 export function focusControl(control: HTMLElement | null) {
   if (control === null) return
-  const box = control.closest('div.source-picker')
-  if (box === null) {
+  const field = control.closest('.field')
+  const bar = document.querySelector('.save-bar')
+  if (field === null || bar === null) {
     control.focus()
     return
   }
-  box.scrollIntoView?.({ block: 'start' })
-  control.closest('.field')?.scrollIntoView?.({ block: 'nearest' })
+  const box = control.closest('div.source-picker')
+  if (box !== null) box.scrollIntoView?.({ block: 'start' })
+  field.scrollIntoView?.({ block: 'nearest' })
   control.focus({ preventScroll: true })
   // A refused save's alert grows the sticky Save bar AFTER the scrolls above
   // ran, so their scroll padding still holds the old height and the field's
   // error line stays under the bar: scroll the page by what the field still
   // hides, up to --space-3 above the bar (brief 50 review D1, WCAG 2.4.11).
-  const bar = document.querySelector('.save-bar')
-  if (bar === null) return
-  const field = control.closest('.field')
-  if (field === null) return
   const measure = () => {
     const barTop = bar.getBoundingClientRect().top
     const space3 = parseFloat(

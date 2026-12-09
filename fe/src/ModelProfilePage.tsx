@@ -1287,6 +1287,9 @@ function Content({
   const savedKind: 'file' | 'hf' | null =
     savedModel !== '' ? 'file' : savedRepo !== '' ? 'hf' : null
   const [fileTouched, setFileTouched] = useState(false)
+  // Brief 51 (51.3): the held model-url or docker-repo awaits removal: Remove
+  // pressed, nothing sent until Save (51.7), Discard puts it back (51.5).
+  const [otherRemoved, setOtherRemoved] = useState(false)
   const [pickErrors, setPickErrors] = useState<{ model?: string }>({})
   const [pickStatus, setPickStatus] = useState('')
   const [pickAlert, setPickAlert] = useState<{
@@ -1449,17 +1452,31 @@ function Content({
     savedModel !== '' &&
     !listedSaved &&
     ctl.folder.state !== 'loading'
-  /** A source this page cannot change (22 E.2, decision 12). */
+  /** A source this page cannot change (22 E.2, decision 12). Brief 51
+   * (51.1): the notice shows whatever `model` holds, so only a held
+   * `hf-repo` takes its place (49.4, brief 51 section 6). */
   const otherSource: [string, string] | null =
-    savedKind !== null
+    savedRepo !== ''
       ? null
       : ((['model-url', 'docker-repo'] as const)
           .map((key): [string, string] => [key, loaded.values[key] ?? ''])
           .find(([, value]) => value !== '') ?? null)
-  /** Brief 49 (49.4, 49.9): the notice above the Model file field, first in the
-   * picker's box, the combobox described by it: a held `hf-repo` with no model
-   * says Save drops it and where a download starts now; `model-url` or
-   * `docker-repo` says the page cannot remove them and every save is refused. */
+  /** Brief 51 (51.7): every held key of the two a save nulls, all of them
+   * when the removal is pending. */
+  const heldOthers = (['model-url', 'docker-repo'] as const).filter(
+    (key) => (loaded.values[key] ?? '') !== '',
+  )
+  /** Brief 51 (51.3, 51.4): the removal is pending: Remove pressed, or a
+   * file picked (a pick drops the held key too, 51.4). */
+  const otherPending = otherRemoved || (pickerDirty && ctl.picked !== '')
+  /** Brief 51 (51.3): the box is marked changed for a pending removal too. */
+  const pickerChanged = pickerDirty || otherPending
+  /** Brief 49 (49.4, 49.9), brief 51 (51.1, 51.3): the notice above the
+   * Model file field, first in the picker's box, the combobox described by
+   * it: a held `hf-repo` with no model says Save drops it and where a
+   * download starts now; `model-url` or `docker-repo` says every save is
+   * refused while it is there, and once the removal is pending says Save
+   * removes it. */
   const heldNotice: { id: string; text: string } | null =
     savedKind === 'hf'
       ? {
@@ -1469,7 +1486,9 @@ function Content({
       : otherSource !== null
         ? {
             id: `${pickId}-other`,
-            text: t('model-source-other', otherSource[0], otherSource[1]),
+            text: otherPending
+              ? t('model-source-other-removed', otherSource[0], otherSource[1])
+              : t('model-source-other', otherSource[0], otherSource[1]),
           }
         : null
   // A second Save while one runs sends nothing (137).
@@ -1622,6 +1641,16 @@ function Content({
     setPhase((p) => (p === 'saving' ? p : 'idle'))
   }
 
+  /** Brief 51 (51.3): Remove of a held model-url or docker-repo. Sends
+   * nothing: the pending removal is an edit like any other, and Discard puts
+   * it back (51.5, choice 2). The focus moves to the Model file combobox,
+   * the next step: the section needs a model file once the key is gone
+   * (choice 3), and the combobox now reads the pending text. */
+  function removeOther() {
+    setOtherRemoved(true)
+    document.getElementById(pickIds.file)?.focus()
+  }
+
   /** 42 NG.2: a box ticks its n-gram type. Its group follows at once; nothing is
    * sent and the focus stays on the box. */
   function tickNgram(type: string) {
@@ -1709,6 +1738,9 @@ function Content({
       values['model'] = ctl.picked
       if (savedRepo !== '') values['hf-repo'] = null
     }
+    // Brief 51 (51.4, 51.7): a pending removal of the held source nulls
+    // every held key of the two, with the pick or without it.
+    if (otherPending) for (const key of heldOthers) values[key] = null
     if (savedHfFile !== '') values['hf-file'] = null
     for (const p of pickers) Object.assign(values, p.changes())
     // 42 NG: the picker and the boxes share one spec-type, never two views.
@@ -1792,11 +1824,28 @@ function Content({
       ...rowsOf(pageCards()),
     ]
     const first = rows.find((row) => row.key in clash)
+    // The first clash of a picker takes the focus on its control: the Model file
+    // combobox for the model and the download pair (brief 49: their line sits
+    // under that field), else the checked radio of the projector or the draft
+    // (40 F.13).
+    const pickerFocus =
+      first === undefined
+        ? null
+        : first.key === 'model' || HF_KEYS.includes(first.key)
+          ? pickIds.file
+          : MM_KEYS.includes(first.key)
+            ? radioId(mm.ids, mm.source)
+            : DRAFT_KEYS.includes(first.key)
+              ? radioId(draftPick.ids, draftPick.source)
+              : null
     flushSync(() => {
       setLoaded({ revision: a.doc.revision, values: a.doc.values })
       setDraft(applyEdits(a.doc.values, mine))
       setBoxed(numberStates(applyEdits(a.doc.values, mine)))
       setClashes(clash)
+      // A pending removal (brief 51, 51.3) does not survive the rebase: the
+      // fresh read decides whether the box stays marked.
+      setOtherRemoved(false)
       setNgramBox(
         Object.fromEntries(userTypes.map((type) => [type, ngramOn(type)])),
       )
@@ -1812,24 +1861,12 @@ function Content({
                 tone: 'note',
               },
       )
+      // The picker is the Assets card's: opened before the focus lands, so the
+      // control is on screen when focusControl measures it.
+      if (pickerFocus !== null) memory.open('assets')
     })
-    // The first clash of a picker takes the focus on its control: the Model file
-    // combobox for the model and the download pair (brief 49: their line sits
-    // under that field), else the checked radio of the projector or the draft
-    // (40 F.13).
-    const pickerFocus =
-      first === undefined
-        ? null
-        : first.key === 'model' || HF_KEYS.includes(first.key)
-          ? pickIds.file
-          : MM_KEYS.includes(first.key)
-            ? radioId(mm.ids, mm.source)
-            : DRAFT_KEYS.includes(first.key)
-              ? radioId(draftPick.ids, draftPick.source)
-              : null
     if (pickerFocus !== null) {
-      memory.open('assets')
-      document.getElementById(pickerFocus)?.focus()
+      focusControl(document.getElementById(pickerFocus))
     } else if (first !== undefined) {
       reveal(first.key)
       focusField(first.key)
@@ -1954,12 +1991,14 @@ function Content({
           ] as const,
       )
       .filter((one): one is [CheckedRow, string] => one[1] !== undefined)
-    // 22 E.5, brief 49 (49.5): the Model file field says so when nothing is
-    // picked and the picker is dirty, or while the read holds an `hf-repo` and
-    // no file is picked, also when only other fields were edited; a kept value
-    // never.
+    // 22 E.5, brief 49 (49.5), brief 51 (51.6): the Model file field says so
+    // when nothing is picked and the picker is dirty, or while the read holds
+    // an `hf-repo` and no file is picked, also when only other fields were
+    // edited; a kept value never, and a pending removal of the held source
+    // with no model saved is the same refusal; a saved model needs no new pick.
     const pickMark =
-      ctl.picked === '' && (pickerDirty || savedRepo !== '')
+      ctl.picked === '' &&
+      (pickerDirty || savedRepo !== '' || (otherPending && savedModel === ''))
         ? t('field-error-pick-file')
         : undefined
     const optionalMarks = pickers.map((p) => p.marks())
@@ -2010,7 +2049,7 @@ function Content({
       )
       // 42 NG.6: a field of an unticked n-gram group is answered at its box.
       const box = locked ? ngramBoxKeyOf(first[0].key) : undefined
-      if (box !== undefined) fieldControl(box)?.focus()
+      if (box !== undefined) focusControl(fieldControl(box))
       else focusFailure(first[0], locked)
       return
     }
@@ -2058,6 +2097,12 @@ function Content({
               ? 'saved-unfit'
               : 'saved',
       )
+      // Brief 51 (51.7): a save that carried the removal of a held source
+      // reads the document again beside the form, as the delete's read again
+      // does (22 D.4), so the page shows what the manager holds. An ordinary
+      // save reads nothing again (2h.138).
+      if (values['model-url'] === null || values['docker-repo'] === null)
+        onReread()
       return
     }
     setPhase('idle')
@@ -2086,7 +2131,7 @@ function Content({
             alerts.setAlert({ text: t('save-refused', answer.text) })
             fields.set({ [`spec-type:${box}`]: answer.text })
           })
-          fieldControl(`spec-type:${box}`)?.focus()
+          focusControl(fieldControl(`spec-type:${box}`))
           return
         }
         // 22 E.6: a refusal that names the picker's field opens the Assets
@@ -2179,7 +2224,7 @@ function Content({
           reveal(field)
           // 43 1.7: a field of an unticked n-gram group is answered at its box.
           const box = fieldTakesFocus(field) ? undefined : ngramBoxKeyOf(field)
-          if (box !== undefined) fieldControl(box)?.focus()
+          if (box !== undefined) focusControl(fieldControl(box))
           else focusField(field)
         }
         return
@@ -2312,8 +2357,10 @@ function Content({
     fields.set({})
     setClashes({})
     // 22 E.3, brief 49: the picker goes back to what is saved: the kept
-    // value, the typed filter gone.
+    // value, the typed filter gone. Brief 51 (51.5): the pending removal of
+    // the held source goes with the other edits.
     setFileTouched(false)
+    setOtherRemoved(false)
     setPickErrors({})
     setPickStatus('')
     setPickAlert(null)
@@ -2524,7 +2571,8 @@ function Content({
               <span>{t('model-profile-assets')}</span>
               <ChangedCount
                 count={
-                  (pickerDirty || anyPickerDirty) && !memory.isOpen('assets')
+                  (pickerDirty || anyPickerDirty || otherPending) &&
+                  !memory.isOpen('assets')
                     ? 1
                     : 0
                 }
@@ -2549,7 +2597,7 @@ function Content({
                 a held download key or source (49.4, 49.9). */}
             <div
               className={
-                pickerDirty ? 'source-picker changed' : 'source-picker'
+                pickerChanged ? 'source-picker changed' : 'source-picker'
               }
             >
               {heldNotice !== null && (
@@ -2557,7 +2605,19 @@ function Content({
                   {heldNotice.text}
                 </p>
               )}
-              {pickerDirty && <ChangedText id={pickId} />}
+              {/* Brief 51 (51.1, 51.2, design choice 1): the Remove of the
+                  held source, right after the notice and outside it, on its
+                  own line; a pending removal leaves no button (51.3, 51.4). */}
+              {otherSource !== null && !otherPending && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={removeOther}
+                >
+                  {t('model-source-other-remove', otherSource[0])}
+                </button>
+              )}
+              {pickerChanged && <ChangedText id={pickId} />}
               <ModelSourceFields
                 elsewhere={pickElsewhere}
                 ctl={ctl}
@@ -2569,7 +2629,7 @@ function Content({
                 fileDescribed={
                   [
                     heldNotice?.id,
-                    pickerDirty ? `${pickId}-changed` : undefined,
+                    pickerChanged ? `${pickId}-changed` : undefined,
                   ]
                     .filter((one) => one !== undefined)
                     .join(' ') || undefined
