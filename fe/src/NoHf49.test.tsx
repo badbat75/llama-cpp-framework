@@ -345,6 +345,171 @@ test('49.5: with a file picked the body holds model, hf-repo null and hf-file nu
   emptied(values, 'hf-file')
 })
 
+// ── 50.7: a refusal shows its reason ────────────────────────────────────────
+
+test('50.7: a refusal that focuses a control in a source picker scrolls the picker box to its top, then focuses the control with preventScroll', async () => {
+  const { main } = await page({ model: '', 'hf-repo': HF_REPO })
+  const calls: { kind: 'scroll' | 'focus'; el: Element; arg: unknown }[] = []
+  Element.prototype.scrollIntoView = function (arg?: unknown) {
+    calls.push({ kind: 'scroll', el: this, arg })
+  }
+  const focus = HTMLElement.prototype.focus
+  HTMLElement.prototype.focus = function (opts?: FocusOptions) {
+    calls.push({ kind: 'focus', el: this, arg: opts })
+    focus.call(this, opts)
+  }
+  try {
+    press(document.getElementById('model-profile-assets-toggle')!)
+    typeTopK(main, '7')
+    fireEvent.click(saveButton(main))
+    await within(body()).findByText(en('field-error-pick-file'))
+    const scroll = calls.findIndex(
+      (c) => c.kind === 'scroll' && c.el === pickerBox(),
+    )
+    const focused = calls.findIndex(
+      (c) => c.kind === 'focus' && c.el === modelBox(),
+    )
+    expect(
+      scroll,
+      'the picker box is scrolled into view',
+    ).toBeGreaterThanOrEqual(0)
+    expect(focused, 'the combobox is focused').toBeGreaterThanOrEqual(0)
+    expect(scroll < focused, 'the scroll comes before the focus').toBe(true)
+    expect(calls[scroll]!.arg, 'its top in view').toMatchObject({
+      block: 'start',
+    })
+    expect(calls[focused]!.arg, 'the focus does not scroll').toMatchObject({
+      preventScroll: true,
+    })
+  } finally {
+    HTMLElement.prototype.focus = focus
+  }
+})
+
+// ── 50.7 review D1 (WCAG 2.4.11) ─────────────────────────────────────────────
+
+test('50.7 review D1: a refused save scrolls the picker box to its top, then the field wrapper that holds the control and its error to the nearest edge, then focuses with preventScroll', async () => {
+  const { main } = await page({ model: '', 'hf-repo': HF_REPO })
+  const calls: { kind: 'scroll' | 'focus'; el: Element; arg: unknown }[] = []
+  Element.prototype.scrollIntoView = function (arg?: unknown) {
+    calls.push({ kind: 'scroll', el: this, arg })
+  }
+  const focus = HTMLElement.prototype.focus
+  HTMLElement.prototype.focus = function (opts?: FocusOptions) {
+    calls.push({ kind: 'focus', el: this, arg: opts })
+    focus.call(this, opts)
+  }
+  try {
+    press(document.getElementById('model-profile-assets-toggle')!)
+    typeTopK(main, '7')
+    fireEvent.click(saveButton(main))
+    const errorLine = await within(body()).findByText(
+      en('field-error-pick-file'),
+    )
+    const box = pickerBox()
+    const control = modelBox()
+    const blockOf = (c: { arg: unknown }) =>
+      (c.arg as { block?: string } | undefined)?.block
+    const boxAt = calls.findIndex((c) => c.kind === 'scroll' && c.el === box)
+    const nearestAt = calls.findIndex(
+      (c) => c.kind === 'scroll' && blockOf(c) === 'nearest',
+    )
+    const focusAt = calls.findIndex(
+      (c) => c.kind === 'focus' && c.el === control,
+    )
+    expect(boxAt, 'the box is scrolled to its top').toBeGreaterThanOrEqual(0)
+    expect(
+      nearestAt,
+      'the field wrapper is scrolled to the nearest edge',
+    ).toBeGreaterThanOrEqual(0)
+    expect(focusAt, 'the control is focused').toBeGreaterThanOrEqual(0)
+    const wrapper = calls[nearestAt]!.el
+    expect(
+      wrapper.contains(control) && wrapper.contains(errorLine),
+      'the wrapper holds the control and its error line',
+    ).toBe(true)
+    expect(
+      boxAt < nearestAt && nearestAt < focusAt,
+      'box, wrapper, then focus',
+    ).toBe(true)
+    expect(calls[focusAt]!.arg, 'the focus does not scroll').toMatchObject({
+      preventScroll: true,
+    })
+  } finally {
+    HTMLElement.prototype.focus = focus
+  }
+})
+
+// ── 50.7 review D1b: the card opens before the box scrolls ──────────────────
+
+/** A refused save with the Assets card closed: the scrolls the refusal makes,
+ *  each with whether the card's body was still hidden at that call. */
+async function refusedClosed(
+  values: Record<string, string>,
+  refusal: { key: string; field: string },
+) {
+  const { bff, main } = await page(values, {
+    modelProfileSave: () => reply(422, { ...refusal, args: [] }),
+  })
+  const scrolls: { el: Element; hidden: boolean | null }[] = []
+  const scroll = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function () {
+    scrolls.push({
+      el: this,
+      hidden:
+        document
+          .getElementById('model-profile-assets-body')
+          ?.hasAttribute('hidden') ?? null,
+    })
+  }
+  try {
+    // The card is open by default for these values: its own toggle closes it.
+    if (!body().hasAttribute('hidden'))
+      press(document.getElementById('model-profile-assets-toggle')!)
+    expect(body().hasAttribute('hidden'), 'the card is closed first').toBe(true)
+    typeTopK(main, '7')
+    fireEvent.click(saveButton(main))
+    await waitFor(() => expect(puts(bff).length).toBeGreaterThan(0))
+    await waitFor(() => expect(scrolls.length).toBeGreaterThan(0))
+    return scrolls
+  } finally {
+    Element.prototype.scrollIntoView = scroll
+  }
+}
+
+test('50.7 review D1b: a refusal on the model field with the Assets card closed opens the card before its box scrolls', async () => {
+  const scrolls = await refusedClosed(
+    {},
+    { key: 'model-profile-model-not-listed', field: 'model' },
+  )
+  expect(
+    scrolls.map((s) => s.hidden),
+    'every scroll finds the card open',
+  ).toSatisfy((h: (boolean | null)[]) => h.every((v) => v === false))
+})
+
+test('50.7 review D1c: a refusal on the projector with the Assets card closed opens the card before its box scrolls', async () => {
+  const scrolls = await refusedClosed(
+    {},
+    { key: 'model-profile-projector-off', field: 'mmproj' },
+  )
+  expect(
+    scrolls.map((s) => s.hidden),
+    'every scroll finds the card open',
+  ).toSatisfy((h: (boolean | null)[]) => h.every((v) => v === false))
+})
+
+test('50.7 review D1d: a refusal on the draft model with the Assets card closed opens the card before its box scrolls', async () => {
+  const scrolls = await refusedClosed(
+    {},
+    { key: 'model-profile-model-not-listed', field: 'model-draft' },
+  )
+  expect(
+    scrolls.map((s) => s.hidden),
+    'every scroll finds the card open',
+  ).toSatisfy((h: (boolean | null)[]) => h.every((v) => v === false))
+})
+
 // ── 49.6 and 49.7 ───────────────────────────────────────────────────────────
 
 test('49.6: a held mmproj-url: None is checked, a muted line after the radios names the URL, the group describes itself with it, and the page is clean', async () => {

@@ -386,10 +386,13 @@ test('48.3: under the quants a picked quant shows its projector line, then its d
   expect(drafter.tagName, 'a paragraph').toBe('P')
   expect(drafter.classList.contains('muted'), 'muted').toBe(true)
   expect(
-    quantGroup(form).compareDocumentPosition(projector) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    'the projector line follows the quants',
-  ).toBeTruthy()
+    quantGroup(form).contains(projector),
+    'the projector line is in the quants group (50.2)',
+  ).toBe(true)
+  expect(
+    quantGroup(form).contains(drafter),
+    'the drafter line is in the quants group (50.2)',
+  ).toBe(true)
   expect(
     projector.compareDocumentPosition(drafter) &
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -404,8 +407,9 @@ test('48.3: under the quants a picked quant shows its projector line, then its d
 
 // ── 48.4: started ────────────────────────────────────────────────────────
 
-test('48.4: a 202 closes the form as Cancel does, moves the focus to the Download heading, and does not navigate', async () => {
-  const { bff, main, form } = await picked()
+test('48.4: a 202 closes the form as Cancel does, moves the focus to the Download heading while the first read is held (50.1), and does not navigate', async () => {
+  const read = deferred()
+  const { bff, main, form } = await picked({ downloads: () => read.promise })
   const hash = window.location.hash
   await submitDownload(bff, form)
   await waitFor(() =>
@@ -434,6 +438,7 @@ test('48.4: a 202 closes the form as Cancel does, moves the focus to the Downloa
   )
   expect(window.location.hash, 'the page does not navigate').toBe(hash)
   expect(creates(bff), 'no profile create').toHaveLength(0)
+  read.resolve(reply(200, { jobs: [] }))
 })
 
 // ── 48.5: the name refusals ──────────────────────────────────────────────

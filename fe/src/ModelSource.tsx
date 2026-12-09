@@ -763,6 +763,7 @@ export function ModelSourceFields({
   noHf = false,
   about = true,
   hfHint,
+  sidecarLines,
   elsewhere,
   hfElsewhere,
   fileDescribed,
@@ -792,6 +793,10 @@ export function ModelSourceFields({
   /** The repo field's About text: the create form's download hint (brief 48,
    *  48.3). */
   hfHint?: string
+  /** Brief 50 (50.2): the picked quant's sidecar lines, worded by the host;
+   *  they sit in the quants fieldset after its last radio, and the fieldset
+   *  describes itself with them, the projector's first. */
+  sidecarLines?: { mmproj?: string; drafter?: string }
   /** Brief 41 (D1): the file's pick changed elsewhere; its line sits under the field. */
   elsewhere?: ElsewhereProp
   /** Brief 41 (F1.7): the repo's pick changed elsewhere; its line sits under the repo field (40 F.13). */
@@ -801,6 +806,12 @@ export function ModelSourceFields({
   fileDescribed?: string
 }) {
   const { ids } = ctl
+  // The sidecar lines the fieldset describes itself with (brief 50, 50.2),
+  // the projector's first, as the lines read.
+  const sidecarRefs = [
+    ...(sidecarLines?.mmproj === undefined ? [] : [`${ids.quant}-mmproj`]),
+    ...(sidecarLines?.drafter === undefined ? [] : [`${ids.quant}-drafter`]),
+  ]
   const describes = (
     id: string,
     error: string | undefined,
@@ -1004,6 +1015,9 @@ export function ModelSourceFields({
               className="field hf-quants"
               hidden={source !== 'hf'}
               aria-labelledby={`${ids.hf}-quants-label`}
+              {...(sidecarRefs.length === 0
+                ? {}
+                : { 'aria-describedby': sidecarRefs.join(' ') })}
             >
               <legend>
                 <span className="field-label" id={`${ids.hf}-quants-label`}>
@@ -1035,6 +1049,18 @@ export function ModelSourceFields({
                     </span>
                   </label>
                 ))}
+                {/* The picked quant's sidecar lines (brief 50, 50.2): after the
+                    last radio, in the group's own column. */}
+                {sidecarLines?.mmproj !== undefined && (
+                  <p className="muted" id={`${ids.quant}-mmproj`}>
+                    {sidecarLines.mmproj}
+                  </p>
+                )}
+                {sidecarLines?.drafter !== undefined && (
+                  <p className="muted" id={`${ids.quant}-drafter`}>
+                    {sidecarLines.drafter}
+                  </p>
+                )}
               </div>
               {errors.quants !== undefined && (
                 <FieldError id={`${ids.quant}-error`} text={errors.quants} />

@@ -16,11 +16,13 @@ import {
   type Reply,
 } from './api.ts'
 import Dialog from './Dialog.tsx'
+import { offerStart } from './DownloadPanel.tsx'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
 import {
   CreateField,
   ModelSourceFields,
+  fileBaseName,
   useModelSource,
 } from './ModelSource.tsx'
 import type { ModelProfile } from './ModelProfiles.tsx'
@@ -475,10 +477,13 @@ function NewProfileForm({
       setAlert({ text: t('request-failed'), signIn: false })
       return
     }
-    // A 202 with a string job: the download started (48.4).
+    // A 202 with a string job: the download started (48.4). The panel shows the
+    // start at once (brief 50, 50.1): the job, the trimmed name and the repo,
+    // until its first read replaces them.
     const job =
       reply.status === 202 && isRecord(reply.body) ? reply.body.job : undefined
     if (typeof job === 'string' && job !== '') {
+      offerStart({ job, name: id, repo })
       onStarted()
       return
     }
@@ -558,7 +563,8 @@ function NewProfileForm({
 
   // The picked quant's sidecars, as the request's `sidecars` reads them (brief
   // 48, 48.1): the projector when the row pairs one, the drafter when its kind
-  // is one the job can fetch. The lines under the quants say the same (48.3).
+  // is one the job can fetch. The lines in the quants group say the same
+  // (48.3, brief 50, 50.2).
   const pickedRow =
     source === 'hf' && ctl.quantAt !== null
       ? ctl.quants?.[ctl.quantAt]
@@ -663,23 +669,31 @@ function NewProfileForm({
           source={source === 'copy' ? null : source}
           errors={errors}
           hfHint={t('model-profile-hf-download-hint')}
+          sidecarLines={
+            mmprojFile === null && drafterSidecar === null
+              ? undefined
+              : {
+                  mmproj:
+                    mmprojFile === null
+                      ? undefined
+                      : t('download-with-mmproj', mmprojFile),
+                  drafter:
+                    drafterSidecar === null
+                      ? undefined
+                      : t(
+                          'download-with-drafter',
+                          drafterSidecar.kind,
+                          // The base name only: a folder means nothing to the
+                          // reader (brief 50, 50.3).
+                          fileBaseName(drafterSidecar.file),
+                        ),
+                }
+          }
           onSignIn={() => {
             signedInTo.current = 'folder'
             setAsking(true)
           }}
         />
-        {mmprojFile !== null && (
-          <p className="muted">{t('download-with-mmproj', mmprojFile)}</p>
-        )}
-        {drafterSidecar !== null && (
-          <p className="muted">
-            {t(
-              'download-with-drafter',
-              drafterSidecar.kind,
-              drafterSidecar.file,
-            )}
-          </p>
-        )}
         {rows.length > 0 && (
           <CreateField
             id={copyId}
@@ -718,6 +732,26 @@ function NewProfileForm({
             </select>
           </CreateField>
         )}
+        {/* The actions come first (brief 50, 50.4): nothing moves under the
+            pointer while the request runs. */}
+        <div className="save-actions">
+          <button
+            type="submit"
+            id="create-button"
+            className="primary"
+            aria-disabled={sent || undefined}
+          >
+            {source === 'hf' ? t('create-download') : t('create-button')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            aria-disabled={sent || undefined}
+            onClick={onClose}
+          >
+            {t('create-cancel')}
+          </button>
+        </div>
         <p role="status" className="save-status" aria-live="polite">
           {status}
         </p>
@@ -741,24 +775,6 @@ function NewProfileForm({
             {t('session-sign-in')}
           </button>
         )}
-        <div className="save-actions">
-          <button
-            type="submit"
-            id="create-button"
-            className="primary"
-            aria-disabled={sent || undefined}
-          >
-            {source === 'hf' ? t('create-download') : t('create-button')}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            aria-disabled={sent || undefined}
-            onClick={onClose}
-          >
-            {t('create-cancel')}
-          </button>
-        </div>
       </form>
       {asking && (
         <Dialog title={t('signin-title')} onClose={closeAsking}>

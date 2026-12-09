@@ -1,14 +1,17 @@
 // The Download panel of the Models list (fe/briefs/48-downloads-and-file-delete.md,
 // section B, slice CM7b): the node's download jobs, read from GET /api/downloads
-// once when the list has loaded, every 2 s while the job it shows runs, and after
-// each of its own actions. The job it shows is the last of the jobs when that one
+// once when the list has loaded, every 2 s while the job it shows runs or it
+// shows the start a 202 offered (brief 50, 50.1), and after each of its own
+// actions. The job it shows is the last of the jobs when that one
 // runs, failed or was cancelled, a done job after this visit saw it running, or a
 // job this visit saw running that the list no longer carries; a done or gone job
-// stays until the page is left. The panel is shown only while it has a job to
+// stays until the page is left, and a start the manager answered leaves it: the
+// reads that follow show the new job's state, failed or cancelled included, not
+// only a running one. The panel is shown only while it has a job to
 // show, or a start the manager answered was signalled (48.4); a start the
 // manager did not answer shows it only when the jobs read finds a job (48.8). A
 // poll never signs the page out (48.20, DESIGN.md 3).
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
   call,
@@ -74,12 +77,29 @@ function jobsOf(body: unknown): Job[] {
 /** What the panel shows (section B): the last job when it runs, failed or was
  *  cancelled, a done job after this visit saw it running, or a job this visit
  *  saw running that the list no longer carries. `done` and `gone` stay until
- *  the page is left (48.17, 48.18). */
+ *  the page is left (48.17, 48.18). A start the manager answered shows the
+ *  `starting` state at once, until the first read replaces it (brief 50,
+ *  50.1). */
 type Watch =
   | { kind: 'none' }
+  | { kind: 'starting'; job: string; name: string; repo: string }
   | { kind: 'job'; job: Job }
   | { kind: 'done'; job: Job }
   | { kind: 'gone'; name: string }
+
+/** The start a 202 answered (brief 50, 50.1): the job, the trimmed name and
+ *  the repo the create form sent. The signal itself (the list page's) carries
+ *  no payload, so the form offers the start here just before it signals, and
+ *  the panel reads it at render: the starting state shows in the same commit
+ *  that shows the panel, and the read that absorbs it re-renders the panel
+ *  through the pool (see the read). */
+type Start = { job: string; name: string; repo: string }
+let offered: Start | null = null
+
+/** The create form offers the 202's start to the panel. */
+export function offerStart(start: Start) {
+  offered = start
+}
 
 /** What the reads keep: the jobs seen running (id to name) and the watch. */
 type Pool = { seen: Record<string, string>; watch: Watch }
@@ -146,6 +166,8 @@ function failedText(job: Job): string {
 /** The one status sentence of the panel (designer review D6): the words of the
  *  state shown, switched in a single line that stays mounted across the states. */
 function statusTextOf(watch: Watch, pollStopped: boolean): string {
+  if (watch.kind === 'starting')
+    return t('download-running', watch.name, watch.repo)
   if (watch.kind === 'job') {
     if (watch.job.state === 'running')
       return pollStopped
@@ -214,8 +236,24 @@ export default function DownloadPanel({
           return
         }
         if (!reply.ok) return
+        // The read answers: the start the 202 showed is absorbed, and the
+        // panel shows what the jobs say (brief 50, 50.1). The done/gone watch
+        // of an earlier job goes at the same time, so the reads that follow
+        // show the new job's state, failed or cancelled included, not only a
+        // running one; the new watch object also re-renders the memo below,
+        // which reads the mailbox at render and cannot see its clearing.
+        const absorbing = offered !== null
+        offered = null
         const jobs = jobsOf(reply.body)
-        setPool((prev) => nextPool(prev, jobs))
+        setPool((prev) =>
+          nextPool(
+            absorbing &&
+              (prev.watch.kind === 'done' || prev.watch.kind === 'gone')
+              ? { ...prev, watch: { kind: 'none' } }
+              : prev,
+            jobs,
+          ),
+        )
       })
       .catch(() => {})
   }, [])
@@ -232,11 +270,24 @@ export default function DownloadPanel({
   }, [signal, read])
 
   const watch = pool.watch
+  // The state the panel shows (brief 50, 50.1): the start a 202 offered shows
+  // from the confirmed signal on, in the same commit that shows the panel,
+  // until a read answers and absorbs it. The memo reads the mailbox at render;
+  // the absorption re-renders it through the pool, whose watch the read gives
+  // a new object (see the read above), so the starting state cannot outlive
+  // the read that answers it even when the jobs leave the watch unchanged.
+  const shown = useMemo<Watch>(
+    () =>
+      signal.confirmed > 0 && offered !== null
+        ? { kind: 'starting', ...offered }
+        : watch,
+    [signal.confirmed, watch],
+  )
   // A confirmed start shows the panel (48.4); an unsure start shows it only
   // through a job the read found (48.8); a discard hides it until a later start
   // (48.16).
   const visible =
-    (signal.confirmed > 0 || watch.kind !== 'none') &&
+    (signal.confirmed > 0 || shown.kind !== 'none') &&
     (dismissedAt === null || dismissedAt < signal.count)
 
   // The focus on the heading of the starts that show the panel: every confirmed
@@ -250,42 +301,45 @@ export default function DownloadPanel({
     }
   }, [signal, visible])
 
-  // The state's change under the panel: running to cancelled or failed moves the
-  // focus to Discard (48.13); a job this visit saw running turns done, and the
-  // list's rows and names are read again in place (48.17); the busy of a Cancel
-  // answered 204 goes with the state's change (D2), so the Discard of the new
-  // state is not refused by a Cancelling that already answered.
-  const before = useRef(watch)
+  // The state's change under the panel: running (or the start the 202 showed)
+  // to cancelled or failed moves the focus to Discard (48.13, brief 50,
+  // 50.1); a job this visit saw running turns done, and the list's rows and names are
+  // read again in place (48.17); the busy of a Cancel answered 204 goes with
+  // the state's change (D2), so the Discard of the new state is not refused by
+  // a Cancelling that already answered.
+  const before = useRef(shown)
   useEffect(() => {
     const prev = before.current
-    before.current = watch
+    before.current = shown
     if (
       busy === 'cancel' &&
       (prev.kind !== 'job' ||
-        watch.kind !== 'job' ||
-        watch.job.job !== prev.job.job ||
-        watch.job.state !== prev.job.state)
+        shown.kind !== 'job' ||
+        shown.job.job !== prev.job.job ||
+        shown.job.state !== prev.job.state)
     )
       setBusy(null)
     if (
-      prev.kind === 'job' &&
-      prev.job.state === 'running' &&
-      watch.kind === 'job' &&
-      (watch.job.state === 'cancelled' || watch.job.state === 'failed')
+      (prev.kind === 'starting' ||
+        (prev.kind === 'job' && prev.job.state === 'running')) &&
+      shown.kind === 'job' &&
+      (shown.job.state === 'cancelled' || shown.job.state === 'failed')
     ) {
       discard.current?.focus()
-    } else if (prev.kind !== 'done' && watch.kind === 'done') {
+    } else if (prev.kind !== 'done' && shown.kind === 'done') {
       rereadRows()
     }
-  }, [watch, rereadRows, busy])
+  }, [shown, rereadRows, busy])
 
-  // The poll: every 2 s while the job shown runs (section B), paused while the
+  // The poll: every 2 s while the job shown runs, or while the panel shows the
+  // start a 202 offered (section B, brief 50, 50.1: a read that fails leaves
+  // the starting panel to the next poll, never for good), paused while the
   // tab is hidden and read at once when it returns.
   const polling =
     visible &&
-    watch.kind === 'job' &&
-    watch.job.state === 'running' &&
-    !pollStopped
+    !pollStopped &&
+    (shown.kind === 'starting' ||
+      (shown.kind === 'job' && shown.job.state === 'running'))
   useEffect(() => {
     if (!polling) return
     const id = window.setInterval(() => {
@@ -344,27 +398,36 @@ export default function DownloadPanel({
   }
 
   /** Cancel (48.13): DELETE with no query; the 204 keeps the button reading
-   *  Cancelling until the state changes, and reads the jobs at once. */
+   *  Cancelling until the state changes, and reads the jobs at once. The start
+   *  the 202 showed cancels its job the same way (brief 50, 50.1). */
   async function cancel(button: HTMLElement) {
-    if (busy !== null || watch.kind !== 'job' || watch.job.state !== 'running')
-      return
-    const { job } = watch
+    if (busy !== null) return
+    const target =
+      shown.kind === 'job' && shown.job.state === 'running'
+        ? { job: shown.job.job, name: shown.job.name }
+        : shown.kind === 'starting'
+          ? { job: shown.job, name: shown.name }
+          : null
+    if (target === null) return
     setBusy('cancel')
-    const reply = await call(`/api/downloads/${encodeURIComponent(job.job)}`, {
-      method: 'DELETE',
-    }).catch(() => undefined)
+    const reply = await call(
+      `/api/downloads/${encodeURIComponent(target.job)}`,
+      {
+        method: 'DELETE',
+      },
+    ).catch(() => undefined)
     if (reply !== undefined && reply.ok) {
       void read()
       return
     }
-    answered(button, reply, job.name)
+    answered(button, reply, target.name)
   }
 
   /** Discard (48.16): DELETE with discard=1; the 204 takes the panel away, says
    *  it on the list's status line and puts the focus on the page heading. */
   async function discardJob(button: HTMLElement) {
-    if (busy !== null || watch.kind !== 'job') return
-    const { job } = watch
+    if (busy !== null || shown.kind !== 'job') return
+    const { job } = shown
     setBusy('discard')
     const reply = await call(
       `/api/downloads/${encodeURIComponent(job.job)}?discard=1`,
@@ -405,7 +468,7 @@ export default function DownloadPanel({
 
   if (!visible) return null
   const running =
-    watch.kind === 'job' && watch.job.state === 'running' && !pollStopped
+    shown.kind === 'job' && shown.job.state === 'running' && !pollStopped
   return (
     <section className="download-panel" aria-labelledby={headingId}>
       <h2 id={headingId} ref={heading} tabIndex={-1}>
@@ -414,22 +477,40 @@ export default function DownloadPanel({
       {/* The one status line (designer review D6): it stays mounted across the
           states and only its text switches. */}
       <p role="status" id={statusId}>
-        {statusTextOf(watch, pollStopped)}
+        {statusTextOf(shown, pollStopped)}
       </p>
+      {/* The start the 202 showed (brief 50, 50.1), before the first read
+          answers: the bar indeterminate, the figures line saying it waits. */}
+      {shown.kind === 'starting' && (
+        <>
+          <progress aria-labelledby={statusId} />
+          <p>{t('download-progress-starting')}</p>
+          <button
+            type="button"
+            className="secondary"
+            aria-disabled={busy === 'cancel' || undefined}
+            onClick={(e) => void cancel(e.currentTarget)}
+          >
+            {busy === 'cancel'
+              ? t('download-cancelling')
+              : t('download-cancel')}
+          </button>
+        </>
+      )}
       {running && (
         <>
           <progress
-            max={watch.job.total}
+            max={shown.job.total}
             aria-labelledby={statusId}
-            {...(watch.job.total > 0 ? { value: watch.job.done } : {})}
+            {...(shown.job.total > 0 ? { value: shown.job.done } : {})}
           />
-          {watch.job.total > 0 ? (
+          {shown.job.total > 0 ? (
             <p>
               {t(
                 'download-progress',
-                fileSize(watch.job.done),
-                fileSize(watch.job.total),
-                String(Math.floor((watch.job.done * 100) / watch.job.total)),
+                fileSize(shown.job.done),
+                fileSize(shown.job.total),
+                String(Math.floor((shown.job.done * 100) / shown.job.total)),
               )}
             </p>
           ) : (
@@ -447,20 +528,20 @@ export default function DownloadPanel({
           </button>
         </>
       )}
-      {pollStopped && watch.kind === 'job' && watch.job.state === 'running' && (
+      {pollStopped && shown.kind === 'job' && shown.job.state === 'running' && (
         <>
           <progress
-            max={watch.job.total}
+            max={shown.job.total}
             aria-labelledby={statusId}
-            {...(watch.job.total > 0 ? { value: watch.job.done } : {})}
+            {...(shown.job.total > 0 ? { value: shown.job.done } : {})}
           />
-          {watch.job.total > 0 && (
+          {shown.job.total > 0 && (
             <p>
               {t(
                 'download-progress',
-                fileSize(watch.job.done),
-                fileSize(watch.job.total),
-                String(Math.floor((watch.job.done * 100) / watch.job.total)),
+                fileSize(shown.job.done),
+                fileSize(shown.job.total),
+                String(Math.floor((shown.job.done * 100) / shown.job.total)),
               )}
             </p>
           )}
@@ -473,10 +554,10 @@ export default function DownloadPanel({
           </button>
         </>
       )}
-      {watch.kind === 'job' &&
-        (watch.job.state === 'cancelled' || watch.job.state === 'failed') && (
+      {shown.kind === 'job' &&
+        (shown.job.state === 'cancelled' || shown.job.state === 'failed') && (
           <>
-            {watch.job.state === 'failed' && <p>{t('download-failed-next')}</p>}
+            {shown.job.state === 'failed' && <p>{t('download-failed-next')}</p>}
             <button
               type="button"
               className="secondary"
@@ -490,11 +571,11 @@ export default function DownloadPanel({
             </button>
           </>
         )}
-      {watch.kind === 'done' && (
+      {shown.kind === 'done' && (
         <>
           <p>
-            <a href={modelProfileHref(watch.job.profile ?? '')}>
-              {t('download-open', watch.job.name)}
+            <a href={modelProfileHref(shown.job.profile ?? '')}>
+              {t('download-open', shown.job.name)}
             </a>
           </p>
         </>

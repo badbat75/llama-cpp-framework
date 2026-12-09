@@ -163,6 +163,13 @@ STATE = {
     # Brief 48, CM7b (the Download panel's states of check.js): `downloads=`
     # chooses the job GET /api/downloads lists, see DOWNLOAD_READS.
     "downloads": "none",
+    # Brief 50 (CM7f, section 3: the create states of check.js): `dlpost=held`
+    # holds POST /api/downloads for HOLD_S before the 202 (model-profiles-create-
+    # sending), `accept` answers the 202 at once (the default). `dlread=held`
+    # holds every GET /api/downloads for HOLD_S, so the panel shows the start the
+    # 202 made before the first read answers (model-profiles-create-started).
+    "dlpost": "accept",
+    "dlread": "none",
     # Brief 48, CM7c (the states `model-profiles-delete-files` and
     # `model-profile-delete-files` of check.js): `linked=` chooses the files
     # GET /api/profiles/model/<id>/files answers, see LINKED_FILES.
@@ -1258,6 +1265,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(200, doc)
             return self.json(404, {"key": "client-no-server-profile", "args": [pid]})
         if p == "/api/downloads":
+            if STATE["dlread"] == "held":
+                time.sleep(HOLD_S)
             d = STATE["downloads"]
             if d != "finish":
                 DOWNLOAD_READS["n"] = 0
@@ -1716,6 +1725,12 @@ class Handler(SimpleHTTPRequestHandler):
         # check never presses it.
         if p == "/api/hf/account":
             return self.json(202, hf_account()["flow"] or {"state": "pending", "userCode": "ABCD-EFGH", "verificationUri": "https://huggingface.co/device", "expiresIn": 900, "key": None})
+        # Brief 50 (CM7f, section 3): a download start, answered 202 with its job;
+        # `dlpost=held` holds it first (see DEFAULTS).
+        if p == "/api/downloads":
+            if STATE["dlpost"] == "held":
+                time.sleep(HOLD_S)
+            return self.json(202, {"job": "dl00000001"})
         return self.send_error(404, "no POST of " + p)
 
     def do_DELETE(self):

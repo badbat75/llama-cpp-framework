@@ -13,6 +13,7 @@
 const { spawn } = require('child_process')
 const { existsSync } = require('fs')
 const path = require('path')
+const zlib = require('zlib')
 const { AxeBuilder } = require('@axe-core/playwright')
 const pw = require('playwright')
 
@@ -1161,6 +1162,8 @@ const STATES = [
     name: 'model-profiles-download-running',
     set: 'session=admin&downloads=running',
     hash: '#/profiles/model',
+    // Brief 50 (CM7f, 50.5, 50.6): the panel's surface and the bar's pixels.
+    probe: 'download-paint',
     expect: [
       { selector: '#page-heading', text: S['model-profiles-title'] },
       {
@@ -1171,10 +1174,83 @@ const STATES = [
     ],
   },
   {
+    // Brief 50 (CM7f, section 3, 50.4): the New model profile form sending a
+    // download. The stub holds the POST (`dlpost=held`); the probe presses Create
+    // itself and reads Create and Cancel before the press and while it is busy.
+    name: 'model-profiles-create-sending',
+    probe: 'create-sending',
+    set: 'session=admin&dlpost=held',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+      },
+      {
+        fill: `main form input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+        value: 'ggml-org/gemma-3-1b-it-GGUF',
+      },
+      {
+        click: `main form button:has-text("${S['hf-show-quants']}")`,
+        then: `main form fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
+      },
+      {
+        click: 'main form fieldset.hf-quants label',
+        then: 'main form fieldset.hf-quants input[type="radio"]:checked',
+      },
+      {
+        fill: `main form .field:has(label:text-is("${S['model-profile-name']}")) input`,
+        value: 'my-gemma',
+      },
+    ],
+  },
+  {
+    // Brief 50 (CM7f, section 3, 50.1): the 202 shows the panel's start at once;
+    // the first read is held (`dlread=held`), so the panel is the 202's start.
+    name: 'model-profiles-create-started',
+    set: 'session=admin&dlpost=accept&dlread=held',
+    hash: '#/profiles/model',
+    expect: [{ selector: '#page-heading', text: S['model-profiles-title'] }],
+    opens: [
+      { click: 'main #model-profiles-new', then: 'main form' },
+      {
+        click: `main form label:has-text("${S['model-source-hf']}")`,
+        then: `main form input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+      },
+      {
+        fill: `main form input:below(label:has-text("${S['model-profile-hf-repo']}"))`,
+        value: 'ggml-org/gemma-3-1b-it-GGUF',
+      },
+      {
+        click: `main form button:has-text("${S['hf-show-quants']}")`,
+        then: `main form fieldset:has(legend:has-text("${S['hf-quant-legend']}"))`,
+      },
+      {
+        click: 'main form fieldset.hf-quants label',
+        then: 'main form fieldset.hf-quants input[type="radio"]:checked',
+      },
+      {
+        fill: `main form .field:has(label:text-is("${S['model-profile-name']}")) input`,
+        value: 'my-gemma',
+      },
+      {
+        click: '#create-button',
+        then: 'main section.download-panel progress:not([value])',
+      },
+      {
+        wait: `main section.download-panel button:has-text("${S['download-cancel']}")`,
+      },
+    ],
+  },
+  {
     // Brief 48, CM7b (48.11): a job of total 0, the bar with no value.
     name: 'model-profiles-download-starting',
     set: 'session=admin&downloads=starting',
     hash: '#/profiles/model',
+    // Brief 50 (CM7f, 50.5, 50.6): the surface, and no accent in the bar.
+    probe: 'download-paint',
     expect: [
       { selector: '#page-heading', text: S['model-profiles-title'] },
       {
@@ -1489,6 +1565,55 @@ const STATES = [
     ],
   },
   {
+    // Brief 50 (CM7f, 50.11): the picker geometry with a drafter picked. The
+    // Draft model picker takes a drafter file of the stub's folder (stub.py,
+    // 46.1) other than the saved draft, so its box is marked changed, its lowest
+    // lines are Browse and the filled status line, and the probe's DL1.3 check
+    // reads the bar against the legend and the lowest visible line.
+    name: 'model-profile-picker-drafter',
+    probe: 'picker-geometry',
+    set: 'session=admin',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        click: '#model-profile-assets-toggle',
+        then: 'main .source-picker:has(legend:has-text("Draft model")) input[role="combobox"]',
+      },
+      {
+        fill: 'main .source-picker:has(legend:has-text("Draft model")) input[role="combobox"]',
+        value: 'Qwen3-27B-mtp',
+        then: 'main [role="option"]:has-text("Qwen3-27B-mtp")',
+      },
+      {
+        click: 'main [role="option"]:has-text("Qwen3-27B-mtp")',
+        then: 'main .source-picker.changed',
+      },
+    ],
+  },
+  {
+    // Brief 50 (CM7f review D1, the designer's check50b): the held profile with
+    // the Assets card closed, Save pressed with only the Jinja edited: the
+    // refusal opens the card, and its error line must clear the Save bar at
+    // 320 x 568 (the probe reads it after the refusal).
+    name: 'model-profile-download-held-closed',
+    probe: 'held-geometry',
+    set: 'session=admin&main=repo&projector=url&draft=repo',
+    narrowHeight: 568,
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
+    opens: [
+      {
+        fill: '#model-profile-chat-template-kwargs-control',
+        value: '{"enable_thinking":true}',
+      },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main [role="alert"]',
+      },
+    ],
+  },
+  {
     // Brief 49 (CM7e, section 3): a profile holding downloads the page no longer
     // offers: the main model's hf-repo (stub.py `main=repo`), the projector's
     // mmproj-url (`projector=url`) and the draft's hf-repo-draft (`draft=repo`).
@@ -1496,6 +1621,7 @@ const STATES = [
     // with their wrap read at 320 px by the sideways-scroll check of every state.
     name: 'model-profile-download-held',
     set: 'session=admin&main=repo&projector=url&draft=repo',
+    narrowHeight: 568,
     hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
     expect: [{ selector: '#page-heading', text: MODEL_PROFILE_ID }],
     opens: [
@@ -1509,7 +1635,18 @@ const STATES = [
       {
         wait: `main fieldset:has(> legend :text-is("Draft model")) p.after-radios:has-text("${(S['draft-download-dropped'] ?? 'draft-download-dropped').slice(0, 30)}")`,
       },
+      // Brief 50 (CM7f, section 3): only the Jinja edited, then the refused save
+      // (no Model file, the main model is held): the focus goes to the box.
+      {
+        fill: '#model-profile-chat-template-kwargs-control',
+        value: '{"enable_thinking":true}',
+      },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main [role="alert"]',
+      },
     ],
+    probe: 'held-geometry',
   },
   {
     // Brief 46 (19e-A, 46.9): the default profile's plain draft, kept as saved;
@@ -3640,6 +3777,191 @@ async function ngramCard(page, width) {
   }, width)
 }
 
+/** Brief 50 (CM7f, 50.4): Create and Cancel keep their page y while the POST
+ *  is held. The probe presses Create itself (the stub holds the POST), so the
+ *  positions are read before the press and again while the button is busy. */
+async function createSending(page, width) {
+  const measure = () =>
+    page.evaluate((cancel) => {
+      const submit = document.getElementById('create-button')
+      const back = [...document.querySelectorAll('main .save-actions button')].find(
+        (b) => b.textContent.trim() === cancel,
+      )
+      if (!submit || !back) return null
+      return {
+        submit: submit.getBoundingClientRect().top + window.scrollY,
+        cancel: back.getBoundingClientRect().top + window.scrollY,
+      }
+    }, S['create-cancel'])
+  const before = await measure()
+  if (before === null) return ['create sending: no Create or Cancel in the form (50.4)']
+  await page.click('#create-button')
+  try {
+    await page.waitForSelector('#create-button[aria-disabled="true"]', { timeout: RENDER_MS })
+  } catch {
+    return ['create sending: Create is not aria-disabled while the POST is held (48.2)']
+  }
+  const held = await measure()
+  const found = []
+  for (const k of ['submit', 'cancel']) {
+    const moved = held[k] - before[k]
+    if (Math.abs(moved) > 1)
+      found.push(`create sending: ${k === 'submit' ? 'Create' : 'Cancel'} moved ${moved.toFixed(1)} px while the POST is held, at ${width} px (50.4)`)
+  }
+  return found
+}
+
+/** Brief 50 (50.5, 50.6): the panel's surface is the table card's, and the bar
+ *  paints its track and, when it has a value, its accent; a starting bar paints
+ *  no accent. Pixels are read from the bar's own screenshot (PNG, decoded here). */
+async function downloadPaint(page, width) {
+  const bar = page.locator('main section.download-panel progress').first()
+  if (!(await shows(bar))) return ['download paint: no bar in the panel (50.6)']
+  const colours = await page.evaluate(() => {
+    const paint = (css) => {
+      const d = document.createElement('div')
+      d.style.background = css
+      document.body.appendChild(d)
+      const c = getComputedStyle(d).backgroundColor
+      d.remove()
+      return c
+    }
+    const panel = document.querySelector('main section.download-panel')
+    const table = document.querySelector('main .table-scroll')
+    return {
+      accent: paint('var(--accent)'),
+      line: paint('var(--line)'),
+      panel: panel ? getComputedStyle(panel).backgroundColor : null,
+      table: table ? getComputedStyle(table).backgroundColor : null,
+    }
+  })
+  const found = []
+  if (colours.table !== null && colours.panel !== colours.table)
+    found.push(`download paint: the panel is ${colours.panel}, the table card ${colours.table}, at ${width} px (50.5)`)
+  const hasValue = await bar.evaluate((el) => el.hasAttribute('value'))
+  // WebKit's Playwright screenshot inserts a stylesheet, which its CSP refuses:
+  // the violations recorded during the screenshot are the screenshot's, so they
+  // are dropped here. Every other violation of the state is still reported.
+  const before = await page.evaluate(() => (window.__csp || []).length)
+  const px = decodePng(await bar.screenshot({ caret: 'initial' }))
+  await page.evaluate((n) => (window.__csp || []).splice(n), before)
+  const near = (rgb, target) => {
+    const t = target.match(/\d+/g).map(Number)
+    return Math.abs(rgb[0] - t[0]) <= 12 && Math.abs(rgb[1] - t[1]) <= 12 && Math.abs(rgb[2] - t[2]) <= 12
+  }
+  let accent = 0
+  let line = 0
+  const total = px.w * px.h
+  for (let i = 0; i < total; i++) {
+    const o = i * px.bpp
+    const rgb = [px.data[o], px.data[o + 1], px.data[o + 2]]
+    if (near(rgb, colours.accent)) accent++
+    if (near(rgb, colours.line)) line++
+  }
+  if (line < total * 0.01)
+    found.push(`download paint: the bar shows no track (${line} of ${total} pixels), at ${width} px (50.6)`)
+  if (hasValue && accent < total * 0.01)
+    found.push(`download paint: the running bar shows no accent (${accent} of ${total} pixels), at ${width} px (50.6)`)
+  if (!hasValue && accent > 0)
+    found.push(`download paint: the starting bar shows accent (${accent} pixels), at ${width} px (50.6)`)
+  return found
+}
+
+/** Decodes an 8-bit, non-interlaced RGB or RGBA PNG (Playwright's screenshots). */
+function decodePng(buf) {
+  let pos = 8
+  let w = 0
+  let h = 0
+  let ctype = 0
+  const idat = []
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos)
+    const type = buf.toString('latin1', pos + 4, pos + 8)
+    const data = buf.subarray(pos + 8, pos + 8 + len)
+    pos += 12 + len
+    if (type === 'IHDR') {
+      w = data.readUInt32BE(0)
+      h = data.readUInt32BE(4)
+      if (data[8] !== 8 || data[12] !== 0 || (data[9] !== 2 && data[9] !== 6))
+        throw new Error(`png: depth ${data[8]}, colour type ${data[9]}, interlace ${data[12]}`)
+      ctype = data[9]
+    } else if (type === 'IDAT') idat.push(data)
+    else if (type === 'IEND') break
+  }
+  const bpp = ctype === 6 ? 4 : 3
+  const stride = w * bpp
+  const raw = zlib.inflateSync(Buffer.concat(idat))
+  const out = Buffer.alloc(stride * h)
+  let prev = Buffer.alloc(stride)
+  for (let y = 0; y < h; y++) {
+    const filter = raw[y * (stride + 1)]
+    const src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1))
+    const cur = out.subarray(y * stride, (y + 1) * stride)
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? cur[x - bpp] : 0
+      const b = prev[x]
+      const c = x >= bpp ? prev[x - bpp] : 0
+      let v = src[x]
+      if (filter === 1) v += a
+      else if (filter === 2) v += b
+      else if (filter === 3) v += (a + b) >> 1
+      else if (filter === 4) {
+        const p = a + b - c
+        const pa = Math.abs(p - a)
+        const pb = Math.abs(p - b)
+        const pc = Math.abs(p - c)
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+      }
+      cur[x] = v & 255
+    }
+    prev = cur
+  }
+  return { w, h, bpp, data: out }
+}
+
+/** Brief 50 (50.7, 50.8, 50.9), on the held download's page: the refused Save
+ *  scrolls the Model file box to its top (its notice at y 0 or more, its
+ *  combobox between y 0 and the Save bar), the notice sits 12 px under the
+ *  Engine row (dl.assets), and at 1280 px each held line is at most 4 lines. */
+async function heldGeometry(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const body = document.getElementById('model-profile-assets-body')
+    const notice = body?.querySelector('p.notice')
+    const engine = notice?.closest('.source-picker')?.previousElementSibling
+    if (!body || !engine || !notice) return ['held geometry: no notice under the Engine row (50.9)']
+    const gap = notice.getBoundingClientRect().top - engine.getBoundingClientRect().bottom
+    if (Math.abs(gap - 12) > 1) found.push(`held geometry: the notice starts ${gap.toFixed(1)} px under the Engine row, wanted 12 at ${w} px (50.9)`)
+    const combo = document.activeElement
+    const bar = document.querySelector('.save-bar')
+    if (!combo || combo.getAttribute('role') !== 'combobox') found.push(`held geometry: the focus is not on a combobox after the refused save at ${w} px (50.7)`)
+    else {
+      const top = notice.getBoundingClientRect().top
+      const picker = notice.closest('.source-picker')
+      const error = picker?.querySelector('.field-error') ?? picker
+      const errBottom = error.getBoundingClientRect().bottom
+      const barTop = bar ? bar.getBoundingClientRect().top : Infinity
+      // The notice must start in view when the span from it to the error line
+      // fits above the Save bar; otherwise the error line itself must clear it.
+      if (errBottom - top <= barTop) {
+        if (top < -0.5) found.push(`held geometry: the notice starts at y ${top.toFixed(1)} after the refused save, at ${w} px (50.7)`)
+      } else if (errBottom > barTop) found.push(`held geometry: the error line ends at ${errBottom.toFixed(1)}, under the Save bar at ${barTop.toFixed(1)}, at ${w} px (50.7)`)
+      const r = combo.getBoundingClientRect()
+      const limit = bar ? bar.getBoundingClientRect().top : Infinity
+      if (r.top < -0.5 || r.bottom > limit) found.push(`held geometry: the focused combobox lies at ${r.top.toFixed(1)} to ${r.bottom.toFixed(1)}, not between 0 and the Save bar at ${w} px (50.7)`)
+    }
+    if (w === 1280) {
+      for (const p of body.querySelectorAll('fieldset p.after-radios')) {
+        const cs = getComputedStyle(p)
+        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2
+        const lines = Math.round(p.getBoundingClientRect().height / lh)
+        if (lines > 4) found.push(`held geometry: a held line takes ${lines} lines at 1280 px, wanted at most 4 (50.8)`)
+      }
+    }
+    return found
+  }, width)
+}
+
 const PROBES = {
   'draft-rows': draftRows,
   'ngram': ngramCard,
@@ -3648,6 +3970,9 @@ const PROBES = {
   'search-opener': searchOpener,
   'picker-spacing': pickerSpacing,
   'picker-geometry': pickerGeometry,
+  'create-sending': createSending,
+  'download-paint': downloadPaint,
+  'held-geometry': heldGeometry,
   'notice-spacing': noticeSpacing,
   'nav-instance-line': navInstanceLine,
   'model-profiles-narrow': modelsListNarrow,
@@ -3683,8 +4008,13 @@ const CARDS_FORGOTTEN = new WeakSet()
 
 async function load(page, state, base) {
   const found = []
+  // A state's `narrowHeight` is the viewport height at 320 px (the phone-size
+  // page of brief 50's refusal, 50.7); every other state keeps HEIGHT.
+  const size = page.viewportSize()
+  const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
+  if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

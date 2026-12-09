@@ -246,9 +246,9 @@ export const EN: Record<string, string> = {
   'save-saved-unfit': 'Saved, but not applied to this instance.',
   'unfit-bar': 'Not applied to: {0}.',
   'unfit-profile-link': 'Open its instance profile',
-  // Brief 44 (DW6): the download warning of an instance, its reason's words and
-  // the two notices' sentences (44.1). The page's sentence fills `{0}` with the
-  // reason's words.
+  // Brief 44 (DW6): the refusal `api-models-dir-not-writable` that the save pages
+  // still show. Its sentence fills `{0}` with the model profile, `{1}` with the
+  // instance, `{2}` with the folder and `{3}` with the account.
   'api-models-dir-not-writable':
     'Instance {1} cannot download model profile {0}: its account {3} cannot write to the folder {2}. Give {3} write access to {2} on the server machine.',
   'field-error-port': 'Enter a whole number from 1 to 65535.',
@@ -1014,9 +1014,9 @@ export const EN: Record<string, string> = {
   'model-source-download':
     'This profile still names a download, hf-repo = {0}, which model profiles no longer hold. Pick its model file from the models folder, then save: Save removes the download. To download a model, create a new model profile from Hugging Face on the Models page.',
   'mmproj-download-dropped':
-    'This profile still names a download, mmproj-url = {0}, which model profiles no longer hold, so Save removes it. Pick a projector file to keep a projector.',
+    'Save removes the download mmproj-url = {0}. Pick a projector file to keep a projector.',
   'draft-download-dropped':
-    'This profile still names a download, hf-repo-draft = {0}, which model profiles no longer hold, so Save removes it with its file. Pick a drafter file to keep a draft model.',
+    'Save removes the download hf-repo-draft = {0} and its file. Pick a drafter file to keep a draft model.',
   'api-model-profile-model-not-listed':
     '{0} is no longer in the models folder. Read the folder again and pick a file.',
   'api-model-profile-file-not-listed':

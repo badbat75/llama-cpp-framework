@@ -97,12 +97,68 @@ export function fieldControl(
   return fieldControls(key)[0] ?? null
 }
 
+/** Puts the focus on a control, first scrolling its source picker's box to
+ * the top of the view and the field wrapper holding the control and its error
+ * to the nearest edge when the control sits inside one (brief 50, 50.7 and
+ * its review D1, WCAG 2.4.11): a refusal keeps its notice, its control and
+ * its error in view together, and the focus ring is not cut at the sticky
+ * Save bar's edge. */
+export function focusControl(control: HTMLElement | null) {
+  if (control === null) return
+  const box = control.closest('div.source-picker')
+  if (box === null) {
+    control.focus()
+    return
+  }
+  box.scrollIntoView?.({ block: 'start' })
+  control.closest('.field')?.scrollIntoView?.({ block: 'nearest' })
+  control.focus({ preventScroll: true })
+  // A refused save's alert grows the sticky Save bar AFTER the scrolls above
+  // ran, so their scroll padding still holds the old height and the field's
+  // error line stays under the bar: scroll the page by what the field still
+  // hides, up to --space-3 above the bar (brief 50 review D1, WCAG 2.4.11).
+  const bar = document.querySelector('.save-bar')
+  if (bar === null) return
+  const field = control.closest('.field')
+  if (field === null) return
+  const measure = () => {
+    const barTop = bar.getBoundingClientRect().top
+    const space3 = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--space-3'),
+    )
+    const room = barTop - (Number.isNaN(space3) ? 0 : space3)
+    const bottom = field.getBoundingClientRect().bottom
+    if (bottom > room) {
+      const by = Math.min(bottom - room, control.getBoundingClientRect().top)
+      if (by > 0) window.scrollBy({ top: by })
+    }
+  }
+  measure()
+  // Content that lands late can grow the field after the focus: watch it and
+  // measure again while the control holds the focus, for at most a second.
+  if (typeof window.ResizeObserver !== 'function') return
+  let stopped = false
+  const observer = new window.ResizeObserver(() => {
+    if (stopped) return
+    measure()
+  })
+  const stop = () => {
+    stopped = true
+    observer.disconnect()
+    control.removeEventListener('focusout', stop)
+    clearTimeout(timer)
+  }
+  const timer = setTimeout(stop, 1000)
+  control.addEventListener('focusout', stop)
+  observer.observe(field)
+}
+
 /** Puts the focus on the marked field's first enabled control: a disabled one
  * takes no focus, so with none the focus stays where it is. */
 export function focusField(key: string) {
   for (const control of fieldControls(key)) {
     if (!control.disabled) {
-      control.focus()
+      focusControl(control)
       return
     }
   }
@@ -122,7 +178,7 @@ export function focusMarked(marks: Partial<Record<string, string>>) {
     'input, select, textarea',
   ))
     if (ids.has(control.id)) {
-      control.focus()
+      focusControl(control)
       return
     }
 }
@@ -154,7 +210,7 @@ export function focusFailure(row: CheckedRow, locked: boolean) {
     const id = unlockControl(row)
     const control = id === undefined ? null : controlWithId(id)
     if (control !== null && !control.disabled) {
-      control.focus()
+      focusControl(control)
       return
     }
   }

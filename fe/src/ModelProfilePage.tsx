@@ -72,6 +72,7 @@ import {
   fieldControl,
   fieldTakesFocus,
   cardIdOfKey,
+  focusControl,
   focusFailure,
   focusField,
   type CheckedRow,
@@ -1969,6 +1970,7 @@ function Content({
           m.model !== undefined || m.hf !== undefined || m.list !== undefined,
       )
     if (failures.length > 0 || pickFails) {
+      const first = failures[0]
       // Rendered first, so the focused control is announced with its error.
       flushSync(() => {
         alerts.setAlert({ text: t('save-invalid') })
@@ -1977,11 +1979,10 @@ function Content({
         )
         setPickErrors(pickMark === undefined ? {} : { model: pickMark })
         pickers.forEach((p, at) => p.setErrors(optionalMarks[at]!))
-      })
-      const first = failures[0]
-      if (first === undefined) {
         // The picker is the Assets card's: opened before the focus lands.
-        memory.open('assets')
+        if (first === undefined) memory.open('assets')
+      })
+      if (first === undefined) {
         const at = optionalMarks.findIndex(
           (m) =>
             m.model !== undefined || m.hf !== undefined || m.list !== undefined,
@@ -1994,7 +1995,9 @@ function Content({
               : optionalMarks[at]!.list !== undefined
                 ? radioId(pickers[at]!.ids, pickers[at]!.source)
                 : pickers[at]!.ids.hf
-        document.getElementById(target)?.focus()
+        // Brief 50, 50.7: a control inside the picker's box is focused after
+        // the box scrolls to its top, so the notice above stays in view.
+        focusControl(document.getElementById(target))
         return
       }
       reveal(first[0].key)
@@ -2099,14 +2102,16 @@ function Content({
         if (optional !== null) {
           const slot = answer.field === 'hf-repo-draft' ? 'hf' : 'model'
           flushSync(() => {
+            memory.open('assets')
             alerts.setAlert({ text: t('save-refused', answer.text) })
             optional.setErrors({ [slot]: answer.text })
             optional.setStatus('')
           })
-          memory.open('assets')
-          document
-            .getElementById(slot === 'hf' ? optional.ids.hf : optional.ids.file)
-            ?.focus()
+          focusControl(
+            document.getElementById(
+              slot === 'hf' ? optional.ids.hf : optional.ids.file,
+            ),
+          )
           if (answer.key === 'model-profile-model-not-listed')
             void ctl.readFolder()
           return
@@ -2121,11 +2126,11 @@ function Content({
                 : null
         if (named !== null) {
           flushSync(() => {
+            memory.open('assets')
             alerts.setAlert({ text: t('save-refused', answer.text) })
             setPickErrors({ [named]: answer.text })
             setPickStatus('')
           })
-          memory.open('assets')
           const target =
             named === 'model'
               ? document.getElementById(pickIds.file)
@@ -2134,7 +2139,7 @@ function Content({
                 : document.querySelector<HTMLElement>(
                     `input[name="${pickIds.quant}"]`,
                   )
-          target?.focus()
+          focusControl(target)
           // The folder changed under the pick: the list is read again.
           if (answer.key === 'model-profile-model-not-listed')
             void ctl.readFolder()

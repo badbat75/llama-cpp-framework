@@ -789,7 +789,7 @@ test('48.20: after a sign-in from the stopped poll, polling resumes', async () =
 
 // ── 48.21: layout (CSS as text, the rest is the UX check) ───────────────
 
-test('48.21: the panel is a bordered box with the tokens of brief 48, and its bar is full width, 0.75rem high, accent-coloured', () => {
+test("48.21: the panel keeps the --space-4 padding and margin, and its bar is full width, 0.75rem high, (its surface is 50.5, the bar's track and fill 50.6)", () => {
   const css = readFileSync(
     join(import.meta.dirname, 'index.css'),
     'utf8',
@@ -797,8 +797,6 @@ test('48.21: the panel is a bordered box with the tokens of brief 48, and its ba
   const box = css.match(/\.download-panel\s*\{([^}]*)\}/)
   expect(box, 'a .download-panel rule').not.toBeNull()
   const boxBody = box![1]!
-  expect(boxBody, 'the --line border').toMatch(/border[^;]*var\(--line\)/)
-  expect(boxBody, 'the --radius').toMatch(/border-radius:\s*var\(--radius\)/)
   expect(boxBody, 'the --space-4 padding').toMatch(
     /padding:\s*var\(--space-4\)/,
   )
@@ -810,7 +808,6 @@ test('48.21: the panel is a bordered box with the tokens of brief 48, and its ba
   const barBody = bar![1]!
   expect(barBody, 'full width').toMatch(/width:\s*100%/)
   expect(barBody, '0.75rem high').toMatch(/height:\s*0\.75rem/)
-  expect(barBody, 'the accent').toMatch(/accent-color:\s*var\(--accent\)/)
 })
 
 // ── CM7a review pins ────────────────────────────────────────────────────
