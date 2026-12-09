@@ -1964,6 +1964,7 @@ fn gpu_row(
             driver: Some(driver.to_string()),
             info: Some(info.to_string()),
         }),
+        memory: Err("memory-no-source"),
     }
 }
 
@@ -2005,6 +2006,7 @@ fn node_document() -> pai_core::client::NodeInfoReply {
                 Some(("RADV", "Mesa 25.1.0")),
             ),
         ],
+        memory_read_at: None,
     }
 }
 

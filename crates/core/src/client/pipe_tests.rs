@@ -700,6 +700,7 @@ fn the_node_info_reply_is_the_document_the_manager_answers() {
                         driver: Some("RADV".into()),
                         info: Some("Mesa 25.2.0".into()),
                     }),
+                    memory: Err("memory-no-source"),
                 },
                 NodeGpu {
                     pci: Some("0000:08:00.0".into()),
@@ -708,6 +709,7 @@ fn the_node_info_reply_is_the_document_the_manager_answers() {
                     driver: Some("nvidia".into()),
                     version: None,
                     vulkan: None,
+                    memory: Err("memory-no-source"),
                 },
                 NodeGpu {
                     pci: None,
@@ -719,8 +721,10 @@ fn the_node_info_reply_is_the_document_the_manager_answers() {
                         driver: Some("NVIDIA".into()),
                         info: Some("560.35.03".into()),
                     }),
+                    memory: Err("memory-no-source"),
                 },
             ],
+            memory_read_at: None,
         },
         "every field of the document, in the manager's order"
     );

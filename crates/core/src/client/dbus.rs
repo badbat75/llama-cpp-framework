@@ -1297,9 +1297,17 @@ impl ManagerClient for DbusClient {
                             driver: text(v_driver),
                             info: text(v_info),
                         }),
+                        // The bus's row has no memory reading (the signature is
+                        // LM3's, ARCHITECTURE.md "Live GPU memory on the node
+                        // page" (2)): every row answers the key a card with no
+                        // source answers.
+                        memory: Err("memory-no-source"),
                     },
                 )
                 .collect(),
+            // The reply's read moment travels with the reading on the same
+            // signature: none for now.
+            memory_read_at: None,
         })
     }
     fn models_dir(&self) -> Result<String, ClientError> {

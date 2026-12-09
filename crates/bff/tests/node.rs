@@ -99,6 +99,7 @@ fn host_of_the_node() -> NodeInfoReply {
                     driver: Some("radv".into()),
                     info: Some("Mesa 25.2.0".into()),
                 }),
+                memory: Err("memory-no-source"),
             },
             NodeGpu {
                 pci: None,
@@ -110,8 +111,10 @@ fn host_of_the_node() -> NodeInfoReply {
                     driver: None,
                     info: None,
                 }),
+                memory: Err("memory-no-source"),
             },
         ],
+        memory_read_at: None,
     }
 }
 

@@ -1443,9 +1443,20 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                 driver: text(row, "driver")?,
                 version: text(row, "version")?,
                 vulkan,
+                // The pipe's wire has no memory reading (the wire is LM3's,
+                // ARCHITECTURE.md "Live GPU memory on the node page" (2)):
+                // every row answers the key a card with no source answers.
+                memory: Err("memory-no-source"),
             });
         }
-        Ok(NodeInfoReply { os, vulkan, gpus })
+        // The reply's read moment travels with the reading on the same wire:
+        // none for now.
+        Ok(NodeInfoReply {
+            os,
+            vulkan,
+            gpus,
+            memory_read_at: None,
+        })
     }
     fn models_dir(&self) -> Result<String, ClientError> {
         // A plain read: the request carries no principal, whoever the caller
