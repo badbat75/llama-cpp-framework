@@ -573,6 +573,7 @@ mod an2_vulkan_join {
             name: None,
             driver: driver.map(|d| d.to_string()),
             version: version.map(|v| v.to_string()),
+            memory: Err("memory-read-failed"),
         }
     }
 

@@ -549,6 +549,7 @@ pub(crate) mod fakes {
                         name: text(name),
                         driver: text(driver),
                         version: text(version),
+                        memory: Err("memory-no-source"),
                     },
                 )
                 .collect();

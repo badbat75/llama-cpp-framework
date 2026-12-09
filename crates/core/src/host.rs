@@ -49,6 +49,17 @@ pub struct OsInfo {
     pub kernel: Option<String>,
 }
 
+/// A card's live VRAM, in whole MiB, bytes floored down: the reading the
+/// node page's memory section draws (ARCHITECTURE.md "Live GPU memory on the
+/// node page"). Free is `total_mib - used_mib`, the caller's arithmetic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveMemory {
+    /// The VRAM total, `mem_info_vram_total` floored to MiB.
+    pub total_mib: u64,
+    /// The VRAM used, `mem_info_vram_used` floored to MiB.
+    pub used_mib: u64,
+}
+
 /// One display device of the host and the driver it runs under, the row shape
 /// `ARCHITECTURE.md` ("About and node info") sends: the kernel driver bound to
 /// the device on Linux, the INF's provider on Windows.
@@ -58,8 +69,9 @@ pub struct GpuDriver {
     pub pci: String,
     /// The PCI vendor id as 4 lower-case hex digits (`1002`).
     pub vendor: Option<String>,
-    /// The product name. A kernel row on Linux has none: the Vulkan join (AN2)
-    /// fills it from `deviceName`.
+    /// The product name: amdgpu's `product_name` on Linux when the card
+    /// carries one, `None` otherwise; the Vulkan join (AN2) fills the rows
+    /// that answer none from `deviceName`.
     pub name: Option<String>,
     /// The driver of the device: the kernel driver bound to it (`amdgpu`) on
     /// Linux, `None` when the device is unbound; the INF's provider
@@ -68,6 +80,12 @@ pub struct GpuDriver {
     /// `/sys/module/<driver>/version`, `None` when the module sets no version
     /// (an in-tree amdgpu, i915, xe) or the driver is unknown.
     pub version: Option<String>,
+    /// The card's live VRAM: `Ok` with the reading for an amdgpu card whose
+    /// files read, `Err` with a reason key otherwise: "memory-no-source" for
+    /// a driver that gives no such files or an unbound device (always on
+    /// Windows), "memory-read-failed" for an amdgpu card whose file is
+    /// missing, not a number, or reads used above total.
+    pub memory: Result<LiveMemory, &'static str>,
 }
 
 /// The operating system of the machine, read under `root` (the real host is `/`,
@@ -148,6 +166,26 @@ const OS_RELEASE_MAX_BYTES: usize = 4096;
 /// a line, and a longer file is no value.
 #[cfg(unix)]
 const SYSFS_VALUE_MAX_BYTES: usize = 128;
+
+/// The reason keys a row's `memory` answers when it carries no reading
+/// (ARCHITECTURE.md "Live GPU memory on the node page"): the card's driver
+/// gives no such files, or a read failed on a card that has them.
+const MEMORY_NO_SOURCE: &str = "memory-no-source";
+/// The read failed on an amdgpu card: its file is missing, over the cap, not
+/// a number, or reads used above total. Linux only: Windows answers no
+/// reading at all, so it never carries this key.
+#[cfg(unix)]
+const MEMORY_READ_FAILED: &str = "memory-read-failed";
+
+/// The kernel driver whose cards carry the VRAM files the node page reads
+/// (kernel docs, amdgpu "GPU Memory Usage Information").
+#[cfg(unix)]
+const AMDGPU_DRIVER: &str = "amdgpu";
+
+/// The largest one VRAM file is: a number of bytes and its trailing break,
+/// and a file over this is no reading.
+#[cfg(unix)]
+const VRAM_FILE_MAX_BYTES: usize = 64;
 
 /// Linux: the OS name, the version and the kernel.
 #[cfg(unix)]
@@ -286,6 +324,35 @@ fn sysfs_value(path: &std::path::Path) -> Option<String> {
     printable_value(&read_capped(path, SYSFS_VALUE_MAX_BYTES)?)
 }
 
+/// A card's live VRAM, from the two files amdgpu writes in the card's sysfs
+/// directory: `mem_info_vram_total` and `mem_info_vram_used`, each the bytes
+/// of the VRAM total and used (kernel docs, amdgpu "GPU Memory Usage
+/// Information"), floored to whole MiB. `Err("memory-read-failed")` for a
+/// file that is missing, over the cap, not a decimal number, or reads used
+/// above total: a failed read never fails the call, the row keeps its other
+/// fields. The directory is the one the walk itself listed, so no outside
+/// text enters the path.
+#[cfg(unix)]
+fn vram(dev: &std::path::Path) -> Result<LiveMemory, &'static str> {
+    let total = vram_bytes(&dev.join("mem_info_vram_total"))?;
+    let used = vram_bytes(&dev.join("mem_info_vram_used"))?;
+    if used > total {
+        return Err(MEMORY_READ_FAILED);
+    }
+    Ok(LiveMemory {
+        total_mib: total / (1 << 20),
+        used_mib: used / (1 << 20),
+    })
+}
+
+/// One VRAM file's bytes: the file's text within `VRAM_FILE_MAX_BYTES`,
+/// trimmed, a decimal number; `Err("memory-read-failed")` for anything else.
+#[cfg(unix)]
+fn vram_bytes(path: &std::path::Path) -> Result<u64, &'static str> {
+    let text = read_capped(path, VRAM_FILE_MAX_BYTES).ok_or(MEMORY_READ_FAILED)?;
+    text.trim().parse().map_err(|_| MEMORY_READ_FAILED)
+}
+
 /// A PCI class code is `0x` and six hex digits, the top byte the base class:
 /// `0x03` is a display controller, the VGA class and the 3D controller class
 /// (PCI-SIG, PCI Code and ID Assignment Specification). A code no parse reads is
@@ -336,13 +403,27 @@ fn display_rows(root: &std::path::Path) -> Vec<GpuDriver> {
         let version = driver
             .as_deref()
             .and_then(|driver| sysfs_value(&root.join("sys/module").join(driver).join("version")));
+        // The amdgpu card's own name and live VRAM: the product name when the
+        // card carries one, the reading from the card's two VRAM files; every
+        // other driver gives no source.
+        let amdgpu = driver.as_deref() == Some(AMDGPU_DRIVER);
+        let name = if amdgpu {
+            sysfs_value(&dev.join("product_name"))
+        } else {
+            None
+        };
+        let memory = if amdgpu {
+            vram(&dev)
+        } else {
+            Err(MEMORY_NO_SOURCE)
+        };
         rows.push(GpuDriver {
             pci: entry.file_name().to_string_lossy().into_owned(),
             vendor: sysfs_value(&dev.join("vendor")).and_then(|text| vendor_id(&text)),
-            // A kernel row has no product name: the Vulkan join (AN2) fills it.
-            name: None,
+            name,
             driver,
             version,
+            memory,
         });
     }
     rows
@@ -387,6 +468,7 @@ fn display_rows(_root: &std::path::Path) -> Vec<GpuDriver> {
             name: node_text(node, &DEVPKEY_NAME),
             driver: node_text(node, &DEVPKEY_Device_DriverProvider),
             version: node_text(node, &DEVPKEY_Device_DriverVersion),
+            memory: Err(MEMORY_NO_SOURCE),
         });
     }
     rows
@@ -548,7 +630,7 @@ MemAvailable:   24000000 kB
 /// (`cargo check -p pai-core --all-targets --target x86_64-pc-windows-gnu`).
 #[cfg(all(test, unix))]
 mod an1_host_readers {
-    use super::{gpu_drivers, os, GpuDriver};
+    use super::{gpu_drivers, os, GpuDriver, LiveMemory};
     use std::path::Path;
 
     /// The file os-release(5) writes on a shipped distro: a quoted name, and
@@ -616,13 +698,14 @@ mod an1_host_readers {
         .expect("symlink");
     }
 
-    /// The row a device must answer. `name` is `None` in every row here: on
-    /// Linux a kernel row has no product name, the Vulkan join (AN2) fills it.
+    /// The row a device must answer. The fixture trees write no `product_name`,
+    /// so `name` is `None` in every row here; the Vulkan join (AN2) fills it.
     fn row(
         bdf: &str,
         vendor: Option<&str>,
         driver: Option<&str>,
         version: Option<&str>,
+        memory: Result<LiveMemory, &'static str>,
     ) -> GpuDriver {
         GpuDriver {
             pci: bdf.to_string(),
@@ -630,6 +713,7 @@ mod an1_host_readers {
             name: None,
             driver: driver.map(str::to_string),
             version: version.map(str::to_string),
+            memory,
         }
     }
 
@@ -815,7 +899,8 @@ mod an1_host_readers {
                 "0000:03:00.0",
                 Some("1002"),
                 Some("amdgpu"),
-                Some("7.1.9.31600000")
+                Some("7.1.9.31600000"),
+                Err("memory-read-failed")
             )],
             "the bus id, the vendor as 4 lower-case hex digits, the driver and its version"
         );
@@ -840,7 +925,8 @@ mod an1_host_readers {
                 "0000:01:00.0",
                 Some("10de"),
                 Some("nvidia"),
-                Some("580.95.05")
+                Some("580.95.05"),
+                Err("memory-no-source")
             )]
         );
     }
@@ -873,7 +959,8 @@ mod an1_host_readers {
                 "0000:05:00.0",
                 Some("1002"),
                 Some("amdgpu"),
-                Some("6.4.4")
+                Some("6.4.4"),
+                Err("memory-read-failed")
             )],
             "only the display controller is a row"
         );
@@ -910,13 +997,25 @@ mod an1_host_readers {
         );
         assert_eq!(
             gpu_drivers(root.path()),
-            vec![row("0000:00:02.0", Some("8086"), Some("i915"), None)]
+            vec![row(
+                "0000:00:02.0",
+                Some("8086"),
+                Some("i915"),
+                None,
+                Err("memory-no-source")
+            )]
         );
         let gone = tempfile::tempdir().expect("tempdir");
         dangling_device(gone.path(), "0000:03:00.0", "0x030000", "0x1002", "amdgpu");
         assert_eq!(
             gpu_drivers(gone.path()),
-            vec![row("0000:03:00.0", Some("1002"), Some("amdgpu"), None)],
+            vec![row(
+                "0000:03:00.0",
+                Some("1002"),
+                Some("amdgpu"),
+                None,
+                Err("memory-read-failed")
+            )],
             "the link names the driver, the missing module gives no version"
         );
     }
@@ -935,7 +1034,13 @@ mod an1_host_readers {
         );
         assert_eq!(
             gpu_drivers(root.path()),
-            vec![row("0000:03:00.0", Some("1002"), None, None)]
+            vec![row(
+                "0000:03:00.0",
+                Some("1002"),
+                None,
+                None,
+                Err("memory-no-source")
+            )]
         );
     }
 
@@ -1012,7 +1117,13 @@ mod an1_host_readers {
         );
         assert_eq!(
             gpu_drivers(over.path()),
-            vec![row("0000:03:00.0", Some("1002"), Some("amdgpu"), None)],
+            vec![row(
+                "0000:03:00.0",
+                Some("1002"),
+                Some("amdgpu"),
+                None,
+                Err("memory-read-failed")
+            )],
             "a version of 4000 bytes is not a value, the row stays"
         );
         let at = tempfile::tempdir().expect("tempdir");
@@ -1030,7 +1141,8 @@ mod an1_host_readers {
                 "0000:03:00.0",
                 Some("1002"),
                 Some("amdgpu"),
-                Some(&"7".repeat(64))
+                Some(&"7".repeat(64)),
+                Err("memory-read-failed")
             )],
             "a version well inside the bound is read"
         );
@@ -1051,7 +1163,13 @@ mod an1_host_readers {
         );
         assert_eq!(
             gpu_drivers(bell.path()),
-            vec![row("0000:03:00.0", Some("1002"), Some("amdgpu"), None)],
+            vec![row(
+                "0000:03:00.0",
+                Some("1002"),
+                Some("amdgpu"),
+                None,
+                Err("memory-read-failed")
+            )],
             "the bell is not a version"
         );
         let padded = tempfile::tempdir().expect("tempdir");
@@ -1069,7 +1187,8 @@ mod an1_host_readers {
                 "0000:03:00.0",
                 Some("1002"),
                 Some("amdgpu"),
-                Some("7.1.9")
+                Some("7.1.9"),
+                Err("memory-read-failed")
             )],
             "the padding is trimmed"
         );
@@ -1091,7 +1210,13 @@ mod an1_host_readers {
         );
         assert_eq!(
             gpu_drivers(upper.path()),
-            vec![row("0000:03:00.0", Some("10de"), Some("amdgpu"), Some("1"))]
+            vec![row(
+                "0000:03:00.0",
+                Some("10de"),
+                Some("amdgpu"),
+                Some("1"),
+                Err("memory-read-failed")
+            )]
         );
         let junk = tempfile::tempdir().expect("tempdir");
         pci_device(
@@ -1104,7 +1229,13 @@ mod an1_host_readers {
         );
         assert_eq!(
             gpu_drivers(junk.path()),
-            vec![row("0000:03:00.0", None, Some("amdgpu"), Some("1"))],
+            vec![row(
+                "0000:03:00.0",
+                None,
+                Some("amdgpu"),
+                Some("1"),
+                Err("memory-read-failed")
+            )],
             "no vendor id, and the row is still a row"
         );
     }
@@ -1127,5 +1258,332 @@ mod an1_host_readers {
             Vec::<GpuDriver>::new(),
             "a file, and a device with no class, are no rows"
         );
+    }
+}
+
+/// LM1: the per-card VRAM read and the amdgpu product name, on fixture trees.
+#[cfg(all(test, unix))]
+mod lm1_live_memory {
+    use super::{gpu_drivers, LiveMemory};
+    use std::path::Path;
+
+    const GIB: u64 = 1 << 30;
+    const AMDGPU_DISPLAY: &str = "0x030000";
+
+    /// `<rel>` written under `root` with `text`, its parents created.
+    fn write_at(root: &Path, rel: &str, text: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(&path, text).expect("write");
+    }
+
+    /// A PCI display device laid out as sysfs does: `class`, `vendor`, and the
+    /// `driver` link (relative, as sysfs writes it) when `driver` is `Some`.
+    fn device(root: &Path, bdf: &str, class: &str, vendor: &str, driver: Option<&str>) {
+        let dev = format!("sys/bus/pci/devices/{bdf}");
+        write_at(root, &format!("{dev}/class"), &format!("{class}\n"));
+        write_at(root, &format!("{dev}/vendor"), &format!("{vendor}\n"));
+        if let Some(driver) = driver {
+            std::os::unix::fs::symlink(
+                format!("../../../bus/pci/drivers/{driver}"),
+                root.join(&dev).join("driver"),
+            )
+            .expect("symlink");
+        }
+    }
+
+    /// The two VRAM files of a card under its sysfs directory; `None` leaves
+    /// the file out.
+    fn vram(root: &Path, bdf: &str, total: Option<&str>, used: Option<&str>) {
+        let dev = format!("sys/bus/pci/devices/{bdf}");
+        if let Some(total) = total {
+            write_at(
+                root,
+                &format!("{dev}/mem_info_vram_total"),
+                &format!("{total}\n"),
+            );
+        }
+        if let Some(used) = used {
+            write_at(
+                root,
+                &format!("{dev}/mem_info_vram_used"),
+                &format!("{used}\n"),
+            );
+        }
+    }
+
+    /// An amdgpu-bound display card with both VRAM files.
+    fn amdgpu_card(root: &Path, bdf: &str, total: &str, used: &str) {
+        device(root, bdf, AMDGPU_DISPLAY, "0x1002", Some("amdgpu"));
+        vram(root, bdf, Some(total), Some(used));
+    }
+
+    /// The memory of the row for `bdf`, or a panic naming the missing row.
+    fn memory_of(root: &Path, bdf: &str) -> Result<LiveMemory, &'static str> {
+        gpu_drivers(root)
+            .into_iter()
+            .find(|row| row.pci == bdf)
+            .unwrap_or_else(|| panic!("no row for {bdf}"))
+            .memory
+    }
+
+    /// Two identical 32 GiB amdgpu cards are two rows, each with its own reading.
+    #[test]
+    fn two_identical_cards_give_two_rows_with_their_own_readings() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(
+            root.path(),
+            "0000:03:00.0",
+            &(32 * GIB).to_string(),
+            &GIB.to_string(),
+        );
+        amdgpu_card(
+            root.path(),
+            "0000:07:00.0",
+            &(32 * GIB).to_string(),
+            &(2 * GIB).to_string(),
+        );
+        let rows = gpu_drivers(root.path());
+        assert_eq!(rows.len(), 2, "one row per card");
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Ok(LiveMemory {
+                total_mib: 32768,
+                used_mib: 1024
+            }),
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:07:00.0"),
+            Ok(LiveMemory {
+                total_mib: 32768,
+                used_mib: 2048
+            }),
+        );
+    }
+
+    /// Bytes are floored to whole MiB: 32 GiB + 1000 bytes is 32768 MiB, and
+    /// 1 MiB + 1 byte used is 1 MiB.
+    #[test]
+    fn bytes_are_floored_to_mib() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(
+            root.path(),
+            "0000:03:00.0",
+            &(32 * GIB + 1000).to_string(),
+            &(GIB / 1024 + 1).to_string(),
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Ok(LiveMemory {
+                total_mib: 32768,
+                used_mib: 1
+            }),
+        );
+    }
+
+    /// amdgpu's `product_name` is the row's name, trimmed of its newline.
+    #[test]
+    fn product_name_fills_the_name() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(
+            root.path(),
+            "0000:03:00.0",
+            &(32 * GIB).to_string(),
+            &GIB.to_string(),
+        );
+        write_at(
+            root.path(),
+            "sys/bus/pci/devices/0000:03:00.0/product_name",
+            "AMD Radeon AI PRO R9700\n",
+        );
+        let rows = gpu_drivers(root.path());
+        assert_eq!(rows[0].name.as_deref(), Some("AMD Radeon AI PRO R9700"));
+    }
+
+    /// An amdgpu card with no `mem_info_vram_used` file is memory-read-failed.
+    #[test]
+    fn a_missing_vram_file_is_read_failed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        device(
+            root.path(),
+            "0000:03:00.0",
+            AMDGPU_DISPLAY,
+            "0x1002",
+            Some("amdgpu"),
+        );
+        vram(
+            root.path(),
+            "0000:03:00.0",
+            Some(&(32 * GIB).to_string()),
+            None,
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-read-failed")
+        );
+    }
+
+    /// A VRAM file that is not a decimal number is memory-read-failed.
+    #[test]
+    fn a_non_number_vram_file_is_read_failed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        device(
+            root.path(),
+            "0000:03:00.0",
+            AMDGPU_DISPLAY,
+            "0x1002",
+            Some("amdgpu"),
+        );
+        vram(
+            root.path(),
+            "0000:03:00.0",
+            Some(&(32 * GIB).to_string()),
+            Some("abc"),
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-read-failed")
+        );
+    }
+
+    /// A used reading above the total is memory-read-failed, never a negative free.
+    #[test]
+    fn used_above_total_is_read_failed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(
+            root.path(),
+            "0000:03:00.0",
+            &GIB.to_string(),
+            &(2 * GIB).to_string(),
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-read-failed")
+        );
+    }
+
+    /// An nvidia-bound card is memory-no-source, even with VRAM files present:
+    /// the driver decides, not the files.
+    #[test]
+    fn an_nvidia_row_is_no_source() {
+        let root = tempfile::tempdir().expect("tempdir");
+        device(
+            root.path(),
+            "0000:01:00.0",
+            "0x030200",
+            "0x10de",
+            Some("nvidia"),
+        );
+        vram(
+            root.path(),
+            "0000:01:00.0",
+            Some(&GIB.to_string()),
+            Some("0"),
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:01:00.0"),
+            Err("memory-no-source")
+        );
+    }
+
+    /// An unbound card (no `driver` link) is memory-no-source, even with VRAM files present.
+    #[test]
+    fn an_unbound_row_is_no_source() {
+        let root = tempfile::tempdir().expect("tempdir");
+        device(root.path(), "0000:03:00.0", AMDGPU_DISPLAY, "0x1002", None);
+        vram(
+            root.path(),
+            "0000:03:00.0",
+            Some(&GIB.to_string()),
+            Some("0"),
+        );
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-no-source")
+        );
+    }
+
+    /// The iGPU (amdgpu, 2 GiB carve-out) is a row like any card, with its reading.
+    #[test]
+    fn an_igpu_row_is_a_row_like_the_others() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(
+            root.path(),
+            "0000:80:00.0",
+            &(2 * GIB).to_string(),
+            &(256 << 20).to_string(),
+        );
+        let rows = gpu_drivers(root.path());
+        assert_eq!(rows.len(), 1, "the iGPU is one row");
+        assert_eq!(rows[0].pci, "0000:80:00.0");
+        assert_eq!(
+            rows[0].memory,
+            Ok(LiveMemory {
+                total_mib: 2048,
+                used_mib: 256
+            }),
+        );
+    }
+
+    /// A VRAM file over the 64-byte cap is no reading, even when its number is
+    /// one: 65 leading zeros parse as 0, so only the cap makes this a failure.
+    #[test]
+    fn a_vram_file_over_the_cap_is_read_failed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        device(
+            root.path(),
+            "0000:03:00.0",
+            AMDGPU_DISPLAY,
+            "0x1002",
+            Some("amdgpu"),
+        );
+        let zeros = "0".repeat(65);
+        vram(root.path(), "0000:03:00.0", Some(&zeros), Some("0"));
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-read-failed")
+        );
+    }
+
+    /// A number past u64 is memory-read-failed, not a wrapped or clamped reading.
+    #[test]
+    fn a_u64_overflow_is_read_failed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(root.path(), "0000:03:00.0", "99999999999999999999", "0");
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-read-failed")
+        );
+    }
+
+    /// A missing `mem_info_vram_total` is memory-read-failed (the used file is present).
+    #[test]
+    fn a_missing_vram_total_is_read_failed() {
+        let root = tempfile::tempdir().expect("tempdir");
+        device(
+            root.path(),
+            "0000:03:00.0",
+            AMDGPU_DISPLAY,
+            "0x1002",
+            Some("amdgpu"),
+        );
+        vram(root.path(), "0000:03:00.0", None, Some("0"));
+        assert_eq!(
+            memory_of(root.path(), "0000:03:00.0"),
+            Err("memory-read-failed")
+        );
+    }
+
+    /// A whitespace-only `product_name` is no name: the row's name stays `None`.
+    #[test]
+    fn a_blank_product_name_is_no_name() {
+        let root = tempfile::tempdir().expect("tempdir");
+        amdgpu_card(root.path(), "0000:03:00.0", &GIB.to_string(), "0");
+        write_at(
+            root.path(),
+            "sys/bus/pci/devices/0000:03:00.0/product_name",
+            "   \n",
+        );
+        assert_eq!(gpu_drivers(root.path())[0].name, None);
     }
 }
