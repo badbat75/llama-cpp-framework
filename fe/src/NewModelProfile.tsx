@@ -33,6 +33,11 @@ import SignIn from './SignIn.tsx'
 import { t } from './strings.ts'
 import { reasonWords } from './unfit.ts'
 
+/** The drafter kinds the download job can fetch (brief 48, 48.1): the sidecar
+ * holds the kind as the listing spells it; any other kind, Eagle3 included, is
+ * left out, the job cannot fetch it. */
+const DOWNLOAD_SIDECAR_KINDS = new Set(['MTP', 'DFLASH', 'DSPARK'])
+
 /* ── The New model profile form (brief 22, slice 22C1) ─────────────────── */
 
 /** The create answers with the words of its own keys; each key is one literal
@@ -79,6 +84,8 @@ export function NewProfile({
   nameOf,
   onRenewed,
   onRefresh,
+  onDownloadStarted,
+  onDownloadUnsure,
 }: {
   rows: ModelProfile[]
   /** The name of an instance by its id, for the download warning's words
@@ -86,6 +93,12 @@ export function NewProfile({
   nameOf: NameOf
   onRenewed: (session: Session) => boolean
   onRefresh: () => void
+  /** A download started (brief 48, 48.4): the Download panel shows it and takes
+   * the focus. */
+  onDownloadStarted: () => void
+  /** A download start the manager did not answer in time (brief 48, 48.8): the
+   * Download panel reads the jobs at once. */
+  onDownloadUnsure: () => void
 }) {
   const opener = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -99,6 +112,14 @@ export function NewProfile({
     if (sendingRef.current) return
     setOpen(false)
     opener.current?.focus()
+  }
+
+  /** A 202 (brief 48, 48.4): the form goes as Cancel closes it, but the focus
+   * goes to the Download panel's heading, not the `+`. */
+  function started() {
+    sendingRef.current = false
+    setOpen(false)
+    onDownloadStarted()
   }
 
   return (
@@ -122,6 +143,8 @@ export function NewProfile({
           onClose={close}
           onRenewed={onRenewed}
           onRefresh={onRefresh}
+          onStarted={started}
+          onUnsure={onDownloadUnsure}
         />
       )}
     </>
@@ -141,6 +164,8 @@ function NewProfileForm({
   onClose,
   onRenewed,
   onRefresh,
+  onStarted,
+  onUnsure,
 }: {
   rows: ModelProfile[]
   /** The name of an instance by its id, for the download warning's words
@@ -152,6 +177,11 @@ function NewProfileForm({
   onRenewed: (session: Session) => boolean
   /** The list read again with the form left open (22 C.7). */
   onRefresh: () => void
+  /** A download started (brief 48, 48.4): closes the form, the panel takes the
+   * focus. */
+  onStarted: () => void
+  /** A download start not confirmed (brief 48, 48.8): the panel reads the jobs. */
+  onUnsure: () => void
 }) {
   const names = useNames()
   const uid = useId()
@@ -276,6 +306,12 @@ function NewProfileForm({
       return
     }
     setErrors({})
+    // The Hugging Face choice starts a download, not a create (brief 48,
+    // CM7a): its own request, and the profile is made when the download ends.
+    if (source === 'hf') {
+      void startDownload(id)
+      return
+    }
     void send(id)
   }
 
@@ -285,13 +321,12 @@ function NewProfileForm({
     setSent(true)
     setAlert(null)
     setStatus(t('create-creating'))
+    // create() sent the Hugging Face choice to its download, so only the file
+    // and the copy reach here.
     const body =
       source === 'copy'
         ? { name: id, from }
-        : source === 'hf'
-          ? // The create checked the pick (22 C.4), so it is there.
-            { name: id, values: hfPick! }
-          : { name: id, values: { model: picked } }
+        : { name: id, values: { model: picked } }
     let answer: Reply | undefined
     try {
       answer = await call('/api/profiles/model', {
@@ -390,6 +425,114 @@ function NewProfileForm({
     })
   }
 
+  /** The download start (brief 48, CM7a): the Hugging Face pick sends POST
+   *  /api/downloads with the repo, the file, the sidecars and the trimmed name,
+   *  and no profile create (48.1). A 202 closes the form as Cancel does, but the
+   *  focus goes to the Download panel's heading (48.4). Every other answer keeps
+   *  the form: the name refusals mark Name (48.5), the rest are the alert's
+   *  (48.6 to 48.8). */
+  async function startDownload(id: string) {
+    sendingRef.current = true
+    setSent(true)
+    setAlert(null)
+    setStatus(t('create-download-starting'))
+    // The create checked the pick (22 C.4), so the row and its value are there.
+    const row = ctl.quantAt === null ? undefined : ctl.quants?.[ctl.quantAt]
+    const hfRepo = hfPick?.['hf-repo'] ?? ''
+    // The repo is the pick's value up to its last `:` (48.1).
+    const colon = hfRepo.lastIndexOf(':')
+    const repo = colon < 0 ? hfRepo : hfRepo.slice(0, colon)
+    const sidecars: string[] = []
+    if (typeof row?.sidecars?.mmproj === 'string') sidecars.push('mmproj')
+    const drafter = row?.sidecars?.drafter
+    if (
+      drafter !== undefined &&
+      drafter !== null &&
+      DOWNLOAD_SIDECAR_KINDS.has(drafter.kind.toUpperCase())
+    )
+      sidecars.push(drafter.kind)
+    const body = { repo, file: row?.file ?? '', sidecars, name: id }
+    let answer: Reply | undefined
+    try {
+      answer = await call('/api/downloads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    } catch {
+      answer = undefined
+    }
+    const reply = answer
+    // Every answer but a 202 keeps the form: the name becomes what was sent,
+    // trimmed, and the repo box keeps what was typed or picked, tag included,
+    // untouched (48.5, 48.6).
+    setName(id)
+    sendingRef.current = false
+    setSent(false)
+    setStatus('')
+    if (reply === undefined) {
+      // A network failure (48.7).
+      setAlert({ text: t('request-failed'), signIn: false })
+      return
+    }
+    // A 202 with a string job: the download started (48.4).
+    const job =
+      reply.status === 202 && isRecord(reply.body) ? reply.body.job : undefined
+    if (typeof job === 'string' && job !== '') {
+      onStarted()
+      return
+    }
+    if (sessionEnded(reply)) {
+      // A sign-in from here returns the focus to the submit button (48.7).
+      signedInTo.current = 'create'
+      setAlert({ text: t('session-ended-retry'), signIn: true })
+      return
+    }
+    if (sessionRevoked(reply)) {
+      setAlert({ text: t('session-revoked'), signIn: false })
+      return
+    }
+    const error = apiError(reply.body)
+    const key = error?.key
+    // The name refusals mark Name, as the create does (48.5).
+    if (
+      (reply.status === 409 && key === 'model-profile-name-taken') ||
+      (reply.status === 422 && key === 'invalid-model-profile-id')
+    ) {
+      const text =
+        key === 'model-profile-name-taken'
+          ? t('api-model-profile-name-taken', ...(error?.args ?? []))
+          : t('api-invalid-model-profile-id', ...(error?.args ?? []))
+      flushSync(() => setErrors({ id: text }))
+      document.getElementById(nameId)?.focus()
+      return
+    }
+    if (reply.status === 409 && key === 'download-busy') {
+      setAlert({ text: t('api-download-busy'), signIn: false })
+      return
+    }
+    if (reply.status === 422 && key === 'not-on-this-os') {
+      setAlert({ text: t('api-not-on-this-os'), signIn: false })
+      return
+    }
+    if (reply.status === 503 && key === 'client-unavailable') {
+      setAlert({ text: t('api-client-unavailable'), signIn: false })
+      return
+    }
+    if (reply.status === 504 && key === 'client-timeout') {
+      // Not confirmed: the Download panel reads the jobs at once (48.8).
+      setAlert({ text: t('download-start-unknown'), signIn: false })
+      onUnsure()
+      return
+    }
+    if (reply.status === 422 && key !== undefined) {
+      setAlert({ text: t('api-other', key), signIn: false })
+      return
+    }
+    // A 400, a 2xx without a string job, any other reply (48.7).
+    setAlert({ text: t('request-failed'), signIn: false })
+  }
+
   /** A sign-in in the dialog (22 C.7): the form keeps what was typed and
    * picked, nothing is sent again, and the focus returns to what asked (Create,
    * Show quants, the folder's line). */
@@ -412,6 +555,23 @@ function NewProfileForm({
     flushSync(() => setAsking(false))
     document.getElementById('session-sign-in')?.focus()
   }
+
+  // The picked quant's sidecars, as the request's `sidecars` reads them (brief
+  // 48, 48.1): the projector when the row pairs one, the drafter when its kind
+  // is one the job can fetch. The lines under the quants say the same (48.3).
+  const pickedRow =
+    source === 'hf' && ctl.quantAt !== null
+      ? ctl.quants?.[ctl.quantAt]
+      : undefined
+  const mmprojFile =
+    typeof pickedRow?.sidecars?.mmproj === 'string'
+      ? pickedRow.sidecars.mmproj
+      : null
+  const drafterSidecar =
+    pickedRow?.sidecars?.drafter != null &&
+    DOWNLOAD_SIDECAR_KINDS.has(pickedRow.sidecars.drafter.kind.toUpperCase())
+      ? pickedRow.sidecars.drafter
+      : null
 
   return (
     <>
@@ -502,11 +662,24 @@ function NewProfileForm({
           ctl={ctl}
           source={source === 'copy' ? null : source}
           errors={errors}
+          hfHint={t('model-profile-hf-download-hint')}
           onSignIn={() => {
             signedInTo.current = 'folder'
             setAsking(true)
           }}
         />
+        {mmprojFile !== null && (
+          <p className="muted">{t('download-with-mmproj', mmprojFile)}</p>
+        )}
+        {drafterSidecar !== null && (
+          <p className="muted">
+            {t(
+              'download-with-drafter',
+              drafterSidecar.kind,
+              drafterSidecar.file,
+            )}
+          </p>
+        )}
         {rows.length > 0 && (
           <CreateField
             id={copyId}
@@ -575,7 +748,7 @@ function NewProfileForm({
             className="primary"
             aria-disabled={sent || undefined}
           >
-            {t('create-button')}
+            {source === 'hf' ? t('create-download') : t('create-button')}
           </button>
           <button
             type="button"

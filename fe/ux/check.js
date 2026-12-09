@@ -1213,6 +1213,64 @@ const STATES = [
     },
   },
   {
+    // Brief 48, CM7b (section 3 of fe/briefs/48-downloads-and-file-delete.md):
+    // the Download panel on the Models list, each state of the stub's
+    // `downloads=` (stub.py). The panel is a section with its h2 and the states'
+    // own controls; the check measures it at 1280 and 320 px, light and dark.
+    name: 'model-profiles-download-running',
+    set: 'session=admin&downloads=running',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main section.download-panel h2',
+        text: S['downloads-title'],
+      },
+      { selector: 'main progress', message: 'the bar of the running job' },
+    ],
+  },
+  {
+    // Brief 48, CM7b (48.11): a job of total 0, the bar with no value.
+    name: 'model-profiles-download-starting',
+    set: 'session=admin&downloads=starting',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main progress:not([value])',
+        message: 'the indeterminate bar (48.11)',
+      },
+    ],
+  },
+  {
+    // Brief 48, CM7b (48.15): a failed job with a long reason, the Discard
+    // button beside it; the check measures the wrap at 320 px.
+    name: 'model-profiles-download-failed',
+    set: 'session=admin&downloads=failed',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main section.download-panel button',
+        text: S['download-discard'],
+      },
+    ],
+  },
+  {
+    // Brief 48, CM7b (48.17): a job this visit saw running turns done; the
+    // check waits for the second read, then looks for the link to its profile.
+    name: 'model-profiles-download-done',
+    set: 'session=admin&downloads=finish',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main section.download-panel a[href^="#/profiles/model/"]',
+        message: 'the link to the profile the download made (48.17)',
+      },
+    ],
+  },
+  {
     // Brief 38 (38 B.12, 38B): the Browse dialog open on the New model profile
     // form's Model file field, so the check reads the wide dialog at 320 px and
     // at 200 % text: no sideways scroll, the actions in view, the 64-character
@@ -1807,6 +1865,26 @@ const STATES = [
     },
   },
   {
+    // Brief 48, CM7c (48 section 3, the state `model-profiles-delete-files`):
+    // the list's confirm with the profile's linked files, the fieldset between
+    // the question and the buttons. The check measures the confirm row in the
+    // table's scroll box at 320 px.
+    name: 'model-profiles-delete-files',
+    set: 'session=admin&linked=mixed',
+    hash: '#/profiles/model',
+    expect: [
+      { selector: '#page-heading', text: S['model-profiles-title'] },
+      {
+        selector: 'main tbody .ot-add:not([aria-disabled="true"])',
+        message: 'the − of a row that can act (22 D4.1)',
+      },
+    ],
+    open: {
+      click: 'main tbody .ot-add:not([aria-disabled="true"])',
+      then: 'main tr.confirm-row fieldset.delete-files',
+    },
+  },
+  {
     // Brief 22, slice 22D4 (22 D4.2, 22 D4.3) as 22 IP5.3 amends it: the − that
     // cannot act, with its reason open. The pool at rest has profiles an instance
     // profile lists, so their − are `aria-disabled` and keep the focus; the
@@ -1924,6 +2002,49 @@ const STATES = [
       // marker asks for the group holding the question's text.
       then: `main [role="group"]:has(p:has-text("${DELETE_QUESTION}"))`,
     },
+  },
+  {
+    // Brief 48, CM7c (48 section 3, the state `model-profile-delete-files`):
+    // the Save bar's confirm with the linked files. The check measures the bar
+    // at 320 px, where it is not sticky below 512 px of height.
+    name: 'model-profile-delete-files',
+    set: 'session=admin&linked=mixed',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      {
+        selector: '#model-profile-delete',
+        message:
+          "the Save bar's Delete, offered while no instance profile lists the model",
+      },
+    ],
+    open: {
+      click: '#model-profile-delete',
+      then: '.save-bar fieldset.delete-files',
+    },
+  },
+  {
+    // Brief 48, CM7d (48 section 3, the state `model-profile-origin`): the
+    // origin row of the head, after Used by (48.34).
+    name: 'model-profile-origin',
+    set: 'session=admin&origin=set',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'dl.assets dt', text: S['model-profile-origin'] },
+    ],
+  },
+  {
+    // Brief 48, CM7d (48.37): a 96-character repo wraps in its dd at 320 px,
+    // with no sideways scroll (the state's every width, every theme).
+    name: 'model-profile-origin-long',
+    set: 'session=admin&origin=long',
+    hash: `#/profiles/model/${MODEL_PROFILE_ID}`,
+    expect: [
+      { selector: '#page-heading', text: MODEL_PROFILE_ID },
+      { selector: 'dl.assets dt', text: S['model-profile-origin'] },
+      { selector: 'dl.assets dd a', text: 'ggml-org/' + 'x'.repeat(87) },
+    ],
   },
   {
     name: 'model-profile-missing',
@@ -4022,7 +4143,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&warn=0&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&warn=0&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

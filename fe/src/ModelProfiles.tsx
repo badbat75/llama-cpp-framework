@@ -18,9 +18,17 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
+import {
+  DeleteFilesBlock,
+  removedFiles,
+  useDeleteFiles,
+  type DeleteFiles,
+} from './DeleteFiles.tsx'
 import Dialog from './Dialog.tsx'
+import DownloadPanel from './DownloadPanel.tsx'
 import { Icon } from './Icon.tsx'
 import { type NameOf } from './Instances.tsx'
+import { fileSize } from './ModelSource.tsx'
 import { NewProfile } from './NewModelProfile.tsx'
 import { useNames, type NamesView } from './names.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
@@ -183,6 +191,12 @@ export default function ModelProfiles({
   const [reads, setReads] = useState(0)
   // The names of the rows (28 V2a.1): read again whenever the list is.
   const readNames = useNames().read
+  // The download starts the create form signals (brief 48, CM7b): `count` on
+  // every start, `confirmed` on the starts the manager answered (48.4, 48.8).
+  const [downloadSignal, setDownloadSignal] = useState({
+    count: 0,
+    confirmed: 0,
+  })
 
   useEffect(() => {
     let live = true
@@ -228,6 +242,26 @@ export default function ModelProfiles({
     }
   }
 
+  /** A download start the form signals (brief 48): the Download panel reads the
+   * jobs on every one; a confirmed start shows the panel and takes the focus
+   * (48.4), an unsure one only when the jobs read finds a job (48.8). */
+  const downloadStarted = useCallback(
+    () =>
+      setDownloadSignal((s) => ({
+        count: s.count + 1,
+        confirmed: s.confirmed + 1,
+      })),
+    [],
+  )
+  const downloadUnsure = useCallback(
+    () =>
+      setDownloadSignal((s) => ({
+        count: s.count + 1,
+        confirmed: s.confirmed,
+      })),
+    [],
+  )
+
   return (
     <>
       <PageHeading text={t('model-profiles-title')} />
@@ -242,6 +276,7 @@ export default function ModelProfiles({
           onRenewed={onRenewed}
           onReread={reread}
           onReadAgain={readAgain}
+          downloadSignal={downloadSignal}
         />
         {Array.isArray(answer) && (
           <NewProfile
@@ -249,6 +284,8 @@ export default function ModelProfiles({
             nameOf={nameOf}
             onRenewed={onRenewed}
             onRefresh={refresh}
+            onDownloadStarted={downloadStarted}
+            onDownloadUnsure={downloadUnsure}
           />
         )}
       </section>
@@ -266,6 +303,7 @@ function Body({
   onRenewed,
   onReread,
   onReadAgain,
+  downloadSignal,
 }: {
   answer: Answer | undefined
   filter: string
@@ -275,6 +313,7 @@ function Body({
   onRenewed: (session: Session) => boolean
   onReread: () => void
   onReadAgain: () => Promise<void>
+  downloadSignal: { count: number; confirmed: number }
 }) {
   // The first names read is awaited with the rows (28 V2a.3).
   const names = useNames()
@@ -313,6 +352,7 @@ function Body({
       onSort={onSort}
       onRenewed={onRenewed}
       onReread={onReread}
+      downloadSignal={downloadSignal}
     />
   )
 }
@@ -351,6 +391,7 @@ function Filtered({
   onSort,
   onRenewed,
   onReread,
+  downloadSignal,
 }: {
   read: ModelProfile[]
   filter: string
@@ -359,6 +400,7 @@ function Filtered({
   onSort: (sort: Sort | null) => void
   onRenewed: (session: Session) => boolean
   onReread: () => void
+  downloadSignal: { count: number; confirmed: number }
 }) {
   const uid = useId()
   // The rows as read; a delete takes one out in place (22 D4.6).
@@ -408,6 +450,36 @@ function Filtered({
     [sort, onSort],
   )
 
+  /** The 200 of a delete that named files (brief 48, 48.30): the done line's
+   *  words (null: the plain deleted line) and the failed files' alert. */
+  function deletedWithFiles(
+    body: unknown,
+    name: string,
+  ): { status: string | null; alert: string | null } {
+    const removed = removedFiles(body)
+    if (removed === null) return { status: null, alert: null }
+    return {
+      status:
+        removed.count > 0
+          ? t(
+              'model-profile-deleted-with-files',
+              name,
+              String(removed.count),
+              fileSize(removed.bytes),
+            )
+          : null,
+      alert:
+        removed.failed.length > 0
+          ? t('delete-files-failed', removed.failed.join(', '))
+          : null,
+    }
+  }
+
+  // CM7c (brief 48): the confirm row's files block. The delete's host is
+  // built before the read's hook, which names the profile the confirm is open
+  // for, so the host reaches the read through this ref.
+  const filesRef = useRef<DeleteFiles | null>(null)
+
   /** The row delete (22 D4): the − of a row, its confirm row, and the answers.
    *  The list is read again in place, never through the skeleton, so the words
    *  of a refusal outlive the read that brings them (22 D4.7). */
@@ -430,7 +502,17 @@ function Filtered({
     onStatus: setStatus,
     onAlert: setAlert,
     onSignIn: () => setAsking(true),
+    files: {
+      query: () => filesRef.current?.query() ?? '',
+      answer: (body, id) =>
+        deletedWithFiles(body, nameFor(id) ?? t('name-unread')),
+      shared: () => filesRef.current?.reread(),
+    },
   })
+  const files = useDeleteFiles(del.confirming)
+  useEffect(() => {
+    filesRef.current = files
+  }, [files])
 
   function closeAsking() {
     flushSync(() => setAsking(false))
@@ -439,6 +521,17 @@ function Filtered({
 
   // The group's Sign in (22 D4.7): the same dialog the alert opens.
   const askSignIn = useCallback(() => setAsking(true), [])
+
+  /** The rows and the names read again in place, for a download's done
+   *  (brief 48, 48.17): the list keeps its place and the Download panel with
+   *  it, never the skeleton. */
+  const readNames = names.read
+  const rereadRows = useCallback(() => {
+    void readNames()
+    void readModelProfiles().then((a) => {
+      if (Array.isArray(a)) setRows(a)
+    })
+  }, [readNames])
 
   /** A sign-in in the dialog: the list keeps its rows, the words of the refusal
    *  go with the dialog, and the focus returns to the Sign in (22 D4.7). */
@@ -480,6 +573,15 @@ function Filtered({
 
   return (
     <>
+      {/* The Download panel (brief 48, CM7b): after the intro, before the
+          filter. */}
+      <DownloadPanel
+        signal={downloadSignal}
+        onRenewed={onRenewed}
+        onReread={onReread}
+        onStatus={setStatus}
+        rereadRows={rereadRows}
+      />
       <div className="model-profiles-filter">
         <label htmlFor="model-profiles-filter">
           {t('model-profiles-filter-label')}
@@ -542,13 +644,14 @@ function Filtered({
           rows={shown}
           deleting={del.deleting}
           confirming={del.confirming}
+          deleteFiles={files}
           sort={sort}
           onSort={sortBy}
           onDelete={del.open}
           onConfirm={del.confirm}
           onCancel={del.close}
           onSignIn={askSignIn}
-          confirmStatus={del.status}
+          confirmStatus={del.status || files.readStatus}
           confirmAlert={del.alert}
         />
       )}
@@ -603,6 +706,7 @@ const Table = memo(function Table({
   rows,
   deleting,
   confirming,
+  deleteFiles,
   sort,
   onSort,
   onDelete,
@@ -618,6 +722,8 @@ const Table = memo(function Table({
   deleting: boolean
   /** The row whose confirm row is open, null when none is (22 D4.4). */
   confirming: string | null
+  /** The open confirm's files block (brief 48, CM7c). */
+  deleteFiles: DeleteFiles
   sort: Sort | null
   onSort: (column: Column) => void
   onDelete: (id: string) => void
@@ -753,6 +859,7 @@ const Table = memo(function Table({
                       'model-profiles-delete-question',
                       name ?? t('name-unread'),
                     )}
+                    files={<DeleteFilesBlock files={deleteFiles} />}
                     status={confirmStatus}
                     alert={confirmAlert}
                     running={deleting}

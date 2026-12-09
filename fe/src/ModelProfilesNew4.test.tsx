@@ -46,7 +46,8 @@ import {
   type ModelProfile,
 } from './test/bff.ts'
 
-const CREATE = '/api/profiles/model'
+// Brief 48, CM7a: the Hugging Face choice starts a download, not a create.
+const CREATE = '/api/downloads'
 
 const FILES = '/api/hf/files'
 
@@ -335,7 +336,7 @@ test('22 P.7: the repo field is labelled model-profile-hf-repo with its hint beh
   const field = box.closest('.field')
   expect(field, 'the input is in its field').not.toBeNull()
   const hint = within(field as HTMLElement).getByText(
-    en('model-profile-hf-repo-hint'),
+    en('model-profile-hf-download-hint'),
   )
   expect(isHidden(hint), 'the hint starts closed').toBe(true)
   press(
@@ -548,7 +549,7 @@ test('22 P.9: the file whose tag equals the field text is picked on arrival, let
   expect(box.value, 'the field keeps what was typed').toBe(HF_REPO)
 })
 
-test('22 P.9, C.5: checking a quant sets the field text to its value["hf-repo"] and keeps its value["hf-file"], which the create sends as hf-file', async () => {
+test('22 P.9, C.5: checking a quant sets the field text to its value["hf-repo"] and keeps its value["hf-file"], which the download sends as file', async () => {
   const gate = deferred()
   // The gate holds the create, not the listing: the quants must list for the
   // pick to be checked, and the create must stay open while its body is read.
@@ -556,7 +557,7 @@ test('22 P.9, C.5: checking a quant sets the field text to its value["hf-repo"] 
     HF_REPO,
     () => reply(200, hfFilesBody()),
     {
-      modelProfileCreate: () => gate.promise,
+      downloadStart: () => gate.promise,
     },
   )
   await waitFor(() => expect(quantRadios(form).length).toBe(HF_FILES.length))
@@ -565,42 +566,42 @@ test('22 P.9, C.5: checking a quant sets the field text to its value["hf-repo"] 
     SHARED_ROW.value['hf-repo'],
   )
   type(boxIn(form, en('model-profile-name')), 'New-Model')
-  press(buttonIn(form, 'create-button'))
+  press(buttonIn(form, 'create-download'))
   expect(posts(bff)[0]!.body, 'the pick is the pair of the contract').toEqual({
+    repo: HF_REPO,
+    file: SHARED_ROW.value['hf-file'],
+    sidecars: [],
     name: 'New-Model',
-    values: {
-      'hf-repo': SHARED_ROW.value['hf-repo'],
-      'hf-file': SHARED_ROW.value['hf-file'],
-    },
   })
-  gate.resolve(reply(201, { id: 'New-Model' }))
+  gate.resolve(reply(202, { job: 'dl00000001' }))
   await flushTasks()
 })
 
-test('22 C.5: the Hugging Face pick sends POST /api/profiles/model with the trimmed name and values hf-repo of the pick, and the 201 goes to the new profile page with its h1 focused', async () => {
+test('22 C.5: the Hugging Face pick sends POST /api/downloads with the repo, the file, the sidecars and the trimmed name; the 202 closes the form and the page does not navigate (48.1, 48.4)', async () => {
   const gate = deferred()
-  const { bff, main } = await loaded({ modelProfileCreate: () => gate.promise })
+  const { bff, main } = await loaded({ downloadStart: () => gate.promise })
   const form = await openHf(main)
   type(hfBox(form), HF_REPO)
   press(showButton(form))
   await waitFor(() => expect(quantRadios(form).length).toBe(HF_FILES.length))
   press(quantRadios(form)[HF_FILES.indexOf(DEFAULT_ROW)]!)
   type(boxIn(form, en('model-profile-name')), '  New-Model  ')
-  press(buttonIn(form, 'create-button'))
+  press(buttonIn(form, 'create-download'))
   expect(posts(bff)[0]!.body, 'the body of the contract').toEqual({
+    repo: HF_REPO,
+    file: DEFAULT_ROW.file,
+    sidecars: ['mmproj'],
     name: 'New-Model',
-    values: { 'hf-repo': DEFAULT_ROW.value['hf-repo'] },
   })
-  gate.resolve(reply(201, { id: 'New-Model' }))
+  gate.resolve(reply(202, { job: 'dl00000001' }))
   await flushTasks()
-  expect(window.location.hash, 'the new profile page').toBe(
-    '#/profiles/model/New-Model',
+  expect(window.location.hash, 'the page does not navigate').toBe(
+    '#/profiles/model',
   )
-  const h1 = await within(main).findByRole('heading', {
-    level: 1,
-    name: 'New-Model',
-  })
-  expect(document.activeElement, '22 C.5a: its h1 takes the focus').toBe(h1)
+  expect(
+    within(main).queryByRole('form', { name: en('model-profiles-new-title') }),
+    'the form closes',
+  ).toBeNull()
 })
 
 test('22 P.9a: a 200 with no files is not an empty listing: it reads as api-hf-bad-answer in the alert, with no fieldset, and the field keeps its text', async () => {

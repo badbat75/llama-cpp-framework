@@ -42,6 +42,67 @@ CSP = (
 # answer: `os`, `vulkan` and `gpus` are null and `nodeInfo` says
 # client-unavailable) or "long" (32 GPUs of 256 unbroken characters, a host name
 # of 253, the widest the node page takes).
+# Brief 48, CM7b (section 3 of fe/briefs/48-downloads-and-file-delete.md, the
+# Download panel's states of check.js): the jobs GET /api/downloads answers.
+# `running` one job in progress, `starting` one of total 0, `failed` one with
+# a long reason, `cancelled` one stopped, `finish` running at the first read
+# and done (with the stub's own model profile) from the second on.
+DOWNLOAD_READS = {"n": 0}
+
+# Brief 48, CM7c (section 3 of fe/briefs/48-downloads-and-file-delete.md, the
+# delete's states of check.js): GET /api/profiles/model/<id>/files answers the
+# linked files of any profile. `linked=` chooses: `none` (no file, the default),
+# `mixed` (a model of three shards, a projector another profile links, a draft
+# outside the models folder) and `unread` (503, the read fails). The query is
+# `linked`, since `files=` already chooses the models folder's files.
+# Brief 48, CM7d (the states `model-profile-origin` and `model-profile-origin-long`
+# of check.js): `origin=` chooses the `origin` GET /api/profiles/model/<id>
+# carries: `none` (null, the default), `set` (a repo of 40 characters), `long` (a
+# repo of 96 characters, the 48.37 wrap at 320 px).
+MODEL_ORIGIN = {
+    "none": None,
+    "set": {
+        "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+        "tag": "Q8_0",
+        "commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    },
+    "long": {
+        "repo": "ggml-org/" + "x" * 87,
+        "tag": "Q8_0",
+        "commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    },
+}
+
+LINKED_FILES = {
+    "none": [],
+    "mixed": [
+        {
+            "role": "model",
+            "path": "/var/lib/llama.cpp/models/qwen4-35b/Qwen4-35B-Q8_0-00001-of-00003.gguf",
+            "shards": 3,
+            "size": 52613349376,
+            "usedBy": [],
+            "deletable": True,
+        },
+        {
+            "role": "mmproj",
+            "path": "/var/lib/llama.cpp/models/qwen4-35b/mmproj-Qwen4.gguf",
+            "shards": 1,
+            "size": 899678208,
+            "usedBy": ["qwen4-35b-vision", "embed-test"],
+            "deletable": True,
+        },
+        {
+            "role": "draft",
+            "path": "/srv/elsewhere/draft-0.5b.gguf",
+            "shards": 1,
+            "size": 1932735283,
+            "usedBy": [],
+            "deletable": False,
+        },
+    ],
+}
+
 STATE = {
     "session": "admin",
     # Brief 41 (the states `model-profile-rebased` and
@@ -104,6 +165,17 @@ STATE = {
     # The models folder of the Browse dialog (38 B.12a): `many` answers 300 rows,
     # so the list scrolls inside the dialog (state `model-browse-many`).
     "files": "few",
+    # Brief 48, CM7b (the Download panel's states of check.js): `downloads=`
+    # chooses the job GET /api/downloads lists, see DOWNLOAD_READS.
+    "downloads": "none",
+    # Brief 48, CM7c (the states `model-profiles-delete-files` and
+    # `model-profile-delete-files` of check.js): `linked=` chooses the files
+    # GET /api/profiles/model/<id>/files answers, see LINKED_FILES.
+    "linked": "none",
+    # Brief 48, CM7d (the states `model-profile-origin` and
+    # `model-profile-origin-long` of check.js): `origin=` chooses the origin
+    # GET /api/profiles/model/<id> carries, see MODEL_ORIGIN.
+    "origin": "none",
     # The GPU distribution card's split mode (brief 14 GD1.2, brief 19 section 7):
     # `tensor` as the document carries it, `layer` with the key removed, the file's
     # mode where the block controls show.
@@ -511,7 +583,7 @@ HF_FILES = {
             2_400_000_000,
             default=True,
             mmproj="mmproj-F16.gguf",
-            drafter={"kind": "mtp", "file": "mtp/gemma-3-1b-it-MTP-Q8_0.gguf"},
+            drafter={"kind": "MTP", "file": "mtp/gemma-3-1b-it-MTP-Q8_0.gguf"},
         ),
         hf_quant("Q4_K_XL", 2_600_000_000),
         hf_quant("Q5_K_S", 2_700_000_000),
@@ -1206,6 +1278,54 @@ class Handler(SimpleHTTPRequestHandler):
                 doc["name"] = LONG_POOL_NAME
                 return self.json(200, doc)
             return self.json(404, {"key": "client-no-server-profile", "args": [pid]})
+        if p == "/api/downloads":
+            d = STATE["downloads"]
+            if d != "finish":
+                DOWNLOAD_READS["n"] = 0
+            job = {
+                "job": "dl00000001",
+                "name": "qwen4-35b",
+                "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+                "profile": None,
+                "error": None,
+            }
+            jobs = []
+            if d == "running":
+                jobs = [dict(job, state="running", done=13207024435, total=52613349376)]
+            elif d == "starting":
+                jobs = [dict(job, state="running", done=0, total=0)]
+            elif d == "failed":
+                reason = (
+                    "the manager could not place the download at /var/lib/llama.cpp/models/"
+                    + "very-long-folder-name-" * 3
+                    + "shard-00001-of-00004.gguf: the path is refused"
+                )
+                jobs = [
+                    dict(
+                        job,
+                        state="failed",
+                        done=0,
+                        total=52613349376,
+                        error={"key": "download-failed", "args": [reason]},
+                    )
+                ]
+            elif d == "cancelled":
+                jobs = [dict(job, state="cancelled", done=13207024435, total=52613349376)]
+            elif d == "finish":
+                DOWNLOAD_READS["n"] += 1
+                if DOWNLOAD_READS["n"] == 1:
+                    jobs = [dict(job, state="running", done=13207024435, total=52613349376)]
+                else:
+                    jobs = [
+                        dict(
+                            job,
+                            state="done",
+                            done=52613349376,
+                            total=52613349376,
+                            profile=MODEL_PROFILES[0]["id"],
+                        )
+                    ]
+            return self.json(200, {"jobs": jobs})
         if p == "/api/profiles/model":
             if STATE["listread"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
@@ -1255,6 +1375,11 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["draftlist"] == "none-drafters":
                 return self.json(200, dict(HF_FILES, drafters=[]))
             return self.json(200, HF_FILES)
+        # The linked files of a model profile (brief 48, CM7c): one list for any id.
+        if p.startswith("/api/profiles/model/") and p.endswith("/files") and p.count("/") == 5:
+            if STATE["linked"] == "unread":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            return self.json(200, {"files": LINKED_FILES[STATE["linked"]]})
         # The facts of a model file (brief 19, section 0): the block counts and the
         # experts, read by the manager from the GGUF.
         if p.startswith("/api/profiles/model/") and p.count("/") == 5:
@@ -1267,6 +1392,7 @@ class Handler(SimpleHTTPRequestHandler):
             pid = unquote(p.split("/")[4])
             if pid == MODEL_PROFILE_DOC["id"]:
                 doc = dict(MODEL_PROFILE_DOC)
+                doc["origin"] = MODEL_ORIGIN[STATE["origin"]]
                 # Brief 43 section 5: `spec=unknown` holds an unknown n-gram entry.
                 if STATE["spec"] == "unknown":
                     doc["values"] = dict(doc["values"], **{"spec-type": "ngram-mod,ngram-foo,draft-mtp"})
@@ -1628,6 +1754,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         p = urlparse(self.path).path
+        # Brief 48, CM7b: a cancel (no query) and a discard (`?discard=1`) of a
+        # job answer 204 here.
+        if p.startswith("/api/downloads/") and p.count("/") == 3:
+            self.send_response(204)
+            self.end_headers()
+            return
         # Brief 16 slice 17b (17b.8, the state `server-profile-delete` of
         # check.js): a profile's page deletes the file here, and the bff's
         # reply is 204. The check opens the confirm and reads it; it never

@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -20,6 +21,7 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
+import { baseName } from './DeleteFiles.tsx'
 import { HintTip, useHint } from './Hint.tsx'
 import { Icon, type IconName } from './Icon.tsx'
 import { useNames } from './names.ts'
@@ -35,8 +37,8 @@ import { t } from './strings.ts'
  *    goes once the read has landed: `row` is that row's own −, `gone` the next
  *    row's, as after a delete. */
 export type DeleteAnswer =
-  | { kind: 'done' }
-  | { kind: 'group'; text: string; signIn: boolean }
+  | { kind: 'done'; body: unknown }
+  | { kind: 'group'; text: string; signIn: boolean; shared?: boolean }
   | {
       kind: 'region'
       text: string
@@ -67,17 +69,24 @@ const KEPT: Record<string, (args: string[]) => string> = {
   'model-profile-assigned': (args) => t('api-model-profile-assigned', ...args),
 }
 
-/** The DELETE of `path`, its answer read into the three places (22 D4.7). */
-export async function deleteRow(path: string): Promise<DeleteAnswer> {
+/** The DELETE of `path`, its answer read into the three places (22 D4.7).
+ *  `roles` are the ticked roles of a delete that names the profile's linked
+ *  files (brief 48, CM7c), sent as `?files=<roles>`; '' is the plain delete. */
+export async function deleteRow(
+  path: string,
+  roles = '',
+): Promise<DeleteAnswer> {
   let answer: Reply | undefined
   try {
-    answer = await call(path, { method: 'DELETE' })
+    answer = await call(roles === '' ? path : `${path}?files=${roles}`, {
+      method: 'DELETE',
+    })
   } catch {
     answer = undefined
   }
   if (answer === undefined)
     return { kind: 'group', text: t('request-failed'), signIn: false }
-  if (answer.ok) return { kind: 'done' }
+  if (answer.ok) return { kind: 'done', body: answer.body }
   if (sessionEnded(answer))
     return { kind: 'group', text: t('session-ended-retry'), signIn: true }
   if (sessionRevoked(answer))
@@ -111,6 +120,16 @@ export async function deleteRow(path: string): Promise<DeleteAnswer> {
   const kept = KEPT[key]
   if (kept !== undefined)
     return { kind: 'group', text: kept(args), signIn: false }
+  // CM7c (brief 48, 48.31): a file another profile links meanwhile: the group
+  // keeps the words, and the confirm's file list is read again, that file's
+  // box disabled.
+  if (key === 'model-profile-file-shared')
+    return {
+      kind: 'group',
+      text: t('api-model-profile-file-shared', baseName(args[0] ?? '')),
+      signIn: false,
+      shared: true,
+    }
   if (key === 'client-unavailable')
     return { kind: 'group', text: t('api-client-unavailable'), signIn: false }
   return {
@@ -228,6 +247,7 @@ export function DeleteReasons({
 export function RowConfirm({
   question,
   verb = t('confirm-delete'),
+  files,
   status,
   alert,
   running,
@@ -239,6 +259,9 @@ export function RowConfirm({
   /** The verb's word: Delete, or the one a list gives this row (brief 26 26.8
    *  removes a model entry from an instance profile, the profile staying). */
   verb?: string
+  /** The delete's linked files block (brief 48, CM7c), between the question
+   *  and the buttons; a list whose delete names no files passes nothing. */
+  files?: ReactNode
   status: string
   alert: { text: string; signIn: boolean } | null
   /** The delete runs: both buttons go inactive, Escape is inert (22 D4.5). */
@@ -265,6 +288,7 @@ export function RowConfirm({
       }}
     >
       <p id={questionId}>{question}</p>
+      {files}
       <div className="save-actions">
         <button
           type="button"
@@ -347,6 +371,18 @@ export type RowDeleteHost = {
   onAlert: (alert: { text: string; signIn: boolean } | null) => void
   /** A 401: the list is asked for a sign-in. */
   onSignIn: () => void
+  /** CM7c (brief 48): the delete can name the profile's linked files: the
+   *  `?files=` value to send, the reading of a 200's body into the done line
+   *  and the failed files' alert (a null status: the host's plain line), and
+   *  the read to do again when a file is shared meanwhile. */
+  files?: {
+    query: () => string
+    answer: (
+      body: unknown,
+      id: string,
+    ) => { status: string | null; alert: string | null }
+    shared: () => void
+  }
 }
 
 /** The delete of a list's row: which row is asked, whether the delete runs, the
@@ -417,24 +453,32 @@ export function useRowDelete(host: RowDeleteHost) {
     setAlert(null)
     setStatus(t('confirm-deleting'))
     const h = kept.current
-    const answer = await deleteRow(h.path(id))
+    const answer = await deleteRow(h.path(id), h.files?.query() ?? '')
     // Every answer of a delete reads the names again (28 V2a.1), once.
     void readNames()
     running.current = false
     setDeleting(false)
     setStatus('')
     if (answer.kind === 'done') {
+      const files = h.files?.answer(answer.body, id) ?? null
       flushSync(() => {
         asked.current = null
         setConfirming(null)
         h.remove(id)
-        h.onStatus(h.deleted(id))
+        h.onStatus(files?.status ?? h.deleted(id))
       })
+      // The files that could not be removed (brief 48, 48.30): the alert
+      // place above the table, after the line the delete left.
+      if (files !== null && files.alert !== null)
+        h.onAlert({ text: files.alert, signIn: false })
       focusNeighbour(h.order, id)
       return
     }
     if (answer.kind === 'group') {
       setAlert({ text: answer.text, signIn: answer.signIn })
+      // A file shared meanwhile: the confirm's file list is read again, its
+      // box disabled, the focus stays on the verb (48.31).
+      if (answer.shared === true) h.files?.shared()
       return
     }
     // The 504: the words show in the group first, so the reader of the row sees

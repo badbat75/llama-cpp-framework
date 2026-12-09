@@ -35,6 +35,7 @@ import {
   useId,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -48,11 +49,20 @@ import {
 import { tickBox, type Boxed } from './boxed.ts'
 import { CardControls, useCardMemory } from './CardControls.tsx'
 import Card, { ChangedCount } from './Card.tsx'
+import {
+  DeleteFilesBlock,
+  removedFiles,
+  showsFileList,
+  useDeleteFiles,
+  type DeletedFiles,
+} from './DeleteFiles.tsx'
 import { ChangedText, type ElsewhereProp } from './Field.tsx'
 import type { InstancesStore, TagsRefusal } from './Instances.tsx'
 import { TagsField, type TagsWrite } from './TagsField.tsx'
 import {
+  fileSize,
   HF_REFUSALS,
+  hfRepoHref,
   isHfFile,
   ModelSourceFields,
   repoOf,
@@ -171,6 +181,10 @@ type ModelProfileDoc = {
   values: Record<string, string>
   projectUrl: string
   revision: string
+  /** Where the profile was downloaded from (brief 48, CM7d): the repo, its
+   *  tag and the commit, absent for a profile made from a local file. Read
+   *  loosely: `originOf` treats a malformed shape as absent (48.35). */
+  origin?: unknown
 }
 
 /** What the read gave: the model profile, the key of its message, signed out. */
@@ -195,6 +209,27 @@ function isModelProfileDoc(value: unknown): value is ModelProfileDoc {
     isRecord(value.values) &&
     Object.values(value.values).every((v) => typeof v === 'string')
   )
+}
+
+/** The read's `origin` (brief 48, CM7d): the repo, the tag and the commit the
+ *  profile was downloaded from. A profile made from a local file has none, and
+ *  an origin that is not an object, or whose repo or commit is not a string,
+ *  is treated as absent and fails no read (48.35); a tag that is not a string
+ *  reads as the empty one. */
+type ModelOrigin = { repo: string; tag: string; commit: string }
+
+function originOf(value: unknown): ModelOrigin | null {
+  if (
+    !isRecord(value) ||
+    typeof value.repo !== 'string' ||
+    typeof value.commit !== 'string'
+  )
+    return null
+  return {
+    repo: value.repo,
+    tag: typeof value.tag === 'string' ? value.tag : '',
+    commit: value.commit,
+  }
 }
 
 /** The Drafter: the first entry that is not an n-gram one. */
@@ -399,6 +434,9 @@ export default function ModelProfilePage({
   // read again of a delete that found it gone, which lands on the paragraph
   // saying there is no such model profile (22 D.6, 17b review D2).
   const [deleted, setDeleted] = useState(false)
+  // CM7c (brief 48): what the delete removed with the profile, for the
+  // paragraph that says so (48.30).
+  const [deletedFiles, setDeletedFiles] = useState<DeletedFiles | null>(null)
   const [focusMissing, setFocusMissing] = useState(false)
   // The rename's reads (28 V2d.6): `renames` counts them, `renamedDoc` is the
   // latest, and the form adopts its revision only when its values are the loaded ones.
@@ -647,8 +685,20 @@ export default function ModelProfilePage({
       <>
         <PageHeading text={shown} />
         <p id="model-profile-deleted" tabIndex={-1}>
-          {t('model-profile-deleted', shown)}
+          {deletedFiles !== null && deletedFiles.count > 0
+            ? t(
+                'model-profile-deleted-with-files',
+                shown,
+                String(deletedFiles.count),
+                fileSize(deletedFiles.bytes),
+              )
+            : t('model-profile-deleted', shown)}
         </p>
+        {deletedFiles !== null && deletedFiles.failed.length > 0 && (
+          <p role="alert">
+            {t('delete-files-failed', deletedFiles.failed.join(', '))}
+          </p>
+        )}
         <p>
           <a href="#/profiles/model">{t('model-profile-back')}</a>
         </p>
@@ -718,7 +768,10 @@ export default function ModelProfilePage({
         onDirty={trackDirty}
         onReload={reload}
         onRenewed={renewed}
-        onDeleted={() => setDeleted(true)}
+        onDeleted={(removed) => {
+          setDeletedFiles(removed)
+          setDeleted(true)
+        }}
         onMissing={() => setFocusMissing(true)}
         onReread={reread}
         nameOf={nameOf}
@@ -766,7 +819,7 @@ function Body({
   onReload: () => void
   onRenewed: (session: Session) => boolean
   /** The delete went through (22 D.3): the page becomes the paragraph saying so. */
-  onDeleted: () => void
+  onDeleted: (removed: DeletedFiles | null) => void
   /** The delete found the model profile gone (22 D.6): the read again lands on
    * its paragraph, which takes the focus. */
   onMissing: () => void
@@ -1022,6 +1075,10 @@ function refusalsFor(instance: (id: string) => string): RefusalTable {
         // `refusalOf` reads beside the args.
         case 'model-profile-placement-key':
           return t('api-model-profile-placement-key', args[0] ?? '')
+        // Brief 48 (48.9): a save that names a download key; the profile names
+        // files, not downloads. No field of this page to mark: the bar tells it.
+        case 'model-profile-download-key':
+          return t('api-model-profile-download-key')
         default:
           return undefined
       }
@@ -1158,7 +1215,7 @@ function Content({
   /** A sign-in in the bar's dialog: true when the edits belong to it and stay. */
   onRenewed: (session: Session) => boolean
   /** The delete went through (22 D.3): the page becomes the paragraph saying so. */
-  onDeleted: () => void
+  onDeleted: (removed: DeletedFiles | null) => void
   /** The delete found the model profile gone (22 D.6): the read again lands on
    * its paragraph, which takes the focus. */
   onMissing: () => void
@@ -1175,6 +1232,8 @@ function Content({
   // the placement note's link, and the reason the Delete cannot act (IP5.6). A
   // read that names none is a profile nobody lists, the list's rule (IP5.3).
   const usedBy = doc.usedBy ?? []
+  // Brief 48, CM7d: where the profile was downloaded from, the head's last row.
+  const origin = originOf(doc.origin)
   const [loaded, setLoaded] = useState<Loaded>({
     revision: doc.revision,
     values: doc.values,
@@ -1696,6 +1755,22 @@ function Content({
   const [askingDeleteSignIn, setAskingDeleteSignIn] = useState(false)
   const deleteOpener = useRef<HTMLButtonElement>(null)
   const sendingDelete = useRef(false)
+  // CM7c (brief 48): the confirm's files block, read while the confirm is
+  // open (48.22 to 48.27).
+  const files = useDeleteFiles(confirming ? doc.id : null)
+  // Brief 48 designer review D3: while the bar holds the file list it is
+  // static, not sticky (the sheet's save-bar-files), so the rows the read
+  // answered stay in reach; and the list's arrival scrolls the focused
+  // Cancel into view, the bar's strip no longer covering it. Both key on one
+  // condition: the fieldset shows when the read answered files (48.24).
+  const fileListShown = showsFileList(files)
+  useEffect(() => {
+    bar.current?.classList.toggle('save-bar-files', fileListShown)
+    if (!fileListShown) return
+    const cancel = document.getElementById('confirm-cancel')
+    if (cancel !== null && document.activeElement === cancel)
+      cancel.scrollIntoView?.({ block: 'nearest' })
+  }, [fileListShown, bar])
   // 22 D4.10 keeps the bar's Delete always on the bar, switched off with its
   // reason as the description (22 D4.2), never hidden. IP5.6: what switches it
   // off is an instance profile listing the model, the same rule and the same
@@ -2397,18 +2472,23 @@ function Content({
     setDeleteStatus(t('confirm-deleting'))
     const answer = await deleteRow(
       `/api/profiles/model/${encodeURIComponent(doc.id)}`,
+      files.query(),
     )
     sendingDelete.current = false
     setDeleting(false)
     setDeleteStatus('')
     if (answer.kind === 'done') {
-      // The model profile is gone: the page is the paragraph saying so (22 D.3).
-      onDeleted()
+      // The model profile is gone: the page is the paragraph saying so (22
+      // D.3), with what the delete removed beside it (brief 48, 48.30).
+      onDeleted(removedFiles(answer.body))
       return
     }
     if (answer.kind === 'group') {
       // The group keeps the words and the verb stays active (22 D.5).
       setDeleteAlert({ text: answer.text, signIn: answer.signIn })
+      // A file shared meanwhile: the files are read again, its box disabled,
+      // the focus stays on Delete (48.31).
+      if (answer.shared === true) files.reread()
       return
     }
     if (answer.focus === 'row') {
@@ -2511,6 +2591,36 @@ function Content({
               </Fragment>
             ))}
           </dd>
+        )}
+        {/* Brief 48, CM7d (48.34 to 48.37): the download's origin, read only:
+            the repo links its Hugging Face page in a new tab, and the muted
+            span names the tag and the first 12 characters of the commit. A
+            profile with no origin, or a malformed one, has no row. */}
+        {origin && (
+          <Fragment>
+            <dt>{t('model-profile-origin')}</dt>
+            <dd>
+              <a
+                href={hfRepoHref(origin.repo)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {origin.repo}
+              </a>{' '}
+              <span className="muted">
+                {origin.tag === ''
+                  ? t(
+                      'model-profile-origin-at-commit',
+                      origin.commit.slice(0, 12),
+                    )
+                  : t(
+                      'model-profile-origin-at',
+                      origin.tag,
+                      origin.commit.slice(0, 12),
+                    )}
+              </span>
+            </dd>
+          </Fragment>
         )}
       </dl>
       {/* IP5.5: one note under the head says where the placement lives now.
@@ -2888,7 +2998,8 @@ function Content({
           {canDelete && confirming && (
             <ConfirmDelete
               name={doc.name ?? ''}
-              status={deleteStatus}
+              files={<DeleteFilesBlock files={files} />}
+              status={deleteStatus || files.readStatus}
               alert={deleteAlert}
               running={deleting}
               onConfirm={() => void doDelete()}
@@ -2940,6 +3051,7 @@ function Content({
  *  closing it clears all of them. */
 function ConfirmDelete({
   name,
+  files,
   status,
   alert,
   running,
@@ -2949,6 +3061,9 @@ function ConfirmDelete({
 }: {
   /** The model profile's name, named in the question (28 V2b.4). */
   name: string
+  /** The delete's linked files block (brief 48, CM7c), between the question
+   *  and the buttons. */
+  files: ReactNode
   status: string
   alert: { text: string; signIn: boolean } | null
   /** True while the delete runs: both buttons go inactive, Escape is inert. */
@@ -2975,6 +3090,7 @@ function ConfirmDelete({
       }}
     >
       <p id={questionId}>{t('model-profile-delete-question', name)}</p>
+      {files}
       <div className="save-actions">
         <button
           type="button"

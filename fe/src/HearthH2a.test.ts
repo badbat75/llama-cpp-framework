@@ -1013,6 +1013,9 @@ test('section 4 (1.4.12): every fixed height is a box without text, and the cont
     // `role="meter"` with the figures in the row's text beside it.
     "[role='meter']",
     "[role='meter'] > span",
+    // The Download panel's bar (brief 48 CM7b, 48.21): a native progress that
+    // holds no text; its 0.75rem height is pinned in Downloads48b.test.tsx.
+    '.download-panel progress',
   ]
   const textFree = (flat: string): boolean =>
     flat

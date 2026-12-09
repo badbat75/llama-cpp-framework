@@ -724,6 +724,7 @@ export function useModelSource(
     onFileKey,
     readFolder,
     hfText,
+    setHfText,
     quants,
     quantAt,
     hfPick,
@@ -761,6 +762,7 @@ export function ModelSourceFields({
   hfWords,
   noHf = false,
   about = true,
+  hfHint,
   elsewhere,
   hfElsewhere,
 }: {
@@ -786,6 +788,9 @@ export function ModelSourceFields({
   noHf?: boolean
   /** The fields' About toggles and hints: the main model's only. */
   about?: boolean
+  /** The repo field's About text: the create form's download hint (brief 48,
+   *  48.3); the page's own keeps the default. */
+  hfHint?: string
   /** Brief 41 (D1): the file's pick changed elsewhere; its line sits under the field. */
   elsewhere?: ElsewhereProp
   /** Brief 41 (F1.7): the repo's pick changed elsewhere; its line sits under the repo field (40 F.13). */
@@ -925,7 +930,9 @@ export function ModelSourceFields({
             id={ids.hf}
             label={hfLabel}
             words={hfWords}
-            hint={about ? t('model-profile-hf-repo-hint') : undefined}
+            hint={
+              about ? (hfHint ?? t('model-profile-hf-repo-hint')) : undefined
+            }
             error={errors.hf}
             hidden={source !== 'hf'}
             after={

@@ -755,7 +755,7 @@ export const EN: Record<string, string> = {
   'model-profiles-delete-in-use':
     'An instance profile uses it: remove it from that instance profile to delete this one.',
   'model-profiles-delete-question':
-    'Delete the model profile {0}? Its settings are removed; the model file is not deleted. This cannot be undone.',
+    'Delete the model profile {0}? Its settings are removed. This cannot be undone.',
   'model-profiles-deleted': 'The model profile {0} was deleted.',
   'model-profiles-engine-not-available': '{0} (not available)',
   'model-profiles-loading': 'Loading the model profiles…',
@@ -967,7 +967,7 @@ export const EN: Record<string, string> = {
   'model-profile-kv-cache-reuse-intro':
     "How much of the last prompt's cache a new request may reuse. The cache's size and types are set per model in the instance profile.",
   'model-profile-delete-question':
-    'Delete the model profile {0}? Its settings are removed, with any unsaved changes on this page. The model file is not deleted. This cannot be undone.',
+    'Delete the model profile {0}? Its settings are removed, with any unsaved changes on this page. This cannot be undone.',
   'model-profile-deleted': 'The model profile {0} was deleted.',
   // IP5.7: the bff refuses a save of a key that moved to the instance profile's
   // entry (ARCHITECTURE.md IP4): 422 model-profile-placement-key, with `field`
@@ -976,6 +976,24 @@ export const EN: Record<string, string> = {
     'This setting now belongs to the instance profile: {0} cannot be saved in a model profile.',
   'api-model-profile-assigned':
     "{0} is given to the instances {1}, so it cannot be deleted. Remove it from each of them first, on the instance's page; a row set to Off counts too.",
+  // CM7c (brief 48 section 2): the delete's linked files, on both confirms.
+  'delete-files-legend': 'Also delete its files',
+  'delete-files-reading': 'Reading the files it links…',
+  'delete-files-none': 'It links no file on this node.',
+  'delete-files-unread':
+    'Its files could not be read, so they are kept. Delete the profile alone, or cancel and try again.',
+  'delete-files-not-here': 'On this operating system its files stay on disk.',
+  'delete-file-model': 'Model file {0}',
+  'delete-file-mmproj': 'Vision projector {0}',
+  'delete-file-draft': 'Draft model {0}',
+  'delete-file-in-use': 'In use by {0}: kept.',
+  'delete-file-outside': 'Outside the models folder: kept.',
+  'model-profile-deleted-with-files':
+    'The model profile {0} was deleted. Files removed: {1} ({2}).',
+  'delete-files-failed':
+    'These files could not be removed and are still on disk: {0}.',
+  'api-model-profile-file-shared':
+    '{0} is now used by another model profile, so nothing was removed. Its box is now unavailable: delete again without it.',
   'delete-unknown':
     'Not confirmed: the manager did not answer in time, so it may or may not have been removed. The list shows it if it is still there.',
   'model-profile-settings-title': 'Model profile settings',
@@ -983,6 +1001,10 @@ export const EN: Record<string, string> = {
   'model-profile-engine-unavailable':
     '{0} is not available on the server, so no instance can serve this model profile until it is installed again.',
   'model-profile-assets': 'Assets',
+  // Brief 48, CM7d (section 2): the origin row of the head's dl.assets.
+  'model-profile-origin': 'Downloaded from',
+  'model-profile-origin-at': 'tag {0}, commit {1}',
+  'model-profile-origin-at-commit': 'commit {0}',
   'model-profile-model-file': 'Model file',
   'model-profile-project-url': 'Project URL',
   'model-profile-draft-model': 'Draft model',
@@ -1605,6 +1627,56 @@ export const EN: Record<string, string> = {
   'page-copy': 'Copy this page',
   'page-copied': 'Copied.',
   'page-copy-selected': 'Not copied: the text is selected, copy it from there.',
+  // Brief 48, CM7a (fe/briefs/48-downloads-and-file-delete.md, section 2): the
+  // create from Hugging Face starts a download.
+  'create-download': 'Download and create',
+  'create-download-starting': 'Starting the download…',
+  'model-profile-hf-download-hint':
+    "The repo as owner/name, such as ggml-org/gemma-3-1b-it-GGUF, or its huggingface.co address. Show quants lists its GGUF files: pick one. This node downloads it into its models folder and creates the model profile when the download ends. Gated repos need the Hugging Face account connected on this node's page; private repos cannot be listed.",
+  'download-with-mmproj': 'Its vision projector {0} is downloaded with it.',
+  'download-with-drafter':
+    "Its {0} drafter {1} is downloaded with it and becomes the profile's draft model.",
+  'api-download-busy':
+    'A download is already running on this node. Wait for it to end, or cancel it, then create again.',
+  'api-not-on-this-os':
+    'Downloads are not available on this operating system yet. Put the model file in the models folder yourself, then create the profile from it.',
+  'download-start-unknown':
+    'Not confirmed: the manager did not answer in time, so the download may or may not have started. The Download panel above the list shows it if it did.',
+  'api-model-profile-download-key':
+    'A model profile names files, not downloads. Create a new model profile from Hugging Face to download the model, then pick its file here.',
+  'downloads-title': 'Download',
+  // Brief 48, CM7b (fe/briefs/48-downloads-and-file-delete.md, section 2): the
+  // Download panel on the Models list.
+  'download-running': 'Downloading {0} from {1}.',
+  'download-progress': '{0} of {1} ({2} %)',
+  'download-progress-starting': 'Waiting for the first bytes…',
+  'download-cancel': 'Cancel download',
+  'download-cancelling': 'Cancelling…',
+  'download-cancelled':
+    'The download of {0} was cancelled. The part already downloaded is kept: start the same download again to resume it, or discard it.',
+  'download-failed': 'The download of {0} failed: {1}',
+  'download-failed-unknown': 'The download of {0} failed.',
+  'download-failed-next':
+    'The part already downloaded is kept: start the same download again to resume it, or discard it.',
+  'download-error-not-writable':
+    'the instance account cannot write to the models folder. Give it write access on the server machine, then start the download again.',
+  'download-error-placed':
+    'a downloaded file was not placed where it belongs ({0}), so no model profile was created.',
+  'download-error-account':
+    'the instance account cannot run downloads: it is missing or is root.',
+  'download-error-name-taken':
+    'the files are downloaded, but a model profile named {0} was created meanwhile, so none was made. Create one from its model file in the models folder.',
+  'download-discard': 'Discard partial download',
+  'download-discarding': 'Discarding…',
+  'download-discarded': 'The partial download of {0} was discarded.',
+  'download-done': '{0} is downloaded and its model profile is created.',
+  'download-open': 'Open {0}',
+  'download-gone':
+    'The node no longer reports the download of {0}: its manager may have restarted. Start the same download again to resume it.',
+  'api-download-running':
+    'The download is still running: cancel it before discarding it.',
+  'download-poll-stopped':
+    'Progress is no longer updated: your session has ended. Sign in to follow it again.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -2514,6 +2586,17 @@ export type HfFileRow = {
 /** The repo the fixture spells (the hint's own example). */
 export const HF_REPO = 'ggml-org/gemma-3-1b-it-GGUF'
 
+/**
+ * The read's `origin` of a profile downloaded from HF_REPO (brief 48, CM6 and
+ * CM7d; `api-contract.md` "GET /api/profiles/model/{id}"): the repo, the tag
+ * and the 40-character commit. A test passes it as `modelProfileDoc`'s extra.
+ */
+export const MODEL_ORIGIN = {
+  repo: HF_REPO,
+  tag: 'Q8_0',
+  commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
+}
+
 /** The first shard's oid the fixture carries on every row. */
 const HF_OID = 'a'.repeat(40)
 
@@ -2919,6 +3002,26 @@ export type BffOptions = {
    */
   hfFiles?: HfFileRow[] | Answer
   /**
+   * POST /api/downloads (brief 48, CM6, api-contract.md): the reply to the n-th
+   * start (from 1), given the parsed body. Default 202 {"job": "dl00000001"}.
+   */
+  downloadStart?: (
+    body: unknown,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * DELETE /api/downloads/{job} (brief 48, CM6, api-contract.md): the reply to a
+   * cancel (no query) and to a discard (`?discard=1`). Default 204.
+   */
+  downloadCancel?: Answer
+  downloadDiscard?: Answer
+  /**
+   * GET /api/downloads (brief 48, CM6): the reply, the jobs in start order.
+   * Default 200 {"jobs": []}.
+   */
+  downloads?: Record<string, unknown> | Answer
+  /**
    * GET /api/hf/search?q=&sort= (brief 38, 38 H.1): the body of the 200, or
    * the reply. A function counts its own calls for a second answer; the query string is the test's to read off `calls`. Default: no
    * route answered, so a page that never searches never calls it.
@@ -2993,6 +3096,25 @@ export type BffOptions = {
    */
   modelProfileDelete?: (
     id: string,
+    n: number,
+    init?: RequestInit,
+  ) => Response | Promise<Response>
+  /**
+   * GET /api/profiles/model/{id}/files (brief 48, CM7c): the reply, or the
+   * body of the 200. Default `{files: []}`, a profile that links no file. A
+   * function answer may count its own calls; a rejected promise is a network
+   * failure.
+   */
+  modelProfileFiles?: Answer
+  /**
+   * DELETE /api/profiles/model/{id}?files=<roles> (brief 48, CM7c): the reply
+   * to the n-th such delete (from 1) of the decoded id, with the decoded query
+   * (`model,mmproj,draft` as the page sends it). Default 200 with nothing
+   * removed.
+   */
+  modelProfileDeleteWithFiles?: (
+    id: string,
+    files: string,
     n: number,
     init?: RequestInit,
   ) => Response | Promise<Response>
@@ -3467,6 +3589,35 @@ export function fakeBff(options: BffOptions = {}) {
       if (Array.isArray(p)) return Promise.resolve(reply(200, p))
       return track(answered, 'model', answer(p, init), 'list')
     }
+    // Brief 48, CM6: a Hugging Face download starts as a job (202), and the
+    // jobs are read back (200).
+    if (route === 'GET /api/downloads') {
+      const d = options.downloads ?? { jobs: [] }
+      if (d instanceof Response || typeof d === 'function')
+        return answer(d, init)
+      return Promise.resolve(reply(200, d))
+    }
+    if (route === 'POST /api/downloads') {
+      const n = calls.filter(
+        (c) => c.method === 'POST' && c.path === '/api/downloads',
+      ).length
+      return Promise.resolve(
+        options.downloadStart
+          ? options.downloadStart(body, n, init)
+          : reply(202, { job: 'dl00000001' }),
+      )
+    }
+    // Brief 48, CM7b: a cancel or a discard of one job (the query is part of
+    // the path the fake sees).
+    if (
+      method === 'DELETE' &&
+      /^\/api\/downloads\/[^/?]+(\?discard=1)?$/.test(path)
+    ) {
+      const a = path.endsWith('?discard=1')
+        ? options.downloadDiscard
+        : options.downloadCancel
+      return answer(a ?? reply(204), init)
+    }
     // Brief 22, 22 P.4: the models folder the picker reads. The rows answer 200
     // as the bff spells them; a test names the reply for a failure, an empty
     // folder, an unreadable folder or a truncated walk.
@@ -3684,6 +3835,33 @@ export function fakeBff(options: BffOptions = {}) {
         options.serverProfileDelete
           ? options.serverProfileDelete(id, n, init)
           : reply(204),
+      )
+    }
+    const modelProfileFiles =
+      /^GET \/api\/profiles\/model\/([^/]+)\/files$/.exec(route)
+    if (modelProfileFiles) {
+      const a = options.modelProfileFiles ?? reply(200, { files: [] })
+      return Promise.resolve(typeof a === 'function' ? a(init) : a)
+    }
+    const modelProfileDeleteFiles =
+      /^DELETE \/api\/profiles\/model\/([^/?]+)\?files=([^&]*)$/.exec(route)
+    if (modelProfileDeleteFiles) {
+      const id = decodeURIComponent(modelProfileDeleteFiles[1]!)
+      const files = decodeURIComponent(modelProfileDeleteFiles[2]!)
+      const n = calls.filter(
+        (c) => c.method === 'DELETE' && c.path === path,
+      ).length
+      return Promise.resolve(
+        options.modelProfileDeleteWithFiles
+          ? options.modelProfileDeleteWithFiles(id, files, n, init)
+          : reply(200, {
+              running: [],
+              notConverged: [],
+              removed: [],
+              kept: [],
+              failed: [],
+              outside: [],
+            }),
       )
     }
     const modelProfileDelete = /^DELETE \/api\/profiles\/model\/([^/]+)$/.exec(

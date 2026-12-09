@@ -1006,6 +1006,15 @@ tr:last-child td {
   display: none;
 }
 
+/* The delete's confirm row keeps its muted lines (brief 48 designer review
+   D1): the rule above hides the engine line of a name cell, and the confirm
+   row's one td is a first child too, so the block's own muted lines would go
+   with it. The `tbody` and the `tr.confirm-row` are what wins: the rule above
+   answers at (0,3,1) and this at (0,3,3), at every width. */
+.model-profiles tbody tr.confirm-row td .muted {
+  display: block;
+}
+
 /* The Actions column of the profile lists, the model entries of one instance
    profile included (22 D4.23, D4.24, D4.26, brief 26, 26.7): the
    last, holding the row's trash can alone. `width: 1%` shrinks it to the
@@ -2466,6 +2475,35 @@ ul.check-list {
   min-height: 24px;
 }
 
+/* CM7c (brief 48, 48.24 to 48.33): the delete's file fieldset on the two
+   model profile confirms: --space-3 under the question and above the
+   buttons; a row is a grid of the box's column and the text column, so a
+   long base name breaks anywhere in its label and a kept file's reason sits
+   in the text column on a line of its own (brief 48 designer review D4). */
+.delete-files {
+  margin-top: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.delete-files .check {
+  overflow-wrap: anywhere;
+}
+
+fieldset.delete-files label.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: start;
+}
+
+fieldset.delete-files label.check > input {
+  margin-top: 3px;
+}
+
+fieldset.delete-files label.check > span + span {
+  grid-column: 2;
+}
+
 .field-control.devices-control {
   flex-direction: column;
   flex-wrap: nowrap;
@@ -3163,6 +3201,14 @@ html:has(.save-bar) {
   border-top: 1px solid var(--control);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   box-shadow: var(--shadow);
+}
+
+/* The bar while it holds the delete's file list (brief 48 designer review
+   D3): the list is tall, and a sticky bar would sit over the rows the read
+   answered, so the bar is static there. The second class is what wins over
+   the sticky rule above, at every height. */
+.save-bar.save-bar-files {
+  position: static;
 }
 
 /* A short viewport (landscape phone, 400% zoom): the bar is not sticky. */
@@ -4100,3 +4146,29 @@ div.field > div > p.muted {
    last radio, not 38.8 px: the wrapper drops its top padding and pulls up by
    one space step, and from 45em its margin centres the first line on the
    control's height. */
+
+/* 48 (brief 48, CM7b, 48.21): the Download panel is a bordered box with the
+   tokens of the brief, its children spaced one step, and its bar the box's
+   full width, 0.75rem high, accent-coloured. */
+.download-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.download-panel > * + * {
+  margin-top: var(--space-2);
+}
+
+/* The panel's heading takes no top margin (brief 48 designer review D7):
+   the panel's padding places it. */
+.download-panel > h2 {
+  margin-top: 0;
+}
+
+.download-panel progress {
+  width: 100%;
+  height: 0.75rem;
+  accent-color: var(--accent);
+}

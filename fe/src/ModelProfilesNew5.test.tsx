@@ -3,8 +3,10 @@
 // form's Hugging Face half, what it answers. This file is 22 P.10 with P.10a
 // (each refusal in its place with the arguments the check gives, the 401's Sign
 // in and the 403), 22 P.11 (an edit drops what was listed) and the Hugging Face
-// halves of 22 C.4 (the pick a create needs) and C.6 (a 422 naming the
-// Hugging Face field). The third choice, the repo field, Show quants, the
+// halves of 22 C.4 (the pick a download needs). C.6 (a 422 naming the
+// Hugging Face field) is dropped by brief 48 CM7a: the download route names
+// no form field, and its other 422s show in the alert (48.7, Downloads48a).
+// The third choice, the repo field, Show quants, the
 // listing that arrives and the create of the pick are ModelProfilesNew4; the
 // form's shape, the file half and the checks of the other choices are
 // ModelProfilesNew1, New2 and New3. 22 P.12 (the strings file) is `1a strings`
@@ -39,7 +41,8 @@ import {
   type ModelProfile,
 } from './test/bff.ts'
 
-const CREATE = '/api/profiles/model'
+// Brief 48, CM7a: the Hugging Face choice starts a download.
+const CREATE = '/api/downloads'
 
 const FILES = '/api/hf/files'
 
@@ -182,7 +185,7 @@ function hfReads(bff: ReturnType<typeof fakeBff>) {
   return bff.calls.filter((c) => c.path.startsWith(FILES))
 }
 
-/** The creates the bff was asked for, in order. */
+/** The downloads the bff was asked to start, in order (48.1). */
 function posts(bff: ReturnType<typeof fakeBff>) {
   return bff.to('POST', CREATE)
 }
@@ -211,23 +214,6 @@ async function shown(
   const button = showButton(form)
   press(button)
   return { bff, main, form, box, button }
-}
-
-/** A form on the Hugging Face choice with the listing read and a quant picked,
- *  Name typed, Create pressed, the create answered by `answer`. */
-async function sentHf(
-  answer: () => Response | Promise<Response>,
-  row = DEFAULT_ROW,
-) {
-  const { bff, main } = await loaded({ modelProfileCreate: answer })
-  const form = await openHf(main)
-  type(hfBox(form), HF_REPO)
-  press(showButton(form))
-  await waitFor(() => expect(quantRadios(form).length).toBe(HF_FILES.length))
-  press(quantRadios(form)[HF_FILES.indexOf(row)]!)
-  type(boxIn(form, en('model-profile-name')), 'New-Model')
-  press(buttonIn(form, 'create-button'))
-  return { bff, main, form, box: hfBox(form), row }
 }
 
 /** The form's Sign in, pressed; the Dialog filled and submitted, closed. */
@@ -403,7 +389,7 @@ test('22 P.11: editing the repo field removes the quants fieldset, the pick, the
   expect(posts(bff), 'and no create').toHaveLength(0)
 })
 
-// ── 22 C.4, C.6: the Hugging Face halves ───────────────────────────────
+// ── 22 C.4: the Hugging Face half ───────────────────────────────
 
 test('22 C.4: a Hugging Face choice with no quant picked shows field-error-pick-quant under the repo field, marks and focuses it and sends nothing, also when the listing failed', async () => {
   for (const [what, answer] of [
@@ -419,7 +405,7 @@ test('22 C.4: a Hugging Face choice with no quant picked shows field-error-pick-
       type(box, HF_REPO)
     }
     type(boxIn(form, en('model-profile-name')), 'New-Model')
-    press(buttonIn(form, 'create-button'))
+    press(buttonIn(form, 'create-download'))
     const expected = en('field-error-pick-quant')
     const error = await within(form).findByText(expected)
     expect(before(box, error), `${what}: under the repo field`).toBe(true)
@@ -442,38 +428,6 @@ test('22 C.4: a Hugging Face choice with no quant picked shows field-error-pick-
   }
 })
 
-test('22 C.6: a 422 with field hf-repo, and one with field hf-file, show their text under the repo field, mark and focus it, and keep the listing and the pick', async () => {
-  for (const field of ['hf-repo', 'hf-file'] as const) {
-    const value = DEFAULT_ROW.value['hf-repo']
-    const { form, box } = await sentHf(() =>
-      reply(422, { key: 'comment-markers', args: [value], field }),
-    )
-    const expected = en('api-comment-markers', value)
-    const error = await within(form).findByText(expected)
-    expect(before(box, error), `field ${field}: under the repo field`).toBe(
-      true,
-    )
-    expect(box.getAttribute('aria-invalid'), `field ${field}: marked`).toBe(
-      'true',
-    )
-    expect(described(box), `field ${field}: described by it`).toContain(
-      expected,
-    )
-    expect(document.activeElement, `field ${field}: the focus`).toBe(box)
-    expect(box.value, `field ${field}: the pick stays`).toBe(value)
-    expect(
-      quantRadios(form).filter((r) => r.checked).length,
-      `field ${field}: the pick stays listed`,
-    ).toBe(1)
-    expect(
-      boxIn(form, en('model-profile-name')).value,
-      `field ${field}: Name keeps what was typed`,
-    ).toBe('New-Model')
-    cleanup()
-    vi.unstubAllGlobals()
-  }
-})
-
 // ── 22 C.7: where a sign-in returns the focus, after another read asked ──
 
 test('22 C.7: a sign-in after a Create 401 returns the focus to Create, also when a listing 401 asked for a sign-in first (22C2 review: the Create 401 focus)', async () => {
@@ -485,7 +439,7 @@ test('22 C.7: a sign-in after a Create 401 returns the focus to Create, also whe
       ++reads === 1
         ? reply(401, { key: 'session-required', args: [] })
         : reply(200, hfFilesBody()),
-    modelProfileCreate: () => reply(401, { key: 'session-required', args: [] }),
+    downloadStart: () => reply(401, { key: 'session-required', args: [] }),
   })
   const form = await openHf(main)
   const box = hfBox(form)
@@ -504,7 +458,7 @@ test('22 C.7: a sign-in after a Create 401 returns the focus to Create, also whe
   await waitFor(() => expect(quantRadios(form).length).toBe(HF_FILES.length))
   press(quantRadios(form)[HF_FILES.indexOf(DEFAULT_ROW)]!)
   type(boxIn(form, en('model-profile-name')), 'New-Model')
-  const create = buttonIn(form, 'create-button')
+  const create = buttonIn(form, 'create-download')
   press(create)
   const alert = await within(form).findByText(en('session-ended-retry'))
   expect(
@@ -546,7 +500,7 @@ test('22 C.7: a listing 401 never signed in, then a Create 401 signed in, return
       ++reads === 1
         ? reply(401, { key: 'session-required', args: [] })
         : reply(200, hfFilesBody()),
-    modelProfileCreate: () => reply(401, { key: 'session-required', args: [] }),
+    downloadStart: () => reply(401, { key: 'session-required', args: [] }),
   })
   const form = await openHf(main)
   type(hfBox(form), HF_REPO)
@@ -563,7 +517,7 @@ test('22 C.7: a listing 401 never signed in, then a Create 401 signed in, return
   await waitFor(() => expect(quantRadios(form).length).toBe(HF_FILES.length))
   press(quantRadios(form)[HF_FILES.indexOf(DEFAULT_ROW)]!)
   type(boxIn(form, en('model-profile-name')), 'New-Model')
-  const create = buttonIn(form, 'create-button')
+  const create = buttonIn(form, 'create-download')
   press(create)
   await within(form).findByText(en('session-ended-retry'))
   expect(hfReads(bff), 'the listing was read twice').toHaveLength(2)
