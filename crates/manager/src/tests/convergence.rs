@@ -1172,6 +1172,7 @@ pub(crate) fn ip3c_not_converged_survives_restart_e2e() {
 
 /// The keyed check names `m` reports for its instances, `(id, key)`, sorted: the
 /// same rows `not_converged` reads, for the files a phase pins.
+#[cfg(target_os = "linux")]
 fn failure_keys(m: &Core) -> Vec<(String, String)> {
     not_converged(m).into_iter().collect::<Vec<_>>()
 }
@@ -1303,6 +1304,7 @@ pub(crate) fn ip3c_removal_takes_the_pair_e2e() {
 /// reports it with the device check's key. The other way round the pair that
 /// stands is the pair the first round just landed: the fit is judged against the
 /// pair on disk, never against a kept-over render.
+#[cfg(target_os = "linux")]
 pub(crate) fn ip3c_two_profiles_one_entry_two_card_sets_e2e() {
     use pai_core::gguf_shape::{full_gpu_bytes, local_shape, GPU_RESERVE, MIB};
 
@@ -1608,6 +1610,7 @@ pub(crate) fn ip3c_states_ask_nothing_e2e() {
 /// derived, kept in memory, recomputed at start and at every write, never
 /// measured at a read). A manager that starts again over the same tree answers
 /// the same row from its start-up pass, and its reads ask nothing either.
+#[cfg(target_os = "linux")]
 pub(crate) fn ip3c_not_converged_reads_ask_nothing_e2e() {
     use pai_core::gguf_shape::{full_gpu_bytes, local_shape, GPU_RESERVE, MIB};
 
@@ -1774,6 +1777,7 @@ pub(crate) fn ip3c_not_converged_reads_ask_nothing_e2e() {
 /// `desk`; the pool remove puts that pair back on the record, so it answers
 /// nobody; and from there a verb that moves no render answers nobody either,
 /// `desk` running all the while.
+#[cfg(target_os = "linux")]
 pub(crate) fn ip3c_running_is_drifted_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());
@@ -1836,6 +1840,7 @@ pub(crate) fn ip3c_running_is_drifted_e2e() {
 /// that instance's pair byte for byte, and reports it with the check's key. The
 /// other instance runs its own profile with the same model: its list and its cap
 /// judge it on its own.
+#[cfg(target_os = "linux")]
 pub(crate) fn ip3c_startup_is_a_fit_check_e2e() {
     let dir = tempfile::tempdir().expect("tempdir");
     crate::paths::redirect_for_tests(dir.path());

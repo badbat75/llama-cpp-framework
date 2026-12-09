@@ -322,7 +322,7 @@ fn files_scenario(
 
 /// `core` served peer to peer on a socket pair (never a bus), a client stamping
 /// `sender` as the bus would; the server connection is returned to keep it alive.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn serve_dbus(
     core: &Arc<Core>,
     sender: &str,

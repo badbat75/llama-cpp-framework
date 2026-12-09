@@ -114,6 +114,7 @@ mod scripted {
     /// The state letter of `pid` in `/proc`, `None` when it is gone. The command
     /// name may hold spaces and parens, so the state is the field after the
     /// last `)`.
+    #[cfg(target_os = "linux")]
     pub fn process_state(pid: u32) -> Option<char> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         stat.rsplit(')')
@@ -291,6 +292,7 @@ fn a_child_that_oversleeps_the_bound_is_failed_within_the_bound_plus_one() {
     // The child is stopped, not left behind: a page polled every few seconds
     // would fill the node with hung ICD loaders. A killed child the manager has
     // not reaped yet (state Z) counts as stopped.
+    #[cfg(target_os = "linux")]
     let pid: u32 = std::fs::read_to_string(&pidfile)
         .expect("the hanging child wrote its pid")
         .trim()

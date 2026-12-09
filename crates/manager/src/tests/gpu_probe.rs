@@ -175,6 +175,7 @@ mod scripted {
     /// The state letter of `pid` in `/proc`, `None` when it is gone. The
     /// command name may hold spaces and parens, so the state is the field
     /// after the last `)`.
+    #[cfg(target_os = "linux")]
     pub fn process_state(pid: u32) -> Option<char> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         stat.rsplit(')')
@@ -336,6 +337,7 @@ fn an_exe_that_oversleeps_the_bound_is_killed_and_gives_none() {
     // The child is stopped, not left running: a manager that probes on every
     // save would fill the node with hung engines. A killed child the manager
     // has not reaped yet (state Z) counts as stopped.
+    #[cfg(target_os = "linux")]
     let pid: u32 = std::fs::read_to_string(&pidfile)
         .expect("the hanging exe wrote its pid")
         .trim()

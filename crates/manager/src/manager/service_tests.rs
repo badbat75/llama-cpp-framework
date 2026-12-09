@@ -53,10 +53,10 @@ pub(crate) mod fakes {
     }
 
     impl FakeService {
-        /// This service answering every unit as stopped. `#[cfg(unix)]`: its
-        /// only callers are the D-Bus phases, run on Linux only, so a Windows
-        /// `--all-targets` check would see dead code.
-        #[cfg(unix)]
+        /// This service answering every unit as stopped. `#[cfg(target_os = "linux")]`:
+        /// its only callers are the D-Bus phases, run on Linux only, so a check on
+        /// another OS would see dead code.
+        #[cfg(target_os = "linux")]
         pub fn stopped(mut self) -> Self {
             self.state = UnitState::Inactive;
             self
@@ -19396,6 +19396,144 @@ pub(crate) fn manager_cp1_copy_profile_e2e() {
             "the accepted calls ok, every `As` refusal recorded as refused"
         );
     }
+}
+
+/// The source of the copy phases below that the save refuses: `Port` out of
+/// its range (`checks::server_file`'s integer keys).
+#[cfg(test)]
+const COPY_CHECK_REFUSED: &str = "[Server]\nPort = 99999\n";
+
+/// A source the save accepts, carrying the keys the copy must keep.
+#[cfg(test)]
+const COPY_CHECK_VALID: &str = "[Server]\nPort = 8681\nHostname = 0.0.0.0\nTags = edge,v2\n";
+
+/// The refusal a save of `text` gets: `checks::server_file`, the check every
+/// server profile save runs (`check_contents`), wrapped as the save wraps it.
+#[cfg(test)]
+fn copy_check_refusal(text: &str) -> ManagerError {
+    let refusal =
+        pai_core::checks::server_file(text, "").expect_err("the source must be one a save refuses");
+    ManagerError::Invalid(refusal)
+}
+
+/// A redirected data root with one server profile `lab` holding `source`.
+/// The guard keeps the tree alive for the phase.
+#[cfg(test)]
+fn copy_check_root(source: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(sys.join("server@lab.ini"), source).expect("the source");
+    (dir, sys)
+}
+
+/// The file names in `sys`, sorted.
+#[cfg(test)]
+fn copy_check_names(sys: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(sys)
+        .expect("read_dir")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// E2E phase: a copy of a server profile whose text the save refuses is
+/// refused with that refusal (ARCHITECTURE.md "Profile copy"). Red today: the
+/// copy writes the source's bytes without the content check.
+#[cfg(test)]
+pub(crate) fn manager_copy_check_refused_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let (_dir, _sys) = copy_check_root(COPY_CHECK_REFUSED);
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    assert_eq!(
+        m.copy_server_profile(&alice, ENGINE, "lab", "team"),
+        Err(copy_check_refusal(COPY_CHECK_REFUSED)),
+        "a copy of a source the save refuses is refused with the save's refusal"
+    );
+}
+
+/// E2E phase: the refused copy writes no file, the new profile's `server@`
+/// file and no temp file beside it.
+#[cfg(test)]
+pub(crate) fn manager_copy_check_no_file_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let (_dir, sys) = copy_check_root(COPY_CHECK_REFUSED);
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    let _ = m.copy_server_profile(&alice, ENGINE, "lab", "team");
+    assert_eq!(
+        copy_check_names(&sys),
+        vec!["server@lab.ini".to_string()],
+        "a refused copy leaves the directory as it was: no server@team.ini"
+    );
+}
+
+/// E2E phase (guard): a copy of a source the save accepts still copies it, byte
+/// for byte, once the check is in place.
+#[cfg(test)]
+pub(crate) fn manager_copy_check_valid_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let (_dir, sys) = copy_check_root(COPY_CHECK_VALID);
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    assert_eq!(
+        m.copy_server_profile(&alice, ENGINE, "lab", "team"),
+        Ok(()),
+        "a copy of a source the save accepts"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sys.join("server@team.ini")).expect("the copy"),
+        COPY_CHECK_VALID,
+        "the copy carries the source's text"
+    );
+}
+
+/// E2E phase: `create_server_profile_named` with a `from` is a copy, so the
+/// same refusal applies and no file is written.
+#[cfg(test)]
+pub(crate) fn manager_copy_check_named_refused_e2e() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+
+    let (_dir, sys) = copy_check_root(COPY_CHECK_REFUSED);
+    let alice = Caller(":1.42".into());
+    let m = Manager::new(
+        FakeService::new(),
+        FakeAuthority::new(true),
+        FakeResolver::lan(),
+    )
+    .with_group(FakeGroup::new());
+    assert_eq!(
+        m.create_server_profile_named(&alice, ENGINE, "Copy", "lab"),
+        Err(copy_check_refusal(COPY_CHECK_REFUSED)),
+        "a named copy of a source the save refuses is refused with the save's refusal"
+    );
+    assert_eq!(
+        copy_check_names(&sys),
+        vec!["server@lab.ini".to_string()],
+        "and writes no file"
+    );
 }
 
 /// E2E phase: UL1b 1, the id of a new instance is DRAWN, never typed

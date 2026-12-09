@@ -2727,11 +2727,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// in their order (the id rule, then no entry at the name, a dangling link
     /// included), then the name when one is given, judged before anything is
     /// written by the name rule and unique among the display names of the
-    /// server profiles, then the file. A fresh file is the render the create
-    /// writes; a copy is the bytes of `from` with its name key dropped, the
-    /// source read as the copy reads it. The name, when given, is set as the
-    /// name key. The caller holds the `writing` lock. The bytes are written as
-    /// a save writes them ([`write_served_file`]).
+    /// server profiles, then the content check a save runs on the text
+    /// ([`check_contents`]'s server profile arm), then the file. A fresh
+    /// file is the render the create writes; a copy is the bytes of `from`
+    /// with its name key dropped, the source read as the copy reads it. The
+    /// name, when given, is set as the name key. The caller holds the
+    /// `writing` lock. The bytes are written as a save writes them
+    /// ([`write_served_file`]).
     fn write_new_server_profile(
         &self,
         profile: &str,
@@ -2796,6 +2798,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             ),
             None => text,
         };
+        // The content check a save runs on a server profile (the
+        // `ConfigFile::ServerProfile` arm of [`check_contents`]): text a save
+        // refuses is refused here too, and nothing is written.
+        pai_core::checks::server_file(&text, "").map_err(ManagerError::Invalid)?;
         write_served_file(
             &path,
             &ConfigFile::ServerProfile(profile.to_string()),

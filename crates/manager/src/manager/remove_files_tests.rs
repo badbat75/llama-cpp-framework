@@ -256,7 +256,7 @@ fn run_child_body(models: &Path, files: &[PathBuf]) -> Outcome {
 }
 
 /// A real file below a subfolder: the control, removed by the body.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn control_file(models: &Path) -> PathBuf {
     let file = models.join("models/org/repo/ok.gguf");
     std::fs::create_dir_all(file.parent().expect("parent")).expect("the repository folder");

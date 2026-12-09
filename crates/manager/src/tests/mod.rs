@@ -1211,7 +1211,7 @@ fn manager_dbus_client_ip4a_e2e() {
     );
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn manager_pipe_client_ip4a_e2e() {
     // ── pai-core's client over a stream: the apply's rows, the new methods ─
@@ -1234,7 +1234,7 @@ fn manager_dbus_client_ip4b_e2e() {
     );
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn manager_pipe_client_ip4b_e2e() {
     // ── pai-core's client over a stream: the same pins, on the frame ──────
@@ -1253,6 +1253,38 @@ fn manager_cp1_copy_profile_e2e() {
     isolated(
         "tests::manager_cp1_copy_profile_e2e",
         crate::manager::service::manager_cp1_copy_profile_e2e,
+    );
+}
+
+#[test]
+fn manager_copy_check_refused_e2e() {
+    isolated(
+        "tests::manager_copy_check_refused_e2e",
+        crate::manager::service::manager_copy_check_refused_e2e,
+    );
+}
+
+#[test]
+fn manager_copy_check_no_file_e2e() {
+    isolated(
+        "tests::manager_copy_check_no_file_e2e",
+        crate::manager::service::manager_copy_check_no_file_e2e,
+    );
+}
+
+#[test]
+fn manager_copy_check_valid_e2e() {
+    isolated(
+        "tests::manager_copy_check_valid_e2e",
+        crate::manager::service::manager_copy_check_valid_e2e,
+    );
+}
+
+#[test]
+fn manager_copy_check_named_refused_e2e() {
+    isolated(
+        "tests::manager_copy_check_named_refused_e2e",
+        crate::manager::service::manager_copy_check_named_refused_e2e,
     );
 }
 
