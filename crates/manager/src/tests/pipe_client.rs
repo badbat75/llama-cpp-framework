@@ -4984,3 +4984,58 @@ fn the_pipe_client_reads_no_moment_when_no_card_has_a_reading() {
     );
     hang_up(server, client);
 }
+
+/// NS4b: an acting client writes `gateway.listen` as the bff vouching for a `pai`
+/// member (`SetNodeSettingAs`): the one line changes. The same call for a name
+/// outside `pai` is `NotAuthorized` and the file is untouched.
+pub(crate) fn ns4b_the_pipe_client_as_form_writes_for_a_member_and_refuses_a_non_member() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    let seeded = "[Gateway]\nListen = 127.0.0.1:23600\n";
+    std::fs::write(&gateway, seeded).expect("seed gateway.ini");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind a loopback port")
+        .local_addr()
+        .expect("local addr")
+        .port();
+    // Polkit refuses the bff's own call, so a plain `SetNodeSetting` would be
+    // refused for the member too: only the `As` form can write.
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(false).bff(&Caller(BFF_SID.into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (server, client) = connect(&c, &Caller(BFF_SID.into()));
+    let value = format!("127.0.0.1:{port}");
+    let member = client.acting_for("alice");
+    assert_eq!(
+        member.set_node_setting("gateway.listen", &value, "127.0.0.1:23600"),
+        Ok(()),
+        "NS4b: the bff's write for a member answers ok"
+    );
+    drop(member);
+    assert_eq!(
+        std::fs::read_to_string(&gateway).expect("read gateway.ini"),
+        format!("[Gateway]\nListen = 127.0.0.1:{port}\n"),
+        "NS4b: the one line is written"
+    );
+    let outsider = client.acting_for("bob");
+    assert_eq!(
+        outsider.set_node_setting("gateway.listen", "127.0.0.1:23605", &value),
+        Err(ClientError::NotAuthorized),
+        "NS4b: a name outside pai is NotAuthorized"
+    );
+    drop(outsider);
+    assert_eq!(
+        std::fs::read_to_string(&gateway).expect("read gateway.ini"),
+        format!("[Gateway]\nListen = 127.0.0.1:{port}\n"),
+        "NS4b: the refused write leaves the file as it was"
+    );
+    hang_up(server, client);
+}

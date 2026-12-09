@@ -1176,6 +1176,22 @@ where
             .await?)
     }
 
+    /// `SetNodeSetting` for `principal`, the principal first (`ssss`): the
+    /// bff's account vouching for a signed-in user (NS4b).
+    async fn set_node_setting_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        key: String,
+        value: String,
+        expected: String,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self
+            .core(move |m| m.set_node_setting(&who, &key, &value, &expected))
+            .await?)
+    }
+
     /// `DeleteApiKey`: removes the gateway key of `id`, `(s)` (GW2b).
     async fn delete_api_key(
         &self,

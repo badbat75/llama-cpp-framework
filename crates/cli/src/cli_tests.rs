@@ -5229,3 +5229,255 @@ fn server_set_nccl_socket_ifname_help_line_is_the_brief_s() {
         ),
     );
 }
+
+// ── NS4b: `pai node show | set`. The settings are the manager's: the verbs go
+// through the client (`node_settings`, `set_node_setting`). Parse pins first.
+
+/// The node's settings as the fake answers them, the reply's rows in the order
+/// `node show` prints them.
+fn ns4b_reply() -> pai_core::client::NodeSettingsReply {
+    use pai_core::client::{GatewayUnit, NodeSettingRow, NodeSettingsReply};
+    let row = |name: &str, value: Option<&str>, effective: Option<&str>| NodeSettingRow {
+        name: name.into(),
+        value: value.map(str::to_string),
+        effective: effective.map(str::to_string),
+        reason: None,
+    };
+    NodeSettingsReply {
+        settings: vec![
+            row("web.listen", Some("0.0.0.0:24601"), Some("0.0.0.0:24601")),
+            row(
+                "gateway.listen",
+                Some("127.0.0.1:23600"),
+                Some("127.0.0.1:23600"),
+            ),
+            row("node.engine-ports", None, Some("23620-23699")),
+            row("node.models-dir", None, None),
+        ],
+        gateway: GatewayUnit {
+            installed: true,
+            enabled: false,
+            state: "failed".into(),
+        },
+        gateway_source: "manager".into(),
+    }
+}
+
+/// The manager's node settings as a fake keeps them: the reply, the calls it
+/// took (`node_settings`, `set_node_setting|<key>|<value>|<expected>`), and one
+/// refusal the write answers when set.
+struct NodeSettingsFake {
+    calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    reply: pai_core::client::NodeSettingsReply,
+    refuse: Option<pai_core::client::ClientError>,
+}
+
+impl NodeSettingsFake {
+    fn new(reply: pai_core::client::NodeSettingsReply) -> Self {
+        Self {
+            calls: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            reply,
+            refuse: None,
+        }
+    }
+}
+
+impl pai_core::client::ManagerClient for NodeSettingsFake {
+    fn node_settings(
+        &self,
+    ) -> Result<pai_core::client::NodeSettingsReply, pai_core::client::ClientError> {
+        self.calls.lock().unwrap().push("node_settings".into());
+        Ok(self.reply.clone())
+    }
+    fn set_node_setting(
+        &self,
+        key: &str,
+        value: &str,
+        expected: &str,
+    ) -> Result<(), pai_core::client::ClientError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("set_node_setting|{key}|{value}|{expected}"));
+        match &self.refuse {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+    // The rest of the trait is not the node settings' business: unreachable here.
+    fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn status(
+        &self,
+        _id: &str,
+    ) -> Result<pai_core::client::InstanceState, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn start(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn stop(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn restart(&self, _id: &str) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn read_file(
+        &self,
+        _name: &str,
+    ) -> Result<Option<pai_core::client::ManagerFile>, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn write_file(
+        &self,
+        _name: &str,
+        _text: &str,
+        _keep_api_key: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn boot_enabled(&self, _id: &str) -> Result<bool, pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn set_boot_enabled(
+        &self,
+        _id: &str,
+        _enabled: bool,
+    ) -> Result<(), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+    fn authenticate(
+        &self,
+        _user: &str,
+        _password: &str,
+    ) -> Result<(bool, bool), pai_core::client::ClientError> {
+        Err(pai_core::client::ClientError::Unavailable)
+    }
+}
+
+/// `args` run on `client`'s manager, on this thread, as `gw2c_run` does.
+fn ns4b_run(client: NodeSettingsFake, args: &[&str]) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let client = std::sync::Mutex::new(Some(client));
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        let c = client.lock().unwrap().take().expect("connected twice");
+        Ok(Box::new(c) as Client)
+    })));
+    gw2c_run_on(b, args)
+}
+
+/// NS4b parse pins: `show`, `set` with its value (an empty value included, the
+/// removal), and a set with no value or a setting outside the closed list, refused.
+#[test]
+fn ns4b_the_node_commands_parse() {
+    for args in [
+        vec!["pai", "node", "show"],
+        vec!["pai", "node", "set", "gateway-listen", "127.0.0.1:23605"],
+        vec!["pai", "node", "set", "gateway-listen", ""],
+        vec!["pai", "node", "set", "engine-ports", "23620-23699"],
+    ] {
+        assert!(Cli::try_parse_from(&args).is_ok(), "NS4b: {args:?} parses");
+    }
+    assert!(
+        Cli::try_parse_from(["pai", "node", "set", "gateway-listen"]).is_err(),
+        "NS4b: a set needs its value"
+    );
+    assert!(
+        Cli::try_parse_from(["pai", "node", "set", "no-such-setting", "x"]).is_err(),
+        "NS4b: a setting outside the closed list is refused at parse"
+    );
+}
+
+/// NS4b: `pai node set gateway-listen <value>` writes through `set_node_setting`
+/// with the line the page read as `expected` (read first, through `node_settings`).
+#[test]
+fn ns4b_pai_node_set_writes_with_the_line_it_read_as_expected() {
+    let fake = NodeSettingsFake::new(ns4b_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(fake, &["node", "set", "gateway-listen", "127.0.0.1:23605"])
+        .expect("NS4b: the write answers ok");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            "node_settings".to_string(),
+            "set_node_setting|gateway.listen|127.0.0.1:23605|127.0.0.1:23600".to_string(),
+        ]
+    );
+}
+
+/// NS4b: an empty value is sent as the empty text, which removes the line.
+#[test]
+fn ns4b_pai_node_set_with_an_empty_value_sends_the_removal() {
+    let fake = NodeSettingsFake::new(ns4b_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(fake, &["node", "set", "gateway-listen", ""]).expect("NS4b: the removal answers ok");
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .contains(&"set_node_setting|gateway.listen||127.0.0.1:23600".to_string()),
+        "NS4b: the removal is the empty value: {:?}",
+        calls.lock().unwrap()
+    );
+}
+
+/// NS4b: a refused value fails the command with the refusal's text, naming the
+/// value and not the bare key.
+#[test]
+fn ns4b_pai_node_set_refusal_names_the_value_in_its_text() {
+    let mut fake = NodeSettingsFake::new(ns4b_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "node-listen-invalid",
+            values: vec!["localhost:23605".into()],
+        },
+    ));
+    let err = ns4b_run(fake, &["node", "set", "gateway-listen", "localhost:23605"])
+        .expect_err("NS4b: a refused value fails the command");
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("localhost:23605"),
+        "NS4b: the refusal names the value: {text:?}"
+    );
+    assert!(
+        !text.contains("node-listen-invalid"),
+        "NS4b: the text is not the bare key: {text:?}"
+    );
+}
+
+/// NS4b: `pai node show` prints each setting with its effective value and the
+/// gateway's state. Read in a child process, as `gw2c_out` does (stdout).
+#[test]
+fn ns4b_pai_node_show_prints_each_setting_with_its_effective_value() {
+    const MARKER: &str = "PAI_NS4B_CHILD";
+    const PATH: &str =
+        "cli::tests::ns4b_pai_node_show_prints_each_setting_with_its_effective_value";
+    if std::env::var(MARKER).is_ok_and(|m| m == PATH) {
+        ns4b_run(NodeSettingsFake::new(ns4b_reply()), &["node", "show"])
+            .expect("NS4b: show answers");
+        return;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", PATH, "--nocapture"])
+        .env(MARKER, PATH)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child did not run exactly one passing test:\n{stdout}"
+    );
+    for needle in [
+        "gateway.listen",
+        "127.0.0.1:23600",
+        "node.engine-ports",
+        "23620-23699",
+        "failed",
+    ] {
+        assert!(
+            stdout.contains(needle),
+            "NS4b: show prints {needle:?}: {stdout}"
+        );
+    }
+}

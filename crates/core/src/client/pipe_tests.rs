@@ -2900,6 +2900,31 @@ fn ns4_the_pipe_client_sends_set_node_setting_as_one_frame() {
     );
 }
 
+/// NS4b: an acting client writes a setting as the `As` frame, the principal beside
+/// the key, the value and the expected value.
+#[test]
+fn ns4b_the_acting_client_sends_set_node_setting_as_one_frame() {
+    let (client, sent) = client_on(input(&[json!({"ok": null})]));
+    assert_eq!(
+        client.acting_for("alice").set_node_setting(
+            "gateway.listen",
+            "127.0.0.1:23605",
+            "127.0.0.1:23600"
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({
+            "method": "SetNodeSettingAs",
+            "principal": "alice",
+            "key": "gateway.listen",
+            "value": "127.0.0.1:23605",
+            "expected": "127.0.0.1:23600"
+        })]
+    );
+}
+
 /// A reply that is no settings document is an error, never a default.
 #[test]
 fn ns2_a_node_settings_reply_with_no_gateway_is_an_error() {

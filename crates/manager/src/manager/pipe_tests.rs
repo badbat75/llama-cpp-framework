@@ -3077,3 +3077,43 @@ fn cm8_1_instance_row_carries_no_warning_key() {
 fn the_protocol_is_nine_with_the_node_setting_write() {
     assert_eq!(super::PROTOCOL, 9);
 }
+
+/// NS4b: `SetNodeSettingAs` is answered only to the bff's account: from any other
+/// caller the principal gate refuses before the action is asked, and a frame with
+/// no principal is a bad request.
+#[test]
+fn ns4b_set_node_setting_as_is_the_bffs_and_names_a_principal() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({
+            "method": "SetNodeSettingAs",
+            "principal": "alice",
+            "key": "gateway.listen",
+            "value": "",
+            "expected": ""
+        })]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized")],
+        "a caller that is not the bff vouches for nobody"
+    );
+    assert_eq!(asked(&c), vec![], "the action was never asked");
+    assert_eq!(calls(&c), vec![]);
+
+    let (result, replies) = serve(
+        &core(true),
+        bff(),
+        requests(&[json!({
+            "method": "SetNodeSettingAs",
+            "key": "gateway.listen",
+            "value": "",
+            "expected": ""
+        })]),
+    );
+    assert!(result.is_err(), "a bad request ends the stream: {result:?}");
+    assert_bad_request(&replies[0], "SetNodeSettingAs with no principal");
+}

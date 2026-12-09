@@ -1957,9 +1957,15 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let current = listen_line(&text, "Gateway").unwrap_or_default();
         // The value's address is judged first, whatever the file now holds: a
         // value the node gives elsewhere is the refusal, not a stale comparison.
-        // The file's own line and the empty value (the line's removal) judge
-        // nothing: the component holds the file's own address itself.
-        let new_addr = if value.is_empty() || value == current {
+        // The file's own line judges nothing: the component holds that address
+        // itself. The empty value removes the line and the default then
+        // applies, so the default is judged as any value (NS4b), and nothing
+        // is probed for it: the file's current line, if any, is the
+        // component's own.
+        let new_addr = if value.is_empty() {
+            judge_gateway_listen(&pai_core::gateway_cfg::DEFAULT_LISTEN.to_string())?;
+            None
+        } else if value == current {
             None
         } else {
             Some(judge_gateway_listen(value)?)

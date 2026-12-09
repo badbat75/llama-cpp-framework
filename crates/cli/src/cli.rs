@@ -51,6 +51,9 @@ pub enum Command {
     /// The gateway's API keys: create, list and delete them.
     #[command(subcommand)]
     Key(KeyCmd),
+    /// The framework's own settings of this node: shown and written.
+    #[command(subcommand)]
+    Node(NodeCmd),
 }
 
 /// The gateway's API keys (GW2c): the manager keeps them.
@@ -62,6 +65,44 @@ pub enum KeyCmd {
     List,
     /// Delete the key of `id`.
     Delete { id: String },
+}
+
+/// The framework's own settings (NS4b): the manager reads and writes them, the
+/// command line shows and writes them.
+#[derive(Subcommand, Debug)]
+pub enum NodeCmd {
+    /// Show the settings as the node uses them, and the gateway's state.
+    Show,
+    /// Write one setting; an empty value removes the file's line, the default
+    /// then applying.
+    Set {
+        /// The setting to write.
+        setting: NodeSetting,
+        /// The value to write.
+        value: String,
+    },
+}
+
+/// A setting `pai node set` writes (NS4b): the closed list of this slice, the
+/// command line's spelling of the manager's names (`gateway.listen`,
+/// `node.engine-ports`). `web-listen` (NS5) and `models-dir` (NS6) come with
+/// their slices.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeSetting {
+    /// The gateway's address (`gateway.ini`, `[Gateway] Listen`).
+    GatewayListen,
+    /// The instances' port range (`manager.ini`, `[Node] EnginePorts`).
+    EnginePorts,
+}
+
+impl NodeSetting {
+    /// The manager's name of the setting, the `key` `SetNodeSetting` takes.
+    fn key(self) -> &'static str {
+        match self {
+            NodeSetting::GatewayListen => "gateway.listen",
+            NodeSetting::EnginePorts => "node.engine-ports",
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -811,6 +852,7 @@ fn run_command(command: Command) -> Result<()> {
         Command::Bench(c) => run_bench(c),
         Command::Config(c) => run_config(c),
         Command::Key(c) => run_key(c),
+        Command::Node(c) => run_node(c),
         Command::Web => crate::web::run_web(),
     }
 }
@@ -849,6 +891,72 @@ fn run_key(c: KeyCmd) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// The `node` verbs (NS4b): the framework's own settings, the manager's.
+fn run_node(c: NodeCmd) -> Result<()> {
+    let b = server_control::backend();
+    match c {
+        NodeCmd::Show => run_node_show(b),
+        NodeCmd::Set { setting, value } => run_node_set(b, setting, value),
+    }
+}
+
+/// `pai node show`: each setting as the node uses it (the effective value, the
+/// file's value where no effective one is, `-` where there is none, and the
+/// file's refusal when the file's value is refused), then the gateway's
+/// installed, enabled and state, one line.
+fn run_node_show(b: &server_control::Backend) -> Result<()> {
+    let reply = b.node_settings().map_err(refused)?;
+    for row in &reply.settings {
+        let in_use = row
+            .effective
+            .as_deref()
+            .or(row.value.as_deref())
+            .unwrap_or("-");
+        let mut cells = vec![row.name.as_str(), in_use];
+        let reason = row.reason.as_ref().map(|r| reason_text(&r.key, &r.args));
+        if let Some(reason) = &reason {
+            cells.push(reason.as_str());
+        }
+        println!("{}", cells.join("  "));
+    }
+    let g = &reply.gateway;
+    let installed = if g.installed {
+        strings::t("node-gateway-installed")
+    } else {
+        strings::t("node-gateway-not-installed")
+    };
+    let enabled = if g.enabled {
+        strings::t("node-gateway-enabled")
+    } else {
+        strings::t("node-gateway-not-enabled")
+    };
+    println!(
+        "{}",
+        reason_text("node-show-gateway", &[installed, enabled, g.state.clone()])
+    );
+    Ok(())
+}
+
+/// `pai node set`: the setting's line is read first and sent as `expected`, so
+/// the manager refuses (`Changed`) a file that moved under the read; an unset
+/// line is the empty text. An empty value removes the line. The write is the
+/// command's only answer: no line on success, a refusal of the value as its
+/// `cli.toml` text.
+fn run_node_set(b: &server_control::Backend, setting: NodeSetting, value: String) -> Result<()> {
+    let key = setting.key();
+    let expected = b
+        .node_settings()
+        .map_err(refused)?
+        .settings
+        .into_iter()
+        .find(|row| row.name == key)
+        .and_then(|row| row.value)
+        .unwrap_or_default();
+    b.set_node_setting(key, &value, &expected)
+        .map_err(refused)?;
+    Ok(())
 }
 
 /// The `bench run` leg: turn the flags into a `sweep::Opts` and run it. Every

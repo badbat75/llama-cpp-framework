@@ -699,6 +699,14 @@ node-file-unreadable = "The file {0} cannot be read or is not valid."
 gateway-not-installed = "the gateway is not installed on this node"
 node-listen-unavailable = "{0} cannot be listened on: the address is busy or is not this machine's"
 node-setting-unknown = "There is no node setting named {0}."
+# `pai node show`'s gateway line (NS4b, ARCHITECTURE.md "What `pai` gets"): the
+# unit's three facts, {0} installed or not, {1} enabled or not, {2} the state
+# the manager named.
+node-show-gateway = "gateway: {0}, {1}, state {2}"
+node-gateway-installed = "installed"
+node-gateway-not-installed = "not installed"
+node-gateway-enabled = "enabled"
+node-gateway-not-enabled = "not enabled"
 
 # The projector of a model profile (ARCHITECTURE.md "(11) The projector and the draft from
 # the main model's repo", (b)): the value is the refused `mmproj-url` or the `mmproj` beside

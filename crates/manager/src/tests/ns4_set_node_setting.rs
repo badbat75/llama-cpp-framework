@@ -23,7 +23,8 @@ use crate::manager::service::fakes::{
     FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
 };
 use crate::manager::service::{
-    ActionLog, Caller, Component, ComponentControl, Manager, ManagerError, ServiceError, UnitState,
+    ActionLog, Caller, Component, ComponentControl, Manager, ManagerError, Principal, Requester,
+    ServiceError, UnitState,
 };
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -626,4 +627,144 @@ pub(crate) fn ns4_a_bad_engine_range_with_a_stale_expected_is_its_refusal_not_ch
         "a bad range is engine-ports-invalid, not Changed, got {answer:?}"
     );
     assert_eq!(read_system("manager.ini"), text, "nothing written");
+}
+
+// ── NS4b: the `As` form (a principal the bff vouches for) and the empty value ──
+
+/// The bff's account in these tests (the authority taking it for the bff).
+const BFF: &str = ":1.9";
+
+/// The bff calling for `principal`, the `As` form's requester.
+fn as_principal(principal: &str) -> Requester {
+    Requester {
+        caller: Caller(BFF.into()),
+        principal: Some(Principal(principal.into())),
+    }
+}
+
+/// NS4b 1a: the bff vouching for a `pai` member writes the setting; the action
+/// record names the principal and never the value.
+pub(crate) fn ns4b_a_bff_naming_a_member_writes_and_the_record_names_the_principal_phase() {
+    let _dir = fresh_root();
+    write_system("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23600\n");
+    let port = free_port();
+    let log = Log::default();
+    let authority = FakeAuthority::new(true).bff(&Caller(BFF.into()));
+    let m = mgr(authority, FakeComponents::inactive()).with_log(log.clone());
+    let new_value = format!("127.0.0.1:{port}");
+    let answer = m.set_node_setting(
+        &as_principal("alice"),
+        "gateway.listen",
+        &new_value,
+        "127.0.0.1:23600",
+    );
+    assert!(
+        answer.is_ok(),
+        "NS4b 1a: the bff's write for a member answers ok: {answer:?}"
+    );
+    assert_eq!(
+        read_system("gateway.ini"),
+        format!("[Gateway]\nListen = 127.0.0.1:{port}\n"),
+        "NS4b 1a: the one line is written"
+    );
+    let lines = log.0.lock().expect("log").clone();
+    assert!(
+        lines.iter().any(|l| l.contains("set_node_setting")
+            && l.contains("gateway.listen")
+            && l.contains("principal=\"alice\"")
+            && l.contains("outcome=ok")),
+        "NS4b 1a: one record names the principal: {lines:?}"
+    );
+    assert!(
+        !lines.join("\n").contains(&new_value),
+        "NS4b 1a: the record never holds the value: {lines:?}"
+    );
+}
+
+/// NS4b 1b: the bff vouching for a name outside `pai` is `NotAuthorized`, the file
+/// untouched and no unit asked.
+pub(crate) fn ns4b_a_bff_naming_a_non_member_is_refused_and_nothing_is_written_phase() {
+    let _dir = fresh_root();
+    let text = "[Gateway]\nListen = 127.0.0.1:23600\n";
+    write_system("gateway.ini", text);
+    let components = FakeComponents::inactive();
+    let authority = FakeAuthority::new(true).bff(&Caller(BFF.into()));
+    let m = mgr(authority, components.clone());
+    let answer = m.set_node_setting(
+        &as_principal("bob"),
+        "gateway.listen",
+        "127.0.0.1:23605",
+        "127.0.0.1:23600",
+    );
+    assert!(
+        matches!(answer, Err(ManagerError::NotAuthorized)),
+        "NS4b 1b: a name outside pai is NotAuthorized, got {answer:?}"
+    );
+    assert_eq!(read_system("gateway.ini"), text, "NS4b 1b: nothing written");
+    assert!(components.asked().is_empty(), "NS4b 1b: no unit asked");
+}
+
+/// NS4b 4: an empty `gateway.listen` removes the line, and the default it falls
+/// back to (127.0.0.1:23600) is judged first against the engines' range. The
+/// file's current line (24601) lies outside the range, so only the default can
+/// be the refusal: `node-port-in-engine-range` naming 23600, nothing written.
+pub(crate) fn ns4b_an_empty_gateway_listen_judges_the_default_port_against_the_engines_range_phase()
+{
+    let _dir = fresh_root();
+    let text = "[Gateway]\nListen = 127.0.0.1:24601\n";
+    write_system("gateway.ini", text);
+    seed_manager_ini("[Node]\nEnginePorts = 23600-23699\n");
+    let m = mgr(FakeAuthority::new(true), FakeComponents::inactive());
+    let answer = m.set_node_setting(
+        &Caller(DESKTOP.into()),
+        "gateway.listen",
+        "",
+        "127.0.0.1:24601",
+    );
+    let refusal = match &answer {
+        Err(ManagerError::Invalid(r)) => r.clone(),
+        other => panic!("NS4b 4: the default is judged and refused, got {other:?}"),
+    };
+    assert_eq!(
+        refusal.key, "node-port-in-engine-range",
+        "NS4b 4: the key names the range"
+    );
+    assert!(
+        refusal.values.iter().any(|v| v == "23600"),
+        "NS4b 4: the refusal names the default port: {:?}",
+        refusal.values
+    );
+    assert_eq!(read_system("gateway.ini"), text, "NS4b 4: nothing written");
+}
+
+/// NS4b 5: an empty `gateway.listen` removes the line without probing the default
+/// port: 127.0.0.1:23600 is held here by a listener, outside the engines' range and
+/// the web UI's port, and the save is Ok with the line gone. No bind of the default.
+pub(crate) fn ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line_phase() {
+    let _dir = fresh_root();
+    let held = match TcpListener::bind("127.0.0.1:23600") {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!("skipped: 127.0.0.1:23600 is taken on this host ({e})");
+            return;
+        }
+    };
+    write_system("gateway.ini", "[Gateway]\nListen = 127.0.0.1:23605\n");
+    let m = mgr(FakeAuthority::new(true), FakeComponents::inactive());
+    let answer = m.set_node_setting(
+        &Caller(DESKTOP.into()),
+        "gateway.listen",
+        "",
+        "127.0.0.1:23605",
+    );
+    assert!(
+        answer.is_ok(),
+        "NS4b 5: the removal is not probed, so a busy default is no refusal: {answer:?}"
+    );
+    assert!(
+        !read_system("gateway.ini").contains("Listen"),
+        "NS4b 5: the line is removed: {:?}",
+        read_system("gateway.ini")
+    );
+    drop(held);
 }

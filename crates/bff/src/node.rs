@@ -22,15 +22,26 @@
 //! walks the folder, so no engine starts.
 //!
 //! `GET /api/settings` (NS3, `fe/briefs/36-settings.md` section 2): the manager's
-//! `NodeSettings` passed through as [`pai_core::client::node_settings_json`]. A
-//! page read (the idle deadline moves) asked as the bff itself, on a read's
-//! bound.
+//! `NodeSettings` as [`pai_core::client::node_settings_json`] of the reply, each
+//! row carrying the `default` the node uses (brief 55 decision 3). A page read
+//! (the idle deadline moves) asked as the bff itself, on a read's bound.
+//!
+//! `PUT /api/settings/{setting}` (NS4b, `fe/briefs/55-network-saves.md` section
+//! 2): one setting written as the signed-in user, through the manager's
+//! `SetNodeSettingAs`, the value judged by the manager alone.
 
-use crate::session::Sessions;
+use crate::model_profiles::not_administrator;
+use crate::origin::body_refusal;
+use crate::server::{timeout_answer, WriteState};
+use crate::session::{self, Sessions};
 use crate::Connect;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
+use axum::extract::rejection::BytesRejection;
+use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
+use pai_core::client::ClientError;
+use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -149,10 +160,13 @@ fn gpu_row(gpu: &pai_core::vulkan::NodeGpu) -> serde_json::Value {
 /// the version files of `versions_dir` (`None`: the install ships none) beside
 /// the host's facts the manager answers as the signed-in user, and
 /// `GET /api/node/devices`, gated by `sessions` and asking the device list of
-/// the manager as the signed-in user.
+/// the manager as the signed-in user. The settings read `GET /api/settings`
+/// and the write `PUT /api/settings/{setting}` (NS4b), the write under the
+/// manager's write limit among them.
 pub(crate) fn routes(
     connect: Connect,
     timeout: std::time::Duration,
+    write_timeout: std::time::Duration,
     sessions: Arc<Sessions>,
     versions_dir: Option<PathBuf>,
 ) -> axum::Router {
@@ -177,6 +191,21 @@ pub(crate) fn routes(
             settings(connect, sessions, timeout, headers)
         }
     };
+    let settings_write = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(setting): Path<String>,
+              headers: HeaderMap,
+              body: Result<Bytes, BytesRejection>| {
+            settings_write(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                setting,
+                headers,
+                body,
+            )
+        }
+    };
     axum::Router::new()
         .route(
             "/api/node",
@@ -189,32 +218,191 @@ pub(crate) fn routes(
         .route("/api/node/devices", axum::routing::get(devices))
         .route("/api/node/model-files", axum::routing::get(model_files))
         .route("/api/settings", axum::routing::get(settings))
+        .route(
+            "/api/settings/{setting}",
+            axum::routing::put(settings_write),
+        )
 }
 
 /// The answer to `GET /api/settings`: 401 `session-required` with no live
 /// session, the manager not asked at all; the node's settings as the manager
-/// reads them, asked as the bff itself (`connect(None)`), in one blocking task
-/// under a read's bound. 503 `client-unavailable` when there is no manager or
-/// it answers past the bound, 502 `client-other` for anything else, with no
-/// detail.
+/// reads them ([`settings_json`] of the reply), asked as the bff itself
+/// (`connect(None)`), in one blocking task under a read's bound. 503
+/// `client-unavailable` when there is no manager or it answers past the bound,
+/// 502 `client-other` for anything else, with no detail.
 async fn settings(
     connect: Connect,
     sessions: Arc<Sessions>,
     timeout: std::time::Duration,
     headers: HeaderMap,
 ) -> Response<Body> {
-    use axum::response::IntoResponse;
     if sessions.current(&headers).is_none() {
         return crate::session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
     }
     let ask = tokio::task::spawn_blocking(move || connect(None)?.node_settings());
     match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok(reply))) => {
-            axum::Json(pai_core::client::node_settings_json(&reply)).into_response()
-        }
+        Ok(Ok(Ok(reply))) => axum::Json(settings_json(&reply)).into_response(),
         Ok(Ok(Err(failure))) => crate::manager_errors::manager_failure(failure, false),
         Ok(Err(_)) => crate::session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
         Err(_) => crate::session::error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
+    }
+}
+
+/// The document of `GET /api/settings`: [`pai_core::client::node_settings_json`]
+/// of the reply with each of the four rows carrying `default`, the text of the
+/// value the node uses when its file says nothing (brief 55 decision 3, NS4c.1):
+/// the pai-core constants the manager itself reads the rows from. A row the
+/// reply holds no keeps its shape, without the member.
+fn settings_json(reply: &pai_core::client::NodeSettingsReply) -> serde_json::Value {
+    let mut doc = pai_core::client::node_settings_json(reply);
+    let range = pai_core::node_config::DEFAULT_ENGINE_PORTS;
+    let defaults = [
+        ("web.listen", pai_core::bff_cfg::DEFAULT_LISTEN.to_string()),
+        (
+            "gateway.listen",
+            pai_core::gateway_cfg::DEFAULT_LISTEN.to_string(),
+        ),
+        (
+            "node.engine-ports",
+            format!("{}-{}", range.start(), range.end()),
+        ),
+        (
+            "node.models-dir",
+            pai_core::paths::default_models_dir().display().to_string(),
+        ),
+    ];
+    for (name, default) in defaults {
+        if let Some(row) = doc["settings"].get_mut(name) {
+            row["default"] = json!(default);
+        }
+    }
+    doc
+}
+
+/// `PUT /api/settings/{setting}` `{"value", "expected"}`, both strings
+/// (NS4b, brief 55 section 2): one setting written as the signed-in user, the
+/// manager judging the value alone and comparing `expected` with the file's
+/// line. 204 with no body once the manager wrote it. The session gates the
+/// write and is its principal (`connect(Some(user))`); a setting outside the
+/// four names `GET /api/settings` answers is the route's own 404
+/// `node-setting-unknown`, the manager not asked; a body the bff cannot read is
+/// 400 `settings-malformed` and the manager is not asked; the session check
+/// runs first, so with no session such a body is 401. A body over
+/// `origin::MAX_BODY` is the extractor's 413, answered before the manager is
+/// connected to. The write runs under the write's limit: a time limit answers
+/// 503 while the write was never handed over the manager and 504
+/// `client-timeout` once it was, the file's outcome unknown
+/// ([`settings_failure`]).
+async fn settings_write(
+    connect: Connect,
+    write_timeout: std::time::Duration,
+    sessions: Arc<Sessions>,
+    setting: String,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response<Body> {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "settings-malformed"),
+    };
+    let Some((value, expected)) = setting_pair(&headers, &body) else {
+        return session::error(StatusCode::BAD_REQUEST, "settings-malformed", &[]);
+    };
+    if pai_core::node_settings::Setting::from_name(&setting).is_none() {
+        return keyed(
+            StatusCode::NOT_FOUND,
+            "node-setting-unknown",
+            &[setting.as_str()],
+        );
+    }
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    // The write's name travels to the task; the failure mapping below names
+    // the same setting for the 422's `field`.
+    let written = setting.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        if !mine.may_write() {
+            return Ok(());
+        }
+        client.set_node_setting(&written, &value, &expected)?;
+        mine.landed();
+        Ok(())
+    });
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(()))) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(Err(failure))) => {
+            settings_failure(&sessions, &session, failure, state.sent(), &setting)
+        }
+        Err(_) => timeout_answer(state.timed_out(), StatusCode::NO_CONTENT.into_response()),
+        Ok(Err(_)) => session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The `{"value": <string>, "expected": <string>}` pair of a JSON body, or
+/// None: both keys, each of the JSON type. A body of any other shape (a key
+/// missing, a value that is not a string, a document that is not an object, no
+/// JSON) is None.
+fn setting_pair(headers: &HeaderMap, body: &[u8]) -> Option<(String, String)> {
+    let doc = session::json_body(headers, body)?;
+    let value = doc.get("value")?.as_str()?;
+    let expected = doc.get("expected")?.as_str()?;
+    Some((value.to_string(), expected.to_string()))
+}
+
+/// `{"key", "args"}` at `status`.
+fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response<Body> {
+    (status, axum::Json(json!({ "key": key, "args": args }))).into_response()
+}
+
+/// The answer to a settings write that failed (brief 55 section 2): the
+/// manager's refusal of the value is 422 with the check's key, its values and
+/// `field` the setting's name, and the session of the writer lives on (a
+/// refusal of a value is no refusal of the user); an address in use as
+/// `instances.rs` maps it, at 422; a stale `expected` (the manager's `Changed`)
+/// is 409 `node-setting-changed`; the service manager's refusal is 502
+/// `client-service-failed`, its message out of the body; the manager refusing
+/// the signed-in user is 403 `session-not-administrator` and the session ends;
+/// the rest the manager's failures ([`crate::manager_errors::manager_failure`],
+/// `write_asked` the shared state's word that the write was sent).
+fn settings_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+    write_asked: bool,
+    setting: &str,
+) -> Response<Body> {
+    match failure {
+        ClientError::Invalid(refusal) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            axum::Json(json!({
+                "key": refusal.key,
+                "args": refusal.values,
+                "field": setting,
+            })),
+        )
+            .into_response(),
+        ClientError::AddressInUse(holder) if holder == pai_core::bff_cfg::SERVICE_NAME => {
+            keyed(StatusCode::UNPROCESSABLE_ENTITY, "bff-port-in-use", &[])
+        }
+        ClientError::AddressInUse(holder) if holder == pai_core::gateway_cfg::SERVICE_NAME => {
+            keyed(StatusCode::UNPROCESSABLE_ENTITY, "gateway-port-in-use", &[])
+        }
+        ClientError::AddressInUse(instance) => keyed(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "address-in-use",
+            &[instance.as_str()],
+        ),
+        ClientError::Changed => keyed(StatusCode::CONFLICT, "node-setting-changed", &[]),
+        ClientError::NotAuthorized => not_administrator(sessions, session),
+        ClientError::Service(message) => {
+            crate::manager_errors::service_failed("node setting write", &message)
+        }
+        other => crate::manager_errors::manager_failure(other, write_asked),
     }
 }
 

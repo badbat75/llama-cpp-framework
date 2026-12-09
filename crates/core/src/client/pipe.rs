@@ -1203,13 +1203,16 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
     }
     fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {
         // NS4: one frame, the ok read leniently: the manager answers the unit,
-        // the call's outcome is the reply itself.
-        self.call(json!({
-            "method": "SetNodeSetting",
-            "key": key,
-            "value": value,
-            "expected": expected,
-        }))
+        // the call's outcome is the reply itself. The `As` form (NS4b) when
+        // this client acts for a principal.
+        self.call(self.guarded(
+            "SetNodeSetting",
+            &[
+                ("key", json!(key)),
+                ("value", json!(value)),
+                ("expected", json!(expected)),
+            ],
+        ))
         .map(|_| ())
     }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {

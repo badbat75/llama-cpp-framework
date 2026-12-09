@@ -1280,10 +1280,17 @@ impl ManagerClient for DbusClient {
         node_settings_of(&v).ok_or_else(node_settings_refused)
     }
     fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {
-        // NS4: `(sss)`, no `As` form in this slice: the call is the caller's
-        // own, and the reply's body is nothing to read.
-        self.call("SetNodeSetting", &(key, value, expected))
-            .map(|_| ())
+        // NS4: `(sss)`, and the `As` form (NS4b) when this client acts for a
+        // principal: the principal first, as every `As` verb. The reply's body
+        // is nothing to read.
+        match self.acting() {
+            Some(principal) => self
+                .call("SetNodeSettingAs", &(principal, key, value, expected))
+                .map(|_| ()),
+            None => self
+                .call("SetNodeSetting", &(key, value, expected))
+                .map(|_| ()),
+        }
     }
     fn delete_api_key(&self, id: &str) -> Result<(), ClientError> {
         match self.acting() {

@@ -474,6 +474,31 @@ impl Backend {
         }
     }
 
+    /// The framework's own settings as the manager reads them (NS4b): the four
+    /// settings and the gateway's facts. `Direct` has no manager, so each verb
+    /// answers that none is there.
+    pub fn node_settings(&self) -> Result<pai_core::client::NodeSettingsReply, ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.node_settings(),
+        }
+    }
+
+    /// Write one of the framework's own settings (NS4b): `expected` is the
+    /// value the caller read, and the manager answers `Changed` when the file
+    /// moved under it.
+    pub fn set_node_setting(
+        &self,
+        key: &str,
+        value: &str,
+        expected: &str,
+    ) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.set_node_setting(key, value, expected),
+        }
+    }
+
     /// The model profile verbs a caller asks of the manager (ARCHITECTURE.md
     /// "Instance profiles", IP7c). `Direct` has no manager and no instance
     /// profile pool, only the per-user files `model_profiles::save` writes, so

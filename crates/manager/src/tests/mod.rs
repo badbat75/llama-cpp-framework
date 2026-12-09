@@ -3493,3 +3493,63 @@ fn ia1_the_switched_instance_does_not_judge_its_own_old_address() {
         crate::tests::ia1_switch_address::ia1_the_switched_instance_does_not_judge_its_own_old_address_phase,
     );
 }
+
+// NS4b (ARCHITECTURE.md step 13f): the `As` form and the empty value's judgment, one isolated phase per test.
+#[test]
+fn ns4b_a_bff_naming_a_member_writes_and_the_record_names_the_principal() {
+    isolated(
+        "tests::ns4b_a_bff_naming_a_member_writes_and_the_record_names_the_principal",
+        crate::tests::ns4_set_node_setting::ns4b_a_bff_naming_a_member_writes_and_the_record_names_the_principal_phase,
+    );
+}
+
+#[test]
+fn ns4b_a_bff_naming_a_non_member_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns4b_a_bff_naming_a_non_member_is_refused_and_nothing_is_written",
+        crate::tests::ns4_set_node_setting::ns4b_a_bff_naming_a_non_member_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns4b_an_empty_gateway_listen_judges_the_default_port_against_the_engines_range() {
+    isolated(
+        "tests::ns4b_an_empty_gateway_listen_judges_the_default_port_against_the_engines_range",
+        crate::tests::ns4_set_node_setting::ns4b_an_empty_gateway_listen_judges_the_default_port_against_the_engines_range_phase,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn ns4b_the_pipe_client_as_form_writes_for_a_member_and_refuses_a_non_member() {
+    isolated(
+        "tests::ns4b_the_pipe_client_as_form_writes_for_a_member_and_refuses_a_non_member",
+        crate::tests::pipe_client::ns4b_the_pipe_client_as_form_writes_for_a_member_and_refuses_a_non_member,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns4b_the_dbus_client_as_form_writes_for_a_member() {
+    isolated(
+        "tests::ns4b_the_dbus_client_as_form_writes_for_a_member",
+        dbus_client::ns4b_the_dbus_client_as_form_writes_for_a_member,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized() {
+    isolated(
+        "tests::ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized",
+        dbus_client::ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized,
+    );
+}
+
+#[test]
+fn ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line() {
+    isolated(
+        "tests::ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line",
+        crate::tests::ns4_set_node_setting::ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line_phase,
+    );
+}

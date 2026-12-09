@@ -210,8 +210,9 @@ enum Request {
     /// The framework's own settings (NS2): no right asked, the gateway refused.
     NodeSettings,
     /// `key`, `value`, `expected`: writes one of the framework's own settings
-    /// (NS4), `expected` the value the caller read.
-    SetNodeSetting(String, String, String),
+    /// (NS4), `expected` the value the caller read. The `As` form (NS4b)
+    /// carries the principal the bff vouches for.
+    SetNodeSetting(String, String, String, Option<Principal>),
     /// `name`: creates a gateway key, answered once with its text (GW2b).
     CreateApiKey(String, Option<Principal>),
     /// Every gateway key's id, name, creator and creation time, never its hash.
@@ -669,8 +670,14 @@ impl Request {
             // The setting's write (NS4): the key, the new value and the value
             // the caller read.
             "SetNodeSetting" => {
-                Request::SetNodeSetting(arg("key")?, arg("value")?, arg("expected")?)
+                Request::SetNodeSetting(arg("key")?, arg("value")?, arg("expected")?, None)
             }
+            "SetNodeSettingAs" => Request::SetNodeSetting(
+                arg("key")?,
+                arg("value")?,
+                arg("expected")?,
+                principal().map(Some)?,
+            ),
             // The gateway keys (GW2b): guarded by `configure` on both forms.
             "CreateApiKey" => Request::CreateApiKey(arg("name")?, None),
             "CreateApiKeyAs" => Request::CreateApiKey(arg("name")?, principal().map(Some)?),
@@ -1322,8 +1329,9 @@ where
         Request::NodeSettings => manager
             .node_settings(caller)
             .map(|reply| pai_core::client::node_settings_json(&reply)),
-        // The setting's write (NS4): the caller's own call, no principal.
-        Request::SetNodeSetting(key, value, expected) => requester(caller, None)
+        // The setting's write (NS4): the caller's own call, or the `As` form
+        // (NS4b) the bff sends for a signed-in user.
+        Request::SetNodeSetting(key, value, expected, principal) => requester(caller, principal)
             .and_then(|who| manager.set_node_setting(&who, &key, &value, &expected))
             .map(|()| Value::Null),
         // The gateway keys (GW2b): the create answers the key text once, the list

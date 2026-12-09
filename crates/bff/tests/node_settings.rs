@@ -8,7 +8,8 @@
 //! - The read is a page read: `Sessions::current`, the idle deadline moves.
 //! - The manager is asked as the bff itself (`connect(None)`, no `As` form),
 //!   one call, `node_settings`.
-//! - 200 is `pai_core::client::node_settings_json` of the reply, as is.
+//! - 200 is `pai_core::client::node_settings_json` of the reply, each row
+//!   with the `default` the node uses (55 NS4c.1), as is.
 //! - No manager (or past the bound) is 503 `client-unavailable`; any other
 //!   failure 502 `client-other`, without the manager's words.
 
@@ -35,6 +36,24 @@ const DEADLINE: Duration = Duration::from_secs(5);
 const CLIENT: &str = "127.0.0.1:51003";
 const REVISION_KEY: [u8; 16] = [0; 16];
 const SHORT: Duration = Duration::from_secs(30 * 60 - 60);
+
+/// `node_settings_json` of the reply, each row carrying the `default` the bff
+/// adds from pai-core's constants (55 NS4c.1).
+fn with_defaults(mut doc: Value) -> Value {
+    let defaults = [
+        ("web.listen", pai_core::bff_cfg::DEFAULT_LISTEN.to_string()),
+        ("gateway.listen", "127.0.0.1:23600".to_string()),
+        ("node.engine-ports", "23620-23699".to_string()),
+        (
+            "node.models-dir",
+            pai_core::paths::default_models_dir().display().to_string(),
+        ),
+    ];
+    for (name, default) in defaults {
+        doc["settings"][name]["default"] = json!(default);
+    }
+    doc
+}
 const PAST: Duration = Duration::from_secs(30 * 60 + 1);
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -321,7 +340,7 @@ async fn settings_passes_the_managers_answer_through_as_the_bff() {
     let cookie = app.sign_in().await;
     let rep = app.settings(Some(&cookie)).await;
     assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
-    assert_eq!(rep.json(), node_settings_json(&reply()));
+    assert_eq!(rep.json(), with_defaults(node_settings_json(&reply())));
     // The fixture is not vacuous: values no default produces came through.
     assert_eq!(
         rep.json()["settings"]["node.engine-ports"]["reason"]["key"],
@@ -333,6 +352,28 @@ async fn settings_passes_the_managers_answer_through_as_the_bff() {
         *app.principals.lock().unwrap_or_else(|e| e.into_inner()),
         vec![None::<String>],
         "asked as the bff's own account, not as the user"
+    );
+}
+
+/// NS4c.1 (brief 55): each of the four rows carries `default`, the text of the
+/// default the node uses, from pai-core: a row the file leaves unset still
+/// shows what the node will use.
+#[tokio::test]
+async fn settings_rows_carry_the_default_the_node_uses() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let settings = &rep.json()["settings"];
+    assert_eq!(settings["gateway.listen"]["default"], "127.0.0.1:23600");
+    assert_eq!(settings["node.engine-ports"]["default"], "23620-23699");
+    assert_eq!(
+        settings["web.listen"]["default"],
+        pai_core::bff_cfg::DEFAULT_LISTEN.to_string()
+    );
+    assert_eq!(
+        settings["node.models-dir"]["default"],
+        pai_core::paths::default_models_dir().display().to_string()
     );
 }
 

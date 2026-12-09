@@ -5856,3 +5856,84 @@ fn the_dbus_client_reads_no_moment_when_no_card_has_a_reading() {
         "the reason crosses, and the reply's read moment is none"
     );
 }
+
+/// NS4b: the D-Bus client's `acting_for` writes `gateway.listen` as the bff's
+/// account vouching for a `pai` member (`SetNodeSettingAs`): the bus answers ok
+/// and the one line changes.
+#[cfg(target_os = "linux")]
+pub(crate) fn ns4b_the_dbus_client_as_form_writes_for_a_member() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    std::fs::write(&gateway, "[Gateway]\nListen = 127.0.0.1:23600\n").expect("seed gateway.ini");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind a loopback port")
+        .local_addr()
+        .expect("local addr")
+        .port();
+    // Polkit refuses the bff's own call: a plain `SetNodeSetting` from the bff
+    // would be refused, so only the `As` form can write.
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(false).bff(&Caller(":1.9".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client);
+    let value = format!("127.0.0.1:{port}");
+    let answer = on("set node setting as a member", &client, move |c| {
+        c.acting_for("alice")
+            .set_node_setting("gateway.listen", &value, "127.0.0.1:23600")
+    });
+    assert_eq!(
+        answer,
+        Ok(()),
+        "NS4b: the bus answers the bff's write as ok"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&gateway).expect("read gateway.ini"),
+        format!("[Gateway]\nListen = 127.0.0.1:{port}\n"),
+        "NS4b: the one line is written over the bus"
+    );
+}
+
+/// NS4b: the same `acting_for` call from a bus name that is not the bff's is
+/// `NotAuthorized` on the bus, and the file is untouched.
+#[cfg(target_os = "linux")]
+pub(crate) fn ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    let seeded = "[Gateway]\nListen = 127.0.0.1:23600\n";
+    std::fs::write(&gateway, seeded).expect("seed gateway.ini");
+    let (c, _) = auth_core(":1.9", crate::manager::service::fakes::FakePasswords::new());
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let answer = on(
+        "set node setting as a member from a desktop",
+        &client,
+        move |c| {
+            c.acting_for("alice").set_node_setting(
+                "gateway.listen",
+                "127.0.0.1:23605",
+                "127.0.0.1:23600",
+            )
+        },
+    );
+    assert_eq!(
+        answer,
+        Err(pai_core::client::ClientError::NotAuthorized),
+        "NS4b: a caller that is not the bff vouches for nobody"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&gateway).expect("read gateway.ini"),
+        seeded,
+        "NS4b: nothing written"
+    );
+}
