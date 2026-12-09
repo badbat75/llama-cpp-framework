@@ -599,11 +599,7 @@ mod live_memory {
         let m = tree_core(TreeNode { root });
         let answer = m.node_info(&for_user("alice")).expect("the read");
         assert_eq!(
-            answer
-                .gpus
-                .iter()
-                .map(|row| row.memory.clone())
-                .collect::<Vec<_>>(),
+            answer.gpus.iter().map(|row| row.memory).collect::<Vec<_>>(),
             vec![Err("memory-read-failed"), Err("memory-no-source")],
             "neither row has a reading"
         );

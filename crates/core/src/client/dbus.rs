@@ -101,7 +101,7 @@ use super::{
     ServerProfileInfo, TensorRow,
 };
 use crate::api_keys::{self, Key};
-use crate::host::OsInfo;
+use crate::host::{LiveMemory, OsInfo};
 use crate::linked_files::{LinkedFile, Outcome};
 use crate::vulkan::{status_of, Driver, NodeGpu, Status};
 use std::path::PathBuf;
@@ -345,15 +345,32 @@ fn error(e: zbus::Error) -> ClientError {
 
 /// The row of the node's GPU list (AN3, `ARCHITECTURE.md` "About and node
 /// info") as the client reads it: `(s pci, s vendor, s name, s driver,
-/// s version, b has_vulkan, s v_driver, s v_info)`. The bus has no null, so
-/// an absent text is the empty string, and the Vulkan pair travels only with
-/// its flag: an empty driver name is not no Vulkan device.
-type NodeGpuRow = (String, String, String, String, String, bool, String, String);
+/// s version, b has_vulkan, s v_driver, s v_info, s memory_reason,
+/// t total_mib, t used_mib)`. The bus has no null, so an absent text is the
+/// empty string, and the Vulkan pair travels only with its flag: an empty
+/// driver name is not no Vulkan device. The card's live VRAM (LM3) travels
+/// the same way: a reading is the empty reason with the two numbers, a
+/// reason is the key with both numbers 0.
+type NodeGpuRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    bool,
+    String,
+    String,
+    String,
+    u64,
+    u64,
+);
 
 /// The whole `NodeInfo` reply as the client reads it: `(s name, s version,
-/// s kernel, s vulkan, a(sssssbss) gpus)`, the kernel's rows first, then a
-/// Vulkan device no kernel row carries.
-type NodeInfoRow = (String, String, String, String, Vec<NodeGpuRow>);
+/// s kernel, s vulkan, a(sssssbssstt) gpus, t memory_read_at)`, the kernel's
+/// rows first, then a Vulkan device no kernel row carries, then the one
+/// moment the host's cards were read, `0` when no card carries a live
+/// reading (LM3).
+type NodeInfoRow = (String, String, String, String, Vec<NodeGpuRow>, u64);
 
 /// One row of `ModelFiles`' list (M3, `ARCHITECTURE.md`) as the client reads
 /// it: `(s path, t size, t shards, b has_category, s category)`. The bus has no
@@ -1266,14 +1283,16 @@ impl ManagerClient for DbusClient {
         .map(|_| ())
     }
     fn node_info(&self) -> Result<NodeInfoReply, ClientError> {
-        // `(s name, s version, s kernel, s vulkan, a(sssssbss) gpus)`: the
-        // three OS texts, the Vulkan word, the rows (AN3). The bus has no
-        // null: an empty text is a fact the host did not answer, the way the
-        // stream reads its `null`, and a row's Vulkan pair travels only with
-        // its flag. A word that is not one of the three is a manager of
-        // another protocol, read as `failed`, the way the child's parser
-        // reads a document with no contract word.
-        let (name, version, kernel, vulkan, rows): NodeInfoRow = match self.acting() {
+        // `(s name, s version, s kernel, s vulkan, a(sssssbssstt) gpus,
+        // t memory_read_at)`: the three OS texts, the Vulkan word, the rows
+        // (AN3) and the one moment the host's cards were read (LM3). The bus
+        // has no null: an empty text is a fact the host did not answer, the
+        // way the stream reads its `null`, and a row's Vulkan pair travels
+        // only with its flag. A word that is not one of the three is a
+        // manager of another protocol, read as `failed`, the way the child's
+        // parser reads a document with no contract word.
+        let (name, version, kernel, vulkan, rows, memory_read_at): NodeInfoRow = match self.acting()
+        {
             Some(principal) => body(self.call("NodeInfoAs", &(principal,))?)?,
             None => body(self.call("NodeInfo", &())?)?,
         };
@@ -1287,7 +1306,19 @@ impl ManagerClient for DbusClient {
             gpus: rows
                 .into_iter()
                 .map(
-                    |(pci, vendor, name, driver, version, has_vulkan, v_driver, v_info)| NodeGpu {
+                    |(
+                        pci,
+                        vendor,
+                        name,
+                        driver,
+                        version,
+                        has_vulkan,
+                        v_driver,
+                        v_info,
+                        memory_reason,
+                        total_mib,
+                        used_mib,
+                    )| NodeGpu {
                         pci: text(pci),
                         vendor: text(vendor),
                         name: text(name),
@@ -1297,17 +1328,24 @@ impl ManagerClient for DbusClient {
                             driver: text(v_driver),
                             info: text(v_info),
                         }),
-                        // The bus's row has no memory reading (the signature is
-                        // LM3's, ARCHITECTURE.md "Live GPU memory on the node
-                        // page" (2)): every row answers the key a card with no
-                        // source answers.
-                        memory: Err("memory-no-source"),
+                        // The card's live VRAM (LM3): the empty reason is the
+                        // reading, a key the contract names is its reason, and
+                        // a key it does not name reads as the generic failure,
+                        // the way an unknown Vulkan word reads as `failed`.
+                        memory: match memory_reason.as_str() {
+                            "" => Ok(LiveMemory {
+                                total_mib,
+                                used_mib,
+                            }),
+                            "memory-no-source" => Err("memory-no-source"),
+                            _ => Err("memory-read-failed"),
+                        },
                     },
                 )
                 .collect(),
-            // The reply's read moment travels with the reading on the same
-            // signature: none for now.
-            memory_read_at: None,
+            // The reply's one read moment (LM3): the bus's `0` is no moment,
+            // never the clock.
+            memory_read_at: (memory_read_at != 0).then_some(memory_read_at),
         })
     }
     fn models_dir(&self) -> Result<String, ClientError> {

@@ -279,18 +279,33 @@ fn model_info_row(reply: pai_core::client::ModelInfoReply) -> ModelInfoRow {
 }
 
 /// One row of `NodeInfo`'s GPU list, as the bus answers it: `(s pci, s vendor,
-/// s name, s driver, s version, b has_vulkan, s v_driver, s v_info)`, the list
-/// `a(sssssbss)`. The bus has no null, so every text the host did not answer
-/// is the empty string, and the Vulkan pair carries its own flag, the way
-/// `ModelInfoRow` flags its facts: an empty driver name is not no Vulkan
-/// device.
-type NodeGpuRow = (String, String, String, String, String, bool, String, String);
+/// s name, s driver, s version, b has_vulkan, s v_driver, s v_info,
+/// s memory_reason, t total_mib, t used_mib)`, the list `a(sssssbssstt)`. The
+/// bus has no null, so every text the host did not answer is the empty string,
+/// and the Vulkan pair carries its own flag, the way `ModelInfoRow` flags its
+/// facts: an empty driver name is not no Vulkan device. The card's live VRAM
+/// (LM3) travels the same way: a reading is the empty reason with the two
+/// numbers, a reason is the key with both numbers 0.
+type NodeGpuRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    bool,
+    String,
+    String,
+    String,
+    u64,
+    u64,
+);
 
 /// The `NodeInfo` reply as the bus answers it: `(s name, s version, s kernel,
-/// s vulkan, a(sssssbss) gpus)`: the three OS texts, the Vulkan word (`ok`,
-/// `none` or `failed`), then the rows in the manager's order, kernel rows
-/// first.
-type NodeInfoRow = (String, String, String, String, Vec<NodeGpuRow>);
+/// s vulkan, a(sssssbssstt) gpus, t memory_read_at)`: the three OS texts, the
+/// Vulkan word (`ok`, `none` or `failed`), then the rows in the manager's
+/// order, kernel rows first, then the one moment the host's cards were read
+/// (LM3), `0` when no card carries a live reading.
+type NodeInfoRow = (String, String, String, String, Vec<NodeGpuRow>, u64);
 
 fn node_info_row(info: pai_core::client::NodeInfoReply) -> NodeInfoRow {
     (
@@ -311,6 +326,13 @@ fn node_info_row(info: pai_core::client::NodeInfoReply) -> NodeInfoRow {
                     ),
                     None => (false, String::new(), String::new()),
                 };
+                // The card's live VRAM (LM3) travels the way the pair does:
+                // a reading is the empty reason with the two numbers, a
+                // reason is the key with both numbers 0.
+                let (memory_reason, total_mib, used_mib) = match g.memory {
+                    Ok(m) => (String::new(), m.total_mib, m.used_mib),
+                    Err(reason) => (reason.to_string(), 0, 0),
+                };
                 (
                     g.pci.unwrap_or_default(),
                     g.vendor.unwrap_or_default(),
@@ -320,9 +342,13 @@ fn node_info_row(info: pai_core::client::NodeInfoReply) -> NodeInfoRow {
                     has_vulkan,
                     driver,
                     v_info,
+                    memory_reason,
+                    total_mib,
+                    used_mib,
                 )
             })
             .collect(),
+        info.memory_read_at.unwrap_or_default(),
     )
 }
 
@@ -873,13 +899,14 @@ where
     }
 
     /// `NodeInfo`: the node's own info, `(s name, s version, s kernel,
-    /// s vulkan, a(sssssbss) gpus)` (AN3, ARCHITECTURE.md "About and node
-    /// info"): the three OS texts, the word the node's Vulkan read answered,
-    /// and one row per GPU with the kernel's driver and the Vulkan one joined
-    /// onto it, kernel rows first. `control` asked of polkit WITHOUT
-    /// interaction, as `Devices` asks it: the read may spawn the Vulkan child,
-    /// and a node's drivers are worth no challenge over the caller's own
-    /// session.
+    /// s vulkan, a(sssssbssstt) gpus, t memory_read_at)` (AN3,
+    /// ARCHITECTURE.md "About and node info"): the three OS texts, the word
+    /// the node's Vulkan read answered, one row per GPU with the kernel's
+    /// driver and the Vulkan one joined onto it, kernel rows first, and the
+    /// one moment the host's cards were read, `0` when none was (LM3).
+    /// `control` asked of polkit WITHOUT interaction, as `Devices` asks it:
+    /// the read may spawn the Vulkan child, and a node's drivers are worth no
+    /// challenge over the caller's own session.
     async fn node_info(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,

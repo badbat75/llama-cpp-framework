@@ -51,8 +51,11 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// pair `LinkedFiles` and `DeleteModelProfileWithFiles`, each with its `As`
 /// form; 7 carries the CM6m changes, the `Downloads` rows naming the profile
 /// and the repository the job asked and `ModelOrigin` with its `As` form, the
-/// origin row of a model profile's model file.
-pub const PROTOCOL: u32 = 7;
+/// origin row of a model profile's model file; 8 carries the LM3 changes, the
+/// node read's live GPU memory: the GPU rows' `memory` and `memory_reason`
+/// and the reply's `memory_read_at` (ARCHITECTURE.md "Live GPU memory on the
+/// node page").
+pub const PROTOCOL: u32 = 8;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -1213,10 +1216,15 @@ where
             }),
         // The node's own info, the document of the design: `os` its three
         // texts, `vulkan` the word the child answered, `gpus` one row per GPU
-        // with the kernel's driver and the Vulkan one joined onto it. Every
+        // with the kernel's driver and the Vulkan one joined onto it, and
+        // `memory_read_at` the one moment the host's cards were read. Every
         // text is a string or null, and the serializer writes every key: a
         // fact the host did not answer is `null`, and the row's `vulkan` is
-        // the pair or null, never a pair of nothing.
+        // the pair or null, never a pair of nothing. Each row carries the
+        // card's live VRAM (LM3, ARCHITECTURE.md "Live GPU memory on the node
+        // page"): `memory` the `{total_mib, used_mib}` of a card that read,
+        // `memory_reason` the key of one that did not, and exactly one of the
+        // two is null on every row.
         Request::NodeInfo(principal) => requester(caller, principal)
             .and_then(|who| manager.node_info(&who))
             .map(|reply| {
@@ -1240,8 +1248,14 @@ where
                                 "driver": d.driver,
                                 "info": d.info,
                             })),
+                            "memory": g.memory.as_ref().ok().map(|m| json!({
+                                "total_mib": m.total_mib,
+                                "used_mib": m.used_mib,
+                            })),
+                            "memory_reason": g.memory.as_ref().err().copied(),
                         }))
                         .collect::<Vec<_>>(),
+                    "memory_read_at": reply.memory_read_at,
                 })
             }),
         // The node's one models folder, the document of the design: `dir` the

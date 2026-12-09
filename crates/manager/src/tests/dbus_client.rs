@@ -1281,7 +1281,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 7,
+            protocol: 8,
         })),
         "the version this manager answers"
     );
@@ -2257,8 +2257,17 @@ fn node_document() -> pai_core::client::NodeInfoReply {
 /// account over the fake accounts (alice a member of `pai`, bob not), and
 /// polkit allowing the quiet check as `quiet`.
 fn node_info_core(bff: &str, quiet: bool) -> (Arc<Core>, Arc<std::sync::Mutex<Vec<String>>>) {
+    node_info_core_of(node_facts(), bff, quiet)
+}
+
+/// [`node_info_core`] over the seam `seam`, for a test that sets a card's memory
+/// (LM3).
+fn node_info_core_of(
+    seam: crate::manager::service::fakes::FakeNodeFacts,
+    bff: &str,
+    quiet: bool,
+) -> (Arc<Core>, Arc<std::sync::Mutex<Vec<String>>>) {
     use crate::manager::service::fakes::{FakeGroup, FakePasswords};
-    let seam = node_facts();
     let asked = seam.asked.clone();
     let core = Manager::new(
         FakeService::new(),
@@ -5759,4 +5768,63 @@ pub(crate) fn cm8_1_bus_has_no_instance_warnings() {
         }
         Ok(_) => panic!("CM8 1: the bus still answers `InstanceWarnings`"),
     }
+}
+
+// ── Live GPU memory over the bus (LM3, ARCHITECTURE.md "Live GPU memory on the
+// node page", (2)) ─────────────────────────────────────────────────────────
+
+/// LM3: a card's reading crosses the bus as its total and used MiB under the
+/// empty reason, the card with a reason crosses as its key with both numbers
+/// 0, and the reply's read moment crosses as `t`. The client hands back the
+/// same values: a round trip of a reading and of a reason in one answer.
+#[test]
+fn the_dbus_client_reads_a_live_reading_and_a_reason() {
+    let bff = ":1.9";
+    let mut seam = node_facts();
+    seam.rows[0].memory = Ok(pai_core::host::LiveMemory {
+        total_mib: 32 * 1024,
+        used_mib: 1024,
+    });
+    let (c, _asked) = node_info_core_of(seam, bff, true);
+    let (_server, client) = connect(&c, Some(bff));
+    let client = Arc::new(client);
+    let got = on("node info", &client, |c| c.node_info()).expect("the node's info");
+    assert_eq!(
+        got.gpus[0].memory,
+        Ok(pai_core::host::LiveMemory {
+            total_mib: 32 * 1024,
+            used_mib: 1024,
+        }),
+        "the amdgpu card's reading crosses the wire"
+    );
+    let at = got.memory_read_at.expect("a card was read, so a moment");
+    let mut want = node_document();
+    want.gpus[0].memory = Ok(pai_core::host::LiveMemory {
+        total_mib: 32 * 1024,
+        used_mib: 1024,
+    });
+    want.memory_read_at = Some(at);
+    assert_eq!(
+        got, want,
+        "the amdgpu card's reading and the read moment; the nvidia card keeps its reason"
+    );
+}
+
+/// LM3: an answer with no card reading carries no read moment: the bus's `0`
+/// reads back as `None`, never as the clock, and the card's reason crosses.
+#[test]
+fn the_dbus_client_reads_no_moment_when_no_card_has_a_reading() {
+    let bff = ":1.9";
+    let mut seam = node_facts();
+    seam.rows[0].memory = Err("memory-read-failed");
+    let (c, _asked) = node_info_core_of(seam, bff, true);
+    let (_server, client) = connect(&c, Some(bff));
+    let client = Arc::new(client);
+    let mut want = node_document();
+    want.gpus[0].memory = Err("memory-read-failed");
+    assert_eq!(
+        on("node info", &client, |c| c.node_info()),
+        Ok(want),
+        "the reason crosses, and the reply's read moment is none"
+    );
 }

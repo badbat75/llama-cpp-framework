@@ -1,24 +1,5 @@
-use super::{DeviceRow, InstanceRow};
+use super::{DeviceRow, InstanceRow, NodeGpuRow, NodeInfoRow};
 use zbus::zvariant::Type;
-
-/// The row of the node's GPU list (AN3, `ARCHITECTURE.md` "About and node
-/// info"), as the client reads it: `pci` (the bus id to join the Vulkan
-/// device onto, empty when the row is a Vulkan device no kernel row
-/// carries), `vendor` (the 4 hex digits), the product `name`, the kernel
-/// `driver` and its `version`, then the Vulkan pair: `has_vulkan`, its
-/// `driver` and its `info`.
-///
-/// The bus has no null, so an absent text is the empty string and the
-/// Vulkan pair carries its own flag, the way `ModelInfoRow` says which
-/// half of its reply is there: a driver name the host did not answer is
-/// `""` on the bus and `None` in the reply, and `has_vulkan` false answers
-/// the pair empty, never a row with a Vulkan driver of nothing.
-type NodeGpuRow = (String, String, String, String, String, bool, String, String);
-
-/// The whole document: `os` name, version and kernel, the `vulkan` word
-/// (`ok`, `none` or `failed`), then the rows. The kernel is the host's own
-/// `uname(2)`, so it travels as text like the other two.
-type NodeInfoRow = (String, String, String, String, Vec<NodeGpuRow>);
 
 /// The row `Instances` answers, as the client reads it: one D-Bus struct
 /// `(s id, s engine, s server_profile, q port, as profile_tags,
@@ -82,8 +63,8 @@ fn the_devices_reply_is_the_list_with_the_inventory() {
 fn the_node_gpu_row_is_the_struct_of_the_wire() {
     assert_eq!(
         <NodeGpuRow as Type>::SIGNATURE.to_string(),
-        "(sssssbss)",
-        "the five texts, the Vulkan flag, the Vulkan driver and its info"
+        "(sssssbssstt)",
+        "the five texts, the Vulkan flag, the Vulkan driver and its info, then the memory reason and the total and used MiB (LM3)"
     );
 }
 
@@ -94,7 +75,7 @@ fn the_node_gpu_row_is_the_struct_of_the_wire() {
 fn the_node_info_reply_is_the_document_of_the_wire() {
     assert_eq!(
         <NodeInfoRow as Type>::SIGNATURE.to_string(),
-        "(ssssa(sssssbss))",
-        "the OS, the Vulkan word, the GPU rows"
+        "(ssssa(sssssbssstt)t)",
+        "the OS, the Vulkan word, the GPU rows, then the read moment (LM3)"
     );
 }
