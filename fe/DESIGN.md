@@ -75,7 +75,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its name, its tags (filtered, brief 31), engine and the instance profiles that use it (IP5: no on/off any more); above it the Download panel of a Hugging Face create (brief 48: the manager downloads, then creates the profile); the model profile editor, its head showing where its model was downloaded from (brief 48 D) (the name with its pencil, brief 28), hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
 | Nodes > *host* (the node's name is the link, its instances under it, brief 34) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node (`h1` its name, else "This node"): host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`). After the host list, the section **Hugging Face account** (`GET /api/hf/account`, its own read; left out of Copy this page): the node's one account, shared by its administrators, with Connect (a device code: the **Waiting panel**, three numbered steps, the code as text with Copy, the time left in whole minutes; its read polled every 5 s and at the tab's return, never moving the focus but when it removes the focused control) and Disconnect | administrator | AN5 (`fe/briefs/18-about-node-info.md`); E1, E2 (`fe/briefs/33-hf-account.md`); NL (`fe/briefs/34-node-link.md`) |
 | About (last entry, alone in its list) | `#/about` | The web service's machine: the framework's version and the operating system with its version (`GET /api/version`) | administrator | 13; AN5 (`fe/briefs/18-about-node-info.md`) |
-| Downloads | `#/downloads` | Hugging Face search, candidates, running downloads | administrator | later, **open** (below) |
+| Downloads | none | No page of its own (brief 48, choice 1: one job at a time does not earn a nav entry): the Hugging Face search is the create form's dialog (brief 38), the running download the Models list's Download panel (CM7b) | administrator | brief 48 |
 | Benchmarks | `#/benchmarks` | Run a benchmark, saved runs, reports | administrator | later, **open** (below) |
 | Results | `#/results` | The benchmark portal: published campaigns from `bench.db`, read-only | anyone (to decide) | later |
 | Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
@@ -482,8 +482,8 @@ Each is one React component, reused by every page.
     button has no border or fill, the heading's font, full width, at least 32 px high. The intro
     stays outside the body, so the closed card still says why it reads only; the body is `hidden`
     when closed (out of the tab order and the accessibility tree) and holds nothing focusable,
-    except the Assets card's model source picker (brief 22, 22E), which a page check or refusal on
-    `model`, `hf-repo` or `hf-file` opens the card for, as a jump does.
+    except the Assets card's file pickers (brief 22, 22E; files only since brief 49), which a page
+    check or refusal on `model` opens the card for, as a jump does.
     Closed on every arrival, no storage; Save and Discard leave it as it is; a jump to it opens it
     in the same commit as the list's close. **Since brief 23 (K1, K2), every card of the three long
     forms** (the model profile page's 8, the instance profile entry page's 8 and the server profile
@@ -842,10 +842,11 @@ Each is one React component, reused by every page.
   control. The bar's alert (still `role="alert"`, but in the normal text colour with no "Not saved:",
 since the edits are kept) names the clashing fields; the first one takes the focus. A field over
   several keys (GPUs: `device` and `tensor-split`) clashes, and is taken back, as one. Each file
-  picker is such a field (the main model's file, its Hugging Face repo, MMProj, Draft model: brief
-  40): its one line sits at the end of the checked choice's controls, the value written as
+  picker is such a field (the Model file, MMProj, Draft model: brief 40; a clash on `hf-repo` or
+  `hf-file` shows under the Model file, brief 49): its one line sits at the end of the checked choice's controls, the value written as
   `key = value` for each of the picker's keys the file holds (the model file alone keeps the bare
-  path), and the button puts the whole picker back and focuses its checked radio.
+  path), and the button puts the whole picker back and focuses its checked radio (the Model file: its
+  combobox).
 - **Copy this page** (brief 17 U17f, About and the node's page): one secondary button with the `copy` icon
   writes the facts the page shows as plain text, one per line, and says "Copied." in a `role="status"`
   that is in the page as long as the button. The web UI is served over plain HTTP, where
@@ -956,48 +957,43 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   words each runs in a row and wraps (Start from). A list the visitor picks from by scanning (the
   quants, and a picker's three source choices, brief 39) puts one label per line, `--space-2` apart ("22C2 review A1"). Each label is at least
   24 px high ([2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum)).
-- **Model source picker** (`ModelSource`, brief 22: the New model profile form and the Assets card):
-  a `fieldset` of radios, "A model file" and "A Hugging Face repo" (the create form adds "A copy of
-  another model profile"), then only the checked choice's controls; switching keeps each choice's
-  text and moves no focus ([3.2.2](https://www.w3.org/TR/WCAG22/#on-input)). The model file is the
-  tag suggestions' APG combobox (list in the flow, no automatic selection) over the models folder,
-  at most 50 options and a polite status line for the count, the loading, the empty or unreadable
-  folder. The repo is a text field and a "Show quants" button (never a fetch per keystroke) that
-  lists the repo's files as a radio group. Only a listed item is a new value (user, 2026-11-23):
-  typing filters or names the repo, never stands as the value; a saved value the lists cannot show
-  is kept, with a line saying so, and saved unchanged until a pick replaces it; a list that fails
-  says why and offers to read again.
-  Every model file field is this picker, of a kind (brief 38): `model`, `mmproj` (projector: files
-  holding `mmproj`, no Hugging Face choice, its file choice reading "A projector file") and `draft`
-  (draft model); the two optional kinds start with a **None** choice. While the main model is a
-  Hugging Face repo, both optional kinds add **From the model's repo** right after None, and None
-  then means none (`no-mmproj = true` for the projector). That choice shows a **Repo file** list
-  (a `.field` fieldset as the quants: legend in the label column, one radio per line) of the main
-  repo's files, read once for both pickers from the listing (no search): the projector's
-  `projectors`; the draft's `drafters` only. The draft offers drafters and nothing else, on every
-  choice (brief 46, user 2026-12-06): the repo's `drafters`, the folder's files named as llama.cpp
-  names a drafter (`mtp-`, `dflash-`, `dspark-`, `eagle3-`, the manager's `drafter_kind`), no Show
-  every .gguf file; each pick writes its `draft-<kind>` into `spec-type`. A saved plain draft model is
-  kept, checked where it was picked (a kept row at the end of a list), with a line saying it is no
-  drafter and still loads. A kept row speaks the Quant list's words (`Model: <tag>, <size>`); a fixed mark
-  after a comma ("llama.cpp's default") keeps its words together with a no-break space. The file llama.cpp would pair by itself carries
-  "llama.cpp's default", and a profile with no key checks it, so the page shows what loads today.
-  A pick is written explicitly (`mmproj-url`; `hf-repo-draft` with `model-draft` and `spec-type`), so
-  the engine guesses nothing (brief 40, defect 19c). A line inside a picker (kept, empty, failed)
-  sits in the control column, never across the label column, and a line right after a radio group
-  starts `--space-4` below its last label, so it does not read as one more choice (the labels are
-  `--space-2` apart). Pickers stacked in one card are
+- **Model source picker** (`ModelSource`, brief 22): on the New model profile form, a `fieldset` of
+  radios, "A model file", "A Hugging Face repo" and "A copy of another model profile", then only the
+  checked choice's controls; switching keeps each choice's text and moves no focus
+  ([3.2.2](https://www.w3.org/TR/WCAG22/#on-input)). The model file is the tag suggestions' APG
+  combobox (list in the flow, no automatic selection) over the models folder, at most 50 options and a
+  polite status line for the count, the loading, the empty or unreadable folder. The repo is a text
+  field and a "Show quants" button (never a fetch per keystroke) that lists the repo's files as a
+  radio group, the row llama.cpp loads by itself marked "llama.cpp's default" after a comma, its
+  words kept together with a no-break space; Create then starts a download (brief 48 A). Only a listed item is a new value (user,
+  2026-11-23): typing filters or names the repo, never stands as the value; a saved value the lists
+  cannot show is kept, with a line saying so, and saved unchanged until a pick replaces it; a list
+  that fails says why and offers to read again.
+  **The model profile page picks files only** (brief 49, user 2026-12-08: model profiles name files,
+  downloads start from the create): the Assets card's first box is the Model file field alone, no
+  radio group and no legend (one choice is no question); the projector (`mmproj`: files holding
+  `mmproj`, its file choice reading "A projector file") and the draft (drafter files only, named as
+  llama.cpp names a drafter: `mtp-`, `dflash-`, `dspark-`, `eagle3-`, the manager's `drafter_kind`,
+  brief 46) are optional pickers of two radios, **None** and the file choice. A drafter pick writes
+  its `draft-<kind>` into `spec-type`. A saved plain draft model is kept, checked under the file
+  choice, with a line saying it is no drafter and still loads. The page reads nothing from Hugging
+  Face. A profile that still names a download key (`hf-repo`, `mmproj-url`, `hf-repo-draft`: a hand
+  edit, since the manager refuses them on every write, CM4) says so in one line per picker, the key
+  written as `key = value`, and its next save drops the key; a held `hf-repo` makes the Model file
+  required at Save.
+  A line inside a picker (kept, dropped, failed) sits in the control column, never across the label
+  column, and a line right after a radio group starts `--space-4` below its last label, so it does not
+  read as one more choice (the labels are `--space-2` apart). Pickers stacked in one card are
   `--space-5` apart, from one picker's last line to the next one's legend: a status line with no text
   takes no margin there (still rendered, so it keeps announcing). Each stacked picker is one box
   (`div.source-picker`: its radios, fields, status and alert) that carries the changed bar, so the bar
-  runs beside the whole picker; the changed text stays in the radio fieldset's description. In the
-  label column its legend sits on the first radio line (the radio row padded to `--control-h`). A
-  control names what it holds and the legend the question: `Model` over `Model file`, `MMProj` over
-  `MMProj file`, `Draft model` over `Model file` and `Hugging Face repo`, whose names add `Draft model`
-  in a visually hidden span (brief 39). Show quants and Search sit `--space-2` under the repo field, as
-  Browse under the combobox. Each file choice has **Browse** after its combobox and each Hugging Face choice
-  **Search Hugging Face** after Show quants, opening a wide Dialog; a choice there fills the field as
-  the manual path would, with no second request.
+  runs beside the whole picker; the changed text is in the description of the radio fieldset, or of
+  the Model file combobox. In the label column a legend sits on the first radio line (the radio row
+  padded to `--control-h`). A control names what it holds and the legend the question: `MMProj` over
+  `MMProj file`, `Draft model` over `Model file`, whose name adds `Draft model` in a visually hidden
+  span (brief 39). Each file choice has **Browse** `--space-2` under its combobox, and the create
+  form's Hugging Face choice **Search Hugging Face** after Show quants, each opening a wide Dialog; a
+  choice there fills the field as the manual path would, with no second request.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
