@@ -28,7 +28,7 @@ import { Icon } from './Icon.tsx'
 import { addressOf } from './instanceAddress.ts'
 import { InstanceAddress } from './InstanceAddress.tsx'
 import { instanceProfileHref } from './route.ts'
-import { type Reason, unfitText, warningText } from './unfit.ts'
+import { unfitText } from './unfit.ts'
 import { InstanceProfileSection } from './InstanceProfileSection.tsx'
 import {
   errorText,
@@ -461,15 +461,6 @@ export default function InstancePage({
                   </span>
                 </p>
               )}
-              {/* The download warning (briefs 44 and 45): the page's own
-                  sentence after the reason when there is one, no link, and the
-                  run buttons stay as they are. */}
-              {instance.warning !== null && (
-                <p className="notice download-warning">
-                  <Icon name="triangle-alert" />
-                  <span>{warningWords(instance.warning, nameIn)}</span>
-                </p>
-              )}
               <RunButtons
                 state={instance.state}
                 busy={busy}
@@ -612,40 +603,6 @@ export default function InstancePage({
       )}
     </>
   )
-}
-
-/** The words of the page's download warning (brief 45, 45.2 and 45.3): a
- * `models-dir-not-writable` warning with its four args shows the page's own
- * sentence, the folder alone in a nested `span.mono`. The raw template is split
- * on its placeholders before filling, so a profile name holding `{2}` is not
- * read as one. A key the page does not know, or fewer than 4 args, keeps brief
- * 44's sentence (44.5), with no `.mono`. */
-function warningWords(
-  warning: Reason,
-  nameOf: (id: string) => string,
-): ReactNode {
-  if (warning.key !== 'models-dir-not-writable' || warning.args.length < 4)
-    return warningText(warning, nameOf)
-  const args = warning.args
-  const fill = (part: string): string =>
-    part.replace(/\{(\d+)\}/g, (whole, n: string) => args[Number(n)] ?? whole)
-  // The words around the folder's placeholder become one text node each, the
-  // folder alone the element between them.
-  let prefix = ''
-  let suffix = ''
-  let folder = false
-  for (const part of t('download-warning-instance-page').split(/(\{\d+\})/)) {
-    if (part === '{2}') folder = true
-    else if (folder) suffix += fill(part)
-    else prefix += fill(part)
-  }
-  return [
-    prefix,
-    <span className="mono" key="folder">
-      {args[2]}
-    </span>,
-    suffix,
-  ]
 }
 
 /** The Address line of the header (23 A4.1, A4.2): a link in a new tab and the

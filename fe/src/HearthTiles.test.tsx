@@ -384,9 +384,6 @@ test('H6a.4 with H6b.5: the three table-header keys are gone, only the two boot 
     // brief 30 N1.3 names `unfit-tile`: the notice of an unfit tile, a word the
     // user reads, so only that key may carry the word.
     if (key === 'unfit-tile') continue
-    // brief 44 (DW6) names `download-warning-tile`: the notice of a tile whose
-    // model download will fail, a word the user reads, so it may carry the word.
-    if (key === 'download-warning-tile') continue
     const name = key.toLowerCase()
     expect(name, key).not.toContain('tile')
     expect(name, key).not.toContain('badge')

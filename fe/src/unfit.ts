@@ -2,9 +2,6 @@
 // sections 0 to 3): the manager's `{key, args}` of an item whose `converged` is
 // false, the rows a write answers (`notConverged`), and the words they show. The
 // instance a reason names is shown by its name, never by its id (N1.4, N2.10).
-// The same `{key, args}` shape and the same words machinery serve the download
-// warning of brief 44 (fe/briefs/44-download-warning.md): `warningText` beside
-// `unfitText`, the key in the table below.
 import { isRecord } from './api.ts'
 import { t } from './strings.ts'
 
@@ -95,14 +92,4 @@ export function unfitText(
 ): string {
   if (reason === null) return t('unfit-instance', '').trim()
   return t('unfit-instance', reasonWords(reason, nameOf)).trim()
-}
-
-/** The sentence an instance with a download warning shows (44 44.4): the
- * warning's words fill `{0}`, the instance it names shown by `nameOf`, as in
- * `unfitText`. */
-export function warningText(
-  warning: Reason,
-  nameOf: (id: string) => string,
-): string {
-  return t('download-warning-instance', reasonWords(warning, nameOf))
 }

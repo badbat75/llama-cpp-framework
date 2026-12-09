@@ -864,16 +864,14 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   beside it, never under it; a word longer than the text column breaks (`overflow-wrap: anywhere`,
   brief 10 R1.2). Since every child is a flex item, a Notice holds the icon and ONE run
   of text: a link, `strong` or button inside it would break the inline flow, so such text goes in a
-  `span` (all four Notices of 2026-11-19 hold plain text only). Inside that one span, a path may sit
-  in a nested inline `span.mono` (the instance page's download warning, brief 45): it stays in the
-  text's flow and inherits the Notice's `overflow-wrap: anywhere`.
+  `span` (all four Notices of 2026-11-19 hold plain text only).
   A Notice may also follow a Value list, saying why a value read from a file is refused (Settings,
   brief 36): it starts `--space-3` below the list (`.assets + .notice`, 36 NS3b.10), never touching its
   last row.
-  An instance can carry two Notices, both `triangle-alert`: the not-applied reason first (what runs
-  now), the download warning second (`.download-warning`, brief 44). On the instance page they keep
-  the header's `--space-3` rhythm; in a tile (a flex column with gap `--space-2`) a Notice has no
-  margin of its own, so the gap alone spaces them (the global `p` margin would add `--space-3`).
+  An instance carries one Notice at most, `triangle-alert`: the reason its latest settings are not
+  applied (what runs now). On the instance page it keeps the header's `--space-3` rhythm; in a tile
+  (a flex column with gap `--space-2`) it has no margin of its own (`.tile > .notice`), so the gap
+  alone spaces it (the global `p` margin would add `--space-3`).
 - **Dialog**: native `<dialog>` opened with `showModal()`: focus moves into it, Escape closes it,
   focus returns to the control that opened it; title as `h2`, named by `aria-labelledby`. Every
   dialog has a visible button that does what Escape does (Keep editing, Cancel), so touch and

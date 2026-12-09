@@ -199,11 +199,6 @@ STATE = {
     # of check.js): `unfitname=long` names the one listed instance with the
     # 64-character LONG_LABEL, so the bar's notice has to break it at 320 px.
     "unfitname": "short",
-    # Brief 44 DW6 (fe/briefs/44-download-warning.md, the states
-    # `overview-warning`, `instance-warning` and their unfit twins of check.js):
-    # `warn=1` says a model download of the `default` instance will fail, its
-    # folder 120 characters long (the reflow case), the account private-ai.
-    "warn": "0",
     # Brief 26, 26.3, as the IP6a review reads it (the state
     # `instance-profiles-in-use` of check.js): `instuse=race` refuses the DELETE
     # of `coder`, the profile the list says no instance runs, with the bff's 409
@@ -927,17 +922,6 @@ NODE_LONG = {**NODE, "name": LONG_TEXT[:253], "gpus": LONG_GPUS}
 UNFIT_MODEL = "model-" + "a" * 58
 
 
-def warning_fields():
-    if STATE["warn"] != "1":
-        return {"warning": None}
-    return {
-        "warning": {
-            "key": "models-dir-not-writable",
-            "args": [UNFIT_MODEL, "default", "/mnt/" + "d" * 120, "private-ai"],
-        },
-    }
-
-
 def unfit_fields():
     if STATE["unfit"] != "1":
         return {"converged": True, "reason": None}
@@ -1102,7 +1086,7 @@ class Handler(SimpleHTTPRequestHandler):
             tags, profile = OWN_TAGS[STATE["tags"]]
             # Brief 26 IP6f (26.13, 26.14): the record carries its instance
             # profile and its address, which the page's two new sections read.
-            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields(), **warning_fields()}])
+            return self.json(200, [{"id": "default", "engine": "llama.cpp", "state": STATE["inst"], "port": 9931, "hostname": ADDR_HOSTS[STATE["addr"]], "instanceProfile": "default", "tags": tags, "instanceTags": profile, "boot": True, "serverProfile": "qwen-27b", "label": LONG_LABEL if STATE["unfitname"] == "long" else None, "removable": STATE["removable"] == "1", **unfit_fields()}])
         # The boot row of the tiles and the instance page's boot field
         # (08-hearth-h6-overview.md section 3): on for default, off for every
         # other instance.

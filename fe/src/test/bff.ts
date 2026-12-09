@@ -251,9 +251,6 @@ export const EN: Record<string, string> = {
   // reason's words.
   'api-models-dir-not-writable':
     'Instance {1} cannot download model profile {0}: its account {3} cannot write to the folder {2}. Give {3} write access to {2} on the server machine.',
-  'download-warning-tile': 'A model download will fail',
-  'download-warning-instance':
-    'A model download of this instance will fail. {0} It is checked again at the next Start or Restart.',
   'field-error-port': 'Enter a whole number from 1 to 65535.',
   'api-invalid-hostname': 'The host name {0} does not resolve to an address.',
   'api-address-in-use':
@@ -1778,10 +1775,6 @@ export type Instance = {
   /** Why the instance has not converged (brief 30 N1.2): `{key, args}`, or
    * `null` when the manager names no reason. The default fixtures leave it out. */
   reason?: unknown
-  /** The download warning of the instance (brief 44, DW5 and DW6): `{key, args}`,
-   * or `null` when no model download of it will fail. The default fixtures
-   * leave it out. */
-  warning?: unknown
 }
 
 /**

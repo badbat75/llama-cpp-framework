@@ -544,65 +544,6 @@ const STATES = [
     ],
   },
   {
-    // Brief 44 DW6 (44.10, the state `overview-warning`): an instance whose
-    // model download will fail has its tile's download warning, after the head
-    // and with the tile line (44.3).
-    name: 'overview-warning',
-    set: 'session=admin&warn=1',
-    hash: '#/',
-    expect: [
-      { selector: 'li.tile p.notice.download-warning', count: 1 },
-      {
-        selector: 'li.tile p.notice.download-warning',
-        text: S['download-warning-tile'],
-        message: 'the words of a tile with a download warning (44.3)',
-      },
-      { selector: 'li.tile p.notice', count: 1 },
-    ],
-  },
-  {
-    // Brief 44 DW6 (44.10, the state `instance-warning`): the page's warning
-    // after its state line, the whole sentence with the folder and the account
-    // (44.4), and no instance id.
-    name: 'instance-warning',
-    set: 'session=admin&warn=1',
-    hash: '#/instances/default',
-    expect: [
-      { selector: '#page-heading', text: DEFAULT_NAME },
-      {
-        selector: 'main p.notice.download-warning',
-        count: 1,
-        message: 'the warning of an instance (44.4)',
-      },
-      { selector: 'main p.notice.download-warning .mono', count: 1, message: 'the folder in the warning of an instance (45.7)' },
-      { selector: 'main p.notice', count: 1 },
-    ],
-  },
-  {
-    // Brief 44 DW6 (44.10, the state `overview-unfit-warning`): the reason
-    // notice and the warning of one tile, two notices, the warning second (44.6).
-    name: 'overview-unfit-warning',
-    set: 'session=admin&unfit=1&warn=1',
-    hash: '#/',
-    expect: [
-      { selector: 'li.tile p.notice', count: 2, message: 'the reason and the warning of a tile (44.6)' },
-      { selector: 'li.tile p.notice.download-warning', count: 1 },
-    ],
-  },
-  {
-    // Brief 44 DW6 (44.10, the state `instance-unfit-warning`): the reason
-    // notice first and the warning second on the page (44.6).
-    name: 'instance-unfit-warning',
-    set: 'session=admin&unfit=1&warn=1',
-    hash: '#/instances/default',
-    expect: [
-      { selector: '#page-heading', text: DEFAULT_NAME },
-      { selector: 'main p.notice', count: 2, message: 'the reason and the warning of an instance (44.6)' },
-      { selector: 'main p.notice.download-warning', count: 1 },
-      { selector: 'main p.notice.download-warning .mono', count: 1, message: 'the folder in the warning of an instance (45.7)' },
-    ],
-  },
-  {
     // Brief 15 section 7, section 10 R3 (the tags as chips): the widest the
     // rule allows, both lists at its cap, 8 tags of 32 characters the
     // instance's own and 8 the profile brings. A chip's text has no break
@@ -3743,7 +3684,7 @@ const CARDS_FORGOTTEN = new WeakSet()
 async function load(page, state, base) {
   const found = []
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&warn=0&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
