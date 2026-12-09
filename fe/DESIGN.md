@@ -941,10 +941,14 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   an item that cannot go is a `disabled` box whose label says why on its own `--muted` line (part of
   its name). The verb works before that read answers and then takes the thing alone.
 - **Job panel** (a long task of the node that outlives the page: the Models list's download, brief 48
-  B): a bordered `section` (`--line`, `--radius`, `--space-4` padding) with an `h2`, shown only while
-  it has a job, placed after the page's intro. A `p role="status"` holds the state sentence and changes
-  only with the state; the progress is a native `<progress>` named by that sentence (`accent-color:
-  var(--accent)`, indeterminate while the size is unknown) and a plain line of figures, neither live.
+  B, brief 50): a `section` on the table card's surface (`--bg`, `--radius-card`, a transparent border
+  forced colours draw, `--space-4` padding) with an `h2`, shown only while it has a job, placed after
+  the page's intro, and shown from the start's own answer (the request's name and repo, the starting
+  state) before its first read. A `p role="status"` holds the state sentence and changes only with the
+  state; the progress is a native `<progress>` named by that sentence, drawn as a rounded `--line`
+  track with an `--accent` fill (`appearance: none`; indeterminate while the size is unknown, showing
+  the track alone, since Firefox paints an unstyled indeterminate bar full) and a plain line of
+  figures, neither live.
   Its read is polled every 2 s while the job runs (paused while the tab is hidden), never moves the
   idle deadline and never signs the page out; its buttons follow Action feedback. The job runs on when
   the user leaves; the panel reads it again on return.
@@ -963,7 +967,7 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   polite status line for the count, the loading, the empty or unreadable folder. The repo is a text
   field and a "Show quants" button (never a fetch per keystroke) that lists the repo's files as a
   radio group, the row llama.cpp loads by itself marked "llama.cpp's default" after a comma, its
-  words kept together with a no-break space; Create then starts a download (brief 48 A). Only a listed item is a new value (user,
+  words kept together with a no-break space; Create then starts a download (brief 48 A), the files that come with the picked quant (projector, drafter by its base name) named in muted lines inside the quant group, which they describe (brief 50). Only a listed item is a new value (user,
   2026-11-23): typing filters or names the repo, never stands as the value; a saved value the lists
   cannot show is kept, with a line saying so, and saved unchanged until a pick replaces it; a list
   that fails says why and offers to read again.
@@ -978,14 +982,17 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   Face. A profile that still names a download key (`hf-repo`, `mmproj-url`, `hf-repo-draft`: a hand
   edit, since the manager refuses them on every write, CM4) says so in one line per picker, the key
   written as `key = value`, and its next save drops the key; a held `hf-repo` makes the Model file
-  required at Save.
+  required at Save. The notice opening a picker box keeps `--space-3` from the row above; the optional
+  pickers' lines say only what Save removes and what to pick, at most 4 lines at 1280 px (brief 50). A
+  refusal that focuses a control inside a picker box first scrolls the box's top into view, so the
+  reason, the control and its error show together (brief 50).
   A line inside a picker (kept, dropped, failed) sits in the control column, never across the label
   column, and a line right after a radio group starts `--space-4` below its last label, so it does not
   read as one more choice (the labels are `--space-2` apart). Pickers stacked in one card are
   `--space-5` apart, from one picker's last line to the next one's legend: a status line with no text
   takes no margin there (still rendered, so it keeps announcing). Each stacked picker is one box
   (`div.source-picker`: its radios, fields, status and alert) that carries the changed bar, so the bar
-  runs beside the whole picker; the changed text is in the description of the radio fieldset, or of
+  runs beside the whole picker, down to its status line's bottom when that line holds text (brief 50); the changed text is in the description of the radio fieldset, or of
   the Model file combobox. In the label column a legend sits on the first radio line (the radio row
   padded to `--control-h`). A control names what it holds and the legend the question: `MMProj` over
   `MMProj file`, `Draft model` over `Model file`, whose name adds `Draft model` in a visually hidden
