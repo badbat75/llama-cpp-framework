@@ -73,7 +73,7 @@ exist yet. Change this file first when a shape changes.
 | Route | Who | Slice | Success |
 | --- | --- | --- | --- |
 | `GET /api/version` | signed in | exists; `name`, `os` AN4, served (e52480d) | `{"version", "name", "os"}` |
-| `GET /api/node` | signed in | 13; `os`, `vulkan`, `gpus`, `nodeInfo` AN4, served (e52480d) | `{"name", "api", "version", "engines", "os", "vulkan", "gpus"}` (+ `nodeInfo` on a manager failure) |
+| `GET /api/node` | signed in | 13; `os`, `vulkan`, `gpus`, `nodeInfo` AN4, served (e52480d) | `{"name", "api", "version", "engines", "os", "vulkan", "gpus", "memoryReadAt"}` (+ `nodeInfo` on a manager failure) |
 | `GET /api/node/devices` | signed in | GD (bff slice G2, served 66b2bb3), `ramMib`/`cpuThreads` served (a1a3458) | `{"probedAt", "ramMib", "cpuThreads", "devices"}` |
 | `GET /api/settings` | signed in | NS3 (bff), the manager's `NodeSettings` as the bff itself | `node_settings_json`: `settings`, an object keyed by setting id (`web.listen`, `gateway.listen`, `node.engine-ports`, `node.models-dir`), each `{value, effective, reason}`, then `gateway` (`installed`, `enabled`, `state`) and `gatewaySource`; 503 `client-unavailable`, 502 `client-other` |
 | `GET /api/instances` | anyone | 1a, changed; T1 served (bff slices 11, 12); `boot` 13; `removable` 16, served (e262708); `label` IL2, served (5ec6cf8); `instanceProfile`, `hostname`, `converged`, `reason`, `pendingRestart` IP4d, served (870fa961), IP8 (c828957d); `warning` DW5 (9fee209e), retired by CM8a (6bed1b97) | `[{"id", "label", "engine", "serverProfile", "state", "port", "tags", "instanceTags", "boot", "removable", "instanceProfile", "hostname", "converged", "reason", "pendingRestart"}]` |
@@ -211,7 +211,14 @@ signed-in user within 10 s (`ARCHITECTURE.md` "About and node info"):
     "vulkan": "ok",
     "gpus": [{"pci": "0000:03:00.0", "vendor": "1002", "name": "AMD Radeon AI PRO R9700",
               "driver": "amdgpu", "version": null,
-              "vulkan": {"driver": "radv", "info": "Mesa 26.0.8-1ubuntu0.3"}}]
+              "vulkan": {"driver": "radv", "info": "Mesa 26.0.8-1ubuntu0.3"},
+              "memory": {"totalMib": 32624, "usedMib": 18210}, "memoryReason": null}],
+    "memoryReadAt": "2026-12-09T09:14:03Z"
+
+A row's live VRAM (LM4, `ARCHITECTURE.md` "Live GPU memory on the node page"): `memory` is
+`{"totalMib", "usedMib"}` or `null`, `memoryReason` a reason key (`memory-no-source`,
+`memory-read-failed`) or `null`, exactly one of the two set; `memoryReadAt` is the one moment of the
+reads, UTC text as `probedAt`, `null` when no card has a reading.
 
 Every text is a string or `null`; `vulkan` is `ok`, `none` or `failed`; rows in the manager's order, at
 most 32, sent as the manager answered them. A row's `version` `null` means the driver module sets no
@@ -219,7 +226,7 @@ version (an in-tree driver), `driver` `null` no driver bound; a row's `vulkan` `
 `"vulkan": "ok"` means Vulkan did not see that device, its `driver` and `info` both `null` a device
 below Vulkan 1.2 without `VK_KHR_driver_properties`; a Vulkan device not joined by bus id is its own
 row with `pci`, `driver` and `version` `null`. When the manager is not there or does not answer within
-10 s, still 200 with `os`, `vulkan` and `gpus` `null` and `"nodeInfo": {"key": "client-unavailable",
+10 s, still 200 with `os`, `vulkan` and `gpus` `null`, `memoryReadAt` `null` and `"nodeInfo": {"key": "client-unavailable",
 "args": []}`; any other client failure the same with `client-other`; with no failure `nodeInfo` is
 absent. The manager refusing the user is 403 `session-not-administrator`, and the session ends.
 

@@ -7896,7 +7896,7 @@ own profiles, `POST /models` to either fails, the gateway's `/v1/models` is unch
 
 No drawn view changes: no new component, port or account; the hidden subcommands are children of the manager.
 
-## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): designed 2026-12-09, revised the same day, not built
+## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): designed 2026-12-09, revised the same day; LM1 to LM4 built (LM1 b3d9378c, LM2 f397b031, LM3 d02a2090, LM4 built 2026-12-09), LM5, the page, not built
 
 The bug: on `#/node` the memory meter of ROCm1 always reads 0. The memory section draws the rows of `GET /api/node/devices`,
 which the manager's `Devices` / `DevicesAs` answers from `ProbedGpus` (`crates/manager/src/manager/service.rs`): the engine's
@@ -7918,7 +7918,9 @@ placement and the engine's device names.
   a fixture tree) joined by PCI address with the manager's own Vulkan child (`pai-manager vulkan-probe`, cached 600 s) by
   `pai_core::vulkan::join`. Each row (`vulkan::NodeGpu`) carries `pci`, `vendor`, `name` (the Vulkan device's on Linux, the
   device's own on Windows), `driver`, `version` and the Vulkan driver. D-Bus: `(s name, s version, s kernel, s vulkan,
-  a(sssssbss) gpus)`; the bff serves it at `GET /api/node` (10 s bound), the page's GPUs section.
+  a(sssssbssstt) gpus, t memory_read_at)` since LM3 (the row's last three fields are the live memory); the bff serves it
+  at `GET /api/node` (10 s bound), the page's GPUs section, and since LM4 sends each row's `memory` and `memoryReason`
+  and a top-level `memoryReadAt`. Read before LM3, the row was `a(sssssbss)`.
 - amdgpu exposes `mem_info_vram_total` and `mem_info_vram_used`, each "the total amount of [currently used] VRAM in bytes", and
   `product_name`, "the product name as returned from the FRU", "only available for certain server cards" (kernel docs, amdgpu
   "GPU Memory Usage Information" and "product_name", https://docs.kernel.org/gpu/amdgpu/driver-misc.html). On this node they

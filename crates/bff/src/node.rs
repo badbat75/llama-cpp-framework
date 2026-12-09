@@ -46,23 +46,29 @@ pub fn name(host: &str) -> String {
 }
 
 /// The document: `{"name", "api", "version", "engines", "os", "vulkan",
-/// "gpus"}`, `engines` each `{"engine", "version", "backends"}` and each
-/// backend `{"name", "version"}` (the package's suffix, the display name the
-/// web UI's strings). A version of nothing is `null`; an engine with no runtime
-/// has `backends: []`, and a host with no engine `engines: []`.
+/// "gpus", "memoryReadAt"}`, `engines` each `{"engine", "version",
+/// "backends"}` and each backend `{"name", "version"}` (the package's suffix,
+/// the display name the web UI's strings). A version of nothing is `null`; an
+/// engine with no runtime has `backends: []`, and a host with no engine
+/// `engines: []`.
 ///
-/// The last three members are the host's facts as the manager answered them
+/// The last four members are the host's facts as the manager answered them
 /// (`host`: [`NodeInfoReply`], the row and text bounds are the manager's, in
 /// `pai-core`'s `host` and `vulkan` readers: at most 32 rows, texts of 256 and
 /// 128 bytes): `os` `{"name", "version", "kernel"}`, `vulkan` the one word the
 /// read answered (`ok`, `none`, `failed`), `gpus` one
-/// `{"pci", "vendor", "name", "driver", "version", "vulkan"}` per GPU in the
-/// manager's order, each text a string or `null` and the row's `vulkan`
-/// `{"driver", "info"}` or `null`. The bff sends every field as it arrived:
-/// nothing is renamed, dropped, sorted, capped or judged, so the manager's
-/// bounds are the only ones and a page reads one shape. With `host` `None` (the
-/// manager answered nothing) all three are `null`, which is the page's "unknown"
-/// and not `gpus: []`, a node with no GPU.
+/// `{"pci", "vendor", "name", "driver", "version", "vulkan", "memory",
+/// "memoryReason"}` per GPU in the manager's order, each text a string or
+/// `null`, the row's `vulkan` `{"driver", "info"}` or `null`, and the row's
+/// `memory` the card's live `{"totalMib", "usedMib"}` or `null` with
+/// `memoryReason` the reason key of the failed live read or `null`.
+/// `memoryReadAt` is the one moment of the live memory reads, the same UTC
+/// text the device list's `probedAt` takes, `null` when the host carried no
+/// moment. The bff sends every field as it arrived: nothing is renamed,
+/// dropped, sorted, capped or judged, so the manager's bounds are the only
+/// ones and a page reads one shape. With `host` `None` (the manager answered
+/// nothing) the four are `null`, which is the page's "unknown" and not
+/// `gpus: []`, a node with no GPU.
 pub fn document(
     name: &str,
     engines: &[pai_core::versions::Engine],
@@ -108,6 +114,10 @@ pub fn document(
                     .into()
             })
             .unwrap_or(serde_json::Value::Null),
+        "memoryReadAt": host
+            .and_then(|host| host.memory_read_at)
+            .map(utc_text)
+            .unwrap_or(serde_json::Value::Null),
     })
 }
 
@@ -124,6 +134,14 @@ fn gpu_row(gpu: &pai_core::vulkan::NodeGpu) -> serde_json::Value {
             .as_ref()
             .map(|driver| serde_json::json!({ "driver": driver.driver, "info": driver.info }))
             .unwrap_or(serde_json::Value::Null),
+        "memory": gpu
+            .memory
+            .as_ref()
+            .ok()
+            .map(|memory| {
+                serde_json::json!({ "totalMib": memory.total_mib, "usedMib": memory.used_mib })
+            }),
+        "memoryReason": gpu.memory.as_ref().err().map(|reason| reason.to_string()),
     })
 }
 
@@ -211,7 +229,7 @@ async fn settings(
 /// A manager that is not there, answers past the bound, or fails, is a partial
 /// 200 and not a 503 (the design's preference: the navigation's host name and
 /// the versions must not vanish with the manager): the bff's own fields stand,
-/// the three facts are `null` and `nodeInfo` carries the key the page has a
+/// the host's facts are `null` and `nodeInfo` carries the key the page has a
 /// text for, `client-unavailable` when the manager is away and `client-other`
 /// for anything else; the manager's words stay out of the body. With no failure
 /// the member is absent. The manager refusing the signed-in user is the refusal

@@ -2150,7 +2150,7 @@ fn the_dbus_client_reads_the_node_devices() {
 // answer is the empty string, and a row's Vulkan pair carries its own flag; the
 // row's signature is pinned in `pai_core::client::dbus`. Names the tests
 // assume, the contract for the coder: `ManagerClient::node_info()`, the
-// interface's `NodeInfo` and `NodeInfoAs`, and the `(s, s, s, s, a(sssssbss))`
+// interface's `NodeInfo` and `NodeInfoAs`, and the `(s, s, s, s, a(sssssbssstt), t)`
 // reply of the design.
 
 /// The node the seam answers: Ubuntu 26.04 on a kernel no real host runs, two

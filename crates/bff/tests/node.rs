@@ -42,7 +42,7 @@ use http_body_util::BodyExt;
 use pai_bff::session::{AuthError, Authenticator, Identity};
 use pai_bff::{Client, Connect};
 use pai_core::client::{ClientError, InstanceState, ManagerClient, ManagerFile, NodeInfoReply};
-use pai_core::host::OsInfo;
+use pai_core::host::{LiveMemory, OsInfo};
 use pai_core::vulkan::{Driver, NodeGpu, Status};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -128,9 +128,11 @@ fn host_facts() -> Value {
         "gpus": [
             { "pci": "0000:03:00.0", "vendor": "1002", "name": "AMD Radeon AI PRO R9700",
               "driver": "amdgpu", "version": "7.1.9.31600000",
-              "vulkan": { "driver": "radv", "info": "Mesa 25.2.0" } },
+              "vulkan": { "driver": "radv", "info": "Mesa 25.2.0" },
+              "memory": null, "memoryReason": "memory-no-source" },
             { "pci": null, "vendor": null, "name": "Asus Vega",
-              "driver": null, "version": null, "vulkan": { "driver": null, "info": null } },
+              "driver": null, "version": null, "vulkan": { "driver": null, "info": null },
+              "memory": null, "memoryReason": "memory-no-source" },
         ],
     })
 }
@@ -648,6 +650,8 @@ async fn the_document_of_the_engine_and_its_runtimes() {
                     "driver": "amdgpu",
                     "version": "7.1.9.31600000",
                     "vulkan": { "driver": "radv", "info": "Mesa 25.2.0" },
+                    "memory": null,
+                    "memoryReason": "memory-no-source",
                 },
                 {
                     "pci": null,
@@ -656,8 +660,11 @@ async fn the_document_of_the_engine_and_its_runtimes() {
                     "driver": null,
                     "version": null,
                     "vulkan": { "driver": null, "info": null },
+                    "memory": null,
+                    "memoryReason": "memory-no-source",
                 },
             ],
+            "memoryReadAt": null,
         }),
         "the whole document"
     );
@@ -679,7 +686,16 @@ async fn the_document_has_the_members_of_the_nodes_info() {
     members.sort();
     assert_eq!(
         members,
-        ["api", "engines", "gpus", "name", "os", "version", "vulkan"]
+        [
+            "api",
+            "engines",
+            "gpus",
+            "memoryReadAt",
+            "name",
+            "os",
+            "version",
+            "vulkan"
+        ]
     );
     assert!(doc.get("nodeInfo").is_none(), "no failure to tell: {}", doc);
     let engine = doc["engines"].as_array().expect("an array")[0]
@@ -717,6 +733,117 @@ async fn the_host_facts_are_asked_as_the_signed_in_user_once() {
         vec![Some("alice".to_string())],
         "the session's user is the principal"
     );
+}
+
+// ── Live GPU memory (LM4) ───────────────────────────────────────────────
+
+/// The moment a live memory read is taken in these tests, and its UTC text as
+/// `probedAt` writes it (the moment `node_devices.rs` uses).
+const READ_AT: u64 = 1_795_166_043;
+const READ_AT_TEXT: &str = "2026-11-20T09:14:03Z";
+
+/// [`host_of_the_node`] with the first card's live reading `memory` and the
+/// read moment `read_at`.
+fn host_with_memory(
+    memory: Result<LiveMemory, &'static str>,
+    read_at: Option<u64>,
+) -> NodeInfoReply {
+    let mut host = host_of_the_node();
+    host.gpus[0].memory = memory;
+    host.memory_read_at = read_at;
+    host
+}
+
+/// A GPU row whose card has a live reading answers its total and used MiB as
+/// `memory`, `{totalMib, usedMib}`, and no `memoryReason`.
+#[tokio::test]
+async fn a_gpu_row_with_a_reading_answers_its_total_and_used_mib() {
+    let app = app_with(&[("llama.cpp", "1:1.0.0+pai2\n")]);
+    app.fixture.set(Ok(host_with_memory(
+        Ok(LiveMemory {
+            total_mib: 32752,
+            used_mib: 1024,
+        }),
+        Some(READ_AT),
+    )));
+    let doc = app.node().await.document();
+    let row = &doc["gpus"][0];
+    assert_eq!(
+        row["memory"],
+        json!({ "totalMib": 32752, "usedMib": 1024 }),
+        "{doc}"
+    );
+    assert_eq!(
+        row["memoryReason"],
+        Value::Null,
+        "a reading has no reason: {doc}"
+    );
+}
+
+/// A GPU row whose live read failed answers the reason key and no numbers:
+/// `memory` is `null`, `memoryReason` is the key, and the row carries no total
+/// and no used figure.
+#[tokio::test]
+async fn a_gpu_row_with_a_reason_answers_the_key_and_no_numbers() {
+    let app = app_with(&[("llama.cpp", "1:1.0.0+pai2\n")]);
+    app.fixture.set(Ok(host_with_memory(
+        Err("memory-read-failed"),
+        Some(READ_AT),
+    )));
+    let doc = app.node().await.document();
+    let row = &doc["gpus"][0];
+    assert_eq!(row["memory"], Value::Null, "{doc}");
+    assert_eq!(row["memoryReason"], json!("memory-read-failed"), "{doc}");
+    let text = row.to_string();
+    assert!(
+        !text.contains("totalMib") && !text.contains("usedMib"),
+        "no figure under a reason: {row}"
+    );
+}
+
+/// The document answers the moment of the memory read as UTC text, the form
+/// `probedAt` takes.
+#[tokio::test]
+async fn the_document_answers_the_memory_read_time_when_there_is_one() {
+    let app = app_with(&[("llama.cpp", "1:1.0.0+pai2\n")]);
+    app.fixture
+        .set(Ok(host_with_memory(Err("memory-no-source"), Some(READ_AT))));
+    let doc = app.node().await.document();
+    assert_eq!(doc["memoryReadAt"], json!(READ_AT_TEXT), "{doc}");
+}
+
+/// A host whose read carries no moment answers `memoryReadAt` as `null`, the
+/// member present.
+#[tokio::test]
+async fn the_document_answers_a_null_read_time_when_there_is_none() {
+    let app = app_with(&[("llama.cpp", "1:1.0.0+pai2\n")]);
+    app.fixture
+        .set(Ok(host_with_memory(Err("memory-no-source"), None)));
+    let doc = app.node().await.document();
+    assert!(
+        doc.get("memoryReadAt").is_some(),
+        "the member is present: {doc}"
+    );
+    assert_eq!(doc["memoryReadAt"], Value::Null, "{doc}");
+}
+
+/// A document without the host's facts, the manager not answering, carries no
+/// read time: `memoryReadAt` is `null`.
+#[tokio::test]
+async fn a_partial_document_answers_a_null_read_time() {
+    let app = app_with(&[("llama.cpp", "1:1.0.0+pai2\n")]);
+    app.fixture.set(Err(ClientError::Unavailable));
+    let doc = app.node().await.document();
+    assert_eq!(
+        doc["nodeInfo"],
+        json!({ "key": "client-unavailable", "args": [] }),
+        "{doc}"
+    );
+    assert!(
+        doc.get("memoryReadAt").is_some(),
+        "the member is present: {doc}"
+    );
+    assert_eq!(doc["memoryReadAt"], Value::Null, "{doc}");
 }
 
 // ── The manager does not answer ─────────────────────────────────────────
