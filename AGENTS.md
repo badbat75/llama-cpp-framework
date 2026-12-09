@@ -87,7 +87,7 @@ On Linux the coder also type-checks the Windows-only code (`cfg(windows)`) of `p
 - The docs-site check is for changes to `docs\`, bench.db or the generator.
 - The Windows check needs, installed once by the user, `sudo apt install gcc-mingw-w64-x86-64` (the C cross-compiler for the bundled SQLite and the other C build scripts) and `rustup target add x86_64-pc-windows-gnu`. The GNU target stands in for the MSVC one the Windows build uses: no crate code uses `cfg(target_env)`.
 
-The user runs the full suite, once, on the main branch after the merge and before installing, with `xtask test`: `cargo test --workspace` in the debug profile with the target under the build root, then `npm ci` and `npm test` in `fe\`, stopping at the first failure; on Windows it refuses without the generated `.cargo\config.toml`, naming `xtask configure`. Agents do not run it:
+The coordinator runs the full suite, once, on the main branch before a release (user, 2026-12-09: no longer asked of the user), with `xtask test`: `cargo test --workspace` in the debug profile with the target under the build root, then `npm ci` and `npm test` in `fe\`, stopping at the first failure; on Windows it refuses without the generated `.cargo\config.toml`, naming `xtask configure`. No other agent runs it:
 
     xtask test
 

@@ -23,8 +23,8 @@ For each request:
    `reviewer` to read the change. Report a slice as done only on the tester's green rerun plus the
    coder's linter and format-check report and the reviewer's report with no open defect, never on a single
    agent's word. Read the output in the reports, not only their summary. Do not run tests, the linter,
-   `cargo fmt` or any other code tool yourself, and not the full suite: the user runs it once, on the
-   main branch after the merge, before installing. A web UI slice the designer briefed also needs the
+   `cargo fmt` or any other code tool yourself; the one exception is the full suite, `xtask test`, which
+   you run once on main before a release (user, 2026-12-09), in the background on a clean tree. A web UI slice the designer briefed also needs the
    designer's review against its brief.
 4. At the end of each task, once no agent is building, free space in the build directory (the one code
    tool you run): `cargo clean -p pai-core -p pai-app -p pai-manager -p pai-cli -p pai-bff -p pai-gateway -p xtask -p docs-site` from the repo root. Without
