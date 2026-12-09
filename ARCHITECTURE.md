@@ -7548,7 +7548,7 @@ acting on the node before each run. Not built; it stays additive to A if wanted 
 Docs after AU2 and AU4: `AGENTS.md` "Key conventions" (the group beside `pai`), `docs/build-packaging.md`, `installer/AGENTS.md`,
 `crates/README.md` "Through the manager" (the third action and its verbs).
 
-## A download the instance cannot write (`PLAN.md` bugs, user 2026-12-06): designed 2026-12-06, built (DW1 ea9c5aee, DW2 d7a8d963, DW3 da686c83, DW4 c6ad4bde, DW4b 528444ba, DW5 9fee209e, DW6 2297869f, DW7 93687fb7; DW6b and DW6c planned in `PLAN.md`; Windows type-checked only)
+## A download the instance cannot write (`PLAN.md` bugs, user 2026-12-06): designed 2026-12-06, built (DW1 ea9c5aee, DW2 d7a8d963, DW3 da686c83, DW4 c6ad4bde, DW4b 528444ba, DW5 9fee209e, DW6 2297869f, DW7 93687fb7, DW6b 4ca56e57, DW6c 0957d233; Windows type-checked only; the warning and the probe retired by CM8, CM8b 00a033c0 and CM8a 6bed1b97, DW1's `DOWNLOAD_KEYS` and the probe's group list kept)
 
 **The bug.** The instance on :8580 serves a model profile with `hf-repo` (Qwen4-35B-A3B). Its load answered 500, the journal
 reading `get_repo_commit: error: failed to write file: /mnt/data/llama.cpp/models--ggml-org--Qwen4-35B-A3B-GGUF/refs/main`, then
@@ -7895,6 +7895,166 @@ llama.cpp package changes. Check at the end: `curl -s 127.0.0.1:8581/models` lis
 own profiles, `POST /models` to either fails, the gateway's `/v1/models` is unchanged.
 
 No drawn view changes: no new component, port or account; the hidden subcommands are children of the manager.
+
+## Live GPU memory on the node page (`PLAN.md` bugs, "the node page's stale GPU memory", user 2026-12-06): designed 2026-12-09, revised the same day, not built
+
+The bug: on `#/node` the memory meter of ROCm1 always reads 0. The memory section draws the rows of `GET /api/node/devices`,
+which the manager's `Devices` / `DevicesAs` answers from `ProbedGpus` (`crates/manager/src/manager/service.rs`): the engine's
+`--list-devices` block, free MiB included, cached until the engine exe's modification time changes. The probe runs at the
+first read after the manager's start, when the instances have already loaded their models, so the free memory is that
+moment's for the manager's whole life, and Read again re-reads the cache.
+
+**Revision (user, 2026-12-09).** The first version tied the live reading to the engine (a llama.cpp patch printing each
+device's bus id, the manager matching probe rows to sysfs cards). The user rejected it: memory is the host's, not an engine's,
+and a node will run several engines. So the meters now come from the host, read by the manager with no engine involved, keyed
+by PCI address; there is no llama.cpp patch and no reading routed through an engine. The engine probe stays as it is, for
+placement and the engine's device names.
+
+### What exists (read 2026-12-09, at 0186ea1e)
+
+- The manager already lists the host's GPUs with no engine: `NodeInfo` / `NodeInfoAs` (`service.rs` `node_info`, gate
+  `authorize_quietly(.., Action::Control)`, the `As` form for a current `pai` member) answers `pai_core::host::gpu_drivers`
+  (every `/sys/bus/pci/devices/*` of the display class, in bus id order, at most `MAX_GPU_ROWS`, under a root a test points at
+  a fixture tree) joined by PCI address with the manager's own Vulkan child (`pai-manager vulkan-probe`, cached 600 s) by
+  `pai_core::vulkan::join`. Each row (`vulkan::NodeGpu`) carries `pci`, `vendor`, `name` (the Vulkan device's on Linux, the
+  device's own on Windows), `driver`, `version` and the Vulkan driver. D-Bus: `(s name, s version, s kernel, s vulkan,
+  a(sssssbss) gpus)`; the bff serves it at `GET /api/node` (10 s bound), the page's GPUs section.
+- amdgpu exposes `mem_info_vram_total` and `mem_info_vram_used`, each "the total amount of [currently used] VRAM in bytes", and
+  `product_name`, "the product name as returned from the FRU", "only available for certain server cards" (kernel docs, amdgpu
+  "GPU Memory Usage Information" and "product_name", https://docs.kernel.org/gpu/amdgpu/driver-misc.html). On this node they
+  sit on the PCI device itself, `/sys/bus/pci/devices/<bdf>/mem_info_vram_{total,used}`, mode 0444, for the two R9700
+  (`0000:03:00.0`, `0000:07:00.0`, `1002:7551`) and the iGPU (`0000:80:00.0`, `1002:13c0`, total 2 GiB, about 391 MiB used);
+  none of the three has `product_name` (read 2026-12-09).
+- NVIDIA has no such sysfs file (NVML is its source; `pai-app`'s `hwmon` loads it at run time, which the manager cannot link);
+  i915 and xe have none either.
+- Windows: `pai-app`'s `hwmon::adapters_free` (`crates/app/src/hwmon/windows.rs` 283-312, type-checked; whether it ever ran on a
+  Windows machine is not recorded) reads the PDH counter `\GPU Adapter Memory(*)\Dedicated Usage` with D3DKMT's adapter
+  address. DXGI's `QueryVideoMemoryInfo` is no node-wide source: its `CurrentUsage` is "the application's current video
+  memory usage" (https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info).
+- Consumers of the probe's `freeMib`: the node page's memory section (`fe/src/NodePage.tsx` `MemoryRow`, `MemorySection`)
+  and the placement views (`GpuSplit.tsx`, which explains llama.cpp's split by free memory "as of" `probedAt`).
+
+### (1) Where the reading lives
+
+| Option | Cost | Risk |
+| --- | --- | --- |
+| **H1. The host's GPU rows of `NodeInfo` carry the reading**: each row gains its VRAM total and used (or a reason), the reply a read moment | one wire change to an existing verb; no new gate, route or verb; the rows are already one per card, keyed by PCI address and named | the page's memory section re-reads `/api/node`, which may spawn the Vulkan child once per 600 s (bound 8 s, under the route's 10 s) |
+| H2. A new verb `GpuMemory` / `GpuMemoryAs` and route `GET /api/node/gpu-memory` | a verb on both transports, its gate and its mutants, a route, a client call | a second list of the same cards, which the page must join by PCI address |
+| H3. Add host rows to `Devices` | one wire change | ties the host's reading to the engine probe's call, whose cold run takes up to 30 s and fails with the engine: the coupling the user rejected |
+
+**Recommended: H1.** It is the smallest change, the host's cards are already listed there with no engine, and a node with
+several engines, or none, answers the same. When step 13d's live monitoring lands, its stream supersedes this read; nothing
+here blocks it.
+
+### (2) The reading and the answer
+
+- **Read at every `NodeInfo` call**, for each kernel row whose bound driver is `amdgpu`: the two files under
+  `sys/bus/pci/devices/<pci>/` of the same root `gpu_drivers` reads, each with a 64-byte cap, bytes floored to MiB. The PCI
+  address is the directory name the walk itself found, never an outside input. One read moment per answer, `memory_read_at`
+  (Unix seconds).
+- **The name** of a row, first that answers: amdgpu's `product_name` (newly read into the kernel row on Linux), the Vulkan
+  device's name (the join, as today), else nothing, and the fe shows the vendor and the PCI address it already has. On this
+  node the R9700 rows take the Vulkan name. No `pci.ids` lookup (preference: one more file to parse for a fallback rarely seen).
+- **Per row**, `memory` is either `{total_mib, used_mib}` (free is `total - used`, the fe's arithmetic, as today's meter) or a
+  reason key, each failing closed to "no live value":
+  - `memory-no-source`: the card's driver gives no such file (NVIDIA, i915, xe, an unbound device), and always on Windows (4);
+  - `memory-read-failed`: an amdgpu card whose file is missing or unreadable, is not a decimal number, or whose used exceeds its
+    total.
+  A failed read never fails the call: the rest of the answer stands. A Vulkan-only row (no kernel row) has `memory-no-source`.
+- **Two identical R9700** are two rows, `0000:03:00.0` and `0000:07:00.0`, with no ambiguity.
+- **The iGPU `0000:80:00.0`** is a display-class amdgpu device with both files, so it is a row like any card: its meter is its
+  VRAM carve-out (2048 MiB here), not the system RAM (GTT) that ROCm or Vulkan may also use on an APU. The page shows it
+  (recommended, question 2); the engine probe's `gpu_pool` still leaves it out of the memory check, unchanged.
+- **Wire.** `vulkan::NodeGpu` gains `memory` (`Ok(LiveMemory { total_mib, used_mib })` or a reason key; the coder picks the
+  Rust type, the wire is fixed); `NodeInfoReply` gains `memory_read_at: Option<u64>`. D-Bus: the row `(sssssbss)` gains
+  `s memory_reason, t total_mib, t used_mib` (`""` reason for a reading, both numbers `0` with a reason), the reply becomes
+  `(s name, s version, s kernel, s vulkan, a(sssssbssstt) gpus, t memory_read_at)`, `0` for none. Pipe: row field `memory`
+  (`{"total_mib", "used_mib"}` or null) and `memory_reason` (key or null), `memory_read_at` beside the rows; `PROTOCOL` 7 to
+  8. A changed D-Bus signature is safe locally: the packages pin every framework package to `-core`'s version, and Windows
+  has one framework MSI. `Devices` is untouched.
+- **bff** (`crates/bff/src/node.rs`, the `/api/node` document): per GPU row `memory` (`{"totalMib", "usedMib"}` or `null`)
+  and `memoryReason` (key or `null`); top level `memoryReadAt` (UTC text as `probedAt`, `null` when none). It adds and judges
+  nothing, as today.
+
+### (3) The node page and the engine rows
+
+- **The memory section draws the host rows** of `/api/node`: one per card with a reading, labelled by name and PCI address,
+  its meter and "free of total", and the read moment once for the section. Read again re-reads `/api/node`. A host row with a
+  reason shows no meter.
+- **Engine rows leave the node page's memory section** when any host row has a reading: the engine's view (ROCm0, Vulkan1,
+  the probe's free) is a placement fact, and stays on the placement views, which keep reading `GET /api/node/devices` and its
+  `freeMib` as of `probedAt`, unchanged.
+- **Fallback, the user's answer kept**: when no host row has a reading, the section shows today's engine rows from
+  `/api/node/devices`, their meters from the probe's free, labelled with `probedAt`. With host rows this now means: Windows
+  (by design, (4)); a node whose cards have no sysfs source (NVIDIA-only, Intel); or, on a Linux node with an amdgpu card, a
+  host read failure (each such row says `memory-read-failed`), which is worth a look. A mixed node (amdgpu with NVIDIA) shows
+  the amdgpu rows live and the NVIDIA row with its reason, no stale meter, until NVML is designed.
+- **Tying an engine row to a host card** (to show "ROCm1 is 0000:07:00.0") is not needed for any of this. If wanted later, it
+  is a per-engine option: each engine says, in its own way, which PCI address a device id is (for llama.cpp, the
+  `device_id` its backends already know, `ggml-backend.h` 183, which `--list-devices` does not print today). Not designed.
+- The designer writes the wording and states.
+
+**Kept**: `Devices` / `DevicesAs`, the engine probe and its cache, the memory check, the placement views. **Moved**: the node
+page's memory section from the engine probe to the host rows. **Removed**: nothing on the wire.
+
+### (4) Windows and NVIDIA
+
+**Decided (user, 2026-12-09): no live value on Windows for now.** Every Windows row answers `memory-no-source`, so the page
+falls back to the probe's engine rows labelled with their time. When a real Windows node is run, the configurator's PDH and
+D3DKMT reading (above) can move into the manager under `cfg(windows)` and fill the same field, keyed by the bus id
+`host::display_rows` already builds (domain taken as 0, as there). DXGI is no option (process usage only). NVIDIA on Linux is
+deferred the same way: NVML by bus id (`nvmlDeviceGetHandleByPciBusId_v2`, `nvmlDeviceGetMemoryInfo`) when a node with an
+NVIDIA card asks for it.
+
+### (5) Security
+
+- **bff to manager**: unchanged. `NodeInfoAs` is answered only to the bff's account for a current member of `pai`, `NodeInfo`
+  under the quiet `control` check; the new fields disclose VRAM use, which the same readers already see as the probe's free.
+  An attacker holding the bff's account gains nothing new. Polling costs two small reads per amdgpu card and, at most once per
+  600 s, the Vulkan child (already the case), so no throttle is added.
+- **Manager to sysfs**: the manager reads as root kernel files that are world-readable (0444), so root grants nothing beyond
+  the path choice, and the path is the walk's own directory entry under `/sys/bus/pci/devices`, a kernel tree no user can
+  write. Reads are capped at 64 bytes. No engine, child or outside text is in the path.
+- **Why not the bff reading sysfs itself**: it could on one machine (its unit hides `/dev`, not `/sys`; the files are 0444), but
+  in step 14 a node has no bff and the bff may run on another machine, and the node's host facts already come from the
+  manager. So the manager reads.
+- **Tests** never read the real `/sys`: the reader takes the fixture root, as `host::gpu_drivers` does.
+
+### (6) Slices (each test first; Linux checked, the Windows code type-checked)
+
+1. **LM1 (`pai-core` `host.rs`).** The kernel row reads `product_name` into `name` on Linux, and a new `vram(dev_dir)` reads
+   `mem_info_vram_{total,used}` with the 64-byte cap; `gpu_drivers` fills each row's memory (amdgpu: a reading or
+   `memory-read-failed`; any other driver or none: `memory-no-source`); `cfg(windows)` always `memory-no-source`. Red (fixture
+   tree): two identical amdgpu cards give two rows with their own readings; bytes floor to MiB; `product_name` fills the name
+   when present; a missing file, `abc`, or used above total on an amdgpu card is `memory-read-failed`; an `nvidia` row is
+   `memory-no-source`; an iGPU-shaped row (2 GiB total) is a row like the others. Done when: they pass, clippy, fmt and the
+   Windows type check green.
+2. **LM2 (`pai-core` `vulkan.rs`, `client.rs`; `pai-manager` `service.rs`).** `join` carries the memory onto `NodeGpu` (a
+   Vulkan-only row `memory-no-source`, the Vulkan name never overriding a `product_name`); `node_info` sets `memory_read_at`.
+   Red: the join's cases; `node_info` with a fake `NodeFacts` whose used changes between two calls answers the new value
+   each time (the bug's pin, in the host's terms). Done when: they pass and `pai-manager --lib` stays about as fast.
+3. **LM3 (wire: `pai-manager` `dbus.rs`, `pipe.rs`; `pai-core` `client/dbus.rs`, the pipe client).** The signature and fields
+   of (2), `PROTOCOL` 8. Red: the signature pins in `crates/core/src/client/dbus_tests.rs` (`(sssssbssstt)`, the reply's
+   trailing `t`), a pipe round trip of a reading and of each reason, the manager's `tests/dbus_client.rs` reply. Done when:
+   they pass on both transports.
+4. **LM4 (`pai-bff` `node.rs`).** `memory`, `memoryReason`, `memoryReadAt` in the `/api/node` document. Red: the document of
+   a fake answer with one reading and one reason, `null` read moment for none. Done when: they pass; `crates/bff/README.md`
+   and `fe/briefs/api-contract.md` updated (docs and designer, as the coordinator assigns).
+5. **LM5 (web, `fe/src/NodePage.tsx`, after the designer's brief).** The memory section from the host rows with the read
+   moment, Read again re-reading `/api/node`; the fallback to the engine rows labelled with `probedAt` when no host row has a
+   reading; a reason row with no meter. UX states: two identical cards and the iGPU live, a mixed node, the fallback. Done
+   when: the brief's tests pass and the designer's review is clean.
+
+**Deploy.** Every slice deploys on the standing go-ahead (framework packages only); no llama.cpp package changes and no
+instance restarts. Check at the end: the node page shows `0000:03:00.0`, `0000:07:00.0` and `0000:80:00.0`, each meter within
+a read of `cat /sys/bus/pci/devices/<bdf>/mem_info_vram_used`, and Read again moves after an instance stop.
+
+No drawn view changes: no new component, port, account or route group.
+
+### Questions for the user (recommendation first)
+
+1. Where the reading travels: (a) on the existing node read (`/api/node`), no new verb; (b) a verb and route of its own.
+2. The iGPU at `0000:80:00.0`: (a) shown as its own row, its meter the 2 GiB carve-out; (b) left off the memory section.
 
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
