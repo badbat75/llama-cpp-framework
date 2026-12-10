@@ -493,7 +493,10 @@ test.each([
   '36 NS3b.3: a page does not fail on a part it does not show: %s loads',
   async (_name, hash, body) => {
     const { bff, main } = await open({ settings: () => reply(200, body) }, hash)
-    await waitFor(() => expect(main.querySelector('dl')).not.toBeNull())
+    // The page's own sections: a list (System, Gateway) or a field (Network).
+    await waitFor(() =>
+      expect(main.querySelector('dl, fieldset')).not.toBeNull(),
+    )
     await quiet(bff)
     expect(within(main).queryByText(en('settings-failed'))).toBeNull()
   },

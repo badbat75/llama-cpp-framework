@@ -128,8 +128,16 @@ const sectionOf = (main: HTMLElement, title: string): Section => {
 const GATEWAY = () => en('settings-gateway-title')
 const INSTANCES = () => en('settings-instances-title')
 
-const groupOf = (main: HTMLElement, w: Which): HTMLElement =>
-  within(main).getByRole('group', { name: en(LABEL[w]) })
+// 57 NS5d: the Web UI's field is named Address too, so the group is the one
+// of the section that holds it.
+const groupOf = (main: HTMLElement, w: Which): HTMLElement => {
+  const title = w === 'gateway' ? GATEWAY() : INSTANCES()
+  const field = sections(main)
+    .find((s) => s.h2.textContent?.trim() === title)
+    ?.after.find((e) => e.tagName === 'FIELDSET')
+  if (!field) throw new Error(`no field in ${title}`)
+  return field as HTMLElement
+}
 
 /** The element of a field by its id; a missing one fails by name. */
 function byId<T extends HTMLElement>(id: string): T {
@@ -266,7 +274,11 @@ test('55 NS4c.2 (guard, green before the slice): with the gateway not installed 
       { gateway: { installed: false, enabled: false, state: 'inactive' } },
     ),
   })
-  expect(screen.queryByRole('group', { name: en(LABEL.gateway) })).toBeNull()
+  // 57 NS5d: the Web UI's field is named Address too: look in the Gateway only.
+  const gatewayField = sections(main)
+    .find((s) => s.h2.textContent?.trim() === GATEWAY())
+    ?.after.find((e) => e.tagName === 'FIELDSET')
+  expect(gatewayField, 'no field in the Gateway section').toBeUndefined()
   expect(
     sectionOf(main, GATEWAY()).after.map((e) => e.textContent?.trim()),
   ).toEqual([
@@ -600,7 +612,8 @@ const REFUSALS: Array<[Which, string, string[], string]> = [
     ['10.1.2.3:23605'],
     en('api-node-listen-unavailable', '10.1.2.3:23605'),
   ],
-  ['gateway', 'bff-port-in-use', [], en('settings-port-held-bff')],
+  // 57 NS5d: settings-port-held-bff is retired; the bff text is shared.
+  ['gateway', 'bff-port-in-use', [], en('api-bff-port-in-use')],
   [
     'gateway',
     'address-in-use',

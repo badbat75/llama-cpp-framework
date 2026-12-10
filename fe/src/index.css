@@ -1879,6 +1879,18 @@ fieldset.field > .field-elsewhere-use + .section-save {
   margin-top: 0;
 }
 
+/* The web UI's confirm group (brief 57, WA.12 review D1): the app's
+   `.confirm-group` inside the section's fieldset, under the Move web UI…
+   button: the --space-2 the Save button keeps above it, and Move and Cancel
+   at the group's left edge, not the bar's end. */
+fieldset.field > .confirm-group {
+  margin-top: var(--space-2);
+}
+
+fieldset.field > .confirm-group > .save-actions {
+  justify-content: flex-start;
+}
+
 fieldset.field > p.intro,
 fieldset.field > .notice {
   margin-block: 0;
@@ -3129,6 +3141,20 @@ p + .ot-add {
   box-shadow: var(--shadow);
   padding: var(--space-5);
   min-width: 0;
+}
+
+/* The moved panel (brief 57, WA.12 review D2): the sign-in panel's surface,
+   capped at 36rem and centred in main as the signed-out shell centres the
+   form. The link's url and the command are long words with no break point,
+   so they wrap inside the panel instead of scrolling the page sideways at
+   320 px (1.4.10). */
+.moved-panel {
+  max-width: 36rem;
+  margin-inline: auto;
+}
+
+.moved-wrap {
+  overflow-wrap: anywhere;
 }
 
 /* The shapes take their colour by class (H7.4): no engine is trusted to

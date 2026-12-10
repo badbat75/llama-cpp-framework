@@ -606,6 +606,8 @@ test('1a strings: en_US.json holds the English the brief gives (section 5.5)', (
     'server-bind-gone',
     'model-profiles-status-on',
     'model-profiles-status-off',
+    // 57 NS5d: the Gateway section's copy of the bff text, retired.
+    'settings-port-held-bff',
   ]
   expect(
     Object.keys(table).filter((key) => removed.includes(key)),

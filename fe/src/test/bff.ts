@@ -268,9 +268,9 @@ export const EN: Record<string, string> = {
   'api-no-free-port':
     "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
   'api-bff-port-in-use':
-    'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and an instance may not share it on any address. Pick another port.',
+    'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and nothing else may share it on any address. Pick another port.',
   'api-gateway-port-in-use':
-    'The gateway listens on this port (Listen in the [Gateway] section of gateway.ini), and an instance may not share it on any address. Pick another port.',
+    'The gateway listens on this port (Listen in the [Gateway] section of gateway.ini), and nothing else may share it on any address. Pick another port.',
   'instance-profile-models-title': 'Model profiles',
   'instance-profile-models-intro':
     'The models every instance running this profile serves, in this order. Open one to set where it runs and its memory.',
@@ -1547,10 +1547,31 @@ export const EN: Record<string, string> = {
     'The range {0} holds port {2}, where {1} listens. Pick a range without it.',
   'settings-holder-bff': 'the web UI',
   'settings-holder-gateway': 'the gateway',
-  'settings-port-held-bff':
-    'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and the gateway may not share it on any address. Pick another port.',
+  // Brief 57 (NS5d): the web UI's own address, moved from Settings. The texts
+  // mirror en_US.json (the App strings test checks them).
+  'settings-web-save': 'Move web UI…',
+  'settings-web-move-question':
+    'Move the web UI to {0}? The web service restarts in a few seconds, this page stops answering, and you sign in again at {1}.',
+  'settings-web-move-question-plain':
+    'Move the web UI? The web service restarts in a few seconds, this page stops answering, and you sign in again at the new address.',
+  'settings-web-move-local':
+    'This browser is not on the server machine, and at {0} the web UI answers only there. Only a shell on the server can move it back: pai node set web-listen {1}',
+  'settings-web-move-network':
+    'At {0} the web UI is open to the network over plain HTTP: the password you sign in with crosses it unencrypted.',
+  'settings-web-move-unsaved':
+    'The unsaved changes in the other sections of this page are lost.',
+  'settings-web-move-confirm': 'Move',
+  'settings-web-moving': 'Moving the web UI…',
+  'settings-web-unchanged':
+    'Saved: the web UI already listens on {0}, so nothing restarts.',
+  'settings-web-moved-title': 'The web UI is moving',
+  'settings-web-moved-text':
+    'The web service restarts at this address in a few seconds. Open it there and sign in again:',
+  'settings-web-moved-back':
+    'If it does not answer, run this on the server to move it back:',
+  'settings-web-moved-command': 'pai node set web-listen {0}',
   'settings-port-held-instance':
-    'The instance {0} listens on this port, and the gateway may not share it on any address. Pick another port.',
+    'The instance {0} listens on this port, and nothing else may share it on any address. Pick another port.',
   'api-gateway-not-installed':
     'The gateway is not installed on this node any more, so it has no address to save.',
   // Brief 36 (NS3b): the System and Gateway pages, read only.

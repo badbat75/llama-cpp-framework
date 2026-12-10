@@ -80,7 +80,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Results | `#/results` | The benchmark portal: published campaigns from `bench.db`, read-only | anyone (to decide) | later |
 | Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
-| Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5 (`fe/briefs/36-settings.md`) |
+| Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5d (the web UI's address, `fe/briefs/57-web-address-save.md`) |
 | Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
 | Settings > Gateway | `#/settings/gateway` | The gateway on or off with its state beside it, its Source read only; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read: state, start at boot, source, address), NS7 (the switch) (brief 36) |
 
@@ -944,6 +944,17 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   Checkbox list between the question and the buttons, every box unticked, read when the confirm opens;
   an item that cannot go is a `disabled` box whose label says why on its own `--muted` line (part of
   its name). The verb works before that read answers and then takes the thing alone.
+  The same group asks before an action that destroys nothing but is hard to undo from the page (the
+  web UI's move, brief 57): its verb is `.primary`, not `.danger`, and the risks are Notices between
+  the question and the buttons, each shown only when it applies and listed in the group's
+  `aria-describedby` **(preference: a red verb for every move would cry wolf)**.
+- **Moved panel** (the app's terminal state after the web UI's move, brief 57): the app, not the
+  page, drops the nav, the Menu button and the session bar, and `main` holds one `section` with the
+  sign-in panel's surface (at most 36rem, centred as the signed-out shell): an `h1` (`tabindex="-1"`,
+  focused), a sentence, the new url as a link in the same tab, and the `pai` command that moves it
+  back, in `code`. From then on no request is sent, a late 401 or failure from a request in flight
+  changes nothing (never the sign-in page), hash changes keep the panel, and no unsaved-changes
+  guard asks. Only a reload leaves it.
 - **Job panel** (a long task of the node that outlives the page: the Models list's download, brief 48
   B, brief 50): a `section` on the table card's surface (`--bg`, `--radius-card`, a transparent border
   forced colours draw, `--space-4` padding) with an `h2`, shown only while it has a job, placed after
@@ -1017,7 +1028,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   focus; a 409 reads again and shows the Clash line under the field, the section's alert saying the
   value was kept; the unsaved-changes guard counts the section. Preferred over a Save bar when the
   page's settings live in different files or apply differently (one restarts a service, one does not),
-  so each outcome is said where it happened.
+  so each outcome is said where it happened. One exception (brief 57): a save that ends the page (the
+  web UI's own address) says so in its button, "Move web UI…", asks with a Confirm in place first, and
+  a 200 ends on the Moved panel.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
@@ -1114,6 +1127,9 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
   40 s for `GET /api/node/devices`, whose cold probe takes up to 35 s: brief 14 GD1.3): a
   request that runs out is aborted and is that call's network failure, unless its brief says
   otherwise (a save that times out may have been written: 47d there).
+- One refusal key has one text on every page that can meet it: word it for the rule, not for the
+  page (the `*-port-in-use` texts say "nothing else may share it", brief 57, not "an instance"), so
+  no page needs a copy of its own.
 - A copied `api-*` text that says what happened but not what to do gets one sentence appended with
   the fix, when the fix is known and the web can do it
   ([3.3.3 Error Suggestion](https://www.w3.org/TR/WCAG22/#error-suggestion)); the brief says so as a

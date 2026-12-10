@@ -266,6 +266,10 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       // or repo of a held download, one unbroken word after the radio group,
       // scrolls the page sideways at 320 px and at 200 % text; the line breaks it.
       '.source-picker .after-radios = anywhere',
+      // Brief 57, slice WA.12 (its review D2, 2026-12-10): the moved section's
+      // panel and its wrapping text are styled by two classes, not by an id, so
+      // a long address breaks anywhere at 320 px and at 200 % text.
+      '.moved-wrap = anywhere',
     ].sort(),
   )
   for (const r of RULES.filter((r) => prop(r.body, 'overflow-wrap') !== ''))
@@ -581,6 +585,10 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
   // (`instance-name-*`, `instance-label-cancel`).
   const ofRename = (c: string) =>
     /^instance-(rename|label|name)[-a-z0-9]*$/.test(c)
+  // Brief 57, slice WA.12 (its review D2, 2026-12-10): the moved section's panel
+  // is centred and its text wraps anywhere by two classes of their own. The
+  // review names no id for them, so they are the only classes allowed here.
+  const ofMoved = (c: string) => /^moved-(panel|wrap)$/.test(c)
   // Brief 16, slice 17e (its 17e check of 2026-11-25): the section's status
   // row, its alert and its table are styled by classes the brief describes and
   // does not name, so they are kept in the namespace of the slice's strings
@@ -635,7 +643,8 @@ test('10 R1.8 (as brief 15 section 10 R1 and R5, brief 15 slice C2, brief 17 U17
           !ofCreate(c) &&
           !ofQuants(c) &&
           !ofL2(c) &&
-          !ofClash(c),
+          !ofClash(c) &&
+          !ofMoved(c),
       )
       .sort(),
     'the classes of the sheet, with table-scroll, the six of brief 12 section 3, the three of brief 14, the six of brief 15 section 3 with the pill its section 10 R5 adds (its R1: the chip x has no class), the skeleton of brief 17 U17a, the blocks-slider of brief 19 LS1, the nav-instance of brief 20, the server-profiles of brief 16 17a review D1, the instance-profiles of brief 26 IP6a (26.2) and the instance-profile-models of its IP6b review R7 (26.7), the confirm-row and hint-tip of brief 22 22D4 with the hint-box and inactive of its 22D4 review, page-status gone with the status row of 22D2 (22 D4.9), tags-save gone, and nothing else outside the Tensor placement namespace, the rename form of brief 16 17f review D3, the restart offer of brief 16 17d review D1 and the quants field of brief 22 22C2 review A1 (R1.8: a class the designer did not brief is a look nothing asked for)',

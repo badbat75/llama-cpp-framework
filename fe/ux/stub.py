@@ -246,7 +246,8 @@ STATE = {
     # manager refuses: no effective value and its reason), `modelsdir` (a
     # models folder the manager refuses: the default shown, the reason
     # noted), `gwactive` (a running gateway on a non-loopback address), `down`
-    # (503) or `failed` (500).
+    # (503) or `failed` (500). Brief 57 WA.12: `weblocal` (the web UI at its
+    # default, 127.0.0.1:23601: value null).
     "settings": "ok",
     # Brief 55 NS4c.12 (the states `settings-network-*` that save): PUT
     # /api/settings/{setting} as `ok` (the value stored: the next read answers
@@ -254,7 +255,9 @@ STATE = {
     # node-listen-unavailable with the sent value), `conflict` (409
     # node-setting-changed, the stored gateway line becoming 0.0.0.0:23650) or
     # `down` (503); `none` serves no write. Every /__set carrying it forgets
-    # the stored lines.
+    # the stored lines. Brief 57 WA.12: `moved` (a PUT of web.listen answers
+    # 200 with the new url and signs the session out: every later request is
+    # 401, as the dying service's), `same` (204, nothing moved).
     "settingsput": "none",
 }
 
@@ -262,7 +265,7 @@ STATE = {
 SETTINGS_STORED = {}
 # The default each row of GET /api/settings carries (55 NS4c.1).
 SETTINGS_DEFAULTS = {
-    "web.listen": "127.0.0.1:8590",
+    "web.listen": "127.0.0.1:23601",
     "gateway.listen": "127.0.0.1:23600",
     "node.engine-ports": "23620-23699",
     "node.models-dir": "/var/lib/private-ai/models",
@@ -862,6 +865,10 @@ SETTINGS_GATEWAY_ACTIVE = {
     "settings": {**SETTINGS["settings"], "gateway.listen": {"value": "0.0.0.0:23600", "effective": "0.0.0.0:23600", "reason": None}},
     "gateway": {"installed": True, "enabled": True, "state": "active"},
 }
+SETTINGS_WEB_LOCAL = {
+    **SETTINGS,
+    "settings": {**SETTINGS["settings"], "web.listen": {"value": None, "effective": "127.0.0.1:23601", "reason": None}},
+}
 SETTINGS_REFUSED = {
     **SETTINGS,
     "settings": {
@@ -1213,6 +1220,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "refused": SETTINGS_REFUSED,
                 "modelsdir": SETTINGS_MODELS_DIR,
                 "gwactive": SETTINGS_GATEWAY_ACTIVE,
+                "weblocal": SETTINGS_WEB_LOCAL,
             }.get(mode, SETTINGS)
             return self.json(200, settings_read(shaped))
         # The host and its GPUs (brief 13 and brief 18): only the node page
@@ -1639,6 +1647,14 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError:
                 sent = ""
             mode = STATE["settingsput"]
+            if mode == "moved" and setting == "web.listen":
+                STATE["session"] = "out"
+                return self.json(200, {"url": "http://[fd12:3456:789a:1::abcd]:23611/"})
+            if mode == "same" and setting == "web.listen":
+                self.send_response(204)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if mode == "down":
                 return self.json(503, {"key": "client-unavailable", "args": []})
             if mode == "hold":

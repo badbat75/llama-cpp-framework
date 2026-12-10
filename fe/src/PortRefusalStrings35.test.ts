@@ -12,10 +12,11 @@ test('35 P.7: en_US.json holds the four new port refusal keys and the changed ad
       'EnginePorts in the [Node] section of manager.ini reads "{0}", which is not a port range, so the node cannot pick a port for a new instance. Write two ports from 1024 to 65535 joined by a dash, such as 23620-23699.',
     'api-no-free-port':
       "Every port from {0} to {1}, the node's engine range, is taken. Remove an instance you no longer need, or widen EnginePorts in the [Node] section of manager.ini, then create again.",
+    // 57 NS5d: the two port texts drop "an instance" (one rule on every page).
     'api-bff-port-in-use':
-      'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and an instance may not share it on any address. Pick another port.',
+      'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and nothing else may share it on any address. Pick another port.',
     'api-gateway-port-in-use':
-      'The gateway listens on this port (Listen in the [Gateway] section of gateway.ini), and an instance may not share it on any address. Pick another port.',
+      'The gateway listens on this port (Listen in the [Gateway] section of gateway.ini), and nothing else may share it on any address. Pick another port.',
     'api-address-in-use':
       'The instance {0} already listens on this address and port. Pick another port.',
   }

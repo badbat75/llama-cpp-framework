@@ -1,7 +1,10 @@
 // The app shell (fe/briefs/01-server.md, section 2.1): skip link, banner,
 // nav and main; the session read once on start; the page of the hash route;
 // leaving a page with unsaved changes asks first (38), the browser's Back,
-// Forward and a typed address too (G1).
+// Forward and a typed address too (G1). The web UI's own address moving
+// (fe/briefs/57-web-address-save.md, 57 WA.7, NS5d) is the app's terminal
+// state: the nav, the Menu button and the session bar go, one panel takes
+// main, and from the 200 on the app sends no request and hears no sign-out.
 import {
   useCallback,
   useEffect,
@@ -137,6 +140,19 @@ export default function App() {
     href?: string
     opener: HTMLElement
   } | null>(null)
+  // The web UI moved to a new address (brief 57 WA.7, NS5d): the app's
+  // terminal state, owned by the app and not the page, nothing brings the
+  // app back but a reload (ARCHITECTURE.md 13f decision 4). `url` is the
+  // answer's (the question's when the answer has none, null when neither),
+  // `back` the address the web UI listened on before the move, the way back
+  // the panel names. From the 200 on the app sends no request and listens to
+  // no sign-out (WA.8).
+  const [moved, setMoved] = useState<{
+    url: string | null
+    back: string | null
+  } | null>(null)
+  // The moved state as it stands right now, for the stable `signedOut` below.
+  const movedNow = useRef(false)
   // The hash the app asked for: its hashchange passes the guard of 38b.
   const going = useRef<string | null>(null)
   // The one read of /api/instances the nav and the pages share.
@@ -170,8 +186,12 @@ export default function App() {
   const at = session && hash === '#/sign-in' ? '#/' : hash
   const route = parseRoute(at)
   // The names of the profiles the lists show (28 V2a.1): read at sign-in and on
-  // each page change.
-  const names = useNamesStore(session !== null && session !== undefined, at)
+  // each page change. The moved web UI sends no request any more (brief 57
+  // WA.8), so the read stops with the moved state.
+  const names = useNamesStore(
+    session !== null && session !== undefined && moved === null,
+    at,
+  )
 
   // The address in the bar when the app opens: an old bookmark is rewritten
   // before any page reads (5b.8). The route already reads the rewritten one.
@@ -412,6 +432,10 @@ export default function App() {
    * revoked word wins over the ended one (S1b.5).
    */
   const signedOut = useCallback((reason: SignedOut) => {
+    // The web UI moved: the app stopped listening to sign-outs (brief 57
+    // WA.8), a reply landing from a request sent before the 200 changes
+    // nothing, the panel stays.
+    if (movedNow.current) return
     if (reason === 'sign-out') {
       told.current = 'none'
       setNotice('none')
@@ -434,6 +458,18 @@ export default function App() {
     positions.current.clear()
     keepsPositions.current = false
     setFocus((f) => ({ n: f.n + 1, keep: false }))
+  }, [])
+
+  /** The 200 that moved the web UI (brief 57 WA.7): the app takes the page,
+   * the nav, the Menu button and the session bar go, and from now on the app
+   * sends no request and hears no sign-out (WA.8). The unsaved changes go
+   * with the page: the leave guard is off (WA.8). */
+  const onMoved = useCallback((url: string | null, back: string | null) => {
+    movedNow.current = true
+    setMoved({ url, back })
+    setDirty(false)
+    setLeaving(null)
+    setMenuOpen(false)
   }, [])
 
   // Escape on the Menu button or in the open nav closes it, focus on the button.
@@ -516,7 +552,9 @@ export default function App() {
           {t('app-name')}
         </a>
         <div className="banner-tools">
-          {session && (
+          {/* The moved web UI (brief 57 WA.7): no Menu button, no session bar,
+              the panel is all there is to reach. */}
+          {session && moved === null && (
             <button
               id="menu-button"
               type="button"
@@ -531,11 +569,15 @@ export default function App() {
             </button>
           )}
           <ThemeSwitch />
-          <SessionBar session={session} onSignOut={signOutClicked} />
+          {moved === null && (
+            <SessionBar session={session} onSignOut={signOutClicked} />
+          )}
         </div>
       </header>
       <div className="layout">
-        {session && (
+        {/* The moved web UI (brief 57 WA.7): the nav is gone, main spans the
+            row as when signed out (.layout > main:only-child). */}
+        {session && moved === null && (
           <nav
             id="nav"
             className={menuOpen ? 'nav open' : 'nav'}
@@ -684,7 +726,11 @@ export default function App() {
           </nav>
         )}
         <main id="main" tabIndex={-1}>
-          {session === null ? (
+          {moved !== null ? (
+            // The web UI moved (brief 57 WA.7): the panel is main's only
+            // content, and nothing brings the app back but a reload.
+            <MovedPanel url={moved.url} back={moved.back} />
+          ) : session === null ? (
             // Signed out, the sign-in page is the whole of main at every hash
             // (09 S1a.1), and it is ONE page: the hash moving keeps the form
             // and its h1 in place, so the focus an in-app arrival asks for
@@ -713,6 +759,7 @@ export default function App() {
                 onSignedOut={signedOut}
                 onRenewed={renewed}
                 onDirty={setDirty}
+                onMoved={onMoved}
               />
             </NamesContext.Provider>
           )}
@@ -744,6 +791,69 @@ function SessionBar({
         {t('session-sign-out')}
       </button>
     </div>
+  )
+}
+
+/** The moved panel (brief 57 WA.7, NS5d): the web UI's address moved, the
+ * service restarts at a new one and this page stops answering. The app owns
+ * it and nothing brings it back but a reload (ARCHITECTURE.md 13f decision
+ * 4); from here on the app sends no request (WA.8). The heading takes the
+ * focus once on arrival; the link is the answer's url, in the same tab, and
+ * the command is the way back: the address the web UI listened on before the
+ * move, the row's effective as the page last read it. The panel is the
+ * sign-in panel's surface, capped and centred as the sign-in page is
+ * (WA.12 review D2). */
+function MovedPanel({
+  url,
+  back,
+}: {
+  /** The new address, the answer's url or the one the question named, null
+   * when the page has neither: the link is left out then, the rest shows.
+   * The link is drawn only for an http or an https url (WA.7 review S1): a
+   * url of another scheme is no link, and the question's url does not take
+   * its place. */
+  url: string | null
+  /** The address the web UI listened on before the move, the command's value.
+   * Null when the page never read one: the way-back line and the command
+   * are then not rendered at all (WA.7 review S2). */
+  back: string | null
+}) {
+  useEffect(() => {
+    document.getElementById('moved-heading')?.focus()
+  }, [])
+  // The link is drawn only for an http or an https url (WA.7 review S1): the
+  // answer's url is what the manager sends, and a url of another scheme is
+  // never drawn as a link.
+  const link =
+    url !== null && (url.startsWith('http://') || url.startsWith('https://'))
+      ? url
+      : null
+  return (
+    <section
+      id="moved"
+      className="signin-panel moved-panel"
+      aria-labelledby="moved-heading"
+    >
+      <h1 id="moved-heading" tabIndex={-1}>
+        {t('settings-web-moved-title')}
+      </h1>
+      <p>{t('settings-web-moved-text')}</p>
+      {link !== null && (
+        <p>
+          <a id="moved-link" className="mono moved-wrap" href={link}>
+            {link}
+          </a>
+        </p>
+      )}
+      {back !== null && (
+        <>
+          <p>{t('settings-web-moved-back')}</p>
+          <code id="moved-command" className="mono moved-wrap">
+            {t('settings-web-moved-command', back)}
+          </code>
+        </>
+      )}
+    </section>
   )
 }
 
@@ -832,6 +942,7 @@ function Page({
   onSignedOut,
   onRenewed,
   onDirty,
+  onMoved,
 }: {
   route: Route
   store: InstancesStore
@@ -851,6 +962,9 @@ function Page({
   onSignedOut: (reason: SignedOut) => void
   onRenewed: (session: Session) => boolean
   onDirty: (dirty: boolean) => void
+  /** The web UI's address moved (brief 57 WA.7): the app shows the moved
+   * panel and takes the page. */
+  onMoved: (url: string | null, back: string | null) => void
 }) {
   if (session === undefined) {
     // The boot skeleton (17a.4): the heading line and two cards, the shape of
@@ -972,12 +1086,14 @@ function Page({
   if (route.page === 'settings-network') {
     // The node's network settings, read at every arrival (brief 36, NS3.4);
     // the two sections that save report their unsaved changes and their
-    // sign-in dialog renews the session (brief 55).
+    // sign-in dialog renews the session (brief 55); the web UI's section
+    // hands its 200 to the app (brief 57 WA.7).
     return (
       <SettingsNetwork
         onSignedOut={onSignedOut}
         onRenewed={onRenewed}
         onDirty={onDirty}
+        onMoved={onMoved}
       />
     )
   }

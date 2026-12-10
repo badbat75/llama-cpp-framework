@@ -2530,10 +2530,9 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: S['settings-network-title'] },
       { selector: 'main h2', count: 3 },
-      // 55 NS4c.2: the Gateway and the Instances sections are fields now; the
-      // Web UI keeps its value list, with no (default) mark.
-      { selector: 'main dl.assets', count: 1 },
-      { selector: 'main fieldset', count: 2 },
+      // 57 WA.1: the three sections are fields now (no dl remains: a count
+      // here is a minimum, so the absence is Vitest's, SettingsWebMove57).
+      { selector: 'main fieldset', count: 3 },
       {
         selector: 'main p.intro',
         text: S['instance-address-local'],
@@ -2590,8 +2589,7 @@ const STATES = [
     hash: '#/settings/network',
     expect: [
       { selector: 'main h2', count: 3 },
-      { selector: 'main dl.assets', count: 1 },
-      { selector: 'main fieldset', count: 1 },
+      { selector: 'main fieldset', count: 2 },
       { selector: 'main p', text: S['settings-gateway-not-installed'] },
     ],
   },
@@ -2619,11 +2617,11 @@ const STATES = [
     set: 'session=admin&settings=ok',
     hash: '#/settings/network',
     expect: [
-      { selector: 'main fieldset', count: 2 },
+      { selector: 'main fieldset', count: 3 },
       { selector: '#settings-range-box:checked', count: 1 },
       { selector: '#settings-range-control:disabled[value="23620-23699"]', count: 1 },
       { selector: '#settings-gateway-box:not(:checked)', count: 1 },
-      { selector: 'main button[aria-disabled="true"][id$="-save"]', count: 2 },
+      { selector: 'main button[aria-disabled="true"][id$="-save"]', count: 3 },
     ],
   },
   {
@@ -2632,7 +2630,7 @@ const STATES = [
     // it is restarting there.
     set: 'session=admin&settings=gwactive&settingsput=ok',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 2 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="status"]:has-text("${S['settings-gateway-saved-restarting'].split('{0}')[0]}")` },
@@ -2644,7 +2642,7 @@ const STATES = [
     // field, the input marked and focused.
     set: 'session=admin&settings=ok&settingsput=hold',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 2 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { click: '#settings-range-box', then: '#settings-range-control:enabled' },
       { fill: '#settings-range-control', value: '23590-23610', then: '#settings-range-save:not([aria-disabled])' },
@@ -2658,7 +2656,7 @@ const STATES = [
     // control column, no sideways scroll at 320 px.
     set: 'session=admin&settings=ok&settingsput=unavailable',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 2 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { fill: '#settings-gateway-control', value: '[fd12:3456:789a:1::abcd]:23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-gateway-save', then: '#settings-gateway-error' },
@@ -2671,7 +2669,7 @@ const STATES = [
     set: 'session=admin&settings=ok&settingsput=conflict',
     hash: '#/settings/network',
     probe: 'clash-geometry',
-    expect: [{ selector: 'main fieldset', count: 2 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-gateway-save', then: '#settings-gateway-elsewhere' },
@@ -2683,10 +2681,67 @@ const STATES = [
     // 55 NS4c.8: the manager did not answer the save: the section's alert.
     set: 'session=admin&settings=ok&settingsput=down',
     hash: '#/settings/network',
-    expect: [{ selector: 'main fieldset', count: 2 }],
+    expect: [{ selector: 'main fieldset', count: 3 }],
     opens: [
       { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
       { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['api-client-unavailable'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'settings-network-web-confirm',
+    // 57 WA.2, WA.4, WA.12: the web UI at its loopback default moved to an
+    // IPv6 address while the gateway's section is dirty: the confirm group in
+    // the control column with the network and the unsaved Notices, the focus
+    // on Cancel.
+    set: 'session=admin&settings=weblocal',
+    hash: '#/settings/network',
+    probe: 'web-confirm-geometry',
+    expect: [{ selector: 'main fieldset', count: 3 }],
+    opens: [
+      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-web-box', then: '#settings-web-control:enabled' },
+      { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-save', then: '#settings-web-confirm' },
+      { wait: '#settings-web-confirm #settings-web-confirm-network' },
+      { wait: '#settings-web-confirm #settings-web-confirm-unsaved' },
+      { wait: '#settings-web-cancel:focus' },
+    ],
+  },
+  {
+    name: 'settings-network-web-moved',
+    // 57 WA.7, WA.8, WA.12: the 200 of the move: the app's panel alone, no
+    // nav and no Menu button, the IPv6 url as the link, the heading focused;
+    // a second later the 401s of the dying service have not landed on the
+    // sign-in page.
+    set: 'session=admin&settings=ok&settingsput=moved',
+    hash: '#/settings/network',
+    probe: 'moved-panel-geometry',
+    expect: [{ selector: 'main fieldset', count: 3 }],
+    opens: [
+      { fill: '#settings-web-control', value: '[fd12:3456:789a:1::abcd]:23611', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-save', then: '#settings-web-confirm' },
+      { click: '#settings-web-move', then: '#moved-heading:focus' },
+      { gone: '#nav' },
+      { gone: '#menu-button' },
+      { wait: '#moved-link[href="http://[fd12:3456:789a:1::abcd]:23611/"]' },
+      { sleep: 1000 },
+      { gone: 'input[type="password"]' },
+      { wait: '#moved-heading:focus' },
+    ],
+  },
+  {
+    name: 'settings-network-web-unchanged',
+    // 57 WA.6: a 204: the group closes, the status says nothing restarts, no
+    // panel.
+    set: 'session=admin&settings=ok&settingsput=same',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 3 }],
+    opens: [
+      { click: '#settings-web-box', then: '#settings-web-save:not([aria-disabled])' },
+      { click: '#settings-web-save', then: '#settings-web-confirm' },
+      { click: '#settings-web-move', then: `fieldset:has(#settings-web-save) [role="status"]:has-text("${S['settings-web-unchanged'].split('{0}')[0]}")` },
+      { gone: '#settings-web-confirm' },
+      { gone: '#moved' },
     ],
   },
   {
@@ -2952,6 +3007,12 @@ async function openedChain(page, state) {
       } catch {
         return [`opens: "${step.wait}" never appeared`]
       }
+      continue
+    }
+    // Brief 57 WA.12: `sleep` waits a fixed time, for a check that something
+    // late (a 401 in flight) did NOT happen.
+    if (step.sleep !== undefined) {
+      await page.waitForTimeout(step.sleep)
       continue
     }
     if (step.scroll !== undefined) {
@@ -4204,6 +4265,84 @@ async function heldGeometry(page, width) {
 // the clash line is body size (53.1), a visible box after Use this value sits
 // 8 px under it (53.2), and on the entry page at 1280 px the line and its button
 // start at the first GPU row's label (53.4). Gates itself: 53.4 needs the GPUs line.
+/** Brief 57 WA.12: the Web UI's confirm group in the control column (its left
+ *  edge the box's), --space-3 under Move web UI..., its stacked children
+ *  --space-3 apart (the `.confirm-group` rhythm, amended in review), Move and
+ *  Cancel on one row from the group's left edge, --space-2 apart. */
+async function webConfirmGeometry(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const g = document.getElementById('settings-web-confirm')
+    const box = document.getElementById('settings-web-box')
+    const save = document.getElementById('settings-web-save')
+    if (!g || !box || !save) return [`web confirm: group, box or button missing at ${w} px`]
+    const r = (n) => Math.round(n * 10) / 10
+    const gr = g.getBoundingClientRect()
+    const bl = box.getBoundingClientRect().left
+    if (Math.abs(gr.left - bl) > 1)
+      found.push(`web confirm: group left ${r(gr.left)} != box left ${r(bl)} at ${w} px (57 WA.12)`)
+    const under = gr.top - save.getBoundingClientRect().bottom
+    if (Math.abs(under - 12) > 1)
+      found.push(`web confirm: ${r(under)} px under Move web UI, wanted 12 at ${w} px (57 WA.12)`)
+    const kids = [...g.children]
+    // Move and Cancel on one row, apart (they touched before the review).
+    const mv = document.getElementById('settings-web-move')
+    const cn = document.getElementById('settings-web-cancel')
+    if (mv && cn) {
+      const a = mv.getBoundingClientRect()
+      const b = cn.getBoundingClientRect()
+      if (Math.abs(a.top - b.top) > 1) found.push(`web confirm: Move and Cancel not on one row at ${w} px (57 WA.12)`)
+      else if (b.left - a.right < 7) found.push(`web confirm: Move and Cancel ${r(b.left - a.right)} px apart, wanted 8 at ${w} px (57 WA.12)`)
+      if (Math.abs(a.left - gr.left) > 1) found.push(`web confirm: Move starts ${r(a.left - gr.left)} px into the group, wanted 0 at ${w} px (57 WA.12)`)
+    }
+    for (let i = 1; i < kids.length; i++) {
+      const a = kids[i - 1].getBoundingClientRect()
+      const b = kids[i].getBoundingClientRect()
+      const name = `${kids[i - 1].id || kids[i - 1].tagName} to ${kids[i].id || kids[i].tagName}`
+      if (b.top >= a.bottom - 1) {
+        if (Math.abs(b.top - a.bottom - 12) > 1)
+          found.push(`web confirm: ${name} ${r(b.top - a.bottom)} px apart, wanted 12 at ${w} px (57 WA.12)`)
+      }
+    }
+    for (const k of kids) {
+      const kr = k.getBoundingClientRect()
+      if (kr.right > gr.right + 1)
+        found.push(`web confirm: ${k.id || k.tagName} ends ${r(kr.right - gr.right)} px past the group at ${w} px`)
+    }
+    return found
+  }, width)
+}
+
+/** Brief 57 WA.12: the moved panel on the sign-in panel's surface (a shadow, a
+ *  transparent border forced colours draw), at most 36rem, centred in main,
+ *  the link and the command inside it. */
+async function movedPanelGeometry(page, width) {
+  return page.evaluate((w) => {
+    const out = []
+    const p = document.getElementById('moved')
+    const m = document.getElementById('main')
+    if (!p || !m) return [`moved panel: missing at ${w} px`]
+    const r = (n) => Math.round(n * 10) / 10
+    const cs = getComputedStyle(p)
+    const pr = p.getBoundingClientRect()
+    const mr = m.getBoundingClientRect()
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    if (pr.width > 36 * rem + 1) out.push(`moved panel: ${r(pr.width)} px wide, over 36rem at ${w} px (57 WA.12)`)
+    if (cs.boxShadow === 'none') out.push(`moved panel: no shadow at ${w} px (57 WA.12)`)
+    if (cs.borderTopStyle === 'none') out.push(`moved panel: no border for forced colours at ${w} px (57 WA.12)`)
+    const left = pr.left - mr.left
+    const right = mr.right - pr.right
+    if (Math.abs(left - right) > 2) out.push(`moved panel: not centred in main (${r(left)} left, ${r(right)} right) at ${w} px (57 WA.12)`)
+    for (const id of ['moved-link', 'moved-command']) {
+      const e = document.getElementById(id)
+      if (!e) continue
+      const er = e.getBoundingClientRect()
+      if (er.right > pr.right + 1) out.push(`moved panel: ${id} ends ${r(er.right - pr.right)} px past the panel at ${w} px (57 WA.12)`)
+    }
+    return out
+  }, width)
+}
+
 async function clashGeometry(page, width) {
   return page.evaluate((w) => {
     const found = []
@@ -4364,6 +4503,8 @@ const PROBES = {
   'server-profiles-narrow': serverListNarrow,
   'browse-scroll': browseScroll,
   'clash-geometry': clashGeometry,
+  'web-confirm-geometry': webConfirmGeometry,
+  'moved-panel-geometry': movedPanelGeometry,
   'start-from-stack': startFromStack,
 }
 
@@ -4398,7 +4539,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

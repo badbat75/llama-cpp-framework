@@ -99,12 +99,6 @@ const fieldIn = (main: HTMLElement, title: string): HTMLElement | undefined =>
   sectionOf(main, title).after.find((e) => e.tagName === 'FIELDSET') as
     HTMLElement | undefined
 
-const rowsOf = (dl: HTMLElement): Array<[string, HTMLElement]> =>
-  Array.from(dl.querySelectorAll('dt')).map((dt) => [
-    dt.textContent?.trim() ?? '',
-    dt.nextElementSibling as HTMLElement,
-  ])
-
 const WEB = () => en('settings-web-title')
 const GATEWAY = () => en('settings-gateway-title')
 const INSTANCES = () => en('settings-instances-title')
@@ -286,7 +280,7 @@ test('36 NS3.5: while the read is open the h1 and the hidden status settings-loa
 
 // ── NS3.6: loaded ───────────────────────────────────────────────────────
 
-test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with one row: Web UI Address, Gateway Address, Instances Port range; the other settings are not shown', async () => {
+test('36 NS3.6: three sections in order, each an h2, a p.intro, then a field (no list): Web UI Address, Gateway Address, Instances Port range; the other settings are not shown', async () => {
   const { main } = await loaded()
   const all = sections(main)
   expect(
@@ -303,19 +297,9 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with
     expect(intro.tagName, `section ${i}: a paragraph first`).toBe('P')
     expect(intro.classList.contains('intro'), 'a p.intro').toBe(true)
     expect(intro.textContent?.trim(), 'its intro').toBe(expected[i]![0])
-    // 55 NS4c.2: the Gateway and Instances settings are fields now, not rows.
-    if (i === 0) {
-      const dl = s.after[1]!
-      expect(dl.tagName, 'then the list').toBe('DL')
-      expect(dl.classList.contains('assets'), 'dl.assets').toBe(true)
-      expect(
-        rowsOf(dl as HTMLElement).map(([term]) => term),
-        'one row',
-      ).toEqual([expected[i]![1]])
-    } else {
-      expect(dlOf(s), 'no list: a field instead').toBeUndefined()
-      expect(s.after[1]!.tagName, 'then the field').toBe('FIELDSET')
-    }
+    // 57 NS5d: the Web UI's setting is a field too (55 NS4c.2): no list.
+    expect(dlOf(s), 'no list: a field instead').toBeUndefined()
+    expect(s.after[1]!.tagName, 'then the field').toBe('FIELDSET')
   })
   const text = main.textContent ?? ''
   for (const hidden of [
@@ -327,13 +311,6 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with
     Array.from(main.querySelectorAll('dd')).map((dd) => dd.textContent),
     'the gateway source is not shown in NS3',
   ).not.toContain('manager')
-  // 55 NS4c.2: the Web UI section stays read only (the other two have fields).
-  expect(
-    sectionOf(main, WEB()).after.flatMap((e) =>
-      Array.from(e.querySelectorAll('a, button, input')),
-    ),
-    'the Web UI section: nothing focusable',
-  ).toEqual([])
   expect(
     main.contains(document.activeElement) &&
       document.activeElement !== main.querySelector('h1') &&
@@ -344,17 +321,19 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with
 
 // ── NS3.7: a value ──────────────────────────────────────────────────────
 
-test('36 NS3.7: a Web UI dd shows effective in .mono; a file value carries no (default) mark, and the range is a ticked field with no mark', async () => {
+test('36 NS3.7: the Web UI field shows a file value in .mono with no (default) mark, and the range is a ticked field with no mark', async () => {
   const { main } = await loaded()
-  const web = rowsOf(dlOf(sectionOf(main, WEB()))!)[0]![1]
-  expect(web.tagName).toBe('DD')
-  expect(web.textContent?.trim(), 'a file value as sent').toBe('0.0.0.0:23601')
-  expect(web.querySelector('.mono') ?? web, 'in .mono').toBeTruthy()
+  // 57 NS5d: the Web UI's value is its field's input (55 NS4c.2), not a dd.
+  const web = fieldIn(main, WEB())!
+  const input = within(web).getByRole('textbox', {
+    name: en('settings-address'),
+  }) as HTMLInputElement
+  expect(input.value, 'a file value as sent').toBe('0.0.0.0:23601')
+  expect(input.classList.contains('mono'), 'in .mono').toBe(true)
   expect(
-    web.classList.contains('mono') || web.querySelector('.mono') !== null,
-    'the value is .mono',
-  ).toBe(true)
-  expect(web.querySelector('.muted'), 'no (default) on a file value').toBeNull()
+    web.querySelector('span.muted'),
+    'no (default) on a file value',
+  ).toBeNull()
   // 55 NS4c.2: the range's box says default now; no muted mark beside a value.
   const range = fieldIn(main, INSTANCES())!
   expect(range.querySelector('span.muted'), 'no (default) mark').toBeNull()
@@ -368,7 +347,7 @@ test('36 NS3.7: a Web UI dd shows effective in .mono; a file value carries no (d
   ).toBe(true)
 })
 
-test('36 NS3.7: effective null in the Web UI shows the muted Unknown, never a blank dd', async () => {
+test('36 NS3.7: effective null in the Web UI still shows the value as sent in its field, never a blank one', async () => {
   const { main } = await loaded({
     settings: settingsWith({
       'web.listen': {
@@ -378,12 +357,11 @@ test('36 NS3.7: effective null in the Web UI shows the muted Unknown, never a bl
       },
     }),
   })
-  const dd = rowsOf(dlOf(sectionOf(main, WEB()))!)[0]![1]
-  expect(dd.textContent?.trim()).toBe(en('about-version-unknown'))
-  expect(
-    dd.classList.contains('muted') || dd.querySelector('.muted') !== null,
-    'muted',
-  ).toBe(true)
+  // 57 NS5d: the value is the field's input (55 NS4c.2), as sent.
+  const input = within(fieldIn(main, WEB())!).getByRole('textbox', {
+    name: en('settings-address'),
+  }) as HTMLInputElement
+  expect(input.value, 'the value as sent').toBe('bogus')
 })
 
 // ── NS3.8: the loopback note ────────────────────────────────────────────
@@ -423,8 +401,8 @@ test('36 NS3.8: the note follows the section whose address is loopback, not the 
     }),
   })
   expect(
-    sectionOf(main, WEB()).after.some(
-      (e) => e.textContent?.trim() === en('instance-address-local'),
+    sectionOf(main, WEB()).after.some((e) =>
+      e.textContent?.includes(en('instance-address-local')),
     ),
     'the Web UI section',
   ).toBe(true)
@@ -476,7 +454,7 @@ test('36 NS3.9: a refused range shows Unknown and a Notice after the dl with the
   ).toBe(1)
 })
 
-test('36 NS3.9: web.listen with node-file-unreadable [bff.ini] shows its notice after the dl', async () => {
+test('36 NS3.9: web.listen with node-file-unreadable [bff.ini] shows its notice in the Web UI field', async () => {
   const { main } = await loaded({
     settings: settingsWith({
       'web.listen': {
@@ -486,12 +464,9 @@ test('36 NS3.9: web.listen with node-file-unreadable [bff.ini] shows its notice 
       },
     }),
   })
-  const dl = dlOf(sectionOf(main, WEB()))!
-  expect(rowsOf(dl)[0]![1].textContent?.trim()).toBe(
-    en('about-version-unknown'),
-  )
-  const notice = dl.nextElementSibling as HTMLElement
-  expect(notice.classList.contains('notice')).toBe(true)
+  // 57 NS5d: the file's refusal sits in the Web UI's field, after its notes.
+  const notice = fieldIn(main, WEB())!.querySelector('.notice') as HTMLElement
+  expect(notice, 'a .notice in the Web UI field').not.toBeNull()
   expect(notice.textContent?.trim()).toBe(
     en('api-node-file-unreadable', 'bff.ini'),
   )
@@ -526,8 +501,9 @@ test('36 NS3.9: a reason key the page does not know shows api-other filled with 
       },
     }),
   })
-  const notice = dlOf(sectionOf(main, WEB()))!.nextElementSibling as HTMLElement
-  expect(notice.classList.contains('notice')).toBe(true)
+  // 57 NS5d: the Web UI's notice sits in its field, after its notes.
+  const notice = fieldIn(main, WEB())!.querySelector('.notice') as HTMLElement
+  expect(notice, 'a .notice in the Web UI field').not.toBeNull()
   expect(notice.textContent?.trim()).toBe(en('api-other', 'something-new'))
 })
 

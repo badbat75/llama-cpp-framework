@@ -1,20 +1,25 @@
 // The Network page of the Settings group (#/settings/network, fe/briefs/36-settings.md,
-// slice NS3; fe/briefs/55-network-saves.md, slice NS4c): the web UI's address,
-// read only, and the gateway's address and the instances' port range, each a
-// default box field saved on its own through PUT /api/settings/<setting>. One
-// GET /api/settings at every arrival and at each Read again; after a save the
-// section reads once more, for the value in use and the gateway's state. A
-// refusal lands under the section's field, the other failures in the section's
-// alert with a Sign in after a 401, and a 409 rebases the section on the fresh
-// line with the clash line and its Use this value (55 NS4c.7 to NS4c.9).
+// slice NS3; fe/briefs/55-network-saves.md, slice NS4c;
+// fe/briefs/57-web-address-save.md, slice NS5d): the web UI's address, the
+// gateway's address and the instances' port range, each a default box field
+// saved on its own through PUT /api/settings/<setting>. The web UI's save asks
+// first (57 WA.1 to WA.6): its button opens the confirm group that names the
+// url and the warnings, and the 200 that moved the web UI hands the page to
+// the app (WA.7, NS5d part 2). One GET /api/settings at every arrival and at
+// each Read again; after a save the section reads once more, for the value in
+// use and the gateway's state. A refusal lands under the section's field, the
+// other failures in the section's alert with a Sign in after a 401, and a 409
+// rebases the section on the fresh line with the clash line and its Use this
+// value (55 NS4c.7 to NS4c.9).
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked, type Reply } from './api.ts'
 import { DefaultBoxField } from './Field.tsx'
+import { Icon } from './Icon.tsx'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import {
+  loopback,
   Notes,
-  Row,
   settingIn,
   SettingsPage,
   type Setting,
@@ -66,27 +71,90 @@ function readBack(
   return { row, state }
 }
 
-/** One component's section, read only: its heading, its intro, its value and,
- * after the value, the notes (nobody acted, so no alert). The Web UI's. */
-function Section({
-  title,
-  intro,
-  label,
-  setting,
-}: {
-  title: string
-  intro: string
-  label: string
-  setting: Setting
-}) {
-  return (
-    <>
-      <h2>{title}</h2>
-      <p className="intro">{intro}</p>
-      <Row label={label} setting={setting} />
-      <Notes setting={setting} />
-    </>
-  )
+/** The Web UI section's save (brief 57, NS5d): the confirm group's warning
+ * and the app's moved state. */
+type WebSave = {
+  /** Raised when the write answers 200, the web UI having moved: the answer's
+   * `url`, or the one the question named when the answer has none, and the
+   * row's effective as the page last read it, the address the user came from
+   * and the way back the panel names (WA.7, the app's moved panel; NS5d
+   * part 2). */
+  onMoved?: (url: string | null, back: string | null) => void
+  /** The other sections' unsaved changes, the group's warning names (WA.4). */
+  othersDirty: boolean
+}
+
+/** `target` read as `<IPv4>:<port>` or `[<IPv6>]:<port>`, null when it is not
+ * one (brief 57 section 4: the fe does not check the address, the manager
+ * refuses what the fe cannot read). The host keeps its brackets, as the url
+ * needs them. */
+function addressParts(target: string): { host: string; port: string } | null {
+  const bracketed = /^\[([^\]]+)\]:(\d+)$/.exec(target)
+  if (bracketed !== null)
+    return { host: `[${bracketed[1]}]`, port: bracketed[2] }
+  const plain = /^([^:]+):(\d+)$/.exec(target)
+  if (plain === null || !/^\d{1,3}(\.\d{1,3}){3}$/.test(plain[1])) return null
+  return { host: plain[1], port: plain[2] }
+}
+
+/** The url the question names for `target` (brief 57 section 4), null when the
+ * page cannot read it. `page` is the page's own host, `location.hostname`. */
+function movedUrl(target: string | null, page: string): string | null {
+  const parts = target === null ? null : addressParts(target)
+  if (parts === null) return null
+  const { host, port } = parts
+  if (host === '0.0.0.0' || host === '[::]') return `http://${page}:${port}/`
+  if (loopback(`${host}:${port}`)) {
+    return host.startsWith('[')
+      ? `http://${host}:${port}/`
+      : `http://127.0.0.1:${port}/`
+  }
+  return `http://${host}:${port}/`
+}
+
+/** The question the Web UI's group asks and the warnings that apply (brief 57
+ * WA.2 to WA.4), each warning null when it does not apply. `target` is what
+ * the section sends as its address (the default ticked, the text else), `page`
+ * the page's own host. */
+function webAsk(
+  target: string | null,
+  effective: string | null,
+  page: string,
+  othersDirty: boolean,
+): {
+  question: string
+  local: string | null
+  network: string | null
+  unsaved: string | null
+} {
+  const unsaved = othersDirty ? t('settings-web-move-unsaved') : null
+  const parts = target === null ? null : addressParts(target)
+  if (target === null || parts === null) {
+    return {
+      question: t('settings-web-move-question-plain'),
+      local: null,
+      network: null,
+      unsaved,
+    }
+  }
+  const url = movedUrl(target, page)
+  const targetIsLoop = loopback(`${parts.host}:${parts.port}`)
+  const pageIsLoop = loopback(`${page}:0`) || page === 'localhost'
+  return {
+    question:
+      url === null
+        ? t('settings-web-move-question-plain')
+        : t('settings-web-move-question', target, url),
+    local:
+      !pageIsLoop && targetIsLoop
+        ? t('settings-web-move-local', target, effective ?? '')
+        : null,
+    network:
+      !targetIsLoop && loopback(effective)
+        ? t('settings-web-move-network', target)
+        : null,
+    unsaved,
+  }
 }
 
 /** The section's alert after a failure with no field (55 NS4c.8) or after a
@@ -96,9 +164,15 @@ type SectionAlert = { text: string; signIn: boolean; error: boolean }
 
 /** The text of a 422 refusal under the section's field (55 NS4c.7), whatever
  * `field` the reply names; a key the page has no text for shows api-other with
- * the key. The gateway's section reads the file's range refusal
- * api-engine-ports-invalid, the Instances' own settings-range-invalid. */
-function refusalText(key: string, args: string[], gateway: boolean): string {
+ * the key. The two address sections read the file's range refusal
+ * api-engine-ports-invalid, the Instances' own settings-range-invalid; the two
+ * port refusals are the api texts on every page (57 decision 5). */
+function refusalText(
+  key: string,
+  args: string[],
+  gateway: boolean,
+  web: boolean,
+): string {
   switch (key) {
     case 'node-listen-invalid':
       return t('api-node-listen-invalid', ...args)
@@ -107,13 +181,15 @@ function refusalText(key: string, args: string[], gateway: boolean): string {
     case 'node-listen-unavailable':
       return t('api-node-listen-unavailable', ...args)
     case 'bff-port-in-use':
-      return t('settings-port-held-bff')
+      return t('api-bff-port-in-use')
+    case 'gateway-port-in-use':
+      return t('api-gateway-port-in-use')
     case 'address-in-use':
       return t('settings-port-held-instance', ...args)
     case 'gateway-not-installed':
       return t('api-gateway-not-installed')
     case 'engine-ports-invalid':
-      return gateway
+      return gateway || web
         ? t('api-engine-ports-invalid', ...args)
         : t('settings-range-invalid', ...args)
     case 'engine-ports-hold-component': {
@@ -131,13 +207,105 @@ function refusalText(key: string, args: string[], gateway: boolean): string {
   }
 }
 
+/** The confirm group of the Web UI's move (brief 57 WA.2): the question that
+ * names the url, the warnings that apply, then Move and Cancel in the row of
+ * the app's `.confirm-group` component (57 WA.12 review D1). It is mounted
+ * while the question is open, so the focus moves to Cancel once on arrival,
+ * the verb one Tab away. */
+function WebConfirm({
+  id,
+  question,
+  local,
+  network,
+  unsaved,
+  busy,
+  onMove,
+  onCancel,
+}: {
+  /** The section's id: the group's ids derive from it. */
+  id: string
+  question: string
+  /** The three warnings (WA.4), each shown only when it applies. */
+  local: string | null
+  network: string | null
+  unsaved: string | null
+  /** The write runs: both buttons go inactive and Escape is inert (WA.5). */
+  busy: boolean
+  onMove: () => void
+  onCancel: () => void
+}) {
+  // The focus moves to Cancel, the verb is one Tab away (57 WA.2).
+  useEffect(() => {
+    document.getElementById(`${id}-cancel`)?.focus()
+  }, [id])
+  const shown = [
+    local !== null ? `${id}-confirm-local` : null,
+    network !== null ? `${id}-confirm-network` : null,
+    unsaved !== null ? `${id}-confirm-unsaved` : null,
+  ].filter((one) => one !== null)
+  return (
+    <div
+      id={`${id}-confirm`}
+      className="confirm-group"
+      role="group"
+      aria-labelledby={`${id}-confirm-question`}
+      aria-describedby={shown.length === 0 ? undefined : shown.join(' ')}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onCancel()
+      }}
+    >
+      <p id={`${id}-confirm-question`}>{question}</p>
+      {local !== null && (
+        <p id={`${id}-confirm-local`} className="notice">
+          <Icon name="triangle-alert" />
+          <span>{local}</span>
+        </p>
+      )}
+      {network !== null && (
+        <p id={`${id}-confirm-network`} className="notice">
+          <Icon name="triangle-alert" />
+          <span>{network}</span>
+        </p>
+      )}
+      {unsaved !== null && (
+        <p id={`${id}-confirm-unsaved`} className="notice">
+          <Icon name="triangle-alert" />
+          <span>{unsaved}</span>
+        </p>
+      )}
+      <div className="save-actions">
+        <button
+          id={`${id}-move`}
+          type="button"
+          className="primary"
+          aria-disabled={busy || undefined}
+          onClick={onMove}
+        >
+          {t('settings-web-move-confirm')}
+        </button>
+        <button
+          id={`${id}-cancel`}
+          type="button"
+          className="secondary"
+          aria-disabled={busy || undefined}
+          onClick={onCancel}
+        >
+          {t('confirm-cancel')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** One setting's section that saves (55 NS4c): the intro, the default box
  * field with the notes, the Save button and the section's status inside the
  * fieldset. The value the file has is the base: the read's until a save
  * writes, then the value sent; a ticked box sends the empty string, the
  * manager removing the line. The failures of the write (55 NS4c.7 to NS4c.9):
  * a 422 refusal under the field, the other ones in the section's alert with a
- * Sign in after a 401, and a 409 rebasing the section on the fresh line. */
+ * Sign in after a 401, and a 409 rebasing the section on the fresh line. The
+ * Web UI's section asks first (brief 57): its button opens the confirm group
+ * instead of writing, and Move on the group sends (WA.2, WA.5). */
 function SaveSection({
   id,
   setting,
@@ -147,6 +315,7 @@ function SaveSection({
   save,
   name,
   gateway,
+  web,
   onSignedOut,
   onRenewed,
   onDirtyChange,
@@ -164,6 +333,10 @@ function SaveSection({
   name: string
   /** The gateway's section: the status says the restart or the stop (55 NS4c.6). */
   gateway: boolean
+  /** The Web UI's section (brief 57): the button asks first, the group's
+   * warning names the other sections' dirtiness, and the 200 hands the page
+   * to the app (NS5d). */
+  web?: WebSave
   /** Raised when the write answers 403, the manager refusing its user
    * (55 NS4c.8). */
   onSignedOut: (reason: SignedOut) => void
@@ -193,6 +366,9 @@ function SaveSection({
   const [clash, setClash] = useState<{ value: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  // The Web UI's confirm group is open (brief 57 WA.2): the question asks
+  // before the write, and an edit of the field closes it while no write runs.
+  const [askOpen, setAskOpen] = useState(false)
   const ask = useSignInDialog(`${id}-sign-in`)
   const dirty =
     ticked !== (base === null) ||
@@ -204,7 +380,8 @@ function SaveSection({
   /** An edit of the box or the input: the field error goes (NS4c.4, NS4c.7),
    * and an edit that makes the section clean silently drops an alert that has
    * no button (NS4c.8, NS4c.9) and the clash line (NS4c.9), without moving
-   * the focus. */
+   * the focus. The open question closes with it, silently (57 WA.2); a write
+   * in flight keeps it (WA.5). */
   const edit = (next: { ticked?: boolean; text?: string }) => {
     const nextTicked = next.ticked ?? ticked
     const nextHeld = next.text ?? held
@@ -216,6 +393,7 @@ function SaveSection({
       setAlert((a) => (a !== null && !a.signIn ? null : a))
       setClash(null)
     }
+    if (web !== undefined && askOpen && !busy) setAskOpen(false)
     if (next.ticked !== undefined) setTicked(next.ticked)
     if (next.text !== undefined) setHeld(next.text)
   }
@@ -285,7 +463,12 @@ function SaveSection({
     const refusal = apiError(reply.body)
     const key = refusal?.key ?? ''
     if (reply.status === 422) {
-      const text = refusalText(key, refusal?.args ?? [], gateway)
+      const text = refusalText(
+        key,
+        refusal?.args ?? [],
+        gateway,
+        web !== undefined,
+      )
       // The words are in the DOM, and mark the control, before the focus
       // lands: on the input, or on the box while the box is ticked.
       flushSync(() => setError(text))
@@ -405,6 +588,111 @@ function SaveSection({
     setBusy(false)
   }
 
+  /** "Move web UI…" on a dirty section that passes the empty check (NS4c.4):
+   * nothing is sent, the question opens right after the button (57 WA.2). */
+  const openAsk = () => {
+    if (busy || !dirty || askOpen) return
+    const value = ticked ? '' : held.trim()
+    if (!ticked && value === '') {
+      // The words are in the DOM, and mark the input, before the focus lands.
+      flushSync(() => setError(t('settings-error-empty')))
+      document.getElementById(`${id}-control`)?.focus()
+      return
+    }
+    setAlert(null)
+    setError(null)
+    setAskOpen(true)
+  }
+
+  /** Cancel or Escape on the open question: it closes and the focus returns to
+   * the button (57 WA.2). A write in flight keeps it (WA.5). */
+  const closeAsk = () => {
+    if (busy) return
+    flushSync(() => setAskOpen(false))
+    document.getElementById(`${id}-save`)?.focus()
+  }
+
+  /** Move on the open question: the one PUT (57 WA.5), then the answer, the
+   * group closed before the outcome renders. A 204 reads the page once more
+   * and says the web UI already listens there (WA.6); the 200 hands the page
+   * to the app once it takes it (WA.7, NS5d part 2), and walks the 204 line
+   * until then. */
+  const confirmNow = async () => {
+    if (busy) return
+    const value = ticked ? '' : held.trim()
+    setBusy(true)
+    setStatus(t('settings-web-moving'))
+    let reply
+    try {
+      reply = await call(`/api/settings/${name}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value, expected: base ?? '' }),
+      })
+    } catch {
+      // A network failure or the time limit (NS4c.8).
+      flushSync(() => setAskOpen(false))
+      setBusy(false)
+      setStatus('')
+      setAlert({ text: t('request-failed'), signIn: false, error: true })
+      return
+    }
+    flushSync(() => setAskOpen(false))
+    if (!reply.ok) {
+      setStatus('')
+      await fail(reply, value)
+      return
+    }
+    if (reply.status === 200 && web?.onMoved !== undefined) {
+      const body = reply.body
+      let answered: string | null = null
+      if (isRecord(body) && typeof body.url === 'string') answered = body.url
+      web.onMoved(
+        answered ??
+          movedUrl(
+            ticked ? row.default : held.trim(),
+            window.location.hostname,
+          ),
+        // The way back (WA.7): the address the web UI listened on, the row's
+        // effective as the page last read it.
+        row.effective,
+      )
+      setBusy(false)
+      return
+    }
+    // The sent value becomes the base: the section turns clean (WA.6).
+    setBase(value === '' ? null : value)
+    setClash(null)
+    let fresh: { row: Setting; state: string | null } | null = null
+    try {
+      const read = await call('/api/settings')
+      if (read.ok) fresh = readBack(read.body, name, gateway)
+    } catch {
+      fresh = null
+    }
+    if (fresh !== null) setRow(fresh.row)
+    setStatus(
+      fresh === null || fresh.row.effective === null
+        ? t('save-saved')
+        : t('settings-web-unchanged', fresh.row.effective),
+    )
+    setBusy(false)
+    document.getElementById(`${id}-save`)?.focus()
+  }
+
+  // The Web UI's question and warnings, read at every render: the group closes
+  // on an edit, so only the other sections' dirtiness moves under an open
+  // group, and that warning must follow it live (57 WA.4).
+  const moveAsk =
+    web !== undefined
+      ? webAsk(
+          ticked ? row.default : held.trim(),
+          row.effective,
+          window.location.hostname,
+          web.othersDirty,
+        )
+      : null
+
   return (
     <>
       <h2>{title}</h2>
@@ -436,10 +724,25 @@ function SaveSection({
               type="button"
               className="secondary section-save"
               aria-disabled={busy || !dirty ? 'true' : undefined}
-              onClick={() => void saveNow()}
+              onClick={() => {
+                if (web !== undefined) openAsk()
+                else void saveNow()
+              }}
             >
               {save}
             </button>
+            {askOpen && moveAsk !== null && (
+              <WebConfirm
+                id={id}
+                question={moveAsk.question}
+                local={moveAsk.local}
+                network={moveAsk.network}
+                unsaved={moveAsk.unsaved}
+                busy={busy}
+                onMove={() => void confirmNow()}
+                onCancel={closeAsk}
+              />
+            )}
             <p role="status">{status}</p>
             {alert !== null && (
               <p
@@ -473,6 +776,7 @@ export default function SettingsNetwork({
   onSignedOut,
   onRenewed,
   onDirty,
+  onMoved,
 }: {
   /** Raised when the read answers 401, the session being gone, or 403, the
    * manager refusing its user. */
@@ -480,23 +784,29 @@ export default function SettingsNetwork({
   /** A section's sign-in dialog: the app's answer, false for another user
    * (55 NS4c.8). */
   onRenewed: (session: Session) => boolean
-  /** The two sections' unsaved changes, said to the app (55 NS4c.3). */
+  /** The sections' unsaved changes, said to the app (55 NS4c.3). */
   onDirty: (dirty: boolean) => void
+  /** The 200 that moved the web UI (brief 57 WA.7, NS5d part 2): the app shows
+   * the moved panel with this url (the question's when the answer has none)
+   * and the way back, and takes the page. Absent: the 200 walks the 204 line. */
+  onMoved?: (url: string | null, back: string | null) => void
 }) {
   const [gatewayDirty, setGatewayDirty] = useState(false)
   const [rangeDirty, setRangeDirty] = useState(false)
+  const [webDirty, setWebDirty] = useState(false)
   // A section signed in as another user: the page reads again for the new one
-  // (55 NS4c.8), the key remounting the read. The two sections' unsaved
-  // changes go with the old page, so the flags reset here: a failed re-read
-  // mounts no section to say its own cleanliness.
+  // (55 NS4c.8), the key remounting the read. The sections' unsaved changes
+  // go with the old page, so the flags reset here: a failed re-read mounts no
+  // section to say its own cleanliness.
   const [reads, setReads] = useState(0)
-  useWarnOnLeave(gatewayDirty || rangeDirty)
-  useDirtyReport(gatewayDirty || rangeDirty, onDirty)
+  useWarnOnLeave(gatewayDirty || rangeDirty || webDirty)
+  useDirtyReport(gatewayDirty || rangeDirty || webDirty, onDirty)
   const renewed = (session: Session): boolean => {
     const kept = onRenewed(session)
     if (!kept) {
       setGatewayDirty(false)
       setRangeDirty(false)
+      setWebDirty(false)
       setReads((n) => n + 1)
     }
     return kept
@@ -510,11 +820,19 @@ export default function SettingsNetwork({
     >
       {(settings) => (
         <>
-          <Section
+          <SaveSection
+            id="settings-web"
+            setting={settings.web}
             title={t('settings-web-title')}
             intro={t('settings-web-intro')}
             label={t('settings-address')}
-            setting={settings.web}
+            save={t('settings-web-save')}
+            name="web.listen"
+            gateway={false}
+            web={{ onMoved, othersDirty: gatewayDirty || rangeDirty }}
+            onSignedOut={onSignedOut}
+            onRenewed={renewed}
+            onDirtyChange={setWebDirty}
           />
           {settings.gatewayInstalled ? (
             <SaveSection
