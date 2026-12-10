@@ -39,6 +39,12 @@
 //! and the gateway answered as the manager holds it after the call: 200
 //! `{"installed", "enabled", "state"}`, a start that failed the unit's `failed`
 //! inside the 200.
+//!
+//! `GET /api/gateway/enabled` (GL1): the gateway's unit as the manager holds it,
+//! read through the manager's node settings as the signed-in user, the read
+//! `GET /api/settings` answers its `gateway` object from. A poll: the session is
+//! read without moving its idle deadline, so a page that only polls this signs
+//! itself out on time.
 
 use crate::model_profiles::not_administrator;
 use crate::origin::body_refusal;
@@ -174,7 +180,8 @@ fn gpu_row(gpu: &pai_core::vulkan::NodeGpu) -> serde_json::Value {
 /// the manager as the signed-in user. The settings read `GET /api/settings`
 /// and the write `PUT /api/settings/{setting}` (NS4b), the write under the
 /// manager's write limit among them, and the gateway switch
-/// `PUT /api/gateway/enabled` (NS7b), under the same limit.
+/// `PUT /api/gateway/enabled` (NS7b), under the same limit, beside its read
+/// `GET /api/gateway/enabled` (GL1), a poll on a read's bound.
 pub(crate) fn routes(
     connect: Connect,
     timeout: std::time::Duration,
@@ -230,6 +237,13 @@ pub(crate) fn routes(
             )
         }
     };
+    let gateway_enabled_read = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: HeaderMap| {
+            let (connect, sessions) = (connect.clone(), sessions.clone());
+            gateway_enabled_read(connect, sessions, timeout, headers)
+        }
+    };
     axum::Router::new()
         .route(
             "/api/node",
@@ -246,7 +260,10 @@ pub(crate) fn routes(
             "/api/settings/{setting}",
             axum::routing::put(settings_write),
         )
-        .route("/api/gateway/enabled", axum::routing::put(gateway_enabled))
+        .route(
+            "/api/gateway/enabled",
+            axum::routing::get(gateway_enabled_read).put(gateway_enabled),
+        )
 }
 
 /// The answer to `GET /api/settings`: 401 `session-required` with no live
@@ -506,6 +523,46 @@ fn settings_failure(
         }
         other => crate::manager_errors::manager_failure(other, write_asked),
     }
+}
+
+/// `GET /api/gateway/enabled` (GL1): the gateway's unit as the manager holds it,
+/// read through the manager's node settings as the signed-in user, the same read
+/// `GET /api/settings` answers its `gateway` object from. A poll: the session is
+/// read without moving its idle deadline ([`Sessions::peeked`]), so a page that
+/// only polls this signs itself out on time. 200 `{"installed", "enabled",
+/// "state"}`, every field the manager's, passed through unchanged: a gateway the
+/// manager says is not installed answers `installed: false`, not an error. Its
+/// failures are the reads' ([`crate::model_profiles::read_answer`]): 403
+/// `session-not-administrator` and the session ended when the manager refused
+/// the signed-in user, 503 `client-unavailable` when there is no manager or it
+/// answers past the bound, 502 `client-other` for anything else.
+async fn gateway_enabled_read(
+    connect: Connect,
+    sessions: Arc<Sessions>,
+    timeout: std::time::Duration,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let Some((session, identity)) = sessions.peeked(&headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let user = identity.user;
+    let ask = tokio::task::spawn_blocking(move || -> Result<_, ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        Ok(client.node_settings()?.gateway)
+    });
+    crate::model_profiles::read_answer(
+        &sessions,
+        &session,
+        tokio::time::timeout(timeout, ask).await,
+        |gateway| {
+            axum::Json(json!({
+                "installed": gateway.installed,
+                "enabled": gateway.enabled,
+                "state": gateway.state,
+            }))
+            .into_response()
+        },
+    )
 }
 
 /// `PUT /api/gateway/enabled` `{"enabled": <bool>}` (NS7b,
