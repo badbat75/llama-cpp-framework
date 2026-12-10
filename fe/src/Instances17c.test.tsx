@@ -802,7 +802,9 @@ test('16 17c.4a: a 201 reads the list again and lands on the new instance page, 
     'the list read again',
   ).toBeGreaterThan(1)
   const h1 = await screen.findByRole('heading', { level: 1, name: LAB_NAME })
-  expect(document.activeElement, 'the h1 takes the focus').toBe(h1)
+  await waitFor(() => {
+    expect(document.activeElement, 'the h1 takes the focus').toBe(h1)
+  })
   expect(h1.getAttribute('tabindex'), 'so it can be focused by the page').toBe(
     '-1',
   )
@@ -1160,7 +1162,9 @@ test('16 17c.7a: confirm-remove sends DELETE /api/instances/<id> saying confirm-
   ).toEqual(['/api/instances/lab'])
   gate.resolve(reply(204))
   const done = await within(main).findByText(en('instance-removed', LAB_NAME))
-  expect(document.activeElement, 'the paragraph takes the focus').toBe(done)
+  await waitFor(() => {
+    expect(document.activeElement, 'the paragraph takes the focus').toBe(done)
+  })
   expect(done.getAttribute('tabindex'), 'so it can be focused').toBe('-1')
   expect(
     within(main)
@@ -1245,9 +1249,11 @@ test('16 17c.8: a 401 on the delete shows session-ended-retry and a Sign in in t
     before(within(group).getByRole('alert'), signIn),
     'the Sign in is after the alert',
   ).toBe(true)
-  expect(document.activeElement, 'the focus is back on Remove').toBe(
-    confirmButton(main, 'confirm-remove'),
-  )
+  await waitFor(() => {
+    expect(document.activeElement, 'the focus is back on Remove').toBe(
+      confirmButton(main, 'confirm-remove'),
+    )
+  })
 })
 
 test('16 17c.8: a 403 session-not-administrator on the delete is the session ended: session-revoked in the group’s alert and a Sign in after it', async () => {
