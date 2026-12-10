@@ -1,8 +1,9 @@
 //! The gateway's bootstrap file, `gateway.ini` (ARCHITECTURE.md, "The gateway
-//! (R11", "Bootstrap"): its `[Gateway]` section only, with `Listen` and
-//! `Source`. Everything else (keys, backends, instances) is the source's: the
-//! manager's records, not this file. Pure: the caller reads the file and passes
-//! its text.
+//! (R11", "Bootstrap"): its `[Gateway]` section only, with `Listen`, `Source`
+//! and the bind choice's `Bind` and `Port` (BL1, ARCHITECTURE.md "Bind
+//! addresses as a choice, and a dynamic port"). Everything else (keys,
+//! backends, instances) is the source's: the manager's records, not this file.
+//! Pure: the caller reads the file and passes its text.
 
 use crate::ini;
 use std::net::SocketAddr;
@@ -35,6 +36,10 @@ pub enum Source {
 pub struct Config {
     pub listen: SocketAddr,
     pub source: Source,
+    /// The bind choice of the file's `Bind` key (BL1); `None` when it has none.
+    /// `listen` is the literal address only when `bind` is `None`: with a
+    /// choice the addresses are the choice's, and `listen` keeps only its port.
+    pub bind: Option<crate::bind::Bind>,
 }
 
 /// A section or key that fails a rule. It names the section and the key,
@@ -59,6 +64,8 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     let sections = ini::strict_sections(text).map_err(|e| refused(&e.section, &e.key))?;
     let mut listen = DEFAULT_LISTEN;
     let mut source = Source::Manager;
+    let mut bind: Option<crate::bind::Bind> = None;
+    let mut port: Option<u16> = None;
     for (index, (name, keys)) in sections.iter().enumerate() {
         if name != GATEWAY || index > 0 {
             return Err(refused(name, ""));
@@ -74,11 +81,27 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
                         _ => return Err(refused(GATEWAY, "Source")),
                     };
                 }
+                // The bind choice (BL1): the grammar is judged here, the
+                // addresses it resolves to are opened by the service itself.
+                "Bind" => {
+                    bind = Some(crate::bind::parse(value).map_err(|_| refused(GATEWAY, "Bind"))?);
+                }
+                "Port" => {
+                    port = Some(value.parse().map_err(|_| refused(GATEWAY, "Port"))?);
+                }
                 other => return Err(refused(GATEWAY, other)),
             }
         }
     }
-    Ok(Config { listen, source })
+    // A `Bind` without a `Port` keeps the port `Listen` gave, or the default.
+    if let Some(port) = port {
+        listen = SocketAddr::new(listen.ip(), port);
+    }
+    Ok(Config {
+        listen,
+        source,
+        bind,
+    })
 }
 
 /// The address `gateway.ini` names, read from `path`: the file's `Listen`, or

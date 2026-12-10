@@ -27,6 +27,8 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 sha2 = "0.10"
 # The manager's protocol over a byte stream (client/pipe.rs): one JSON message per frame.
 serde_json = "1"
+# The bind choice's sockets (bind.rs): the IPV6_V6ONLY of the IPv6 wildcard.
+socket2 = "0.6"
 
 # The manager's D-Bus client (client/dbus.rs): the zbus pai-manager serves with.
 [target.'cfg(target_os = "linux")'.dependencies]

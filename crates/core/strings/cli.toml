@@ -794,3 +794,12 @@ download-unknown = "no download job named {0}: it was dropped or the manager was
 # carries the folder and the account; `node-models-dir-busy` carries no value.
 node-models-dir-busy = "a download is running: the models folder cannot change until it finishes"
 node-models-dir-no-access = "the models folder {0} cannot be listed and written by {1}: fix the folder's rights or choose another folder"
+
+# The bind choice of a listening service (BL1, ARCHITECTURE.md "Bind addresses
+# as a choice, and a dynamic port"): the grammar of a `Bind` value, an
+# interface name the node does not hold and a choice that resolves to no
+# address now. {0} is the interface name.
+bind-invalid = "the bind address is not a choice: `all` alone, or `localhost` and interface names separated by commas"
+bind-loopback-interface = "lo is not a name to bind: choose localhost for this machine's loopback addresses"
+bind-interface-unknown = "no interface named {0} is on this node"
+bind-no-address = "the bind choice names no address this node holds right now"

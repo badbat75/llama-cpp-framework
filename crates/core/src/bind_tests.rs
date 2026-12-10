@@ -1,0 +1,418 @@
+use super::*;
+use std::net::{Ipv4Addr, Ipv6Addr, TcpStream};
+
+fn v4(a: u8, b: u8, c: u8, d: u8) -> IpAddr {
+    IpAddr::V4(Ipv4Addr::new(a, b, c, d))
+}
+
+fn v6(text: &str) -> IpAddr {
+    IpAddr::V6(text.parse::<Ipv6Addr>().expect("an IPv6 address"))
+}
+
+fn iface(name: &str, addrs: Vec<IpAddr>) -> Interface {
+    Interface {
+        name: name.to_string(),
+        addrs,
+    }
+}
+
+/// A machine with IPv6 on: `lo` holds `::1`, `eno1` a global and a link-local
+/// IPv6 address beside its IPv4, `wlan0` an IPv4 address.
+fn dual_stack() -> Vec<Interface> {
+    vec![
+        iface("lo", vec![v4(127, 0, 0, 1), v6("::1")]),
+        iface(
+            "eno1",
+            vec![v4(192, 168, 1, 10), v6("2001:db8::10"), v6("fe80::1")],
+        ),
+        iface("wlan0", vec![v4(192, 168, 2, 5)]),
+    ]
+}
+
+/// The same machine with IPv6 off: `lo` holds no `::1`, `eno1` no IPv6.
+fn ipv4_only() -> Vec<Interface> {
+    vec![
+        iface("lo", vec![v4(127, 0, 0, 1)]),
+        iface("eno1", vec![v4(192, 168, 1, 10)]),
+    ]
+}
+
+/// The key a value is refused under, `None` when it parses.
+fn refused_key(value: &str) -> Option<&'static str> {
+    parse(value).err().map(|r| r.key)
+}
+
+/// BL1 parse: an empty value is refused as `bind-invalid`.
+#[test]
+fn bl1_an_empty_value_is_refused() {
+    assert_eq!(refused_key(""), Some("bind-invalid"), "nothing to bind");
+}
+
+/// BL1 parse: a name that would forge an INI line (`;`, `#`) or carry a control
+/// character is refused as `bind-invalid`.
+#[test]
+fn bl1_a_name_with_an_ini_marker_or_a_control_character_is_refused() {
+    for bad in ["eno;1", "eno#1", "eno\u{7}1"] {
+        assert_eq!(
+            refused_key(bad),
+            Some("bind-invalid"),
+            "{bad:?} is not one interface name"
+        );
+    }
+}
+
+/// BL1 parse: a name is at most 15 bytes on Linux (`IFNAMSIZ` is 16 with the
+/// NUL): 15 is read, 16 is refused. Windows names are longer, so only Linux.
+#[cfg(not(windows))]
+#[test]
+fn bl1_a_name_of_sixteen_bytes_is_refused_and_fifteen_read() {
+    assert_eq!(
+        parse("abcdefghijklmno"),
+        Ok(Bind::Members(vec![Member::Interface(
+            "abcdefghijklmno".into()
+        )])),
+        "15 bytes is the longest name"
+    );
+    assert_eq!(
+        refused_key("abcdefghijklmnop"),
+        Some("bind-invalid"),
+        "16 bytes is one too long"
+    );
+}
+
+/// BL1 parse: `lo` is refused as a name: `localhost` is the one way to say loopback.
+#[test]
+fn bl1_lo_is_refused_as_a_name() {
+    assert_eq!(
+        refused_key("lo"),
+        Some("bind-loopback-interface"),
+        "the loopback interface is named localhost"
+    );
+}
+
+/// BL1 parse: `all` takes no other member.
+#[test]
+fn bl1_all_with_another_member_is_refused() {
+    assert_eq!(
+        refused_key("all, eno1"),
+        Some("bind-invalid"),
+        "all covers every interface: nothing joins it"
+    );
+}
+
+/// BL1 parse: the members are distinct.
+#[test]
+fn bl1_a_repeated_member_is_refused() {
+    assert_eq!(
+        refused_key("eno1, eno1"),
+        Some("bind-invalid"),
+        "a member listed twice is one bind too many"
+    );
+}
+
+/// BL1 parse: `all` alone is the all-interfaces choice.
+#[test]
+fn bl1_all_alone_is_all() {
+    assert_eq!(parse("all"), Ok(Bind::All));
+}
+
+/// BL1 parse: `localhost` alone is the loopback choice.
+#[test]
+fn bl1_localhost_alone_is_localhost() {
+    assert_eq!(
+        parse("localhost"),
+        Ok(Bind::Members(vec![Member::Localhost]))
+    );
+}
+
+/// BL1 parse: interface names, in the order written.
+#[test]
+fn bl1_interface_names_are_read_in_order() {
+    assert_eq!(
+        parse("eno1,wlan0"),
+        Ok(Bind::Members(vec![
+            Member::Interface("eno1".into()),
+            Member::Interface("wlan0".into()),
+        ]))
+    );
+}
+
+/// BL1 parse: `localhost` combines with interface names.
+#[test]
+fn bl1_localhost_combines_with_interfaces() {
+    assert_eq!(
+        parse("localhost, eno1"),
+        Ok(Bind::Members(vec![
+            Member::Localhost,
+            Member::Interface("eno1".into()),
+        ]))
+    );
+}
+
+/// BL1 canonical: the written form joins the members with `, `, and `all` is `all`.
+#[test]
+fn bl1_the_canonical_text_is_the_written_form() {
+    assert_eq!(canonical(&Bind::All), "all");
+    assert_eq!(
+        canonical(&Bind::Members(vec![
+            Member::Interface("eno1".into()),
+            Member::Interface("wlan0".into()),
+        ])),
+        "eno1, wlan0"
+    );
+    assert_eq!(
+        canonical(&Bind::Members(vec![
+            Member::Localhost,
+            Member::Interface("eno1".into()),
+        ])),
+        "localhost, eno1"
+    );
+}
+
+/// BL1 resolve: an interface name that the list does not hold resolves to nothing.
+#[test]
+fn bl1_an_unknown_name_resolves_to_nothing() {
+    assert_eq!(
+        resolve(
+            &Bind::Members(vec![Member::Interface("wlan9".into())]),
+            &dual_stack()
+        ),
+        Vec::<IpAddr>::new(),
+        "no such interface: no address"
+    );
+}
+
+/// BL1 resolve: `all` with IPv6 on is the IPv6 wildcard.
+#[test]
+fn bl1_all_with_ipv6_is_the_ipv6_wildcard() {
+    assert_eq!(
+        resolve(&Bind::All, &dual_stack()),
+        vec![v6("::")],
+        "all is [::] on a machine with IPv6"
+    );
+}
+
+/// BL1 resolve: `all` with IPv6 off is the IPv4 wildcard.
+#[test]
+fn bl1_all_without_ipv6_is_the_ipv4_wildcard() {
+    assert_eq!(
+        resolve(&Bind::All, &ipv4_only()),
+        vec![v4(0, 0, 0, 0)],
+        "all falls back to 0.0.0.0 without IPv6"
+    );
+}
+
+/// BL1 resolve: `localhost` with IPv6 on is both loopback addresses.
+#[test]
+fn bl1_localhost_with_ipv6_is_both_loopbacks() {
+    assert_eq!(
+        resolve(&Bind::Members(vec![Member::Localhost]), &dual_stack()),
+        vec![v4(127, 0, 0, 1), v6("::1")],
+    );
+}
+
+/// BL1 resolve: `localhost` without IPv6 drops `::1`, so a node without IPv6
+/// does not fail every start.
+#[test]
+fn bl1_localhost_without_ipv6_drops_the_ipv6_loopback() {
+    assert_eq!(
+        resolve(&Bind::Members(vec![Member::Localhost]), &ipv4_only()),
+        vec![v4(127, 0, 0, 1)],
+    );
+}
+
+/// BL1 resolve: an interface resolves to its IPv4 and its non-link-local IPv6
+/// addresses; `fe80::` needs a zone and is left out.
+#[test]
+fn bl1_an_interface_resolves_to_its_routable_addresses() {
+    assert_eq!(
+        resolve(
+            &Bind::Members(vec![Member::Interface("eno1".into())]),
+            &dual_stack()
+        ),
+        vec![v4(192, 168, 1, 10), v6("2001:db8::10")],
+    );
+}
+
+/// BL1 resolve: `localhost, eno1` is the union, each address once, in the order written.
+#[test]
+fn bl1_localhost_with_interfaces_is_the_union_in_order() {
+    assert_eq!(
+        resolve(
+            &Bind::Members(vec![Member::Localhost, Member::Interface("eno1".into()),]),
+            &dual_stack()
+        ),
+        vec![
+            v4(127, 0, 0, 1),
+            v6("::1"),
+            v4(192, 168, 1, 10),
+            v6("2001:db8::10"),
+        ],
+    );
+}
+
+/// BL1 sockets: an empty resolution listens on nothing, and is not an error.
+#[test]
+fn bl1_an_empty_resolution_listens_on_nothing() {
+    let listeners = open_listeners(&[], 0).expect("nothing to open is not an error");
+    assert_eq!(listeners.len(), 0, "no address: no socket");
+}
+
+/// BL1 sockets: `[::]` opened on a port is dual stack: it accepts a connect to
+/// the IPv4 loopback and to `::1` on that port.
+#[test]
+fn bl1_the_wildcard_socket_accepts_ipv4_and_ipv6_loopback() {
+    let listeners = open_listeners(&[v6("::")], 0).expect("the wildcard opens");
+    assert_eq!(listeners.len(), 1, "one socket per address");
+    let port = listeners[0].local_addr().expect("an address").port();
+    TcpStream::connect(("127.0.0.1", port)).expect("IPv4 loopback reaches the wildcard");
+    TcpStream::connect(("::1", port)).expect("IPv6 loopback reaches the wildcard");
+}
+
+/// BL1 sockets: the wildcard socket has `IPV6_V6ONLY` 0 set explicitly, read back
+/// through socket2. (`net.ipv6.bindv6only` is 0 on the node this was written on,
+/// so a plain bind would pass the dual-stack test; the readback does not depend on it.)
+#[test]
+fn bl1_the_wildcard_socket_sets_ipv6_only_to_zero() {
+    let listeners = open_listeners(&[v6("::")], 0).expect("the wildcard opens");
+    let only_v6 = socket2::SockRef::from(&listeners[0])
+        .only_v6()
+        .expect("IPV6_V6ONLY reads back");
+    assert!(
+        !only_v6,
+        "the wildcard is dual stack, whatever the OS default"
+    );
+}
+
+/// BL1 resolve: `localhost` takes `::1` only when `lo` holds it: IPv6 on an
+/// interface beside it does not make the loopback an IPv6 one.
+#[test]
+fn bl1_localhost_takes_the_ipv6_loopback_only_from_lo() {
+    let machine = vec![
+        iface("lo", vec![v4(127, 0, 0, 1)]),
+        iface("eno1", vec![v4(192, 168, 1, 10), v6("2001:db8::10")]),
+    ];
+    assert_eq!(
+        resolve(&Bind::Members(vec![Member::Localhost]), &machine),
+        vec![v4(127, 0, 0, 1)],
+        "lo has no ::1: eno1's IPv6 is not the loopback"
+    );
+}
+
+/// BL1 resolve: an address that two members share is listed once.
+#[test]
+fn bl1_an_address_two_members_share_is_listed_once() {
+    let machine = vec![
+        iface("eno1", vec![v4(192, 168, 1, 10)]),
+        iface("eno2", vec![v4(192, 168, 1, 10)]),
+    ];
+    assert_eq!(
+        resolve(
+            &Bind::Members(vec![
+                Member::Interface("eno1".into()),
+                Member::Interface("eno2".into()),
+            ]),
+            &machine
+        ),
+        vec![v4(192, 168, 1, 10)],
+        "one address, one socket"
+    );
+}
+
+/// BL1 parse: `=` is no part of a name: it would split an INI line's key.
+#[test]
+fn bl1_a_name_with_an_equals_sign_is_refused() {
+    assert_eq!(
+        refused_key("eno=1"),
+        Some("bind-invalid"),
+        "= is not an interface name character"
+    );
+}
+
+/// BL1 parse: a trailing comma leaves an empty member, which is refused.
+#[test]
+fn bl1_a_trailing_comma_is_refused() {
+    assert_eq!(
+        refused_key("eno1,"),
+        Some("bind-invalid"),
+        "an empty member is no member"
+    );
+}
+
+/// BL1 sockets: an IPv4 address opens one listener that accepts a connect.
+#[test]
+fn bl1_open_listeners_opens_an_ipv4_address() {
+    let listeners = open_listeners(&[v4(127, 0, 0, 1)], 0).expect("IPv4 loopback opens");
+    assert_eq!(listeners.len(), 1, "one socket per address");
+    let port = listeners[0].local_addr().expect("an address").port();
+    TcpStream::connect(("127.0.0.1", port)).expect("the IPv4 listener accepts");
+}
+
+/// BL1 sockets: `::1` opens an IPv6-only socket. Skipped when this machine
+/// cannot bind `::1` at all (no IPv6 on the loopback).
+#[test]
+fn bl1_open_listeners_ipv6_loopback_is_v6_only() {
+    if std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_err() {
+        eprintln!("skipped: ::1 cannot be bound on this machine");
+        return;
+    }
+    let listeners = open_listeners(&[v6("::1")], 0).expect("::1 opens");
+    let only_v6 = socket2::SockRef::from(&listeners[0])
+        .only_v6()
+        .expect("IPV6_V6ONLY reads back");
+    assert!(only_v6, "a specific IPv6 address is an IPv6-only socket");
+}
+
+/// BL1 sockets: a failed open releases the listeners it had already opened: the
+/// first address is free again after the second one is refused. Linux only: the
+/// whole 127/8 is loopback there.
+#[cfg(target_os = "linux")]
+#[test]
+fn bl1_a_failed_open_releases_the_listeners_already_opened() {
+    let taken = std::net::TcpListener::bind("127.0.0.2:0").expect("127.0.0.2 is loopback");
+    let port = taken.local_addr().expect("an address").port();
+    let result = open_listeners(&[v4(127, 0, 0, 1), v4(127, 0, 0, 2)], port);
+    assert!(result.is_err(), "the second address is already taken");
+    std::net::TcpListener::bind(("127.0.0.1", port))
+        .expect("the first listener was released by the failed open");
+}
+
+/// BL1 sockets: the listeners are set SO_REUSEADDR, as std and tokio set them,
+/// so a restart on the same port is not refused while connections sit in
+/// TIME_WAIT. Read back through socket2.
+#[cfg(unix)]
+#[test]
+fn bl1_open_listeners_sets_reuse_address() {
+    let listeners = open_listeners(&[v4(127, 0, 0, 1)], 0).expect("IPv4 loopback opens");
+    let reuse = socket2::SockRef::from(&listeners[0])
+        .reuse_address()
+        .expect("SO_REUSEADDR reads back");
+    assert!(
+        reuse,
+        "a restart on the same port must rebind over TIME_WAIT"
+    );
+}
+
+/// BL1 sockets: the listeners are non-blocking, so `tokio::net::TcpListener::from_std`
+/// can take them: an accept with no client answers `WouldBlock` at once. A
+/// blocking accept would hang; the bound turns the hang into a red.
+#[cfg(unix)]
+#[test]
+fn bl1_open_listeners_returns_non_blocking_listeners() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let mut listeners = open_listeners(&[v4(127, 0, 0, 1)], 0).expect("IPv4 loopback opens");
+    let listener = listeners.pop().expect("one listener");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(listener.accept().err().map(|e| e.kind()));
+    });
+    let kind = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("accept with no client returns; it blocked");
+    assert_eq!(
+        kind,
+        Some(std::io::ErrorKind::WouldBlock),
+        "a non-blocking listener answers WouldBlock with no client"
+    );
+}

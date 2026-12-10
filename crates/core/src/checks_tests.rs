@@ -3577,3 +3577,103 @@ fn the_models_folder_refusal_names_the_semicolon_and_the_number_sign_in_cli_stri
     assert_eq!(filled.matches('#').count(), 1, "one number sign: {filled}");
     assert!(!filled.contains(';'), "no bare ; in {filled}");
 }
+
+/// BL1: a fake machine for the bind checks: `eno1` up on IPv4, `wlan0` with no
+/// address (down), `lo` loopback.
+fn bl1_machine() -> Vec<crate::bind::Interface> {
+    use std::net::{IpAddr, Ipv4Addr};
+    vec![
+        crate::bind::Interface {
+            name: "lo".into(),
+            addrs: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+        },
+        crate::bind::Interface {
+            name: "eno1".into(),
+            addrs: vec![IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))],
+        },
+        crate::bind::Interface {
+            name: "wlan0".into(),
+            addrs: Vec::new(),
+        },
+    ]
+}
+
+/// BL1: the four bind refusals are known keys (`KEYS`, so `Refusal::decode`
+/// takes them), each with text in `cli.toml`.
+#[test]
+fn bl1_the_bind_refusals_are_known_keys() {
+    for key in [
+        "bind-invalid",
+        "bind-loopback-interface",
+        "bind-interface-unknown",
+        "bind-no-address",
+    ] {
+        assert!(KEYS.contains(&key), "{key} is a refusal key");
+    }
+}
+
+/// BL1: a value the grammar refuses is refused as `bind-invalid`.
+#[test]
+fn bl1_bind_value_refuses_a_bad_grammar() {
+    assert_eq!(
+        bind_value("all, eno1", "", &bl1_machine()).map_err(|r| r.key),
+        Err("bind-invalid"),
+    );
+}
+
+/// BL1: a name the machine does not hold is refused as `bind-interface-unknown`,
+/// the name as its value.
+#[test]
+fn bl1_bind_value_refuses_an_unknown_name() {
+    let refusal = bind_value("wlan9", "", &bl1_machine()).expect_err("no such interface");
+    assert_eq!(refusal.key, "bind-interface-unknown");
+    assert_eq!(refusal.values, vec!["wlan9".to_string()]);
+}
+
+/// BL1: a name the file already holds passes even when the machine does not have
+/// it now (an unplugged USB NIC must not block a port change).
+#[test]
+fn bl1_bind_value_passes_an_unknown_name_the_file_holds() {
+    assert_eq!(
+        bind_value("wlan9", "wlan9", &bl1_machine()),
+        Ok(()),
+        "the stored name is kept"
+    );
+}
+
+/// BL1: `lo` is refused as `bind-loopback-interface`: localhost is the name.
+#[test]
+fn bl1_bind_value_refuses_the_loopback_name() {
+    assert_eq!(
+        bind_value("lo", "", &bl1_machine()).map_err(|r| r.key),
+        Err("bind-loopback-interface"),
+    );
+}
+
+/// BL1: a choice that resolves to no address now is refused as `bind-no-address`
+/// (`wlan0` is down): saving it would cut the administrator off.
+#[test]
+fn bl1_bind_value_refuses_a_choice_with_no_address() {
+    assert_eq!(
+        bind_value("wlan0", "", &bl1_machine()).map_err(|r| r.key),
+        Err("bind-no-address"),
+    );
+}
+
+/// BL1: a good choice passes (`localhost` and the up interface `eno1`).
+#[test]
+fn bl1_bind_value_passes_a_good_choice() {
+    assert_eq!(bind_value("localhost, eno1", "", &bl1_machine()), Ok(()));
+}
+
+/// BL1: a name the stored value already holds passes even with no address now
+/// (`wlan0` is listed, down, and stored): the unplugged-NIC case is exempt from
+/// the no-address refusal, as it is from the unknown-name one.
+#[test]
+fn bl1_bind_value_passes_a_stored_name_with_no_address() {
+    assert_eq!(
+        bind_value("wlan0", "wlan0", &bl1_machine()),
+        Ok(()),
+        "a stored name is exempt from bind-no-address"
+    );
+}

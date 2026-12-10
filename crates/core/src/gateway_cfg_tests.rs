@@ -217,3 +217,90 @@ fn p1_the_gateway_listens_at_23600_when_its_file_says_nothing() {
         "no gateway.ini text: the default address"
     );
 }
+
+/// BL1: a `[Gateway]` with `Bind` and `Port` is accepted, and the port is the
+/// one `Port` names.
+#[test]
+fn bl1_gateway_bind_and_port_are_accepted() {
+    let config = parse("[Gateway]\nBind = localhost\nPort = 23601\n")
+        .expect("Bind and Port are keys of the gateway file");
+    assert_eq!(config.listen.port(), 23601, "Port is the gateway's port");
+}
+
+/// BL1: a `Bind` with no `Port` takes the port of the `Listen` beside it.
+#[test]
+fn bl1_gateway_bind_without_a_port_takes_listens_port() {
+    let config = parse("[Gateway]\nListen = 127.0.0.1:9000\nBind = localhost\n")
+        .expect("Bind beside Listen parses");
+    assert_eq!(config.listen.port(), 9000, "Listen's port");
+}
+
+/// BL1: a `Bind` with no `Port` and no `Listen` takes the default port, 23600.
+#[test]
+fn bl1_gateway_bind_without_a_port_takes_the_default_port() {
+    let config = parse("[Gateway]\nBind = all\n").expect("Bind alone parses");
+    assert_eq!(config.listen.port(), 23600, "the gateway's default port");
+}
+
+/// BL1 guard (green today): a key that is neither `Listen`, `Source`, `Bind` nor
+/// `Port` is still refused, naming the section and the key.
+#[test]
+fn bl1_gateway_an_unknown_key_is_still_refused() {
+    assert_eq!(
+        parse("[Gateway]\nHostname = localhost\n"),
+        Err(refused("Gateway", "Hostname")),
+    );
+}
+
+/// BL1: `Bind = all` is carried as the choice itself: the file's `Listen` default
+/// (the loopback literal) must not stand in for it.
+#[test]
+fn bl1_gateway_bind_all_is_carried_as_the_choice() {
+    let config = parse("[Gateway]\nBind = all\n").expect("Bind alone parses");
+    assert_eq!(
+        config.bind,
+        Some(crate::bind::Bind::All),
+        "the choice is all, not a loopback address"
+    );
+}
+
+/// BL1 guard: a file with `Listen` and no `Bind` carries no choice: the address is
+/// the literal.
+#[test]
+fn bl1_gateway_a_listen_literal_carries_no_bind() {
+    let config = parse("[Gateway]\nListen = 0.0.0.0:9000\n").expect("parses");
+    assert_eq!(config.bind, None, "no Bind key: no choice");
+}
+
+/// BL1 guard: a `Bind` the grammar refuses is refused naming the key.
+#[test]
+fn bl1_gateway_an_invalid_bind_is_refused_naming_the_key() {
+    assert_eq!(
+        parse("[Gateway]\nBind = all, eno1\n"),
+        Err(refused("Gateway", "Bind")),
+    );
+}
+
+/// BL1 guard: a `Port` that is not a port (a word, or past 65535) is refused
+/// naming the key.
+#[test]
+fn bl1_gateway_an_invalid_port_is_refused_naming_the_key() {
+    for bad in ["abc", "70000"] {
+        assert_eq!(
+            parse(&format!("[Gateway]\nPort = {bad}\n")),
+            Err(refused("Gateway", "Port")),
+            "{bad} is not a port"
+        );
+    }
+}
+
+/// BL1 guard: `Port` keeps the IP of `Listen`: only the port changes.
+#[test]
+fn bl1_gateway_port_keeps_listens_ip() {
+    let config = parse("[Gateway]\nListen = 0.0.0.0:9000\nPort = 9001\n").expect("parses");
+    assert_eq!(
+        config.listen,
+        "0.0.0.0:9001".parse::<SocketAddr>().expect("address"),
+        "the IP is Listen's, the port is Port's"
+    );
+}

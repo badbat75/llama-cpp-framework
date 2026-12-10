@@ -103,6 +103,10 @@ pub const KEYS: &[&str] = &[
     "model-profile-file-shared",
     "remove-child-not-wired",
     "remove-job-failed",
+    "bind-invalid",
+    "bind-loopback-interface",
+    "bind-interface-unknown",
+    "bind-no-address",
 ];
 
 /// The separator of `Refusal::encode`'s fields: U+001F, the unit separator.
@@ -259,6 +263,10 @@ impl Refusal {
             "model-profile-file-shared" => strings::fill("model-profile-file-shared", &[&v(0)]),
             "remove-child-not-wired" => strings::t("remove-child-not-wired"),
             "remove-job-failed" => strings::fill("remove-job-failed", &[&v(0)]),
+            "bind-invalid" => strings::t("bind-invalid"),
+            "bind-loopback-interface" => strings::t("bind-loopback-interface"),
+            "bind-interface-unknown" => strings::fill("bind-interface-unknown", &[&v(0)]),
+            "bind-no-address" => strings::t("bind-no-address"),
             other => other.to_string(),
         }
     }
@@ -1254,6 +1262,62 @@ pub fn nccl_ifname(value: &str) -> Result<(), Refusal> {
     } else {
         Err(Refusal::new("nccl-ifname-bad", &[&value]))
     }
+}
+
+/// The check of a bind value (`Bind` of `bff.ini`, `gateway.ini` or an instance
+/// record) against the machine's interfaces (BL1): the grammar, a name the
+/// machine does not hold (unless `stored` already holds it), a loopback name, and
+/// a choice that resolves to no address now. The refusal carries its key.
+pub fn bind_value(
+    value: &str,
+    stored: &str,
+    interfaces: &[crate::bind::Interface],
+) -> Result<(), Refusal> {
+    let bind = crate::bind::parse(value)?;
+    if let crate::bind::Bind::Members(members) = &bind {
+        // The names the stored value already holds: an unplugged USB NIC must
+        // not block a port change, so those names pass without the machine.
+        let stored_names: Vec<String> = match crate::bind::parse(stored) {
+            Ok(crate::bind::Bind::Members(saved)) => saved
+                .iter()
+                .filter_map(|m| match m {
+                    crate::bind::Member::Interface(name) => Some(name.clone()),
+                    crate::bind::Member::Localhost => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        for member in members {
+            let crate::bind::Member::Interface(name) = member else {
+                continue;
+            };
+            let on_machine = interfaces.iter().any(|i| &i.name == name);
+            if !on_machine && !stored_names.iter().any(|n| n == name) {
+                return Err(Refusal {
+                    key: "bind-interface-unknown",
+                    values: vec![name.clone()],
+                });
+            }
+        }
+        // A choice that resolves to no address now listens on nothing and an
+        // instance would not start, so it is refused; a name the stored value
+        // already holds is exempt (the unplugged-NIC case), so a choice made
+        // only of those passes without the machine.
+        let resolvable = members.iter().any(|m| match m {
+            crate::bind::Member::Localhost => true,
+            crate::bind::Member::Interface(name) => {
+                !stored_names.iter().any(|n| n == name)
+                    && interfaces.iter().any(|i| &i.name == name)
+            }
+        });
+        if resolvable && crate::bind::resolve(&bind, interfaces).is_empty() {
+            return Err(Refusal {
+                key: "bind-no-address",
+                values: Vec::new(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The most characters of one instance's label (the `Label` key of its

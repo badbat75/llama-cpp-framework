@@ -128,6 +128,51 @@ fn engine_share_dir(_config_dir: &std::path::Path) -> Option<std::path::PathBuf>
     None
 }
 
+/// What the service listens on, as its file gives it (BL1): a literal `Listen`
+/// address, or a bind choice with its port (`Bind` and `Port`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Setting {
+    Listen(SocketAddr),
+    Bind { bind: crate::bind::Bind, port: u16 },
+}
+
+/// The listen setting of an INI text (BL1): `Bind` with `Port` when the `[Bff]`
+/// section has `Bind` (its port: `Port`, else `Listen`'s, else the default),
+/// `Listen` otherwise. The error is the value as written.
+pub fn parse_bind(text: &str) -> Result<Setting, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let section = crate::ini::parse_sections(text)
+        .into_iter()
+        .find(|s| s.id.eq_ignore_ascii_case("Bff"));
+    let Some(section) = section else {
+        return Ok(Setting::Listen(DEFAULT_LISTEN));
+    };
+    let keys = &section.keys;
+    let bind = match keys.get("Bind") {
+        Some(value) => Some(crate::bind::parse(value).map_err(|_| value.clone())?),
+        None => None,
+    };
+    match bind {
+        Some(bind) => {
+            let port = if let Some(port) = keys.get("Port") {
+                port.parse::<u16>().map_err(|_| port.clone())?
+            } else if let Some(listen) = keys.get("Listen") {
+                listen
+                    .parse::<SocketAddr>()
+                    .map_err(|_| listen.clone())?
+                    .port()
+            } else {
+                DEFAULT_LISTEN.port()
+            };
+            Ok(Setting::Bind { bind, port })
+        }
+        None => match keys.get("Listen") {
+            Some(value) => Ok(Setting::Listen(value.parse().map_err(|_| value.clone())?)),
+            None => Ok(Setting::Listen(DEFAULT_LISTEN)),
+        },
+    }
+}
+
 /// The `[Hf] ClientId` of an INI text: `None` when blank or absent, the value
 /// when it is a client id, `Err` with the value as written otherwise.
 pub fn hf_client_id(text: &str) -> Result<Option<String>, String> {
@@ -278,6 +323,101 @@ mod tests {
             INSTALL_LISTEN,
             "127.0.0.1:23601".parse::<SocketAddr>().expect("an address"),
             "NS5a 7: INSTALL_LISTEN is 127.0.0.1:23601"
+        );
+    }
+
+    // BL1: the bff's `Bind` and `Port`, beside `Listen`.
+    use crate::bind::{Bind, Member};
+
+    /// BL1: a `Bind` the grammar refuses is refused with the value as written.
+    #[test]
+    fn bl1_bff_bind_with_a_bad_value_is_refused_as_written() {
+        assert_eq!(
+            parse_bind("[Bff]\nBind = all, eno1\n"),
+            Err("all, eno1".to_string()),
+            "all covers every interface: it takes no other member"
+        );
+    }
+
+    /// BL1: `Port` is the port of `Bind`.
+    #[test]
+    fn bl1_bff_bind_takes_the_port_it_names() {
+        assert_eq!(
+            parse_bind("[Bff]\nBind = localhost\nPort = 23611\n"),
+            Ok(Setting::Bind {
+                bind: Bind::Members(vec![Member::Localhost]),
+                port: 23611,
+            }),
+        );
+    }
+
+    /// BL1: a `Bind` with no `Port` and no `Listen` takes the default port, 8590.
+    #[test]
+    fn bl1_bff_bind_without_a_port_takes_the_default_port() {
+        assert_eq!(
+            parse_bind("[Bff]\nBind = localhost\n"),
+            Ok(Setting::Bind {
+                bind: Bind::Members(vec![Member::Localhost]),
+                port: 8590,
+            }),
+        );
+    }
+
+    /// BL1: a `Bind` with no `Port` takes the port of the `Listen` beside it.
+    #[test]
+    fn bl1_bff_bind_without_a_port_takes_listens_port() {
+        assert_eq!(
+            parse_bind("[Bff]\nListen = 127.0.0.1:9000\nBind = localhost\n"),
+            Ok(Setting::Bind {
+                bind: Bind::Members(vec![Member::Localhost]),
+                port: 9000,
+            }),
+        );
+    }
+
+    /// BL1: with `Bind` present, `Listen` is not the setting: `Bind` and `Port` win.
+    #[test]
+    fn bl1_bff_bind_wins_over_listen() {
+        assert_eq!(
+            parse_bind("[Bff]\nListen = 127.0.0.1:9000\nBind = localhost\nPort = 23611\n"),
+            Ok(Setting::Bind {
+                bind: Bind::Members(vec![Member::Localhost]),
+                port: 23611,
+            }),
+        );
+    }
+
+    /// BL1: with no `Bind`, `Listen` is still read as the literal address.
+    #[test]
+    fn bl1_bff_listen_alone_is_still_read() {
+        assert_eq!(
+            parse_bind("[Bff]\nListen = 127.0.0.1:9000\n"),
+            Ok(Setting::Listen(
+                "127.0.0.1:9000".parse().expect("an address")
+            )),
+        );
+    }
+
+    /// BL1 guard: a `Port` that is not a port is refused with the value as written.
+    #[test]
+    fn bl1_bff_an_invalid_port_is_refused_as_written() {
+        assert_eq!(
+            parse_bind("[Bff]\nBind = localhost\nPort = abc\n"),
+            Err("abc".to_string()),
+        );
+        assert_eq!(
+            parse_bind("[Bff]\nBind = localhost\nPort = 70000\n"),
+            Err("70000".to_string()),
+        );
+    }
+
+    /// BL1 guard: a file with no `[Bff]` section listens at the default address,
+    /// whatever other sections say.
+    #[test]
+    fn bl1_bff_no_bff_section_is_the_default_listen() {
+        assert_eq!(
+            parse_bind("[Gateway]\nListen = 127.0.0.1:8591\nBind = all\n"),
+            Ok(Setting::Listen(DEFAULT_LISTEN)),
         );
     }
 }

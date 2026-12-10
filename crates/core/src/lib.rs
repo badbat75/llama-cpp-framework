@@ -5,6 +5,9 @@
 // The gateway's API keys: shape, hash, constant-time compare, gateway-keys.ini record
 // (ARCHITECTURE.md, "The gateway (R11", GW1).
 pub mod api_keys;
+// The bind choice of a listening service: all, localhost or interface names, resolved
+// to IP literals and opened as sockets (ARCHITECTURE.md, "Bind addresses as a choice", BL1).
+pub mod bind;
 // The gateway's gateway.ini: its [Gateway] section, Listen and Source (GW1).
 pub mod gateway_cfg;
 // One instance's model profiles file, rendered from the pool and its assignment.
