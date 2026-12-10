@@ -2899,6 +2899,115 @@ const STATES = [
     ],
   },
   {
+    name: 'settings-gateway-key-new',
+    // 61 GK.7, GK.8: the + opens the form after it, the focus on Name; the
+    // check serves on 127.0.0.1, a secure context, so no plain-HTTP note.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { gone: '#gateway-key-plain-http' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-key-plain-http',
+    // 61 GK.8: the page made non-secure in place (the check cannot serve off
+    // loopback): the form's Notice between Name and the buttons.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { wait: '#gateway-keys-new' },
+      { script: () => Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true }) },
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { wait: '#gateway-key-plain-http' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-key-refused',
+    // 61 GK.10: a 422 on the name: its words under Name, the focus on Name.
+    set: 'session=admin&settings=ok&gwkeys=badname',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { fill: '#gateway-key-name', value: 'bad' },
+      { click: 'form[aria-labelledby="gateway-keys-new-heading"] button[type="submit"]', then: '#gateway-key-name-error' },
+      { wait: '#gateway-key-name[aria-invalid="true"]:focus' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-keys-full',
+    // 61 GK.10: a 409 api-keys-full in the form's alert, the focus on Create.
+    set: 'session=admin&settings=ok&gwkeys=full',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { fill: '#gateway-key-name', value: 'opencode' },
+      { click: 'form[aria-labelledby="gateway-keys-new-heading"] button[type="submit"]', then: `#gateway-keys form [role="alert"]:has-text("${S['api-api-keys-full'].split('{0}')[0]}")` },
+      { wait: 'form[aria-labelledby="gateway-keys-new-heading"] button[type="submit"]:focus' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-key-made',
+    // 61 GK.11, GK.14: a 201: the shown-once panel in the form's place, the
+    // focus on Copy, the 77-character key wrapping inside 320 px (probe).
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-key-panel',
+    opens: [
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { fill: '#gateway-key-name', value: 'opencode' },
+      { click: 'form[aria-labelledby="gateway-keys-new-heading"] button[type="submit"]', then: '#gateway-key-text' },
+      { wait: '#gateway-key-copy:focus' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-key-selected',
+    // 61 GK.12: Copy with no clipboard: the key selected, the status says so,
+    // the focus kept on Copy.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-key-panel',
+    opens: [
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { fill: '#gateway-key-name', value: 'opencode' },
+      { click: 'form[aria-labelledby="gateway-keys-new-heading"] button[type="submit"]', then: '#gateway-key-text' },
+      { wait: '#gateway-key-copy:focus' },
+      { script: () => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }) },
+      { click: '#gateway-key-copy', then: `#gateway-key-copy-status:has-text("${S['gateway-key-copy-selected'].slice(0, 20)}")` },
+      { wait: '#gateway-key-copy:focus' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-key-done',
+    // 61 GK.13: Done: the panel and the key gone, the + takes the focus, the
+    // list read again with the new key.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-keys-new', then: 'form[aria-labelledby="gateway-keys-new-heading"]' },
+      { wait: '#gateway-key-name:focus' },
+      { fill: '#gateway-key-name', value: 'opencode' },
+      { click: 'form[aria-labelledby="gateway-keys-new-heading"] button[type="submit"]', then: '#gateway-key-text' },
+      { wait: '#gateway-key-copy:focus' },
+      { click: '#gateway-key-done', then: '#gateway-keys-new:focus' },
+      { gone: '#gateway-key-made' },
+      { wait: 'table.gateway-keys tbody tr >> nth=2' },
+    ],
+    expect: [{ selector: '#gateway-keys-new', count: 1 }],
+  },
+  {
     name: 'settings-gateway-active',
     // 58 GS.2, GS.9: on and running on a non-loopback address: the Switch
     // checked, the network line in place of the loopback note.
@@ -3228,6 +3337,12 @@ async function openedChain(page, state) {
     }
     if (step.scroll !== undefined) {
       await page.locator(step.scroll).first().evaluate((e) => e.scrollIntoView({ block: 'start' }))
+      continue
+    }
+    // Brief 61 GK.8, GK.12: `script` runs a function in the page before the
+    // next step (the clipboard taken away, a context made non-secure).
+    if (step.script !== undefined) {
+      await page.evaluate(step.script)
       continue
     }
     // Brief 51 (CM7h): `gone` is an element an action took away: awaited as
@@ -4805,7 +4920,32 @@ async function gatewayKeysTable(page, width) {
   }, width)
 }
 
+/** 61 GK.14: the one-time panel's key wraps inside the viewport, Copy beside
+ *  or under it inside the viewport, and the panel does not scroll sideways. */
+async function gatewayKeyPanel(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const span = document.getElementById('gateway-key-text')
+    const copy = document.getElementById('gateway-key-copy')
+    if (span === null || copy === null) return ['gateway-key-panel: no key or no Copy']
+    if (span.textContent.length !== 77)
+      found.push(`gateway-key-panel: the key is ${span.textContent.length} characters, not 77`)
+    const vw = document.documentElement.clientWidth
+    const s = span.getBoundingClientRect()
+    const c = copy.getBoundingClientRect()
+    if (s.right > vw + 0.5) found.push(`gateway-key-panel: the key ends at ${Math.round(s.right)} px, the viewport ${vw} px (61 GK.14)`)
+    if (c.right > vw + 0.5 || c.left < -0.5) found.push(`gateway-key-panel: Copy at ${Math.round(c.left)} to ${Math.round(c.right)} px, the viewport ${vw} px (61 GK.14)`)
+    const panel = document.getElementById('gateway-key-made')
+    if (panel !== null && panel.scrollWidth > panel.clientWidth + 0.5)
+      found.push(`gateway-key-panel: the panel is ${panel.scrollWidth} px wide in ${panel.clientWidth} px (61 GK.14)`)
+    if (w <= 320 && s.height < 30)
+      found.push(`gateway-key-panel: the key is on one line (${Math.round(s.height)} px) at ${w} px (61 GK.14)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'gateway-key-panel': gatewayKeyPanel,
   'gateway-keys-table': gatewayKeysTable,
   'draft-rows': draftRows,
   'ngram': ngramCard,

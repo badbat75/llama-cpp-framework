@@ -966,11 +966,12 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   A refusal of the name is the server's and marks Name, with the focus there. No unsaved-changes
   question for it **(preference)**.
 - **Shown once** (a secret the server answers once and keeps no copy of: a new API key, brief 61): a
-  `div role="group"` in the create form's place, named by its `h3`, holding a `triangle-alert` Notice
+  `div role="group"` in the create form's place, named by its `h3` (with the `--space-4` above it
+  that a form's first `h3` has, so it does not read as part of the `+` above: GK2b review), holding a `triangle-alert` Notice
   that says it is the only time, the value as `span.mono` (`overflow-wrap: anywhere`) with Copy a
   value, whose button takes the focus and is described by the Notice, then one `.primary` **Done**.
   Not a Dialog: Escape does nothing here, Done is the only way out, and the opener of the form is
-  `aria-disabled` meanwhile, so no stray key loses the value. While it shows, the page's poll waits
+  `aria-disabled` and drawn `.inactive` meanwhile, so no stray key loses the value. While it shows, the page's poll waits
   and closing or reloading the tab asks (`beforeunload`). Done removes the value from the DOM and
   from state, puts the focus on the opener and reads the list again. The value is never in a URL,
   storage or a log **(preference: a modal would close on Escape)**.

@@ -215,6 +215,10 @@ function GatewayBody({
   const pollStopped = useRef(false)
   const pollEpoch = useRef(0)
   const actioning = useRef(false)
+  // The keys card's own hold (61 GK.11): the create runs or the one-time panel
+  // shows, and the poll waits for it on its own, so a Switch write ending
+  // while the panel shows does not resume the poll.
+  const cardHold = useRef(false)
   // The tick of the poll timer: the read it runs is defined below the timer.
   const pollTick = useRef<() => void>(() => undefined)
   // The last settled pair the page showed (59 GL.5): a settled poll answer
@@ -247,13 +251,15 @@ function GatewayBody({
     }, POLL_MS)
   }, [stopPoll])
 
-  /** The poll resumes when it can: the page lives, no action runs, no read is
-   * in flight, the tab is visible and no read is already scheduled (59 GL.3). */
+  /** The poll resumes when it can: the page lives, neither the Switch's action
+   * nor the keys card's hold runs, no read is in flight, the tab is visible
+   * and no read is already scheduled (59 GL.3, 61 GK.11). */
   const resume = useCallback(() => {
     if (
       !live.current ||
       pollStopped.current ||
       actioning.current ||
+      cardHold.current ||
       pollTimer.current !== null ||
       document.visibilityState === 'hidden'
     )
@@ -288,6 +294,7 @@ function GatewayBody({
     if (
       pollStopped.current ||
       actioning.current ||
+      cardHold.current ||
       pollInFlight.current ||
       document.visibilityState === 'hidden'
     )
@@ -423,6 +430,22 @@ function GatewayBody({
     resume()
   }
 
+  /** The keys card's create or Done (61 GK.11, GK.13): the card holds the poll
+   * on its own ref, so the poll waits for it from the press of Create and
+   * resumes 5 s after it ends (59 GL.3), a poll read in flight at its start
+   * dropped as the Switch's click drops one; a Switch write ending while the
+   * card holds does not resume the poll (61 GK.11). */
+  const cardAction = (running: boolean) => {
+    if (running) {
+      cardHold.current = true
+      stopPoll()
+      pollEpoch.current += 1
+    } else {
+      cardHold.current = false
+      resume()
+    }
+  }
+
   /** Ends the action with its outcome (GS.5). */
   const finish = ({
     status,
@@ -533,6 +556,7 @@ function GatewayBody({
     pollStopped.current = true
     stopPoll()
     actioning.current = false
+    cardHold.current = false
   }
 
   /** The write's refusal text (GS.8): the service's refusal, the client's
@@ -779,7 +803,7 @@ function GatewayBody({
         <p className="intro">{t('settings-gateway-network')}</p>
       ) : null}
       <Notice reason={gateway.listen.reason} />
-      <GatewayKeys onSignedOut={onSignedOut} />
+      <GatewayKeys onSignedOut={onSignedOut} onAction={cardAction} />
     </>
   )
 }

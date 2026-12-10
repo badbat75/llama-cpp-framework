@@ -2537,6 +2537,20 @@ input[role='switch'][aria-disabled='true']::before {
   display: block;
 }
 
+/* The one-time panel's key span (brief 61 GK.14, as the GK2b review amends
+   it): the key's text shrinks in the Copy row's flex row and breaks
+   anywhere, so a long key wraps inside 320 px. */
+.gateway-key-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The one-time panel's first heading (brief 61 GK.11, amended by GK.14):
+   the h3 clears the + above the panel. */
+.gateway-key-made > h3:first-child {
+  margin-top: var(--space-4);
+}
+
 /* Brief 61 GK.14 (as the GK2a review amends it): the heads and the date and
    account cells break only between words; the name cell keeps the base break
    (a 64-character name with no space). */

@@ -276,8 +276,11 @@ STATE = {
     # Brief 61 section 5: GET and DELETE /api/gateway/keys as `two` (two keys,
     # the second with a 64-character name of no space; a DELETE 204 removes the
     # row), `empty` (no key), `full` (as `two`; the create, GK2b, answers 409
-    # api-keys-full) or `broken` (every route 502 api-key-record-invalid
-    # Sha256). Every /__set carrying it forgets the deletions.
+    # api-keys-full), `badname` (as `two`; the create answers 422
+    # api-key-name-invalid on the field name) or `broken` (every route 502
+    # api-key-record-invalid Sha256). A create of `two` answers 201 with a key
+    # of 77 characters and the list then holds it. Every /__set carrying it
+    # forgets the deletions and the creates.
     "gwkeys": "two",
 }
 
@@ -287,6 +290,9 @@ GW_KEYS = [
     {"id": "0b71de44", "name": "k" * 64, "created": 1765292400, "createdBy": "anna"},
 ]
 GW_KEYS_DELETED = set()
+# Brief 61 GK.11: the key a create of `gwkeys=two` made, listed after the two.
+GW_KEY_MADE = {"id": "5c0ffee1", "name": "", "created": 1765465200, "createdBy": "admin"}
+GW_KEYS_ADDED = []
 
 # The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
 GWLIVE_READS = [0]
@@ -1262,6 +1268,7 @@ class Handler(SimpleHTTPRequestHandler):
                     GWLIVE_READS[0] = 0
                 if k == "gwkeys":
                     GW_KEYS_DELETED.clear()
+                    GW_KEYS_ADDED.clear()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1298,7 +1305,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(502, {"key": "api-key-record-invalid", "args": ["Sha256"]})
             if STATE["gwkeys"] == "empty":
                 return self.json(200, {"keys": []})
-            return self.json(200, {"keys": [k for k in GW_KEYS if k["id"] not in GW_KEYS_DELETED]})
+            listed = GW_KEYS + GW_KEYS_ADDED
+            return self.json(200, {"keys": [k for k in listed if k["id"] not in GW_KEYS_DELETED]})
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":
             mode = STATE["settings"]
@@ -1942,6 +1950,24 @@ class Handler(SimpleHTTPRequestHandler):
         # Brief 56 (the state `server-profile-restart-offer-clears` of
         # check.js): an instance's restart is sent, the bff's 204; the check
         # starts nothing.
+        # Brief 61 GK.9 to GK.11: a key's create, shaped by `gwkeys=`.
+        if p == "/api/gateway/keys":
+            mode = STATE["gwkeys"]
+            if mode == "broken":
+                return self.json(502, {"key": "api-key-record-invalid", "args": ["Sha256"]})
+            if mode == "full":
+                return self.json(409, {"key": "api-keys-full", "args": ["64"]})
+            if mode == "badname":
+                return self.json(
+                    422, {"key": "api-key-name-invalid", "args": [], "field": "name"}
+                )
+            try:
+                name = json.loads(body)["name"]
+            except (ValueError, KeyError, TypeError):
+                return self.json(400, {"key": "request-malformed", "args": []})
+            GW_KEYS_ADDED[:] = [dict(GW_KEY_MADE, name=name)]
+            key = "pai_5c0ffee1_" + hashlib.sha256(b"gk2b").hexdigest()
+            return self.json(201, {"id": "5c0ffee1", "key": key})
         if p.startswith("/api/instances/") and p.endswith("/restart"):
             self.send_response(204)
             self.end_headers()
