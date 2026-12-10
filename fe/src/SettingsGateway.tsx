@@ -22,6 +22,7 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
+import GatewayKeys from './GatewayKeys.tsx'
 import { Icon } from './Icon.tsx'
 import {
   loopback,
@@ -260,12 +261,29 @@ function GatewayBody({
     schedulePoll()
   }, [schedulePoll])
 
+  /** The gateway is gone (58 GS.8, 59 GL.9): the not-installed view takes the
+   * page and the keys card leaves with it (61 GK.1), the poll stops with the
+   * view, and the paragraph takes the focus when the view change leaves the
+   * Switch or the address link nowhere. */
+  const markGone = useCallback(() => {
+    const focused = document.activeElement
+    goneFocus.current =
+      focused !== null &&
+      (focused.id === 'settings-gateway-switch' ||
+        focused.id === 'settings-gateway-address-change')
+    pollStopped.current = true
+    stopPoll()
+    setGone(true)
+  }, [stopPoll])
+
   /** One poll read (brief 59 GL.1): the unit it answers sets the Switch, its
    * word and the state (GL.4); a settled pair new to the page is said once and
    * clears a stale alert (GL.5). A failure is silent and the next read goes
-   * 5 s later (GL.7); a 401 or 403 ends the session (GL.8); `installed: false`
-   * renders the not-installed view and stops the poll (GL.9). A read a click
-   * overtook changes nothing (GL.3); the action's end resumes the poll. */
+   * 5 s later (GL.7); a 401 or 403 ends the session (GL.8); `installed:
+   * false`, or a 422 `gateway-not-installed` answered to the poll (58 GS.8,
+   * 61 GK.1), renders the not-installed view and stops the poll (GL.9). A read
+   * a click overtook changes nothing (GL.3); the action's end resumes the
+   * poll. */
   const pollOnce = useCallback(async (): Promise<void> => {
     if (
       pollStopped.current ||
@@ -304,18 +322,22 @@ function GatewayBody({
     }
     const answer = reply.ok ? pollIn(reply.body) : null
     if (answer === null) {
+      // A 422 gateway-not-installed, the answer the Switch's own write gets
+      // for it (58 GS.8): the gateway was removed while the page was shown,
+      // and the not-installed view takes the page as `installed: false` does
+      // (59 GL.9).
+      if (
+        reply.status === 422 &&
+        apiError(reply.body)?.key === 'gateway-not-installed'
+      ) {
+        markGone()
+        return
+      }
       resume()
       return
     }
     if (!answer.installed) {
-      const focused = document.activeElement
-      goneFocus.current =
-        focused !== null &&
-        (focused.id === 'settings-gateway-switch' ||
-          focused.id === 'settings-gateway-address-change')
-      pollStopped.current = true
-      stopPoll()
-      setGone(true)
+      markGone()
       return
     }
     const next: Unit = { enabled: answer.enabled, state: answer.state }
@@ -339,7 +361,7 @@ function GatewayBody({
       }
     }
     resume()
-  }, [onSignedOut, resume, stopPoll])
+  }, [markGone, onSignedOut, resume, stopPoll])
 
   useEffect(() => {
     pollTick.current = () => {
@@ -757,10 +779,7 @@ function GatewayBody({
         <p className="intro">{t('settings-gateway-network')}</p>
       ) : null}
       <Notice reason={gateway.listen.reason} />
-      <p className="intro">
-        {t('settings-gateway-keys')}{' '}
-        <code>{t('settings-gateway-keys-command')}</code>
-      </p>
+      <GatewayKeys onSignedOut={onSignedOut} />
     </>
   )
 }

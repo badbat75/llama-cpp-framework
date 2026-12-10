@@ -340,8 +340,9 @@ test('60 CU.4: the button is named Copy client base URL for the accessible name'
   )
 })
 
-test('60 CU.4: in the tab order the Switch comes first, then Change on Network, then the Copy button', async () => {
-  const { main } = await loaded()
+test('60 CU.4 (amended by 61 GK.6): in the tab order the Switch comes first, then Change on Network, then the Copy button, then the keys opener', async () => {
+  const { main } = await loaded({ gatewayKeys: () => reply(200, { keys: [] }) })
+  await within(main).findByText(en('gateway-keys-empty'))
   expect(
     Array.from(
       main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
@@ -353,6 +354,7 @@ test('60 CU.4: in the tab order the Switch comes first, then Change on Network, 
     'settings-gateway-switch',
     'settings-gateway-address-change',
     'settings-gateway-client-url-copy',
+    'gateway-keys-new',
   ])
 })
 

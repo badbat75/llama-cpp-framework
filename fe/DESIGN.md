@@ -817,6 +817,10 @@ Each is one React component, reused by every page.
   `tabindex`, role or name: every row holds a focusable control, and Tab scrolls the box to it
   (brief 10 R1.3 to R1.6,
   [Understanding 1.4.10](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) on data tables).
+  A column header with no visible word (the Actions column) is a `th` holding a visually hidden
+  `span`, never a `th.visually-hidden`: an absolutely positioned cell drops out of the header row, whose
+  rule then stops short of the last column (brief 61 GK2a review). Each list's class joins the Actions
+  column rules (`width: 1%`, `nowrap`, `text-align: end`) and the cells' `vertical-align: middle`.
 - **Value list**: settings shown as text, not as controls (a page or card that reads before its
   slice can write, e.g. the model profile page's Assets in 2d): a `<dl>`, each field a `<dt>` label then
   its `<dd>` value, laid out as Forms in section 4 (label column from 45em). Values from the file

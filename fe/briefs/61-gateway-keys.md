@@ -380,3 +380,80 @@ refactoring the three copy buttons into one.
    built here: Done is explicit, the Notice says it is shown once, and closing or reloading the tab
    asks). Asking would need a Dialog of its own words ("Leave without copying the key?"), one more
    pattern; the unsaved-changes Dialog's words do not fit.
+
+## Amendment (2026-12-10, GK2a review)
+
+The GK2a review (screenshots at 1280 and 320 px in three engines, candidate CSS measured by injection,
+prepended so the real sheet wins ties) found that four columns do not fit at 320 px even with the
+column rules: the name column was 62 px wide and the table overflowed its box. GK.3 and GK.14 change as
+follows; everything else in GK.1 to GK.14 stands.
+
+New string:
+
+| Key | English |
+| --- | --- |
+| `gateway-keys-created-line` | Created {0} by {1} |
+
+`{0}` is the `<time>` element of GK.3 (its text the local moment, its `dateTime` the UTC ISO moment), `{1}`
+the `createdBy` text. The line is built by splitting the string on its placeholders, as
+`fe/src/NodePage.tsx` `WithTime` does, so the `time` element sits inside the sentence.
+
+**GK.3 (amended).**
+- The Actions header is a plain `th scope="col"` holding a `span.visually-hidden` with
+  `profiles-column-actions` (as `fe/src/ServerProfiles.tsx` and 22 D4.23), never a
+  `th.visually-hidden`: an absolutely positioned cell drops out of the header row, whose rule then
+  stops short of the last column.
+- The name cell holds, in order: the name as text, the `span.muted.mono` ID line, then a
+  `span.muted.gateway-keys-created` with `gateway-keys-created-line` (the second `time` of the row:
+  the Created cell keeps its own). Both muted spans are `display: block` (the sheet's
+  `.gateway-keys td:first-child .muted`, already in place since GK2a).
+- The created line is hidden from 45em up and shown below 45em; the Created and Created by columns
+  (their `th` and `td`) are shown from 45em up and hidden below. So at every width the row says each
+  fact once to the eye. A screen reader reads the cells the layout shows (`display: none` removes the
+  others from the accessibility tree), so it also hears each fact once.
+- The confirm row spans the visible columns: `colSpan` stays 4 (a `colSpan` larger than the shown
+  columns is harmless in HTML tables), so no width-dependent code.
+
+**GK.14 (amended), the sheet's `.gateway-keys` block.**
+- Actions column: `.gateway-keys` joins the selector lists of the profile lists' Actions rules
+  (`th:last-child`, `td:last-child`: `width: 1%`, `white-space: nowrap`; `td:last-child`:
+  `text-align: end`) and of the cells' `vertical-align: middle`. The confirm row's one `td` is also a
+  last child: it must keep wrapping, not aligned to the end and with no 1% width, as 22 D4.4 (L1
+  review D1) already guards for the other lists.
+- `overflow-wrap: normal` on `.gateway-keys th` and on `.gateway-keys td:nth-child(2)`,
+  `td:nth-child(3)`: headers, the date and the account name break only between words. The name cell
+  keeps the base `anywhere` (a 64-character name with no space).
+- Inside `@media (min-width: 45em)`: `white-space: nowrap` on `td:nth-child(2)` and
+  `td:nth-child(3)`, so at 1280 px the date and the account name stay on one line and the name column
+  takes the spare width. Measured by injection: at 1280 px every row is one line (70 px high), the
+  columns 523, 197, 94 and 64 px in Chromium.
+- The created line's hide (from 45em up) is `.gateway-keys td:first-child .gateway-keys-created
+  { display: none }` (0,3,1), so it beats `.gateway-keys td:first-child .muted { display: block }`
+  (0,2,1+); the base rule hides it and the 45em-down block shows it, or the other way round, as long as
+  the shown state wins by specificity or order at each width (check the computed `display` in a
+  browser: jsdom applies no CSS).
+- Below 45em: `display: none` on `th:nth-child(2)`, `th:nth-child(3)`, `td:nth-child(2)`,
+  `td:nth-child(3)`, and `display: block` on the created line. The `@media` block must come after the
+  base rules of the same selectors (playbook pitfall: a media block above its base rule loses to it).
+  With two visible columns the name column is about 224 px at 320 px, 100 % text, and the table fits
+  its box (`scrollWidth === clientWidth`); at 200 % text it may scroll inside its box, the page never.
+- The trash can is centred on its row (`vertical-align: middle`, as every list's cells, 22 D4.25), not
+  on the name's first line: the name cell is two lines or more (name, ID, and below 45em the created
+  line), so the row's middle is the shared rule. This replaces GK.14's earlier "centred on the row's
+  first text line within 1 px", written when the name cell was one line (recheck, 2026-12-10).
+
+**Tests that change (frozen-sheet guards).**
+- `fe/src/Reflow.test.ts` "10 R1.1" (line ~155): its list of the rules that set `overflow-wrap`, each
+  with its value, gains `.gateway-keys th` and `.gateway-keys td:nth-child(2)`, `td:nth-child(3)` with
+  `normal` (and its message the clause "brief 61 GK.14 adds the heads and the date and creator cells of
+  the API keys table").
+- `fe/src/Reflow.test.ts` "16 17a.11 as its 17a review D1 amends it" (line ~1014, its `nowrapOf` list):
+  check whether it counts every `nowrap` in the sheet; if so it gains the `.gateway-keys` Actions
+  cells and the two 45em cells.
+- `fe/src/ListColumns.test.tsx` "22 D4.24" (line ~538) and "22 D4.26" (line ~652), if they enumerate
+  the selector lists of the Actions rules: `.gateway-keys` joins them; "22 D4.28" (line ~720, no flex
+  cell) needs no change.
+- `fe/src/HearthTokens.test.ts` H1a.12 (sizes): no change, the amendment sets no min-height or
+  min-width.
+- `fe/ux/check.js` `settings-gateway` keeps passing (its `ID 3f2a9c01` marker reads the name cell);
+  the designer adds a 320 px check of the box's scroll in the recheck.

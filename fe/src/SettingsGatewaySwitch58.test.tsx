@@ -134,7 +134,7 @@ const tick = (ms: number) =>
 
 // ── GS.1: the page as loaded ────────────────────────────────────────────
 
-test('58 GS.1: under the h1: the intro, the Switch, the hint, an empty status line, then the dl with Source and Address; no h2', async () => {
+test('58 GS.1 (amended by 61 GK.1): under the h1: the intro, the Switch, the hint, an empty status line, then the dl with Source and Address; the only h2 is the keys card', async () => {
   const { main } = await loaded()
   const h1 = within(main).getByRole('heading', { level: 1 })
   const rest: Element[] = []
@@ -157,7 +157,10 @@ test('58 GS.1: under the h1: the intro, the Switch, the hint, an empty status li
   expect(rest[4]!.classList.contains('assets'), 'dl.assets').toBe(true)
   expect(rest[0]!.textContent?.trim()).toBe(en('settings-gateway-page-intro'))
   expect(rest[2]!.textContent?.trim()).toBe(en('settings-gateway-hint'))
-  expect(main.querySelectorAll('h2').length, 'no h2').toBe(0)
+  expect(
+    Array.from(main.querySelectorAll('h2')).map((h) => h.id),
+    'the only h2 is the keys card title (61 GK.1)',
+  ).toEqual(['gateway-keys-title'])
 })
 
 test('58 GS.1: the status line is in the DOM, a role status, and empty while nothing changes', async () => {
@@ -774,18 +777,10 @@ test.each([
 // Amended by brief 61 (GK2a, criterion GK.1): the keys line that pointed at the
 // shell is replaced by the API keys card (61a's file pins the card). The
 // literal is the shell command the line named; the key is no longer in EN.
-test('58 GS.9: the keys line is a p.intro: the keys text, a space, and the command in code', async () => {
+test('58 GS.9 (amended by 61 GK.1): the keys line is gone: no p.intro names the shell command', async () => {
   const { main } = await loaded()
-  const p = Array.from(main.querySelectorAll('p.intro')).find((el) =>
-    el.textContent?.includes(en('settings-gateway-keys')),
-  )
-  expect(p, 'the keys line').toBeDefined()
-  expect(p!.textContent).toBe(
-    `${en('settings-gateway-keys')} ${en('settings-gateway-keys-command')}`,
-  )
-  expect(p!.querySelector('code')?.textContent).toBe(
-    en('settings-gateway-keys-command'),
-  )
+  expect(main.textContent ?? '').not.toContain('pai key create')
+  expect(main.querySelectorAll('p.intro code')).toHaveLength(0)
 })
 
 // ── GS.10: not installed ────────────────────────────────────────────────
@@ -811,8 +806,9 @@ test('58 GS.10 (amended by 61 GK.1): not installed has no Switch, hint, status, 
 
 // ── GS.11: keyboard order and the screen reader ─────────────────────────
 
-test('58 GS.11 (amended by 60 CU.4): in the tab order the Switch comes first, then Change on Network, then the Copy button, and nothing else on the page', async () => {
-  const { main } = await loaded()
+test('58 GS.11 (amended by 60 CU.4, 61 GK.6): in the tab order the Switch comes first, then Change on Network, then the Copy button, then the keys opener, and nothing else on the page', async () => {
+  const { main } = await loaded({ gatewayKeys: () => reply(200, { keys: [] }) })
+  await within(main).findByText(en('gateway-keys-empty'))
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
   ).filter((el) => el.getAttribute('tabindex') !== '-1')
@@ -820,10 +816,11 @@ test('58 GS.11 (amended by 60 CU.4): in the tab order the Switch comes first, th
     'settings-gateway-switch',
     'settings-gateway-address-change',
     'settings-gateway-client-url-copy',
+    'gateway-keys-new',
   ])
 })
 
-test('58 GS.11 (amended by 60 CU.1): the state beside the Switch is not a live region: the status lines speak, and the alert when it has text', async () => {
+test('58 GS.11 (amended by 60 CU.1, 61 GK.1): the state beside the Switch is not a live region: the status lines speak, and the alert when it has text', async () => {
   const { main } = await loaded()
   const state = main.querySelector('#settings-gateway-state')!
   expect(state.hasAttribute('aria-live'), 'no aria-live').toBe(false)
@@ -834,6 +831,7 @@ test('58 GS.11 (amended by 60 CU.1): the state beside the Switch is not a live r
   expect(live).toEqual([
     'settings-gateway-status',
     'settings-gateway-client-url-status',
+    'gateway-keys-status',
   ])
 })
 

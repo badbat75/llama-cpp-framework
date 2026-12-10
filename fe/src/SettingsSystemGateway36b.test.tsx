@@ -277,7 +277,7 @@ test.each(PAGES)(
 // ── NS3b.3: read, loading, failure ──────────────────────────────────────
 
 test.each(PAGES)(
-  '36 NS3b.3: the $name page sends exactly one GET /api/settings per arrival and nothing else of its own; staying sends no more',
+  '36 NS3b.3 (amended by 61 GK.2): the $name page sends exactly one GET /api/settings per arrival and nothing else of its own (the Gateway page also its keys read); staying sends no more',
   async (page) => {
     const { bff } = await loaded({}, page.hash)
     await quiet(bff)
@@ -293,7 +293,11 @@ test.each(PAGES)(
         )
         .map((c) => `${c.method} ${c.path}`),
       'the page sends nothing else',
-    ).toEqual([`GET ${GET}`])
+    ).toEqual(
+      page.hash === GATEWAY
+        ? [`GET ${GET}`, 'GET /api/gateway/keys']
+        : [`GET ${GET}`],
+    )
     navigate('#/about')
     await within(screen.getByRole('main')).findByRole('heading', {
       level: 1,
@@ -700,8 +704,12 @@ test('36 NS3b.5: a reason key the page does not know shows api-other filled with
 
 // ── NS3b.6: Gateway loaded ──────────────────────────────────────────────
 
-test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with three rows Source, Address and Client base URL; no h2; only the Switch, the Change on Network link and the Copy button can take the focus', async () => {
-  const { main } = await loaded({}, GATEWAY)
+test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4, 61 GK.1, GK.6): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with three rows Source, Address and Client base URL, then the keys card; the only h2 is the card title; only the Switch, the Change on Network link, the Copy button and the keys opener can take the focus', async () => {
+  const { main } = await loaded(
+    { gatewayKeys: () => reply(200, { keys: [] }) },
+    GATEWAY,
+  )
+  await within(main).findByText(en('gateway-keys-empty'))
   const h1 = h1Of(main)
   expect(h1.textContent?.trim()).toBe(en('settings-gateway-title'))
   const rest = after(h1)
@@ -715,7 +723,10 @@ test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4): under the h1 a p.int
     'three rows, in order',
   ).toEqual([en('settings-source'), en('settings-address'), 'Client base URL'])
   expect(main.querySelectorAll('dl').length, 'one dl').toBe(1)
-  expect(main.querySelectorAll('h2').length, 'no h2').toBe(0)
+  expect(
+    Array.from(main.querySelectorAll('h2')).map((h) => h.id),
+    'the only h2 is the keys card title (61 GK.1)',
+  ).toEqual(['gateway-keys-title'])
   expect(
     Array.from(
       main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
@@ -723,11 +734,12 @@ test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4): under the h1 a p.int
       .filter((el) => el.closest('nav') === null)
       .filter((el) => el.tagName !== 'H1')
       .map((el) => el.id),
-    'the Switch, then the link, then the Copy button',
+    'the Switch, then the link, then the Copy button, then the keys opener',
   ).toEqual([
     'settings-gateway-switch',
     'settings-gateway-address-change',
     'settings-gateway-client-url-copy',
+    'gateway-keys-new',
   ])
 })
 

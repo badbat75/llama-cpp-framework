@@ -1613,8 +1613,9 @@ export const EN: Record<string, string> = {
     'It was stopped outside this page: it starts again with the system.',
   'settings-gateway-network':
     'Reachable from other machines, over plain HTTP: the keys clients send cross the network unencrypted.',
-  'settings-gateway-keys': 'Each client needs a key, made on the server with:',
-  'settings-gateway-keys-command': 'pai key create <name>',
+  // Brief 61 (GK2a): the keys line that pointed at the shell is replaced by
+  // the API keys card, so its two keys leave EN with the strings file
+  // (61 section 1, decision 1).
   'settings-gateway-address-change': 'Change on Network',
   'about-title': 'About',
   // Brief 24 (LIC2): the licence and the source on the About page.
@@ -1739,6 +1740,28 @@ export const EN: Record<string, string> = {
     'The download is still running: cancel it before discarding it.',
   'download-poll-stopped':
     'Progress is no longer updated: your session has ended. Sign in to follow it again.',
+  // Brief 61 (GK2a, the card, the list, the delete): the keys this slice's tests
+  // read, as the design brief gives them. Added for the tester (61a).
+  'gateway-keys-title': 'API keys',
+  'gateway-keys-intro':
+    "Every client of the gateway sends one of these keys. A key's text is shown once, when it is created: the list keeps its name, never its text.",
+  'gateway-keys-loading': 'Reading the keys…',
+  'gateway-keys-failed': 'The keys could not be read.',
+  'gateway-keys-empty':
+    'No API keys yet. A client needs one to use the gateway: create it with the + below.',
+  'gateway-keys-column-name': 'Name',
+  'gateway-keys-column-created': 'Created',
+  'gateway-keys-column-created-by': 'Created by',
+  'gateway-keys-id': 'ID {0}',
+  'gateway-keys-created-line': 'Created {0} by {1}',
+  'gateway-keys-new': 'New API key',
+  'gateway-key-delete-row': 'Delete API key {0}',
+  'gateway-key-delete-question':
+    'Delete the API key {0} ({1})? Every client that sends it is refused within 5 seconds. This cannot be undone.',
+  'gateway-key-deleted': 'The API key {0} was deleted.',
+  'api-api-key-unknown': 'This key was already deleted elsewhere.',
+  'api-api-key-record-invalid':
+    'The keys file on the server (gateway-keys.ini) is damaged in its {0} field: keys cannot be read or changed until it is repaired there.',
 }
 
 /** The brief's English of `key`, `{N}` filled by position; a typo throws. */
@@ -3023,6 +3046,18 @@ export type BffOptions = {
    * working and its page sees no change.
    */
   gatewayEnabled?: Answer
+  /**
+   * GET /api/gateway/keys (brief 61 GK.2, 61a): the reply to every read, or a
+   * function of the request's init. Where it names none the route rejects as an
+   * unknown one does, so the card shows its failure.
+   */
+  gatewayKeys?: Answer
+  /**
+   * DELETE /api/gateway/keys/{id} (brief 61 GK.4, 61a): the reply to every
+   * delete, or a function of the request's init. Where it names none the route
+   * rejects as an unknown one does.
+   */
+  gatewayKeyDelete?: Answer
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
   /** POST /api/session: the reply. Default 200 `{"user":"alice"}`. */
@@ -3627,6 +3662,18 @@ export function fakeBff(options: BffOptions = {}) {
       if (p === undefined)
         return Promise.reject(new TypeError(`unexpected ${route}`))
       return answer(p, init)
+    }
+    if (route === 'GET /api/gateway/keys') {
+      const k = options.gatewayKeys
+      if (k === undefined)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      return answer(k, init)
+    }
+    if (method === 'DELETE' && /^\/api\/gateway\/keys\/[^/]+$/.test(path)) {
+      const d = options.gatewayKeyDelete
+      if (d === undefined)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      return answer(d, init)
     }
     if (method === 'PUT' && /^\/api\/settings\/[^/]+$/.test(path)) {
       const p = options.settingsPut

@@ -2801,10 +2801,15 @@ const STATES = [
     // 58 GS.1, GS.2, GS.9: the gateway off and stopped: the Switch unchecked
     // with Off and Stopped beside it, three facts (Source, Address with its
     // link to Network, the client base URL with Copy: 60 CU.1), the loopback
-    // note once and the keys line.
+    // note once. Brief 61 GK.1, GK.3: the API keys card last, in place of the
+    // keys line, its table of two keys.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
     probe: 'gateway-switch-row',
+    opens: [
+      { wait: 'table.gateway-keys tbody tr >> nth=1' },
+      { wait: '#gateway-keys-new' },
+    ],
     expect: [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
       { selector: '#settings-gateway-switch:not(:checked)', count: 1 },
@@ -2817,9 +2822,80 @@ const STATES = [
       { selector: '#settings-gateway-client-url', text: 'http://127.0.0.1:23600/v1' },
       { selector: '#settings-gateway-client-url-copy', count: 1 },
       { selector: 'main p.intro', text: S['instance-address-local'], count: 1 },
-      { selector: 'main p.intro code', text: S['settings-gateway-keys-command'] },
       { selector: '#settings-gateway-note', absent: true },
-      { selector: 'main h2', absent: true },
+      { selector: 'main h2', text: S['gateway-keys-title'], count: 1 },
+      { selector: '#gateway-keys table.gateway-keys tbody tr', count: 2 },
+      { selector: '#gateway-keys tbody td', text: 'ID 3f2a9c01' },
+      { selector: 'main p.intro code', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-keys-table',
+    // 61 GK.3, GK.14 (the GK2a review's amendment): the table at both widths,
+    // its columns, the created line, the box (probe).
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-keys-table',
+    opens: [{ wait: 'table.gateway-keys tbody tr >> nth=1' }],
+    expect: [{ selector: '#gateway-keys-title', count: 1 }],
+  },
+  {
+    name: 'settings-gateway-keys-empty',
+    // 61 GK.3, GK.6: no key: the empty sentence, then the +.
+    set: 'session=admin&settings=ok&gwkeys=empty',
+    hash: '#/settings/gateway',
+    opens: [{ wait: '#gateway-keys-new' }],
+    expect: [
+      { selector: '#gateway-keys p', text: S['gateway-keys-empty'] },
+      { selector: '#gateway-keys-new', count: 1 },
+      { selector: '#gateway-keys table', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-keys-broken',
+    // 61 GK.2: the record damaged: its reason in the list's place, Read
+    // again, no +.
+    set: 'session=admin&settings=ok&gwkeys=broken',
+    hash: '#/settings/gateway',
+    opens: [{ wait: `#gateway-keys button:has-text("${S['read-again']}")` }],
+    expect: [
+      { selector: '#gateway-keys p', text: S['api-api-key-record-invalid'].split('{0}')[0] },
+      { selector: '#gateway-keys-new', absent: true },
+      { selector: '#gateway-keys table', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-key-delete',
+    // 61 GK.4: the first row's trash can opens its confirm row under it, the
+    // focus on Cancel; at 320 px, two columns hidden, the question spans the
+    // row and wraps inside the box (probe).
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-keys-table',
+    opens: [
+      { click: '#gateway-key-delete-3f2a9c01', then: '#gateway-keys tr.confirm-row' },
+      { wait: '#confirm-cancel:focus' },
+      { wait: `#gateway-keys [role="group"] p:has-text("${S['gateway-key-delete-question'].split('{0}')[0]}")` },
+    ],
+    // `expect` is read before `opens`: the table proves the page loaded.
+    expect: [
+      { selector: '#gateway-keys table.gateway-keys tbody tr', count: 2 },
+    ],
+  },
+  {
+    name: 'settings-gateway-key-deleted',
+    // 61 GK.5: Delete pressed: the row gone, the card's status says so, the
+    // focus on the next row's trash can.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#gateway-key-delete-3f2a9c01', then: '#confirm-delete' },
+      { click: '#confirm-delete', then: `#gateway-keys-status:has-text("${S['gateway-key-deleted'].split('{0}')[0]}")` },
+      { gone: '#gateway-key-delete-3f2a9c01' },
+      { wait: '#gateway-key-delete-0b71de44:focus' },
+    ],
+    expect: [
+      { selector: '#gateway-keys table.gateway-keys tbody tr', count: 1 },
     ],
   },
   {
@@ -2944,6 +3020,7 @@ const STATES = [
       { selector: 'main p', text: S['settings-gateway-not-installed'] },
       { selector: 'main dl', absent: true },
       { selector: '#settings-gateway-client-url', absent: true },
+      { selector: '#gateway-keys', absent: true },
     ],
   },
   {
@@ -4675,7 +4752,61 @@ async function gatewayClientUrlRow(page, width) {
   }, width)
 }
 
+/** Brief 61 GK.3, GK.14 (as the GK2a review amends them): the API keys table.
+ *  At 320 px: the Created and Created by columns hidden, the created line
+ *  shown, the table inside its scroll box, every trash can inside the box, and
+ *  an open confirm row spanning the table with its question wrapping inside
+ *  the box. At 1280 px: the columns shown, the created line hidden, the date
+ *  and the account name each on one line. */
+async function gatewayKeysTable(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const table = document.querySelector('table.gateway-keys')
+    if (table === null) return ['gateway-keys: no table.gateway-keys']
+    const box = table.parentElement
+    const shown = (e) => e !== null && getComputedStyle(e).display !== 'none'
+    const narrow = w < 720
+    for (const n of [2, 3]) {
+      const th = table.querySelector(`thead th:nth-child(${n})`)
+      if (shown(th) === narrow)
+        found.push(`gateway-keys: column ${n} ${narrow ? 'shown' : 'hidden'} at ${w} px (61 GK.3)`)
+    }
+    for (const line of table.querySelectorAll('tbody td:first-child .gateway-keys-created'))
+      if (shown(line) !== narrow)
+        found.push(`gateway-keys: the created line ${narrow ? 'hidden' : 'shown'} at ${w} px (61 GK.3)`)
+    if (narrow) {
+      if (table.scrollWidth > box.clientWidth)
+        found.push(`gateway-keys: the table is ${table.scrollWidth} px, its box ${box.clientWidth} px (61 GK.14)`)
+      const edge = box.getBoundingClientRect().right
+      for (const b of table.querySelectorAll('tbody td:last-child button'))
+        if (b.getBoundingClientRect().right > edge + 0.5)
+          found.push('gateway-keys: a trash can passes the box (61 GK.14)')
+      const confirm = table.querySelector('tr.confirm-row td')
+      if (confirm !== null) {
+        const t = table.getBoundingClientRect()
+        const c = confirm.getBoundingClientRect()
+        if (Math.abs(c.width - t.width) > 1.5)
+          found.push(`gateway-keys: the confirm row is ${Math.round(c.width)} px, the table ${Math.round(t.width)} px (61 GK.3)`)
+        const q = confirm.querySelector('[role="group"] p')
+        if (q !== null && q.getBoundingClientRect().right > edge + 0.5)
+          found.push('gateway-keys: the confirm question passes the box (61 GK.14)')
+      }
+    } else {
+      for (const n of [2, 3])
+        for (const td of table.querySelectorAll(`tbody tr:not(.confirm-row) td:nth-child(${n})`)) {
+          const r = document.createRange()
+          r.selectNodeContents(td)
+          const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top)))
+          if (lines.size > 1)
+            found.push(`gateway-keys: cell ${n} wraps to ${lines.size} lines at ${w} px (61 GK.14)`)
+        }
+    }
+    return found
+  }, width)
+}
+
 const PROBES = {
+  'gateway-keys-table': gatewayKeysTable,
   'draft-rows': draftRows,
   'ngram': ngramCard,
   'draft-quants': draftQuants,
@@ -4733,7 +4864,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

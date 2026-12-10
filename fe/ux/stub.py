@@ -273,7 +273,20 @@ STATE = {
     # `{installed: true, enabled: false, state: "active"}` (started by hand)
     # from the second on. Every /__set carrying it restarts the count.
     "gwlive": "none",
+    # Brief 61 section 5: GET and DELETE /api/gateway/keys as `two` (two keys,
+    # the second with a 64-character name of no space; a DELETE 204 removes the
+    # row), `empty` (no key), `full` (as `two`; the create, GK2b, answers 409
+    # api-keys-full) or `broken` (every route 502 api-key-record-invalid
+    # Sha256). Every /__set carrying it forgets the deletions.
+    "gwkeys": "two",
 }
+
+# Brief 61: the gateway's keys of `gwkeys=two`, and the ids a DELETE took out.
+GW_KEYS = [
+    {"id": "3f2a9c01", "name": "laptop", "created": 1765378800, "createdBy": "emiliano"},
+    {"id": "0b71de44", "name": "k" * 64, "created": 1765292400, "createdBy": "anna"},
+]
+GW_KEYS_DELETED = set()
 
 # The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
 GWLIVE_READS = [0]
@@ -1247,6 +1260,8 @@ class Handler(SimpleHTTPRequestHandler):
                     GATEWAY_STORED.clear()
                 if k == "gwlive":
                     GWLIVE_READS[0] = 0
+                if k == "gwkeys":
+                    GW_KEYS_DELETED.clear()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1277,6 +1292,13 @@ class Handler(SimpleHTTPRequestHandler):
             if STATE["settings"] == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
             return self.json(200, settings_read(settings_shaped(STATE["settings"]))["gateway"])
+        # Brief 61: the keys card's list, shaped by `gwkeys=`.
+        if p == "/api/gateway/keys":
+            if STATE["gwkeys"] == "broken":
+                return self.json(502, {"key": "api-key-record-invalid", "args": ["Sha256"]})
+            if STATE["gwkeys"] == "empty":
+                return self.json(200, {"keys": []})
+            return self.json(200, {"keys": [k for k in GW_KEYS if k["id"] not in GW_KEYS_DELETED]})
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":
             mode = STATE["settings"]
@@ -2027,6 +2049,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         p = urlparse(self.path).path
+        # Brief 61: a key's delete, shaped by `gwkeys=`: 204 for a listed key,
+        # 404 api-key-unknown for any other id.
+        if p.startswith("/api/gateway/keys/") and p.count("/") == 4:
+            if STATE["gwkeys"] == "broken":
+                return self.json(502, {"key": "api-key-record-invalid", "args": ["Sha256"]})
+            kid = unquote(p.split("/")[4])
+            if STATE["gwkeys"] != "empty" and kid in {k["id"] for k in GW_KEYS} - GW_KEYS_DELETED:
+                GW_KEYS_DELETED.add(kid)
+                self.send_response(204)
+                self.end_headers()
+                return
+            return self.json(404, {"key": "api-key-unknown", "args": []})
         # Brief 48, CM7b: a cancel (no query) and a discard (`?discard=1`) of a
         # job answer 204 here.
         if p.startswith("/api/downloads/") and p.count("/") == 3:

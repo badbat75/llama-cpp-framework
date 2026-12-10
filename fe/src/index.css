@@ -963,9 +963,12 @@ tr:last-child td {
 }
 
 /* The model profiles' cells at 320 px: the name wraps anywhere, the engine
-   only at spaces, the headers, the status and the actions not at all. */
+   only at spaces, the headers, the status and the actions not at all. The
+   API keys table's cells join the padding rule (brief 61 GK.14, as the GK2a
+   review amends it). */
 .model-profiles th,
-.model-profiles td {
+.model-profiles td,
+.gateway-keys td {
   padding: var(--space-2);
 }
 
@@ -1022,13 +1025,16 @@ tr:last-child td {
 }
 
 /* The Actions column of the profile lists, the model entries of one instance
-   profile included (22 D4.23, D4.24, D4.26, brief 26, 26.7): the
-   last, holding the row's trash can alone. `width: 1%` shrinks it to the
-   button, so the spare width of the table goes to the text columns;
-   `white-space: nowrap` keeps the cell one line, and `text-align: end` puts the
-   trash can's edge at the cell's padding from the row's end. */
+   profile and the API keys table included (22 D4.23, D4.24, D4.26, brief 26,
+   26.7, brief 61 GK.14 as the GK2a review amends it): the last, holding the
+   row's trash can alone. `width: 1%` shrinks it to the button, so the spare
+   width of the table goes to the text columns; `white-space: nowrap` keeps
+   the cell one line, and `text-align: end` puts the trash can's edge at the
+   cell's padding from the row's end. */
 .model-profiles th:last-child,
 .model-profiles td:last-child,
+.gateway-keys th:last-child,
+.gateway-keys td:last-child,
 .server-profiles th:last-child,
 .server-profiles td:last-child,
 .instance-profiles th:last-child,
@@ -1037,23 +1043,19 @@ tr:last-child td {
 .instance-profile-models td:last-child {
   width: 1%;
   white-space: nowrap;
-}
-
-.model-profiles td:last-child,
-.server-profiles td:last-child,
-.instance-profiles td:last-child,
-.instance-profile-models td:last-child {
   text-align: end;
 }
 
 /* Every cell of the three lists centres its content (22 D4.25), the model
-   entries of one instance profile included (brief 26, 26.7): the cells are
+   entries of one instance profile and the API keys table included (brief 26,
+   26.7, brief 61 GK.14 as the GK2a review amends it): the cells are
    table cells, not flex boxes, so `vertical-align` is what centres a switch, a
    link or a trash can in a row taller than it. */
 .model-profiles td,
 .server-profiles td,
 .instance-profiles td,
-.instance-profile-models td {
+.instance-profile-models td,
+.gateway-keys td {
   vertical-align: middle;
 }
 
@@ -2525,6 +2527,63 @@ input[role='switch'][aria-disabled='true']::before {
      the switch rule's. The comment sits inside the rule, after the
      declarations: the GS.12 check reads the sheet's text and finds the
      selector only where a closing brace precedes it with no comment between. */
+}
+
+/* The API keys card's table (brief 61 GK.3, GK.14): the id is the name
+   cell's muted line on a line of its own; the base `th, td` rule wraps
+   every cell, so a 64-character name or a long account name breaks
+   inside its column. */
+.gateway-keys td:first-child .muted {
+  display: block;
+}
+
+/* Brief 61 GK.14 (as the GK2a review amends it): the heads and the date and
+   account cells break only between words; the name cell keeps the base break
+   (a 64-character name with no space). */
+.gateway-keys th {
+  overflow-wrap: normal;
+}
+
+.gateway-keys td:nth-child(2) {
+  overflow-wrap: normal;
+}
+
+.gateway-keys td:nth-child(3) {
+  overflow-wrap: normal;
+}
+
+/* Below 45em the Created and Created by columns give way (61 GK.3, as the
+   GK2a review amends it): the name cell's created line then says the moment
+   and the account, so at every width the row says each fact once to the eye
+   and to a reader (display: none takes the hidden cells out of the
+   accessibility tree). The block comes after the base rules of the same
+   selectors: a media block above its base rule loses to it. */
+@media (max-width: 44.99875em) {
+  .gateway-keys th:nth-child(2),
+  .gateway-keys th:nth-child(3),
+  .gateway-keys td:nth-child(2),
+  .gateway-keys td:nth-child(3) {
+    display: none;
+  }
+
+  .gateway-keys td:first-child .gateway-keys-created {
+    display: block;
+  }
+}
+
+/* From 45em up the columns show and the created line goes (61 GK.14): the
+   date and the account name stay on one line, and the name column takes the
+   spare width. The hide comes after the name cell's `.muted` rule above: the
+   two are of equal weight, so the order is what wins. */
+@media (min-width: 45em) {
+  .gateway-keys td:first-child .gateway-keys-created {
+    display: none;
+  }
+
+  .gateway-keys td:nth-child(2),
+  .gateway-keys td:nth-child(3) {
+    white-space: nowrap;
+  }
 }
 
 .check {
