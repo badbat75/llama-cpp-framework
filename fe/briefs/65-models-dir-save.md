@@ -26,6 +26,8 @@ the CLI's are one clause (`cli.toml` 795, 796).
 
 ## 1. Decisions
 
+The user's answers (2026-12-11): the recommended option to all three: the Windows view is the read-only value plus the by-hand sentence (the bff adds `readOnly: true` on that row), the note is always visible, the busy alert is text only.
+
 1. **Reuse the Network page's section, do not copy it.** `SaveSection` moves out of
    `SettingsNetwork.tsx` into a module both pages import (the coder picks the file; `Settings.tsx`
    already holds the shared row helpers). It gains what this setting needs, each one optional so the
@@ -282,4 +284,4 @@ server; Windows saves (with CM's Windows path); a link from the busy alert to th
    click: criteria NS6c.6 plus a link after the text, `--space-2` under it.
 3. **Free space of the folder in use**, as a number (principle 14: sizes as numbers, measured): the
    folder is where downloads of tens of GB land, and a full disk is the next failure after rights.
-   Needs a field on `GET /api/settings` or `GET /api/node`. (answered 2026-12-11: (a) to all three: the Windows view is the read-only value plus the by-hand sentence, the bff adding `readOnly: true` on that row; the note always visible; the busy alert text only)
+   Needs a field on `GET /api/settings` or `GET /api/node`.
