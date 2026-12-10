@@ -84,11 +84,13 @@ pub enum NodeCmd {
 }
 
 /// A setting `pai node set` writes (NS4b): the closed list of this slice, the
-/// command line's spelling of the manager's names (`gateway.listen`,
-/// `node.engine-ports`). `web-listen` (NS5) and `models-dir` (NS6) come with
-/// their slices.
+/// command line's spelling of the manager's names (`web.listen`,
+/// `gateway.listen`, `node.engine-ports`). `models-dir` (NS6) comes with its
+/// slice.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeSetting {
+    /// The web UI's address (`bff.ini`, `[Bff] Listen`).
+    WebListen,
     /// The gateway's address (`gateway.ini`, `[Gateway] Listen`).
     GatewayListen,
     /// The instances' port range (`manager.ini`, `[Node] EnginePorts`).
@@ -99,6 +101,7 @@ impl NodeSetting {
     /// The manager's name of the setting, the `key` `SetNodeSetting` takes.
     fn key(self) -> &'static str {
         match self {
+            NodeSetting::WebListen => "web.listen",
             NodeSetting::GatewayListen => "gateway.listen",
             NodeSetting::EnginePorts => "node.engine-ports",
         }
@@ -943,7 +946,8 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
 /// the manager refuses (`Changed`) a file that moved under the read; an unset
 /// line is the empty text. An empty value removes the line. The write is the
 /// command's only answer: no line on success, a refusal of the value as its
-/// `cli.toml` text.
+/// `cli.toml` text; except a `web.listen` that moved, which prints the restart
+/// notice and the new address's url (NS5c).
 fn run_node_set(b: &server_control::Backend, setting: NodeSetting, value: String) -> Result<()> {
     let key = setting.key();
     let expected = b
@@ -956,6 +960,22 @@ fn run_node_set(b: &server_control::Backend, setting: NodeSetting, value: String
         .unwrap_or_default();
     b.set_node_setting(key, &value, &expected)
         .map_err(refused)?;
+    if setting == NodeSetting::WebListen {
+        // The value as the manager writes it: an empty one is the install's
+        // address, so the comparison with the line already there reads that
+        // address, not the empty text.
+        let written = if value.is_empty() {
+            pai_core::bff_cfg::INSTALL_LISTEN.to_string()
+        } else {
+            value
+        };
+        if written != expected {
+            // A written value is the address the manager judged, so it parses.
+            let moved = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
+            println!("{}", strings::t("node-set-restart"));
+            println!("{}", crate::web::web_url(moved));
+        }
+    }
     Ok(())
 }
 

@@ -32,6 +32,18 @@ pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::ne
     8590,
 ));
 
+/// The address a first install writes into the file (the `Listen` the packages
+/// ship in `bff.ini`): the loopback port of the new range. An empty
+/// `web.listen` save writes it, judged and probed as that value
+/// (ARCHITECTURE.md step 13f, "NS5 as designed on what NS4 built"). It is the
+/// packages', the manager's, the bff's and `pai`'s one constant
+/// (`xtask::common::INSTALL_LISTEN` reads it); [`DEFAULT_LISTEN`] stays what a
+/// file with no line listens at, so an upgrade moves nothing.
+pub const INSTALL_LISTEN: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::new(
+    std::net::Ipv4Addr::LOCALHOST,
+    23601,
+));
+
 /// The service's file: `bff.ini`, in the system config directory (it is the
 /// service's own, so it stays there, not in the engine's tree).
 pub fn config_path() -> std::path::PathBuf {
@@ -245,6 +257,27 @@ mod tests {
         assert_eq!(
             hf_client_id("[Hf]\nClientId = abc-123\n"),
             Ok(Some("abc-123".to_string()))
+        );
+    }
+
+    /// NS5a: the web service keeps its default address, 127.0.0.1:8590, for an
+    /// install with no file (an upgrade must not move it).
+    #[test]
+    fn default_listen_stays_the_loopback_port_8590() {
+        assert_eq!(
+            DEFAULT_LISTEN,
+            "127.0.0.1:8590".parse::<SocketAddr>().expect("an address"),
+            "NS5a 7: DEFAULT_LISTEN is still 8590"
+        );
+    }
+
+    /// NS5a: the address a first install writes, the loopback port of the new range.
+    #[test]
+    fn install_listen_is_the_loopback_port_23601_of_the_new_range() {
+        assert_eq!(
+            INSTALL_LISTEN,
+            "127.0.0.1:23601".parse::<SocketAddr>().expect("an address"),
+            "NS5a 7: INSTALL_LISTEN is 127.0.0.1:23601"
         );
     }
 }

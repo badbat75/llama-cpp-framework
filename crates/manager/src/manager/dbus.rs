@@ -2297,8 +2297,9 @@ where
 }
 
 /// [`ServiceControl`] over systemd's D-Bus API (`org.freedesktop.systemd1.Manager`
-/// `StartUnit` / `StopUnit` / `RestartUnit`, mode "replace", on
-/// `llama.cpp@<id>.service`; the state is the unit's `ActiveState`, a unit
+/// `StartUnit` / `StopUnit` / `RestartUnit` / `TryRestartUnit`, mode "replace",
+/// on the unit named: an instance's `llama.cpp@<id>.service`, a framework
+/// component's service name; the state is the unit's `ActiveState`, a unit
 /// not loaded reading as inactive; the start at boot is its unit file state
 /// "enabled", changed by `EnableUnitFiles` / `DisableUnitFiles` then
 /// `Reload`, as `systemctl enable/disable` does). The start, stop and state
@@ -2314,10 +2315,12 @@ impl SystemdService {
         Self { conn }
     }
 
-    fn unit_job(&self, method: &str, id: &str) -> Result<(), ServiceError> {
-        let unit = format!("llama.cpp@{id}.service");
+    /// A unit job (`StartUnit`, `StopUnit`, `RestartUnit`, `TryRestartUnit`,
+    /// mode "replace") on `unit`, named whole: an instance's unit is
+    /// `llama.cpp@<id>.service`, a framework component's its service name.
+    fn unit_job(&self, method: &str, unit: &str) -> Result<(), ServiceError> {
         self.manager()?
-            .call::<_, _, OwnedObjectPath>(method, &(unit.as_str(), "replace"))
+            .call::<_, _, OwnedObjectPath>(method, &(unit, "replace"))
             .map(|_job| ())
             .map_err(service_error)
     }
@@ -2374,15 +2377,15 @@ fn service_error(e: zbus::Error) -> ServiceError {
 
 impl ServiceControl for SystemdService {
     fn start(&self, id: &str) -> Result<(), ServiceError> {
-        self.unit_job("StartUnit", id)
+        self.unit_job("StartUnit", &format!("llama.cpp@{id}.service"))
     }
 
     fn stop(&self, id: &str) -> Result<(), ServiceError> {
-        self.unit_job("StopUnit", id)
+        self.unit_job("StopUnit", &format!("llama.cpp@{id}.service"))
     }
 
     fn restart(&self, id: &str) -> Result<(), ServiceError> {
-        self.unit_job("RestartUnit", id)
+        self.unit_job("RestartUnit", &format!("llama.cpp@{id}.service"))
     }
 
     fn status(&self, id: &str) -> Result<UnitState, ServiceError> {
@@ -2551,8 +2554,7 @@ pub fn is_gateway_uid(caller_uid: Option<u32>, gateway_uid: Option<u32>) -> bool
     matches!((caller_uid, gateway_uid), (Some(caller), Some(gateway)) if caller == gateway && caller != 0)
 }
 
-/// The framework's own units over systemd, the read half (the restart and the
-/// enablement come with NS4).
+/// The framework's own units over systemd: the reads and the restart.
 pub struct SystemdComponents {
     systemd: SystemdService,
 }
@@ -2575,11 +2577,16 @@ fn component_unit(component: super::service::Component) -> String {
 }
 
 impl super::service::ComponentControl for SystemdComponents {
-    fn restart(&self, _: super::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("not implemented".into()))
+    /// `RestartUnit` on the component's unit, mode "replace": systemd
+    /// queues the job and the call answers before the unit has restarted;
+    /// a unit not running is started by it (org.freedesktop.systemd1(5)).
+    fn restart(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.unit_job("RestartUnit", &component_unit(c))
     }
-    fn try_restart(&self, _: super::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("not implemented".into()))
+    /// `TryRestartUnit` on the component's unit, mode "replace": a unit not
+    /// running is left alone by it (org.freedesktop.systemd1(5)).
+    fn try_restart(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.unit_job("TryRestartUnit", &component_unit(c))
     }
     fn state(&self, c: super::service::Component) -> Result<Option<UnitState>, ServiceError> {
         self.systemd.unit_state(&component_unit(c))

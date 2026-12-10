@@ -49,9 +49,22 @@ type Principals = Arc<Mutex<Vec<Option<String>>>>;
 /// The fake's answer to `set_node_setting`, one value for every call.
 type Write = Arc<Mutex<Result<(), ClientError>>>;
 
+/// A call the test holds once: the fake waits on the receiver (bounded by
+/// `DEADLINE`, released by dropping the sender) before it goes on.
+type Hold = Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>;
+
+/// Takes the hold of `slot`, if one is set, and waits on it.
+fn wait_on(slot: &Hold) {
+    let held = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(rx) = held {
+        let _ = rx.recv_timeout(DEADLINE);
+    }
+}
+
 struct FakeManager {
     log: Log,
     write: Write,
+    hold_write: Hold,
 }
 
 impl FakeManager {
@@ -110,6 +123,7 @@ impl ManagerClient for FakeManager {
     }
     fn set_node_setting(&self, key: &str, value: &str, expected: &str) -> Result<(), ClientError> {
         self.record(format!("set_node_setting|{key}|{value}|{expected}"));
+        wait_on(&self.hold_write);
         self.write.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
@@ -134,6 +148,8 @@ struct App {
     connects: Arc<AtomicUsize>,
     principals: Principals,
     write: Write,
+    hold_connect: Hold,
+    hold_write: Hold,
 }
 
 fn app() -> App {
@@ -141,20 +157,26 @@ fn app() -> App {
     let connects = Arc::new(AtomicUsize::new(0));
     let principals: Principals = Arc::new(Mutex::new(Vec::new()));
     let write: Write = Arc::new(Mutex::new(Ok(())));
-    let (l, c, p, w) = (
+    let hold_connect: Hold = Arc::new(Mutex::new(None));
+    let hold_write: Hold = Arc::new(Mutex::new(None));
+    let (l, c, p, w, hc, hw) = (
         log.clone(),
         connects.clone(),
         principals.clone(),
         write.clone(),
+        hold_connect.clone(),
+        hold_write.clone(),
     );
     let connect: Connect = Arc::new(move |principal: Option<&str>| {
         c.fetch_add(1, Ordering::SeqCst);
         p.lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(principal.map(str::to_string));
+        wait_on(&hc);
         Ok(Box::new(FakeManager {
             log: l.clone(),
             write: w.clone(),
+            hold_write: hw.clone(),
         }) as Client)
     });
     let start = Instant::now();
@@ -167,7 +189,17 @@ fn app() -> App {
         connects,
         principals,
         write,
+        hold_connect,
+        hold_write,
     }
+}
+
+/// A sender that holds the next call of `slot` (the connect or the write) until
+/// it is dropped; the fake's own bound (`DEADLINE`) is the backstop.
+fn hold(slot: &Hold) -> std::sync::mpsc::Sender<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx);
+    tx
 }
 
 struct Reply {
@@ -230,12 +262,25 @@ impl App {
     }
     /// `PUT /api/settings/{setting}` with `body`, the cookie when there is one.
     async fn put(&self, setting: &str, cookie: Option<&str>, body: &str) -> Reply {
+        self.put_as_host(setting, cookie, body, None).await
+    }
+    /// [`App::put`] with the request's `Host` header when `host` is given.
+    async fn put_as_host(
+        &self,
+        setting: &str,
+        cookie: Option<&str>,
+        body: &str,
+        host: Option<&str>,
+    ) -> Reply {
         let mut builder = Request::builder()
             .method(Method::PUT)
             .uri(format!("/api/settings/{setting}"))
             .header(header::CONTENT_TYPE, "application/json");
         if let Some(c) = cookie {
             builder = builder.header(header::COOKIE, c);
+        }
+        if let Some(h) = host {
+            builder = builder.header(header::HOST, h);
         }
         let request = builder.body(Body::from(body.to_string())).expect("request");
         let response = tokio::time::timeout(DEADLINE, self.router.clone().oneshot(request))
@@ -401,4 +446,189 @@ async fn settings_write_of_a_body_that_is_no_pair_is_400_and_the_manager_is_not_
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body:?}: {}", r.body);
     }
     assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+// NS5c: `web.listen` through the same route. The 200 answers the url of the
+// address the web UI moves to; the NS4b mappings hold for it too.
+
+const WEB_BODY: &str = r#"{"value":"192.168.1.5:23611","expected":"127.0.0.1:23601"}"#;
+
+/// A write that moves `web.listen` is 200 `{"url"}`: the url of the new address
+/// (its IP literal and its port), and the manager is asked once with the value
+/// and `expected`.
+#[tokio::test]
+async fn ns5c_web_listen_moved_answers_200_with_the_url_of_the_new_address() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let r = app.put("web.listen", Some(&cookie), WEB_BODY).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json(), json!({"url": "http://192.168.1.5:23611/"}));
+    assert_eq!(
+        app.calls(),
+        vec!["set_node_setting|web.listen|192.168.1.5:23611|127.0.0.1:23601".to_string()]
+    );
+}
+
+/// A wildcard value takes the request's `Host` name for the url, with the new
+/// port: the same write under `Host: localhost:23601` links `localhost`.
+#[tokio::test]
+async fn ns5c_web_listen_wildcard_url_takes_the_request_host() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"0.0.0.0:23611","expected":"127.0.0.1:23601"}"#;
+    let r = app
+        .put_as_host("web.listen", Some(&cookie), body, Some("localhost:23601"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json(), json!({"url": "http://localhost:23611/"}));
+}
+
+/// An empty value is the default: the url is the install's 127.0.0.1:23601.
+#[tokio::test]
+async fn ns5c_web_listen_empty_value_answers_the_23601_url() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"","expected":"0.0.0.0:23611"}"#;
+    let r = app.put("web.listen", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json(), json!({"url": "http://127.0.0.1:23601/"}));
+    assert_eq!(
+        app.calls(),
+        vec!["set_node_setting|web.listen||0.0.0.0:23611".to_string()]
+    );
+}
+
+/// A value equal to `expected` is 204 with no body and no url. Green on the
+/// NS4b route already: a day-one guard of the 200/204 split.
+#[tokio::test]
+async fn ns5c_web_listen_equal_value_answers_204_with_no_body() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"127.0.0.1:23601","expected":"127.0.0.1:23601"}"#;
+    let r = app.put("web.listen", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert!(r.body.is_empty(), "a 204 has no body: {:?}", r.body);
+}
+
+/// No session: 401 `session-required` for `web.listen`, the manager not asked.
+#[tokio::test]
+async fn ns5c_web_listen_needs_a_session() {
+    let app = app();
+    let r = app.put("web.listen", None, WEB_BODY).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    assert_eq!(r.json(), json!({"key": "session-required", "args": []}));
+    app.assert_asked_nothing("a web.listen write with no session");
+}
+
+/// A refused value is 422 `{key, args, field}` with `field` `web.listen`.
+#[tokio::test]
+async fn ns5c_web_listen_refused_value_is_422_with_the_field() {
+    let app = app();
+    app.refuse_with(ClientError::Invalid(Refusal {
+        key: "node-listen-invalid",
+        values: vec!["localhost:23611".into()],
+    }));
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"localhost:23611","expected":"127.0.0.1:23601"}"#;
+    let r = app.put("web.listen", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({
+            "key": "node-listen-invalid",
+            "args": ["localhost:23611"],
+            "field": "web.listen"
+        })
+    );
+}
+
+/// A stale `expected` is 409 `node-setting-changed`, and the session lives on.
+#[tokio::test]
+async fn ns5c_web_listen_changed_file_is_409_and_the_session_lives() {
+    let app = app();
+    app.refuse_with(ClientError::Changed);
+    let cookie = app.sign_in().await;
+    let r = app.put("web.listen", Some(&cookie), WEB_BODY).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json(), json!({"key": "node-setting-changed", "args": []}));
+    assert_eq!(app.get_settings(&cookie).await, StatusCode::OK);
+}
+
+/// A manager refusing the user is 403 `session-not-administrator`, the session ends.
+#[tokio::test]
+async fn ns5c_web_listen_not_administrator_is_403_and_ends_the_session() {
+    let app = app();
+    app.refuse_with(ClientError::NotAuthorized);
+    let cookie = app.sign_in().await;
+    let r = app.put("web.listen", Some(&cookie), WEB_BODY).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "session-not-administrator", "args": []})
+    );
+    assert_eq!(app.get_settings(&cookie).await, StatusCode::UNAUTHORIZED);
+}
+
+/// The service manager's refusal (the bind failed under a restart) is 502
+/// `client-service-failed` with no detail in the body.
+#[tokio::test]
+async fn ns5c_web_listen_service_failure_is_502_without_its_detail() {
+    let app = app();
+    app.refuse_with(ClientError::Service(
+        "Failed to bind 192.168.1.5:23611".into(),
+    ));
+    let cookie = app.sign_in().await;
+    let r = app.put("web.listen", Some(&cookie), WEB_BODY).await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({"key": "client-service-failed", "args": []})
+    );
+    assert!(!r.body.contains("Failed to bind"), "{}", r.body);
+}
+
+/// No manager reached before the write was handed over (the connect hangs past
+/// the limit): 503 `client-unavailable`, and the write is never asked.
+#[tokio::test]
+async fn ns5c_web_listen_connect_past_the_limit_is_503_and_the_manager_is_not_asked() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let release = hold(&app.hold_connect);
+    let r = app.put("web.listen", Some(&cookie), WEB_BODY).await;
+    drop(release);
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+    assert_eq!(r.json(), json!({"key": "client-unavailable", "args": []}));
+    assert!(app.calls().is_empty(), "{:?}", app.calls());
+}
+
+/// The manager takes the write and does not answer within the limit: 504
+/// `client-timeout` (its outcome unknown), the session lives on.
+#[tokio::test]
+async fn ns5c_web_listen_write_past_the_limit_is_504_and_the_session_lives() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let release = hold(&app.hold_write);
+    let r = app.put("web.listen", Some(&cookie), WEB_BODY).await;
+    drop(release);
+    assert_eq!(r.status, StatusCode::GATEWAY_TIMEOUT, "{}", r.body);
+    assert_eq!(r.json(), json!({"key": "client-timeout", "args": []}));
+    assert_eq!(
+        app.calls(),
+        vec!["set_node_setting|web.listen|192.168.1.5:23611|127.0.0.1:23601".to_string()],
+        "the manager received the write"
+    );
+    assert_eq!(app.get_settings(&cookie).await, StatusCode::OK);
+}
+
+/// NS5c (architect review): an empty `web.listen` value is the install's
+/// 127.0.0.1:23601. With that line already in place nothing moved: the answer is
+/// 204 with no body, not the 200 `{url}` of a move.
+#[tokio::test]
+async fn ns5c_web_listen_empty_value_on_the_install_line_answers_204_with_no_body() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"","expected":"127.0.0.1:23601"}"#;
+    let r = app.put("web.listen", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert!(r.body.is_empty(), "a 204 has no body: {:?}", r.body);
 }

@@ -27,8 +27,10 @@ pub mod util;
 pub mod version;
 pub mod versions_share;
 
-/// The web UI's address a first install writes into `bff.ini` (the code's own
-/// default for a file with no `Listen` stays what it was, so an upgrade moves
-/// nothing: ARCHITECTURE.md "Default TCP ports").
+/// The web UI's address a first install writes into `bff.ini`: `pai-core`'s
+/// one constant, so the packages, the manager, the bff and `pai` read the same
+/// value (ARCHITECTURE.md step 13f, "NS5 as designed on what NS4 built"; the
+/// code's own default for a file with no `Listen` stays what it was, so an
+/// upgrade moves nothing: ARCHITECTURE.md "Default TCP ports").
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub const INSTALL_LISTEN: &str = "127.0.0.1:23601";
+pub const INSTALL_LISTEN: std::net::SocketAddr = pai_core::bff_cfg::INSTALL_LISTEN;

@@ -3959,6 +3959,22 @@ impl FakeSystemd {
         }
         Ok(())
     }
+
+    fn restart_unit(&self, name: String, mode: String) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("RestartUnit {name} {mode}"));
+        Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
+    }
+
+    fn try_restart_unit(&self, name: String, mode: String) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("TryRestartUnit {name} {mode}"));
+        Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
+    }
 }
 
 /// A [`SystemdService`] over a peer-to-peer connection to a
@@ -4168,6 +4184,67 @@ fn states_are_systemd_active_state_names() {
     assert_eq!(state_name(UnitState::Failed), "failed");
     assert_eq!(state_name(UnitState::Activating), "activating");
     assert_eq!(state_name(UnitState::Deactivating), "deactivating");
+}
+
+/// A [`SystemdComponents`] over a peer-to-peer connection to a
+/// [`FakeSystemd`] (never the system bus), the server connection to keep
+/// alive, and the log. Every call has a deadline.
+fn components() -> (Connection, SystemdComponents, Log) {
+    use std::os::unix::net::UnixStream;
+    use zbus::blocking::connection::Builder;
+    let log = Log::default();
+    let fake = FakeSystemd {
+        log: log.clone(),
+        state: "enabled".to_string(),
+        refuse: None,
+        refuse_reset: None,
+    };
+    let (s0, s1) = UnixStream::pair().expect("socket pair");
+    let server = std::thread::spawn(move || {
+        Builder::async_io_unix_stream(s0)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at("/org/freedesktop/systemd1", fake)
+            .expect("serve_at")
+            .build()
+            .expect("server connection")
+    });
+    let client = Builder::async_io_unix_stream(s1)
+        .p2p()
+        .method_timeout(std::time::Duration::from_secs(10))
+        .build()
+        .expect("client connection");
+    (
+        server.join().expect("server thread"),
+        SystemdComponents::new(client),
+        log,
+    )
+}
+
+/// NS5a: the components' restarts are unit jobs on each component's own
+/// unit, mode "replace": `RestartUnit` for `restart`, `TryRestartUnit` for
+/// `try_restart` (org.freedesktop.systemd1(5)), the unit named by the
+/// service-name constants of `bff_cfg` and `gateway_cfg`.
+#[test]
+fn a_component_restart_is_a_job_on_the_components_own_unit() {
+    use super::super::service::{Component, ComponentControl};
+    let (_server, components, log) = components();
+    assert_eq!(components.restart(Component::Bff), Ok(()));
+    assert_eq!(components.try_restart(Component::Gateway), Ok(()));
+    assert_eq!(
+        logged(&log),
+        [
+            format!(
+                "RestartUnit {}.service replace",
+                pai_core::bff_cfg::SERVICE_NAME
+            ),
+            format!(
+                "TryRestartUnit {}.service replace",
+                pai_core::gateway_cfg::SERVICE_NAME
+            ),
+        ]
+    );
 }
 
 // ── Authenticate over D-Bus ─────────────────────────────────────────

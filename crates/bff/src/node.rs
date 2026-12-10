@@ -28,7 +28,10 @@
 //!
 //! `PUT /api/settings/{setting}` (NS4b, `fe/briefs/55-network-saves.md` section
 //! 2): one setting written as the signed-in user, through the manager's
-//! `SetNodeSettingAs`, the value judged by the manager alone.
+//! `SetNodeSettingAs`, the value judged by the manager alone. A write of
+//! `web.listen` that moves the address answers 200 `{"url"}`, the link of the
+//! new address ([`moved_url`], NS5c, `ARCHITECTURE.md` "NS5 as designed on what
+//! NS4 built", decision 4).
 
 use crate::model_profiles::not_administrator;
 use crate::origin::body_refusal;
@@ -38,10 +41,11 @@ use crate::Connect;
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
 use axum::extract::Path;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pai_core::client::ClientError;
 use serde_json::json;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -257,7 +261,7 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply) -> serde_json::Val
     let mut doc = pai_core::client::node_settings_json(reply);
     let range = pai_core::node_config::DEFAULT_ENGINE_PORTS;
     let defaults = [
-        ("web.listen", pai_core::bff_cfg::DEFAULT_LISTEN.to_string()),
+        ("web.listen", pai_core::bff_cfg::INSTALL_LISTEN.to_string()),
         (
             "gateway.listen",
             pai_core::gateway_cfg::DEFAULT_LISTEN.to_string(),
@@ -282,8 +286,10 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply) -> serde_json::Val
 /// `PUT /api/settings/{setting}` `{"value", "expected"}`, both strings
 /// (NS4b, brief 55 section 2): one setting written as the signed-in user, the
 /// manager judging the value alone and comparing `expected` with the file's
-/// line. 204 with no body once the manager wrote it. The session gates the
-/// write and is its principal (`connect(Some(user))`); a setting outside the
+/// line. 204 with no body once the manager wrote it, except a `web.listen`
+/// that moved to another address, which answers 200 `{"url"}`
+/// ([`moved_answer`], NS5c). The session gates the write and is its principal
+/// (`connect(Some(user))`); a setting outside the
 /// four names `GET /api/settings` answers is the route's own 404
 /// `node-setting-unknown`, the manager not asked; a body the bff cannot read is
 /// 400 `settings-malformed` and the manager is not asked; the session check
@@ -324,22 +330,97 @@ async fn settings_write(
     // The write's name travels to the task; the failure mapping below names
     // the same setting for the 422's `field`.
     let written = setting.clone();
+    let write_value = value.clone();
+    let write_expected = expected.clone();
     let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
         let client = connect(Some(user.as_str()))?;
         if !mine.may_write() {
             return Ok(());
         }
-        client.set_node_setting(&written, &value, &expected)?;
+        client.set_node_setting(&written, &write_value, &write_expected)?;
         mine.landed();
         Ok(())
     });
     match tokio::time::timeout(write_timeout, ask).await {
-        Ok(Ok(Ok(()))) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(Ok(()))) => moved_answer(&setting, &value, &expected, &headers),
         Ok(Ok(Err(failure))) => {
             settings_failure(&sessions, &session, failure, state.sent(), &setting)
         }
         Err(_) => timeout_answer(state.timed_out(), StatusCode::NO_CONTENT.into_response()),
         Ok(Err(_)) => session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The answer to a settings write the manager took (NS5c, `ARCHITECTURE.md` "NS5
+/// as designed on what NS4 built", decision 4): 200 `{"url": <url>}` when the
+/// write moved `web.listen` to another address, the url of the new one
+/// ([`moved_url`], its `Host` the request's, which the guard has accepted; a
+/// request with no `Host` names no host, and `localhost` is the one the bff is
+/// reached at on every machine); 204 with no body for every other write, and
+/// for a `web.listen` whose value equals `expected` once an empty one is read
+/// as the install's address, which moved nothing. An empty value is the
+/// install's address, [`pai_core::bff_cfg::INSTALL_LISTEN`], as the manager
+/// writes it; a written value is the address the manager judged
+/// (`checks::component_listen` parses it), so it parses here.
+fn moved_answer(setting: &str, value: &str, expected: &str, headers: &HeaderMap) -> Response<Body> {
+    // The value as the manager writes it: an empty one is the install's
+    // address, so the comparison with `expected` reads that address, not the
+    // empty text.
+    let written = if value.is_empty() {
+        pai_core::bff_cfg::INSTALL_LISTEN.to_string()
+    } else {
+        value.to_string()
+    };
+    if setting != "web.listen" || written == expected {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    // A written value is the address the manager judged
+    // (`checks::component_listen` parses it), so it parses here.
+    let new = written.parse().unwrap_or(pai_core::bff_cfg::INSTALL_LISTEN);
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    (
+        StatusCode::OK,
+        axum::Json(json!({ "url": moved_url(new, host) })),
+    )
+        .into_response()
+}
+
+/// The url the web UI moves to after its own address changed (NS5c): the new
+/// address as a link. A specific IP gives that literal (an IPv6 one in
+/// brackets); the wildcard (`0.0.0.0`, `[::]`) gives the request's `Host` name
+/// or literal without its port, the new port taking its place; a loopback
+/// address gives the loopback literal whatever the `Host` names. An empty
+/// `host`, a request with no `Host` header, gives `localhost`, the address the
+/// bff is reached at on every machine.
+pub(crate) fn moved_url(new: SocketAddr, host: &str) -> String {
+    let host = if host.is_empty() { "localhost" } else { host };
+    let authority = match new.ip() {
+        IpAddr::V4(v4) if v4.is_unspecified() => host_without_port(host),
+        IpAddr::V6(v6) if v6.is_unspecified() => host_without_port(host),
+        IpAddr::V4(v4) if v4.is_loopback() => "127.0.0.1".to_string(),
+        IpAddr::V6(v6) if v6.is_loopback() => "[::1]".to_string(),
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => format!("[{v6}]"),
+    };
+    format!("http://{authority}:{}/", new.port())
+}
+
+/// The `Host` line's host without its port: a bracketed IPv6 literal keeps its
+/// brackets, a name or an IPv4 literal drops what follows the last colon.
+fn host_without_port(host: &str) -> String {
+    if let Some(rest) = host.strip_prefix('[') {
+        match rest.find(']') {
+            Some(end) => host[..end + 2].to_string(),
+            None => host.to_string(),
+        }
+    } else {
+        match host.rfind(':') {
+            Some(colon) => host[..colon].to_string(),
+            None => host.to_string(),
+        }
     }
 }
 
@@ -639,3 +720,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     };
     (year + i64::from(month <= 2), month as u32, day as u32)
 }
+
+#[cfg(test)]
+#[path = "node_tests.rs"]
+mod tests;

@@ -98,6 +98,7 @@ mod ia1_switch_address;
 mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
 mod ns4_set_node_setting;
+mod ns5a_web_listen;
 // NS2b: the systemd `ComponentControl` and the production wiring.
 #[cfg(target_os = "linux")]
 mod ns2b_components;
@@ -3551,5 +3552,150 @@ fn ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line() {
     isolated(
         "tests::ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line",
         crate::tests::ns4_set_node_setting::ns4b_an_empty_gateway_listen_with_the_default_port_busy_removes_the_line_phase,
+    );
+}
+
+// NS5a (ARCHITECTURE.md step 13f, "NS5 as designed on what NS4 built"): one isolated phase per test in `ns5a_web_listen.rs`.
+#[test]
+fn ns5a_a_valid_save_writes_the_listen_line_and_keeps_the_other_lines() {
+    isolated(
+        "tests::ns5a_a_valid_save_writes_the_listen_line_and_keeps_the_other_lines",
+        crate::tests::ns5a_web_listen::ns5a_a_valid_save_writes_the_listen_line_and_keeps_the_other_lines_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_long_grace_does_not_restart_the_bff_when_the_save_answers() {
+    isolated(
+        "tests::ns5a_a_long_grace_does_not_restart_the_bff_when_the_save_answers",
+        crate::tests::ns5a_web_listen::ns5a_a_long_grace_does_not_restart_the_bff_when_the_save_answers_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_zero_grace_restarts_the_bff_once_after_the_save() {
+    isolated(
+        "tests::ns5a_a_zero_grace_restarts_the_bff_once_after_the_save",
+        crate::tests::ns5a_web_listen::ns5a_a_zero_grace_restarts_the_bff_once_after_the_save_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_port_in_the_engines_range_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns5a_a_port_in_the_engines_range_is_refused_and_nothing_is_written",
+        crate::tests::ns5a_web_listen::ns5a_a_port_in_the_engines_range_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns5a_the_reserved_gateway_port_is_refused_when_there_is_no_gateway_ini() {
+    isolated(
+        "tests::ns5a_the_reserved_gateway_port_is_refused_when_there_is_no_gateway_ini",
+        crate::tests::ns5a_web_listen::ns5a_the_reserved_gateway_port_is_refused_when_there_is_no_gateway_ini_phase,
+    );
+}
+
+#[test]
+fn ns5a_an_instance_port_is_refused_naming_the_instance() {
+    isolated(
+        "tests::ns5a_an_instance_port_is_refused_naming_the_instance",
+        crate::tests::ns5a_web_listen::ns5a_an_instance_port_is_refused_naming_the_instance_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_port_below_1024_is_node_listen_invalid() {
+    isolated(
+        "tests::ns5a_a_port_below_1024_is_node_listen_invalid",
+        crate::tests::ns5a_web_listen::ns5a_a_port_below_1024_is_node_listen_invalid_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_probe_refusal_is_node_listen_unavailable_and_nothing_is_written() {
+    isolated(
+        "tests::ns5a_a_probe_refusal_is_node_listen_unavailable_and_nothing_is_written",
+        crate::tests::ns5a_web_listen::ns5a_a_probe_refusal_is_node_listen_unavailable_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_stale_expected_is_changed_and_nothing_is_written() {
+    isolated(
+        "tests::ns5a_a_stale_expected_is_changed_and_nothing_is_written",
+        crate::tests::ns5a_web_listen::ns5a_a_stale_expected_is_changed_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_value_equal_to_the_line_writes_and_restarts_nothing() {
+    isolated(
+        "tests::ns5a_a_value_equal_to_the_line_writes_and_restarts_nothing",
+        crate::tests::ns5a_web_listen::ns5a_a_value_equal_to_the_line_writes_and_restarts_nothing_phase,
+    );
+}
+
+#[test]
+fn ns5a_an_empty_value_writes_the_install_listen() {
+    isolated(
+        "tests::ns5a_an_empty_value_writes_the_install_listen",
+        crate::tests::ns5a_web_listen::ns5a_an_empty_value_writes_the_install_listen_phase,
+    );
+}
+
+#[test]
+fn ns5a_an_empty_value_is_refused_when_an_instance_holds_the_install_port() {
+    isolated(
+        "tests::ns5a_an_empty_value_is_refused_when_an_instance_holds_the_install_port",
+        crate::tests::ns5a_web_listen::ns5a_an_empty_value_is_refused_when_an_instance_holds_the_install_port_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_bff_with_no_listen_line_moves_to_the_wildcard_on_its_own_port() {
+    isolated(
+        "tests::ns5a_a_bff_with_no_listen_line_moves_to_the_wildcard_on_its_own_port",
+        crate::tests::ns5a_web_listen::ns5a_a_bff_with_no_listen_line_moves_to_the_wildcard_on_its_own_port_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_gateway_with_no_listen_line_moves_to_the_wildcard_on_its_own_port() {
+    isolated(
+        "tests::ns5a_a_gateway_with_no_listen_line_moves_to_the_wildcard_on_its_own_port",
+        crate::tests::ns5a_web_listen::ns5a_a_gateway_with_no_listen_line_moves_to_the_wildcard_on_its_own_port_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_non_member_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns5a_a_non_member_is_refused_and_nothing_is_written",
+        crate::tests::ns5a_web_listen::ns5a_a_non_member_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns5a_the_gateway_account_is_refused_and_nothing_is_written() {
+    isolated(
+        "tests::ns5a_the_gateway_account_is_refused_and_nothing_is_written",
+        crate::tests::ns5a_web_listen::ns5a_the_gateway_account_is_refused_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_restart_that_succeeds_is_recorded_as_restart_component_ok() {
+    isolated(
+        "tests::ns5a_a_restart_that_succeeds_is_recorded_as_restart_component_ok",
+        crate::tests::ns5a_web_listen::ns5a_a_restart_that_succeeds_is_recorded_as_restart_component_ok_phase,
+    );
+}
+
+#[test]
+fn ns5a_a_restart_that_fails_is_recorded_with_its_outcome() {
+    isolated(
+        "tests::ns5a_a_restart_that_fails_is_recorded_with_its_outcome",
+        crate::tests::ns5a_web_listen::ns5a_a_restart_that_fails_is_recorded_with_its_outcome_phase,
     );
 }

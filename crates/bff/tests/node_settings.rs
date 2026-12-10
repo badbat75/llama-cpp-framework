@@ -41,7 +41,7 @@ const SHORT: Duration = Duration::from_secs(30 * 60 - 60);
 /// adds from pai-core's constants (55 NS4c.1).
 fn with_defaults(mut doc: Value) -> Value {
     let defaults = [
-        ("web.listen", pai_core::bff_cfg::DEFAULT_LISTEN.to_string()),
+        ("web.listen", "127.0.0.1:23601".to_string()),
         ("gateway.listen", "127.0.0.1:23600".to_string()),
         ("node.engine-ports", "23620-23699".to_string()),
         (
@@ -367,10 +367,9 @@ async fn settings_rows_carry_the_default_the_node_uses() {
     let settings = &rep.json()["settings"];
     assert_eq!(settings["gateway.listen"]["default"], "127.0.0.1:23600");
     assert_eq!(settings["node.engine-ports"]["default"], "23620-23699");
-    assert_eq!(
-        settings["web.listen"]["default"],
-        pai_core::bff_cfg::DEFAULT_LISTEN.to_string()
-    );
+    // NS5c: the install's address, not the bff's own default (8590): the web UI
+    // is on 23601 when the file says nothing.
+    assert_eq!(settings["web.listen"]["default"], "127.0.0.1:23601");
     assert_eq!(
         settings["node.models-dir"]["default"],
         pai_core::paths::default_models_dir().display().to_string()

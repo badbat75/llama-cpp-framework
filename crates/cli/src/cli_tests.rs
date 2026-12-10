@@ -5481,3 +5481,168 @@ fn ns4b_pai_node_show_prints_each_setting_with_its_effective_value() {
         );
     }
 }
+
+/// NS5c: `web-listen` is a `pai node set` setting, and the parse of its value
+/// takes the address as the other settings do.
+#[test]
+fn ns5c_pai_node_set_web_listen_parses() {
+    assert!(
+        Cli::try_parse_from(["pai", "node", "set", "web-listen", "127.0.0.1:23611"]).is_ok(),
+        "NS5c: web-listen with its address parses"
+    );
+}
+
+/// The child-process leg of the NS5c output pins: `path` is this test's full
+/// path, run in a child with `--nocapture` so its stdout can be read. The child
+/// is the one that runs the test body (the marker says so).
+fn ns5c_in_child(path: &str) -> bool {
+    std::env::var("PAI_NS5C_CHILD").is_ok_and(|m| m == path)
+}
+
+/// The child's stdout, and a check that the child ran exactly one passing test.
+fn ns5c_child_stdout(path: &str) -> String {
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", path, "--nocapture"])
+        .env("PAI_NS5C_CHILD", path)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child did not run exactly one passing test:\n{stdout}\n{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    stdout
+}
+
+/// The text of the restart notice, which must exist under its key in cli.toml
+/// (`node-set-restart`, the key NS5c names): `strings::t` gives back a missing key.
+fn ns5c_restart_notice() -> String {
+    const KEY: &str = "node-set-restart";
+    let text = strings::t(KEY);
+    assert!(text != KEY, "NS5c: {KEY} is in cli.toml: {text:?}");
+    text
+}
+
+/// NS5c: `pai node set web-listen <addr>` writes the address, its `expected`
+/// read first, and prints the restart notice and the url of the new address
+/// (loopback for a loopback address).
+#[test]
+fn ns5c_pai_node_set_web_listen_prints_the_restart_notice_and_the_url() {
+    const PATH: &str =
+        "cli::tests::ns5c_pai_node_set_web_listen_prints_the_restart_notice_and_the_url";
+    if ns5c_in_child(PATH) {
+        let fake = NodeSettingsFake::new(ns4b_reply());
+        let calls = fake.calls.clone();
+        ns4b_run(fake, &["node", "set", "web-listen", "127.0.0.1:23611"])
+            .expect("NS5c: the write answers ok");
+        assert_eq!(
+            *calls.lock().unwrap(),
+            vec![
+                "node_settings".to_string(),
+                "set_node_setting|web.listen|127.0.0.1:23611|0.0.0.0:24601".to_string(),
+            ]
+        );
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    let notice = ns5c_restart_notice();
+    assert!(
+        stdout.contains(&notice),
+        "NS5c: the notice is printed: {stdout}"
+    );
+    assert!(
+        stdout.contains("http://127.0.0.1:23611/"),
+        "NS5c: the url of the new address is printed: {stdout}"
+    );
+}
+
+/// NS5c: a wildcard address is shown as loopback, the url a browser on this
+/// machine can open: `0.0.0.0:23611` prints `http://127.0.0.1:23611/`.
+#[test]
+fn ns5c_pai_node_set_web_listen_wildcard_is_shown_as_loopback() {
+    const PATH: &str = "cli::tests::ns5c_pai_node_set_web_listen_wildcard_is_shown_as_loopback";
+    if ns5c_in_child(PATH) {
+        let fake = NodeSettingsFake::new(ns4b_reply());
+        ns4b_run(fake, &["node", "set", "web-listen", "0.0.0.0:23611"])
+            .expect("NS5c: the wildcard write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        stdout.contains("http://127.0.0.1:23611/"),
+        "NS5c: the wildcard is shown as loopback: {stdout}"
+    );
+    assert!(
+        !stdout.contains("http://0.0.0.0"),
+        "NS5c: the wildcard is never a link: {stdout}"
+    );
+}
+
+/// NS5c: a LAN address is shown as it is, with the new port.
+#[test]
+fn ns5c_pai_node_set_web_listen_lan_address_is_shown_as_it_is() {
+    const PATH: &str = "cli::tests::ns5c_pai_node_set_web_listen_lan_address_is_shown_as_it_is";
+    if ns5c_in_child(PATH) {
+        let fake = NodeSettingsFake::new(ns4b_reply());
+        ns4b_run(fake, &["node", "set", "web-listen", "192.168.1.5:23611"])
+            .expect("NS5c: the LAN write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    assert!(
+        stdout.contains("http://192.168.1.5:23611/"),
+        "NS5c: the LAN url is printed: {stdout}"
+    );
+}
+
+/// NS5c (assumed): a value equal to the line the node already has changes
+/// nothing, so no restart notice is printed. Its precondition is the key's text.
+#[test]
+fn ns5c_pai_node_set_web_listen_unchanged_prints_no_restart_notice() {
+    const PATH: &str =
+        "cli::tests::ns5c_pai_node_set_web_listen_unchanged_prints_no_restart_notice";
+    if ns5c_in_child(PATH) {
+        let fake = NodeSettingsFake::new(ns4b_reply());
+        ns4b_run(fake, &["node", "set", "web-listen", "0.0.0.0:24601"])
+            .expect("NS5c: the unchanged write answers ok");
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    let notice = ns5c_restart_notice();
+    assert!(
+        !stdout.contains(&notice),
+        "NS5c: an unchanged value prints no notice: {stdout}"
+    );
+}
+
+/// NS5c (architect review): an empty `web-listen` value is the install's
+/// 127.0.0.1:23601. With that line already in place nothing moved, so no restart
+/// notice is printed (the CLI compares the raw value, which is the defect).
+#[test]
+fn ns5c_pai_node_set_web_listen_empty_on_the_install_line_prints_no_restart_notice() {
+    const PATH: &str = "cli::tests::ns5c_pai_node_set_web_listen_empty_on_the_install_line_prints_no_restart_notice";
+    if ns5c_in_child(PATH) {
+        let mut reply = ns4b_reply();
+        reply.settings[0].value = Some("127.0.0.1:23601".into());
+        reply.settings[0].effective = Some("127.0.0.1:23601".into());
+        let fake = NodeSettingsFake::new(reply);
+        let calls = fake.calls.clone();
+        ns4b_run(fake, &["node", "set", "web-listen", ""])
+            .expect("NS5c: the empty write answers ok");
+        assert_eq!(
+            *calls.lock().unwrap(),
+            vec![
+                "node_settings".to_string(),
+                "set_node_setting|web.listen||127.0.0.1:23601".to_string(),
+            ]
+        );
+        return;
+    }
+    let stdout = ns5c_child_stdout(PATH);
+    let notice = ns5c_restart_notice();
+    assert!(
+        !stdout.contains(&notice),
+        "NS5c: an empty value that is the install line prints no notice; child stdout:\n{stdout}"
+    );
+}

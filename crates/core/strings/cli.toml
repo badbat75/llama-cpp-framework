@@ -707,6 +707,10 @@ node-gateway-installed = "installed"
 node-gateway-not-installed = "not installed"
 node-gateway-enabled = "enabled"
 node-gateway-not-enabled = "not enabled"
+# The notice `pai node set web-listen` prints when the write moved the web UI
+# (NS5c, ARCHITECTURE.md "NS5 as designed on what NS4 built", decision 6): the
+# service restarts at the address printed on the line after.
+node-set-restart = "The web UI restarts to listen there; open it at:"
 
 # The projector of a model profile (ARCHITECTURE.md "(11) The projector and the draft from
 # the main model's repo", (b)): the value is the refused `mmproj-url` or the `mmproj` beside

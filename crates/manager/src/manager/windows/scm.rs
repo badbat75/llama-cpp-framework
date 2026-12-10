@@ -24,8 +24,8 @@ use windows_sys::Win32::System::Services::{
     QUERY_SERVICE_CONFIGW, SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT,
     SC_MANAGER_CREATE_SERVICE, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_CHANGE_CONFIG,
     SERVICE_CONFIG_PRESHUTDOWN_INFO, SERVICE_CONTROL_STOP, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE,
-    SERVICE_PRESHUTDOWN_INFO, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START,
-    SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STOP, SERVICE_WIN32,
+    SERVICE_PRESHUTDOWN_INFO, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+    SERVICE_START, SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STOP, SERVICE_STOPPED, SERVICE_WIN32,
 };
 
 /// `ERROR_SERVICE_DOES_NOT_EXIST`: open the service to create it.
@@ -37,6 +37,14 @@ const MARKED_FOR_DELETE: u32 = 1072;
 const INVALID: u32 = 87;
 /// `ERROR_SERVICE_REQUEST_TIMEOUT`: a restart whose stop never ended.
 const TIMEOUT: u32 = 1053;
+/// `ERROR_SERVICE_ALREADY_RUNNING`: the service already runs.
+const ALREADY_RUNNING: u32 = 1056;
+/// `ERROR_SERVICE_NOT_ACTIVE`: the service is not running, and a stop of it
+/// has nothing to stop.
+const NOT_ACTIVE: u32 = 1062;
+/// How long a component's restart waits for its service to stop before the
+/// restart fails and the service is left as it is (ARCHITECTURE.md, NS5).
+const COMPONENT_STOP_WAIT: Duration = Duration::from_secs(30);
 
 /// The SCM, its instance services run by `exe` (`pai-manager.exe`).
 #[derive(Clone)]
@@ -293,8 +301,7 @@ impl Drop for Handle {
     }
 }
 
-/// The framework's own services over the SCM, the read half (the restart and
-/// the enablement come with NS4).
+/// The framework's own services over the SCM: the reads and the restart.
 pub struct ScmComponents;
 
 fn component_service(component: crate::manager::service::Component) -> &'static str {
@@ -309,13 +316,97 @@ fn component_error(name: &str, code: u32) -> ServiceError {
     ServiceError(format!("{name}: {}", super::scm_wide_error(code).0))
 }
 
-impl crate::manager::service::ComponentControl for ScmComponents {
-    fn restart(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("not implemented".into()))
+impl ScmComponents {
+    /// `ControlService(SERVICE_CONTROL_STOP)` on `name`, as
+    /// [`ScmService::stop`] asks it of an instance: the call answers once
+    /// the SCM has accepted the stop, not once the service has stopped. A
+    /// service not running has nothing to stop; one the SCM does not have
+    /// is the failure, there being no create path here.
+    fn stop(&self, name: &str) -> Result<(), ServiceError> {
+        let stopped = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_STOP))
+            .and_then(|service| {
+                let mut status = SERVICE_STATUS::default();
+                // SAFETY: a valid service handle and status out-parameter.
+                ok(unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut status) })
+            });
+        match stopped {
+            Ok(()) | Err(NOT_ACTIVE) => Ok(()),
+            Err(code) => Err(component_error(name, code)),
+        }
     }
 
-    fn try_restart(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
-        Err(ServiceError("not implemented".into()))
+    /// The service's `dwCurrentState` as the SCM reports it, `None` for a
+    /// service the SCM does not have.
+    fn current_state(&self, name: &str) -> Result<Option<u32>, ServiceError> {
+        let queried = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_STATUS))
+            .and_then(|service| {
+                let mut status = SERVICE_STATUS::default();
+                // SAFETY: a valid service handle and status out-parameter.
+                ok(unsafe { QueryServiceStatus(service.0, &mut status) }).map(|()| status)
+            });
+        match queried {
+            Ok(s) => Ok(Some(s.dwCurrentState)),
+            Err(NO_SERVICE) => Ok(None),
+            Err(code) => Err(component_error(name, code)),
+        }
+    }
+
+    /// Poll the status until the service reads `SERVICE_STOPPED`, within
+    /// [`COMPONENT_STOP_WAIT`]: a stop past the bound is the restart's
+    /// failure, and the service is left as it is, never killed.
+    fn wait_stopped(&self, name: &str) -> Result<(), ServiceError> {
+        let deadline = Instant::now() + COMPONENT_STOP_WAIT;
+        while !matches!(self.current_state(name)?, Some(SERVICE_STOPPED)) {
+            if Instant::now() >= deadline {
+                return Err(component_error(name, TIMEOUT));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Ok(())
+    }
+
+    /// `StartServiceW` on `name`, as [`ScmService::start`] asks it of an
+    /// instance: already running is the ask fulfilled.
+    fn start(&self, name: &str) -> Result<(), ServiceError> {
+        let started = open_scm(SC_MANAGER_CONNECT)
+            .and_then(|scm| open_service(&scm, name, SERVICE_START))
+            .and_then(|service| {
+                // SAFETY: a valid service handle, no arguments.
+                ok(unsafe { StartServiceW(service.0, 0, null()) })
+            });
+        match started {
+            Ok(()) | Err(ALREADY_RUNNING) => Ok(()),
+            Err(code) => Err(component_error(name, code)),
+        }
+    }
+}
+
+impl crate::manager::service::ComponentControl for ScmComponents {
+    /// Stop, wait for the stop, then start (ARCHITECTURE.md, NS5 decision
+    /// 2): a service already stopped is only started, and a stop past
+    /// [`COMPONENT_STOP_WAIT`] fails the restart, leaving the service as
+    /// it is.
+    fn restart(&self, component: crate::manager::service::Component) -> Result<(), ServiceError> {
+        let name = component_service(component);
+        self.stop(name)?;
+        self.wait_stopped(name)?;
+        self.start(name)
+    }
+
+    /// The restart, but only of a running service: one not running stays
+    /// stopped, as systemd's `TryRestartUnit` leaves an inactive unit.
+    fn try_restart(
+        &self,
+        component: crate::manager::service::Component,
+    ) -> Result<(), ServiceError> {
+        let name = component_service(component);
+        if matches!(self.current_state(name)?, Some(SERVICE_RUNNING)) {
+            self.restart(component)
+        } else {
+            Ok(())
+        }
     }
 
     /// `None` for a service the SCM does not have.

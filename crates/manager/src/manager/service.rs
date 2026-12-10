@@ -345,6 +345,42 @@ fn error_kind(e: &ManagerError) -> &'static str {
     }
 }
 
+/// The record line of one call, rendered for [`ActionLog::record`]: the
+/// `action` (the method's own name, or for a scheduled restart its own name),
+/// the `target` (the instance id, file name or service name), the caller, the
+/// principal (a bare `-` when absent) and `answer`'s outcome: `ok` when it ran,
+/// `refused` for [`ManagerError::NotAuthorized`], the error's own name for any
+/// other failure. Each name is written with Rust's `{:?}` quoting, so a caller
+/// or principal carrying a quote, a newline or a NUL forges no second record.
+/// Never a password, never file contents: a write names only the file it wrote.
+/// Rendered by [`Manager::record_action`] and by the thread a listen write
+/// schedules the restart on ([`Manager::schedule_component_restart`]), which
+/// records after the call has answered.
+fn action_line<T>(
+    action: &str,
+    target: &str,
+    who: Option<&Requester>,
+    answer: &Result<T, ManagerError>,
+) -> String {
+    let quoted = |name: Option<&str>| match name {
+        Some(name) => format!("{name:?}"),
+        None => "-".to_string(),
+    };
+    let outcome = match answer {
+        Ok(_) => "ok".to_string(),
+        Err(ManagerError::NotAuthorized) => "refused".to_string(),
+        Err(e) => format!("{:?}", error_kind(e)),
+    };
+    let caller = quoted(who.map(|who| who.caller.0.as_str()));
+    let principal = quoted(
+        who.and_then(|who| who.principal.as_ref())
+            .map(|principal| principal.0.as_str()),
+    );
+    format!(
+        "action={action:?} target={target:?} caller={caller} principal={principal} outcome={outcome}"
+    )
+}
+
 /// The lowercase name `Status` answers for a unit state.
 pub fn state_name(state: UnitState) -> &'static str {
     match state {
@@ -496,6 +532,13 @@ pub(crate) fn os_key_random() -> impl Fn() -> Option<[u8; 32]> + Send + Sync {
 /// per instance, against that instance's own `ModelsMax` and its own render,
 /// so the pool has no cap of its own.
 const NO_MODELS_MAX: Option<i32> = Some(i32::MAX);
+
+/// NS5a: how long a `web.listen` write waits before the web service is
+/// restarted (ARCHITECTURE.md "NS5 as designed on what NS4 built"): the save
+/// answers within milliseconds, the bff's graceful stop and the answer's
+/// journey to the browser happen inside the grace, and the restart comes after
+/// it. A test chooses its own with [`Manager::with_component_grace`].
+const COMPONENT_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The group an instance file belongs to on Unix: the instances run as it
 /// (the sysusers.d entry of the Linux package), so they read their file
@@ -1255,10 +1298,24 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     gpus: Box<dyn GpuTotals + Send + Sync>,
     /// The node's own facts the node-info read answers (AN3).
     node: Box<dyn NodeFacts + Send + Sync>,
-    /// NS2: the framework's own units.
-    components: Box<dyn ComponentControl + Send + Sync>,
-    /// Records every guarded call, done or refused, through [`ActionLog`].
-    action_log: Box<dyn ActionLog + Send + Sync>,
+    /// NS2: the framework's own units. An `Arc`, so the thread a `web.listen`
+    /// write schedules the restart on ([`Self::schedule_component_restart`])
+    /// can hold a handle to it past the call.
+    components: std::sync::Arc<dyn ComponentControl + Send + Sync>,
+    /// Records every guarded call, done or refused, through [`ActionLog`]. An
+    /// `Arc`, for the restart record of the thread above.
+    action_log: std::sync::Arc<dyn ActionLog + Send + Sync>,
+    /// NS5a: how long the manager waits after a `web.listen` write before it
+    /// restarts the web service ([`COMPONENT_GRACE`], a test lowers it with
+    /// [`Self::with_component_grace`]).
+    component_grace: std::time::Duration,
+    /// NS5a: the probe a listen save judges its new address with: asked the
+    /// address the save would listen at and the address the component holds
+    /// now, it answers whether the address asked is free. The default is the
+    /// real bind probe ([`real_bind_probe`]); a test injects one with
+    /// [`Self::with_bind_probe`].
+    bind_probe:
+        Box<dyn Fn(std::net::SocketAddr, Option<std::net::SocketAddr>) -> bool + Send + Sync>,
     /// The sink of the notices a read writes (a refused `[Node] ModelsDir`),
     /// the stderr sink [`StderrNotes`] unless [`Self::with_notes`] names another.
     pub(super) notes: Box<dyn ActionLog + Send + Sync>,
@@ -1348,8 +1405,10 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             passwords: Box::new(SystemPasswords),
             gpus: Box::new(NoGpus),
             node: Box::new(NoNodeFacts),
-            components: Box::new(NoComponents),
-            action_log: Box::new(NoActionLog),
+            components: std::sync::Arc::new(NoComponents),
+            action_log: std::sync::Arc::new(NoActionLog),
+            component_grace: COMPONENT_GRACE,
+            bind_probe: Box::new(real_bind_probe),
             notes: Box::new(StderrNotes),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
             // The id source of `CreateInstance`: the OS source, so a
@@ -1412,7 +1471,33 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         mut self,
         components: impl ComponentControl + Send + Sync + 'static,
     ) -> Self {
-        self.components = Box::new(components);
+        self.components = std::sync::Arc::new(components);
+        self
+    }
+
+    /// NS5a: this manager waiting `grace` after a `web.listen` write before it
+    /// restarts the web service, in place of [`COMPONENT_GRACE`]. A test gives
+    /// a long grace (the restart not yet reached when the save answers) or
+    /// zero (the restart called once, on a thread of its own).
+    pub fn with_component_grace(mut self, grace: std::time::Duration) -> Self {
+        self.component_grace = grace;
+        self
+    }
+
+    /// NS5a: this manager judging a listen save's new address with `probe`,
+    /// instead of the real bind probe ([`real_bind_probe`]). The probe is asked
+    /// the address the save would listen at (the new IP on port 0 when the
+    /// component holds the port itself, [`probe_address`]) and the address the
+    /// component holds now, and answers whether the address asked is free. A
+    /// test's pins never bind a real port through it.
+    pub fn with_bind_probe(
+        mut self,
+        probe: impl Fn(std::net::SocketAddr, Option<std::net::SocketAddr>) -> bool
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        self.bind_probe = Box::new(probe);
         self
     }
 
@@ -1490,7 +1575,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// This manager recording every guarded call, done or refused, through
     /// `log`, in place of the silent [`NoActionLog`].
     pub fn with_log(mut self, log: impl ActionLog + Send + Sync + 'static) -> Self {
-        self.action_log = Box::new(log);
+        self.action_log = std::sync::Arc::new(log);
         self
     }
 
@@ -1896,14 +1981,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// NS4: writes one of the framework's own settings, `key` one of the
     /// closed list's names ([`pai_core::node_settings::Setting`]), `value` the
-    /// new value (an empty one removes the line, the default then applying)
-    /// and `expected` the value the caller read (the file's own line, `""` for
-    /// none): another value now is [`ManagerError::Changed`] with nothing
-    /// written. `gateway.listen` and `node.engine-ports` are the two this
-    /// manager writes; a `gateway.listen` save try-restarts an active gateway,
-    /// an inactive one stays stopped, and a save whose value is the file's own
-    /// line probes nothing (the component holds that address itself). Every
-    /// call, done or refused, is one record of the action log, never the value.
+    /// new value (an empty one removes the line, the default then applying;
+    /// the one exception is NS5a's `web.listen`, whose empty value writes the
+    /// install's address) and `expected` the value the caller read (the file's
+    /// own line, `""` for none): another value now is [`ManagerError::Changed`]
+    /// with nothing written. `web.listen`, `gateway.listen` and
+    /// `node.engine-ports` are the settings this manager writes; a
+    /// `gateway.listen` save try-restarts an active gateway, an inactive one
+    /// stays stopped, and a save whose value is the file's own line probes
+    /// nothing (the component holds that address itself). Every call, done or
+    /// refused, is one record of the action log, never the value.
     pub fn set_node_setting<W: AsRequester>(
         &self,
         who: &W,
@@ -1919,11 +2006,14 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 Some(pai_core::node_settings::Setting::GatewayListen) => {
                     self.set_gateway_listen(value, expected)
                 }
+                Some(pai_core::node_settings::Setting::WebListen) => {
+                    self.set_web_listen(&who, value, expected)
+                }
                 Some(pai_core::node_settings::Setting::EnginePorts) => {
                     self.set_engine_ports(value, expected)
                 }
                 // A setting of the closed list this manager does not write yet
-                // (NS5, NS6), and a name the closed list holds no: the latter is
+                // (NS6), and a name the closed list holds no: the latter is
                 // the key's refusal, nothing written.
                 Some(_) => Err(ManagerError::Io(std::io::ErrorKind::Unsupported)),
                 None => Err(one_value_refusal("node-setting-unknown", key)),
@@ -1936,7 +2026,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
 
     /// The `gateway.listen` write of [`Self::set_node_setting`], under the
     /// `writing` lock: `gateway.ini` read, a new value judged with
-    /// [`judge_gateway_listen`] (an address the node gives nowhere else,
+    /// [`judge_component_listen`] (an address the node gives nowhere else,
     /// ARCHITECTURE.md "The checks of an address") and `expected` judged against
     /// the file's own line, the probe on the new address just before the one
     /// line is written over the file's text, and an active gateway
@@ -1963,34 +2053,32 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         // is probed for it: the file's current line, if any, is the
         // component's own.
         let new_addr = if value.is_empty() {
-            judge_gateway_listen(&pai_core::gateway_cfg::DEFAULT_LISTEN.to_string())?;
+            judge_component_listen(
+                Component::Gateway,
+                &pai_core::gateway_cfg::DEFAULT_LISTEN.to_string(),
+            )?;
             None
         } else if value == current {
             None
         } else {
-            Some(judge_gateway_listen(value)?)
+            Some(judge_component_listen(Component::Gateway, value)?)
         };
         if current != expected {
             return Err(ManagerError::Changed);
         }
         // The probe, before the write: bind the new address and close it at
         // once; a bind that fails is the address busy or not this machine's.
-        // When the new port is the component's own (the file's current line),
-        // the new IP is probed on port 0 instead: the port is held by the
-        // component itself, and on Linux a listening 127.0.0.1:P makes a bind
-        // of 0.0.0.0:P fail (rule 5 of "The checks of an address").
+        // When the new port is the component's own (its effective address, the
+        // file's line or its default when it has none), the new IP is probed
+        // on port 0 instead: the port is held by the component itself, and on
+        // Linux a listening 127.0.0.1:P makes a bind of 0.0.0.0:P fail (rule 5
+        // of "The checks of an address").
         if let Some(addr) = new_addr {
-            let current_port = current
-                .parse::<std::net::SocketAddr>()
-                .ok()
-                .map(|held| held.port());
-            let probe = if current_port == Some(addr.port()) {
-                std::net::SocketAddr::new(addr.ip(), 0)
-            } else {
-                addr
-            };
-            std::net::TcpListener::bind(probe)
-                .map_err(|_| one_value_refusal("node-listen-unavailable", value))?;
+            let held = pai_core::gateway_cfg::listen_at(&path);
+            let probe = probe_address(addr, held);
+            if !(self.bind_probe)(probe, held) {
+                return Err(one_value_refusal("node-listen-unavailable", value));
+            }
         }
         let written = pai_core::node_settings::apply(
             &text,
@@ -2005,6 +2093,105 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 .map_err(ManagerError::Service)?;
         }
         Ok(())
+    }
+
+    /// The `web.listen` write of [`Self::set_node_setting`], under the
+    /// `writing` lock (NS5a): `bff.ini` read (none, the text is empty, and the
+    /// write creates the file), a new value judged with
+    /// [`judge_component_listen`] (an address the node gives nowhere else,
+    /// ARCHITECTURE.md "The checks of an address") and `expected` judged
+    /// against the file's own line, the probe on the new address just before
+    /// the one line is written over the file's text, and the web service
+    /// restarted after a grace on a thread of its own
+    /// ([`Self::schedule_component_restart`]), the save answering before it.
+    /// An empty value writes the install's address
+    /// ([`pai_core::bff_cfg::INSTALL_LISTEN`]), judged and probed as that
+    /// value; a value equal to the file's line writes and restarts nothing (the
+    /// component holds that address itself).
+    fn set_web_listen(
+        &self,
+        who: &Requester,
+        value: &str,
+        expected: &str,
+    ) -> Result<(), ManagerError> {
+        let path = pai_core::bff_cfg::config_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        let current = listen_line(&text, "Bff").unwrap_or_default();
+        // The value's address is judged first, whatever the file now holds: a
+        // value the node gives elsewhere is the refusal, not a stale
+        // comparison. An empty value is the install's address, not the line's
+        // removal (the one setting whose empty value writes a line, NS5a), so
+        // the install's address is what is judged, written and probed.
+        let write_value = if value.is_empty() {
+            pai_core::bff_cfg::INSTALL_LISTEN.to_string()
+        } else {
+            value.to_string()
+        };
+        let new_addr = judge_component_listen(Component::Bff, &write_value)?;
+        if current != expected {
+            return Err(ManagerError::Changed);
+        }
+        if write_value == current {
+            // The component holds that address itself: nothing written,
+            // nothing restarted.
+            return Ok(());
+        }
+        // The probe, before the write: as in `set_gateway_listen`, the new IP
+        // on port 0 when the new port is the component's own, judged against
+        // its effective address (the file's line, else its default).
+        let held = pai_core::bff_cfg::listen_at(&path);
+        let probe = probe_address(new_addr, held);
+        if !(self.bind_probe)(probe, held) {
+            return Err(one_value_refusal("node-listen-unavailable", &write_value));
+        }
+        let written = pai_core::node_settings::apply(
+            &text,
+            pai_core::node_settings::Setting::WebListen,
+            &write_value,
+        );
+        std::fs::create_dir_all(crate::paths::system_config_dir())
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
+            .map_err(|e| ManagerError::Io(e.kind()))?;
+        self.schedule_component_restart(who.clone(), Component::Bff);
+        Ok(())
+    }
+
+    /// NS5a: the restart a listen write schedules: after [`COMPONENT_GRACE`]
+    /// the component is restarted on a thread of its own, and the outcome is a
+    /// second action record, because the call that asked for it has already
+    /// been answered (ARCHITECTURE.md "NS5 as designed on what NS4 built").
+    /// Two saves within the grace give two restarts; that does no harm (a
+    /// `RestartUnit` `replace` replaces a queued job, and the new process reads
+    /// the newest file), so nothing deduplicates them. A thread that cannot be
+    /// spawned changes nothing: the file is already written, and the record of
+    /// the write stands.
+    fn schedule_component_restart(&self, who: Requester, component: Component) {
+        let components = self.components.clone();
+        let log = self.action_log.clone();
+        let grace = self.component_grace;
+        let target = match component {
+            Component::Bff => BFF_NAME,
+            Component::Gateway => GATEWAY_NAME,
+        };
+        let _ = std::thread::Builder::new()
+            .name("component-restart".to_string())
+            .spawn(move || {
+                if !grace.is_zero() {
+                    std::thread::sleep(grace);
+                }
+                let answer = components.restart(component).map_err(ManagerError::Service);
+                log.record(&action_line(
+                    "restart_component",
+                    target,
+                    Some(&who),
+                    &answer,
+                ));
+            });
     }
 
     /// The `node.engine-ports` write of [`Self::set_node_setting`], under the
@@ -5883,16 +6070,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
     }
 
-    /// The log of one guarded call: renders the record and hands the whole
-    /// line to [`ActionLog::record`], once per call, done or refused. The
-    /// record names the `action` (the method's own name), the `target` (the
-    /// instance id or file name as it was asked for), the caller, the principal
-    /// (a bare `-` when absent) and `answer`'s outcome: `ok` when the call ran,
-    /// `refused` for [`ManagerError::NotAuthorized`], the error's own name for
-    /// any other failure. Each name is written with Rust's `{:?}` quoting, so a
-    /// caller or principal carrying a quote, a newline or a NUL forges no second
-    /// record. Never a password, never file contents: a write names only the
-    /// file it wrote.
+    /// The log of one guarded call: renders the record with [`action_line`] and
+    /// hands the whole line to [`ActionLog::record`], once per call, done or
+    /// refused. The record names the `action` (the method's own name), the
+    /// `target` (the instance id or file name as it was asked for), the caller,
+    /// the principal (a bare `-` when absent) and `answer`'s outcome. Never a
+    /// password, never file contents: a write names only the file it wrote.
     pub(super) fn record_action<T>(
         &self,
         action: &str,
@@ -5900,23 +6083,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         who: Option<&Requester>,
         answer: &Result<T, ManagerError>,
     ) {
-        let quoted = |name: Option<&str>| match name {
-            Some(name) => format!("{name:?}"),
-            None => "-".to_string(),
-        };
-        let outcome = match answer {
-            Ok(_) => "ok".to_string(),
-            Err(ManagerError::NotAuthorized) => "refused".to_string(),
-            Err(e) => format!("{:?}", error_kind(e)),
-        };
-        let caller = quoted(who.map(|who| who.caller.0.as_str()));
-        let principal = quoted(
-            who.and_then(|who| who.principal.as_ref())
-                .map(|principal| principal.0.as_str()),
-        );
-        self.action_log.record(&format!(
-            "action={action:?} target={target:?} caller={caller} principal={principal} outcome={outcome}"
-        ));
+        self.action_log
+            .record(&action_line(action, target, who, answer));
     }
 
     fn authorize(&self, caller: &Caller, action: Action) -> Result<(), ManagerError> {
@@ -6736,14 +6904,43 @@ fn rekeying_refusal(record: &str, instance: &str) -> Option<ManagerError> {
     })
 }
 
-/// The address a `gateway.listen` save proposes, judged with
+/// The production bind probe (NS5a): bind the address it is asked and close it
+/// at once; a bind that fails is the address busy or not this machine's. The
+/// caller adjusts the port when the component holds it ([`probe_address`]), so
+/// the probe binds what it is asked, nothing else. A test injects its own with
+/// [`Manager::with_bind_probe`], so its pins bind no real port.
+fn real_bind_probe(asked: std::net::SocketAddr, _held: Option<std::net::SocketAddr>) -> bool {
+    std::net::TcpListener::bind(asked).is_ok()
+}
+
+/// The address the probe binds for a save to `asked`: when the component holds
+/// `asked`'s port itself (`held`, its effective address, the file's line or its
+/// default), the new IP is bound on port 0 instead, because on Linux a
+/// listening 127.0.0.1:P makes a bind of 0.0.0.0:P fail (rule 5 of "The checks
+/// of an address") and the port is the component's own.
+fn probe_address(
+    asked: std::net::SocketAddr,
+    held: Option<std::net::SocketAddr>,
+) -> std::net::SocketAddr {
+    match held {
+        Some(held) if held.port() == asked.port() => std::net::SocketAddr::new(asked.ip(), 0),
+        _ => asked,
+    }
+}
+
+/// The address a component's listen save proposes, judged with
 /// [`pai_core::checks::component_listen`] against what the node gives elsewhere:
 /// the engines' range (`[Node] EnginePorts` of `manager.ini`, the default when
-/// it names none), the web UI's port (`bff.ini`) and the instances' ports
-/// (`instances.ini`, every section's `Port`). A value that is no address, a port
-/// inside the engines' range or one a component or instance holds, is the
+/// it names none), the other component's port (its effective address: its
+/// file's line, else its built-in default; the gateway's the reserved 23600
+/// when there is no `gateway.ini`, NS5a) and the instances' ports
+/// (`instances.ini`, every section's `Port`). A value that is no address, a
+/// port inside the engines' range or one a component or instance holds, is the
 /// refusal, nothing written.
-fn judge_gateway_listen(value: &str) -> Result<std::net::SocketAddr, ManagerError> {
+fn judge_component_listen(
+    component: Component,
+    value: &str,
+) -> Result<std::net::SocketAddr, ManagerError> {
     let system = crate::paths::system_config_dir();
     let node = match std::fs::read_to_string(crate::paths::manager_ini()) {
         Ok(text) => text,
@@ -6751,15 +6948,29 @@ fn judge_gateway_listen(value: &str) -> Result<std::net::SocketAddr, ManagerErro
         Err(e) => return Err(ManagerError::Io(e.kind())),
     };
     let engine_ports = pai_core::node_config::engine_ports(&node).map_err(ManagerError::Invalid)?;
-    let bff_port = pai_core::bff_cfg::listen_at(&system.join("bff.ini"))
-        .map(|addr| addr.port())
-        .unwrap_or(0);
+    let other = match component {
+        Component::Gateway => {
+            let bff_port = pai_core::bff_cfg::listen_at(&system.join("bff.ini"))
+                .map(|addr| addr.port())
+                .unwrap_or(0);
+            (BFF_NAME, bff_port)
+        }
+        Component::Bff => {
+            // With no `gateway.ini` the gateway would listen at its default,
+            // the reserved 23600, so the port is taken whatever the file
+            // reads as (NS5a).
+            let gateway_port = pai_core::gateway_cfg::listen_at(&system.join("gateway.ini"))
+                .map(|addr| addr.port())
+                .unwrap_or(pai_core::gateway_cfg::DEFAULT_LISTEN.port());
+            (GATEWAY_NAME, gateway_port)
+        }
+    };
     let record = std::fs::read_to_string(crate::paths::instances_ini()).unwrap_or_default();
     let held = instance_ports(&record);
     let instances: Vec<(&str, u16)> = held.iter().map(|(id, port)| (id.as_str(), *port)).collect();
     let taken = pai_core::checks::ListenTaken {
         engine_ports,
-        other: (BFF_NAME, bff_port),
+        other,
         instances: &instances,
     };
     pai_core::checks::component_listen(value, &taken).map_err(|e| match e {

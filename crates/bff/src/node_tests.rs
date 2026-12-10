@@ -1,0 +1,106 @@
+//! Unit tests of `moved_url` (NS5c, `ARCHITECTURE.md` "NS5 as designed on what
+//! NS4 built", decision 4): the link the web UI shows after its own address
+//! moved. Pure: no manager, no router, no data root.
+
+use super::moved_url;
+use std::net::SocketAddr;
+
+fn addr(text: &str) -> SocketAddr {
+    text.parse().expect("a socket address literal")
+}
+
+/// A specific LAN address gives that IP literal with the new port, whatever the
+/// request's `Host` names.
+#[test]
+fn moved_url_gives_a_lan_address_literal_with_the_new_port_under_any_host() {
+    for host in ["aorus.lan:23601", "localhost:23601", "[fe80::1]:23601"] {
+        assert_eq!(
+            moved_url(addr("192.168.1.5:23611"), host),
+            "http://192.168.1.5:23611/",
+            "host {host:?}"
+        );
+    }
+}
+
+/// The wildcard 0.0.0.0 gives the request's Host name with the new port: the
+/// port of the `Host` is the old one and is dropped.
+#[test]
+fn moved_url_wildcard_v4_gives_the_host_name_with_the_new_port() {
+    assert_eq!(
+        moved_url(addr("0.0.0.0:23611"), "aorus.lan:23601"),
+        "http://aorus.lan:23611/"
+    );
+    // A `Host` with no port names the same host.
+    assert_eq!(
+        moved_url(addr("0.0.0.0:23611"), "aorus.lan"),
+        "http://aorus.lan:23611/"
+    );
+}
+
+/// The wildcard [::] gives the request's Host, bracketed when it is an IPv6
+/// literal, with the new port.
+#[test]
+fn moved_url_wildcard_v6_gives_the_bracketed_host_with_the_new_port() {
+    assert_eq!(
+        moved_url(addr("[::]:23611"), "[fe80::1]:23601"),
+        "http://[fe80::1]:23611/"
+    );
+    // The same host with no port: the brackets stay.
+    assert_eq!(
+        moved_url(addr("[::]:23611"), "[fe80::1]"),
+        "http://[fe80::1]:23611/"
+    );
+}
+
+/// An IPv6 literal address is bracketed in the link.
+#[test]
+fn moved_url_brackets_an_ipv6_literal_address() {
+    assert_eq!(
+        moved_url(addr("[fe80::2]:23611"), "aorus.lan:23601"),
+        "http://[fe80::2]:23611/"
+    );
+}
+
+/// A loopback address gives the loopback literal: 127.0.0.1, or [::1] bracketed.
+#[test]
+fn moved_url_loopback_gives_the_loopback_literal() {
+    assert_eq!(
+        moved_url(addr("127.0.0.1:23611"), "aorus.lan:23601"),
+        "http://127.0.0.1:23611/"
+    );
+    assert_eq!(
+        moved_url(addr("[::1]:23611"), "aorus.lan:23601"),
+        "http://[::1]:23611/"
+    );
+}
+
+/// A wildcard address with no `Host` header (an empty host string) gives
+/// `localhost`, the address the bff is reached at on every machine.
+#[test]
+fn moved_url_wildcard_with_no_host_gives_localhost_with_the_new_port() {
+    assert_eq!(
+        moved_url(addr("0.0.0.0:23611"), ""),
+        "http://localhost:23611/"
+    );
+    assert_eq!(moved_url(addr("[::]:23611"), ""), "http://localhost:23611/");
+}
+
+/// A wildcard address with an IPv4 literal `Host` gives that IP with the new
+/// port: the `Host`'s old port is dropped.
+#[test]
+fn moved_url_wildcard_with_an_ipv4_host_gives_that_ip_with_the_new_port() {
+    assert_eq!(
+        moved_url(addr("0.0.0.0:23611"), "192.168.1.9:23601"),
+        "http://192.168.1.9:23611/"
+    );
+}
+
+/// A wildcard address with a bracketed IPv6 `Host` whose port differs from the
+/// new one keeps the brackets and takes the new port.
+#[test]
+fn moved_url_wildcard_with_a_bracketed_ipv6_host_keeps_brackets_and_takes_the_new_port() {
+    assert_eq!(
+        moved_url(addr("[::]:23611"), "[2001:db8::7]:8080"),
+        "http://[2001:db8::7]:23611/"
+    );
+}
