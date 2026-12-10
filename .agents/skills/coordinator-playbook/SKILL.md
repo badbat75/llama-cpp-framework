@@ -193,9 +193,6 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - A rewrite of a skill by the local model invents facts (names of files and functions that never existed,
   a false lesson about the tree): have an independent agent grep every named path and identifier before
   committing it, and give the correction to a Claude agent.
-- A designer review left its stub servers running once, so its task showed as running for hours.
-- A run from outside the repo root left a stray `node_modules/` at the repo root twice.
-- A coder was reaped for memory when two cargo builds ran at once.
 - A tester proving a flake fix may start CPU burners (16 `while :; do :; done` loops, its playbook's load harness) and leave them spinning beside Strata: say "no synthetic load" in follow-up briefs, and on a liveness check stop leftover burners by PID.
 - An agent may launch `find /` and leave it hanging in D state for many minutes: check `pgrep -x find` on liveness checks and stop it by PID; brief docs runs with the source URL so they need not search the disk.
 - A run can end with `Error: Failed to execute statement` (the store locked, from `--standalone` writers): the work so far is in the tree; relaunch the same brief with a CONTINUATION note.
@@ -204,3 +201,4 @@ Rules are in `AGENTS.md` and `PLAN.md`. Format of this file: `AGENTS.md`, under 
 - A Claude subagent that put a run in the background can wait forever on a process already gone: on a liveness check, compare its output mtime with ps and tell it to run in the foreground, or stop it and give its files to a fresh one.
 - A slice that bumps LLAMA_CPP_REVISION stays on a branch until the engine's install go-ahead: the framework then requires that engine.
 - A review fix is briefed tester first, coder after: briefed together, the code lands before the red.
+- A web slice that touches `fe/src/index.css` breaks frozen-sheet pins in files its brief does not name (GK2a broke HearthH2b H2b.3 on main, 2026-12-10): the tester's rerun before the commit takes every sheet test (`src/Reflow.test.ts src/HearthTokens.test.ts src/Hearth*.test.ts src/ListColumns.test.tsx`), not only the slice's own files.
