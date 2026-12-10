@@ -2155,8 +2155,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         );
         std::fs::create_dir_all(crate::paths::system_config_dir())
             .map_err(|e| ManagerError::Io(e.kind()))?;
-        super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
-            .map_err(|e| ManagerError::Io(e.kind()))?;
+        write_web_ini(&path, &written).map_err(|e| ManagerError::Io(e.kind()))?;
         self.schedule_component_restart(who.clone(), Component::Bff);
         Ok(())
     }
@@ -6999,6 +6998,50 @@ fn instance_ports(record: &str) -> Vec<(String, u16)> {
             u16::try_from(port).ok().map(|port| (section.id, port))
         })
         .collect()
+}
+
+/// NS5b: the write of `bff.ini`, the one file carrying its own DACL (the
+/// MSI's, `windows::BFF_INI_SDDL`). On Windows an existing file is written
+/// to a temp file and replaced through `ReplaceFileW`
+/// (`windows::protected_file::replace_existing`), which keeps the replaced
+/// file's DACL (Microsoft's ReplaceFileW page: it "preserves the following
+/// attributes of the original file: ... DACLs",
+/// learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew),
+/// so `pai web` keeps its read for users; a missing file is created under
+/// that SDDL (`windows::protected_file::create_new`). A failed temp write
+/// leaves no temp behind, as `rekey::write_whole` removes its own. Elsewhere
+/// the rename of `write_whole` keeps the file's mode and owner (Linux).
+fn write_web_ini(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+        if !path.exists() {
+            let mut out = crate::manager::windows::protected_file::create_new(
+                path,
+                crate::manager::windows::BFF_INI_SDDL,
+            )?;
+            out.write_all(text.as_bytes())?;
+            return out.sync_all();
+        }
+        let mut tmp = std::ffi::OsString::from(path.as_os_str());
+        tmp.push(".tmp");
+        let tmp = std::path::PathBuf::from(tmp);
+        let written = (|| -> std::io::Result<()> {
+            let mut out = std::fs::File::create(&tmp)?;
+            out.write_all(text.as_bytes())?;
+            out.sync_all()?;
+            drop(out);
+            crate::manager::windows::protected_file::replace_existing(&tmp, path)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
+    }
+    #[cfg(not(windows))]
+    {
+        super::rekey::write_whole(path, text, None, super::rekey::POOL_MODE)
+    }
 }
 
 pub(super) fn one_value_refusal(key: &'static str, value: &str) -> ManagerError {

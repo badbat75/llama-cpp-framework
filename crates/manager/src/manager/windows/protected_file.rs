@@ -11,7 +11,9 @@ use std::os::windows::io::FromRawHandle;
 use std::path::Path;
 use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
-use windows_sys::Win32::Storage::FileSystem::{CreateFileW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, ReplaceFileW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+};
 
 /// A new file at `path` (it must not exist) under the security descriptor
 /// `sddl`, opened for writing. Never a file that is there already.
@@ -45,4 +47,42 @@ pub fn create_new(path: &Path, sddl: &str) -> io::Result<File> {
     }
     // SAFETY: a fresh handle that nothing else owns.
     Ok(unsafe { File::from_raw_handle(handle) })
+}
+
+/// Replaces the file `target` with the file `tmp`, keeping the attributes and
+/// the DACL of `target` (NS5b): Microsoft's `ReplaceFileW` "not only copies
+/// the new file data, but also preserves the following attributes of the
+/// original file: ... DACLs"
+/// (learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew),
+/// so `bff.ini` keeps the MSI's DACL when the manager rewrites it. An error
+/// when either file is missing, and the target is never created: a missing
+/// `target` is the caller's to create (with [`create_new`]). The two files
+/// must live on the same volume, as the API requires.
+pub fn replace_existing(tmp: &Path, target: &Path) -> io::Result<()> {
+    let replaced = wide(target);
+    let replacement = wide(tmp);
+    // SAFETY: both names are NUL-terminated and live across the call; the
+    // backup name and the reserved parts are null.
+    let ok = unsafe {
+        ReplaceFileW(
+            replaced.as_ptr(),
+            replacement.as_ptr(),
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// A NUL-terminated wide string of `path`, as the Win32 calls take it.
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }

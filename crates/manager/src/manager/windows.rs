@@ -39,6 +39,16 @@ pub const PIPE_SDDL: &str = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12008b
 /// services does not reach the record.
 pub const SECRET_FILE_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
 
+/// The DACL of `bff.ini` (NS5b): the MSI's own, the `BffIni` file's
+/// `PermissionEx` in installer/private-ai-framework.wxs, so a file the
+/// manager makes or replaces carries the rights the installer's file has:
+/// protected, nothing inherited, SYSTEM and Administrators full control, and
+/// Users (`BU`) and the services (`S-1-5-80-0`) read only. `pai web` reads
+/// the address as a plain user, so the file's read is what it stands for;
+/// the pinned test reads the MSI source itself, the two cannot drift.
+pub const BFF_INI_SDDL: &str =
+    "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x1200a9;;;S-1-5-80-0)";
+
 /// The service SID of `NT SERVICE\private-ai-bff`, the one [`PIPE_SDDL`]'s
 /// last ACE names: the only caller `Authenticate` answers.
 const BFF_SID: &str = "S-1-5-80-4088784262-1422927641-1363593751-33154763-2531830098";

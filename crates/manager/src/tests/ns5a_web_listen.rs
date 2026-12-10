@@ -656,12 +656,11 @@ pub(crate) fn ns5a_a_probe_refusal_is_node_listen_unavailable_and_nothing_is_wri
     let held_seen: Arc<Mutex<Vec<Option<SocketAddr>>>> = Arc::default();
     let record = held_seen.clone();
     let components = FakeComponents::active();
-    let m = mgr_with_grace(components.clone(), Duration::ZERO).with_bind_probe(
-        move |_addr, held| {
+    let m =
+        mgr_with_grace(components.clone(), Duration::ZERO).with_bind_probe(move |_addr, held| {
             record.lock().expect("held").push(held);
             false
-        },
-    );
+        });
     let answer = m.set_node_setting(
         &Caller(DESKTOP.into()),
         "web.listen",

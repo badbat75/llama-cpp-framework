@@ -435,6 +435,124 @@ jobs:
           # The repairs leave the local group pai and the runner's membership in it.
           Get-LocalGroupMember -Group pai -Member $env:USERNAME
 
+      - name: The web UI's address moved by the manager (NS5b)
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fwDir = (Get-ItemProperty 'HKLM:\Software\private-ai').InstallDir
+          $pai = Join-Path $fwDir 'bin\pai.exe'
+          $bffIni = "$env:ProgramData\private-ai\config\bff.ini"
+          # The manager lets the write only a member of the local group pai
+          # and reads the caller's token at every connection, so the
+          # membership counts at the user's next logon (AGENTS.md, Windows).
+          # The step above added the runner's account to it with the same
+          # cmdlet and no logon of its own; the check is that the membership
+          # stands, the add a fresh machine's.
+          if (-not (Get-LocalGroupMember -Group pai -Member $env:USERNAME -ErrorAction SilentlyContinue)) {
+            Add-LocalGroupMember -Group pai -Member $env:USERNAME
+          }
+          # The runner's token predates the add above and the manager reads
+          # the caller's groups from its token, so both writes below run
+          # under a fresh logon, as a local user of the pai group.
+          $paiUser = 'ci-pai-user'
+          $secret = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          New-LocalUser -Name $paiUser -Password (ConvertTo-SecureString $secret -AsPlainText -Force) | Out-Null
+          try {
+            Add-LocalGroupMember -Group pai -Member $paiUser
+            $paiCred = New-Object System.Management.Automation.PSCredential($paiUser, (ConvertTo-SecureString $secret -AsPlainText -Force))
+            # The move, through the manager: it rewrites bff.ini through
+            # ReplaceFileW, keeping the DACL the MSI gave the file, and answers
+            # with the restart notice and the new address's url (NS5c).
+            New-Item -Force -ItemType Directory "$PWD\build\windows" | Out-Null
+            try {
+              $out = "$PWD\build\windows\ci-ns5b-move.log"
+              $err = "$PWD\build\windows\ci-ns5b-move-err.log"
+              $p = Start-Process $pai -Credential $paiCred -WorkingDirectory "$env:SystemRoot\System32" -Wait -PassThru -WindowStyle Hidden -ArgumentList 'node', 'set', 'web-listen', '127.0.0.1:23611' -RedirectStandardOutput $out -RedirectStandardError $err
+              if ($p.ExitCode -ne 0) { throw "the $paiUser's pai node set web-listen exited $($p.ExitCode): $(Get-Content -LiteralPath $err -Raw)" }
+              $moved = Get-Content -LiteralPath $out
+              if ($moved -notcontains 'http://127.0.0.1:23611/') { throw "pai node set web-listen did not print the new url: $moved" }
+              if (-not (Select-String -LiteralPath $bffIni -SimpleMatch 'Listen = 127.0.0.1:23611' -Quiet)) { throw 'bff.ini does not hold Listen = 127.0.0.1:23611' }
+              # The manager's replacement kept the MSI's DACL: the file is still
+              # protected, the users and the services still read it.
+              function Assert-BffIniAcl {
+                if (-not (Test-Path -LiteralPath $bffIni)) { throw "no bff.ini at $bffIni" }
+                icacls $bffIni
+                if ($LASTEXITCODE -ne 0) { throw "icacls exited $LASTEXITCODE on $bffIni" }
+                $acl = Get-Acl -LiteralPath $bffIni
+                if (-not $acl.AreAccessRulesProtected) { throw 'bff.ini inherits from config\' }
+                $fr = [System.Security.AccessControl.FileSystemRights]
+                $writeBits = [int]($fr::WriteData -bor $fr::AppendData -bor $fr::WriteExtendedAttributes -bor $fr::WriteAttributes -bor $fr::Delete -bor $fr::ChangePermissions -bor $fr::TakeOwnership)
+                $wanted = @{
+                  'NT AUTHORITY\SYSTEM'     = $fr::FullControl
+                  'BUILTIN\Administrators'  = $fr::FullControl
+                  'NT SERVICE\ALL SERVICES' = $fr::Read
+                  'BUILTIN\Users'           = $fr::Read
+                }
+                foreach ($identity in $wanted.Keys) {
+                  $mask = 0
+                  foreach ($rule in $acl.Access) {
+                    if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -eq $identity) { $mask = $mask -bor [int]$rule.FileSystemRights }
+                  }
+                  $want = [int]$wanted[$identity]
+                  if (($mask -band $want) -ne $want) { throw "$identity lacks $($wanted[$identity]) on bff.ini (mask $mask)" }
+                  if ($identity -in 'NT SERVICE\ALL SERVICES', 'BUILTIN\Users' -and ($mask -band $writeBits) -ne 0) { throw "$identity can write bff.ini (mask $mask)" }
+                }
+                foreach ($rule in $acl.Access) {
+                  if ($rule.AccessControlType -eq 'Allow' -and ([int]$rule.FileSystemRights -band $writeBits) -ne 0 -and $rule.IdentityReference.Value -notin 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators') { throw "$($rule.IdentityReference.Value) can write bff.ini" }
+                }
+              }
+              Assert-BffIniAcl
+              # A plain local user, not an administrator, reads the new address:
+              # `pai web` reads bff.ini as the signed-in user and exits 0 (without
+              # the file's read for users it fails, ARCHITECTURE.md NS5b).
+              $plain = 'ci-plain-user'
+              $secret = 'Aa1!' + [guid]::NewGuid().ToString('N')
+              New-LocalUser -Name $plain -Password (ConvertTo-SecureString $secret -AsPlainText -Force) | Out-Null
+              try {
+                $cred = New-Object System.Management.Automation.PSCredential($plain, (ConvertTo-SecureString $secret -AsPlainText -Force))
+                $u = Start-Process $pai -Credential $cred -WorkingDirectory "$env:SystemRoot\System32" -Wait -PassThru -WindowStyle Hidden -ArgumentList 'web'
+                if ($u.ExitCode -ne 0) { throw "the plain local user $plain's pai web exited $($u.ExitCode)" }
+              } finally {
+                Remove-LocalUser -Name $plain -ErrorAction SilentlyContinue
+              }
+              # The bff answers on the new address: the manager scheduled its
+              # restart after the grace, so the answer is awaited within a bound
+              # (15 tries, 2 s apart, as the steps above).
+              $root = $null
+              foreach ($try in 1..15) {
+                try {
+                  $root = Invoke-WebRequest 'http://127.0.0.1:23611/' -UseBasicParsing -SkipHttpErrorCheck
+                  if ($root.StatusCode -eq 200) { break }
+                } catch { }
+                Start-Sleep -Seconds 2
+              }
+              if (-not $root -or $root.StatusCode -ne 200) { throw "the web UI root does not answer 200 on 23611 (status '$($root.StatusCode)')" }
+            } finally {
+              # Back to the installed address, the same way; the web service
+              # follows it. A failure here warns instead of throwing, so it
+              # never hides an error from the body above.
+              try {
+                $out = "$PWD\build\windows\ci-ns5b-restore.log"
+                $err = "$PWD\build\windows\ci-ns5b-restore-err.log"
+                $p = Start-Process $pai -Credential $paiCred -WorkingDirectory "$env:SystemRoot\System32" -Wait -PassThru -WindowStyle Hidden -ArgumentList 'node', 'set', 'web-listen', '127.0.0.1:23601' -RedirectStandardOutput $out -RedirectStandardError $err
+                if ($p.ExitCode -ne 0) { throw "the $paiUser's pai node set web-listen exited $($p.ExitCode): $(Get-Content -LiteralPath $err -Raw)" }
+                $root = $null
+                foreach ($try in 1..15) {
+                  try {
+                    $root = Invoke-WebRequest 'http://127.0.0.1:23601/' -UseBasicParsing -SkipHttpErrorCheck
+                    if ($root.StatusCode -eq 200) { break }
+                  } catch { }
+                  Start-Sleep -Seconds 2
+                }
+                if (-not $root -or $root.StatusCode -ne 200) { throw "the web UI root does not answer 200 on 23601 again (status '$($root.StatusCode)')" }
+              } catch {
+                Write-Warning "the restore of the web UI's address failed: $_"
+              }
+            }
+          } finally {
+            Remove-LocalUser -Name $paiUser -ErrorAction SilentlyContinue
+          }
+
       - name: Repair the engine with the record standing (test plan step 7, the IP8 pair)
         timeout-minutes: 20
         run: |

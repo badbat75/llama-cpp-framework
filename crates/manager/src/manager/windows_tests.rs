@@ -2505,3 +2505,180 @@ fn gw2d_the_gateway_s_connection_is_the_gateway_by_its_service_sid() {
         "GW2b2: the bff's connection is not the gateway"
     );
 }
+
+// ── NS5b: bff.ini's DACL when the manager replaces the file ──────────
+// The MSI gives bff.ini its own protected DACL (installer\private-ai-framework.wxs,
+// `BffIni`); `pai web` reads the address as a plain user, so a replacement by the
+// manager must keep a read for users and the services. The pins below read the
+// MSI source itself, so the two cannot drift apart.
+
+/// The SDDL the MSI gives `BffIni`, read from the installer's source.
+fn msi_bff_ini_sddl() -> &'static str {
+    const WXS: &str = include_str!("../../../../installer/private-ai-framework.wxs");
+    let at = WXS
+        .find("Id=\"BffIni\"")
+        .expect("the BffIni file in the MSI source");
+    let tail = &WXS[at..];
+    let start = tail.find("Sddl=\"").expect("BffIni's Sddl") + "Sddl=\"".len();
+    let rest = &tail[start..];
+    &rest[..rest.find('"').expect("the end of BffIni's Sddl")]
+}
+
+/// NS5b, day-one guard: the MSI's DACL for bff.ini is protected (nothing
+/// inherited), gives SYSTEM and Administrators full control, and gives users and
+/// the services read and nothing else.
+#[test]
+fn ns5b_the_msi_dacl_of_bff_ini_is_protected_and_read_only_for_users_and_services() {
+    let sddl = msi_bff_ini_sddl();
+    assert!(
+        sddl.starts_with("D:P"),
+        "protected, nothing inherited: {sddl:?}"
+    );
+    let got = aces(sddl);
+    let got: Vec<(&str, &str, &str, &str)> = got
+        .iter()
+        .map(|(t, f, r, who)| (t.as_str(), f.as_str(), r.as_str(), who.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("A", "", "FA", "SY"),
+            ("A", "", "FA", "BA"),
+            ("A", "", "0x1200a9", "BU"),
+            ("A", "", "0x1200a9", "S-1-5-80-0"),
+        ],
+        "{sddl:?}"
+    );
+}
+
+/// NS5b: the SDDL the manager gives bff.ini (`BFF_INI_SDDL`, the one its Windows
+/// create and replace use) is the MSI's own, so a file the manager makes has the
+/// rights the installer's file has.
+#[test]
+fn ns5b_the_manager_uses_the_msis_dacl_for_bff_ini() {
+    assert_eq!(BFF_INI_SDDL, msi_bff_ini_sddl());
+}
+
+/// NS5b, Windows only: whether an access mask grants the read `pai web` needs
+/// (FILE_GENERIC_READ, 0x120089), from the hex mask or the SDDL alias.
+#[cfg(windows)]
+fn grants_read(rights: &str) -> bool {
+    match rights.strip_prefix("0x") {
+        Some(hex) => u32::from_str_radix(hex, 16)
+            .map(|bits| bits & 0x0012_0089 == 0x0012_0089)
+            .unwrap_or(false),
+        None => rights == "FR" || rights == "FA",
+    }
+}
+
+/// NS5b, Windows only: the DACL of `path` as SDDL, read back from the file.
+#[cfg(windows)]
+fn sddl_of(path: &std::path::Path) -> String {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut sd = std::ptr::null_mut();
+    let mut text = std::ptr::null_mut();
+    let mut len = 0u32;
+    // SAFETY: `wide` is NUL-terminated and lives across the call; the out
+    // pointers are written by the API and freed with LocalFree below.
+    unsafe {
+        let status = GetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut sd,
+        );
+        assert_eq!(status, ERROR_SUCCESS, "GetNamedSecurityInfoW on {path:?}");
+        let ok = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            sd,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut text,
+            &mut len,
+        );
+        assert_ne!(
+            ok, 0,
+            "ConvertSecurityDescriptorToStringSecurityDescriptorW"
+        );
+        let n = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let out = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
+        LocalFree(text as _);
+        LocalFree(sd as _);
+        out
+    }
+}
+
+/// NS5b, Windows only, failure path: a replacement whose source is not there
+/// is an error, and the target keeps its text.
+#[cfg(windows)]
+#[test]
+fn ns5b_a_replace_from_a_missing_source_is_an_error_and_the_target_keeps_its_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("bff.ini");
+    let text = "[Bff]\nListen = 127.0.0.1:23601\n";
+    std::fs::write(&target, text).unwrap();
+    let missing = dir.path().join("bff.ini.tmp");
+    assert!(super::protected_file::replace_existing(&missing, &target).is_err());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
+}
+
+/// NS5b, Windows only, failure path: a replacement with no target to replace
+/// is an error; nothing is created at the target's name.
+#[cfg(windows)]
+#[test]
+fn ns5b_a_replace_of_a_missing_target_is_an_error_and_creates_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let tmp = dir.path().join("bff.ini.tmp");
+    std::fs::write(&tmp, "[Bff]\nListen = 127.0.0.1:23611\n").unwrap();
+    let target = dir.path().join("bff.ini");
+    assert!(super::protected_file::replace_existing(&tmp, &target).is_err());
+    assert!(!target.exists());
+}
+
+/// NS5b, Windows only: a bff.ini replaced by the manager keeps the DACL it had
+/// (the MSI's): protected, users and the services read it, and no other trustee
+/// gets an ACE. The replacement is written with an inherited DACL on purpose, so
+/// the test shows the target's rights survive, not the source's.
+#[cfg(windows)]
+#[test]
+fn ns5b_a_replaced_bff_ini_keeps_the_dacl_the_msi_gave_it() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("bff.ini");
+    let mut old = super::protected_file::create_new(&target, BFF_INI_SDDL).unwrap();
+    old.write_all(b"[Bff]\nListen = 127.0.0.1:23601\n").unwrap();
+    drop(old);
+    let tmp = dir.path().join("bff.ini.tmp");
+    let new_text = "[Bff]\nListen = 127.0.0.1:23611\n";
+    std::fs::write(&tmp, new_text).unwrap();
+
+    super::protected_file::replace_existing(&tmp, &target).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), new_text);
+    let dacl = sddl_of(&target);
+    assert!(dacl.starts_with("D:P"), "still protected: {dacl}");
+    let got = aces(&dacl);
+    for who in ["BU", "S-1-5-80-0"] {
+        assert!(
+            got.iter()
+                .any(|(t, f, r, w)| t == "A" && !f.contains('I') && w == who && grants_read(r)),
+            "{who} reads bff.ini: {dacl}"
+        );
+    }
+    for (_, _, _, who) in &got {
+        assert!(
+            matches!(who.as_str(), "SY" | "BA" | "BU" | "S-1-5-80-0"),
+            "no other trustee on bff.ini: {dacl}"
+        );
+    }
+}
