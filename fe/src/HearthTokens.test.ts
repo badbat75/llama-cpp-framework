@@ -857,6 +857,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     // H7.6 (brief 08): the sign-in panel is a grid child, min-width 0 lets it shrink.
     '.signin-panel: min-width: 0',
     '.save-messages: min-width: 0',
+    // Brief 56 RO.11: the restart offer and its buttons shrink below their content.
+    '.restart-offer: min-width: 0',
+    '.restart-offer-buttons button: min-width: 0',
     // H5c.7: the row of the bar's buttons shrinks with the bar.
     '.save-actions: min-width: 0',
     // 30 N3.8: the rows of a save take a line of the bar and a long name breaks, so

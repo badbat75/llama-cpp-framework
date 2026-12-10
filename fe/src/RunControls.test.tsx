@@ -1651,13 +1651,21 @@ async function savedRestart(main: HTMLElement) {
 const RUNNING_SAVE = () =>
   reply(200, { revision: 'r-2', running: ['default'], notConverged: [] })
 
-test('1c.44a (17a.7): on the profile page, an edit after save-saved-restart ends it and an undo does not bring it back', async () => {
+test('1c.44a (17a.7, brief 56 RO.5): on the profile page, an edit after save-saved-restart ends it, and an undo while nothing has restarted brings the sentence and its button back', async () => {
   const { main } = await loadedForm({ serverProfileSave: RUNNING_SAVE })
   await savedRestart(main)
   type(portBox(main), '18')
   expect(saveStatus(main).textContent).toBe(en('save-unsaved'))
   type(portBox(main), '17')
-  expect(saveStatus(main).textContent, 'not back after an undo').toBe('')
+  expect(saveStatus(main).textContent, 'back after an undo').toBe(
+    en('save-saved-restart-ids', 'default'),
+  )
+  expect(
+    within(main).getByRole('button', {
+      name: en('restart-offer-button', 'default'),
+    }),
+    'the offer button is back',
+  ).toBeTruthy()
 })
 
 // The half of 44 and 44a that paired a run action with the form (an action

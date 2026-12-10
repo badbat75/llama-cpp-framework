@@ -93,18 +93,22 @@ export function ChangedText({ id }: { id: string }) {
   )
 }
 
-/** The id a control names last while its field is changed: none on a disabled
- * control, which takes no focus (17 U17e). */
+/** The ids a field's controls name last in their description: the changed text
+ * while the field is changed (17 U17e), the elsewhere line (brief 41) whenever
+ * the control is enabled, and both together when it is changed and clashes
+ * (55 NS4c.9). None on a disabled control, which takes no focus (17 U17e). */
 function changedOf(
   id: string,
   changed?: boolean,
   disabled?: boolean,
   elsewhere?: string,
 ): string | undefined {
-  if (changed !== true || disabled === true) return undefined
-  return elsewhere === undefined
-    ? `${id}-changed`
-    : `${id}-changed ${elsewhere}`
+  if (disabled === true) return undefined
+  const ids = [
+    changed === true ? `${id}-changed` : undefined,
+    elsewhere,
+  ].filter((one) => one !== undefined)
+  return ids.length === 0 ? undefined : ids.join(' ')
 }
 
 /** The fresh value inside the line's sentence, in the monospace of Value lists. */
@@ -285,12 +289,23 @@ export function GroupField({
   label,
   hint,
   error,
+  errorAlert,
   full,
   written,
   changed,
   elsewhere,
+  after,
   children,
-}: Omit<Common, 'hint'> & { hint?: string; children: ReactNode }) {
+}: Omit<Common, 'hint'> & {
+  hint?: string
+  /** The error is the page's alert too, for a refusal the control names
+   * (FieldError's `alert`, 55 NS4c.4). */
+  errorAlert?: boolean
+  /** The page's own lines after the error, inside the fieldset (55 NS4c.2:
+   * the notes, the Save button and the status of a section that saves). */
+  after?: ReactNode
+  children: ReactNode
+}) {
   const [open, setOpen] = useState(false)
   return (
     <fieldset className={fieldClass(changed)} aria-labelledby={`${id}-label`}>
@@ -316,7 +331,10 @@ export function GroupField({
       {elsewhere !== undefined && (
         <ElsewhereLine label={label} elsewhere={elsewhere} />
       )}
-      {error !== undefined && <FieldError id={`${id}-error`} text={error} />}
+      {error !== undefined && (
+        <FieldError id={`${id}-error`} text={error} alert={errorAlert} />
+      )}
+      {after}
       {changed === true && <ChangedText id={id} />}
     </fieldset>
   )
@@ -404,6 +422,7 @@ export function DefaultBoxField({
   label,
   hint,
   error,
+  errorAlert,
   full,
   changed,
   box,
@@ -414,9 +433,11 @@ export function DefaultBoxField({
   range,
   disabled,
   elsewhere,
+  after,
   onTick,
   onText,
-}: Common & {
+}: Omit<Common, 'hint'> & {
+  hint?: string
   box: string
   ticked: boolean
   text: string
@@ -426,6 +447,11 @@ export function DefaultBoxField({
   range?: FieldRange
   /** Omitted: the box is enabled and the input follows it. */
   disabled?: boolean
+  /** The error is the page's alert too (GroupField's `errorAlert`). */
+  errorAlert?: boolean
+  /** The page's own lines after the error, inside the fieldset
+   * (GroupField's `after`). */
+  after?: ReactNode
   onTick: (ticked: boolean) => void
   onText: (text: string) => void
 }) {
@@ -442,9 +468,11 @@ export function DefaultBoxField({
       label={label}
       hint={hint}
       error={error}
+      errorAlert={errorAlert}
       full={full}
       changed={changed}
       elsewhere={elsewhere}
+      after={after}
     >
       <Check
         id={`${id}-box`}

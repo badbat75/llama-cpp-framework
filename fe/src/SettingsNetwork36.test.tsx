@@ -28,6 +28,7 @@ import {
   flushEffects,
   settled,
   startAt,
+  before,
   type BffOptions,
 } from './test/bff.ts'
 
@@ -92,6 +93,11 @@ const sectionOf = (main: HTMLElement, title: string): Section => {
 
 const dlOf = (s: Section): HTMLElement | undefined =>
   s.after.find((e) => e.tagName === 'DL') as HTMLElement | undefined
+
+/** The fieldset a section holds in place of its list (55 NS4c.2). */
+const fieldIn = (main: HTMLElement, title: string): HTMLElement | undefined =>
+  sectionOf(main, title).after.find((e) => e.tagName === 'FIELDSET') as
+    HTMLElement | undefined
 
 const rowsOf = (dl: HTMLElement): Array<[string, HTMLElement]> =>
   Array.from(dl.querySelectorAll('dt')).map((dt) => [
@@ -297,13 +303,19 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with
     expect(intro.tagName, `section ${i}: a paragraph first`).toBe('P')
     expect(intro.classList.contains('intro'), 'a p.intro').toBe(true)
     expect(intro.textContent?.trim(), 'its intro').toBe(expected[i]![0])
-    const dl = s.after[1]!
-    expect(dl.tagName, 'then the list').toBe('DL')
-    expect(dl.classList.contains('assets'), 'dl.assets').toBe(true)
-    expect(
-      rowsOf(dl as HTMLElement).map(([term]) => term),
-      'one row',
-    ).toEqual([expected[i]![1]])
+    // 55 NS4c.2: the Gateway and Instances settings are fields now, not rows.
+    if (i === 0) {
+      const dl = s.after[1]!
+      expect(dl.tagName, 'then the list').toBe('DL')
+      expect(dl.classList.contains('assets'), 'dl.assets').toBe(true)
+      expect(
+        rowsOf(dl as HTMLElement).map(([term]) => term),
+        'one row',
+      ).toEqual([expected[i]![1]])
+    } else {
+      expect(dlOf(s), 'no list: a field instead').toBeUndefined()
+      expect(s.after[1]!.tagName, 'then the field').toBe('FIELDSET')
+    }
   })
   const text = main.textContent ?? ''
   for (const hidden of [
@@ -315,11 +327,12 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with
     Array.from(main.querySelectorAll('dd')).map((dd) => dd.textContent),
     'the gateway source is not shown in NS3',
   ).not.toContain('manager')
+  // 55 NS4c.2: the Web UI section stays read only (the other two have fields).
   expect(
-    Array.from(main.querySelectorAll('a, button, input')).filter(
-      (el) => el.closest('nav') === null,
+    sectionOf(main, WEB()).after.flatMap((e) =>
+      Array.from(e.querySelectorAll('a, button, input')),
     ),
-    'nothing on the page is focusable',
+    'the Web UI section: nothing focusable',
   ).toEqual([])
   expect(
     main.contains(document.activeElement) &&
@@ -331,7 +344,7 @@ test('36 NS3.6: three sections in order, each an h2, a p.intro, a dl.assets with
 
 // ── NS3.7: a value ──────────────────────────────────────────────────────
 
-test('36 NS3.7: a dd shows effective in .mono; with value null and effective set, (default) follows in span.muted after a space, inside the same dd', async () => {
+test('36 NS3.7: a Web UI dd shows effective in .mono; a file value carries no (default) mark, and the range is a ticked field with no mark', async () => {
   const { main } = await loaded()
   const web = rowsOf(dlOf(sectionOf(main, WEB()))!)[0]![1]
   expect(web.tagName).toBe('DD')
@@ -342,30 +355,30 @@ test('36 NS3.7: a dd shows effective in .mono; with value null and effective set
     'the value is .mono',
   ).toBe(true)
   expect(web.querySelector('.muted'), 'no (default) on a file value').toBeNull()
-  const range = rowsOf(dlOf(sectionOf(main, INSTANCES()))!)[0]![1]
-  const mark = range.querySelector('span.muted')
-  expect(mark, 'the default mark is a span.muted').not.toBeNull()
-  expect(mark!.textContent, 'the words').toBe(en('settings-default'))
-  expect(range.textContent, 'the value, a space, the mark').toBe(
-    `23620-23699 ${en('settings-default')}`,
-  )
-  expect(mark!.classList.contains('mono'), 'the mark is in the body font').toBe(
-    false,
-  )
-  expect(mark!.closest('.mono'), 'and not inside the mono element').toBeNull()
+  // 55 NS4c.2: the range's box says default now; no muted mark beside a value.
+  const range = fieldIn(main, INSTANCES())!
+  expect(range.querySelector('span.muted'), 'no (default) mark').toBeNull()
+  expect(
+    (
+      within(range).getByRole('checkbox', {
+        name: en('field-default'),
+      }) as HTMLInputElement
+    ).checked,
+    'the box is ticked: the value is the default',
+  ).toBe(true)
 })
 
-test('36 NS3.7: effective null shows the muted Unknown, never a blank dd', async () => {
+test('36 NS3.7: effective null in the Web UI shows the muted Unknown, never a blank dd', async () => {
   const { main } = await loaded({
     settings: settingsWith({
-      'node.engine-ports': {
-        value: '23700-23620',
+      'web.listen': {
+        value: 'bogus',
         effective: null,
-        reason: { key: 'engine-ports-invalid', args: ['23700-23620'] },
+        reason: { key: 'node-listen-invalid', args: ['bogus'] },
       },
     }),
   })
-  const dd = rowsOf(dlOf(sectionOf(main, INSTANCES()))!)[0]![1]
+  const dd = rowsOf(dlOf(sectionOf(main, WEB()))!)[0]![1]
   expect(dd.textContent?.trim()).toBe(en('about-version-unknown'))
   expect(
     dd.classList.contains('muted') || dd.querySelector('.muted') !== null,
@@ -390,21 +403,16 @@ test.each([
         'gateway.listen': { value: address, effective: address },
       }),
     })
-    const s = sectionOf(main, GATEWAY())
-    const dl = dlOf(s)!
-    const next = dl.nextElementSibling
-    if (note) {
-      expect(next?.tagName, 'a paragraph follows the dl').toBe('P')
-      expect(next!.classList.contains('intro')).toBe(true)
-      expect(next!.textContent?.trim()).toBe(en('instance-address-local'))
-    } else {
-      expect(
-        s.after.some((e) =>
-          e.textContent?.includes(en('instance-address-local')),
-        ),
-        'no note',
-      ).toBe(false)
-    }
+    // 55 NS4c.2: the Gateway's note sits in its fieldset, after the input.
+    const field = fieldIn(main, GATEWAY())!
+    const notes = Array.from(field.querySelectorAll('*')).filter(
+      (el) =>
+        el.children.length === 0 &&
+        el.textContent?.trim() === en('instance-address-local'),
+    )
+    expect(notes, note ? 'the note in the field' : 'no note').toHaveLength(
+      note ? 1 : 0,
+    )
   },
 )
 
@@ -444,11 +452,11 @@ test('36 NS3.9: a refused range shows Unknown and a Notice after the dl with the
       },
     }),
   })
-  const s = sectionOf(main, INSTANCES())
-  const notice = dlOf(s)!.nextElementSibling as HTMLElement
-  expect(notice.classList.contains('notice'), 'a .notice follows the dl').toBe(
-    true,
-  )
+  // 55 NS4c.2: the range is a field; its notice sits in the fieldset.
+  const notice = fieldIn(main, INSTANCES())!.querySelector(
+    '.notice',
+  ) as HTMLElement
+  expect(notice, 'a .notice in the field').not.toBeNull()
   expect(notice.getAttribute('role'), 'no alert: nobody acted').toBeNull()
   expect(notice.textContent?.trim()).toBe(
     en('api-engine-ports-invalid', '23700-23620'),
@@ -499,13 +507,12 @@ test('36 NS3.9: the notice follows the loopback note when both show; node-listen
       },
     }),
   })
-  const dl = dlOf(sectionOf(main, GATEWAY()))!
-  const note = dl.nextElementSibling!
-  expect(note.textContent?.trim(), 'the note first').toBe(
-    en('instance-address-local'),
-  )
-  const notice = note.nextElementSibling as HTMLElement
-  expect(notice.classList.contains('notice'), 'then the notice').toBe(true)
+  // 55 NS4c.2: in the Gateway's field, the note first, then the notice.
+  const field = fieldIn(main, GATEWAY())!
+  const note = within(field).getByText(en('instance-address-local'))
+  const notice = field.querySelector('.notice') as HTMLElement
+  expect(notice, 'then the notice, in the field').not.toBeNull()
+  expect(before(note, notice), 'the note first').toBe(true)
   expect(notice.textContent?.trim()).toBe(
     en('api-node-listen-invalid', '127.0.0.1:80'),
   )

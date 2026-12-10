@@ -12,6 +12,14 @@ export type Action = 'start' | 'stop' | 'restart'
 
 export const ACTIONS: Action[] = ['start', 'stop', 'restart']
 
+/** The counters of the instance page's head run buttons (56 RO.14,
+ * fe/briefs/56-restart-offer-clears.md): `started` at each click of Start,
+ * Stop or Restart, `sent` at each 2xx answer. The page's two sections watch
+ * them to end their restart lines: a line ends on a run clicked after the
+ * line and answered 2xx, which moves both counters past the values the line
+ * was set with. */
+export type RunCounts = { started: number; sent: number }
+
 /** The verb's word. */
 export function runLabel(action: Action): string {
   switch (action) {

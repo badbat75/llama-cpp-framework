@@ -80,7 +80,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Results | `#/results` | The benchmark portal: published campaigns from `bench.db`, read-only | anyone (to decide) | later |
 | Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
-| Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4, NS5 (`fe/briefs/36-settings.md`) |
+| Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5 (`fe/briefs/36-settings.md`) |
 | Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
 | Settings > Gateway | `#/settings/gateway` | The gateway on or off with its state beside it, its Source read only; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read: state, start at boot, source, address), NS7 (the switch) (brief 36) |
 
@@ -849,7 +849,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   `hf-file` shows under the Model file, brief 49): its one line sits at the end of the checked choice's controls, the value written as
   `key = value` for each of the picker's keys the file holds (the model file alone keeps the bare
   path), and the button puts the whole picker back and focuses its checked radio (the Model file: its
-  combobox).
+  combobox). A Section save (below) shows the same line under its field, its own alert in the bar's place,
+  and reads again only its own setting.
 - **Copy this page** (brief 17 U17f, About and the node's page): one secondary button with the `copy` icon
   writes the facts the page shows as plain text, one per line, and says "Copied." in a `role="status"`
   that is in the page as long as the button. The web UI is served over plain HTTP, where
@@ -1006,10 +1007,29 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   span (brief 39). Each file choice has **Browse** `--space-2` under its combobox, and the create
   form's Hugging Face choice **Search Hugging Face** after Show quants, each opening a wide Dialog; a
   choice there fills the field as the manual path would, with no second request.
+- **Section save** (one setting written on its own, outside a Save bar: the instance page's Address, the
+  Network page's sections, brief 55): the section's field is a Field (a Default box where an empty line
+  means the default the API gives); after its control, inside the field so the field grid puts them in
+  the control column, come its notes, then one `.secondary` button "Save `<thing>`" at its own width
+  (`justify-self: start`) 12 px under the item above it, then an always-present `role="status"` line
+  (no height while empty) and, for a failure that names no field, a `role="alert"` paragraph. Save is
+  `aria-disabled` while the section is clean or saving. A refusal goes under the field and takes the
+  focus; a 409 reads again and shows the Clash line under the field, the section's alert saying the
+  value was kept; the unsaved-changes guard counts the section. Preferred over a Save bar when the
+  page's settings live in different files or apply differently (one restarts a service, one does not),
+  so each outcome is said where it happened.
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
-  moving the focus, is gone at the next edit or write it belongs to, and restarts nothing by itself.
+  moving the focus, hides at an edit (an undo brings back its remaining buttons), is gone at the next
+  write it belongs to, and restarts nothing by itself.
+  A sent restart takes its button away and its name out of the restart sentence, the focus going to the
+  next button, else the previous; after the last, the sentence is empty and one plain paragraph
+  (`tabindex="-1"`, no live role) says who is restarting and takes the focus, until the next edit or
+  write. A failed restart keeps its button and the sentence (brief 56).
+  The instance page has no offer: its sections' "restart it to apply" lines go empty, silently and with
+  no focus move, when a Start, Stop or Restart of its head is sent (2xx) after them (brief 56 RO.13 to
+  RO.16).
 - **Settings not applied** (brief 30): a write that landed while an instance keeps its old settings is
   a warning, never `--danger`, which says refused and nothing written. The bar's status keeps its
   "Saved" words in `--warning`, and one Notice (`triangle-alert`, `role="alert"` on its box) names the

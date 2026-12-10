@@ -85,7 +85,7 @@ import { Icon } from './Icon.tsx'
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { refusalOf, useFieldErrors, type RefusalTable } from './refusal.ts'
-import { RestartOffer } from './RestartOffer.tsx'
+import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { rowsOf, type NotConvergedRow } from './unfit.ts'
 import { NamesFailed, statusWithNames } from './NamesFailed.tsx'
@@ -764,8 +764,10 @@ function Content({
   // fields it clashed on (their fresh value, null when gone).
   const [rebasing, setRebasing] = useState(false)
   const [clashes, setClashes] = useState<Record<string, string | null>>({})
-  // The instances the last save left needing a restart (26.12).
-  const [restart, setRestart] = useState<string[]>([])
+  // The instances the last save left needing a restart (26.12), and the ones
+  // its offer has already sent (56 RO.1): the context the bar's offer and its
+  // sentence read.
+  const offer = useRestartOffer()
   // The rows the last save left unapplied (30 N2.1): shown while the phase is a
   // saved one, so the next edit or save takes them away (N2.4).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
@@ -823,13 +825,20 @@ function Content({
     document.getElementById(reloadId)?.focus(),
   )
 
+  // 56 RO.2, RO.3: while the offer stands, its sentence names the instances
+  // still to restart, and goes empty once every one has (the Save bar's status
+  // then shows what a clean form shows, as 44a).
   const status = rebasing
     ? 'rebasing'
     : phase === 'saving'
       ? 'saving'
       : dirty
         ? 'unsaved'
-        : phase
+        : offer.ids.length > 0
+          ? offer.pending.length > 0
+            ? 'saved-restart-ids'
+            : 'idle'
+          : phase
 
   // 23 K.18: the cards fold, all open on a first arrival, and the last layout
   // is remembered for the page kind; a save keeps it as it is.
@@ -860,6 +869,8 @@ function Content({
     setDraft((d) => ({ ...d, [key]: value }))
     fields.clear(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    // 56 RO.5: the edit answers the restart offer, unless it is mid-flight.
+    offer.edited()
   }
 
   /** A number field's box (156): the tick keeps the text the input held. */
@@ -875,6 +886,7 @@ function Content({
     )
     fields.clear(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** What the user typed in a number field. */
@@ -882,6 +894,7 @@ function Content({
     setBoxed((p) => ({ ...p, [key]: { ticked: false, text } }))
     fields.clear(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** The rows the GPUs fieldset shows checked, in the split order: the ids the
@@ -937,6 +950,7 @@ function Content({
     fields.clear('tensor-split')
     setMarks(null)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** Auto and Even (GD2.4): every checked row's weight emptied, or set to 1. */
@@ -945,6 +959,7 @@ function Content({
     fields.clear('tensor-split')
     setMarks(null)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** The GPU layers the blocks are cut over (19 G.11): what the field holds,
@@ -996,6 +1011,7 @@ function Content({
     fields.clear('tensor-split')
     setMarks(null)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** The two keys the GPUs fieldset composes (GD1.10, GD2.5): the checked rows
@@ -1031,6 +1047,7 @@ function Content({
     setOtRows((rows) => rows.map((row) => (row.id === id ? change(row) : row)))
     fields.clear(otControlId(field, id))
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** Add rule (21 T.7): appended after the rules, the focus on its Tensor. The
@@ -1166,6 +1183,7 @@ function Content({
       setOtText(text)
       fields.clear(OT_TEXT)
       setPhase((p) => (p === 'saving' ? p : 'idle'))
+      offer.edited()
     },
     onApply: otApplyText,
     errors: fields.errors,
@@ -1326,6 +1344,9 @@ function Content({
     alerts.setAlert(null)
     fields.set({})
     setMarks(null)
+    // 56 RO.5: a new save clears the restart offer's context, as the phase
+    // move does today; the answer sets a fresh one.
+    offer.answer([])
     const answer = await sendEntrySave(profile, model, loaded.revision, values)
     saving.current = false
     if (answer.kind === 'saved') {
@@ -1339,7 +1360,7 @@ function Content({
       setDraft((d) => (d === sent ? next.values : d))
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setClashes({})
-      setRestart(answer.restart)
+      offer.answer(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
         answer.restart.length > 0
@@ -1443,6 +1464,8 @@ function Content({
     fields.set({})
     setClashes({})
     setPhase('idle')
+    // 56 RO.5: Discard answers the restart offer, as the phase move does.
+    offer.discarded()
   }
 
   // The edits as the last render had them, for a read again that lands after
@@ -1652,19 +1675,24 @@ function Content({
           saveId={saveId}
           onDiscard={discard}
           onSave={save}
-          restartNames={restart.map((id) => nameOf(id)).join(', ')}
+          restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
         >
           {/* 26.12: the restart the save left to make, a row of the bar under
-              its buttons. An edit answers it, as it answers the status line. */}
+              its buttons. An edit answers it, as it answers the status line;
+              56 RO.5 keeps it across an edit while it is mid-flight, and 56
+              RO.3 lets it leave one paragraph once every instance has
+              restarted. */}
           {phase.startsWith('saved') && (
             <NotConvergedBar rows={unfit} nameOf={nameOf} />
           )}
-          {phase === 'saved-restart-ids' && !dirty && (
+          {!dirty && offer.ids.length > 0 && (
             <RestartOffer
-              ids={restart}
+              ids={offer.ids}
+              sent={offer.sent}
               nameOf={nameOf}
               renewals={renewals}
               onChanged={onInstances}
+              onSent={offer.sentOne}
               onSignIn={(control) => {
                 offerControl.current = control
                 askSignIn.open()

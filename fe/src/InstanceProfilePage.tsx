@@ -48,7 +48,7 @@ import {
 import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { instanceProfileModelHref, serverProfileHref } from './route.ts'
-import { RestartOffer } from './RestartOffer.tsx'
+import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
 import { ConfirmRow, RowDelete } from './RowDelete.tsx'
 import { SignInDialog } from './SignIn.tsx'
@@ -629,7 +629,9 @@ function ServerSection({
     null,
   )
   const [error, setError] = useState('')
-  const [offer, setOffer] = useState<string[]>([])
+  // The instances the last switch said run this profile (26.12), and the ones
+  // its offer has already sent (56 RO.1).
+  const offer = useRestartOffer()
   // The rows the last write left unapplied (30 N2.7).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const signIn = useSectionSignIn(onRenewed, onKept)
@@ -673,7 +675,7 @@ function ServerSection({
     setBusy(true)
     setAlert(null)
     setError('')
-    setOffer([])
+    offer.answer([])
     setUnfit([])
     setStatus(t('instance-profile-server-switching'))
     const result = await write(
@@ -704,7 +706,7 @@ function ServerSection({
         ),
       )
       setChosen('')
-      setOffer(result.running)
+      offer.answer(result.running)
       setUnfit(result.unfit)
       if (!(await onChanged())) {
         // The write worked and the read did not: the section keeps what it
@@ -829,10 +831,12 @@ function ServerSection({
         </button>
       )}
       <RestartOffer
-        ids={offer}
+        ids={offer.ids}
+        sent={offer.sent}
         nameOf={nameOf}
         renewals={renewals}
         onChanged={onChanged}
+        onSent={offer.sentOne}
         onSignIn={signIn.ask}
       />
       {signIn.asking && (
@@ -899,7 +903,9 @@ function ModelSection({
   const [alert, setAlert] = useState<{ text: string; signIn: boolean } | null>(
     null,
   )
-  const [offer, setOffer] = useState<string[]>([])
+  // The instances the last write said run this profile (26.12), and the ones
+  // its offer has already sent (56 RO.1).
+  const offer = useRestartOffer()
   // The rows the last write left unapplied (30 N2.7).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   const signIn = useSectionSignIn(onRenewed, onKept)
@@ -949,7 +955,7 @@ function ModelSection({
     setSending(true)
     setAlert(null)
     setStatus('')
-    setOffer([])
+    offer.answer([])
     setUnfit([])
     const result = await write(
       modelsPath(profile),
@@ -983,7 +989,7 @@ function ModelSection({
       setChosen('')
       setError('')
       setStatus(t('instance-profile-model-added', nameOfModel(model)))
-      setOffer(result.running)
+      offer.answer(result.running)
       setUnfit(result.unfit)
       const kept = await onChanged()
       if (kept) {
@@ -1022,7 +1028,7 @@ function ModelSection({
     setDeleting(true)
     setAlert(null)
     setStatus('')
-    setOffer([])
+    offer.answer([])
     setUnfit([])
     setConfirmAlert(null)
     const result = await write(
@@ -1043,7 +1049,7 @@ function ModelSection({
     if (result.ok) {
       setRemoving(null)
       setStatus(t('instance-profile-model-removed', nameOfModel(model)))
-      setOffer(result.running)
+      offer.answer(result.running)
       setUnfit(result.unfit)
       const kept = await onChanged()
       if (kept) {
@@ -1350,10 +1356,12 @@ function ModelSection({
         </button>
       )}
       <RestartOffer
-        ids={offer}
+        ids={offer.ids}
+        sent={offer.sent}
         nameOf={nameOf}
         renewals={renewals}
         onChanged={onChanged}
+        onSent={offer.sentOne}
         onSignIn={signIn.ask}
       />
       {signIn.asking && (

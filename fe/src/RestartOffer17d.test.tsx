@@ -386,9 +386,13 @@ test('16 17d.2, 17d.1a: a click sends POST restart for that id, every button of 
     ).toBe(en('restart-offer-sent', NAME.default)),
   )
   expect(
+    offerButtons(main).map((b) => text(b)),
+    'the sent instance’s button goes, the other stays (56 RO.1)',
+  ).toEqual([en('restart-offer-button', NAME.coder)])
+  expect(
     offerButtons(main).map((b) => inactive(b)),
-    'the buttons work again',
-  ).toEqual([false, false])
+    'the remaining button works again',
+  ).toEqual([false])
 })
 
 test('16 17d.2a: a restart answered 504 client-timeout shows write-timeout and the instances list is read again', async () => {

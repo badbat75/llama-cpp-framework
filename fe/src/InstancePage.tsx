@@ -148,6 +148,10 @@ export default function InstancePage({
   const profileControl = useRef('')
   const addressControl = useRef('')
   const [runs, setRuns] = useState<Runs>({ started: 0, settled: 0 })
+  // The run actions answered 2xx (56 RO.14): the two sections' restart lines
+  // end on one clicked after the line appeared, so this moves at the answer
+  // while `runs.started` counts the clicks.
+  const [sentRuns, setSentRuns] = useState(0)
   // Sign-ins in the page's dialogs (43b): after each one as another session, the
   // tags field is remounted (keyed by `rereads`), so it shows what the page reads
   // for the new session; the Model profiles section reads again on that count.
@@ -286,6 +290,8 @@ export default function InstancePage({
     setRuns((r) => ({ ...r, started: n }))
     const result = await sendAction(id, action)
     if (result === 'ok') {
+      // 56 RO.14: the sent action ends the sections' restart lines.
+      setSentRuns((c) => c + 1)
       setNext({
         delay: ACTION_MS,
         run: { action, deadline: actionDeadline(action), n },
@@ -568,6 +574,7 @@ export default function InstancePage({
               fieldId={`${uid}-profile`}
               current={instance.instanceProfile}
               renewals={signIns.rereads + signIns.kept}
+              runs={{ started: runs.started, sent: sentRuns }}
               onSignIn={(control) => {
                 profileControl.current = control
                 setAsking('profile')
@@ -580,6 +587,7 @@ export default function InstancePage({
               fieldId={`${uid}-address`}
               hostname={instance.hostname}
               port={instance.port}
+              runs={{ started: runs.started, sent: sentRuns }}
               onSignIn={(control) => {
                 addressControl.current = control
                 setAsking('address')

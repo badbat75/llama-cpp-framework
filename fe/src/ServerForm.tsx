@@ -32,7 +32,7 @@ import {
 } from './Field.tsx'
 import { type GpuDevice, type GpuProbe, type GpuRead } from './GpuSplit.tsx'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
-import { RestartOffer } from './RestartOffer.tsx'
+import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import type { NotConvergedRow } from './unfit.ts'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
@@ -625,8 +625,10 @@ export default function ServerForm({
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
   // The run actions started when the last save-saved-restart answered.
   const [restartAt, setRestartAt] = useState(0)
-  // The instances the last save left needing a restart (26.12).
-  const [restart, setRestart] = useState<string[]>([])
+  // The instances the last save left needing a restart (26.12), and the ones
+  // its offer has already sent (56 RO.1): the context the bar's offer and its
+  // sentence read.
+  const offer = useRestartOffer()
   // A second Save while one runs sends nothing.
   const saving = useRef(false)
   const bar = useSaveBarPadding()
@@ -721,6 +723,8 @@ export default function ServerForm({
     setDraft((d) => ({ ...d, [key]: value }))
     clearError(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    // 56 RO.5: the edit answers the restart offer, unless it is mid-flight.
+    offer.edited()
   }
 
   type BoxedKey = {
@@ -753,6 +757,8 @@ export default function ServerForm({
     setErrors({})
     setPhase('idle')
     setIfnameRevealed(false)
+    // 56 RO.5: Discard answers the restart offer, as the phase move does.
+    offer.discarded()
   }
 
   async function save() {
@@ -779,6 +785,9 @@ export default function ServerForm({
     setErrors({})
     alerts.setAlert(null)
     setPhase('saving')
+    // 56 RO.5: a new save clears the restart offer's context, as the phase
+    // move does today; the answer sets a fresh one.
+    offer.answer([])
     const sent = draft
     const answer = await sendSave(id, loaded.revision, values, nameOf)
     saving.current = false
@@ -792,7 +801,7 @@ export default function ServerForm({
       // 26.16, 26.12: the save answers the instances that run a profile naming
       // this one (`running`): the bar offers a Restart for each, and an empty
       // list offers nothing. An answer with no ids keeps the words of today.
-      setRestart(answer.restart)
+      offer.answer(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
         answer.restart.length > 0
@@ -856,8 +865,21 @@ export default function ServerForm({
   const v = draft
   const d = doc.defaults
   const ended = phase === 'saved-restart' && runs.settled > restartAt
+  // 56 RO.2, RO.3: while the offer stands, its sentence names the instances
+  // still to restart, and goes empty once every one has (the Save bar's status
+  // then shows what a clean form shows, as 44a).
   const status =
-    phase === 'saving' ? phase : dirty ? 'unsaved' : ended ? 'idle' : phase
+    phase === 'saving'
+      ? phase
+      : dirty
+        ? 'unsaved'
+        : ended
+          ? 'idle'
+          : offer.ids.length > 0
+            ? offer.pending.length > 0
+              ? 'saved-restart-ids'
+              : 'idle'
+            : phase
   const shownBox = (b: Boxed, fallback: unknown) =>
     b.ticked ? shown(fallback) : b.text
   // The GPUs fieldset's values (27 R5.2 to R5.5): the probe's rows, then the
@@ -1320,20 +1342,24 @@ export default function ServerForm({
         deleteExpanded={pageDelete?.expanded}
         deleteHint={pageDelete?.reason}
         deleteReasonId={pageDelete?.reasonId}
-        restartNames={restart.map((one) => nameOf(one)).join(', ')}
+        restartNames={offer.pending.map((one) => nameOf(one)).join(', ')}
       >
         {phase.startsWith('saved') && (
           <NotConvergedBar rows={unfit} nameOf={nameOf} />
         )}
         {/* 16 17d.3a: the restart the save left to make, a row of the bar under
             its buttons, the bar being sticky so the offer stays in reach. An
-            edit answers it, as it answers the status line. */}
-        {phase === 'saved-restart-ids' && !dirty && (
+            edit answers it, as it answers the status line; 56 RO.5 keeps it
+            across an edit while it is mid-flight, and 56 RO.3 lets it leave
+            one paragraph once every instance has restarted. */}
+        {!dirty && offer.ids.length > 0 && (
           <RestartOffer
-            ids={restart}
+            ids={offer.ids}
+            sent={offer.sent}
             nameOf={nameOf}
             renewals={renewals}
             onChanged={onInstances}
+            onSent={offer.sentOne}
             onSignIn={(control) => {
               offerControl.current = control
               askSignIn.open()

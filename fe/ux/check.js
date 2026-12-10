@@ -514,6 +514,48 @@ const STATES = [
     ],
   },
   {
+    // Brief 56 RO.11 (the review's advice 1): the save of `default` answers two
+    // running instances, `default` and the one labelled with the 64-character
+    // LONG_LABEL of list=many, so the Save bar offers two Restarts, one of them
+    // with a name that has no break point: no sideways scroll at 320 px and at
+    // 200 % text, the sentence and the buttons breaking inside the bar.
+    name: 'server-profile-restart-offer-two',
+    set: 'session=admin&key=shown&list=many&unfitname=long&restart2=1',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
+    opens: [
+      { fill: '[id$="-ThreadsBatch-control"]', value: '2', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main .save-bar .restart-offer-buttons button >> nth=1',
+      },
+    ],
+  },
+  {
+    // Brief 56 RO.3, RO.11: the same offer with both Restarts clicked (the
+    // stub answers each with 204): the buttons are gone and the one paragraph
+    // that names both instances, the long label among them, wraps in the bar.
+    name: 'server-profile-restart-offer-cleared',
+    set: 'session=admin&key=shown&list=many&unfitname=long&restart2=1',
+    hash: '#/profiles/server/default',
+    expect: [{ selector: '#page-heading', text: 'default' }],
+    opens: [
+      { fill: '[id$="-ThreadsBatch-control"]', value: '2', then: 'main .save-bar' },
+      {
+        click: `main .save-bar button:has-text("${S['save-button']}")`,
+        then: 'main .save-bar .restart-offer-buttons button >> nth=1',
+      },
+      {
+        click: 'main .save-bar .restart-offer-buttons button',
+        then: 'main .save-bar .restart-offer p[role="status"]:not(:empty)',
+      },
+      {
+        click: 'main .save-bar .restart-offer-buttons button',
+        then: 'main .save-bar .restart-offer p[tabindex="-1"]',
+      },
+    ],
+  },
+  {
     // Brief 30 N1.3 (the state `overview-unfit`): an instance whose settings did
     // not apply has its tile's notice, after the engine line and before the
     // facts, with the triangle icon and the words.
@@ -2488,8 +2530,10 @@ const STATES = [
     expect: [
       { selector: '#page-heading', text: S['settings-network-title'] },
       { selector: 'main h2', count: 3 },
-      { selector: 'main dl.assets', count: 3 },
-      { selector: 'main dd .muted', text: S['settings-default'], count: 1 },
+      // 55 NS4c.2: the Gateway and the Instances sections are fields now; the
+      // Web UI keeps its value list, with no (default) mark.
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main fieldset', count: 2 },
       {
         selector: 'main p.intro',
         text: S['instance-address-local'],
@@ -2546,7 +2590,8 @@ const STATES = [
     hash: '#/settings/network',
     expect: [
       { selector: 'main h2', count: 3 },
-      { selector: 'main dl.assets', count: 2 },
+      { selector: 'main dl.assets', count: 1 },
+      { selector: 'main fieldset', count: 1 },
       { selector: 'main p', text: S['settings-gateway-not-installed'] },
     ],
   },
@@ -2561,7 +2606,87 @@ const STATES = [
       { selector: 'main h2', count: 3 },
       { selector: 'main .notice', count: 1 },
       { selector: 'main .notice svg.icon', count: 1 },
-      { selector: 'main dd.muted', text: S['about-version-unknown'] },
+      // 55 NS4c.2: the refused range is the field's text, its Notice inside
+      // the fieldset.
+      { selector: 'main fieldset .notice', count: 1 },
+      { selector: '#settings-range-control[value="23700-23620"]', count: 1 },
+    ],
+  },
+  {
+    name: 'settings-network-edit',
+    // 55 NS4c.2, NS4c.3: the two fields as loaded: the range at its default
+    // (box ticked, input disabled with the default), both Saves aria-disabled.
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/network',
+    expect: [
+      { selector: 'main fieldset', count: 2 },
+      { selector: '#settings-range-box:checked', count: 1 },
+      { selector: '#settings-range-control:disabled[value="23620-23699"]', count: 1 },
+      { selector: '#settings-gateway-box:not(:checked)', count: 1 },
+      { selector: 'main button[aria-disabled="true"][id$="-save"]', count: 2 },
+    ],
+  },
+  {
+    name: 'settings-network-gateway-saved',
+    // 55 NS4c.6: a running gateway saved on a new address: the status says
+    // it is restarting there.
+    set: 'session=admin&settings=gwactive&settingsput=ok',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 2 }],
+    opens: [
+      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="status"]:has-text("${S['settings-gateway-saved-restarting'].split('{0}')[0]}")` },
+    ],
+  },
+  {
+    name: 'settings-network-range-refused',
+    // 55 NS4c.7: a range holding the web UI's port: the refusal under the
+    // field, the input marked and focused.
+    set: 'session=admin&settings=ok&settingsput=hold',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 2 }],
+    opens: [
+      { click: '#settings-range-box', then: '#settings-range-control:enabled' },
+      { fill: '#settings-range-control', value: '23590-23610', then: '#settings-range-save:not([aria-disabled])' },
+      { click: '#settings-range-save', then: '#settings-range-error' },
+      { wait: '#settings-range-control[aria-invalid="true"]:focus' },
+    ],
+  },
+  {
+    name: 'settings-network-gateway-unavailable',
+    // 55 NS4c.7, NS4c.11: a long IPv6 address refused: the text wraps in the
+    // control column, no sideways scroll at 320 px.
+    set: 'session=admin&settings=ok&settingsput=unavailable',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 2 }],
+    opens: [
+      { fill: '#settings-gateway-control', value: '[fd12:3456:789a:1::abcd]:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-gateway-save', then: '#settings-gateway-error' },
+    ],
+  },
+  {
+    name: 'settings-network-clash',
+    // 55 NS4c.9: the gateway's line changed elsewhere: the clash line under
+    // the field with Use this value, the section's alert, the value kept.
+    set: 'session=admin&settings=ok&settingsput=conflict',
+    hash: '#/settings/network',
+    probe: 'clash-geometry',
+    expect: [{ selector: 'main fieldset', count: 2 }],
+    opens: [
+      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-gateway-save', then: '#settings-gateway-elsewhere' },
+      { wait: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['settings-rebased'].slice(0, 20)}")` },
+    ],
+  },
+  {
+    name: 'settings-network-save-alert',
+    // 55 NS4c.8: the manager did not answer the save: the section's alert.
+    set: 'session=admin&settings=ok&settingsput=down',
+    hash: '#/settings/network',
+    expect: [{ selector: 'main fieldset', count: 2 }],
+    opens: [
+      { fill: '#settings-gateway-control', value: '0.0.0.0:23610', then: '#settings-gateway-save:not([aria-disabled])' },
+      { click: '#settings-gateway-save', then: `fieldset:has(#settings-gateway-save) [role="alert"]:has-text("${S['api-client-unavailable'].slice(0, 20)}")` },
     ],
   },
   {
@@ -4260,7 +4385,7 @@ async function probed(page, state, width) {
  *  state for tags=long, the loading ones for load=session or load=slow and the
  *  node states for node=down or node=long, the blocks state for split=layer,
  *  the placement state for ot=1, the delete state for used=1, the in-use state
- *  for instuse=race, and a state that
+ *  for instuse=race, the two restart offer states for restart2=1, and a state that
  *  ran before them leaves none of them behind for the pages after it. A hash
  *  change does not reload the app, so every state starts from a blank page. */
 const CARDS_FORGOTTEN = new WeakSet()
@@ -4273,7 +4398,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none',
+    'list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

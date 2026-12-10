@@ -209,6 +209,11 @@ STATE = {
     # of check.js): `unfitname=long` names the one listed instance with the
     # 64-character LONG_LABEL, so the bar's notice has to break it at 320 px.
     "unfitname": "short",
+    # Brief 56 RO.11 (the state `server-profile-restart-offer-clears` of
+    # check.js): `restart2=1` answers the save of `default` with two running
+    # instances, `default` and MANY_ID (labelled LONG_LABEL with
+    # `unfitname=long`), and no row, so the bar offers two Restarts.
+    "restart2": "0",
     # Brief 26, 26.3, as the IP6a review reads it (the state
     # `instance-profiles-in-use` of check.js): `instuse=race` refuses the DELETE
     # of `coder`, the profile the list says no instance runs, with the bff's 409
@@ -243,7 +248,38 @@ STATE = {
     # noted), `gwactive` (a running gateway on a non-loopback address), `down`
     # (503) or `failed` (500).
     "settings": "ok",
+    # Brief 55 NS4c.12 (the states `settings-network-*` that save): PUT
+    # /api/settings/{setting} as `ok` (the value stored: the next read answers
+    # it), `hold` (422 engine-ports-hold-component), `unavailable` (422
+    # node-listen-unavailable with the sent value), `conflict` (409
+    # node-setting-changed, the stored gateway line becoming 0.0.0.0:23650) or
+    # `down` (503); `none` serves no write. Every /__set carrying it forgets
+    # the stored lines.
+    "settingsput": "none",
 }
+
+# The lines a PUT /api/settings stored (brief 55), over the read's shape.
+SETTINGS_STORED = {}
+# The default each row of GET /api/settings carries (55 NS4c.1).
+SETTINGS_DEFAULTS = {
+    "web.listen": "127.0.0.1:8590",
+    "gateway.listen": "127.0.0.1:23600",
+    "node.engine-ports": "23620-23699",
+    "node.models-dir": "/var/lib/private-ai/models",
+}
+
+
+def settings_read(body):
+    """The read's body with each row's default and the stored lines."""
+    out = json.loads(json.dumps(body))
+    for key, row in out["settings"].items():
+        row.setdefault("default", SETTINGS_DEFAULTS.get(key))
+        if key in SETTINGS_STORED:
+            value = SETTINGS_STORED[key]
+            row["value"] = value
+            row["effective"] = value if value is not None else row["default"]
+            row["reason"] = None
+    return out
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
 # long past the 300 ms the skeleton needs, and long past the axe run, so the
@@ -1144,6 +1180,8 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/__set":
             for k, v in parse_qs(url.query).items():
                 STATE[k] = v[0]
+                if k == "settingsput":
+                    SETTINGS_STORED.clear()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1170,15 +1208,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(503, {"key": "client-unavailable", "args": []})
             if mode == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
-            if mode == "nogateway":
-                return self.json(200, SETTINGS_NO_GATEWAY)
-            if mode == "refused":
-                return self.json(200, SETTINGS_REFUSED)
-            if mode == "modelsdir":
-                return self.json(200, SETTINGS_MODELS_DIR)
-            if mode == "gwactive":
-                return self.json(200, SETTINGS_GATEWAY_ACTIVE)
-            return self.json(200, SETTINGS)
+            shaped = {
+                "nogateway": SETTINGS_NO_GATEWAY,
+                "refused": SETTINGS_REFUSED,
+                "modelsdir": SETTINGS_MODELS_DIR,
+                "gwactive": SETTINGS_GATEWAY_ACTIVE,
+            }.get(mode, SETTINGS)
+            return self.json(200, settings_read(shaped))
         # The host and its GPUs (brief 13 and brief 18): only the node page
         # reads this one (18 AN.15), and `node=` sets its shape.
         if p == "/api/node":
@@ -1595,6 +1631,25 @@ class Handler(SimpleHTTPRequestHandler):
         # never sits in a socket nobody reads.
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        # Brief 55 NS4c.12: a save of the Network page, shaped by `settingsput=`.
+        if p.startswith("/api/settings/") and STATE["settingsput"] != "none":
+            setting = p[len("/api/settings/"):]
+            try:
+                sent = json.loads(body or b"{}").get("value", "")
+            except ValueError:
+                sent = ""
+            mode = STATE["settingsput"]
+            if mode == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if mode == "hold":
+                return self.json(422, {"key": "engine-ports-hold-component", "args": ["23590-23610", "private-ai-bff", "23601"], "field": setting})
+            if mode == "unavailable":
+                return self.json(422, {"key": "node-listen-unavailable", "args": [sent], "field": setting})
+            if mode == "conflict" and "gateway.listen" not in SETTINGS_STORED:
+                SETTINGS_STORED["gateway.listen"] = "0.0.0.0:23650"
+                return self.json(409, {"key": "node-setting-changed", "args": []})
+            SETTINGS_STORED[setting] = sent or None
+            return self.json(200, {})
         # Brief 41: a save that meets a change elsewhere (`conflict=1`).
         if STATE["conflict"] == "1" and (
             (p.startswith("/api/profiles/model/") and p.count("/") == 4)
@@ -1698,6 +1753,9 @@ class Handler(SimpleHTTPRequestHandler):
                         {"instance": MANY_ID, "key": "model-profile-over-memory", "args": [UNFIT_MODEL, MANY_ID, "2048", "1024"]},
                     ]
                     running = ["default"]
+                if STATE["restart2"] == "1":
+                    rows = []
+                    running = ["default", MANY_ID]
                 return self.json(
                     200, {"revision": SERVER_DOC["revision"], "running": running, "notConverged": rows}
                 )
@@ -1764,6 +1822,13 @@ class Handler(SimpleHTTPRequestHandler):
         # check.js): the list page creates a profile here, and the bff's reply
         # is 201 with the new id. The check opens the form and reads it; it
         # never presses Create, so the answer is a plain 201.
+        # Brief 56 (the state `server-profile-restart-offer-clears` of
+        # check.js): an instance's restart is sent, the bff's 204; the check
+        # starts nothing.
+        if p.startswith("/api/instances/") and p.endswith("/restart"):
+            self.send_response(204)
+            self.end_headers()
+            return
         if p == "/api/profiles/server":
             try:
                 sent = json.loads(body)

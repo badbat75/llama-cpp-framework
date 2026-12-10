@@ -970,8 +970,16 @@ function Page({
     return <NodePage onSignedOut={onSignedOut} host={host} />
   }
   if (route.page === 'settings-network') {
-    // The node's network settings, read at every arrival (brief 36, NS3.4).
-    return <SettingsNetwork onSignedOut={onSignedOut} />
+    // The node's network settings, read at every arrival (brief 36, NS3.4);
+    // the two sections that save report their unsaved changes and their
+    // sign-in dialog renews the session (brief 55).
+    return (
+      <SettingsNetwork
+        onSignedOut={onSignedOut}
+        onRenewed={onRenewed}
+        onDirty={onDirty}
+      />
+    )
   }
   if (route.page === 'settings-system') {
     // The node's models folder, read at every arrival (brief 36, NS3b.3).

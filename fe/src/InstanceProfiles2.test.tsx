@@ -598,10 +598,13 @@ test('26.12: the offer says its own lines: restart-offer-running with the name w
   ).toBe(en('restart-offer-running', 'default'))
   gate.resolve(reply(204))
   await flushTasks(6)
+  expect(offerButtons(main), 'the only button goes (56 RO.3)').toEqual([])
   expect(
-    text(statusOf(main, en('restart-offer-sent', 'default'))),
-    'the answer',
-  ).toBe(en('restart-offer-sent', 'default'))
+    within(main).getByText(en('restart-offer-sent', 'default'), {
+      selector: 'p',
+    }),
+    'the paragraph gives the answer (56 RO.3)',
+  ).toBeTruthy()
 })
 
 test('26.6: a 422 no-server-profile-named with field server says the file words in the section, marks the select aria-invalid, describes it by them, and moves the focus there once they are rendered', async () => {

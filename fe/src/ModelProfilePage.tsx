@@ -120,7 +120,7 @@ import {
 } from './modelProfileDelete.ts'
 import { useFieldErrors, type RefusalTable } from './refusal.ts'
 import { deleteRow } from './RowDelete.tsx'
-import { RestartOffer } from './RestartOffer.tsx'
+import { RestartOffer, useRestartOffer } from './RestartOffer.tsx'
 import { NotConvergedBar } from './NotConverged.tsx'
 import { reasonWords, type NotConvergedRow } from './unfit.ts'
 import { sendFailure, saveAnswer, type SaveAnswer } from './save.ts'
@@ -432,6 +432,10 @@ export default function ModelProfilePage({
   // line. The write keeps it in a ref too, for the outcome line that reads it.
   const [renamed, setRenamed] = useState<ModelRenamed | null>(null)
   const renamedNow = useRef<ModelRenamed | null>(null)
+  // The name the last rename took (56 RO.2): the outcome line names it, and
+  // the offer's context (56 RO.1, RO.2) keeps the ids its buttons sent.
+  const [renamedName, setRenamedName] = useState('')
+  const renamedOffer = useRestartOffer()
   // The sign-in of a rename's 401 or of its restart offer (28 V2d.5, 17d review D1).
   const [renameAsking, setRenameAsking] = useState(false)
   const renameOffer = useRef('model-profile-name')
@@ -622,22 +626,25 @@ export default function ModelProfilePage({
     outcomeOf: (trimmed, sent) => {
       if (!sent) return ''
       const answer = renamedNow.current
-      return answer !== null && answer.running.length > 0
-        ? t(
-            'model-profile-name-saved-restart',
-            trimmed,
-            answer.running.map((one) => nameOf(one)).join(', '),
-          )
-        : t('profile-name-saved', trimmed)
+      // 56 RO.2, RO.3: the outcome of a rename that left restarts is the
+      // page's own line, and it shrinks as the offer's buttons go and goes
+      // once every one has; the form commits none.
+      if (answer !== null && answer.running.length > 0) return ''
+      return t('profile-name-saved', trimmed)
     },
     write: async (trimmed) => {
       // The previous rename's answer goes at once, so a timed-out attempt
       // shows no restart offer of it (28 V2d S2).
       setRenamed(null)
       renamedNow.current = null
+      renamedOffer.answer([])
       const answer = await writeModelName(id, trimmed)
       if (typeof answer !== 'object' || !('running' in answer)) return answer
       renamedNow.current = answer
+      // 56 RO.2: a new offer starts with every id pending, and the outcome
+      // line names the name this rename took.
+      setRenamedName(trimmed)
+      renamedOffer.answer(answer.running)
       return 'saved'
     },
     failure: (result) => profileNameFailure('model', result),
@@ -701,8 +708,26 @@ export default function ModelProfilePage({
       </p>
       <PageHeading text={shown} actions={edit.pencil} />
       {edit.block}
-      {/* What a rename left to make (28 V2d.8): the instances that could not
-          take the new name, by name, then the restart offer. */}
+      {/* What a rename left to make (28 V2d.8): the instances that must
+          restart, the instances that could not take the new name by name, then
+          the restart offer. */}
+      {/* 56 RO.2, RO.3, RO.7: the outcome line is the page's own here, so it
+          shrinks to the instances the offer still holds, and goes once every
+          one has restarted (the form commits none: outcomeOf gives back ''
+          when instances run the model). It is always in the page, empty
+          until a sentence shows, so its words land in a region that was
+          already there (as the names-failed line below). */}
+      <p role="status">
+        {renamed !== null &&
+        renamed.running.length > 0 &&
+        renamedOffer.pending.length > 0
+          ? t(
+              'model-profile-name-saved-restart',
+              renamedName,
+              renamedOffer.pending.map((one) => nameOf(one)).join(', '),
+            )
+          : ''}
+      </p>
       {renamed !== null && renamed.notConverged.length > 0 && (
         <p role="status">
           {t(
@@ -711,12 +736,14 @@ export default function ModelProfilePage({
           )}
         </p>
       )}
-      {renamed !== null && renamed.running.length > 0 && (
+      {renamed !== null && renamedOffer.ids.length > 0 && (
         <RestartOffer
-          ids={renamed.running}
+          ids={renamedOffer.ids}
+          sent={renamedOffer.sent}
           nameOf={nameOf}
           renewals={signIns.kept}
           onChanged={onInstances}
+          onSent={renamedOffer.sentOne}
           onSignIn={(control) => {
             renameOffer.current = control
             setRenameAsking(true)
@@ -1216,8 +1243,9 @@ function Content({
   const [ngramBox, setNgramBox] = useState<Record<string, boolean>>({})
   const [clashes, setClashes] = useState<Record<string, string | null>>({})
   // The instances the last save left needing a restart (16 17d.4a): the offer
-  // of the Save bar names them, and the next edit or save takes it away.
-  const [restart, setRestart] = useState<string[]>([])
+  // of the Save bar names them, and the next edit or save takes it away; 56
+  // RO.1 keeps the ones its buttons sent out of it.
+  const offer = useRestartOffer()
   // The rows the last save left unapplied (30 N2.1): shown while the phase is
   // saved-unfit, so the next edit or save takes them away (N2.4).
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
@@ -1601,13 +1629,20 @@ function Content({
     setConfirming(true)
   }
 
+  // 56 RO.2, RO.3: while the offer stands, its sentence names the instances
+  // still to restart, and goes empty once every one has (the Save bar's status
+  // then shows what a clean form shows, as 44a).
   const status = rebasing
     ? 'rebasing'
     : phase === 'saving'
       ? 'saving'
       : dirty
         ? 'unsaved'
-        : phase
+        : offer.ids.length > 0
+          ? offer.pending.length > 0
+            ? 'saved-restart-ids'
+            : 'idle'
+          : phase
 
   /** 196: a jump button goes to the card whose title it carries: the card's
    * heading is the target, named by its id, so the page never moves the focus
@@ -1639,6 +1674,8 @@ function Content({
     // only: the bar's alert stays for the rest to read.
     fields.clear(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    // 56 RO.5: the edit answers the restart offer, unless it is mid-flight.
+    offer.edited()
   }
 
   /** Brief 51 (51.3): Remove of a held model-url or docker-repo. Sends
@@ -1648,6 +1685,8 @@ function Content({
    * (choice 3), and the combobox now reads the pending text. */
   function removeOther() {
     setOtherRemoved(true)
+    // 56 RO.5: the removal is an edit, and answers the restart offer.
+    offer.edited()
     document.getElementById(pickIds.file)?.focus()
   }
 
@@ -1658,6 +1697,7 @@ function Content({
     setNgramBox((p) => ({ ...p, [type]: next }))
     fields.clear(`spec-type:${type}`)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** A number field's box (156): the tick keeps the text the input held, and an
@@ -1675,6 +1715,7 @@ function Content({
     )
     fields.clear(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** What the user typed in a number field. The box is unticked, that being the
@@ -1683,6 +1724,7 @@ function Content({
     setBoxed((p) => ({ ...p, [key]: { ticked: false, text } }))
     fields.clear(key)
     setPhase((p) => (p === 'saving' ? p : 'idle'))
+    offer.edited()
   }
 
   /** The changed keys as the body of 133 spells them. A number field with its
@@ -2061,6 +2103,9 @@ function Content({
     setPhase('saving')
     alerts.setAlert(null)
     fields.set({})
+    // 56 RO.5: a new save clears the restart offer's context, as the phase
+    // move does today; the answer sets a fresh one.
+    offer.answer([])
     const answer = await sendModelProfileSave(
       doc.id,
       loaded.revision,
@@ -2086,7 +2131,7 @@ function Content({
       setBoxed((b) => (b === sentBoxed ? numberStates(next.values) : b))
       setClashes({})
       setNgramBox({})
-      setRestart(answer.restart)
+      offer.answer(answer.restart)
       setUnfit(answer.unfit)
       setPhase(
         answer.restart.length > 0
@@ -2372,6 +2417,8 @@ function Content({
       ctl.setPicked(savedModel)
     for (const p of pickers) p.reset()
     setPhase('idle')
+    // 56 RO.5: Discard answers the restart offer, as the phase move does.
+    offer.discarded()
   }
 
   return (
@@ -2742,20 +2789,24 @@ function Content({
           deleteReasonId={
             doc.name === null ? 'model-profile-names-status' : undefined
           }
-          restartNames={restart.map((id) => nameOf(id)).join(', ')}
+          restartNames={offer.pending.map((id) => nameOf(id)).join(', ')}
         >
           {/* 16 17d.4a: the restart the save left to make, a row of the bar
               under its buttons, the bar being sticky so the offer stays in
-              reach. An edit answers it, as it answers the status line. */}
+              reach. An edit answers it, as it answers the status line; 56
+              RO.5 keeps it across an edit while it is mid-flight, and 56 RO.3
+              lets it leave one paragraph once every instance has restarted. */}
           {phase.startsWith('saved') && (
             <NotConvergedBar rows={unfit} nameOf={nameOf} />
           )}
-          {phase === 'saved-restart-ids' && !dirty && (
+          {!dirty && offer.ids.length > 0 && (
             <RestartOffer
-              ids={restart}
+              ids={offer.ids}
+              sent={offer.sent}
               nameOf={nameOf}
               renewals={renewals}
               onChanged={onInstances}
+              onSent={offer.sentOne}
               onSignIn={(control) => {
                 offerControl.current = control
                 askSignIn.open()

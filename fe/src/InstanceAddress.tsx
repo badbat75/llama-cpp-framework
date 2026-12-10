@@ -8,11 +8,12 @@
 // refusal that names a field marks it and its text goes in the field's alert;
 // every other one goes in the section's alert, with a Sign in when the session
 // ended. The text is in strings/en_US.json.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { apiError, call, isRecord, sessionRevoked } from './api.ts'
 import { FieldError, Hint } from './Field.tsx'
 import { NotConvergedRows } from './NotConverged.tsx'
+import type { RunCounts } from './run.ts'
 import { useDirtyReport, useWarnOnLeave } from './SaveBar.tsx'
 import { t } from './strings.ts'
 import { rowsOf, type NotConvergedRow } from './unfit.ts'
@@ -128,6 +129,7 @@ export function InstanceAddress({
   fieldId,
   hostname,
   port,
+  runs,
   onSignIn,
   onSaved,
   onDirty,
@@ -140,6 +142,9 @@ export function InstanceAddress({
   hostname: string | null
   /** The record's port, 0 when it has none. */
   port: number
+  /** The page's head run actions (56 RO.14): the counters the restart line
+   * ends on. */
+  runs: RunCounts
   /** The alert's Sign in, opening the page's dialog for `controlId`. */
   onSignIn: (controlId: string) => void
   /** A save wrote: the page reads its instances list again. */
@@ -186,6 +191,16 @@ export function InstanceAddress({
   )
   // The rows the last save left unapplied (30 N2.7): gone with the next save.
   const [unfit, setUnfit] = useState<NotConvergedRow[]>([])
+  // The counters the last restart line was set with (56 RO.14): the line ends
+  // when the head's run actions move both past them, a run clicked after the
+  // line and answered 2xx. Null for the other lines, which no run ends.
+  const [restartAt, setRestartAt] = useState<RunCounts | null>(null)
+  // Read by the save's answer: the run counters when the answer arrives
+  // (56 RO.14); the click's closure would hold the ones of its render.
+  const runsNow = useRef(runs)
+  useEffect(() => {
+    runsNow.current = runs
+  })
   const hostId = `${fieldId}-host`
   const portId = `${fieldId}-port`
 
@@ -193,6 +208,15 @@ export function InstanceAddress({
     setErrors((prev) =>
       prev[field] === undefined ? prev : { ...prev, [field]: undefined },
     )
+
+  // 56 RO.14: a head run clicked after the restart line and answered 2xx ends
+  // it, both counters past the values the line was set with; a failed run
+  // moves only `started`, and a run already in flight when the write answered
+  // is counted in `restartAt`, so its answer ends nothing.
+  const ended =
+    restartAt !== null &&
+    runs.started > restartAt.started &&
+    runs.sent > restartAt.sent
 
   const save = async () => {
     if (busy) return
@@ -221,12 +245,21 @@ export function InstanceAddress({
       // (30 N3.5). A row for this instance: its settings did not apply, which
       // the words "listens on" would hide (30 N2.8).
       setUnfit(result.unfit.filter((row) => row.instance !== id))
+      const unfitHere = result.unfit.some((row) => row.instance === id)
+      const restart = !unfitHere && result.running.length > 0
       setStatus(
-        result.unfit.some((row) => row.instance === id)
+        unfitHere
           ? t('save-saved-unfit')
-          : result.running.length > 0
+          : restart
             ? t('instance-address-saved-restart', hostName, portNumber)
             : t('instance-address-saved', hostName, portNumber),
+      )
+      // 56 RO.14: the restart line is set with the counters as they are when
+      // the answer arrives; the other lines end on no run.
+      setRestartAt(
+        restart
+          ? { started: runsNow.current.started, sent: runsNow.current.sent }
+          : null,
       )
       onSaved()
     } else if (result.field !== null) {
@@ -316,7 +349,7 @@ export function InstanceAddress({
         {t('instance-address-save')}
       </button>
       <p role="status" className="instance-server-switch-status">
-        {status}
+        {ended ? '' : status}
       </p>
       <NotConvergedRows rows={unfit} nameOf={nameOf} />
       {alert !== null && (

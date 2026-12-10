@@ -1865,6 +1865,25 @@ fieldset {
   min-width: 0;
 }
 
+/* A section that saves (brief 55, NS4c.11): the Save button keeps the width
+   of its words at the control column's left edge, --space-2 above it (the
+   field grid's row gap joins it), none when the clash line's Use this value
+   button is the item above; the notes' intro and refusal lines take no block
+   margin of their own inside the grid. */
+fieldset.field > .section-save {
+  justify-self: start;
+  margin-top: var(--space-2);
+}
+
+fieldset.field > .field-elsewhere-use + .section-save {
+  margin-top: 0;
+}
+
+fieldset.field > p.intro,
+fieldset.field > .notice {
+  margin-block: 0;
+}
+
 /* The instance page's address link (23 A4.1, 24 A4b R5): a URL has no break
    point, so the link breaks inside the row at 320 px (1.4.10), and the row
    centers it on the 40 px Copy button beside it. */
@@ -3285,6 +3304,29 @@ html:has(.save-bar) {
 
 .save-messages p {
   margin: 0;
+}
+
+/* Brief 56 RO.11 (the designer's review, 2026-12-10): the restart offer sits
+   in the Save bar's message column, and a long unbroken instance name (one id
+   with no break point) scrolls the page sideways at 320 px (1.4.10): the
+   offer and its buttons shrink below their content (min-width 0, capped at
+   the bar) and their words break anywhere, as the bar's refusal does
+   (.save-alert). */
+.save-messages p,
+.restart-offer p {
+  overflow-wrap: anywhere;
+}
+
+.restart-offer {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.restart-offer-buttons button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 .save-status.saved {

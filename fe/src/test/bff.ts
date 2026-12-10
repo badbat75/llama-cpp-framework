@@ -1519,6 +1519,40 @@ export const EN: Record<string, string> = {
   'settings-address': 'Address',
   'settings-port-range': 'Port range',
   'settings-default': '(default)',
+  // Brief 55 (NS4c): the Gateway address and the Instances port range, saved on
+  // their own. The texts mirror en_US.json (the App strings test checks them).
+  'settings-gateway-save': 'Save address',
+  'settings-range-save': 'Save range',
+  'settings-error-empty': 'Enter a value, or tick default to use the default.',
+  'settings-gateway-saved-restarting':
+    'Saved: the gateway is restarting to listen on {0}.',
+  'settings-gateway-saved-stopped':
+    'Saved: the gateway is not running; it listens on {0} when it starts.',
+  'settings-gateway-restart-failed':
+    'Saved, but restarting the gateway failed. Its journal on the server says why (journalctl -u private-ai-gateway).',
+  'settings-range-saved': 'Saved: new instances take ports from {0}.',
+  'settings-rebased':
+    'Changed elsewhere: read again, your value kept. Save to write it over the new one.',
+  'settings-rebased-clean':
+    'This setting changed elsewhere to the value you had set: nothing left to save.',
+  'settings-rebase-failed':
+    'Not saved: this setting changed elsewhere after the page was read, and reading it again failed. Save again to retry.',
+  'api-node-port-in-engine-range':
+    "Port {0} is inside the instances' port range {1}. Pick a port outside it, or change the range under Instances.",
+  'api-node-listen-unavailable':
+    "Nothing can listen on {0} on the server: another program holds the port, or the IP address is not one of the server's. Pick another port, or 0.0.0.0 for every interface.",
+  'settings-range-invalid':
+    '{0} is not a port range. Write two ports from 1024 to 65535 joined by a dash, the first not above the second, such as 23620-23699.',
+  'api-engine-ports-hold-component':
+    'The range {0} holds port {2}, where {1} listens. Pick a range without it.',
+  'settings-holder-bff': 'the web UI',
+  'settings-holder-gateway': 'the gateway',
+  'settings-port-held-bff':
+    'The web UI listens on this port (Listen in the [Bff] section of bff.ini), and the gateway may not share it on any address. Pick another port.',
+  'settings-port-held-instance':
+    'The instance {0} listens on this port, and the gateway may not share it on any address. Pick another port.',
+  'api-gateway-not-installed':
+    'The gateway is not installed on this node any more, so it has no address to save.',
   // Brief 36 (NS3b): the System and Gateway pages, read only.
   'nav-settings-system': 'System',
   'nav-settings-gateway': 'Gateway',
@@ -2919,6 +2953,12 @@ export type BffOptions = {
    * the reply. Where it names none the route rejects as an unknown one does.
    */
   settings?: SettingsBody | Record<string, unknown> | Answer
+  /**
+   * PUT /api/settings/{setting} (brief 55 NS4c): the reply to every write, or a
+   * function of the request's init (its headers, its body by the call log).
+   * Where it names none the route rejects as an unknown one does.
+   */
+  settingsPut?: Answer
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
   /** POST /api/session: the reply. Default 200 `{"user":"alice"}`. */
@@ -3505,6 +3545,12 @@ export function fakeBff(options: BffOptions = {}) {
       if (typeof v === 'function' || v instanceof Response)
         return answer(v, init)
       return Promise.resolve(reply(200, v))
+    }
+    if (method === 'PUT' && /^\/api\/settings\/[^/]+$/.test(path)) {
+      const p = options.settingsPut
+      if (p === undefined)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      return answer(p, init)
     }
     if (route === 'GET /api/node/devices') {
       const d = options.devices
