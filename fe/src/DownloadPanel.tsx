@@ -27,6 +27,7 @@ import { focusHeading } from './ReadAgain.tsx'
 import { modelProfileHref } from './route.ts'
 import type { Session } from './session.ts'
 import SignIn from './SignIn.tsx'
+import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 
 /** One job of GET /api/downloads, as the bff answers it (api-contract.md). */
@@ -224,6 +225,18 @@ export default function DownloadPanel({
   const [asking, setAsking] = useState(false)
   /** The button a refused action's Sign in returns the focus to (48.19). */
   const refused = useRef<HTMLElement | null>(null)
+  // The stale-state line (brief 63 SL.10): the last good answer's moment and
+  // the line's showing. Every 2xx read of the jobs is a good answer, and so is
+  // the start's 202 (the effect on `signal.confirmed` below); a rejection or a
+  // status other than 2xx and 401 ages the line, but only while the panel
+  // polls, so a done, failed, cancelled or gone job (whose read is a good
+  // answer) empties the region and the reads an action makes afterwards do not
+  // fill it. A 401 stops the poll with download-poll-stopped, whose words win:
+  // the good answer empties the region and the sentence stays (decision 9).
+  const { stale, good: goodAnswer, failed: failedRead } = useStaleState()
+  // The poll runs: mirrored for the read below, the one callback of the poll
+  // and the actions' reads alike.
+  const pollingLive = useRef(false)
 
   /** The read of GET /api/downloads (the poll and the actions' read at once):
    *  a failed read keeps the panel as it was, silently (48.20); a 401 stops the
@@ -233,9 +246,19 @@ export default function DownloadPanel({
       .then((reply) => {
         if (sessionEnded(reply)) {
           setPollStopped(true)
+          // The 401's words win over the line (63 SL.10): the region stays,
+          // empty, beside download-poll-stopped.
+          goodAnswer()
           return
         }
-        if (!reply.ok) return
+        if (!reply.ok) {
+          // A failed read ages the line (63 SL.10) while the panel polls; one
+          // that lands after the panel has left the poll changes nothing.
+          if (pollingLive.current) failedRead()
+          return
+        }
+        // The good answer (63 SL.10): the moment the state on screen was read.
+        goodAnswer()
         // The read answers: the start the 202 showed is absorbed, and the
         // panel shows what the jobs say (brief 50, 50.1). The done/gone watch
         // of an earlier job goes at the same time, so the reads that follow
@@ -255,8 +278,12 @@ export default function DownloadPanel({
           ),
         )
       })
-      .catch(() => {})
-  }, [])
+      .catch(() => {
+        // A rejection ages the line as a failed status does (63 SL.10), and
+        // only while the panel polls.
+        if (pollingLive.current) failedRead()
+      })
+  }, [goodAnswer, failedRead])
 
   // The first read, when the list has loaded (section B).
   useEffect(() => {
@@ -268,6 +295,12 @@ export default function DownloadPanel({
   useEffect(() => {
     if (signal.count > 0) void read()
   }, [signal, read])
+
+  // The start a 202 offered (brief 50, 50.1): the 202 is the line's good
+  // answer (63 SL.10), the moment the starting panel's state was read.
+  useEffect(() => {
+    if (signal.confirmed > 0) goodAnswer()
+  }, [signal.confirmed, goodAnswer])
 
   const watch = pool.watch
   // The state the panel shows (brief 50, 50.1): the start a 202 offered shows
@@ -354,6 +387,11 @@ export default function DownloadPanel({
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [polling, read])
+
+  // The mirror the read's stale-state calls check (63 SL.10).
+  useEffect(() => {
+    pollingLive.current = polling
+  }, [polling])
 
   /** The answer of a Cancel or a Discard (48.19): the button active again, the
    *  alert in the panel's own place after the buttons, and the jobs read at
@@ -485,6 +523,7 @@ export default function DownloadPanel({
         <>
           <progress aria-labelledby={statusId} />
           <p>{t('download-progress-starting')}</p>
+          <StaleLine since={stale} />
           <button
             type="button"
             className="secondary"
@@ -516,6 +555,7 @@ export default function DownloadPanel({
           ) : (
             <p>{t('download-progress-starting')}</p>
           )}
+          <StaleLine since={stale} />
           <button
             type="button"
             className="secondary"
@@ -545,6 +585,9 @@ export default function DownloadPanel({
               )}
             </p>
           )}
+          {/* The region stays with the panel, empty: the 401's sentence above
+              says what the line would (63 SL.10). */}
+          <StaleLine since={stale} />
           <button
             type="button"
             className="secondary"
@@ -558,6 +601,7 @@ export default function DownloadPanel({
         (shown.job.state === 'cancelled' || shown.job.state === 'failed') && (
           <>
             {shown.job.state === 'failed' && <p>{t('download-failed-next')}</p>}
+            <StaleLine since={stale} />
             <button
               type="button"
               className="secondary"
@@ -578,8 +622,10 @@ export default function DownloadPanel({
               {t('download-open', shown.job.name)}
             </a>
           </p>
+          <StaleLine since={stale} />
         </>
       )}
+      {shown.kind === 'gone' && <StaleLine since={stale} />}
       {alert !== null && <p role="alert">{alert.text}</p>}
       {alert?.signIn && (
         <button

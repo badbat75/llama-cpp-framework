@@ -3063,6 +3063,69 @@ const STATES = [
     ],
   },
   {
+    name: 'instance-stale',
+    // 63 SL.8, SL.12: the instance page's first read of GET /api/instances
+    // answers, every later one is 503: the idle poll's read 15 s after it
+    // shows the line right after the state paragraph, the state kept.
+    set: 'session=admin&stale=on',
+    hash: '#/instances/default',
+    clock: true,
+    opens: [
+      { wait: '.instance-header p:has(+ div.stale-state[role="status"])' },
+      {
+        forward: 5000,
+        response: '/api/instances',
+        until: '.instance-header div.stale-state[role="status"] p.notice',
+        max: 6,
+      },
+      { wait: `.instance-header div.stale-state p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
+    ],
+    expect: [{ selector: '#page-heading', text: DEFAULT_NAME }],
+  },
+  {
+    name: 'downloads-stale',
+    // 63 SL.10, SL.12: the running job's first read answers, every later
+    // poll is 503: the 2 s poll's read 16 s after it shows the line after the
+    // figures and before Cancel, the bar kept.
+    set: 'session=admin&downloads=running&stale=on',
+    hash: '#/profiles/model',
+    clock: true,
+    opens: [
+      { wait: `main section.download-panel button:has-text("${S['download-cancel']}")` },
+      {
+        forward: 2000,
+        response: '/api/downloads',
+        until: 'section.download-panel div.stale-state[role="status"] p.notice',
+        max: 10,
+      },
+      { wait: `section.download-panel div.stale-state p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
+    ],
+    expect: [{ selector: 'main progress', message: 'the bar of the running job' }],
+  },
+  {
+    name: 'hf-wait-stale',
+    // 63 SL.11, SL.12: the pending flow's first read answers, every later
+    // poll is 503: the 5 s poll's read 15 s after it shows the line after the
+    // note and before Cancel, the code kept.
+    set: 'session=admin&node=ok&hf=pending&stale=on',
+    hash: '#/node',
+    clock: true,
+    opens: [
+      { wait: '.hf-wait p:has(+ div.stale-state[role="status"])' },
+      {
+        forward: 5000,
+        response: '/api/hf/account',
+        until: '.hf-wait div.stale-state[role="status"] p.notice',
+        max: 6,
+      },
+      { wait: `.hf-wait div.stale-state p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
+    ],
+    expect: [
+      { selector: 'h3', text: S['hf-wait-title'] },
+      { selector: 'main strong', text: 'ABCDEFGH-IJKLMNOP' },
+    ],
+  },
+  {
     name: 'settings-gateway-active',
     // 58 GS.2, GS.9: on and running on a non-loopback address: the Switch
     // checked, the network line in place of the loopback note.

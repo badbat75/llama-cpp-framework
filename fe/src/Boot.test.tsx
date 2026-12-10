@@ -161,8 +161,10 @@ function button(main: HTMLElement, key: string): HTMLButtonElement {
   return within(main).getByRole('button', { name: en(key) })
 }
 
-/** The run status: the header's status outside Start at boot and outside the
- * Instance tags field (brief 15, section 3: its Action feedback is its own). */
+/** The run status: the header's status outside Start at boot, outside the
+ * Instance tags field (brief 15, section 3: its Action feedback is its own)
+ * and outside the stale-state region (amended by 63 SL.8: that region is a
+ * status too). */
 function runStatus(main: HTMLElement): HTMLElement {
   const h2 = serverTitle(main)
   const boot = within(main).queryByRole('group', { name: en('boot-label') })
@@ -175,7 +177,8 @@ function runStatus(main: HTMLElement): HTMLElement {
       (s) =>
         before(s, h2) &&
         !(boot?.contains(s) ?? false) &&
-        !(tags !== null && before(tags, s) && before(s, h2)),
+        !(tags !== null && before(tags, s) && before(s, h2)) &&
+        s.closest('.stale-state') === null,
     )
   expect(all, 'one run status').toHaveLength(1)
   return all[0]!

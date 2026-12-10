@@ -24,6 +24,7 @@ import { Icon } from './Icon.tsx'
 import { textIn } from './node.ts'
 import { RowConfirm } from './RowDelete.tsx'
 import type { SignedOut } from './session.ts'
+import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 
 const STATES = ['ok', 'refresh-failed', 'expired', 'none'] as const
@@ -339,10 +340,12 @@ function Countdown({
   )
 }
 
-/** The Waiting panel (E2.2): the three steps, the time left, the note and
- * Cancel. The code is text, selectable, and copied on request (E2.5). */
+/** The Waiting panel (E2.2): the three steps, the time left, the note, the
+ * stale-state region (brief 63 SL.11) and Cancel. The code is text,
+ * selectable, and copied on request (E2.5). */
 function WaitPanel({
   flow,
+  stale,
   cancelling,
   titleRef,
   onCancel,
@@ -350,6 +353,7 @@ function WaitPanel({
   onLastMinute,
 }: {
   flow: PendingFlow
+  stale: Date | null
   cancelling: boolean
   titleRef: RefObject<HTMLHeadingElement | null>
   onCancel: () => void
@@ -415,6 +419,9 @@ function WaitPanel({
         onLastMinute={onLastMinute}
       />
       <p className="muted">{t('hf-wait-note')}</p>
+      {/* The stale-state region (brief 63 SL.11): always in the panel while it
+          shows, empty while the state is fresh (4.1.3). */}
+      <StaleLine since={stale} />
       <div className="hf-actions">
         <button
           type="button"
@@ -450,6 +457,13 @@ export default function HfAccount({
   const [refusal, setRefusal] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  // The stale-state line of the Waiting panel (brief 63 SL.11): the last good
+  // answer's moment and the line's showing. The Connect answer that opened the
+  // panel and every read the page shows (`settle`'s ok) are good answers; a
+  // failed read ages the line. The guards `settle` runs first drop what the
+  // page no longer shows, so a sign-out, a Cancel or a read a newer press
+  // overtook call nothing; the line leaves with the panel either way.
+  const { stale, good: goodAnswer, failed: failedRead } = useStaleState()
   const mounted = useRef(true)
   // The number of the newest read sent: an answer to an older one is dropped.
   const latest = useRef(0)
@@ -522,6 +536,9 @@ export default function HfAccount({
       }
       if (n !== latest.current) return null
       if (out.kind === 'ok') {
+        // The good answer (63 SL.11): the moment the state on screen was read;
+        // the line clears with it.
+        goodAnswer()
         const { account } = out
         const before = shown.current
         if (before?.state === 'none' && account.state !== 'none') setSaid('')
@@ -587,12 +604,15 @@ export default function HfAccount({
         show(account, note)
         return account
       }
+      // A failed read ages the line (63 SL.11); the guards above have already
+      // dropped the answers the page no longer shows.
+      failedRead()
       setView((v) =>
         v.kind === 'shown' ? v : { kind: 'failed', key: out.key },
       )
       return null
     },
-    [onSignedOut, show],
+    [onSignedOut, show, goodAnswer, failedRead],
   )
 
   /** Sends a read, the newest one; resolves to the account it shows. */
@@ -748,6 +768,9 @@ export default function HfAccount({
       const flow = reply.ok ? (flowOf(reply.body)?.flow ?? null) : null
       const cur = shown.current
       if (flow?.kind === 'pending' && cur !== null) {
+        // The 202 that opened the panel is the line's good answer (63 SL.11),
+        // so a new Connect starts with an empty region.
+        goodAnswer()
         setAsking(false)
         setRefusal(null)
         focusNext.current = 'panel'
@@ -885,6 +908,7 @@ export default function HfAccount({
           {own !== null && (
             <WaitPanel
               flow={own}
+              stale={stale}
               cancelling={cancelling}
               titleRef={panelTitle}
               onCancel={() => void abandon()}

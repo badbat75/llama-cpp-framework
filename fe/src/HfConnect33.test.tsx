@@ -196,9 +196,11 @@ function cancelOf(s: HTMLElement): HTMLElement {
   return within(panelOf(s)).getByRole('button', { name: en('hf-cancel') })
 }
 
-/** The section's status line (the one live region, E1.2). */
+/** The section's status line (the one live region, E1.2). (amended by 63 SL.11:
+ * the Waiting panel's stale-state region is a role=status too, so the line is
+ * found by its class.) */
 function statusOf(s: HTMLElement): HTMLElement {
-  return within(s).getByRole('status')
+  return s.querySelector<HTMLElement>('p.boot-status') as HTMLElement
 }
 
 // ── 33 E2.1: the connect, its press, its refusal ──────────────────────────

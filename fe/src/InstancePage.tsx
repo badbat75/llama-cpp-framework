@@ -58,6 +58,7 @@ import type { Runs } from './ServerForm.tsx'
 import type { Session, SignedOut } from './session.ts'
 import SignIn from './SignIn.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
+import { StaleLine, useStaleState } from './StaleState.tsx'
 import { t } from './strings.ts'
 
 /** The idle poll's wait after an answer, the action poll's, and the limit of
@@ -162,6 +163,13 @@ export default function InstancePage({
   const dirty = useRef(false)
   const parts = useRef({ tags: false, address: false })
 
+  // The stale-state line (brief 63 SL2): the last good answer's moment and
+  // the line's showing. The page's reads of the list feed it: an answer that
+  // names the instance is the good answer, any other a failed read; a run
+  // verb's 2xx is not a read and does not settle the line (SL.9), and the
+  // first read's sign-out takes the line with the page (09 S1b.1).
+  const { stale, good: goodAnswer, failed: failedRead } = useStaleState()
+
   useEffect(() => {
     let live = true
     store.read().then((a) => {
@@ -177,14 +185,22 @@ export default function InstancePage({
       }
       setAnswer(a)
       const found = findInstance(a, id)
-      if (found === undefined) return
+      if (found === undefined) {
+        // A read that does not name the instance is a failed read for the
+        // line, as the polls' are below (63 SL.8).
+        failedRead()
+        return
+      }
+      // The good answer (63 SL.8): the last good answer the line names is
+      // this moment, and the line clears with it.
+      goodAnswer()
       setInstance(found)
       setNext({ delay: IDLE_MS, run: null })
     })
     return () => {
       live = false
     }
-  }, [store, id, onSignedOut])
+  }, [store, id, onSignedOut, goodAnswer, failedRead])
 
   // The polls (41b, 41c): one timer, then one read; a new `next` (or null at
   // a click) cancels the timers and ignores a read still in flight. An action
@@ -212,7 +228,15 @@ export default function InstancePage({
       reading.then((a) => {
         if (!live) return
         const found = findInstance(a, id)
-        if (found !== undefined) setInstance(found)
+        // The stale-state line (63 SL.8): a read that names the instance is
+        // the good answer, any other answer a failed read; the run verb's own
+        // 2xx is not a read and does not settle the line (SL.9).
+        if (found !== undefined) {
+          setInstance(found)
+          goodAnswer()
+        } else {
+          failedRead()
+        }
         if (run === null) {
           setNext({ delay: IDLE_MS, run: null })
           return
@@ -235,7 +259,7 @@ export default function InstancePage({
       clearTimeout(timer)
       clearTimeout(ending)
     }
-  }, [next, store, id])
+  }, [next, store, id, goodAnswer, failedRead])
 
   /** The page is dirty while its tags (12 T1.13) or its address (30 N1.8) are,
    * and the app hears about it only when that changes. Each field arms the
@@ -448,6 +472,10 @@ export default function InstancePage({
                 <StateShape state={instance.state} />
                 {t('instance-state', stateLabel(instance.state))}
               </p>
+              {/* The stale-state region (brief 63 SL2): always in the page,
+                  empty while the state is fresh (4.1.3), right after the
+                  state it qualifies (decision 4). */}
+              <StaleLine since={stale} />
               {instance.unfit && (
                 <p className="notice">
                   <Icon name="triangle-alert" />

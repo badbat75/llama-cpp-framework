@@ -126,9 +126,10 @@ async function panelOf(main: HTMLElement): Promise<HTMLElement> {
   return panel as HTMLElement
 }
 
-/** The panel's status paragraph (`role="status"`). */
+/** The panel's status paragraph (`role="status"`). (amended by 63 SL.10: the
+ * stale-state region is a role=status too, so the paragraph is found by its tag.) */
 function statusOf(panel: HTMLElement): HTMLElement {
-  return within(panel).getByRole('status')
+  return panel.querySelector<HTMLElement>('p[role="status"]') as HTMLElement
 }
 
 /** The panel's figures line: the one paragraph with " of " that is not the status. */

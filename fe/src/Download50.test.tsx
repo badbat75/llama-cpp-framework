@@ -156,7 +156,8 @@ test('50.1: on the 202 the panel shows its heading, the running status with the 
     name: en('downloads-title'),
   })
   const panel = heading.closest('section') as HTMLElement
-  const status = within(panel).getByRole('status')
+  // (amended by 63 SL.10: the stale-state region is a role=status too)
+  const status = panel.querySelector<HTMLElement>('p[role="status"]')!
   expect(status.textContent, 'the running status').toBe(
     en('download-running', NAME, HF_REPO),
   )

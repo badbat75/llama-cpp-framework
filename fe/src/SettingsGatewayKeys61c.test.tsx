@@ -281,3 +281,7 @@ test('61 GK.17: .gateway-key-text keeps min-width: 0 and overflow-wrap: anywhere
   expect(prop(body, 'min-width')).toBe('0')
   expect(prop(body, 'overflow-wrap')).toBe('anywhere')
 })
+
+test('61 GK.18: .gateway-key-text has margin-block-end: var(--space-3)', () => {
+  expect(prop(keyTextRule().body, 'margin-block-end')).toBe('var(--space-3)')
+})

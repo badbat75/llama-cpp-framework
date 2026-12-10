@@ -217,12 +217,19 @@ function inTags(main: HTMLElement, el: HTMLElement): boolean {
 }
 
 /** The run status: the one status line of the header (before the Server h2),
- * outside Start at boot and outside the Instance tags field. */
+ * outside Start at boot, outside the Instance tags field and outside the
+ * stale-state region (amended by 63 SL.8: that region is a status too). */
 function runStatus(main: HTMLElement): HTMLElement {
   const h2 = serverTitle(main)
   const all = within(main)
     .getAllByRole('status')
-    .filter((s) => before(s, h2) && !inBoot(main, s) && !inTags(main, s))
+    .filter(
+      (s) =>
+        before(s, h2) &&
+        !inBoot(main, s) &&
+        !inTags(main, s) &&
+        s.closest('.stale-state') === null,
+    )
   expect(all, 'one run status in the header').toHaveLength(1)
   return all[0]!
 }

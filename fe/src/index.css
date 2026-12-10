@@ -2549,6 +2549,7 @@ input[role='switch'][aria-disabled='true']::before {
   border: var(--border-w) solid var(--control);
   border-radius: var(--radius);
   padding: var(--space-2);
+  margin-block-end: var(--space-3);
 }
 
 /* The one-time panel's first heading (brief 61 GK.11, amended by GK.14):
