@@ -361,7 +361,10 @@ fn ns6a_12_the_probe_child_drops_privileges_in_pre_exec_with_a_cleared_environme
 fn ns6a_12b_the_probe_file_is_nofollow_and_the_child_is_bounded_at_five_seconds_then_killed() {
     let text = probe_text();
     assert!(text.contains("create_new(true)"), "NS6a 12b: O_EXCL");
-    assert!(text.contains("O_NOFOLLOW"), "NS6a 12b: O_NOFOLLOW");
+    assert!(
+        text.contains("custom_flags(OFlag::O_NOFOLLOW"),
+        "NS6a 12b: the probe file is opened with O_NOFOLLOW (the code form, not a doc comment)"
+    );
     let bound = text
         .lines()
         .find(|l| l.contains("const PROBE_BOUND"))
@@ -369,6 +372,10 @@ fn ns6a_12b_the_probe_file_is_nofollow_and_the_child_is_bounded_at_five_seconds_
     assert!(
         bound.contains("from_secs(5)"),
         "NS6a 12b: the bound is 5 s: {bound}"
+    );
+    assert!(
+        text.contains("elapsed() < PROBE_BOUND"),
+        "NS6a 12b: the wait loop stops at PROBE_BOUND (the code form, not a doc comment)"
     );
     assert!(
         text.contains("child.kill()"),
@@ -385,9 +392,17 @@ fn ns6a_12b_the_probe_file_is_nofollow_and_the_child_is_bounded_at_five_seconds_
 #[cfg(unix)]
 #[test]
 fn ns6a_12c_the_probe_child_is_not_waited_on_without_a_bound_after_the_kill() {
+    let text = probe_text();
     assert!(
-        !probe_text().contains("child.wait()"),
+        !text.contains("child.wait()"),
         "NS6a 12c: a bare child.wait() after child.kill() is unbounded: bound the wait (try_wait) or do not wait"
+    );
+    let kill = text
+        .find("child.kill()")
+        .expect("NS6a 12c: the child is killed past the bound");
+    assert!(
+        text[kill..].contains("child.try_wait()"),
+        "NS6a 12c: after child.kill() the child is reaped only through a bounded child.try_wait()"
     );
 }
 
