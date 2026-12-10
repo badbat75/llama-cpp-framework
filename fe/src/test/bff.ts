@@ -3065,8 +3065,17 @@ export type BffOptions = {
    * with the arrival unit: the `gateway` of `settings` when that is a body, else
    * the default body's (installed, off, inactive), so a long-running fake keeps
    * working and its page sees no change.
+   * The first read of the fake is the nav's (brief 62 GE.1, sent at sign-in,
+   * never by a page): it takes `navGateway`, not this option, so the polls a
+   * test counts start at its first poll.
    */
   gatewayEnabled?: Answer
+  /**
+   * GET /api/gateway/enabled, the nav's one read of the session (brief 62
+   * GE.1): the reply to the first read of the fake, or a function of its init.
+   * Where it names none the first read answers the arrival unit as above.
+   */
+  navGateway?: Answer
   /**
    * GET /api/gateway/keys (brief 61 GK.2, 61a): the reply to every read, or a
    * function of the request's init. Where it names none the route rejects as an
@@ -3607,6 +3616,8 @@ export function fakeBff(options: BffOptions = {}) {
   }
   // What GET /api/instances answers from now on (setInstances changes it).
   let instances = options.instances
+  // The reads of GET /api/gateway/enabled so far (brief 62 GE.1).
+  let gatewayReads = 0
   const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
     const url =
       input instanceof Request
@@ -3673,7 +3684,9 @@ export function fakeBff(options: BffOptions = {}) {
       return Promise.resolve(reply(200, v))
     }
     if (route === 'GET /api/gateway/enabled') {
-      const g = options.gatewayEnabled
+      gatewayReads += 1
+      // The first read is the nav's (62 GE.1): `navGateway` answers it.
+      const g = gatewayReads === 1 ? options.navGateway : options.gatewayEnabled
       if (g === undefined) {
         const s = options.settings
         const unit =

@@ -41,7 +41,7 @@ const menuButton = (): HTMLElement =>
 const expanded = (button: HTMLElement): string | null =>
   button.getAttribute('aria-expanded')
 
-test('H5b.7: one nav landmark named Main, each group named by a .nav-label above it, the links in the reading order', async () => {
+test('H5b.7: one nav landmark named Main, each group named by a .nav-label above it, the links in the reading order (amended by 62 GE.2)', async () => {
   fakeBff()
   render(<App />)
   const nav = await navOf()
@@ -89,6 +89,8 @@ test('H5b.7: one nav landmark named Main, each group named by a .nav-label above
     named,
     'the groups are named in the order they read: Nodes, then Profiles (brief 20 20 N.3; the host label is inside the Nodes list, so this walk does not see it)',
   ).toEqual([EN['nav-nodes'], EN['nav-profiles'], EN['nav-settings']])
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: EN['nav-settings-gateway'] })
   const links = navLinks(nav)
   expect(
     links.map((a) => a.textContent),

@@ -482,7 +482,7 @@ test('2a.1: signed out there is no nav, so no Model profiles link', async () => 
   expect(screen.queryByRole('navigation', { name: en('nav-label') })).toBeNull()
 })
 
-test('2a.1: signed in, the nav holds Overview, the instance links, then Model profiles to #/profiles/model, outside the host list', async () => {
+test('2a.1: signed in, the nav holds Overview, the instance links, then Model profiles to #/profiles/model, outside the host list (amended by 62 GE.2)', async () => {
   startAt('#/')
   open()
   // 09 S1a.3: the nav comes with the session.
@@ -492,6 +492,8 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
     name: en('nav-model-profiles'),
   })
   expect(models.getAttribute('href')).toBe('#/profiles/model')
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinksIn(n)).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
@@ -512,7 +514,7 @@ test('2a.1: signed in, the nav holds Overview, the instance links, then Model pr
   expect(before(list, models)).toBe(true)
 })
 
-test('2a.1: a failed instances read leaves out the instance links, not Model profiles', async () => {
+test('2a.1: a failed instances read leaves out the instance links, not Model profiles (amended by 62 GE.2)', async () => {
   startAt('#/')
   open({ instances: () => reply(503, { key: 'client-unavailable', args: [] }) })
   await screen.findByText(en('instances-manager-unavailable'))
@@ -522,6 +524,8 @@ test('2a.1: a failed instances read leaves out the instance links, not Model pro
     // 20 N.6: the group and its labels stay, the links are what is missing.
     'no instance link',
   ).toBeNull()
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
@@ -752,7 +756,7 @@ test('2a.18: leaving #/profiles/model and coming back reads the model profiles a
 
 // ── Keyboard and screen reader (20, 21) ─────────────────────────────────
 
-test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner, nav (Overview, instances, Model profiles), the filter field, the two header sort buttons, then each row link and minus', async () => {
+test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner, nav (Overview, instances, Model profiles), the filter field, the two header sort buttons, then each row link and minus (amended by 62 GE.2)', async () => {
   // 2c.53 replaces 2a.20: the administrator's switches follow the filter.
   // 2d.60 puts each row's link before its switch.
   // U17c puts the sortable headers' buttons after the field, in the table's head.
@@ -761,6 +765,8 @@ test('2a.20, 2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1: Tab goes skip link, banner,
   const { main } = open()
   await table(main)
   await within(nav()).findByRole('list', { name: en('nav-this-node') })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(tabbable().map(nameOf)).toEqual([
     en('skip-to-content'),
     en('app-name'),

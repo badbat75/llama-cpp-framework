@@ -449,7 +449,7 @@ test('13 N.4: before the answer the label is "This node" (20 N.4), and the same 
   ).toBe(VERSION_HOST.name)
 })
 
-test('20 N.6: no instances to show, the Nodes label, the host label and the Node info entry stay, no instance link', async () => {
+test('20 N.6: no instances to show, the Nodes label, the host label and the Node info entry stay, no instance link (amended by 62 GE.2)', async () => {
   // `open` waits for an instance link, and there is none here: the nav arrives
   // with the session, and the Overview with its own read.
   fakeBff({ version: VERSION_HOST, instances: [] })
@@ -471,6 +471,8 @@ test('20 N.6: no instances to show, the Nodes label, the host label and the Node
     within(nav).queryByRole('link', { name: 'default' }),
     'no instance link',
   ).toBeNull()
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     navLinks(nav).map((a) => a.textContent?.trim()),
     'Overview, Node info (alone in the host list), the model profiles, About',
@@ -590,7 +592,7 @@ test('13 N.6: signed out at #/about there is no nav, so no About entry', async (
 
 // ── 13 N.11: the order, and the menu ────────────────────────────────────────
 
-test('13 N.11: at #/about the Tab path is the shell and its links with About last, and the page adds only the two links of its License and Source code rows (24 LIC2)', async () => {
+test('13 N.11: at #/about the Tab path is the shell and its links with About last, and the page adds only the two links of its License and Source code rows (24 LIC2) (amended by 62 GE.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   navigate('#/about')
   const h1 = await screen.findByRole('heading', {
@@ -601,6 +603,8 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
   // The About rows arrive after the h1: the Tab path is read once they are there.
   await screen.findByRole('link', { name: en('about-license-name') })
   await screen.findByRole('link', { name: en('about-source-link') })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     tabbable().map(nameOf),
     'the shell order, About the last stop (20 N.10: Node info follows the instances, Model profiles after it)',
@@ -640,7 +644,7 @@ test('13 N.11: at #/about the Tab path is the shell and its links with About las
   ).toBe(false)
 })
 
-test('13 N.11: the Menu button opens the nav, its links read in the same order with About last, and a click on About closes it', async () => {
+test('13 N.11: the Menu button opens the nav, its links read in the same order with About last, and a click on About closes it (amended by 62 GE.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST })
   const button = menuButton()
   expect(button.getAttribute('aria-expanded'), 'closed at first').toBe('false')
@@ -652,6 +656,8 @@ test('13 N.11: the Menu button opens the nav, its links read in the same order w
     nav.classList.contains('open'),
     'the region carries the open class',
   ).toBe(true)
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     navLinks(nav).map((a) => a.textContent?.trim()),
     'the same links, in the same order, About last (20 N.10)',

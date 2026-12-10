@@ -335,7 +335,7 @@ async function waitForLinks() {
   return profileLinks()
 }
 
-test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overview, the instances, Node info, Server profiles, Model profiles, About', async () => {
+test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overview, the instances, Node info, Server profiles, Model profiles, About (amended by 62 GE.2)', async () => {
   const { main } = open({ serverProfiles: ROWS })
   await within(main).findByRole('heading', {
     level: 1,
@@ -344,6 +344,8 @@ test('16 17a.2: at 1280 px with two instances the Tab path is the shell, Overvie
   // The nav's instances land when the shell's list read answers, a moment
   // after the page heading: settle the nav before taking the Tab path.
   await within(nav()).findByRole('link', { name: 'coder' })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     tabbableNames().slice(0, 16),
     'the shell in 20 N.10 order with Server profiles added before Model profiles',

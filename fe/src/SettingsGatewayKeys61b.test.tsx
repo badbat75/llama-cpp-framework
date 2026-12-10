@@ -244,8 +244,16 @@ const keyTextOf = (main: HTMLElement): HTMLElement | null =>
 const statusOfPanel = (main: HTMLElement): string =>
   main.querySelector('p#gateway-key-copy-status')?.textContent?.trim() ?? ''
 
-const pollsOf = (bff: { to: (m: string, p: string) => unknown[] }) =>
-  bff.to('GET', POLL).length
+// 62 GE.1: the session's one read of the gateway is the nav's, sent on
+// arrival, so the polls are the reads after it.
+const pollsOf = (bff: { to: (m: string, p: string) => unknown[] }) => {
+  const reads = bff.to('GET', POLL).length
+  expect(
+    reads,
+    'the nav read of the gateway came first',
+  ).toBeGreaterThanOrEqual(1)
+  return reads - 1
+}
 
 const keyReadsOf = (bff: { to: (m: string, p: string) => unknown[] }) =>
   bff.to('GET', KEYS_PATH).length
@@ -608,7 +616,7 @@ test('61 GK.11: while the panel shows the + is aria-disabled and pressing it ope
   expect(keyTextOf(main)?.textContent).toBe(SECRET)
 })
 
-test('61 GK.11: while the panel shows the 5 s poll sends no read, however long it shows', async () => {
+test('61 GK.11: while the panel shows the 5 s poll sends no read, however long it shows (amended by 62 GE.1)', async () => {
   const { bff, main } = await listedOnFakeClock({
     gatewayKeyCreate: () => reply(201, CREATED),
   })
@@ -779,7 +787,7 @@ test('61 GK.13: Done makes the + active, collapsed, with the focus on it, and re
   expect(keyReadsOf(bff), 'one read at arrival and one after Done').toBe(2)
 })
 
-test('61 GK.13: the poll resumes 5 s after Done: no read at 4 999 ms, one at 5 000 ms', async () => {
+test('61 GK.13: the poll resumes 5 s after Done: no read at 4 999 ms, one at 5 000 ms (amended by 62 GE.1)', async () => {
   const { bff, main } = await listedOnFakeClock({
     gatewayKeyCreate: () => reply(201, CREATED),
   })
@@ -805,7 +813,7 @@ test('61 GK.13: the poll resumes 5 s after Done: no read at 4 999 ms, one at 5 0
   expect(pollsOf(bff), 'at 5 000 ms after Done').toBe(1)
 })
 
-test('61 GK.11: a Switch write while the panel shows does not resume the poll: no read at 15 s with the key on screen', async () => {
+test('61 GK.11: a Switch write while the panel shows does not resume the poll: no read at 15 s with the key on screen (amended by 62 GE.1)', async () => {
   const { bff, main } = await listedOnFakeClock({
     gatewayKeyCreate: () => reply(201, CREATED),
     gatewayPut: () =>
@@ -827,7 +835,7 @@ test('61 GK.11: a Switch write while the panel shows does not resume the poll: n
   expect(pollsOf(bff), 'no poll read at 15 s with the key on screen').toBe(0)
 })
 
-test('61 GK.11 (guard, green today): while a create is in flight the poll sends no read at 15 s', async () => {
+test('61 GK.11 (guard, green today): while a create is in flight the poll sends no read at 15 s (amended by 62 GE.1)', async () => {
   const { bff, main } = await listedOnFakeClock({
     gatewayKeyCreate: () => new Promise<Response>(() => {}),
   })
@@ -840,7 +848,7 @@ test('61 GK.11 (guard, green today): while a create is in flight the poll sends 
   expect(pollsOf(bff)).toBe(0)
 })
 
-test('61 GK.11 (guard, green today): after a failed create the poll resumes 5 s later: none at 4 999 ms, one at 5 000 ms', async () => {
+test('61 GK.11 (guard, green today): after a failed create the poll resumes 5 s later: none at 4 999 ms, one at 5 000 ms (amended by 62 GE.1)', async () => {
   const { bff, main } = await listedOnFakeClock({
     gatewayKeyCreate: () => reply(409, { key: 'api-keys-full', args: ['64'] }),
   })

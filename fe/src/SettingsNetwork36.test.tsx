@@ -214,7 +214,7 @@ test('36 NS3.3: a click on the Network link closes the open menu', async () => {
 
 // ── NS3.4: one read ─────────────────────────────────────────────────────
 
-test('36 NS3.4: each arrival sends exactly one GET /api/settings and nothing else of the page; staying sends no more; coming back sends one more', async () => {
+test('36 NS3.4: each arrival sends exactly one GET /api/settings and nothing else of the page; staying sends no more; coming back sends one more (amended by 62 GE.1)', async () => {
   const { bff, main } = await loaded()
   await quiet(bff)
   expect(bff.to('GET', GET), 'one read').toHaveLength(1)
@@ -223,10 +223,12 @@ test('36 NS3.4: each arrival sends exactly one GET /api/settings and nothing els
       c.path.startsWith('/api/') &&
       !/^\/api\/(session|version|node|instances|profiles\/names)/.test(c.path),
   )
+  // 62 GE.1: the nav's one read of the gateway is one of the session's fetches;
+  // the order of the two is not pinned.
   expect(
-    pageCalls.map((c) => `${c.method} ${c.path}`),
-    'the page sends nothing else',
-  ).toEqual([`GET ${GET}`])
+    pageCalls.map((c) => `${c.method} ${c.path}`).sort(),
+    'the page sends nothing else but the nav read of the gateway',
+  ).toEqual([`GET ${GET}`, 'GET /api/gateway/enabled'].sort())
   navigate('#/about')
   await within(screen.getByRole('main')).findByRole('heading', {
     level: 1,
@@ -509,33 +511,7 @@ test('36 NS3.9: a reason key the page does not know shows api-other filled with 
 
 // ── NS3.10: the gateway is not installed ────────────────────────────────
 
-test('36 NS3.10: with the gateway not installed its section is the h2, the intro and the not-installed paragraph in place of the dl, with no note and no notice', async () => {
-  const { main } = await loaded({
-    settings: settingsWith(
-      { 'gateway.listen': { value: null, effective: null, reason: null } },
-      { gateway: { installed: false, enabled: false, state: 'inactive' } },
-    ),
-  })
-  const s = sectionOf(main, GATEWAY())
-  expect(
-    s.after.map((e) => e.tagName),
-    'intro and one paragraph',
-  ).toEqual(['P', 'P'])
-  expect(s.after[0]!.textContent?.trim()).toBe(en('settings-gateway-intro'))
-  expect(s.after[1]!.textContent?.trim()).toBe(
-    en('settings-gateway-not-installed'),
-  )
-  expect(dlOf(s), 'no list').toBeUndefined()
-  expect(
-    s.after.some((e) => e.classList.contains('notice')),
-    'no notice',
-  ).toBe(false)
-  expect(main.textContent).not.toContain(en('instance-address-local'))
-  expect(
-    sections(main).map((x) => x.h2.textContent?.trim()),
-    'the other two sections stay',
-  ).toEqual([WEB(), GATEWAY(), INSTANCES()])
-})
+// 36 NS3.10 is replaced by 62 GE.7 (SettingsGatewayMenu62.test.tsx).
 
 // ── NS3.11: a failed read ───────────────────────────────────────────────
 

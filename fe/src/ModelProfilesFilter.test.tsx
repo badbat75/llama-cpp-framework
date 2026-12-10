@@ -438,7 +438,7 @@ test('2b.34, 2d.62: the text is in no URL and no storage, and the page reopens w
 
 // ── Keyboard and screen reader (35, 36) ─────────────────────────────────
 
-test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortable headers are tab stops): with text, Tab reaches the field, Clear filter, the Model profile and Engine header buttons, then the shown row link and minus; focus on arrival stays on the h1', async () => {
+test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortable headers are tab stops): with text, Tab reaches the field, Clear filter, the Model profile and Engine header buttons, then the shown row link and minus; focus on arrival stays on the h1 (amended by 62 GE.2)', async () => {
   // 2c.53 replaces 2b.35: the administrator's switches follow Clear filter.
   // Focus moves to the h1 only after a route change, never on a first load.
   startAt('#/')
@@ -457,6 +457,8 @@ test('2b.35, 2c.53, 2d.60, 22 D4.1, 22 IP5.1 (as 17c.2 amends it: the two sortab
   // 17c.2: the header buttons sit in the table's thead, so after the filter's
   // Clear and before the first row's link.
   // 22 D4.1: the row's minus follows its link.
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   const order = tabbable().map(nameOf)
   expect(order.slice(-14)).toEqual([
     // Brief 26 (26.1) puts Instance profiles at the head of the Profiles group,

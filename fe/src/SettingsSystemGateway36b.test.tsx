@@ -180,8 +180,10 @@ function noticeAfter(prev: Element, text: string) {
 
 // ── NS3b.1: the nav ─────────────────────────────────────────────────────
 
-test('36 NS3b.1: signed in, the Settings list holds three li in order: Network, then System (#/settings/system, hard-drive icon first) and Gateway (#/settings/gateway, waypoints icon first), each icon aria-hidden, accessible names Network, System, Gateway', async () => {
+test('36 NS3b.1: signed in, the Settings list holds three li in order: Network, then System (#/settings/system, hard-drive icon first) and Gateway (#/settings/gateway, waypoints icon first), each icon aria-hidden, accessible names Network, System, Gateway (amended by 62 GE.2)', async () => {
   await open({}, '#/')
+  // 62 GE.2: the Gateway entry is in the list once the nav's read answers installed.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   const list = nav().querySelector('ul[aria-labelledby="nav-settings"]')
   expect(list, 'the Settings list').not.toBeNull()
   expect(
@@ -261,13 +263,15 @@ test.each(PAGES)(
 )
 
 test.each(PAGES)(
-  '36 NS3b.2: a click on the $name link closes the open menu',
+  '36 NS3b.2: a click on the $name link closes the open menu (amended by 62 GE.2)',
   async (page) => {
     await open({}, '#/about')
     const button = screen.getByRole('button', { name: en('nav-menu') })
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded'), 'open').toBe('true')
-    fireEvent.click(within(nav()).getByRole('link', { name: en(page.link) }))
+    // 62 GE.2: the Gateway entry lands after the nav's read.
+    const link = await within(nav()).findByRole('link', { name: en(page.link) })
+    fireEvent.click(link)
     await waitFor(() =>
       expect(button.getAttribute('aria-expanded'), 'closed').toBe('false'),
     )
@@ -277,7 +281,7 @@ test.each(PAGES)(
 // ── NS3b.3: read, loading, failure ──────────────────────────────────────
 
 test.each(PAGES)(
-  '36 NS3b.3 (amended by 61 GK.2): the $name page sends exactly one GET /api/settings per arrival and nothing else of its own (the Gateway page also its keys read); staying sends no more',
+  '36 NS3b.3 (amended by 61 GK.2, 62 GE.1): the $name page sends exactly one GET /api/settings per arrival and nothing else of its own (the Gateway page also its keys read; the nav gateway read is the session one); staying sends no more',
   async (page) => {
     const { bff } = await loaded({}, page.hash)
     await quiet(bff)
@@ -291,12 +295,18 @@ test.each(PAGES)(
               c.path,
             ),
         )
-        .map((c) => `${c.method} ${c.path}`),
-      'the page sends nothing else',
+        .map((c) => `${c.method} ${c.path}`)
+        .sort(),
+      'the page sends nothing else but the nav read of the gateway',
     ).toEqual(
+      // 62 GE.1: the order of the nav's read against the page's is not pinned.
       page.hash === GATEWAY
-        ? [`GET ${GET}`, 'GET /api/gateway/keys']
-        : [`GET ${GET}`],
+        ? [
+            `GET ${GET}`,
+            'GET /api/gateway/enabled',
+            'GET /api/gateway/keys',
+          ].sort()
+        : [`GET ${GET}`, 'GET /api/gateway/enabled'].sort(),
     )
     navigate('#/about')
     await within(screen.getByRole('main')).findByRole('heading', {

@@ -471,8 +471,10 @@ test('2d.76: a key absent from values, an empty string, an empty projectUrl and 
 
 // ── Keyboard and screen reader (78, 79) ─────────────────────────────────
 
-test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back link, the save bar of 22 D2.5, the ten jump buttons of 2h.10 in card order, the Assets toggle, then each 2e field About toggle, and nothing else on the page takes focus', async () => {
+test('2d.78: Tab on the model profile page goes skip link, banner, nav, the back link, the save bar of 22 D2.5, the ten jump buttons of 2h.10 in card order, the Assets toggle, then each 2e field About toggle, and nothing else on the page takes focus (amended by 62 GE.2)', async () => {
   await loaded({ modelProfile: () => reply(200, fullDoc()) })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(tabbable().map(nameOf)).toEqual([
     en('skip-to-content'),
     en('app-name'),

@@ -267,7 +267,7 @@ test('55 NS4c.2: the loopback note, Save and an empty status sit inside the fiel
   )
 })
 
-test('55 NS4c.2 (guard, green before the slice): with the gateway not installed its section keeps the sentence and holds no field', async () => {
+test('55 NS4c.2 (amended by 62 GE.7): with the gateway not installed there is no gateway section, so no field and no sentence', async () => {
   const { main } = await loaded({
     settings: withRows(
       {},
@@ -279,12 +279,14 @@ test('55 NS4c.2 (guard, green before the slice): with the gateway not installed 
     .find((s) => s.h2.textContent?.trim() === GATEWAY())
     ?.after.find((e) => e.tagName === 'FIELDSET')
   expect(gatewayField, 'no field in the Gateway section').toBeUndefined()
+  // 62 GE.7: the section is gone, the sentence with it.
   expect(
-    sectionOf(main, GATEWAY()).after.map((e) => e.textContent?.trim()),
-  ).toEqual([
-    en('settings-gateway-intro'),
-    en('settings-gateway-not-installed'),
-  ])
+    sections(main).map((s) => s.h2.textContent?.trim()),
+    'no gateway section',
+  ).not.toContain(GATEWAY())
+  expect(
+    within(main).queryByText(en('settings-gateway-not-installed')),
+  ).toBeNull()
 })
 
 // ── NS4c.3: clean and dirty ─────────────────────────────────────────────

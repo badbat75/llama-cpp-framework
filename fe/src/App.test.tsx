@@ -69,7 +69,7 @@ test('1a.8 (2.6): the not-found sentence is the h1 and the page title', async ()
   expect(document.title).toBe(en('page-title', en('not-found')))
 })
 
-test('09 S1a.3 (1a.2): until the session answers, main shows loading and there is no nav at all', async () => {
+test('09 S1a.3 (1a.2): until the session answers, main shows loading and there is no nav at all (amended by 62 GE.2)', async () => {
   const session = deferred()
   const bff = fakeBff({ session: () => session.promise })
   render(<App />)
@@ -88,6 +88,8 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
   // Signed in, the nav is today's shell: Overview, the host's instance links
   // with Node info under them, then Model profiles (09 S1a.4, and brief 20
   // 20 N.3: the Nodes group holds the host, its instances and Node info).
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     navLinks(),
     'the nav links once the session answers, in the order of 20 N.3 and 20 N.7',
@@ -109,7 +111,7 @@ test('09 S1a.3 (1a.2): until the session answers, main shows loading and there i
   expect(bff.to('GET', '/api/session')).toHaveLength(1)
 })
 
-test('1a.4: a failed instances read leaves the instance links out of the nav, the Overview shows the error', async () => {
+test('1a.4: a failed instances read leaves the instance links out of the nav, the Overview shows the error (amended by 62 GE.2)', async () => {
   fakeBff({
     instances: () => reply(503, { key: 'client-unavailable', args: [] }),
   })
@@ -126,6 +128,8 @@ test('1a.4: a failed instances read leaves the instance links out of the nav, th
     'no instance link',
   ).toBeNull()
   // Model profiles stays (fe/briefs/02-models.md, 2a criterion 1).
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     en('nav-this-node'),
@@ -300,7 +304,7 @@ test('1a.1: a session reply that still carries canConfigure signs in the same wa
   }
 })
 
-test('1a.4: signed in, the nav holds Overview then the host list with one link per instance, in order', async () => {
+test('1a.4: signed in, the nav holds Overview then the host list with one link per instance, in order (amended by 62 GE.2)', async () => {
   fakeBff({
     instances: [
       { id: 'coder', label: 'coder', engine: 'llama.cpp', state: 'active' },
@@ -336,6 +340,8 @@ test('1a.4: signed in, the nav holds Overview then the host list with one link p
     '#/instances/default',
     '#/instances/big-model',
   ])
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     en('nav-this-node'),

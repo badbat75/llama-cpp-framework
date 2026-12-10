@@ -15,6 +15,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import About from './About.tsx'
+import { call, isRecord } from './api.ts'
 import { DiscardDialog } from './Dialog.tsx'
 import { Icon } from './Icon.tsx'
 import InstancePage from './InstancePage.tsx'
@@ -82,6 +83,24 @@ function replaceTo(href: string) {
     '',
     `${window.location.pathname}${window.location.search}${href}`,
   )
+}
+
+/**
+ * The nav's one read of the gateway's installed state (fe/briefs/
+ * 62-gateway-menu-entry.md, 62 GE.1, GE.2): true when the Settings group's
+ * Gateway entry shows, which is when the read answered 200 with
+ * `installed: true` or failed of any kind (a status other than 200, a body
+ * without a boolean `installed`, a body that is not JSON, no answer): 62
+ * decision 3, a failure keeps the entry rather than hide a gateway the node
+ * has, the page then showing its own error and Read again.
+ */
+async function readGatewayInstalled(): Promise<boolean> {
+  try {
+    const reply = await call('/api/gateway/enabled')
+    return !(reply.ok && isRecord(reply.body) && reply.body.installed === false)
+  } catch {
+    return true
+  }
 }
 
 /**
@@ -261,6 +280,44 @@ export default function App() {
     })
   }, [session])
   const host = hostFor && session?.user === hostFor.user ? hostFor.name : null
+
+  /**
+   * The gateway's installed state, from the one read of /api/gateway/enabled
+   * a session brings (fe/briefs/62-gateway-menu-entry.md, 62 GE.1): the
+   * Settings group's Gateway entry is in the nav only on a node that has one.
+   * The host read's rule (13 N.3): read when a session starts, not on a page
+   * change, again after a sign-out and sign-in, and none again for the user a
+   * page's dialog signed in as. The read never signs anybody out and moves no
+   * focus, whatever it answers (a 401 or 403 is left to the next page read,
+   * as the host read does); a reply of a session no longer current is dropped,
+   * and a failure shows the entry (readGatewayInstalled).
+   */
+  const gatewaySeen = useRef<string | null>(null)
+  const gatewayNow = useRef<string | null>(null)
+  const [gatewayFor, setGatewayFor] = useState<{
+    user: string
+    show: boolean
+  } | null>(null)
+  useEffect(() => {
+    const user = session?.user ?? null
+    gatewayNow.current = user
+    if (user === null) {
+      // No session to read for: the guard goes, so the next sign-in reads
+      // again, even as the same user (13 N.3, as the host read).
+      gatewaySeen.current = null
+      return
+    }
+    if (gatewaySeen.current === user) return
+    gatewaySeen.current = user
+    readGatewayInstalled().then((show) => {
+      if (gatewayNow.current !== user) return
+      setGatewayFor({ user, show })
+    })
+  }, [session])
+  // The entry is in the nav once the read answered for the session on screen:
+  // absent while the read is pending, and when it answered installed false.
+  const gatewayShown =
+    gatewayFor !== null && session?.user === gatewayFor.user && gatewayFor.show
 
   /**
    * Stable: the sign-in page stops saying anything about a session. A new
@@ -455,6 +512,9 @@ export default function App() {
     // The host name belongs to the session that ended: the sign-in page has no
     // nav, and the next session reads again (13 N.3).
     setHostFor(null)
+    // The gateway's entry belongs to the session that ended the same way
+    // (62 GE.1): the next session reads again before the entry shows.
+    setGatewayFor(null)
     positions.current.clear()
     keepsPositions.current = false
     setFocus((f) => ({ n: f.n + 1, keep: false }))
@@ -697,17 +757,23 @@ export default function App() {
                   {t('nav-settings-system')}
                 </a>
               </li>
-              <li>
-                <a
-                  href="#/settings/gateway"
-                  aria-current={
-                    route.page === 'settings-gateway' ? 'page' : undefined
-                  }
-                >
-                  <Icon name="waypoints" />
-                  {t('nav-settings-gateway')}
-                </a>
-              </li>
+              {/* The Gateway entry is in the nav only on a node that has a
+                  gateway (62 GE.2, GE.3): absent from the DOM while the nav's
+                  read is pending and when it answered installed false, the
+                  list then holding Network and System only. */}
+              {gatewayShown && (
+                <li>
+                  <a
+                    href="#/settings/gateway"
+                    aria-current={
+                      route.page === 'settings-gateway' ? 'page' : undefined
+                    }
+                  >
+                    <Icon name="waypoints" />
+                    {t('nav-settings-gateway')}
+                  </a>
+                </li>
+              )}
             </ul>
             {/* The nav's last entry, in a list of its own with no label of its
                 own: one place, not a group of many (13 N.6, 20 N.9: the node

@@ -2583,14 +2583,39 @@ const STATES = [
   },
   {
     name: 'settings-network-no-gateway',
-    // 36 NS3.10: the gateway is not installed: its sentence in place of the
-    // list, so two lists remain.
+    // 62 GE.7 (replacing 36 NS3.10): the gateway is not installed: the page
+    // has no gateway section at all, its two h2 Web UI and Instances, and
+    // (62 GE.2, GE.3) the nav has no Gateway entry. The absent markers are read
+    // after networkidle, so the nav's read has answered.
     set: 'session=admin&settings=nogateway',
     hash: '#/settings/network',
     expect: [
-      { selector: 'main h2', count: 3 },
+      { selector: 'main h2', count: 2 },
+      // `absent` reads any match, so the third h2 is named by its index.
+      { selector: 'main h2 >> nth=2', absent: true },
+      { selector: 'main h2', text: S['settings-web-title'] },
+      { selector: 'main h2', text: S['settings-instances-title'] },
       { selector: 'main fieldset', count: 2 },
-      { selector: 'main p', text: S['settings-gateway-not-installed'] },
+      { selector: 'main', text: S['settings-gateway-not-installed'], absent: true },
+      { selector: 'nav a[href="#/settings/gateway"]', absent: true },
+    ],
+  },
+  {
+    name: 'nav-no-gateway-menu',
+    // 62 GE.3, GE.5: no gateway on the node: the Settings group holds Network
+    // and System only, in the open menu below 960 px and in the column above.
+    set: 'session=admin&settings=nogateway',
+    hash: '#/settings/network',
+    menu: true,
+    expect: [
+      { selector: '#nav-settings', text: S['nav-settings'] },
+      { selector: 'ul[aria-labelledby="nav-settings"] a', count: 2 },
+      { selector: 'ul[aria-labelledby="nav-settings"] a >> nth=2', absent: true },
+      { selector: 'nav a[href="#/settings/gateway"]', absent: true },
+      {
+        selector: 'nav a[aria-current="page"][href="#/settings/network"]',
+        count: 1,
+      },
     ],
   },
   {
@@ -3122,6 +3147,8 @@ const STATES = [
   {
     name: 'settings-gateway-no-gateway',
     // 36 NS3b.9: the gateway not installed: its sentence, and no list.
+    // 62 GE.6: the deep link keeps that view; the nav has no Gateway entry and
+    // no link is current.
     set: 'session=admin&settings=nogateway',
     hash: '#/settings/gateway',
     expect: [
@@ -3130,6 +3157,8 @@ const STATES = [
       { selector: 'main dl', absent: true },
       { selector: '#settings-gateway-client-url', absent: true },
       { selector: '#gateway-keys', absent: true },
+      { selector: 'nav a[href="#/settings/gateway"]', absent: true },
+      { selector: 'nav [aria-current]', absent: true },
     ],
   },
   {
@@ -5004,7 +5033,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

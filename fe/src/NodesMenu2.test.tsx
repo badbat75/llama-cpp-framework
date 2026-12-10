@@ -391,7 +391,7 @@ test('20 N.9: the last list of the nav has no label and holds one item, the Abou
 
 // ── 20 N.10: keyboard and menu ──────────────────────────────────────────────
 
-test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance links in the manager order, Node info, Model profiles, About, then the page’s two LIC2 links, and no label takes a stop', async () => {
+test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance links in the manager order, Node info, Model profiles, About, then the page’s two LIC2 links, and no label takes a stop (amended by 62 GE.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
   navigate('#/about')
   const h1 = await screen.findByRole('heading', {
@@ -405,6 +405,8 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
   // The Menu button is the shell's, before the theme switch (H5b.7, 13 N.11),
   // and the visible text is what Tab names. 16 17f.2: the entry is the name
   // alone, so the visible text IS the name (brief 20 decision 5 is closed).
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     tabbable().map(shown),
     'the tab order of 20 N.10, About last in the shell, the page adding only its two LIC2 links',
@@ -444,7 +446,7 @@ test('20 N.10: at #/about the Tab path is the shell, Overview, the two instance 
   ).toBe(false)
 })
 
-test('20 N.10: the Menu button opens the nav holding the same links in the same order, a click on an instance, Node info, Model profiles or About closes it, Escape closes it with the focus on the Menu button', async () => {
+test('20 N.10: the Menu button opens the nav holding the same links in the same order, a click on an instance, Node info, Model profiles or About closes it, Escape closes it with the focus on the Menu button (amended by 62 GE.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
   const button = menuButton()
   expect(button.getAttribute('aria-expanded'), 'closed at first').toBe('false')
@@ -452,6 +454,8 @@ test('20 N.10: the Menu button opens the nav holding the same links in the same 
   expect(button.getAttribute('aria-expanded'), 'the click opens it').toBe(
     'true',
   )
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     navLinks(nav).map((a) => shown(a)),
     'the same links, in the same order, as the Tab path',

@@ -485,8 +485,10 @@ test('NL.6: the name comes from the shell host read, not from GET /api/node, in 
 
 // ── NL.7 Keyboard and menu ──────────────────────────────────────────────────
 
-test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then the Profiles group and About', async () => {
+test('NL.7: the Tab order runs Sign out, Overview, the node, its instances, then the Profiles group and About (amended by 62 GE.2)', async () => {
   const { nav } = await open({ version: VERSION_HOST, instances: TWO })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     navLinks(nav).map((a) => a.getAttribute('href')),
     'the nav links in the reading order',

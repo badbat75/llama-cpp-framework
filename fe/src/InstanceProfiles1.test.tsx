@@ -415,7 +415,7 @@ test('26.1: the Profiles group lists Instance profiles, Server profiles and Mode
   expect(links[2]!.current, 'Model profiles marks its own page only').toBeNull()
 })
 
-test('26.1: on the Server profiles list the Instance profiles entry stands before it and marks nothing, and the Tab path carries it after Node info', async () => {
+test('26.1: on the Server profiles list the Instance profiles entry stands before it and marks nothing, and the Tab path carries it after Node info (amended by 62 GE.2)', async () => {
   startAt('#/profiles/server')
   const { main } = open({ serverProfiles: SERVERS })
   await within(main).findByRole('heading', {
@@ -432,6 +432,8 @@ test('26.1: on the Server profiles list the Instance profiles entry stands befor
   ])
   expect(links[0]!.current, 'the entry marks its own page only').toBeNull()
   expect(links[1]!.current).toBe('page')
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(
     tabbableNames().slice(0, 16),
     'the shell in 20 N.10 order with Instance profiles before Server profiles',

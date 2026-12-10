@@ -214,7 +214,7 @@ function keepButton(d: HTMLElement): HTMLElement {
 
 // ── 5b.1, 5b.2: the nav's Profiles group ────────────────────────────────
 
-test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-profiles.nav-label and a ul labelled by it, with the Instance profiles link to #/profiles/instance (26.1) then the Server profiles link to #/profiles/server then the Model profiles link to #/profiles/model, after Overview and the host list', async () => {
+test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-profiles.nav-label and a ul labelled by it, with the Instance profiles link to #/profiles/instance (26.1) then the Server profiles link to #/profiles/server then the Model profiles link to #/profiles/model, after Overview and the host list (amended by 62 GE.2)', async () => {
   const { main } = open()
   await table(main)
   const n = await navReady()
@@ -250,6 +250,8 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
   expect(n.contains(label), 'the group is inside the nav').toBe(true)
   // The screen reader's nav reads Overview, the node link, each instance,
   // Instance profiles, Server profiles, Model profiles (20 N.3, 34 NL.1, 26.1).
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     HOST_LINK,
@@ -269,7 +271,7 @@ test('5b.1 (17a.2, 26.1): signed in, the nav holds a Profiles group: a p#nav-pro
   ).toBeNull()
 })
 
-test('5b.1: the Profiles group shows whatever the instances read gives: loading, empty or failed, and the node link stays (34 NL.4)', async () => {
+test('5b.1: the Profiles group shows whatever the instances read gives: loading, empty or failed, and the node link stays (34 NL.4) (amended by 62 GE.2)', async () => {
   // Loading: the group is there while the instances read is pending.
   const pending = deferred()
   open({ instances: () => pending.promise })
@@ -294,6 +296,8 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
   expect(before(within(nav()).getAllByRole('list')[0]!, profilesLabel()!)).toBe(
     true,
   )
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     HOST_LINK,
@@ -340,6 +344,8 @@ test('5b.1: the Profiles group shows whatever the instances read gives: loading,
     before(within(nav()).getAllByRole('list')[0]!, profilesLabel()!),
     'the group comes after the Overview list',
   ).toBe(true)
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navLinks()).toEqual([
     en('nav-overview'),
     HOST_LINK,

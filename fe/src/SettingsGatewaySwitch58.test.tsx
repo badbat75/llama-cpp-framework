@@ -961,7 +961,7 @@ test('58 GS.5 reads: while one read-back GET is pending, the ticks start no seco
   expect(readsOf(bff), 'the next read starts once the first answered').toBe(3)
 })
 
-test('58 GS.5 late read: a read answered after the 60 s limit neither replaces the timeout nor sets the Switch', async () => {
+test('58 GS.5 late read: a read answered after the 60 s limit neither replaces the timeout nor sets the Switch (amended by 62 GE.1)', async () => {
   const h = held()
   let n = 0
   const { bff, main } = await loaded({
@@ -1003,10 +1003,11 @@ test('58 GS.5 late read: a read answered after the 60 s limit neither replaces t
     en('settings-gateway-timeout'),
   )
   expect(sw().checked, 'the late answer does not set the Switch').toBe(true)
+  // 62 GE.1: the one read of the session is the nav's, sent on arrival.
   expect(
     bff.to('GET', '/api/gateway/enabled'),
-    'no poll read before 65 s',
-  ).toHaveLength(0)
+    'only the nav read before 65 s, no poll read',
+  ).toHaveLength(1)
   // After the window the poll answers the state the page shows, so nothing moves.
   await tick(5000)
   expect(statusOf(main), 'the first poll read changes nothing').toBe(

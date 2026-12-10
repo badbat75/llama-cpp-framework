@@ -13,6 +13,7 @@ import {
   fakeBff,
   held,
   navigate,
+  quiet,
   reply,
   SETTINGS,
   startAt,
@@ -126,6 +127,13 @@ async function open(options: BffOptions = {}) {
   const bff = fakeBff({ settings: OFF, ...options })
   render(<App />)
   await screen.findByRole('button', { name: en('session-sign-out') })
+  // 62 GE.1: the session's one read is the nav's, sent before any page's poll
+  // (the harness answers it with `navGateway`, not with the poll sequence).
+  await quiet(bff)
+  expect(
+    bff.to('GET', '/api/gateway/enabled'),
+    'the nav read of the gateway came first',
+  ).toHaveLength(1)
   exactClock()
   navigate(HASH)
   for (let i = 0; i < 10; i++) await settle()
@@ -148,8 +156,16 @@ const alertOf = (): HTMLElement | null =>
 const noteOf = (): HTMLElement | null =>
   main().querySelector<HTMLElement>('#settings-gateway-note')
 
-const pollsOf = (bff: { to: (m: string, p: string) => unknown[] }) =>
-  bff.to('GET', POLL).length
+// 62 GE.1: the session's one read of the gateway is the nav's, sent on
+// arrival, so the polls are the reads after it.
+const pollsOf = (bff: { to: (m: string, p: string) => unknown[] }) => {
+  const reads = bff.to('GET', POLL).length
+  expect(
+    reads,
+    'the nav read of the gateway came first',
+  ).toBeGreaterThanOrEqual(1)
+  return reads - 1
+}
 
 const settingsReadsOf = (bff: { to: (m: string, p: string) => unknown[] }) =>
   bff.to('GET', SETTINGS_READ).length
@@ -180,7 +196,7 @@ function showTab(state: 'visible' | 'hidden') {
 
 // ── GL.1: the poll ──────────────────────────────────────────────────────
 
-test('59 GL.1: with the gateway installed at arrival, the first poll read comes 5 s after the arrival answer, not before', async () => {
+test('59 GL.1: with the gateway installed at arrival, the first poll read comes 5 s after the arrival answer, not before (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(false, 'inactive')),
@@ -191,7 +207,7 @@ test('59 GL.1: with the gateway installed at arrival, the first poll read comes 
   expect(pollsOf(bff), 'at 5 000 ms').toBe(1)
 })
 
-test('59 GL.1: each poll read comes 5 s after the previous answer: reads at 5, 10 and 15 s', async () => {
+test('59 GL.1: each poll read comes 5 s after the previous answer: reads at 5, 10 and 15 s (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(false, 'inactive')),
@@ -204,7 +220,7 @@ test('59 GL.1: each poll read comes 5 s after the previous answer: reads at 5, 1
   expect(pollsOf(bff)).toBe(3)
 })
 
-test('59 GL.1: a read held 7 s moves the next one to 5 s after its answer, at 17 s', async () => {
+test('59 GL.1: a read held 7 s moves the next one to 5 s after its answer, at 17 s (amended by 62 GE.1)', async () => {
   const h = held()
   let n = 0
   const { bff } = await open({
@@ -225,7 +241,7 @@ test('59 GL.1: a read held 7 s moves the next one to 5 s after its answer, at 17
   expect(pollsOf(bff), 'at 17 000 ms').toBe(2)
 })
 
-test('59 GL.1: no poll read is sent while one is still in flight, however long it is held', async () => {
+test('59 GL.1: no poll read is sent while one is still in flight, however long it is held (amended by 62 GE.1)', async () => {
   const h = held()
   let n = 0
   const { bff } = await open({
@@ -251,7 +267,7 @@ test('59 GL.1: the poll never reads GET /api/settings: the arrival read is the o
   expect(settingsReadsOf(bff)).toBe(1)
 })
 
-test('59 GL.1: a gateway not installed at arrival is never polled', async () => {
+test('59 GL.1: a gateway not installed at arrival is never polled (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: {
       ...SETTINGS,
@@ -263,7 +279,7 @@ test('59 GL.1: a gateway not installed at arrival is never polled', async () => 
   expect(pollsOf(bff)).toBe(0)
 })
 
-test('59 GL.1: leaving the page clears the poll: no read follows the unmount', async () => {
+test('59 GL.1: leaving the page clears the poll: no read follows the unmount (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(false, 'inactive')),
@@ -277,7 +293,7 @@ test('59 GL.1: leaving the page clears the poll: no read follows the unmount', a
 
 // ── GL.2: the hidden tab ────────────────────────────────────────────────
 
-test('59 GL.2: while the tab is hidden no poll read is sent, though the tick falls', async () => {
+test('59 GL.2: while the tab is hidden no poll read is sent, though the tick falls (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(false, 'inactive')),
@@ -288,7 +304,7 @@ test('59 GL.2: while the tab is hidden no poll read is sent, though the tick fal
   expect(pollsOf(bff)).toBe(0)
 })
 
-test('59 GL.2: on return to visible one read goes at once, and the cadence counts from its answer', async () => {
+test('59 GL.2: on return to visible one read goes at once, and the cadence counts from its answer (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(false, 'inactive')),
@@ -307,7 +323,7 @@ test('59 GL.2: on return to visible one read goes at once, and the cadence count
 
 // ── GL.3: paused during an action ───────────────────────────────────────
 
-test('59 GL.3: from the click until the action ends no poll read is sent; the next one comes 5 s after it ends', async () => {
+test('59 GL.3: from the click until the action ends no poll read is sent; the next one comes 5 s after it ends (amended by 62 GE.1)', async () => {
   let settings = 0
   const { bff } = await open({
     settings: () => {
@@ -326,7 +342,7 @@ test('59 GL.3: from the click until the action ends no poll read is sent; the ne
   expect(pollsOf(bff), 'the next poll 5 s after the end, at 8 s').toBe(1)
 })
 
-test('59 GL.3: a poll read already in flight at the click changes nothing when it answers', async () => {
+test('59 GL.3: a poll read already in flight at the click changes nothing when it answers (amended by 62 GE.1)', async () => {
   const poll = held()
   const put = held()
   let p = 0
@@ -445,7 +461,7 @@ test('59 GL.5: from Off, a poll of active says the State changed sentence with O
   )
 })
 
-test('59 GL.5: a poll of the same settled pair as the last one says nothing', async () => {
+test('59 GL.5: a poll of the same settled pair as the last one says nothing (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: ON,
     gatewayEnabled: pollsSeq(unit(true, 'active')),
@@ -455,7 +471,7 @@ test('59 GL.5: a poll of the same settled pair as the last one says nothing', as
   expect(statusOf()).toBe('')
 })
 
-test('59 GL.5: after a click that ended turned-on, a poll of the same pair keeps the turned-on sentence', async () => {
+test('59 GL.5: after a click that ended turned-on, a poll of the same pair keeps the turned-on sentence (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(true, 'active')),
@@ -549,7 +565,7 @@ test.each([
   ['a 504 client-timeout', 'timeout'],
   ['a 200 that is not the unit', 'malformed'],
 ] as const)(
-  '59 GL.7: a failed poll read (%s) changes nothing and says nothing; the next read goes 5 s later',
+  '59 GL.7: a failed poll read (%s) changes nothing and says nothing; the next read goes 5 s later (amended by 62 GE.1)',
   async (_label, failure) => {
     const { bff } = await open({
       settings: ON,
@@ -569,7 +585,7 @@ test.each([
 
 // ── GL.8: the session ───────────────────────────────────────────────────
 
-test('59 GL.8: a poll 401 ends the session on the sign-in page with the session-ended text, and no later read', async () => {
+test('59 GL.8: a poll 401 ends the session on the sign-in page with the session-ended text, and no later read (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: ON,
     gatewayEnabled: pollsSeq(unit(true, 'active'), 'unauthorized'),
@@ -594,7 +610,7 @@ test('59 GL.8: a poll 403 ends the session on the sign-in page with the revoked 
 
 // ── GL.9: the gateway uninstalled ───────────────────────────────────────
 
-test('59 GL.9: a poll of installed false renders the not-installed view and stops the poll', async () => {
+test('59 GL.9: a poll of installed false renders the not-installed view and stops the poll (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: ON,
     gatewayEnabled: pollsSeq({
@@ -686,7 +702,7 @@ test('59 GL.10: after the timeout the poll resumes, and the settled state it see
 
 // ── GL2 review: the poll and the gone view, the hidden tab, the unmount ─
 
-test('59 GL.9 (GL2 review D1): a poll read in flight when a click is refused 422 gateway-not-installed stops the poll when it answers', async () => {
+test('59 GL.9 (GL2 review D1): a poll read in flight when a click is refused 422 gateway-not-installed stops the poll when it answers (amended by 62 GE.1)', async () => {
   const poll = held()
   let p = 0
   const { bff } = await open({
@@ -711,7 +727,7 @@ test('59 GL.9 (GL2 review D1): a poll read in flight when a click is refused 422
   expect(pollsOf(bff), 'no read once the view is gone').toBe(at)
 })
 
-test('59 GL.2 (GL2 review G1): a poll read held while the tab hides, then shown again, is not doubled', async () => {
+test('59 GL.2 (GL2 review G1): a poll read held while the tab hides, then shown again, is not doubled (amended by 62 GE.1)', async () => {
   const poll = held()
   let p = 0
   const { bff } = await open({
@@ -732,7 +748,7 @@ test('59 GL.2 (GL2 review G1): a poll read held while the tab hides, then shown 
   await settle()
 })
 
-test('59 GL.2 (GL2 review G2): after an unmount, a return to visible sends no read', async () => {
+test('59 GL.2 (GL2 review G2): after an unmount, a return to visible sends no read (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(false, 'inactive')),
@@ -745,7 +761,7 @@ test('59 GL.2 (GL2 review G2): after an unmount, a return to visible sends no re
   expect(pollsOf(bff)).toBe(0)
 })
 
-test('59 GL.3 (designer review): a click whose 200 is already settled moves the next poll to 5 s after the action ends, not to the arrival timer', async () => {
+test('59 GL.3 (designer review): a click whose 200 is already settled moves the next poll to 5 s after the action ends, not to the arrival timer (amended by 62 GE.1)', async () => {
   const { bff } = await open({
     settings: OFF,
     gatewayEnabled: pollsSeq(unit(true, 'active')),

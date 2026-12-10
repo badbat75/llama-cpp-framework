@@ -1223,7 +1223,7 @@ const TAB_PATH_FORM = [
   en('server-profile-delete'),
 ]
 
-test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme switch, Sign out, nav links, the display name pencil, the run buttons, Start at boot and Instance tags, then the Instance profile link, switch and button and the Address fields and button, and no control of a Server form', async () => {
+test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme switch, Sign out, nav links, the display name pencil, the run buttons, Start at boot and Instance tags, then the Instance profile link, switch and button and the Address fields and button, and no control of a Server form (amended by 62 GE.2)', async () => {
   const main = await loadedInstance({
     instances: [
       {
@@ -1252,6 +1252,8 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
   await within(main).findByRole('combobox', {
     name: en('instance-profile-switch-label'),
   })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_INSTANCE)
   expect(
     screen
@@ -1262,7 +1264,7 @@ test('6 (17a.10, 26.13, 26.14): Tab goes skip link, product link, Menu, theme sw
   expect(main.querySelector('.save-bar'), 'no save bar').toBeNull()
 })
 
-test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of the editable form in table order, then the save bar at the end of the form', async () => {
+test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of the editable form in table order, then the save bar at the end of the form (amended by 62 GE.2)', async () => {
   const main = await loaded({
     devices: DEVICES,
     profileNames: {
@@ -1274,6 +1276,8 @@ test('6 (22 L2.B1): Tab goes the shell, Back, the Used by link, every control of
   await waitFor(() =>
     expect(within(main).queryByText(en('server-devices-loading'))).toBeNull(),
   )
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(tabbable().map(nameOf)).toEqual(TAB_PATH_FORM)
   // The h1 takes focus only from the page (tabindex -1).
   expect(

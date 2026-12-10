@@ -188,13 +188,19 @@ test('61 GK.1 (guard, green today): on a gateway that is not installed the card 
   expect(bff.to('GET', KEYS_PATH)).toHaveLength(0)
 })
 
-test('61 GK.1: a poll that answers installed false takes the card away with the not-installed view', async () => {
+test('61 GK.1: a poll that answers installed false takes the card away with the not-installed view (amended by 62 GE.1)', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  const { main } = await open({
+  const { bff, main } = await open({
     gatewayKeys: () => reply(200, TWO),
     gatewayEnabled: () =>
       reply(200, { installed: false, enabled: false, state: 'inactive' }),
   })
+  // 62 GE.1: the session's first gateway read is the nav's (the harness answers
+  // it with `navGateway`); this test's poll is the next one.
+  expect(
+    bff.to('GET', '/api/gateway/enabled'),
+    'the nav read of the gateway came first',
+  ).toHaveLength(1)
   await waitFor(() =>
     expect(card(main), 'the card is there first').not.toBeNull(),
   )
@@ -721,13 +727,19 @@ test('61 GK.2 (review GK2a): a key whose created is out of the Date range shows 
   expect(cardOf(main).querySelector('table')).toBeNull()
 })
 
-test('61 GK.1 (review GK2a): a 422 gateway-not-installed on the poll removes the card and shows the not-installed view', async () => {
+test('61 GK.1 (review GK2a): a 422 gateway-not-installed on the poll removes the card and shows the not-installed view (amended by 62 GE.1)', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  const { main } = await open({
+  const { bff, main } = await open({
     gatewayKeys: () => reply(200, TWO),
     gatewayEnabled: () =>
       reply(422, { key: 'gateway-not-installed', args: [] }),
   })
+  // 62 GE.1: the session's first gateway read is the nav's (the harness answers
+  // it with `navGateway`); this test's poll is the next one.
+  expect(
+    bff.to('GET', '/api/gateway/enabled'),
+    'the nav read of the gateway came first',
+  ).toHaveLength(1)
   await waitFor(() =>
     expect(card(main), 'the card is there first').not.toBeNull(),
   )

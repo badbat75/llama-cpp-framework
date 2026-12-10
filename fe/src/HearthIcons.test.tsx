@@ -350,7 +350,7 @@ test.each(NAMES)(
 
 // ── H8a.2: the nav ────────────────────────────────────────────────────────
 
-test('H8a.2: the Overview link holds Icon house then its text, the Server profiles link Icon server (17a.2), the Instance profiles link Icon box (26.1), the Model profiles link Icon layers, the host link Icon computer (34 NL.2), the About link Icon info, each instance link Icon box, and the names by role are unchanged', async () => {
+test('H8a.2: the Overview link holds Icon house then its text, the Server profiles link Icon server (17a.2), the Instance profiles link Icon box (26.1), the Model profiles link Icon layers, the host link Icon computer (34 NL.2), the About link Icon info, each instance link Icon box, and the names by role are unchanged (amended by 62 GE.2)', async () => {
   openApp()
   const nav = await screen.findByRole('navigation', { name: en('nav-label') })
   await within(nav).findByRole('link', { name: 'default' })
@@ -408,6 +408,8 @@ test('H8a.2: the Overview link holds Icon house then its text, the Server profil
   })
   expectIcon(system, 'hard-drive', 'the System link (36 NS3b.1)')
   expect(text(system), 'and its name').toBe(en('nav-settings-system'))
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   const gateway = within(nav).getByRole('link', {
     name: en('nav-settings-gateway'),
   })

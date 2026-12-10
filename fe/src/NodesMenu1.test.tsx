@@ -387,7 +387,7 @@ test('34 NL.2 (20 N.4 amended): the host link is the host name the shell read, a
   ).toBe(0)
 })
 
-test('20 N.4: before the host read answers the label is "This node", and when the answer lands the same list and the same links carry the host name', async () => {
+test('20 N.4: before the host read answers the label is "This node", and when the answer lands the same list and the same links carry the host name (amended by 62 GE.2)', async () => {
   const h = held()
   const { nav } = await open({ version: h.answer })
   const host = byId('nav-host')
@@ -406,6 +406,8 @@ test('20 N.4: before the host read answers the label is "This node", and when th
   expect(words(byId('nav-host')), 'the words moved to the host').toBe(
     VERSION_HOST.name,
   )
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navNames(nav), 'the links are the ones the fixture answers').toEqual([
     en('nav-overview'),
     VERSION_HOST.name,
@@ -616,13 +618,15 @@ async function noInstances(options: BffOptions): Promise<HTMLElement> {
   return nav
 }
 
-test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it failed, and when it answered [] the Nodes label and the host link are there, and no host list is drawn', async () => {
+test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it failed, and when it answered [] the Nodes label and the host link are there, and no host list is drawn (amended by 62 GE.2)', async () => {
   const h = held()
   const pending = await noInstances({ instances: h.answer })
   expect(
     words(byId('nav-host')),
     'while the read is open the host label is the fallback',
   ).toBe(VERSION_HOST.name)
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navNames(pending)).toEqual([
     en('nav-overview'),
     VERSION_HOST.name,
@@ -641,6 +645,8 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
   const failed = await noInstances({
     instances: () => reply(503, { key: 'client-unavailable', args: [] }),
   })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navNames(failed)).toEqual([
     en('nav-overview'),
     VERSION_HOST.name,
@@ -657,6 +663,8 @@ test('20 N.6 (as 34 NL.4 amends it): while the first list read is open, after it
   cleanup()
   vi.unstubAllGlobals()
   const empty = await noInstances({ instances: [] })
+  // 62 GE.2: the Gateway entry lands after the nav's read.
+  await screen.findByRole('link', { name: en('nav-settings-gateway') })
   expect(navNames(empty)).toEqual([
     en('nav-overview'),
     VERSION_HOST.name,

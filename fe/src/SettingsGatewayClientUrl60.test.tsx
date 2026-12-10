@@ -20,6 +20,7 @@ import {
   en,
   fakeBff,
   navigate,
+  quiet,
   reply,
   SETTINGS,
   settingsWith,
@@ -221,12 +222,18 @@ test.each([
   },
 )
 
-test("60 CU.2: the URL is the arrival read's: a poll that changes the Switch leaves it as it was, and reads no settings", async () => {
+test("60 CU.2: the URL is the arrival read's: a poll that changes the Switch leaves it as it was, and reads no settings (amended by 62 GE.1)", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const { bff, main } = await loaded({
     gatewayEnabled: () =>
       reply(200, { installed: true, enabled: true, state: 'active' }),
   })
+  // 62 GE.1: the session's first gateway read is the nav's (the harness answers
+  // it with `navGateway`); this test's poll is the next one.
+  expect(
+    bff.to('GET', '/api/gateway/enabled'),
+    'the nav read of the gateway came first',
+  ).toHaveLength(1)
   const reads = bff.to('GET', GET).length
   expect(urlOf(main)?.textContent).toBe(URL)
   await tickSlices(5000)
@@ -253,12 +260,18 @@ test('60 CU.3: the gateway not installed: no third dt, no URL, no button, no sta
   expect(main.querySelector('dl')).toBeNull()
 })
 
-test('60 CU.3: a poll that reads the gateway not installed takes the URL away', async () => {
+test('60 CU.3: a poll that reads the gateway not installed takes the URL away (amended by 62 GE.1)', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  const { main } = await loaded({
+  const { bff, main } = await loaded({
     gatewayEnabled: () =>
       reply(200, { installed: false, enabled: false, state: 'inactive' }),
   })
+  // 62 GE.1: the session's first gateway read is the nav's (the harness answers
+  // it with `navGateway`); this test's poll is the next one.
+  expect(
+    bff.to('GET', '/api/gateway/enabled'),
+    'the nav read of the gateway came first',
+  ).toHaveLength(1)
   expect(urlOf(main), 'shown before the poll').not.toBeNull()
   await tickSlices(5000)
   expect(urlOf(main)).toBeNull()
@@ -391,9 +404,11 @@ test('60 CU.5: a press calls writeText once with exactly the URL; when it resolv
   expect(writeText).toHaveBeenCalledWith(URL)
 })
 
-test('60 CU.5: a copy keeps the focus on the button and sends no request', async () => {
+test('60 CU.5: a copy keeps the focus on the button and sends no request (amended by 62 GE.1)', async () => {
   stubClipboard(() => Promise.resolve())
   const { bff, main } = await loaded()
+  // 62 GE.1: the nav's read of the gateway may land after the Switch: wait for it.
+  await quiet(bff)
   const button = copyButton(main)
   button.focus()
   const before = bff.calls.length

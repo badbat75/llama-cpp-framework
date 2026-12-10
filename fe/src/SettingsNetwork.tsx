@@ -1,8 +1,10 @@
 // The Network page of the Settings group (#/settings/network, fe/briefs/36-settings.md,
 // slice NS3; fe/briefs/55-network-saves.md, slice NS4c;
-// fe/briefs/57-web-address-save.md, slice NS5d): the web UI's address, the
+// fe/briefs/57-web-address-save.md, slice NS5d;
+// fe/briefs/62-gateway-menu-entry.md, slice GE): the web UI's address, the
 // gateway's address and the instances' port range, each a default box field
-// saved on its own through PUT /api/settings/<setting>. The web UI's save asks
+// saved on its own through PUT /api/settings/<setting>. The gateway's section
+// is in the page only when the node has one (62 GE.7). The web UI's save asks
 // first (57 WA.1 to WA.6): its button opens the confirm group that names the
 // url and the warnings, and the 200 that moved the web UI hands the page to
 // the app (WA.7, NS5d part 2). One GET /api/settings at every arrival and at
@@ -829,7 +831,11 @@ export default function SettingsNetwork({
             onRenewed={renewed}
             onDirtyChange={setWebDirty}
           />
-          {settings.gatewayInstalled ? (
+          {/* The gateway's section is in the page only on a node that has one
+              (62 GE.7, the menu's rule): without one the page is the web UI's
+              address and the instances' port range only, a section whose only
+              content is "not installed" being a dead end. */}
+          {settings.gatewayInstalled && (
             <SaveSection
               id="settings-gateway"
               setting={settings.gateway}
@@ -843,12 +849,6 @@ export default function SettingsNetwork({
               onRenewed={renewed}
               onDirtyChange={setGatewayDirty}
             />
-          ) : (
-            <>
-              <h2>{t('settings-gateway-title')}</h2>
-              <p className="intro">{t('settings-gateway-intro')}</p>
-              <p>{t('settings-gateway-not-installed')}</p>
-            </>
           )}
           <SaveSection
             id="settings-range"
