@@ -700,7 +700,7 @@ test('36 NS3b.5: a reason key the page does not know shows api-other filled with
 
 // ── NS3b.6: Gateway loaded ──────────────────────────────────────────────
 
-test('36 NS3b.6: under the h1 a p.intro then one dl.assets with four rows State, Start at boot, Source, Address; no h2; nothing focusable', async () => {
+test('36 NS3b.6 (amended by 58 GS.1, GS.11): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with two rows Source and Address; no h2; only the Switch and the Change on Network link can take the focus', async () => {
   const { main } = await loaded({}, GATEWAY)
   const h1 = h1Of(main)
   expect(h1.textContent?.trim()).toBe(en('settings-gateway-title'))
@@ -708,20 +708,23 @@ test('36 NS3b.6: under the h1 a p.intro then one dl.assets with four rows State,
   expect(rest[0]!.tagName, 'a paragraph first').toBe('P')
   expect(rest[0]!.classList.contains('intro'), 'a p.intro').toBe(true)
   expect(rest[0]!.textContent?.trim()).toBe(en('settings-gateway-page-intro'))
-  expect(rest[1]!.tagName, 'then the list').toBe('DL')
-  expect(rest[1]!.classList.contains('assets'), 'dl.assets').toBe(true)
+  const list = main.querySelector('dl')!
+  expect(list.classList.contains('assets'), 'dl.assets').toBe(true)
   expect(
-    rowsOf(rest[1]!).map(([t]) => t),
-    'four rows, in order',
-  ).toEqual([
-    en('settings-state'),
-    en('boot-label'),
-    en('settings-source'),
-    en('settings-address'),
-  ])
+    rowsOf(list).map(([t]) => t),
+    'two rows, in order',
+  ).toEqual([en('settings-source'), en('settings-address')])
   expect(main.querySelectorAll('dl').length, 'one dl').toBe(1)
   expect(main.querySelectorAll('h2').length, 'no h2').toBe(0)
-  nothingFocusable(main)
+  expect(
+    Array.from(
+      main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
+    )
+      .filter((el) => el.closest('nav') === null)
+      .filter((el) => el.tagName !== 'H1')
+      .map((el) => el.id),
+    'the Switch, then the link',
+  ).toEqual(['settings-gateway-switch', 'settings-gateway-address-change'])
 })
 
 // ── NS3b.7: Gateway's values ────────────────────────────────────────────
@@ -731,32 +734,40 @@ test.each([
   ['active', 'Running', 'shape-running'],
   ['weird', 'Unknown (weird)', 'shape-stopped'],
 ])(
-  '36 NS3b.7: state %s shows the hidden shape first, then the words %s',
+  '36 NS3b.7 (amended by 58 GS.2): state %s is no State row of the list; beside the Switch the state shows the hidden shape first, then the words %s',
   async (state, words, shape) => {
     const { main } = await loadedBody(
       { ...SETTINGS, gateway: { ...SETTINGS.gateway, state } },
       GATEWAY,
     )
-    const dd = ddOf(main, en('settings-state'))
-    const first = dd.firstElementChild
+    expect(
+      rowsOf(main.querySelector('dl')!).map(([t]) => t),
+      'no State row',
+    ).not.toContain('State')
+    const beside = main.querySelector('#settings-gateway-state')!
+    const first = beside.firstElementChild
     expect(first?.classList.contains('shape'), 'the shape first').toBe(true)
     expect(first?.classList.contains(shape), `the ${shape} shape`).toBe(true)
     expect(first?.getAttribute('aria-hidden'), 'hidden').toBe('true')
-    expect(dd.textContent?.trim(), 'the words').toBe(words)
+    expect(beside.textContent?.trim(), 'the words').toBe(words)
   },
 )
 
-test.each([
-  [true, 'instances-boot-on'],
-  [false, 'instances-boot-off'],
-])(
-  '36 NS3b.7: enabled %s reads %s in the Start at boot row',
-  async (enabled, key) => {
+test.each([[true], [false]])(
+  '36 NS3b.7 (amended by 58 GS.2): enabled %s: no Start at boot row; the Switch is checked as enabled',
+  async (enabled) => {
     const { main } = await loadedBody(
       { ...SETTINGS, gateway: { ...SETTINGS.gateway, enabled } },
       GATEWAY,
     )
-    expect(ddOf(main, en('boot-label')).textContent?.trim()).toBe(en(key))
+    expect(
+      rowsOf(main.querySelector('dl')!).map(([t]) => t),
+      'no Start at boot row',
+    ).not.toContain(en('boot-label'))
+    const input = main.querySelector<HTMLInputElement>(
+      'input#settings-gateway-switch',
+    )
+    expect(input?.checked, 'the Switch').toBe(enabled)
   },
 )
 

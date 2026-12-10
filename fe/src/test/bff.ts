@@ -1584,9 +1584,32 @@ export const EN: Record<string, string> = {
   'settings-folder': 'Folder',
   'settings-gateway-page-intro':
     'The OpenAI-compatible gateway in front of the instances: the service private-ai-gateway, set in gateway.ini.',
-  'settings-state': 'State',
   'settings-source': 'Source',
   'settings-gateway-source-manager': "This node's manager",
+  // Brief 58 (NS7c): the gateway's on/off Switch and its outcome lines.
+  'settings-gateway-hint':
+    'On starts the gateway now and at every boot; Off stops it and keeps it stopped.',
+  'settings-gateway-turning-on': 'Turning the gateway on…',
+  'settings-gateway-turning-off': 'Turning the gateway off…',
+  'settings-gateway-turned-on':
+    'The gateway is on: it runs now and starts with the system.',
+  'settings-gateway-turned-off':
+    'The gateway is off: stopped, and it does not start with the system.',
+  'settings-gateway-failed':
+    'The gateway did not start. Its journal on the server says why (journalctl -u private-ai-gateway). Fix the cause, then switch it off and on again.',
+  'settings-gateway-timeout':
+    'The gateway did not settle within a minute. Open this page again to read its state.',
+  'settings-gateway-service-failed':
+    'The service manager refused to change the gateway. Its journal on the server says why (journalctl -u private-ai-gateway).',
+  'settings-gateway-started-by-hand':
+    'It was started outside this page: it runs now but does not start with the system.',
+  'settings-gateway-stopped-by-hand':
+    'It was stopped outside this page: it starts again with the system.',
+  'settings-gateway-network':
+    'Reachable from other machines, over plain HTTP: the keys clients send cross the network unencrypted.',
+  'settings-gateway-keys': 'Each client needs a key, made on the server with:',
+  'settings-gateway-keys-command': 'pai key create <name>',
+  'settings-gateway-address-change': 'Change on Network',
   'about-title': 'About',
   // Brief 24 (LIC2): the licence and the source on the About page.
   'about-license': 'License',
@@ -2980,6 +3003,12 @@ export type BffOptions = {
    * Where it names none the route rejects as an unknown one does.
    */
   settingsPut?: Answer
+  /**
+   * PUT /api/gateway/enabled (brief 58 GS.3, body `{"enabled": bool}`): the reply
+   * to every write, or a function of the request's init. Where it names none
+   * the route rejects as an unknown one does.
+   */
+  gatewayPut?: Answer
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
   /** POST /api/session: the reply. Default 200 `{"user":"alice"}`. */
@@ -3566,6 +3595,12 @@ export function fakeBff(options: BffOptions = {}) {
       if (typeof v === 'function' || v instanceof Response)
         return answer(v, init)
       return Promise.resolve(reply(200, v))
+    }
+    if (route === 'PUT /api/gateway/enabled') {
+      const p = options.gatewayPut
+      if (p === undefined)
+        return Promise.reject(new TypeError(`unexpected ${route}`))
+      return answer(p, init)
     }
     if (method === 'PUT' && /^\/api\/settings\/[^/]+$/.test(path)) {
       const p = options.settingsPut

@@ -363,6 +363,12 @@ a {
   color: var(--muted);
 }
 
+.intro code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 /* ── Buttons ──────────────────────────────────────────────────────────── */
 
 button {
@@ -2287,6 +2293,10 @@ input[type='radio'] {
   .assets {
     grid-template-columns: 15.5rem minmax(0, 1fr);
   }
+
+  .assets dd + dd {
+    grid-column: 2;
+  }
 }
 
 .about {
@@ -2472,6 +2482,22 @@ input[role='switch'][aria-disabled='true']::before {
   input[role='switch'][aria-disabled='true']::before {
     background: GrayText;
   }
+}
+
+.gateway-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+  /* The page's own switch (brief 58 GS.12, DESIGN.md 5.2 "Switch"): the
+     switch with its word is one item (.check, an inline-flex that never wraps
+     apart), the state text the second; the row wraps, so at 320 px the state
+     drops under the switch and its word as one item, and the three line up
+     within 1 px under 1280 px. No min-height or min-width: the track's size is
+     the switch rule's. The comment sits inside the rule, after the
+     declarations: the GS.12 check reads the sheet's text and finds the
+     selector only where a closing brace precedes it with no comment between. */
 }
 
 .check {

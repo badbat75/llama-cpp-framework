@@ -2798,34 +2798,111 @@ const STATES = [
   },
   {
     name: 'settings-gateway',
-    // 36 NS3b.6, NS3b.7, NS3b.8: the gateway stopped, not set to start at
-    // boot, the manager's source, and its loopback address with its note once.
+    // 58 GS.1, GS.2, GS.9: the gateway off and stopped: the Switch unchecked
+    // with Off and Stopped beside it, two facts (Source, Address with its
+    // link to Network), the loopback note once and the keys line.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
+    probe: 'gateway-switch-row',
     expect: [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#settings-gateway-switch:not(:checked)', count: 1 },
+      { selector: '#settings-gateway-word', text: S['instances-boot-off'] },
+      { selector: '#settings-gateway-state', text: S['instance-state-inactive'] },
+      { selector: '#settings-gateway-hint', text: S['settings-gateway-hint'] },
       { selector: 'main dl.assets', count: 1 },
-      { selector: 'main dt', count: 4 },
-      { selector: 'main dd .shape', count: 1 },
-      { selector: 'main dd', text: S['instance-state-inactive'] },
-      { selector: 'main dd', text: S['instances-boot-off'] },
-      { selector: 'main dd', text: S['settings-gateway-source-manager'] },
+      { selector: 'main dt', count: 2 },
+      { selector: '#settings-gateway-address-change', text: S['settings-gateway-address-change'] },
       { selector: 'main p.intro', text: S['instance-address-local'], count: 1 },
+      { selector: 'main p.intro code', text: S['settings-gateway-keys-command'] },
+      { selector: '#settings-gateway-note', absent: true },
       { selector: 'main h2', absent: true },
     ],
   },
   {
     name: 'settings-gateway-active',
-    // 36 NS3b.7: a running gateway set to start at boot, on a non-loopback
-    // address, so no note.
+    // 58 GS.2, GS.9: on and running on a non-loopback address: the Switch
+    // checked, the network line in place of the loopback note.
     set: 'session=admin&settings=gwactive',
     hash: '#/settings/gateway',
+    probe: 'gateway-switch-row',
     expect: [
-      { selector: 'main dl.assets', count: 1 },
-      { selector: 'main dd', text: S['instance-state-active'] },
-      { selector: 'main dd', text: S['instances-boot-on'] },
+      { selector: '#settings-gateway-switch:checked', count: 1 },
+      { selector: '#settings-gateway-word', text: S['instances-boot-on'] },
+      { selector: '#settings-gateway-state', text: S['instance-state-active'] },
+      { selector: 'main p.intro', text: S['settings-gateway-network'], count: 1 },
       { selector: 'main p.intro', text: S['instance-address-local'], absent: true },
     ],
+  },
+  {
+    name: 'settings-gateway-activating',
+    // 58 GS.2: still starting at arrival: checked, On, Starting, no note.
+    set: 'session=admin&settings=gwactivating',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#settings-gateway-switch:checked', count: 1 },
+      { selector: '#settings-gateway-state', text: S['instance-state-activating'] },
+      { selector: '#settings-gateway-note', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-failed-loaded',
+    // 58 GS.6: a failed start found at arrival: the plain note, no alert.
+    set: 'session=admin&settings=gwfailed',
+    hash: '#/settings/gateway',
+    expect: [
+      { selector: '#settings-gateway-state', text: S['instance-state-failed'] },
+      { selector: '#settings-gateway-note', text: S['settings-gateway-failed'].slice(0, 30) },
+      { selector: 'main [role="alert"]', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-turn-on',
+    // 58 GS.3, GS.5: the Switch turned on: activating, then the read-back
+    // settles on active; the status says so and the focus stays on the Switch.
+    set: 'session=admin&settings=ok&gatewayput=ok',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#settings-gateway-switch', then: `#settings-gateway-status:has-text("${S['settings-gateway-turned-on'].slice(0, 25)}")` },
+      { wait: '#settings-gateway-switch:checked:focus:not([aria-disabled])' },
+      { wait: `#settings-gateway-state:has-text("${S['instance-state-active']}")` },
+    ],
+    expect: [],
+  },
+  {
+    name: 'settings-gateway-turn-on-failed',
+    // 58 GS.5: the start failed: the alert after the action, no status text.
+    set: 'session=admin&settings=ok&gatewayput=failed',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#settings-gateway-switch', then: `#settings-gateway-alert:has-text("${S['settings-gateway-failed'].slice(0, 30)}")` },
+      { wait: `#settings-gateway-state:has-text("${S['instance-state-failed']}")` },
+      { gone: '#settings-gateway-note' },
+    ],
+    expect: [],
+  },
+  {
+    name: 'settings-gateway-refused',
+    // 58 GS.8: the manager unreachable: the Switch back off, the alert, the
+    // focus on the Switch.
+    set: 'session=admin&settings=ok&gatewayput=down',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#settings-gateway-switch', then: `#settings-gateway-alert:has-text("${S['api-client-unavailable'].slice(0, 25)}")` },
+      { wait: '#settings-gateway-switch:not(:checked):focus' },
+    ],
+    expect: [],
+  },
+  {
+    name: 'settings-gateway-gone',
+    // 58 GS.8: the 422 gateway-not-installed: the page reads again and the
+    // not-installed paragraph takes the focus.
+    set: 'session=admin&settings=ok&gatewayput=notinstalled',
+    hash: '#/settings/gateway',
+    opens: [
+      { click: '#settings-gateway-switch', then: `main p[tabindex="-1"]:focus:has-text("${S['settings-gateway-not-installed'].slice(0, 25)}")` },
+    ],
+    expect: [],
   },
   {
     name: 'settings-gateway-no-gateway',
@@ -4483,6 +4560,30 @@ async function startFromStack(page, width) {
   }, width)
 }
 
+/** Brief 58 GS.12: the Switch row of the Gateway page: the track, its word and
+ *  the state text centred on one line within 1 px at 1280 px; at every width
+ *  the track and its word on one line, and nothing past the row's right edge. */
+async function gatewaySwitchRow(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const row = document.querySelector('.gateway-switch')
+    const sw = document.getElementById('settings-gateway-switch')
+    const word = document.getElementById('settings-gateway-word')
+    const state = document.getElementById('settings-gateway-state')
+    if (!row || !sw || !word || !state) return ['gateway-switch-row: the row is missing (58 GS.2)']
+    const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2 }
+    const r = row.getBoundingClientRect()
+    if (Math.abs(mid(sw) - mid(word)) > 1)
+      found.push(`gateway-switch-row: the word sits ${(mid(word) - mid(sw)).toFixed(1)} px off the track's centre at ${w} px (58 GS.12)`)
+    if (w >= 1280 && Math.abs(mid(sw) - mid(state)) > 1)
+      found.push(`gateway-switch-row: the state sits ${(mid(state) - mid(sw)).toFixed(1)} px off the track's centre at ${w} px (58 GS.12)`)
+    for (const e of [sw, word, state])
+      if (e.getBoundingClientRect().right > r.right + 0.5)
+        found.push(`gateway-switch-row: #${e.id} passes the row's right edge at ${w} px (58 GS.12)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
   'draft-rows': draftRows,
   'ngram': ngramCard,
@@ -4506,6 +4607,7 @@ const PROBES = {
   'web-confirm-geometry': webConfirmGeometry,
   'moved-panel-geometry': movedPanelGeometry,
   'start-from-stack': startFromStack,
+  'gateway-switch-row': gatewaySwitchRow,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText }
@@ -4539,7 +4641,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)

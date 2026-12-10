@@ -82,7 +82,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
 | Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5d (the web UI's address, `fe/briefs/57-web-address-save.md`) |
 | Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
-| Settings > Gateway | `#/settings/gateway` | The gateway on or off with its state beside it, its Source read only; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read: state, start at boot, source, address), NS7 (the switch) (brief 36) |
+| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, then Source and Address read only, Address linking to Network; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`) |
 
 Deliberate moves from the GUI:
 
@@ -665,6 +665,14 @@ Each is one React component, reused by every page.
   ([APG Switch](https://www.w3.org/WAI/ARIA/apg/patterns/switch/),
   [ARIA in HTML](https://www.w3.org/TR/html-aria/)). A setting phrased as a statement ("start
   llama-server when the system starts") stays a checkbox.
+  A Switch that is the page's subject (Settings > Gateway, brief 58) sits first under the intro,
+  named by the page's `h1` (`aria-labelledby`), its word `aria-hidden` (the role already says on or
+  off) and the state text beside it in its `aria-describedby`; the Switch and its word are one flex
+  item so they never wrap apart. Its write follows Action feedback: the Switch shows the asked state
+  at once, is `aria-disabled` until the state settles or a minute passes (the handler cancels the
+  checkbox's own toggle meanwhile), and a refusal puts back the last read state with the focus on
+  it. Writing at once is a change of state, not of context
+  ([3.2.2](https://www.w3.org/TR/WCAG22/#on-input)).
 - **Checkbox list**: a `<fieldset>` of native checkboxes (Bind to). Its error sits inside the
   fieldset after the last row; the checked rows (the value) get `aria-invalid` and `aria-describedby`
   the error, and focus goes to the first checked row.
@@ -1101,7 +1109,7 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 | Saving | Save shows "Saving…" and is `aria-disabled`; controls stay editable but a second Save is ignored | the status line |
 | Saved | status "Saved." or "Saved: restart llama-server to apply." while it runs | the status line |
 | Action running | the action's status line ("Starting llama-server…"), its buttons `aria-disabled` until the state settles or a minute passes | the status line |
-| Live state | the state badge re-read every 5 s while its page is open; a failed read keeps the last state silently | no (the badge is not a live region) |
+| Live state | the state badge re-read every 5 s while its page is open; a failed read keeps the last state silently. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action (brief 58 decision 5) | no (the badge is not a live region) |
 | Refused by a check | client check: each field's error, focus on the first invalid field, status "Not saved: correct the marked fields."; server refusal: its text beside the field it names, or in the save bar when it names none | `role="alert"` in the save bar |
 
 ## 7. Wording
@@ -1149,7 +1157,7 @@ requirements to these.
 | Headings in order: `h1` page, `h2` page section, `h3` card, `h4` group inside a card | [1.3.1](https://www.w3.org/TR/WCAG22/#info-and-relationships), [2.4.6](https://www.w3.org/TR/WCAG22/#headings-and-labels) |
 | Everything works with the keyboard alone, in DOM order, no trap | [2.1.1](https://www.w3.org/TR/WCAG22/#keyboard), [2.1.2](https://www.w3.org/TR/WCAG22/#no-keyboard-trap), [2.4.3](https://www.w3.org/TR/WCAG22/#focus-order) |
 | No single-character shortcuts **(preference: none at all; Ctrl+S is not taken over either)** | [2.1.4](https://www.w3.org/TR/WCAG22/#character-key-shortcuts) |
-| Changing a control never submits or navigates by itself (the save bar does) | [3.2.2 On Input](https://www.w3.org/TR/WCAG22/#on-input) |
+| Changing a control never submits or navigates by itself (the save bar does); a Switch writes its own state at once, which is no change of context | [3.2.2 On Input](https://www.w3.org/TR/WCAG22/#on-input) |
 | Async results (loading, saved, refused, started) in a live region; errors after an action as `role="alert"` | [4.1.3](https://www.w3.org/TR/WCAG22/#status-messages) |
 | Errors named in text beside the field, with a suggestion | [3.3.1](https://www.w3.org/TR/WCAG22/#error-identification), [3.3.3](https://www.w3.org/TR/WCAG22/#error-suggestion) |
 | Contrast and focus per section 5.1; state never by colour alone | [1.4.1](https://www.w3.org/TR/WCAG22/#use-of-color), [1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum), [1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast), [2.4.7](https://www.w3.org/TR/WCAG22/#focus-visible) |

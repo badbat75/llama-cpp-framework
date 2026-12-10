@@ -259,10 +259,20 @@ STATE = {
     # 200 with the new url and signs the session out: every later request is
     # 401, as the dying service's), `same` (204, nothing moved).
     "settingsput": "none",
+    # Brief 58 GS.12: PUT /api/gateway/enabled as `ok` (200 with the sent
+    # `enabled` and a transitional state; the next GET /api/settings answers it
+    # settled: active and enabled, or inactive and not), `failed` (200
+    # activating, then the reads answer failed and enabled), `notinstalled`
+    # (422 gateway-not-installed, then the reads answer the gateway gone) or
+    # `down` (503); `none` serves no write. Every /__set carrying it forgets
+    # the stored unit.
+    "gatewayput": "none",
 }
 
 # The lines a PUT /api/settings stored (brief 55), over the read's shape.
 SETTINGS_STORED = {}
+# The gateway unit a PUT /api/gateway/enabled left (brief 58), over the read's.
+GATEWAY_STORED = {}
 # The default each row of GET /api/settings carries (55 NS4c.1).
 SETTINGS_DEFAULTS = {
     "web.listen": "127.0.0.1:23601",
@@ -282,6 +292,10 @@ def settings_read(body):
             row["value"] = value
             row["effective"] = value if value is not None else row["default"]
             row["reason"] = None
+    if GATEWAY_STORED:
+        out["gateway"] = dict(GATEWAY_STORED)
+        if not GATEWAY_STORED["installed"]:
+            out["settings"]["gateway.listen"] = {"value": None, "effective": None, "reason": None, "default": SETTINGS_DEFAULTS["gateway.listen"]}
     return out
 
 # How long a held read stays open, for the loading states of brief 17 U17a:
@@ -865,6 +879,10 @@ SETTINGS_GATEWAY_ACTIVE = {
     "settings": {**SETTINGS["settings"], "gateway.listen": {"value": "0.0.0.0:23600", "effective": "0.0.0.0:23600", "reason": None}},
     "gateway": {"installed": True, "enabled": True, "state": "active"},
 }
+# Brief 58: a gateway set to start at boot whose start failed (GS.6), and one
+# still starting at arrival (GS.2), both on the loopback address.
+SETTINGS_GATEWAY_FAILED = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "failed"}}
+SETTINGS_GATEWAY_ACTIVATING = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "activating"}}
 SETTINGS_WEB_LOCAL = {
     **SETTINGS,
     "settings": {**SETTINGS["settings"], "web.listen": {"value": None, "effective": "127.0.0.1:23601", "reason": None}},
@@ -1189,6 +1207,8 @@ class Handler(SimpleHTTPRequestHandler):
                 STATE[k] = v[0]
                 if k == "settingsput":
                     SETTINGS_STORED.clear()
+                if k == "gatewayput":
+                    GATEWAY_STORED.clear()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1220,6 +1240,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "refused": SETTINGS_REFUSED,
                 "modelsdir": SETTINGS_MODELS_DIR,
                 "gwactive": SETTINGS_GATEWAY_ACTIVE,
+                "gwfailed": SETTINGS_GATEWAY_FAILED,
+                "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
                 "weblocal": SETTINGS_WEB_LOCAL,
             }.get(mode, SETTINGS)
             return self.json(200, settings_read(shaped))
@@ -1639,6 +1661,23 @@ class Handler(SimpleHTTPRequestHandler):
         # never sits in a socket nobody reads.
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        # Brief 58 GS.12: the Gateway page's Switch, shaped by `gatewayput=`.
+        if p == "/api/gateway/enabled" and STATE["gatewayput"] != "none":
+            try:
+                on = bool(json.loads(body or b"{}").get("enabled"))
+            except ValueError:
+                on = False
+            mode = STATE["gatewayput"]
+            if mode == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if mode == "notinstalled":
+                GATEWAY_STORED.update({"installed": False, "enabled": False, "state": "inactive"})
+                return self.json(422, {"key": "gateway-not-installed", "args": []})
+            if mode == "failed":
+                GATEWAY_STORED.update({"installed": True, "enabled": True, "state": "failed"})
+                return self.json(200, {"installed": True, "enabled": True, "state": "activating"})
+            GATEWAY_STORED.update({"installed": True, "enabled": on, "state": "active" if on else "inactive"})
+            return self.json(200, {"installed": True, "enabled": on, "state": "activating" if on else "deactivating"})
         # Brief 55 NS4c.12: a save of the Network page, shaped by `settingsput=`.
         if p.startswith("/api/settings/") and STATE["settingsput"] != "none":
             setting = p[len("/api/settings/"):]
