@@ -6492,7 +6492,7 @@ section names the profile is slice IA2, which can wait.
 - Docs after IA1 (`docs`): `crates/bff/README.md` (both rows of the route) and
   `fe/briefs/api-contract.md` keep the three 409 rows and add 422 `invalid-hostname`.
 
-### Amendment: a default address for an instance (user, 2026-12-10): designed 2026-12-10, not built
+### Amendment: a default address for an instance (user, 2026-12-10): designed 2026-12-10, not built; superseded 2026-12-10 by "Bind addresses as a choice, and a dynamic port" below (its port rule kept, its `Hostname = 127.0.0.1` and `DefaultAddress` replaced by `Bind = localhost` and `DynamicPort`; DA1 to DA5 replaced by BL3, BL5, BL6, BL8)
 
 The user asked for a "default" checkbox on an instance's bind address: ticked, host 127.0.0.1 and a port
 the manager draws from the node's engine port pool (`[Node] EnginePorts`, `node.engine-ports`, NS4);
@@ -6633,6 +6633,310 @@ address contradicts reads unticked.
    today (the server profile's host and a drawn port).
 3. A tick on an instance already on a free pool port: (a) keep its port, change only the host; (b)
    always draw the lowest free port.
+
+## Bind addresses as a choice, and a dynamic port (user, 2026-12-10, `PLAN.md` step 13f "the bind address as a list"): designed 2026-12-10, not built
+
+The user asked (2026-12-10) that the address the gateway, the web UI and each instance listen on become a choice from a list:
+**all interfaces** (`[::]`), **one or more interfaces by name** (`eno1`, `wlan0`), so one service may listen on several, or
+**localhost**, meaning both `::1` and `127.0.0.1`. The same day the user added a separate port field beside the address with a
+**Dynamic port** checkbox: ticked, the manager draws the port from the engines' pool and keeps it; unticked, the typed port.
+This section supersedes the "Amendment: a default address for an instance" above (not built): its port rule stays, its
+`Hostname = 127.0.0.1` and its single `DefaultAddress` flag go (decision 6 below).
+
+### What exists (read at 4e79dd21)
+
+- **llama-server already binds a list.** `--host` takes "IP addresses to listen on, comma-separated, or UNIX socket paths ending
+  in .sock; with multiple TCP addresses, :: binds IPv6 only" (llama.cpp v1.1.1, the clone this node builds, `common/arg.cpp` 3339-3353;
+  `pai_core::net_ifaces`'s header dates it to v0.5.0, #28690). `server-http.cpp` gives each host its own `httplib::Server`, sets
+  `IPV6_V6ONLY` on every one when there are two or more TCP hosts (lines 213-233), and refuses `--port 0` with several; one bind that
+  fails stops them all and the server exits (lines 625-657). With ONE host, cpp-httplib sets `IPV6_V6ONLY` to its default `false`
+  explicitly on the socket (`vendor/cpp-httplib/httplib.cpp` 2688, `CPPHTTPLIB_IPV6_V6ONLY false`), so `--host ::` alone is dual
+  stack whatever the OS default. **So no patch and no socket proxy is needed**: the task's premise that llama-server binds one host
+  is true only of the framework's own code, not of the engine.
+- **The framework already carries a list for instances.** `Hostname` (record over server profile, `launch::with_record_address`) is
+  parsed with `net_ifaces::parse_hosts` (`,`, trimmed); the manager's `binding` resolves every entry (`service.rs` 1309) and
+  `addresses_collide` treats an unspecified address as colliding with all. The launch passes `--host <Hostname>` as written
+  (`launch.rs` 53), so a NAME (`localhost`) is resolved by llama-server, which binds the first address that works: `localhost`
+  is one loopback, not both.
+- **The bff and the gateway bind one socket**: `tokio::net::TcpListener::bind(addr)` (`crates/bff/src/serve.rs` 37,
+  `crates/gateway/src/run.rs` 149) from one `ip:port` (`bff_cfg::parse_listen`, `gateway_cfg`). Rust's std and tokio set no
+  `IPV6_V6ONLY`, so `[::]` follows the OS default: dual stack on Linux while `net.ipv6.bindv6only = 0` (ipv6(7)), IPv6 only on
+  Windows ("By default, an IPv6 socket created on Windows Vista and later only operates over the IPv6 protocol",
+  https://learn.microsoft.com/en-us/windows/win32/winsock/dual-stack-sockets).
+- **Interface enumeration exists and is broken under the units.** `pai-core` has `if-addrs` 0.15 (`net_ifaces::interfaces`, IPv4
+  only, loopback and link-local dropped), served by the bff in the server document (`crates/bff/src/server.rs` 124). `if-addrs`
+  calls `getifaddrs` (`posix.rs` 51), which glibc answers over a netlink socket, and the bff's and the gateway's units allow only
+  `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6` (`xtask/src/linux/system_files.rs` 312, 352). Measured on this node
+  2026-12-10: `systemd-run --user -p RestrictAddressFamilies="AF_UNIX AF_INET AF_INET6" hostname -I` fails "Address family not
+  supported by protocol"; with `AF_NETLINK` added it prints the addresses. So the bff's `interfaces` list is empty under the
+  packaged service today (a defect this design removes). `if-addrs` lists addresses, not interfaces: an interface with no address
+  (`enp20s0`, DOWN on this node) is absent; on Windows its `name` is the adapter's `FriendlyName` and `adapter_name` its GUID
+  (`windows.rs` 36-44).
+- **Ports are already unique per node**: an engine's port belongs to one instance whatever the host (`port_taken_by_engine`, UL1b),
+  and a component's port is no instance's and not the other component's, whatever the address (NS4 rule 4). Address collisions
+  therefore matter only against foreign processes, which the component probe (NS4 rule 5) and the instance's own bind meet.
+- **Units**: the instance template and the gateway have `Wants=`/`After=network-online.target`; the bff has neither. On this node
+  `network-online.target` was reached 15 s before `enp19s0` had its address (PLAN.md, 2026-12-07 RCCL note): the target means what
+  the network manager says it means and promises no address on a given interface (https://systemd.io/NETWORK_ONLINE/).
+
+### (1) How each service listens on several addresses
+
+| Option | Cost | Risk |
+| --- | --- | --- |
+| **A. Resolve the choice to IP literals, one socket per address (recommended)**. The bff and the gateway open the sockets themselves (`socket2`, already in the lock at 0.6.5, then `tokio::net::TcpListener::from_std`); an instance gets `--host <ip>,<ip>` from its launcher | One resolver and one socket opener in `pai-core`, used by all three; llama-server untouched; the same on Linux and Windows | An address that appears after the bind is not served until the service rebinds: the bff and the gateway re-resolve (2), an instance only at its next start |
+| B. `SO_BINDTODEVICE` on one wildcard socket per interface | Follows DHCP changes by itself; unprivileged since Linux 5.7 when the socket is not yet bound to a device (kernel commit c427bfec18f2, "enable SO_BINDTODEVICE for non-root users", first in v5.7), so `CAP_NET_RAW` is not needed on this node's 7.0 kernel; a local connect to the interface's own address was accepted (measured 2026-12-10, `[::]` with `IPV6_V6ONLY` 0 bound to `enp19s0`, connect to 192.168.50.210) | Linux only (Windows has no equivalent for a listener), so two code paths; llama-server would need a patch (an httplib socket option per host) carried at every release; a removed and recreated interface (USB NIC) gets a new index and the socket goes deaf until restarted |
+| C. A socket proxy in front of each instance (manager or gateway forwarding) | llama-server binds loopback only | A second hop on every token stream, a process holding every instance's public ports, its own failure modes; pointless since llama-server binds a list |
+
+**A.** Option B stays possible later for the bff and the gateway alone if re-resolving proves too slow; nothing in A blocks it.
+
+**The three choices, resolved** (one function, `pai_core::bind::resolve(bind, interfaces) -> Vec<IpAddr>`, pure over the list it is given):
+- **all**: one socket on `[::]:<port>` with `IPV6_V6ONLY` set to 0 explicitly (`socket2::Socket::set_only_v6(false)`), so it is dual
+  stack on Linux whatever `bindv6only` says and on Windows (the Microsoft page above: set the option to zero before the bind). Where
+  IPv6 is off (the `AF_INET6` socket cannot be created or `[::]` cannot be bound), `0.0.0.0:<port>`. An instance gets `--host ::`
+  (one host, dual stack as above).
+- **localhost**: `127.0.0.1` and `::1`, each its own socket, `::1` with `IPV6_V6ONLY` 1; `::1` left out when the loopback interface
+  has no IPv6 address (IPv6 disabled), so a node without IPv6 does not fail every start. An instance gets `--host 127.0.0.1,::1`
+  (or `127.0.0.1`), literals, never the name `localhost`. llama-server's own tool guard counts both as loopback (`server.cpp` 265).
+- **interfaces**: every IPv4 address and every IPv6 address that is not link-local (a link-local needs a zone in every URL and is not
+  routable) of each named interface, in the order named, each its own socket with `IPV6_V6ONLY` 1. `lo` (any loopback interface) is
+  refused as a name: localhost is the one way to say loopback.
+- **localhost with interfaces** (decision 2 (a)): the union, no duplicates. `all` never combines with anything (overlap is
+  undefined in llama-server and `EADDRINUSE` in ours).
+- **Never a fallback to the wildcard.** A choice that resolves to no address listens on nothing (the bff and the gateway) or does
+  not start (an instance): fails closed.
+
+### (2) What "by interface name" means at run time
+
+- **Resolved by each listener, from the kernel's list at that moment.** The manager stores names; nothing stores an interface's
+  addresses.
+- **The bff and the gateway follow the interface.** At start they resolve and bind; then every **10 s** (a choice, not measured;
+  the gateway already ticks every 5 s) they resolve again when the choice names an interface, bind a new address, and close the
+  socket of an address that is gone. A DHCP renewal with the same address changes nothing; a new address is served within 10 s;
+  an interface that disappears closes its sockets and the service keeps running on what is left, possibly nothing, with one log line
+  when the set becomes empty and one when it is not any more; one that comes back is served again. A bind that fails on a new
+  address (a foreign process holds the port there) is a log line and is retried at the next tick. Sessions and requests in flight
+  on other sockets are untouched. `all` and `localhost` never change and are not re-resolved.
+- **A start with no address** (the boot race of 2026-12-07): the bff and the gateway start, listen on what exists, and pick the
+  address up within 10 s. So the bff unit needs no `After=network-online.target`, which systemd advises servers not to wait for
+  (https://systemd.io/NETWORK_ONLINE/); the gateway keeps the one it has (it also waits for the manager's first answer).
+- **Instances bind at their start only.** The launcher (`run-instance` before its `exec` on Linux, `instance_main` before it
+  spawns on Windows) resolves the instance's choice and passes the literals. It waits for an address up to **30 s** (polled each
+  second) when the choice names an interface and none of its interfaces has one yet, then starts with what exists, and exits with
+  one journal line naming the interfaces when there is still nothing (the unit's `Restart=on-abnormal` does not retry a clean
+  error exit: the instance is `failed`, shown on its page). The unit keeps `After=network-online.target`.
+- **An instance does not follow a later change.** llama-server cannot rebind, and a restart unloads its models and drops every
+  conversation's cache (minutes of prefill): the manager restarts nothing on its own (decision 4 (a)). The instance keeps serving
+  the addresses it bound while they exist; an address gone is a dead socket, a new one is not served until its next start. BL7
+  (later) makes the row say so: the manager compares the `--host` of the running process (its argv, which already carries the
+  port: "A value the running server uses is in its argv") with today's resolution, and the row gains `bindMoved`.
+- **Windows** (never run on a real machine): the same code; `if-addrs` reads `GetAdaptersAddresses`, the name is the adapter's
+  friendly name (decision 7 (a)), the dual-stack socket needs the explicit `IPV6_V6ONLY` 0 (above). The SCM has no
+  `network-online` equivalent, which the 10 s re-resolve and the launcher's 30 s wait cover. Windows Firewall's inbound rules are
+  unchanged by this design. The gateway has no Windows package until GW8.
+- **Linux units**: the bff's and the gateway's `RestrictAddressFamilies=` gain `AF_NETLINK`, so `getifaddrs` works (measured
+  above, as an unprivileged user). The dump is what any local user may read (measured: the same `hostname -I` as a plain user);
+  changing the network through a route socket needs `CAP_NET_ADMIN`, which both units drop (`CapabilityBoundingSet=` empty):
+  netlink(7) states the privilege only for multicast groups and `NLM_F_ATOMIC`
+  (https://man7.org/linux/man-pages/man7/netlink.7.html), so the rule for changes is unverified on a man page. Both units
+  ship in the framework's packages, so the standing deploy carries the change; the instance template is untouched (it restricts no
+  family).
+
+### (3) How the setting is stored and written
+
+**One grammar, `pai_core::bind`.** A bind value is `all`, or a comma list of members, each `localhost` or an interface name; written
+canonically as `all`, `localhost`, `eno1, wlan0`, `localhost, eno1`. Its check, `checks::bind_value`, used by the manager for all
+three services so the CLI and the web are judged alike, keyed refusals in `checks.rs`, `Refusal::text` and both strings files:
+- grammar: non-empty, members distinct, `all` alone (`bind-invalid`);
+- a name: 1 to 15 bytes on Linux (`IFNAMSIZ` is 16 with the NUL, netdevice(7)), up to 256 characters on Windows; no `,`, `;`, `#`,
+  control character, leading or trailing space (`bind-invalid`): a name is written into an INI line and must not forge one;
+- a loopback interface named (`bind-loopback-interface`);
+- a name the machine does not have now (`bind-interface-unknown`, the name), EXCEPT a name the stored value already holds: an
+  unplugged USB NIC must not block a port change, and the raw-line exemption is this project's rule for hand-held values;
+- **the choice resolves to no address now** (`bind-no-address`): saving the web UI onto an interface with no address would cut the
+  administrator off, and an instance would not start. One rule for the three.
+
+**The port is a field of its own**, the same rules as today (components: 1024 to 65535, outside `[Node] EnginePorts`, not the other
+component's, not an instance's; instances: `checks::PORT`, `port_taken_by_engine`, `component_port_taken`).
+
+**Files.**
+
+| File, section | New keys | Earlier key | Upgrade |
+| --- | --- | --- | --- |
+| `bff.ini` `[Bff]` | `Bind`, `Port` | `Listen = ip:port` | `Listen` is read as today while there is no `Bind` (decision 1 (a)); the manager's first save of the new form writes `Bind` and `Port` and removes `Listen` in one write. A `Bind` without `Port` takes `Listen`'s port, else `DEFAULT_LISTEN`'s (8590, NS5's rule that an upgrade moves nothing) |
+| `gateway.ini` `[Gateway]` | `Bind`, `Port` | `Listen` | The same, default port 23600. `gateway_cfg::parse` today refuses any other key, so it must accept the two before any manager writes them (BL1 before BL2), or a saved file stops the gateway |
+| `instances.ini` `[<id>]` | `Bind`, `DynamicPort = true` (beside the real `Port`) | `Hostname` (record or server profile) | A section without `Bind` runs `Hostname` as today (P1); writing `Bind` removes the section's `Hostname`, and `SetInstanceAddress` (the explicit host, kept for scripts) removes `Bind` and `DynamicPort` |
+
+- **Fresh installs.** The packages' first-install `bff.ini` writes `Bind = localhost` and `Port = 23601` instead of `Listen =
+  127.0.0.1:23601` (`system_files.rs` 656, 980; the MSI's `BffConfigFile`). `gateway.ini` is a dpkg conffile that the manager
+  already rewrites (NS4): changing its shipped text would make dpkg ask about the file on every node where a save happened, so the
+  shipped text keeps `Listen = 127.0.0.1:23600` and the first save converts it. The shipped `instances.ini` keeps its
+  `default` section as it is (an upgrade moves nothing; the re-key already gave this node's `default` an id).
+- **Launch.** `launch@<id>.ini` (the manager's render whose digest is convergence) gains a `Bind = <canonical value>` line, a new
+  `ServerConfig` field rendered only into launch files, never into a server profile; the digest therefore moves when the choice or
+  the port moves, never when an interface's address does. The launcher turns `Bind` into the `--host` literals at start (2).
+- **Dynamic port, instances only** (decision 5 (a), the coordinator's reading, agreed): the pool `[Node] EnginePorts` is the
+  engines' and NS4 rule 3 already keeps the bff and the gateway out of it; a web UI or a gateway whose port can move breaks every
+  bookmark and client. The rule is the address default's (6ee008f3), unchanged: drawn when ticked and at a create, kept after; the
+  instance's current port is kept when it is inside the range and no other instance or component holds it, else the lowest free
+  port of the range (`proposed_port` with its own section left out); never at a start; `no-free-port` with nothing written when the
+  range is full; a range that moves leaves kept ports alone. The row reads `dynamicPort` true only when the flag is set AND the port
+  lies in the current range, so a hand edit fails to the explicit reading. Unticking keeps the port and writes no launch byte.
+- **The single "default" checkbox goes** (decision 6 (a)): "default" is now the pair a new instance is created with, `Bind =
+  localhost` plus `DynamicPort = true`, which is also what the address default meant, made to cover both loopbacks. DA1 to DA5
+  are replaced by BL3, BL5, BL6 and BL8.
+
+**Manager verbs** (all guarded by `configure`: polkit `org.privateai.manager.configure` for `pai` members, the `pai` token on
+Windows, `As` for the bff vouching for a current `pai` member; one `record_action` each, the value never logged beyond what a key's
+text shows; under `writing`):
+- **`NodeInterfaces()`**, no `As`, no right (as `NodeSettings`): `[{name, up, loopback, addresses: [{ip, scope}]}]`, `scope` one of
+  `loopback`, `link-local`, `private` (RFC 1918, `fc00::/7`), `public` (any other unicast). Read by the manager (root or LocalSystem,
+  no family restriction): names from `if_nameindex` on Linux (nix 0.31's `net` feature: interfaces without an address included),
+  addresses from `if-addrs`; on Windows `if-addrs` alone (an adapter without an address is not listed, accepted). The manager is the
+  reader because it is the judge of `bind-interface-unknown`: the list the page offers and the list the check reads are one.
+- **`SetNodeSetting(As)`** for `web.listen` and `gateway.listen`: the value is either today's literal `ip:port` (kept: it is the
+  way back the moved panel prints for an earlier address, and it writes `Listen` and removes `Bind`/`Port`) or a JSON object
+  `{"bind": "<canonical>", "port": <n>}` (a value starting with `{`). `expected` is the setting's `revision` from `NodeSettings`: the
+  section's `Bind`, `Port` and `Listen` lines as they stand, so a concurrent edit of either is `Changed`. The probe (NS4 rule 5)
+  binds every resolved address, `IPV6_V6ONLY` as the service will, on port 0 where the new port is the one the component holds.
+  Restart effects as today: `web.listen` restarts the bff after the 2 s grace (NS5), `gateway.listen` is a `try-restart`.
+- **`NodeSettings()`** rows for the two listen settings gain `bind` (canonical, or `null` for an earlier `Listen`), `port`,
+  `legacy` (the `Listen` literal, or `null`), `revision` and `urls` (below).
+- **`SetInstanceBind(instance, bind, port, dynamic, revision)`** and its `As` form, answering `Affected` (the address default's
+  checks and write path with the bind check above in place of the host): `NoInstance`, re-key, `Changed`, `bind_value`, the port by
+  the dynamic rule or as typed, `component_port_taken`, `check_binding` with itself out (on the resolved addresses), then `Bind`,
+  `Port`, `DynamicPort` set or removed, `Hostname` removed, `write_record`. A new verb, not fields on `SetInstanceAddress`: the pipe
+  parser ignores unknown JSON fields, so an older manager would run it as an explicit write. The create with no address writes
+  `Bind = localhost`, a drawn `Port`, `DynamicPort = true`; a create naming a host or port stays explicit.
+- **`Instances` rows** append `bind` (canonical or empty), `dynamic_port`, `urls` (bus: at the row's end; pipe: fields, absent read
+  as empty or false).
+- **`check_binding`** and `binding` judge a `Bind` on its current resolution (all as both unspecified addresses); `Hostname` as today.
+- **Protocol.** New methods and longer rows: folded into PROTOCOL 10 if no release is cut first (2.99.4 shipped protocol 9; 10 is
+  NS7b's, unshipped), else 11. `pai_core::client` gains the methods on the trait and both transports, `pai-app`'s `Backend` a
+  passthrough.
+
+**bff routes** (session, `Host`, `Origin` and `Sec-Fetch-Site` guards, as every read and write):
+- `GET /api/node/interfaces`, from `NodeInterfaces` (5 s, the read bound), the list both pages offer.
+- `PUT /api/settings/{web.listen|gateway.listen}` takes `{value: {bind, port} | "ip:port", expected}`; the answers as NS4b and
+  NS5c (200 `{url}` when the web UI moves, 204 when nothing changed).
+- `PUT /api/instances/{id}/address` takes a third body `{bind, port, dynamicPort}` (`port` absent or null when `dynamicPort`),
+  mapped to `SetInstanceBind` with the record text as the revision; `{hostname, port}` unchanged; a body mixing the shapes is 400
+  `address-malformed` with the manager not called. 200 `{running, notConverged, bind, port}`, the last two read back after the write
+  so the page shows a drawn port at once. 503 `no-free-port`, 422 `engine-ports-invalid` and the `bind-*` keys as the create maps
+  them. `GET /api/instances` rows gain `bind`, `dynamicPort`, `urls`.
+- The server document's `interfaces` (`crates/bff/src/server.rs` 124, empty under the unit today) reads the manager's list too, or
+  goes with the server profile page's Hostname rows if the designer retires them; not this section's decision.
+
+**`pai`**: `pai node set web-listen|gateway-listen --bind <all|localhost|names> --port <n>` beside the literal form;
+`pai node show` prints the bind and the urls; `pai instance address <I> --bind <...> (--port <n> | --dynamic-port)`, `--bind` in
+conflict with `--host`/`--clear-host`; `pai node interfaces` lists `NodeInterfaces`. Texts in `cli.toml`.
+
+### (4) What the links and the gateway's backends use
+
+One rule, `pai_core::bind::urls(bind, port, interfaces)`, computed by the manager on today's resolution (the urls in the reads above)
+and by the bff and `pai` where they already compute one:
+- `all`: `http://127.0.0.1:<port>/` for a client on the machine; the page's own host name with the port for a browser elsewhere
+  (today's `clientUrl` and `moved_url` wildcard rule, unchanged);
+- `localhost` (alone or with interfaces): `http://127.0.0.1:<port>/` first;
+- interfaces: each address, IPv4 first, IPv6 bracketed, in the order named.
+- **The gateway's backend** for an instance is the first url's host: 127.0.0.1 for `all` (the dual-stack `::` socket accepts IPv4)
+  and for `localhost`, else the first IPv4 of the first interface, else its first IPv6. Re-read at each `GatewayConfig` (5 s), so it
+  follows the interface; an instance still bound to an old address fails its probe and is down until restarted (BL7 says why). No
+  address: no row, as "an address that does not resolve" already is.
+- **The bff's moved link** (`moved_url`): `all` as today's wildcard; `localhost` as today's loopback (`http://127.0.0.1:<port>/`,
+  the fe warning a remote browser); interfaces: the request's `Host` when it is a literal among the new addresses, else the first
+  url. `pai web` opens the first url. Settings > Gateway's Client base URL shows the first url, or for `all` today's page-host rule.
+
+### (5) Security
+
+- **Trust boundaries**: unchanged. Browser to bff (session and guards), bff to manager as the signed-in `pai` member (`As`,
+  `configure`), `pai` over D-Bus or the pipe (polkit with the user's own password, `auth_self_keep`; the Windows `pai` token). The
+  bff and the gateway gain no write: they only read the interface list for their own binds.
+- **Who may bind a service to the network**: only `configure`, the group `pai`, as every address today. A `pai` member can already
+  type `0.0.0.0`; the choice adds no reach, it only names interfaces. A stolen session can move the web UI or an instance onto a
+  public interface: the same power it has today with a literal.
+- **What the page says** (designer's wording, architecture's constraint): every choice other than localhost carries the line that
+  the service is reachable from the network over plain HTTP; when the choice includes an address of scope `public`, or is `all` on
+  a machine that has one, the save asks for a confirmation naming the public address, because the web UI's sign-in, an instance's
+  unauthenticated API and the gateway's key would cross the internet in clear (decision 3 (a): warn and confirm, consistent with the
+  user's acceptance of plain HTTP on the LAN, 2026-11-17). The manager cannot know a NAT or a firewall: `public` is the address's
+  class, not reachability, and the text says so.
+- **Caller text**: an interface name is checked for control characters, `,`, `;` and `#` before it is written, must exist on the
+  machine, and is never passed to a shell or to llama-server: the engine receives IP literals the manager's own resolution
+  produced, so no getaddrinfo of caller text. An instance with server tools on and no API key on a non-loopback bind is refused by
+  llama-server itself at start (`server.cpp` 265-271); the manager does not add a second rule (preference: one place).
+- **Fails closed**: a refusal writes nothing and restarts nothing; a choice that resolves to nothing listens on nothing, never on
+  the wildcard; an unknown name is refused at save and resolves to nothing at run time; an unreadable interface list (a failed
+  `getifaddrs`) is "no address", logged.
+- **`AF_NETLINK`** on two hardened units: route dumps for an account with no capability (section (2); the privilege on changes unverified on a man page).
+
+### Not changed
+
+The drawn views (no component, account, port or route group: a property of existing listeners); server profiles' `Hostname` and
+`Port` (the fallback for a section with neither `Bind` nor `Hostname`, IA1 and IA2's subject); the engines' range and its verb; the
+gateway's relay, keys and pull.
+
+### Slices (each test first; Linux checked, the Windows code type-checked, CI where named)
+
+- **BL1, `pai-core`: the grammar, resolution and sockets.** `pai_core::bind` (parse, canonical text, `resolve` over an injected
+  interface list, `urls`, scope classes), `checks::bind_value` with its keys, `open_listeners(addrs, port)` over `socket2` with the
+  `IPV6_V6ONLY` rules and the `[::]` to `0.0.0.0` fallback, and `bff_cfg`/`gateway_cfg` reading `Bind` and `Port` beside `Listen`.
+  **Done when**: the parse table (all alone, members distinct, a 16-byte name, `,`/`;`/`#`/newline refused); `resolve` gives `[::]`
+  for all, `127.0.0.1` and `::1` for localhost and only `127.0.0.1` when the list's loopback has no IPv6, an interface's IPv4 and
+  global IPv6 but not its `fe80::`, nothing for an unknown name, the union without duplicates for `localhost, eno1`; an `all`
+  listener on loopback port 0 accepts a connect to `127.0.0.1` and to `::1` (dual stack set explicitly); `gateway_cfg::parse`
+  accepts `Bind`/`Port` and still refuses an unknown key; a `Bind` without `Port` takes `Listen`'s port, else the default.
+- **BL2, the manager: interfaces and the two listen settings.** `NodeInterfaces` on both transports and the client, the JSON value
+  of `web.listen`/`gateway.listen`, the `revision`, the multi-address probe, the read's new fields, `check_binding` on a `Bind`.
+  **Done when**, with a fake interface list and the fake component control: a save of `{"bind":"localhost","port":23611}` writes
+  `Bind` and `Port`, removes `Listen`, keeps every other line, and restarts the bff once after the grace; an unknown interface, a
+  loopback interface, `all, eno1` and a choice with no address each write nothing and restart nothing; an unknown name the file
+  already holds passes; a stale `revision` is `Changed`; the literal form still writes `Listen` and removes `Bind`/`Port`; the
+  probe is asked every resolved address; a non-member is refused.
+- **BL3, the manager: an instance's bind and dynamic port.** `SetInstanceBind(As)`, the create default, `SetInstanceAddress`
+  clearing the two keys, the rows' fields, the launch render's `Bind`, the launcher's resolution and 30 s wait, the gateway backend
+  rule. **Done when**, with the server profile id differing from the instance id: a bind write sets `Bind`, `Port`, `DynamicPort`,
+  removes `Hostname`, every other byte kept; the dynamic rule's three cases (kept pool port, out-of-range port redrawn, full range
+  `no-free-port` with the record unchanged); a launch digest that moves for a bind or port change and not for the flag; the
+  launcher's argv for `localhost` is `--host 127.0.0.1,::1` and for `all` `--host ::` (fake interface list); a launcher with an
+  interface that never gets an address exits within the bound with its line (bound shortened by the test); a create naming no
+  address writes `Bind = localhost` and `DynamicPort = true`; `GatewayConfig` gives 127.0.0.1 for `all`; both transports carry
+  the verb, its `As` form and the row fields.
+- **BL4, the bff and the gateway listen on the set.** Both open `open_listeners`, accept from all of them, re-resolve every 10 s when
+  an interface is named, log the empty and non-empty transitions; the two units gain `AF_NETLINK`; `pai web` opens the first url.
+  **Done when**: with an injected interface list that changes between ticks (no sleep: a tick driven by the test), a new address
+  gets a listener, a gone one's listener closes, the empty set logs once; a request reaches the service on each of two loopback
+  addresses; the unit text pins `AF_NETLINK`. CI's Windows run sets the bff to `localhost` through `pai node set web-listen
+  --bind localhost --port 23611` and reads it on `127.0.0.1` and `[::1]`. On this node the real move needs the user's go-ahead.
+- **BL5, the bff routes and `pai`.** `GET /api/node/interfaces`, the PUT bodies, `moved_url`'s interface rule, the rows' fields,
+  the `pai` flags. **Done when**: each new body reaches its verb, a mixed body is 400 `address-malformed` with the manager not called,
+  `moved_url` keeps a `Host` literal that is a new address and otherwise gives the first url, the `bind-*` keys map to 422 with
+  `{key, args, field}`, and the CLI's conflicts and strings lint pass.
+- **BL6, the web UI** (designer's brief first): the address choice on Settings > Network's two sections and the instance page's
+  Address section, the interface list with each interface's addresses and state, the Port field and, on the instance page only,
+  Dynamic port; the network line and the public-address confirmation. Replaces DA4.
+- **BL7 (later, not needed now): `bindMoved`** on an instance row when its running argv's `--host` differs from today's resolution.
+- **BL8, docs**: `crates/README.md` (the keys, verbs and units), `crates/bff/README.md`, `fe/briefs/api-contract.md`, the
+  packaging page (the first-install `bff.ini`). Replaces DA5.
+
+### Decisions for the user (answered 2026-12-10: 1 (b), 2 to 5 (a), 6 a list default with no checkbox, 7 (a))
+
+The user chose: (1) the manager converts the earlier single addresses at its first start; (2) localhost may be combined with interfaces; (3) a public address is warned and confirmed; (4) nothing restarts when an instance's interface moves; (5) Dynamic port is for instances only; (6) no "default" checkbox at all, since the address is now a list: a new instance starts with localhost selected in the list and the port checkbox, labelled "Dynamic", ticked; (7) Windows identifies an interface by its friendly name.
+
+1. **The earlier single addresses after the upgrade.** (a) Kept and honoured as they are, shown as the earlier address until an
+   administrator picks a choice (an upgrade moves nothing); (b) converted by the manager at its first start: `127.0.0.1` to
+   localhost (adds `::1`), `0.0.0.0` and `[::]` to all (adds IPv6 reach on IPv4-only setups), another literal to the interface
+   holding it.
+2. **localhost together with interfaces.** (a) Allowed (`localhost, eno1`): keeps SSH tunnels and on-machine clients on loopback
+   while the LAN reaches the interface; (b) strictly one of the three.
+3. **A public address.** (a) Warn and confirm; (b) refuse a public address for the web UI (its sign-in over plain HTTP).
+4. **An instance's interface changes address while it runs.** (a) Nothing restarts; it keeps what it bound and BL7 later says
+   so; (b) the manager restarts an instance whose interface's addresses changed (unloads its models).
+5. **Dynamic port's reach.** (a) Instances only (the coordinator's reading); (b) also the web UI and the gateway, which would need a
+   pool of their own.
+6. **The "default" checkbox.** (a) Replaced: the address choice and Dynamic port are two controls, a new instance created with
+   localhost and Dynamic port ticked; (b) a single "default" box kept, setting both at once.
+7. **Windows interface identity.** (a) The adapter's friendly name, as shown (a rename reads as an unknown interface); (b) the
+   adapter GUID stored, the friendly name shown.
 
 ## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27); built 2026-11-29, GR4 and GR5 waiting for the user's Windows and macOS CI runs
 
