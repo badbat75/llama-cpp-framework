@@ -82,7 +82,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
 | Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5d (the web UI's address, `fe/briefs/57-web-address-save.md`) |
 | Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
-| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, both following the gateway every 5 s (`GET /api/gateway/enabled`, a read that leaves the idle deadline), then Source and Address read only, Address linking to Network, and the Client base URL (`http://<host>:<port>/v1`, the wildcard shown as the page's host) with Copy a value; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`; its state followed, `fe/briefs/59-gateway-live-state.md`), CU (the client base URL, `fe/briefs/60-gateway-client-url.md`) |
+| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, both following the gateway every 5 s (`GET /api/gateway/enabled`, a read that leaves the idle deadline), then Source and Address read only, Address linking to Network, and the Client base URL (`http://<host>:<port>/v1`, the wildcard shown as the page's host) with Copy a value; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; last, the card **API keys** (`GET|POST /api/gateway/keys`, `DELETE /api/gateway/keys/{id}`, through the manager's key verbs; the page never reads the keys file): name with the id under it, created (local time), created by, a trash can per row with a Confirm in place, the `+` opening a Create form in place whose 201 shows the key once (Shown once), a plain-HTTP Notice in the form off a secure context; routing later | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`; its state followed, `fe/briefs/59-gateway-live-state.md`), CU (the client base URL, `fe/briefs/60-gateway-client-url.md`), GK2 (the keys, `fe/briefs/61-gateway-keys.md`) |
 
 Deliberate moves from the GUI:
 
@@ -259,7 +259,9 @@ So there is one signed-in role, and no page has a read-only view for a lesser on
 - **Plain HTTP on the LAN** (user, 2026-11-17): signing in is never blocked, but when
   `window.isSecureContext` is `false` (neither HTTPS nor a loopback address) the sign-in form, on
   its page and in the dialog, shows a static Notice before the fields saying the password is sent
-  unencrypted, described on the password field; nowhere else (`fe/briefs/03-insecure-sign-in.md`).
+  unencrypted, described on the password field (`fe/briefs/03-insecure-sign-in.md`). The same test, and
+  only it (never a list of host names), adds a Notice to the one other form that sends a secret back
+  over the link: the gateway key's create (brief 61 GK.8).
 - **The sign-in page** (H7, `fe/briefs/08-hearth-h7-signin.md`; the dialog has none of it): a
   decorative drawing (`div.signin-art`, `aria-hidden`, colours by class from `--art-*`, `--text`,
   `--accent`, `--success`) beside a `div.signin-panel` (`--bg`, the card's radius and shadow, a
@@ -866,8 +868,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   that is in the page as long as the button. The web UI is served over plain HTTP, where
   `navigator.clipboard` is usually missing: the page then selects the facts and says so, the focus
   staying on the button. What is copied or selected is the facts, not the buttons or status lines.
-- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL:
-  briefs 24, 33, 60): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
+- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL, a
+  new API key: briefs 24, 33, 60, 61): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
   `.field-control`, its name in a visually hidden span ("Copy client base URL"), then a
   `p[role="status"]` always in the page, empty until a copy. It copies exactly the value shown. Each
   press empties the status first, so the same outcome is said again; a late answer sets nothing.
@@ -951,8 +953,19 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   place. Opening moves the focus to the first field; Cancel or the opener closes it, clears it and puts
   the focus on the opener. A create that succeeds reads the names, then goes to the new thing's page
   (the id the reply gives); a 201 with no id, a 503 or a 504 says `create-unknown` and reads the list again.
+  A create whose answer is a secret (an API key, brief 61) does not go to a page: its 201 opens
+  **Shown once** in the form's place, and every other answer but a sign-out reads the list again.
   A refusal of the name is the server's and marks Name, with the focus there. No unsaved-changes
   question for it **(preference)**.
+- **Shown once** (a secret the server answers once and keeps no copy of: a new API key, brief 61): a
+  `div role="group"` in the create form's place, named by its `h3`, holding a `triangle-alert` Notice
+  that says it is the only time, the value as `span.mono` (`overflow-wrap: anywhere`) with Copy a
+  value, whose button takes the focus and is described by the Notice, then one `.primary` **Done**.
+  Not a Dialog: Escape does nothing here, Done is the only way out, and the opener of the form is
+  `aria-disabled` meanwhile, so no stray key loses the value. While it shows, the page's poll waits
+  and closing or reloading the tab asks (`beforeunload`). Done removes the value from the DOM and
+  from state, puts the focus on the opener and reads the list again. The value is never in a URL,
+  storage or a log **(preference: a modal would close on Escape)**.
 - **Confirm in place** (a destructive action: delete, remove): the action's button reveals right after
   it a `div role="group"` named (`aria-labelledby`) by its question paragraph, which says what is lost,
   then the action's verb button (`.primary.danger`: filled `--danger`, `--on-accent` text, its
