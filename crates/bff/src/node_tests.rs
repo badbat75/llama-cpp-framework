@@ -2,7 +2,8 @@
 //! NS4 built", decision 4): the link the web UI shows after its own address
 //! moved. Pure: no manager, no router, no data root.
 
-use super::moved_url;
+use super::{moved_url, settings_json};
+use pai_core::client::{GatewayUnit, NodeSettingRow, NodeSettingsReply};
 use std::net::SocketAddr;
 
 fn addr(text: &str) -> SocketAddr {
@@ -122,4 +123,66 @@ fn moved_url_wildcard_with_a_bracketed_ipv6_host_keeps_brackets_and_takes_the_ne
         moved_url(addr("[::]:23611"), "[2001:db8::7]:8080"),
         "http://[2001:db8::7]:23611/"
     );
+}
+
+/// The four rows the read carries, every value unset: the document's shape is
+/// all that these pins read.
+fn four_rows() -> NodeSettingsReply {
+    let names = [
+        "web.listen",
+        "gateway.listen",
+        "node.engine-ports",
+        "node.models-dir",
+    ];
+    NodeSettingsReply {
+        settings: names
+            .into_iter()
+            .map(|name| NodeSettingRow {
+                name: name.into(),
+                value: Some("/srv/models".into()),
+                effective: Some("/srv/models".into()),
+                reason: None,
+            })
+            .collect(),
+        gateway: GatewayUnit {
+            installed: true,
+            enabled: true,
+            state: "active".into(),
+        },
+        gateway_source: "manager".into(),
+    }
+}
+
+/// NS6c.9 (brief 65, decision 6): on Windows the models-dir row alone carries
+/// `readOnly: true`; the other three rows carry no such member.
+#[test]
+fn ns6b2_settings_json_marks_only_the_models_dir_read_only_on_windows() {
+    let doc = settings_json(&four_rows(), true);
+    assert_eq!(
+        doc["settings"]["node.models-dir"]["readOnly"], true,
+        "{doc}"
+    );
+    for name in ["web.listen", "gateway.listen", "node.engine-ports"] {
+        assert!(
+            doc["settings"][name].get("readOnly").is_none(),
+            "{name} carries readOnly on Windows: {doc}"
+        );
+    }
+}
+
+/// NS6c.9 (brief 65, decision 6): off Windows no row carries `readOnly`.
+#[test]
+fn ns6b2_settings_json_has_no_read_only_member_off_windows() {
+    let doc = settings_json(&four_rows(), false);
+    for name in [
+        "web.listen",
+        "gateway.listen",
+        "node.engine-ports",
+        "node.models-dir",
+    ] {
+        assert!(
+            doc["settings"][name].get("readOnly").is_none(),
+            "{name} carries readOnly off Windows: {doc}"
+        );
+    }
 }

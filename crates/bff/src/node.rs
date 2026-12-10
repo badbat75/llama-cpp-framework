@@ -333,7 +333,7 @@ async fn settings(
     }
     let ask = tokio::task::spawn_blocking(move || connect(None)?.node_settings());
     match tokio::time::timeout(timeout, ask).await {
-        Ok(Ok(Ok(reply))) => axum::Json(settings_json(&reply)).into_response(),
+        Ok(Ok(Ok(reply))) => axum::Json(settings_json(&reply, cfg!(windows))).into_response(),
         Ok(Ok(Err(failure))) => crate::manager_errors::manager_failure(failure, false),
         Ok(Err(_)) => crate::session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
         Err(_) => crate::session::error(StatusCode::SERVICE_UNAVAILABLE, "client-unavailable", &[]),
@@ -345,7 +345,8 @@ async fn settings(
 /// value the node uses when its file says nothing (brief 55 decision 3, NS4c.1):
 /// the pai-core constants the manager itself reads the rows from. A row the
 /// reply holds no keeps its shape, without the member.
-fn settings_json(reply: &pai_core::client::NodeSettingsReply) -> serde_json::Value {
+/// On Windows the models-dir row is readOnly: the manager refuses the save (brief 65 decision 6).
+fn settings_json(reply: &pai_core::client::NodeSettingsReply, windows: bool) -> serde_json::Value {
     let mut doc = pai_core::client::node_settings_json(reply);
     let range = pai_core::node_config::DEFAULT_ENGINE_PORTS;
     let defaults = [
@@ -366,6 +367,11 @@ fn settings_json(reply: &pai_core::client::NodeSettingsReply) -> serde_json::Val
     for (name, default) in defaults {
         if let Some(row) = doc["settings"].get_mut(name) {
             row["default"] = json!(default);
+        }
+    }
+    if windows {
+        if let Some(row) = doc["settings"].get_mut("node.models-dir") {
+            row["readOnly"] = json!(true);
         }
     }
     doc

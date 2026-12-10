@@ -449,3 +449,50 @@ async fn ns6b_settings_read_serves_the_models_dir_value() {
         "/srv/models"
     );
 }
+
+/// NS6c.9 (brief 65, decision 6): off Windows the manager accepts the models
+/// folder save, so the read adds no `readOnly` member to any row. Absence is
+/// the contract: a page that does not know the member ignores it either way.
+#[cfg(not(windows))]
+#[tokio::test]
+async fn ns6c_settings_read_has_no_read_only_member_off_windows() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let settings = &rep.json()["settings"];
+    // Not vacuous: the models-dir row is there to carry (or not) the member.
+    assert_eq!(settings["node.models-dir"]["value"], "/srv/models");
+    for name in [
+        "web.listen",
+        "gateway.listen",
+        "node.engine-ports",
+        "node.models-dir",
+    ] {
+        assert!(
+            settings[name].get("readOnly").is_none(),
+            "{name} carries readOnly off Windows: {}",
+            rep.body
+        );
+    }
+}
+
+/// NS6c.9 (brief 65, decision 6): on Windows the manager refuses the models
+/// folder save (`not-on-this-os`), so the read marks that row `readOnly: true`.
+/// Type-checked here only (`cargo check --target x86_64-pc-windows-gnu`); it
+/// runs on a Windows build.
+#[cfg(windows)]
+#[tokio::test]
+async fn ns6c_settings_read_marks_models_dir_read_only_on_windows() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    let settings = &rep.json()["settings"];
+    assert_eq!(settings["node.models-dir"]["value"], "/srv/models");
+    assert_eq!(
+        settings["node.models-dir"]["readOnly"], true,
+        "{}",
+        rep.body
+    );
+}
