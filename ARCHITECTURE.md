@@ -6698,7 +6698,7 @@ A phase that still fails intermittently alone (the `Err(Unavailable)` seen near 
 774) is a timing defect of that phase, to be fixed in its own right. Isolation removes only the
 interference between phases.
 
-## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, not built
+## The gateway (R11, `PLAN.md` step 10 item 14 "The router"): designed 2026-12-03, revised the same day, GW1 to GW4b built 2026-12-03, enabled and running on this node since 2026-12-10, GW4m onward not built
 
 One OpenAI-compatible endpoint: a client holds one address and one API key, names a model, and the gateway
 sends the request to a backend that serves it. "Router" below means llama-server's own router mode, which every
@@ -7149,7 +7149,7 @@ Nothing else learns a port: the shortcuts and the desktop file run `pai web`, wh
 5. **P5, the web UI's text** `instance-new-note` (designer): no number ("the node's engine range").
 6. **P6, docs**: README, `crates/README.md`, `crates/bff/README.md`, `docs/build-packaging.md`, `installer/`, `AGENTS.md`, the generated `docs/architecture` pages, the playbook's :8590 checks; one page with the table above. Tests that use 8581 or 8590 only as a number stay.
 
-## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): designed 2026-12-04, NS1 to NS4c built, NS5 amended 2026-12-10
+## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): designed 2026-12-04, NS1 to NS5d and NS7 built (by 2026-12-10), NS6 amended 2026-12-10
 
 The web UI gets a Settings menu where an administrator sets the framework's own files, not the engines': Network (the web UI's
 address `bff.ini` `[Bff] Listen`, the gateway's `gateway.ini` `[Gateway] Listen`, the engines' range `manager.ini` `[Node] EnginePorts`),
@@ -7205,7 +7205,7 @@ every enrolled host").
   | `web.listen` | `bff.ini` `[Bff] Listen` | the manager restarts `private-ai-bff` after a grace (below) | the address rule, the port rule, the probe |
   | `gateway.listen` | `gateway.ini` `[Gateway] Listen` | `try-restart` of `private-ai-gateway` (a stopped one stays stopped) | the same; refused `gateway-not-installed` when there is no `gateway.ini` (no file is written for an absent package) |
   | `node.engine-ports` | `manager.ini` `[Node] EnginePorts` | nothing: read at the next create | `node_config::engine_ports`; the range may not hold the bff's or the gateway's port (`engine-ports-hold-component`, range, service, port); instances outside the new range stay where they are |
-  | `node.models-dir` | `manager.ini` `[Node] ModelsDir` | the running instances, at their next restart: the answer lists them (`running`) | `models_dir_setting`'s rule (absolute, no `;`) and an existing folder (`node-models-dir-missing`); nothing is created, moved or chowned |
+  | `node.models-dir` | `manager.ini` `[Node] ModelsDir` | nothing restarts: the manager's next listing, download, adoption and file delete read it; no running instance uses it (amended 2026-12-10, "NS6 as designed on what NS4, NS5 and CM built" below) | `checks::node_models_dir` (absolute, no `;` or `#`, an existing folder), the instance account's access probe, no download running; nothing is created, moved or chowned |
 
   `expected` is the value the page read (the file's value, empty for none): another value now is `Changed`, nothing written, so two
   administrators do not overwrite each other blind. An empty `value` removes the line (`ini::text::remove_key`), the default then applying;
@@ -7227,8 +7227,9 @@ every enrolled host").
   `private-ai-bff` / `private-ai-gateway`. `ServiceControl` stays instance-only, so no instance verb can be pointed at a framework
   unit, and no unit name ever comes from a caller.
 - **Protocol 9** as built (NS4a dc2c1936, NS4b 144a1f00 folding the `As` form into it; this record said 6 when written, the steps
-  between took 6 to 8). Additive; an older manager answers `UnknownMethod` / `BadRequest`, a skew only a broken install has. NS5 adds
-  no verb and no protocol step: `web.listen` is a key of the same verb.
+  between took 6 to 8). Additive; an older manager answers `UnknownMethod` / `BadRequest`, a skew only a broken install has. NS5 and
+  NS6 add no verb and no protocol step: `web.listen` and `node.models-dir` are keys of the same verb. NS7's `SetGatewayEnabled(As)` is
+  PROTOCOL 10 (built 2026-12-10).
 
 ### The checks of an address
 
@@ -7290,8 +7291,9 @@ This section refines "Moving the web UI" above for the code NS4 left; where the 
   as a manager failure. `set_gateway_listen` is the model: read, judge, compare `expected`, probe, `write_whole`, restart.
 - **The production `ComponentControl::restart` and `try_restart` are stubs** on both service managers: `SystemdComponents`
   (`dbus.rs` ~2578) and `ScmComponents` (`windows/scm.rs` ~313) answer `ServiceError("not implemented")`. Only the tests' fake restarts.
-  So today a `gateway.listen` save on a node whose gateway is `active` writes the file and then answers 502 `client-service-failed`. No node
-  has met it (this node's gateway is installed disabled, never started). NS5a builds both, since `web.listen` needs `restart`.
+  So at 3ab1be11 a `gateway.listen` save on a node whose gateway is `active` wrote the file and then answered 502 `client-service-failed`;
+  no node met it then (this node's gateway was installed disabled; it runs since 2026-12-10, after NS5a built both restarts). NS5a
+  builds both, since `web.listen` needs `restart`.
 - The probe's "same port" rule reads the file's `Listen` line (`current`). A file with no line has the component on its default
   (`gateway_cfg::DEFAULT_LISTEN`, `bff_cfg::DEFAULT_LISTEN`), so a move from that default to the wildcard on the same port is probed on the
   held port and refused `node-listen-unavailable`. NS5a judges the held address with `listen_at` (the effective address), for both.
@@ -7457,10 +7459,173 @@ nothing, and a restart that fails leaves the old process serving.
 - **On this node** the real move is an action with a real effect: the coordinator's standing deploy covers the packages, not a move
   of the running web UI. Moving it needs the user's go-ahead.
 
+### NS6 as designed on what NS4, NS5 and CM built (amended 2026-12-10, read at 02b6daf2)
+
+This section replaces the `node.models-dir` row's "Applied by" and slice 6 below. It is built on what is already there:
+`SetNodeSetting(As)` (PROTOCOL 9), `PUT /api/settings/{setting}` `{value, expected}`, `pai node show|set`, the Settings > System page
+(read only, NS3b). The user's decisions of 2026-12-04 stand: `pai` members, through the manager.
+
+**What exists that NS6 meets** (read at 02b6daf2):
+
+- `Manager::set_node_setting` (`service.rs` ~2088) answers `Io(Unsupported)` for `node.models-dir`, the arm commented "NS6". The bff
+  relays that as a manager failure. `set_engine_ports` (~2297) is the model to follow, since it is a `manager.ini` key with no restart:
+  read, judge, compare `expected`, then `node_settings::apply` and `write_whole` at `POOL_MODE`.
+- The value rule is already built and tested in `pai-core` (NS1, 42d9be94): `checks::node_models_dir` refuses an empty value, a value
+  with surrounding space, a `;`, a `#`, a control character or a relative path (`node-models-dir-refused`), and a value that is not an
+  existing folder (`node-models-dir-missing`, `is_dir`, so a link is followed). Both keys have `cli.toml` texts. Only the first has a
+  web text (`api-node-models-dir-refused`, written for the read's reason).
+- **No running instance uses the folder.** Since CM1, `run-instance` sets `LLAMA_CACHE` to `paths::instance_cache_dir()` over the
+  folder (`launch.rs` ~363). The manager's render leaves `ModelsDir` out (`server_cfg::render_for(.., true)`). A model profile names
+  absolute paths (CM decision 4). So `launch::instance_command`'s read of `[Node] ModelsDir` (~337) only feeds a value that is
+  overwritten (CM1's review leftover). A change of the folder changes no argv, no render and no convergence digest.
+- **What reads the folder: the manager, at each use** (`Manager::models_dir`, `service.rs` ~5868; no cache):
+  - the picker's walk (`ModelFilesAs`, as root);
+  - a download's staging and placement: the job captures the folder at its start (`download.rs` ~569, outside the jobs lock) and
+    `finish_job` places, checks and writes the origin row against that captured folder;
+  - `DiscardDownloadAs`, which re-reads the folder (~722);
+  - the cache adoption at a Start or Restart;
+  - the file delete's rule "only below the folder's four subfolders" (`remove_files.rs` ~138, ~242);
+  - the origin read (`model-origins.ini` rows keyed by the path relative to the folder, ~631);
+  - K1's projector check (`check_projectors`).
+- A symlinked folder already works: `check_placed` canonicalizes both the folder and the file ("a link above it reads the same on
+  both sides"), and the delete's walk starts at the folder as stored, refusing links only below it.
+- The manager's and the instances' units have no `ProtectHome=` (`xtask/src/linux/system_files.rs` `manager_unit`, `instance_unit`;
+  only the bff and the gateway have it). So a path under `/home` is visible to both, and the rights decide.
+- The download, adoption and delete children run as the instance account `private-ai` with its groups (CM's privilege drop,
+  `write_probe::probe_group_list`). The old `probe-write` child went with CM8a.
+
+**1. What a save changes, and the answer.** Nothing restarts and no instance is listed. The answer is the plain success that
+`node.engine-ports` gives: 204 from the bff, and `pai` prints the line it prints for `engine-ports`. There is no `{running, notConverged}` and no pending-restart
+marker. The design's original "the answer lists the running instances" was written before CM1, when the folder was each instance's
+`LLAMA_CACHE`; it no longer holds. From the next call on, the picker lists the new folder, a new download stages and lands there,
+the adoption scans it, and the file delete is bounded by it.
+
+**2. The files already in the old folder: nothing moves, nothing is deleted** (the user's assumption, kept). The manager never
+copies, moves or re-permissions a model. A move could be 49 GB across filesystems, it would race the instances that map the files,
+and a root move in folders others can write is the lever CM avoided. Each consequence below is accepted and is said on the page
+(designer):
+
+- A model profile whose `model`, `mmproj` or `model-draft` names a file in the old folder still loads. The paths are absolute, as long
+  as `private-ai` can still read them.
+- That file is no longer in the picker's list.
+- Its Files list (`LinkedFilesAs`) reports the file `outside`. So a delete with files keeps it, and the administrator removes it by
+  hand.
+- Its origin no longer resolves, so the profile's read answers `origin: null`. The row stays in `model-origins.ini` (nothing prunes
+  it) and resolves again if the folder is set back. One edge: a file in the new folder at the same relative path shows the old row's
+  repository and commit until a download into the new folder replaces the row (accepted, rare: it needs the same
+  `<category>/<org>/<repo>/<file>`).
+- A partial of a stopped download in the old folder's `.pai-downloads/` is dropped by its job's discard. Each job keeps the folder it
+  started in, and discard uses that folder, not the current one (rule 5).
+- To move the models, the administrator moves the files by hand, then saves each profile's paths (or recreates the profiles).
+
+**3. The checks, in order, under `writing`; each refusal writes nothing.**
+
+1. An empty value removes the line, and the default folder applies at the next use (`paths::default_models_dir`, Linux
+   `/var/lib/private-ai/models`). It is not probed. The default is the package's folder with the package's rights, and removing the
+   setting must always be possible as the way back.
+2. `checks::node_models_dir`: `node-models-dir-refused` or `node-models-dir-missing` (built).
+3. No download running: `node-models-dir-busy` (new key, no value). The check and the write happen while the jobs lock is held,
+   taken after `writing`. `start_download` moves its read of the folder inside its jobs lock, so a job either started before (and is
+   running: refused) or reads the new folder. Lock order: `writing`, then jobs. The coder checks that no path holds the jobs lock while
+   it waits for `writing`.
+4. **The access probe**, as `private-ai` with its groups, through a new hidden subcommand `pai-manager probe-models-dir <path>`
+   started with CM's privilege drop and a cleared environment. It lists the folder (`read_dir`), creates `.pai-probe-<16 hex>` with
+   `O_CREAT|O_EXCL|O_NOFOLLOW`, then removes it. It is bounded at 5 s and killed past that (a hung network mount), which keeps it
+   inside the bff's 15 s write bound. A failure or a timeout is `node-models-dir-no-access` (the folder, the account). The probe runs
+   behind a seam (`ModelsDirProbe`, wired like `with_remove_child`), so the manager's tests use a fake. Decision 1 below covers what it
+   requires.
+5. `expected` against the file's own line: `Changed`.
+6. The one line written (`node_settings::apply`, `write_whole`, `POOL_MODE`), and the action record (`set_node_setting`,
+   `node.models-dir`, never the value of a refused path beyond its key's text, as for the addresses).
+
+Also part of NS6a: `JobInner` gains the folder it started in, and `discard_download` removes the staging of that folder.
+
+**Links and home folders.** A link to a folder is accepted and stored as typed, not canonicalized. The administrator's link is the
+point (a stable name over a mount), and the code that compares paths already canonicalizes both sides (above). A path under a user's
+home is not refused by name. The probe decides: a home `private-ai` cannot traverse fails it. What a home adds is an owner outside
+`pai` who can plant or swap files there. Those files reach an instance only when a profile names them, and a `pai` member already
+names any path. The manager's only root act in the folder is the bounded, read-only walk. Rejected: a deny list of trees (`/home`,
+`/etc`, `/var/lib/private-ai`). It is incomplete by nature, and the probe already refuses the trees `private-ai` cannot write.
+
+**What this grants that did not exist.** A `pai` member chooses where `private-ai` writes downloads and where the manager's file
+delete (as `private-ai`) may act. Both are bounded by `private-ai`'s own rights. A `pai` member already chooses every llama-server
+flag run as that account, so no right is added beyond that account's. Root still writes nothing in the folder; the probe child is
+`private-ai`.
+
+**Windows** (decision 2): `set_node_setting` answers `not-on-this-os` for `node.models-dir`, as CM's downloads, adoption and file
+delete do. The reasons:
+
+- The probe cannot run as an instance's virtual account (`NT SERVICE\llama.cpp_<id>`). Each instance has its own, and none can be
+  logged on to from the manager.
+- Without the probe, the LocalSystem walk would list files the instances cannot read.
+- Every other user of the folder on Windows is refused today.
+
+`GET /api/settings` still shows the value, and the hand edit of `manager.ini` stays the way to set it. Lifted with CM's Windows path.
+
+**Trust boundaries** (the table above holds; this is what NS6 changes):
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Manager to the probe child | The manager starts it, as `private-ai` (setgroups, setgid, setuid in `pre_exec`) | A child that is not `private-ai` would judge the wrong rights: the drop is the same code as the download job's, and a drop that fails is a refusal | `node-models-dir-no-access`, nothing written |
+| The folder's owner to the manager | Nothing (any folder `private-ai` can list and write) | Plant names the walk lists (root reads names, never contents); plant files a download is staged beside (the job writes as `private-ai`, links refused by `check_placed`) | the walk's bounds, `check_placed` |
+
+**Slices** (each test first; Windows type-checked):
+
+- **NS6a, the manager.** The `node.models-dir` arm, rules 1 to 6, the probe seam and its production child, the folder kept per job,
+  the start's read inside the jobs lock, `not-on-this-os` on Windows, the two new keys in `checks.rs`, `Refusal::text` and `cli.toml`.
+  **Done when** (fake service, fake probe, a temp data root):
+  - a relative path, a `;`, a `#`, a missing path and a regular file are refused with their keys, with no probe call and nothing
+    written;
+  - the fake probe failing is `node-models-dir-no-access` naming the folder and `private-ai`, nothing written, and the probe is called
+    once with the value;
+  - a running fake download job is `node-models-dir-busy`, nothing written;
+  - a stale `expected` is `Changed`;
+  - a good value is written as one `[Node] ModelsDir` line with the file's other lines kept, and at once (no restart) `ModelsDir()`
+    answers it and `ModelFilesAs` lists a `.gguf` placed in it;
+  - an empty value removes the line with no probe call, and `ModelsDir()` answers the default;
+  - a link to a folder is stored as typed;
+  - with an instance running, the fake service records no call;
+  - a job started before a change and stopped after it is discarded from its own folder's `.pai-downloads/`, the new folder untouched;
+  - every call, done or refused, is one action line;
+  - the production probe passes on a temp folder of the test user and fails on a 0555 one (skipped when run as root).
+- **NS6b, the bff and `pai`.**
+  - The bff: `node-models-dir-refused`, `-missing`, `-no-access` and `not-on-this-os` map to 422 with `field` `node.models-dir`, and
+    `node-models-dir-busy` maps to 409. Success is 204.
+  - `pai node set models-dir <path>` and `pai node set models-dir ""` (the `NodeSetting` enum's comment in `cli.rs` ~94 says NS6 adds it).
+  - **Done when**: each mapping is pinned against the fake client, the CLI parses both forms and prints the refusal texts, and the
+    strings lint passes.
+- **NS6c, Settings > System's save** (designer's brief first): one section save as on Network (brief 55's pattern), the refusal under
+  the field, `Changed` with a Reload, the empty value as Default. Before the save, the page says that files already in the old folder
+  stay there and profiles keep their paths. New web texts: `api-node-models-dir-missing`, `-no-access`, `-busy`, and a Windows text
+  for `not-on-this-os` here (the existing one speaks of downloads). The intro `settings-models-dir-intro` no longer says the instances
+  read their files from the folder. **Done when** (Vitest, stubbed API): a 204 shows the new value read back; each 422 shows its text
+  under the field; a 409 busy shows its text in the section's alert; the empty save sends `""`; the UX check covers the section at
+  320 px.
+- Docs (`crates/README.md` contract, `crates/bff/README.md`, `fe/briefs/api-contract.md`, the AGENTS.md line on the node's folder)
+  after NS6c. The drawn views need no change: no new component, port or arrow (the manager already starts children as `private-ai`).
+
+Waiting until asked: moving the models with the folder, an origin keyed by absolute path, a reason in `NodeSettings` for a folder
+that has gone missing since it was saved, Windows (with CM's Windows path).
+
+#### Decisions for the user (NS6, answered 2026-12-10: (a) to both)
+
+1. **What the folder must allow `private-ai`.**
+   - **(a) List and write, one probe, one refusal (recommended).** The folder is where downloads land (CM), so a folder the account
+     cannot write breaks the page's Download later and far from the cause. Smallest: one key, no new answer field.
+   - (b) List required, write only reported. The save succeeds with a `writable: false` in the answer and a note that downloads will
+     fail. This allows a read-only share of models. It costs a field on the verb's answer, the bff and the page.
+   - (c) Existence only, as designed on 2026-12-04. No child process, but an unreadable folder shows its files in the picker (root's
+     walk) and fails at the instance's load, in the journal.
+2. **Windows.**
+   - **(a) Refused, `not-on-this-os`, until CM's Windows path (recommended).** The probe cannot run there, and nothing else uses the
+     folder there yet.
+   - (b) Allowed with the existence check only. Then the LocalSystem walk lists files that the virtual accounts may not be able to
+     read.
+
 ### What `pai` gets
 
 - `pai node show`: the four settings (value, effective, reason) and the gateway's installed, enabled, state.
-- `pai node set web-listen|gateway-listen|engine-ports|models-dir <value>` (an empty string removes the line), through
+- `pai node set web-listen|gateway-listen|engine-ports|models-dir <value>` (an empty string removes the line; `models-dir` with NS6b), through
   `SetNodeSetting`, refusals as `cli.toml` texts; `web-listen` prints that the web service restarts and the new url.
 - `pai gateway on|off`, through `SetGatewayEnabled`. `pai key` stays as it is.
 
@@ -7470,7 +7635,7 @@ The CLI is also the recovery path of a web UI moved where its administrator cann
 
 | Crossing | Authenticated by | An attacker there can | Fails closed |
 | --- | --- | --- | --- |
-| Browser to bff (`PUT /api/settings/...`) | The session cookie, `Host` and `Origin` guards | With a stolen session: move the web UI (to the wildcard, onto the LAN in clear), turn the gateway on, point the models folder at any existing folder | 401 / 403 |
+| Browser to bff (`PUT /api/settings/...`) | The session cookie, `Host` and `Origin` guards | With a stolen session: move the web UI (to the wildcard, onto the LAN in clear), turn the gateway on, point the models folder at any existing folder the instance account can list and write | 401 / 403 |
 | bff to manager (`...As`) | The bff's uid / SID, the principal's `pai` membership at each call | A compromised bff: the same as a `pai` member, as for every `As` verb; no unit name, file or key outside the closed list | `NotAuthorized`, session ended |
 | `pai` to manager | polkit `configure` / the `pai` token | A `pai` member: the same | refused, recorded |
 | Manager to systemd / SCM | root / LocalSystem | Fixed unit names only | the call's error, the file already written (reported, not rolled back) |
@@ -7494,7 +7659,8 @@ the instance account lacked; the walk returns only `.gguf` names under the bound
   DACL survives a same-volume replace, so it is not relied on. `manager.ini` inherits `config\`'s DACL (services read, users none), as
   the migration's fill does today. `gateway.ini` waits for GW8.
 - A new models folder's rights are the administrator's: Linux, readable by `private-ai` (and writable for downloads); Windows, by
-  `ALL SERVICES`. The manager does not set them: a root `chown` on a path a `pai` member names is a lever onto any folder.
+  `ALL SERVICES`. The manager does not set them: a root `chown` on a path a `pai` member names is a lever onto any folder. NS6
+  probes them as `private-ai` before the save ("NS6 as designed on what NS4, NS5 and CM built").
 
 ### Slices (each test first; Windows type-checked, CI where named)
 
@@ -7515,8 +7681,8 @@ the instance account lacked; the walk returns only `.gguf` names under the bound
    `node-listen-unavailable`, the same port at its current holder passes; no `gateway.ini` is `gateway-not-installed` with no file created;
    a gateway `active` is restarted once and an inactive one not; refusals reach the page as 422 with `field`.
 5. **NS5, `web.listen`**: cut into NS5a to NS5d in "NS5 as designed on what NS4 built" above, which replaces this item.
-6. **NS6, System: `node.models-dir`.** Done when: a relative path, a `;` and a missing folder are refused; a save answers the running
-   instances; an empty value removes the line and the default applies at the next listing.
+6. **NS6, System: `node.models-dir`**: cut into NS6a to NS6c in "NS6 as designed on what NS4, NS5 and CM built" above, which replaces
+   this item (its "a save answers the running instances" no longer holds since CM1: no running instance uses the folder).
 7. **NS7, Gateway: `SetGatewayEnabled(As)`**, the page (on/off, state, `Source` shown read only), `pai gateway on|off`. Done when: on calls
    reset-failed, enable, reload, start in that order and off stop, disable, reload (a fake recording calls); `not-found` is
    `gateway-not-installed`; refused to a non-member. On this node: the user's go-ahead (it opens 23600).
@@ -7542,11 +7708,11 @@ director's node settings (step 14: the director forwards these verbs unchanged t
    remote lock-out of this kind impossible, but closing the LAN then needs a shell on the machine. A LAN IP the browser cannot route
    to stays possible under both.
 
-### Gateway keys from Settings > Gateway (brief 58 section 7 item 3, user 2026-12-10): designed 2026-12-10, decisions 3 (a) and 4 (a) taken by the user 2026-12-10, not built
+### Gateway keys from Settings > Gateway (brief 58 section 7 item 3, user 2026-12-10): designed 2026-12-10, decisions 3 (a) and 4 (a) taken by the user 2026-12-10, built 2026-12-10 (GK1 c79281ad, GK2a ea57f78a, GK2b, GK2c bc1669d6, GK2d 02b6daf2, GK3)
 
-The Gateway page lists the gateway's API keys, creates one (its text shown once) and deletes one; today only `pai key create|list|delete`
-does (the page's keys line points at the shell, `settings-gateway-keys-command`). This lifts the "keys file stays out: secrets" line of
-step 13f for the keys alone: the page never reads or writes `gateway-keys.ini`, it calls the manager's key verbs, which keep the file.
+The Gateway page lists the gateway's API keys, creates one (its text shown once) and deletes one; only `pai key create|list|delete`
+did that before GK2 (the page's keys line pointed at the shell, `settings-gateway-keys-command`). This lifted the "keys file stays out: secrets" line of
+step 13f for the keys alone (that line no longer stands: the keys card is built): the page never reads or writes `gateway-keys.ini`, it calls the manager's key verbs, which keep the file.
 
 **What exists (read 2026-12-10, at dfc2a8df).** Everything below the bff is built:
 - The record `gateway-keys.ini` in `paths::system_config_dir()` (`/etc/private-ai/`, 0600 root; Windows `SECRET_FILE_SDDL`), hashes only

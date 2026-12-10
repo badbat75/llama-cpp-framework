@@ -73,7 +73,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Profiles > Instance profiles | `#/profiles/instance`, `#/profiles/instance/<p>`, `#/profiles/instance/<p>/models/<m>` | The instance profiles: name, server profile, model count, used by; New instance profile (create form in place). A profile's page: the name with its pencil (brief 28), its server profile picker and its model entries (+ to add, a minus to remove), each written at once, no Save bar. An entry's page: the placement and memory cards (GPU distribution, Tensor placement, Hardware, Resource / context, KV cache, ...) with the Save bar | administrator | IP6 (`fe/briefs/26-instance-profiles.md`) |
 | Profiles > Server profiles | `#/profiles/server`, `#/profiles/server/<id>` | The pool: name, tags (under the name below 480 px, brief 28 V2f), used by (instance profiles; the port moved to the instance, IP6); New server profile (create form in place). A profile's page: the name with its pencil (brief 28), Used by, Delete while unused, the whole Server form and save | administrator | 17a, 17b (`fe/briefs/16-server-profiles-and-instances.md`) |
 | Profiles > Model profiles | `#/profiles/model`, `#/profiles/model/<id>` (an old `#/models` or `#/models/<rest>` is rewritten in place to `#/profiles/model` or `#/profiles/model/<rest>`, no history entry: `fe/briefs/05b-profiles-nav.md` 5b.8, 5b.9) | The one mixed model profile list (every engine), each row with its name, its tags (filtered, brief 31), engine and the instance profiles that use it (IP5: no on/off any more); above it the Download panel of a Hugging Face create (brief 48: the manager downloads, then creates the profile); the model profile editor, its head showing where its model was downloaded from (brief 48 D) (the name with its pencil, brief 28), hardware-free (only `MODEL_PROFILE_STAY_KEYS`), its engine the first row of the Assets card (section 2.2) | administrator | 2a (list), 2b (filter), 2c (on/off), 2d (model profile page, read), 2e (plain cards, read: `fe/briefs/02e-model-profile-cards.md`), 2h (save of those cards: `fe/briefs/02h-model-profile-save.md`); GD1, GD2 (GPU distribution: `fe/briefs/14-gpu-distribution.md`); the rest `fe/briefs/02-models.md` section 0; 05b (the Profiles group and the routes) |
-| Nodes > *host* (the node's name is the link, its instances under it, brief 34) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node (`h1` its name, else "This node"): host name, OS, kernel, framework version; each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`). Then **GPU memory**: live, one row per host GPU numbered as above, its meter of VRAM used and "free of total" from the host's reading by PCI address, or a muted reason with no meter, with "Live reading at" once for the section; when no card has a reading (Windows, NVIDIA, Intel), the engine probe's rows labelled "Measured by the engine's probe at ...: not a live reading." (`GET /api/node/devices` read only then); refreshed by Read again and silently at the tab's return, never on a timer (2.2.2). After the host list, the section **Hugging Face account** (`GET /api/hf/account`, its own read; left out of Copy this page): the node's one account, shared by its administrators, with Connect (a device code: the **Waiting panel**, three numbered steps, the code as text with Copy, the time left in whole minutes; its read polled every 5 s and at the tab's return, never moving the focus but when it removes the focused control) and Disconnect | administrator | AN5 (`fe/briefs/18-about-node-info.md`); E1, E2 (`fe/briefs/33-hf-account.md`); NL (`fe/briefs/34-node-link.md`); LM5 (`fe/briefs/52-live-gpu-memory.md`) |
+| Nodes > *host* (the node's name is the link, its instances under it, brief 34) | `#/node` (hub mode: `#/nodes/<node>`, `#/node` rewritten to the local node) | The node (`h1` its name, else "This node"): host name, OS, kernel, framework version, and the gateway (its state word with its shape, "Not installed" or "Could not be read", muted and with no link for the last two; its own `GET /api/gateway/enabled` at each arrival and Read again, brief 64); each installed engine and its GPU backend packages; per GPU (numbered `h3`) vendor, PCI address, driver and Vulkan driver (`GET /api/node`). Then **GPU memory**: live, one row per host GPU numbered as above, its meter of VRAM used and "free of total" from the host's reading by PCI address, or a muted reason with no meter, with "Live reading at" once for the section; when no card has a reading (Windows, NVIDIA, Intel), the engine probe's rows labelled "Measured by the engine's probe at ...: not a live reading." (`GET /api/node/devices` read only then); refreshed by Read again and silently at the tab's return, never on a timer (2.2.2). After the host list, the section **Hugging Face account** (`GET /api/hf/account`, its own read; left out of Copy this page): the node's one account, shared by its administrators, with Connect (a device code: the **Waiting panel**, three numbered steps, the code as text with Copy, the time left in whole minutes; its read polled every 5 s and at the tab's return, never moving the focus but when it removes the focused control) and Disconnect | administrator | AN5 (`fe/briefs/18-about-node-info.md`); E1, E2 (`fe/briefs/33-hf-account.md`); NL (`fe/briefs/34-node-link.md`); LM5 (`fe/briefs/52-live-gpu-memory.md`); LO1 (the Gateway row, `fe/briefs/64-small-leftovers.md`) |
 | About (last entry, alone in its list) | `#/about` | The web service's machine: the framework's version and the operating system with its version (`GET /api/version`) | administrator | 13; AN5 (`fe/briefs/18-about-node-info.md`) |
 | Downloads | none | No page of its own (brief 48, choice 1: one job at a time does not earn a nav entry): the Hugging Face search is the create form's dialog (brief 38), the running download the Models list's Download panel (CM7b) | administrator | brief 48 |
 | Benchmarks | `#/benchmarks` | Run a benchmark, saved runs, reports | administrator | later, **open** (below) |
@@ -876,8 +876,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   that is in the page as long as the button. The web UI is served over plain HTTP, where
   `navigator.clipboard` is usually missing: the page then selects the facts and says so, the focus
   staying on the button. What is copied or selected is the facts, not the buttons or status lines.
-- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL:
-  briefs 24, 33, 60; the Shown once key has its own Copy, below): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
+- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL, the
+  Moved panel's url and command: briefs 24, 33, 60, 64; one module, `fe/src/CopyValue.tsx`, from brief 64
+  LO3, the instance page and the Hugging Face code still on their own copies until they move to it; the Shown once key has its own Copy, below): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
   `.field-control`, its name in a visually hidden span ("Copy client base URL"), then a
   `p[role="status"]` always in the page, empty until a copy. It copies exactly the value shown. Each
   press empties the status first, so the same outcome is said again; a late answer sets nothing.
@@ -885,7 +886,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   only) or on a refusal, it selects the value's text and says so, the focus staying on the button, so
   Ctrl+C copies the selection; no `execCommand` fallback (deprecated). In a two-column Value list the
   row's `dt` is lowered by `(2.5rem - 1lh) / 2` so its text lines up with the value beside the 40 px
-  button. A new copy uses this, not a third shape.
+  button. A new copy uses this, not a third shape. Two on one surface are told apart by their names
+  ("Copy the new address", "Copy the command"), each with its own status line.
 - **Message**: one paragraph in place of content (empty, error, not authorized); `role="alert"` only
   when it appears after a user action, otherwise a plain paragraph. A waiting text shown when the
   content first renders and replaced by the outcome (the GPUs card's "Detecting GPUs…", brief 14) is
@@ -1009,7 +1011,7 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   page, drops the nav, the Menu button and the session bar, and `main` holds one `section` with the
   sign-in panel's surface (at most 36rem, centred as the signed-out shell): an `h1` (`tabindex="-1"`,
   focused), a sentence, the new url as a link in the same tab, and the `pai` command that moves it
-  back, in `code`. From then on no request is sent, a late 401 or failure from a request in flight
+  back, in `code`, each with Copy a value (brief 64 LO3). From then on no request is sent, a late 401 or failure from a request in flight
   changes nothing (never the sign-in page), hash changes keep the panel, and no unsaved-changes
   guard asks. Only a reload leaves it.
 - **Job panel** (a long task of the node that outlives the page: the Models list's download, brief 48
@@ -1087,7 +1089,9 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   page's settings live in different files or apply differently (one restarts a service, one does not),
   so each outcome is said where it happened. One exception (brief 57): a save that ends the page (the
   web UI's own address) says so in its button, "Move web UI…", asks with a Confirm in place first, and
-  a 200 ends on the Moved panel.
+  a 200 ends on the Moved panel. A note that describes the saved value (the loopback note) shows only
+  while the section is clean: while dirty, or after a refusal, it would describe a value the field no
+  longer holds (brief 64 LO.7).
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
@@ -1192,6 +1196,12 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
   ([3.3.3 Error Suggestion](https://www.w3.org/TR/WCAG22/#error-suggestion)); the brief says so as a
   difference from the GUI (first: `api-model-profile-over-memory`, `fe/briefs/11-resource-refusals.md`).
   Figures from the server are shown as sent, in the unit the API names (MiB), never converted.
+- A command the user is to type (`pai node set web-listen <address>`) is shown in `code.mono` and never
+  breaks inside a word: each word before the argument is a `span.command-word` (`white-space: nowrap`),
+  since a hyphen is a line-break opportunity of its own (UAX #14, class HY) and `web-` / `listen` reads
+  as two words; the argument keeps `overflow-wrap: anywhere`. Never a non-breaking hyphen (U+2011): it
+  would be pasted into the shell. Inside a sentence the command follows the sentence's colon, rendered by
+  the same component, not written into the string (brief 64 LO.8, LO.9).
 - Messages say what happened and what to do, in one or two sentences. Buttons are verbs ("Save
   changes", "Sign in"). Labels in sentence case, as in the GUI.
 
