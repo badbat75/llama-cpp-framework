@@ -3880,7 +3880,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// names away lands, and the instances whose render stops on the card keep
     /// their last good pair). A profile the pool has no section for is
     /// [`ManagerError::NoInstanceProfile`], a server profile the node has no
-    /// file for is [`ManagerError::NoServerProfile`]. The switch carries no
+    /// file for is [`ManagerError::NoServerProfile`]. Before the pool is
+    /// written, the address every instance whose record section names `profile`
+    /// would launch with once the pool points it at `server_profile` is judged
+    /// as the address write judges one ([`Self::set_instance_address`]): a host
+    /// that does not resolve is [`ManagerError::UnresolvableHost`], a port the
+    /// web service or the gateway holds is [`ManagerError::AddressInUse`]
+    /// naming the service, an address another instance holds is
+    /// [`ManagerError::AddressInUse`] naming who holds it, and the engine's
+    /// port is [`ManagerError::AddressInUse`] naming the holder, each with
+    /// nothing written. The switch carries no
     /// revision: it is one set-like change, refused on its own conflict.
     /// Guarded as every write of a served file is.
     pub fn set_instance_profile_server<W: AsRequester>(
@@ -3903,11 +3912,20 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if std::fs::symlink_metadata(&path).is_err() {
                 return Err(no_profile());
             }
-            self.write_pool(
-                &text,
-                &pai_core::ini::text::set_key(&text, profile, "ServerProfile", server_profile),
-            )
-            .and_then(|pass| {
+            // The address every instance of the profile would launch with once
+            // the pool points it at the new server profile: judged as the
+            // address write judges one, before the pool is written, so a
+            // refusal leaves the pool's bytes unchanged. A profile no instance
+            // names is judged on nothing.
+            let next =
+                pai_core::ini::text::set_key(&text, profile, "ServerProfile", server_profile);
+            let record = self.read_record_locked()?;
+            for section in pai_core::ini::parse_sections(&record) {
+                if instance_profile_of(&record, &section.id).as_deref() == Some(profile) {
+                    self.judge_switch(&record, &next, &section.id, profile)?;
+                }
+            }
+            self.write_pool(&text, &next).and_then(|pass| {
                 Ok(self.affected_of(&pass, self.drift_running_using_profile(profile)?))
             })
         };
@@ -3961,21 +3979,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             if pool != revision {
                 return Err(ManagerError::Changed);
             }
-            // The address the instance would have under the new profile: its
-            // server profile's, with the record's own `Hostname` and `Port`
-            // over it (the switch moves the profile alone). Judged in the
-            // address write's order, the instance itself out of the walk: it
-            // moves its own profile. A profile with no readable server profile
-            // has no address to judge.
-            if let Some(cfg) = switch_cfg(&pool, instance, profile) {
-                let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
-                component_port_taken(u16::try_from(cfg.port_or_default()).ok())?;
-                self.check_binding(&mine, |id| id == instance)?;
-                if let Ok(given) = u16::try_from(cfg.port_or_default()) {
-                    let engine = engine_of(&record, instance);
-                    self.port_taken_by_engine(&record, instance, &engine, given)?;
-                }
-            }
+            self.judge_switch(&record, &pool, instance, profile)?;
             let text =
                 pai_core::ini::text::set_key(&record, instance, INSTANCE_PROFILE_KEY, profile);
             // The record carries the instance profile and the address of every
@@ -3987,6 +3991,33 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         let answer = run();
         self.record_action("set_instance_profile", instance, Some(&who), &answer);
         answer
+    }
+
+    /// Judges the address the instance `instance` would launch with once the
+    /// pool text `pool` points the instance profile `profile` at a server
+    /// profile: that server profile's, with the record's own `Hostname` and
+    /// `Port` over it (the switch moves the profile alone). Judged in the
+    /// address write's order, the instance itself out of the walk: it moves its
+    /// own profile. A profile with no readable server profile has no address to
+    /// judge. The first refusal is the answer, nothing written by the judgment
+    /// itself.
+    fn judge_switch(
+        &self,
+        record: &str,
+        pool: &str,
+        instance: &str,
+        profile: &str,
+    ) -> Result<(), ManagerError> {
+        if let Some(cfg) = switch_cfg(pool, instance, profile) {
+            let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+            component_port_taken(u16::try_from(cfg.port_or_default()).ok())?;
+            self.check_binding(&mine, |id| id == instance)?;
+            if let Ok(given) = u16::try_from(cfg.port_or_default()) {
+                let engine = engine_of(record, instance);
+                self.port_taken_by_engine(record, instance, &engine, given)?;
+            }
+        }
+        Ok(())
     }
 
     /// Sets the address of the instance `instance` to `host` and `port`: the

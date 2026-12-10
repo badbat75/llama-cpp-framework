@@ -94,6 +94,9 @@ mod gw2d_gateway_config;
 // IA1 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
 // the switch's judgment of the address the instance would have. One isolated phase per test.
 mod ia1_switch_address;
+// IA2 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
+// the server switch's judgment for each instance that names the profile. One isolated phase per test.
+mod ia2_profile_server_address;
 // NS2: the manager's `NodeSettings` read and the `ComponentControl` seam.
 mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
@@ -3494,6 +3497,64 @@ fn ia1_the_switched_instance_does_not_judge_its_own_old_address() {
     isolated(
         "tests::ia1_the_switched_instance_does_not_judge_its_own_old_address",
         crate::tests::ia1_switch_address::ia1_the_switched_instance_does_not_judge_its_own_old_address_phase,
+    );
+}
+
+// IA2 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves"):
+// one isolated phase per test in `ia2_profile_server_address.rs`.
+#[test]
+fn ia2_a_portless_instance_on_another_instances_port_is_refused() {
+    isolated(
+        "tests::ia2_a_portless_instance_on_another_instances_port_is_refused",
+        crate::tests::ia2_profile_server_address::ia2_a_portless_instance_on_another_instances_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia2_a_portless_instance_onto_the_web_services_port_is_refused() {
+    isolated(
+        "tests::ia2_a_portless_instance_onto_the_web_services_port_is_refused",
+        crate::tests::ia2_profile_server_address::ia2_a_portless_instance_onto_the_web_services_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia2_a_portless_instance_onto_the_gateways_port_is_refused() {
+    isolated(
+        "tests::ia2_a_portless_instance_onto_the_gateways_port_is_refused",
+        crate::tests::ia2_profile_server_address::ia2_a_portless_instance_onto_the_gateways_port_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia2_an_unresolvable_new_host_is_refused() {
+    isolated(
+        "tests::ia2_an_unresolvable_new_host_is_refused",
+        crate::tests::ia2_profile_server_address::ia2_an_unresolvable_new_host_is_refused_phase,
+    );
+}
+
+#[test]
+fn ia2_a_section_with_a_port_keeps_it_on_a_server_switch() {
+    isolated(
+        "tests::ia2_a_section_with_a_port_keeps_it_on_a_server_switch",
+        crate::tests::ia2_profile_server_address::ia2_a_section_with_a_port_keeps_it_on_a_server_switch_phase,
+    );
+}
+
+#[test]
+fn ia2_an_instance_profile_no_instance_uses_is_accepted() {
+    isolated(
+        "tests::ia2_an_instance_profile_no_instance_uses_is_accepted",
+        crate::tests::ia2_profile_server_address::ia2_an_instance_profile_no_instance_uses_is_accepted_phase,
+    );
+}
+
+#[test]
+fn ia2_a_second_portless_instance_on_another_instances_port_is_refused() {
+    isolated(
+        "tests::ia2_a_second_portless_instance_on_another_instances_port_is_refused",
+        crate::tests::ia2_profile_server_address::ia2_a_second_portless_instance_on_another_instances_port_is_refused_phase,
     );
 }
 

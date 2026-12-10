@@ -6486,7 +6486,7 @@ section names the profile is slice IA2, which can wait.
   a profile whose server profile binds another host on another instance's port is accepted (the
   record's port wins). The fixtures write the server profiles and the record directly (the verbs
   cannot make these shapes), and the server profile id differs from the instance id.
-- **IA2** (manager only, can wait). The same judgment in `set_instance_profile_server`, for each
+- **IA2** (manager only; built 2026-12-10, siblings on the same profile judged by their address on disk, before the write). The same judgment in `set_instance_profile_server`, for each
   instance whose record section names `profile`. Done when: the Port-less case above, through that
   verb, is refused with the pool's bytes unchanged.
 - Docs after IA1 (`docs`): `crates/bff/README.md` (both rows of the route) and

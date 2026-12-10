@@ -98,7 +98,7 @@ No run in bench.db is on v0.9.0 or later. What was checked among the out-of-tree
 
 Built 2026-12-03 (ARCHITECTURE.md "Default TCP ports"; the record is `git log`): the gateway 23600, the web UI 23601 on a first install,
 the engines' one range `[Node] EnginePorts` 23620 to 23699. Left: on this node the instances' ports (39740683 from 8581 to 23620, the stopped `e3c2f44b` from 8580 to 23621: the user's
-commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); the profile switch's address check, IA2 (ARCHITECTURE.md "Amendment: the instance profile switch judges the address it leaves", 2026-12-09: IA1 is built, `set_instance_profile` judging the config it would launch with; IA2 does the same for `set_instance_profile_server`); brief 54's design advice for a later polish (preferences): the clash value broken after `/`, `-`, `_` and `=` (a `<wbr>` in `ElsewhereValue`, `overflow-wrap: anywhere` kept as the fallback) instead of mid-word, and the model page's Browse beside its combobox from 1024 px
+commands, with their password; the web UI on 23601 and the gateway's file on 23600 since 2026-12-03); brief 54's design advice for a later polish (preferences): the clash value broken after `/`, `-`, `_` and `=` (a `<wbr>` in `ElsewhereValue`, `overflow-wrap: anywhere` kept as the fallback) instead of mid-word, and the model page's Browse beside its combobox from 1024 px
 
 ### 13f. A Settings menu for PAI's own components (user, 2026-12-04)
 
