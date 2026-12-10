@@ -980,7 +980,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   `div role="group"` in the create form's place, named by its `h3` (with the `--space-4` above it
   that a form's first `h3` has, so it does not read as part of the `+` above: GK2b review), holding a `triangle-alert` Notice
   that says it is the only time, the value boxed as a read-only value (`span.mono` on its own line,
-  `--surface` fill, the field border, `--space-2` padding, `overflow-wrap: anywhere`), then one
+  `--surface` fill, the field border, `--space-2` padding, `overflow-wrap: anywhere`, and `--space-3`
+  below it, the gap the Notice keeps above it, so the box does not sit on the buttons: GK2c review), then one
   `.save-actions` row: **Copy** first, `.primary` with the `copy` icon and its visible words, taking the
   focus and described by the Notice, then `.secondary` **Done**, then the copy status. Copy is the step
   that keeps the value, so it carries the weight; Done discards it for good (brief 61 GK.16, GK.17).

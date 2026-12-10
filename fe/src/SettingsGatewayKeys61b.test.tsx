@@ -532,7 +532,7 @@ test.each<[string, () => Promise<Response>]>([
 
 // ── GK.11: the panel ────────────────────────────────────────────────────
 
-test('61 GK.11: a 201 replaces the form with the one-time panel: its heading, the shown-once notice, the key in mono, Copy described by the notice, an empty copy status, and Done', async () => {
+test('61 GK.11: a 201 replaces the form with the one-time panel: its heading, the shown-once notice, the key in mono, Copy described by the notice, an empty copy status, and Done (amended by 61 GK.16)', async () => {
   const { main } = await listed({ gatewayKeyCreate: () => reply(201, CREATED) })
   const panel = await madeOf(main)
   expect(panel.tagName).toBe('DIV')
@@ -549,7 +549,11 @@ test('61 GK.11: a 201 replaces the form with the one-time panel: its heading, th
   expect(text.classList.contains('mono')).toBe(true)
   expect(text.textContent).toBe(SECRET)
   const copy = copyOf(main)
-  expect(copy.classList.contains('ot-add')).toBe(true)
+  expect(
+    copy.classList.contains('primary'),
+    'GK.16: Copy is the main step',
+  ).toBe(true)
+  expect(copy.classList.contains('ot-add'), 'GK.16: no ot-add').toBe(false)
   expect(descriptionOf(copy), 'Copy is described by the notice').toContain(
     en('gateway-key-made-once'),
   )
@@ -557,7 +561,14 @@ test('61 GK.11: a 201 replaces the form with the one-time panel: its heading, th
     main.querySelector('p#gateway-key-copy-status')?.getAttribute('role'),
   ).toBe('status')
   expect(statusOfPanel(main)).toBe('')
-  expect(doneOf(main).classList.contains('primary')).toBe(true)
+  expect(
+    doneOf(main).classList.contains('secondary'),
+    'GK.16: Done is secondary',
+  ).toBe(true)
+  expect(
+    doneOf(main).classList.contains('primary'),
+    'GK.16: Done is not primary',
+  ).toBe(false)
 })
 
 test('61 GK.14: the key span carries the class gateway-key-text, for its min-width and wrap rules', async () => {

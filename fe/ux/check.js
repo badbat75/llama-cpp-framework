@@ -3033,6 +3033,36 @@ const STATES = [
     expect: [{ selector: '#gateway-keys-new', count: 1 }],
   },
   {
+    name: 'settings-gateway-stale',
+    // 63 SL.1 to SL.3, SL.12: the poll's first read answers, every later one
+    // is 503: from the read 15 s after the last good answer the stale-state
+    // line shows under the Switch, its time a `time[datetime]`, the Switch,
+    // its word and the state kept. The clock (Playwright's) moves 5 s per
+    // poll, so the 15 s take no real time. The empty region has no height, so
+    // it is not a marker (a marker is awaited visible): the chain's `until`
+    // reads it once it holds the line.
+    set: 'session=admin&settings=ok&stale=on',
+    hash: '#/settings/gateway',
+    clock: true,
+    probe: 'gateway-switch-row',
+    opens: [
+      { wait: 'table.gateway-keys tbody tr >> nth=1' },
+      {
+        forward: 5000,
+        response: '/api/gateway/enabled',
+        until: '.gateway-switch + div.stale-state[role="status"] p.notice',
+        max: 6,
+      },
+      { wait: `div.stale-state[role="status"] p.notice:has-text("${S['stale-state'].split('{0}')[0]}") time[datetime]` },
+    ],
+    expect: [
+      { selector: '#page-heading', text: S['settings-gateway-title'] },
+      { selector: '#settings-gateway-switch:not(:checked)', count: 1 },
+      { selector: '#settings-gateway-word', text: S['instances-boot-off'] },
+      { selector: '#settings-gateway-state', text: S['instance-state-inactive'] },
+    ],
+  },
+  {
     name: 'settings-gateway-active',
     // 58 GS.2, GS.9: on and running on a non-loopback address: the Switch
     // checked, the network line in place of the loopback note.
@@ -3366,6 +3396,35 @@ async function openedChain(page, state) {
     }
     if (step.scroll !== undefined) {
       await page.locator(step.scroll).first().evaluate((e) => e.scrollIntoView({ block: 'start' }))
+      continue
+    }
+    // Brief 63 section 5: `forward` moves the state's clock (`clock: true`)
+    // on by that many ms, once per poll, each tick waiting for the answer of
+    // the polled route `response`, until `until` shows or `max` ticks pass.
+    // Playwright's fastForward fires the due timers and moves Date.now with
+    // them, so 15 s of polling take well under a second of real time.
+    if (step.forward !== undefined) {
+      let seen = false
+      for (let i = 0; i < (step.max ?? 8) && !seen; i++) {
+        try {
+          await Promise.all([
+            page.waitForResponse(
+              (r) => new URL(r.url()).pathname === step.response,
+              { timeout: RENDER_MS },
+            ),
+            page.clock.fastForward(step.forward),
+          ])
+        } catch {
+          return [`opens: no answer of ${step.response} after a ${step.forward} ms tick`]
+        }
+        try {
+          await page.locator(step.until).first().waitFor({ timeout: 500 })
+          seen = true
+        } catch {
+          // Not yet: the next tick.
+        }
+      }
+      if (!seen) return [`opens: "${step.until}" never appeared after ${step.max ?? 8} ticks of ${step.forward} ms`]
       continue
     }
     // Brief 61 GK.8, GK.12: `script` runs a function in the page before the
@@ -5033,7 +5092,7 @@ async function load(page, state, base) {
   const wanted = size && size.width === 320 && state.narrowHeight ? state.narrowHeight : HEIGHT
   if (size && size.height !== wanted) await page.setViewportSize({ width: size.width, height: wanted })
   for (const q of [
-    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none',
+    'session=admin&list=one&tags=few&load=fast&node=ok&hf=none&hffiles=ok&hfsearch=ok&files=few&split=tensor&ot=none&used=0&usedby=short&instuse=free&listread=ok&addr=loopback&probe=default&devices=saved&devicesfail=ok&settings=ok&settingsput=none&gatewayput=none&names=ok&pname=short&unfitname=short&conflict=0&moved=0&main=file&projector=rows&draft=file&draftput=none&draftlist=none&spec=default&specput=0&allreduce=default&downloads=none&linked=none&origin=none&dlpost=accept&dlread=none&restart2=0&gwkeys=two&gwlive=none&stale=off',
     state.set,
   ]) {
     const res = await fetch(`${base}/__set?${q}`)
@@ -5155,6 +5214,19 @@ async function chosen(page, other, background) {
   return found
 }
 
+/** The page of a state with `clock: true` (brief 63 section 5): a context of
+ *  its own with the options of the pass, Playwright's clock installed before
+ *  the state loads. The clock goes into the whole context (its init scripts),
+ *  so in the shared one it would reach every later state. Close it with
+ *  `page.context().close()`. */
+async function clockPage(browser, options) {
+  const ctx = await browser.newContext(options)
+  if (options.bypassCSP !== true) await watchCsp(ctx)
+  const page = await ctx.newPage()
+  await page.clock.install()
+  return page
+}
+
 /** The text pass: every state, at TEXT_WIDTH in TEXT_THEME, once per mode. The
  *  mode's CSS is added after the page settles, and only its scrollWidth is
  *  read. One line per state with something to say, naming the mode. */
@@ -5168,9 +5240,16 @@ async function textPass(browser, name, base, lines) {
     bypassCSP: true,
   })
   try {
-    const page = await ctx.newPage()
+    const shared = await ctx.newPage()
     for (const [mode, css] of TEXT_MODES) {
       for (const state of STATES) {
+        const page = state.clock
+          ? await clockPage(browser, {
+              viewport: { width: TEXT_WIDTH, height: HEIGHT },
+              colorScheme: TEXT_THEME,
+              bypassCSP: true,
+            })
+          : shared
         const found = await load(page, state, base)
         found.push(...(await menuOpened(page, state)))
         const missing = await rendered(page, state)
@@ -5194,6 +5273,7 @@ async function textPass(browser, name, base, lines) {
             `${name} ${TEXT_WIDTH}px ${TEXT_THEME} ${mode} ${state.name}: ${found.join('; ')}`,
           )
         }
+        if (state.clock) await page.context().close()
       }
     }
   } finally {
@@ -5269,8 +5349,14 @@ async function check(browser, name, base, lines) {
               } catch {}
             }, other)
           }
-          const page = await ctx.newPage()
+          const shared = await ctx.newPage()
           for (const state of states) {
+            const page = state.clock
+              ? await clockPage(browser, {
+                  viewport: { width, height: HEIGHT },
+                  colorScheme: theme,
+                })
+              : shared
             const found = await load(page, state, base)
             found.push(...(await menuOpened(page, state)))
             const missing = await rendered(page, state)
@@ -5298,6 +5384,7 @@ async function check(browser, name, base, lines) {
                 `${name} ${width}px ${tag} ${state.name}: ${found.join('; ')}`,
               )
             }
+            if (state.clock) await page.context().close()
           }
         } finally {
           await ctx.close()

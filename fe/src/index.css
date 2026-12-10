@@ -2537,12 +2537,18 @@ input[role='switch'][aria-disabled='true']::before {
   display: block;
 }
 
-/* The one-time panel's key span (brief 61 GK.14, as the GK2b review amends
-   it): the key's text shrinks in the Copy row's flex row and breaks
+/* The one-time panel's key (brief 61 GK.14, as the GK2b review amends it
+   with GK.16 and GK.17): a box of its own line, the --surface fill behind
+   the field border telling it from an input, and the text breaking
    anywhere, so a long key wraps inside 320 px. */
 .gateway-key-text {
   min-width: 0;
   overflow-wrap: anywhere;
+  display: block;
+  background: var(--surface);
+  border: var(--border-w) solid var(--control);
+  border-radius: var(--radius);
+  padding: var(--space-2);
 }
 
 /* The one-time panel's first heading (brief 61 GK.11, amended by GK.14):
@@ -2596,6 +2602,18 @@ input[role='switch'][aria-disabled='true']::before {
 
   .gateway-keys td:nth-child(2),
   .gateway-keys td:nth-child(3) {
+    white-space: nowrap;
+  }
+}
+
+/* From 18em up to below 45em the created line's moment stays whole
+   (61 GK.15, the GK2b review's polish): the time fits its column there, so
+   it does not break "4:00 / PM" at 320 px and 100 % text; below 18em, where
+   a real 200 % text makes 320 px 10em, it wraps and the table keeps fitting
+   its box (the measurements: the brief's GK.15 table). The query is in em,
+   so it follows the browser's text size, not page zoom alone. */
+@media (min-width: 18em) and (max-width: 44.99875em) {
+  .gateway-keys td:first-child .gateway-keys-created time {
     white-space: nowrap;
   }
 }
@@ -3777,7 +3795,8 @@ html:has(.save-bar) {
 }
 
 .dialog-wide button:has(> .icon),
-.field-control > button:has(> .icon) {
+.field-control > button:has(> .icon),
+.save-actions > button:has(> .icon) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);

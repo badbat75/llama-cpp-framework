@@ -492,6 +492,10 @@ export const EN: Record<string, string> = {
   // Brief 24 (24 A7.1, A9.2).
   'instance-back': 'Overview',
   'read-again': 'Read again',
+  // Brief 63 (decision 6, section 2): the stale-state line of the polled pages,
+  // `{0}` the `time` element of the last good answer.
+  'stale-state':
+    'Could not read the state since {0}: what this page shows may be out of date.',
   'name-unread': 'Name not read',
   'names-failed':
     'Some names could not be read. Profiles with no name shown cannot be renamed or deleted now.',

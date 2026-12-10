@@ -282,6 +282,13 @@ STATE = {
     # of 77 characters and the list then holds it. Every /__set carrying it
     # forgets the deletions and the creates.
     "gwkeys": "two",
+    # Brief 63 section 5: `stale=on` answers GET /api/gateway/enabled,
+    # /api/instances, /api/downloads and /api/hf/account as today to the first
+    # request of each after the /__set that carried it, and 503
+    # client-unavailable to every later one, so a polled page keeps its last
+    # good state and shows the stale-state line. Every /__set carrying it
+    # restarts the counts.
+    "stale": "off",
 }
 
 # Brief 61: the gateway's keys of `gwkeys=two`, and the ids a DELETE took out.
@@ -293,6 +300,11 @@ GW_KEYS_DELETED = set()
 # Brief 61 GK.11: the key a create of `gwkeys=two` made, listed after the two.
 GW_KEY_MADE = {"id": "5c0ffee1", "name": "", "created": 1765465200, "createdBy": "admin"}
 GW_KEYS_ADDED = []
+
+# Brief 63: the routes `stale=on` breaks after their first read, and the reads
+# of each since the last /__set of stale.
+STALE_ROUTES = ("/api/gateway/enabled", "/api/instances", "/api/downloads", "/api/hf/account")
+STALE_READS = {}
 
 # The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
 GWLIVE_READS = [0]
@@ -1269,6 +1281,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if k == "gwkeys":
                     GW_KEYS_DELETED.clear()
                     GW_KEYS_ADDED.clear()
+                if k == "stale":
+                    STALE_READS.clear()
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1288,6 +1302,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(401, {"key": "session-required", "args": []})
         if p == "/api/version":
             return self.json(200, VERSION)
+        # Brief 63 section 5: the polled routes answer once, then 503.
+        if STATE["stale"] == "on" and p in STALE_ROUTES:
+            STALE_READS[p] = STALE_READS.get(p, 0) + 1
+            if STALE_READS[p] > 1:
+                return self.json(503, {"key": "client-unavailable", "args": []})
         # Brief 59 GL.11: the Gateway page's poll, the unit the settings read
         # carries now, shaped by `gwlive=`.
         if p == "/api/gateway/enabled":

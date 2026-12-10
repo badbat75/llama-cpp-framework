@@ -688,10 +688,11 @@ export default function GatewayKeys({
           <span className="visually-hidden">{t('gateway-keys-new')}</span>
         </button>
       )}
-      {/* The one-time panel (GK.11): in the form's place, a group named by its
-          heading, not a dialog: the key's text on one mono line beside Copy,
-          the shown-once notice naming both, the copy status always in the DOM,
-          and Done. */}
+      {/* The one-time panel (GK.11, as GK.16 and GK.17 amend it): in the
+          form's place, a group named by its heading, not a dialog: the key
+          boxed as a read-only value, then Copy (the step that keeps the key,
+          the main one) and Done in the form's own row, and the copy status
+          always in the DOM after the row. */}
       {made !== null && (
         <div
           id="gateway-key-made"
@@ -706,23 +707,31 @@ export default function GatewayKeys({
             <Icon name="triangle-alert" />
             <span>{t('gateway-key-made-once')}</span>
           </p>
-          <div className="field-control">
-            <span
-              id="gateway-key-text"
-              className="mono gateway-key-text"
-              ref={keySpan}
-            >
-              {made.key}
-            </span>
+          <span
+            id="gateway-key-text"
+            className="mono gateway-key-text"
+            ref={keySpan}
+          >
+            {made.key}
+          </span>
+          <div className="save-actions">
             <button
               type="button"
               id="gateway-key-copy"
-              className="ot-add"
+              className="primary"
               aria-describedby="gateway-key-made-notice"
               onClick={copyKey}
             >
               <Icon name="copy" />
-              <span className="visually-hidden">{t('gateway-key-copy')}</span>
+              {t('gateway-key-copy')}
+            </button>
+            <button
+              type="button"
+              id="gateway-key-done"
+              className="secondary"
+              onClick={pressDone}
+            >
+              {t('gateway-key-done')}
             </button>
           </div>
           {/* Always in the DOM, empty until a copy says something (4.1.3),
@@ -730,14 +739,6 @@ export default function GatewayKeys({
           <p role="status" id="gateway-key-copy-status">
             {copyStatus}
           </p>
-          <button
-            type="button"
-            id="gateway-key-done"
-            className="primary"
-            onClick={pressDone}
-          >
-            {t('gateway-key-done')}
-          </button>
         </div>
       )}
       {/* The create form (GK.7, GK.8): right after the +, named by its

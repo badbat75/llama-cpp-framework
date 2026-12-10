@@ -313,6 +313,7 @@
   "instances-empty": "No instances are configured: add one with the + below.",
   "instance-back": "Overview",
   "read-again": "Read again",
+  "stale-state": "Could not read the state since {0}: what this page shows may be out of date.",
   "name-unread": "Name not read",
   "names-failed": "Some names could not be read. Profiles with no name shown cannot be renamed or deleted now.",
   "profile-name-edit": "Edit name",

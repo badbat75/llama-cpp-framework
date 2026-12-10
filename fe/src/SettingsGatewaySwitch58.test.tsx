@@ -134,7 +134,7 @@ const tick = (ms: number) =>
 
 // ── GS.1: the page as loaded ────────────────────────────────────────────
 
-test('58 GS.1 (amended by 61 GK.1): under the h1: the intro, the Switch, the hint, an empty status line, then the dl with Source and Address; the only h2 is the keys card', async () => {
+test('58 GS.1 (amended by 61 GK.1, 63 SL.1): under the h1: the intro, the Switch, the stale-state region, the hint, an empty status line, then the dl with Source and Address; the only h2 is the keys card', async () => {
   const { main } = await loaded()
   const h1 = within(main).getByRole('heading', { level: 1 })
   const rest: Element[] = []
@@ -148,15 +148,20 @@ test('58 GS.1 (amended by 61 GK.1): under the h1: the intro, the Switch, the hin
   ).toEqual([
     'P',
     'DIV',
+    'DIV',
     'P#settings-gateway-hint',
     'P#settings-gateway-status',
     'DL',
   ])
   expect(rest[0]!.classList.contains('intro'), 'a p.intro').toBe(true)
   expect(rest[1]!.classList.contains('gateway-switch')).toBe(true)
-  expect(rest[4]!.classList.contains('assets'), 'dl.assets').toBe(true)
+  expect(
+    rest[2]!.classList.contains('stale-state'),
+    'div.stale-state (63 SL.1)',
+  ).toBe(true)
+  expect(rest[5]!.classList.contains('assets'), 'dl.assets').toBe(true)
   expect(rest[0]!.textContent?.trim()).toBe(en('settings-gateway-page-intro'))
-  expect(rest[2]!.textContent?.trim()).toBe(en('settings-gateway-hint'))
+  expect(rest[3]!.textContent?.trim()).toBe(en('settings-gateway-hint'))
   expect(
     Array.from(main.querySelectorAll('h2')).map((h) => h.id),
     'the only h2 is the keys card title (61 GK.1)',
@@ -820,15 +825,17 @@ test('58 GS.11 (amended by 60 CU.4, 61 GK.6): in the tab order the Switch comes 
   ])
 })
 
-test('58 GS.11 (amended by 60 CU.1, 61 GK.1): the state beside the Switch is not a live region: the status lines speak, and the alert when it has text', async () => {
+test('58 GS.11 (amended by 60 CU.1, 61 GK.1, 63 SL.1): the state beside the Switch is not a live region: the status lines speak, and the alert when it has text', async () => {
   const { main } = await loaded()
   const state = main.querySelector('#settings-gateway-state')!
   expect(state.hasAttribute('aria-live'), 'no aria-live').toBe(false)
   expect(state.getAttribute('role'), 'no role').toBeNull()
+  // The stale-state region (63 SL.1) has no id: it is named by its class.
   const live = Array.from(
     main.querySelectorAll('[aria-live], [role="status"], [role="alert"]'),
-  ).map((el) => el.id)
+  ).map((el) => el.id || el.className)
   expect(live).toEqual([
+    'stale-state',
     'settings-gateway-status',
     'settings-gateway-client-url-status',
     'gateway-keys-status',

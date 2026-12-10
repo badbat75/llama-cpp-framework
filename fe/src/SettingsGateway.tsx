@@ -1,7 +1,8 @@
 // The Gateway page of the Settings group (#/settings/gateway, fe/briefs/36-settings.md,
 // slice NS3b; fe/briefs/58-gateway-switch.md, slice NS7c;
 // fe/briefs/59-gateway-live-state.md, slice GL2;
-// fe/briefs/60-gateway-client-url.md, slice CU): the gateway's on/off Switch,
+// fe/briefs/60-gateway-client-url.md, slice CU;
+// fe/briefs/63-stale-state.md, slice SL1): the gateway's on/off Switch,
 // its state beside it, the outcome said in place, Source and Address read
 // only, the Client base URL of the address with its Copy button (brief 60),
 // and the address's exposure said before the click. The Switch writes at
@@ -11,7 +12,9 @@
 // is read every 5 s (brief 59): the Switch, its word and the state follow every
 // answer silently, a settled change the page did not make is said once, and the
 // notes follow the unit shown. The address and the source stay the arrival
-// read's: one GET /api/settings at every arrival.
+// read's: one GET /api/settings at every arrival. The stale-state line (brief
+// 63) sits under the Switch: a read that fails 15 s or more after the last
+// good answer says since when the state could not be read.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import {
@@ -33,6 +36,7 @@ import {
   type Setting,
 } from './Settings.tsx'
 import { StateShape, stateLabel } from './StateBadge.tsx'
+import { StaleLine, useStaleState } from './StaleState.tsx'
 import type { SignedOut } from './session.ts'
 import { t } from './strings.ts'
 import { Value } from './Value.tsx'
@@ -228,6 +232,11 @@ function GatewayBody({
       ? { enabled: gateway.enabled, state: gateway.state }
       : null,
   )
+  // The stale-state line (brief 63 SL1): the last good answer's moment and
+  // the line's showing. The poll's answers and failures, the read-backs and
+  // the Switch's 200 feed it; the sign-out and the not-installed view take
+  // the line with the page.
+  const { stale, good: goodAnswer, failed: failedRead } = useStaleState()
   // The Client base URL row (brief 60): the URL, the arrival read's like the
   // address's (the poll never changes it), the status line, the span the
   // selection fallback reads, and the press count that drops a late answer.
@@ -284,12 +293,13 @@ function GatewayBody({
 
   /** One poll read (brief 59 GL.1): the unit it answers sets the Switch, its
    * word and the state (GL.4); a settled pair new to the page is said once and
-   * clears a stale alert (GL.5). A failure is silent and the next read goes
-   * 5 s later (GL.7); a 401 or 403 ends the session (GL.8); `installed:
-   * false`, or a 422 `gateway-not-installed` answered to the poll (58 GS.8,
-   * 61 GK.1), renders the not-installed view and stops the poll (GL.9). A read
-   * a click overtook changes nothing (GL.3); the action's end resumes the
-   * poll. */
+   * clears a stale alert (GL.5). A failure is silent on the page and the next
+   * read goes 5 s later (GL.7); it ages the stale-state line, and a good
+   * answer is the last good answer the line names (63 SL.6). A 401 or 403 ends
+   * the session (GL.8); `installed: false`, or a 422 `gateway-not-installed`
+   * answered to the poll (58 GS.8, 61 GK.1), renders the not-installed view and
+   * stops the poll (GL.9). A read a click overtook changes nothing (GL.3); the
+   * action's end resumes the poll. */
   const pollOnce = useCallback(async (): Promise<void> => {
     if (
       pollStopped.current ||
@@ -306,6 +316,11 @@ function GatewayBody({
       reply = await call('/api/gateway/enabled')
     } catch {
       pollInFlight.current = false
+      // A failed read ages the line (63 SL.6), unless the click or the keys
+      // card overtook the read (GL.3, GK.11: its answer changes nothing) or
+      // the page is leaving.
+      if (live.current && !pollStopped.current && epoch === pollEpoch.current)
+        failedRead()
       resume()
       return
     }
@@ -340,6 +355,9 @@ function GatewayBody({
         markGone()
         return
       }
+      // A failed read ages the line (63 SL.6); the next read goes 5 s later
+      // as GL.7 has it.
+      failedRead()
       resume()
       return
     }
@@ -347,6 +365,9 @@ function GatewayBody({
       markGone()
       return
     }
+    // The good answer (63 SL.6): the last good answer the line names is this
+    // moment, and the line clears with it.
+    goodAnswer()
     const next: Unit = { enabled: answer.enabled, state: answer.state }
     setUnit(next)
     if (settled(next.state)) {
@@ -368,7 +389,7 @@ function GatewayBody({
       }
     }
     resume()
-  }, [markGone, onSignedOut, resume, stopPoll])
+  }, [failedRead, goodAnswer, markGone, onSignedOut, resume, stopPoll])
 
   useEffect(() => {
     pollTick.current = () => {
@@ -472,12 +493,14 @@ function GatewayBody({
 
   /** One follow-up read (GS.5): null for a read that answered nothing usable,
    * which is silent and lets the next tick read again; a dead session ends the
-   * page as every read does. */
+   * page as every read does. A read that answers a unit is a good answer and
+   * one that does not is a failed read for the stale-state line (63 SL.6). */
   const readUnit = async (): Promise<Unit | null> => {
     let reply: Reply
     try {
       reply = await call('/api/settings')
     } catch {
+      if (live.current) failedRead()
       return null
     }
     if (sessionEnded(reply)) {
@@ -490,7 +513,15 @@ function GatewayBody({
       onSignedOut('revoked')
       return null
     }
-    return reply.ok ? unitIn(reply.body) : null
+    if (!reply.ok) {
+      if (live.current) failedRead()
+      return null
+    }
+    const fresh = unitIn(reply.body)
+    if (fresh === null) {
+      if (live.current) failedRead()
+    } else goodAnswer()
+    return fresh
   }
 
   /** The read-back after a 200 (GS.5): a settled state ends the action, a
@@ -646,6 +677,8 @@ function GatewayBody({
       endAction()
       return
     }
+    // The write's 200 is a good answer (63 SL.6): the line clears with it.
+    goodAnswer()
     followUp(answer)
   }
 
@@ -727,6 +760,9 @@ function GatewayBody({
           {stateLabel(unit.state)}
         </span>
       </div>
+      {/* The stale-state region (brief 63 SL1): always in the page, empty
+          while the state is fresh (4.1.3). */}
+      <StaleLine since={stale} />
       <p id="settings-gateway-hint" className="intro">
         {t('settings-gateway-hint')}
       </p>
