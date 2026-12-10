@@ -147,7 +147,7 @@ runtime (axum).
 | `GET /api/downloads` | `{"jobs": [{"job", "state", "name", "repo", "done", "total", "profile", "error"}]}` in start order, for a signed-in user; a poll that moves no idle deadline; `{"jobs": []}` on Windows ([below](#downloads)) |
 | `DELETE /api/downloads/{job}` | 204 with no body: without a query the job is cancelled and its partial kept, with `?discard=1` its partials are dropped; any other query is 400 `downloads-malformed` ([below](#downloads)) |
 | `GET /api/settings` | The node's settings as the manager reads them (`pai_core::client::node_settings_json` of its `NodeSettings`: `settings`, an object keyed by setting id, each `{value, effective, reason, default}`, `default` the text of the value the node uses when its file says nothing, added by the bff from the `pai-core` constants (144a1f00), and the gateway unit), asked as the bff itself on a read's bound (`node.rs` `settings`, NS3); a page read; 401 `session-required` with no session, the manager not asked; 503 `client-unavailable` when there is no manager or it is late, 502 `client-other` otherwise, no detail (`tests/node_settings.rs`) |
-| `PUT /api/settings/{setting}` | `{"value", "expected"}` in, both strings, `expected` the file's line the page read (`""` for none) and an empty `value` removing the line: 204 with no body once the manager wrote it, for a signed-in user, as that user, under the write's 15 s (NS4b, 144a1f00; `gateway.listen` and `node.engine-ports`, [below](#the-node)) |
+| `PUT /api/settings/{setting}` | `{"value", "expected"}` in, both strings, `expected` the file's line the page read (`""` for none) and an empty `value` removing the line: 204 with no body once the manager wrote it, for a signed-in user, as that user, under the write's 15 s, except a `web.listen` write that moves the address: 200 `{"url"}` (NS4b, 144a1f00, NS5c 08c6bf8e; `web.listen`, `gateway.listen` and `node.engine-ports`, [below](#the-node)) |
 | `POST /api/session` | Signs in, for anyone: `{"user"}` and the session cookie ([below](#the-session)) |
 | `GET /api/session` | `{"user"}` of the cookie's session, for anyone |
 | `DELETE /api/session` | Signs out, for anyone: 204, the cookie cleared |
@@ -480,8 +480,14 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
 - **A node setting is written by `PUT /api/settings/{setting}`** (`node.rs` `settings_write`, NS4b,
   144a1f00): the manager's `SetNodeSettingAs` as the signed-in user, which judges the value alone
   ([crates/README.md](../README.md#through-the-manager-linux-windows), "The node settings"); the
-  manager writes `gateway.listen` and `node.engine-ports`, not yet the other two names of the
-  list. The checks answer in this order: 401 `session-required` with no session, the manager not
+  manager writes `web.listen`, `gateway.listen` and `node.engine-ports`, not yet `node.models-dir`.
+  `web.listen` (NS5, 08c6bf8e): the manager writes `[Bff] Listen` in `bff.ini` (an empty value is
+  the install's `127.0.0.1:23601`, also the default `GET /api/settings` reads for it) and restarts
+  the bff after 2 s, so the answer reaches the browser first; the bff answers 200 `{"url"}` (`node.rs`
+  `moved_url`: a specific IP as itself, the wildcard as the request's `Host` name, loopback as
+  `127.0.0.1` or `[::1]`), or 204 when the value equals `expected` (an empty one read as 23601), which
+  moves nothing. A `gateway.listen` write on an active gateway restarts it through the service
+  manager (a refusal is 502 `client-service-failed`). The checks answer in this order: 401 `session-required` with no session, the manager not
   asked; 413 `payload-too-large` over `origin::MAX_BODY`; 400 `settings-malformed` for a body that is
   not those two strings, before 404 `node-setting-unknown` `[setting]` for a name outside the four of
   `GET /api/settings`, neither asking the manager. The manager's refusals: 422 `{key, args, field}`
@@ -494,7 +500,7 @@ ends. With no failure `nodeInfo` is absent. The web UI reads it for the node's p
   `client-timeout` once it was, the outcome unknown. `tests/node_setting_write.rs` (8 tests) pins
   the 401, the 204 as the signed-in user, the 422 with `field`, the 409, the 404, the 403 and the
   400; the per-holder `AddressInUse` mapping, the 502, the 413 and the 503/504 split are the code's
-  mapping, untested (`PLAN.md` NS4b). No page calls it yet (NS4c, brief 55).
+  mapping, untested (`PLAN.md` NS4b). Settings > Network calls it, one section per setting (NS4c, brief 55; the web UI's address with a confirmation and a "moved" panel on the 200, NS5d 3865866f, brief 57).
 
 ## The session
 
