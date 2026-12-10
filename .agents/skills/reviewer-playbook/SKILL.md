@@ -20,3 +20,6 @@ Rules are in `AGENTS.md`. Format of this file: `AGENTS.md`, under "Skills".
 - `.deb` and `.rpm` are staged in one tree: a file written for one format must not reach the other.
 - Check a ruling's named constant or helper (WRITE_TIMEOUT, WriteState) at the wiring site, not only in the handler; numbers parsed from outside need bounds and saturating arithmetic; a status that says "until X ends" needs the code that clears it.
 - When a concurrency cap is added, check what an abandoned or late request leaves running: an uncounted check leaks its answer by the queue timing. When a slice reverses a documented rule, grep the old sentence in doc comments, README and api-contract.
+- A slice that injects a fake for a side effect (a bind probe, a restart): check that some test makes the fake answer "no", or deleting the guard leaves the suite green (NS5a, 2026-12-10).
+- A setting whose empty value means a constant (web.listen meaning 23601): every client-side "did it change" comparison must normalise first, not only the manager's (NS5c, 2026-12-10).
+- A CI step that changes state: its `try` opens before the first state-changing call, not after its checks, and a Windows step gated on a group runs under a fresh logon (`Start-Process -Credential`), since the runner's token predates any group add (NS5b, 2026-12-10).
