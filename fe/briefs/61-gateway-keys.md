@@ -457,3 +457,83 @@ the `createdBy` text. The line is built by splitting the string on its placehold
   min-width.
 - `fe/ux/check.js` `settings-gateway` keeps passing (its `ID 3f2a9c01` marker reads the name cell);
   the designer adds a 320 px check of the box's scroll in the recheck.
+
+## Amendment (2026-12-10, slice GK2c: the GK2b review's polish)
+
+Three changes to the card, from the GK2b review (`PLAN.md` 13f, GK2c). Everything else in GK.1 to GK.14
+and the GK2a amendment stands. No string is added or removed.
+
+**GK.15 The created line's moment stays whole where it fits.** Below 45em the name cell's created line
+("Created Dec 10, 2025, 4:00 PM by emiliano") wraps at its spaces, so at 320 px and 100 % text the
+moment breaks as "4:00 / PM" (Chromium: the `time` on 2 lines). Measured on 2026-12-10 by injection,
+prepended so the sheet wins ties (`build/ux-review/gk2c/nowrap.js`, `gated.js`; Chromium, Firefox, and
+Firefox with its real 32 px default text):
+
+| Width, text | Without `nowrap` | `nowrap` on the `time`, always | `nowrap` from 18em only |
+| --- | --- | --- | --- |
+| 320 px, 100 % | time on 2 lines (Chromium), fits | 1 line, table fits | 1 line, table fits |
+| 320 px, 200 % | time on 3 lines, fits | table 173 px (Chromium) and 120 px (Firefox) wider than its box | time wraps, fits |
+| 480 to 600 px, 200 % (real) | fits | fits | 1 line from 544 px, fits |
+| 272 px, 100 % | fits | table 7 px wider (Chromium) | wraps, fits |
+
+So `nowrap` everywhere below 45em would turn the 200 % table into a sideways scroll to save a line
+break: the rule applies only where the moment fits its column, which is a width in `em` (the cell is
+the viewport less about 90 px at 100 % text, the time about 11em wide). The sheet gains, after the two
+45em blocks of the GK2a amendment:
+
+    @media (min-width: 18em) and (max-width: 44.99875em) {
+      .gateway-keys td:first-child .gateway-keys-created time { white-space: nowrap; }
+    }
+
+An `em` media query follows the browser's text size (a real 200 % makes 320 px 10em, so the moment
+wraps there), not an injected `html { font-size: 200% }`: the review checks it in Firefox with
+`font.size.variable.x-western` 32, as measured above. Page zoom narrows the CSS viewport and meets the
+same query. ([1.4.10](https://www.w3.org/TR/WCAG22/#reflow), [1.4.4](https://www.w3.org/TR/WCAG22/#resize-text))
+
+**GK.16 The panel's actions: Copy is the main step.** In `div#gateway-key-made`, after the Notice, in
+this order:
+1. the key's box (GK.17);
+2. one `div.save-actions` holding `button#gateway-key-copy` then `button#gateway-key-done`;
+3. `p#gateway-key-copy-status` (`role="status"`, empty), unchanged but after the row.
+
+Copy becomes a text button: class `primary` (not `ot-add`), the `copy` icon then the visible text
+`gateway-key-copy` ("Copy API key"), which is its accessible name (no visually hidden span any more;
+[2.5.3 Label in Name](https://www.w3.org/TR/WCAG22/#label-in-name)); `aria-describedby` the Notice's
+id as before; the focus moves to it when the panel shows (GK.11). Done becomes `secondary`, text
+`gateway-key-done` as before. The row is the form's (`.save-actions`: right-aligned, wrapping,
+`--space-2` apart), so the panel's buttons sit where Create and Cancel sat a moment before, the filled
+one first. Why: the step that keeps the key is Copy; Done throws the key away for good, so it must not
+be the one that draws the eye (GK2b review). The `.ot-add` `.field-control` row of the key goes.
+
+The icon beside the words: `.save-actions > button:has(> .icon)` joins the selector list of the rule
+`.dialog-wide button:has(> .icon), .field-control > button:has(> .icon)` (`inline-flex`, centred,
+`--space-2` gap), so no new rule and no new class.
+
+**GK.17 The key boxed as a read-only value.** `span#gateway-key-text` (`mono`, `gateway-key-text`,
+exactly the key, as GK.11) is a box of its own line: in the `.gateway-key-text` rule, beside its
+`min-width: 0` and `overflow-wrap: anywhere`, `display: block`, `background: var(--surface)`,
+`border: var(--border-w) solid var(--control)` (the field border), `border-radius: var(--radius)`,
+`padding: var(--space-2)`. The `--surface` fill tells it from an input (`--field`) while the border says
+"a value" ([1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast): the border is the field border,
+already 3:1 in both themes). At 320 px, 100 % and 200 % text, the 77 characters wrap inside the box,
+the box inside the panel, nothing scrolls sideways (GK.14 stands). Copy's fallback selection is still
+exactly the span's text (GK.12).
+
+**Tests that change.**
+- `fe/src/SettingsGatewayKeys61b.test.tsx` "61 GK.11: a 201 replaces the form with the one-time panel"
+  (line ~535): Copy carries `primary`, not `ot-add`, and its name is its visible text; Done carries
+  `secondary`, not `primary`; Copy and Done are the two buttons of one `.save-actions` in that order,
+  after the key span; the status follows that row. `copyOf` and `doneOf` (by role and name) keep
+  working.
+- New: GK.15 (the sheet holds the 18em to 44.99875em block with the `nowrap` on the created line's
+  `time`, after the two 45em blocks), GK.16 (the selector list joins `.save-actions > button:has(>
+  .icon)`), GK.17 (the `.gateway-key-text` declarations).
+- Frozen-sheet guards: no change if the coder keeps the selectors named here.
+  `fe/src/Reflow.test.ts` "10 R1.1" (line ~155): `.gateway-key-text = anywhere` stays and no rule sets
+  `overflow-wrap`; "10 R1.8" (line ~585): no class is added (`save-actions`, `primary`, `secondary`,
+  `gateway-key-text`, `gateway-keys-created` are all in its list). `fe/src/HearthTokens.test.ts` H1a.12
+  (line ~681 and its `'.gateway-key-text: min-width: 0'` at ~840): unchanged, no `min-height` or
+  `min-width` added. A coder who writes the key box under a new selector, or the icon gap as a new
+  rule, breaks R1.8 or H1a.12: keep to the existing rules.
+- `fe/ux/check.js` `settings-gateway-key-*` states: their selectors are ids (`#gateway-key-copy`,
+  `#gateway-key-done`) and keep matching; none reads `.ot-add` or `.field-control` in the panel.

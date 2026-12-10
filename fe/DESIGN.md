@@ -876,8 +876,8 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   that is in the page as long as the button. The web UI is served over plain HTTP, where
   `navigator.clipboard` is usually missing: the page then selects the facts and says so, the focus
   staying on the button. What is copied or selected is the facts, not the buttons or status lines.
-- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL, a
-  new API key: briefs 24, 33, 60, 61): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
+- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL:
+  briefs 24, 33, 60; the Shown once key has its own Copy, below): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
   `.field-control`, its name in a visually hidden span ("Copy client base URL"), then a
   `p[role="status"]` always in the page, empty until a copy. It copies exactly the value shown. Each
   press empties the status first, so the same outcome is said again; a late answer sets nothing.
@@ -905,7 +905,18 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   An instance carries one Notice at most, `triangle-alert`: the reason its latest settings are not
   applied (what runs now). On the instance page it keeps the header's `--space-3` rhythm; in a tile
   (a flex column with gap `--space-2`) it has no margin of its own (`.tile > .notice`), so the gap
-  alone spaces it (the global `p` margin would add `--space-3`).
+  alone spaces it (the global `p` margin would add `--space-3`). The Stale state line below is the
+  page's, not the instance's, so it may stand beside that Notice.
+- **Stale state line** (a state the page follows on a timer that it can no longer read: Settings >
+  Gateway, the instance page, the Download panel, the Hugging Face Waiting panel; brief 63): a
+  `div.stale-state` with `role="status"`, always in the DOM right under the state it qualifies and empty
+  while the state is fresh (in block flow, so it takes no space). A failed read that ends 15 s or more
+  after the last good answer puts in it one `triangle-alert` Notice, "Could not read the state since
+  {0}: what this page shows may be out of date." (`stale-state`), `{0}` a `time` of the last good
+  answer (its text the local time, with the date when it is not today; its `dateTime` the UTC ISO
+  moment). The text is set once per stale period, so it is said once; the next good answer empties it,
+  silently. No focus move, no Tab stop, no Read again (the poll retries). A poll's session answers keep
+  their own handling (a sign-out takes the page, `download-poll-stopped` replaces the line).
 - **Dialog**: native `<dialog>` opened with `showModal()`: focus moves into it, Escape closes it,
   focus returns to the control that opened it; title as `h2`, named by `aria-labelledby`. Every
   dialog has a visible button that does what Escape does (Keep editing, Cancel), so touch and
@@ -968,8 +979,11 @@ since the edits are kept) names the clashing fields; the first one takes the foc
 - **Shown once** (a secret the server answers once and keeps no copy of: a new API key, brief 61): a
   `div role="group"` in the create form's place, named by its `h3` (with the `--space-4` above it
   that a form's first `h3` has, so it does not read as part of the `+` above: GK2b review), holding a `triangle-alert` Notice
-  that says it is the only time, the value as `span.mono` (`overflow-wrap: anywhere`) with Copy a
-  value, whose button takes the focus and is described by the Notice, then one `.primary` **Done**.
+  that says it is the only time, the value boxed as a read-only value (`span.mono` on its own line,
+  `--surface` fill, the field border, `--space-2` padding, `overflow-wrap: anywhere`), then one
+  `.save-actions` row: **Copy** first, `.primary` with the `copy` icon and its visible words, taking the
+  focus and described by the Notice, then `.secondary` **Done**, then the copy status. Copy is the step
+  that keeps the value, so it carries the weight; Done discards it for good (brief 61 GK.16, GK.17).
   Not a Dialog: Escape does nothing here, Done is the only way out, and the opener of the form is
   `aria-disabled` and drawn `.inactive` meanwhile, so no stray key loses the value. While it shows, the page's poll waits
   and closing or reloading the tab asks (`beforeunload`). Done removes the value from the DOM and
@@ -1143,7 +1157,7 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 | Saving | Save shows "Saving…" and is `aria-disabled`; controls stay editable but a second Save is ignored | the status line |
 | Saved | status "Saved." or "Saved: restart llama-server to apply." while it runs | the status line |
 | Action running | the action's status line ("Starting llama-server…"), its buttons `aria-disabled` until the state settles or a minute passes | the status line |
-| Live state | the state badge re-read every 5 s, counted from the previous answer, while its page is open; a failed read keeps the last state silently. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action. A new poll pauses while the tab is hidden and reads at once on its return (the instance page's idle poll predates this rule), pauses while the page's own action runs, and signs out on 401 or 403 when the page holds no unsaved edit (Settings > Gateway, brief 59) | the badge no (not a live region); a settled change the poll sees (a new pair of setting and settled state, never a transitional word, never on every tick) may be said once in the page's existing status line (brief 59 GL.5) |
+| Live state | the state badge re-read every 5 s, counted from the previous answer, while its page is open; a failed read keeps the last state, and a failed read that ends 15 s or more after the last good answer shows the Stale state line (5.2, brief 63) until the next good answer. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action. A new poll pauses while the tab is hidden and reads at once on its return (the instance page's idle poll predates this rule), pauses while the page's own action runs, and signs out on 401 or 403 when the page holds no unsaved edit (Settings > Gateway, brief 59) | the badge no (not a live region); the Stale state line once per stale period, politely; a settled change the poll sees (a new pair of setting and settled state, never a transitional word, never on every tick) may be said once in the page's existing status line (brief 59 GL.5) |
 | Refused by a check | client check: each field's error, focus on the first invalid field, status "Not saved: correct the marked fields."; server refusal: its text beside the field it names, or in the save bar when it names none | `role="alert"` in the save bar |
 
 ## 7. Wording
