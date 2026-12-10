@@ -81,7 +81,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Hardware | `#/hardware` | Devices, live GPU / CPU / memory / disk monitor of the server machine | administrator | later |
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
 | Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each (the gateway's only when the gateway is installed, brief 62 GE.7), read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5d (the web UI's address, `fe/briefs/57-web-address-save.md`) |
-| Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
+| Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`), saved on its own with a note that a change moves no file; on Windows read only with how to set it by hand | administrator | NS3b (read, brief 36), NS6c (save, `fe/briefs/65-models-dir-save.md`) |
 | Settings > Gateway (in the menu only on a node with a gateway, brief 62; the address still opens the page, which says when it is not installed) | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, both following the gateway every 5 s (`GET /api/gateway/enabled`, a read that leaves the idle deadline), then Source and Address read only, Address linking to Network, and the Client base URL (`http://<host>:<port>/v1`, the wildcard shown as the page's host) with Copy a value; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; last, the card **API keys** (`GET|POST /api/gateway/keys`, `DELETE /api/gateway/keys/{id}`, through the manager's key verbs; the page never reads the keys file): name with the id under it, created (local time), created by, a trash can per row with a Confirm in place, the `+` opening a Create form in place whose 201 shows the key once (Shown once), a plain-HTTP Notice in the form off a secure context; routing later | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`; its state followed, `fe/briefs/59-gateway-live-state.md`), CU (the client base URL, `fe/briefs/60-gateway-client-url.md`), GK2 (the keys, `fe/briefs/61-gateway-keys.md`) |
 
 Deliberate moves from the GUI:
@@ -1084,14 +1084,22 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   (`justify-self: start`) 12 px under the item above it, then an always-present `role="status"` line
   (no height while empty) and, for a failure that names no field, a `role="alert"` paragraph. Save is
   `aria-disabled` while the section is clean or saving. A refusal goes under the field and takes the
-  focus; a 409 reads again and shows the Clash line under the field, the section's alert saying the
-  value was kept; the unsaved-changes guard counts the section. Preferred over a Save bar when the
+  focus; a 409 `node-setting-changed` reads again and shows the Clash line under the field, the
+  section's alert saying the value was kept; a 409 with a key that names a passing state (the models
+  folder's `node-models-dir-busy`) is a failure with no field: its text in the section's alert, the
+  value kept, no read (brief 65: the page picks by key, never by status); the unsaved-changes guard
+  counts the section. Preferred over a Save bar when the
   page's settings live in different files or apply differently (one restarts a service, one does not),
   so each outcome is said where it happened. One exception (brief 57): a save that ends the page (the
   web UI's own address) says so in its button, "Move web UI…", asks with a Confirm in place first, and
   a 200 ends on the Moved panel. A note that describes the saved value (the loopback note) shows only
   while the section is clean: while dirty, or after a refusal, it would describe a value the field no
-  longer holds (brief 64 LO.7).
+  longer holds (brief 64 LO.7). A note that describes what any change does (the models folder's "saving
+  moves no file") shows always, after the read's notes and before Save, in the description of the
+  box and the input, so the section does not grow while the user types (brief 65). A setting the node
+  cannot write on its OS (its row's `readOnly`, said by the API, never guessed from the OS name) is
+  not a field whose every save fails: the section stays the read-only Value list and one `p.intro`
+  says how to set it by hand (brief 65 NS6c.9).
 - **Restart offer** (a write that a running instance only applies at its next start: brief 16 17d):
   right after the status line that names the instances, one secondary button "Restart `<name>`"
   (`rotate-cw`) per instance, then its own status line and alert (Action feedback). It appears without
