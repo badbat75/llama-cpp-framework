@@ -77,6 +77,8 @@ pub const KEYS: &[&str] = &[
     "engine-ports-hold-component",
     "node-models-dir-refused",
     "node-models-dir-missing",
+    "node-models-dir-no-access",
+    "node-models-dir-busy",
     "node-file-unreadable",
     "gateway-not-installed",
     "node-listen-unavailable",
@@ -225,6 +227,10 @@ impl Refusal {
             }
             "node-models-dir-refused" => strings::fill("node-models-dir-refused", &[&v(0)]),
             "node-models-dir-missing" => strings::fill("node-models-dir-missing", &[&v(0)]),
+            "node-models-dir-no-access" => {
+                strings::fill("node-models-dir-no-access", &[&v(0), &v(1)])
+            }
+            "node-models-dir-busy" => strings::t("node-models-dir-busy"),
             "node-file-unreadable" => strings::fill("node-file-unreadable", &[&v(0)]),
             "gateway-not-installed" => strings::t("gateway-not-installed"),
             "node-listen-unavailable" => strings::fill("node-listen-unavailable", &[&v(0)]),

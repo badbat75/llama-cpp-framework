@@ -102,6 +102,8 @@ mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
 mod ns4_set_node_setting;
 mod ns5a_web_listen;
+// NS6a: `SetNodeSetting` for `node.models-dir` (one isolated phase per test in `ns6a_models_dir.rs`).
+mod ns6a_models_dir;
 // NS7a: `SetGatewayEnabled`'s manager verb over the component seam (plain tests: no data root).
 mod ns7a_gateway_switch;
 // NS2b: the systemd `ComponentControl` and the production wiring.
@@ -3779,5 +3781,140 @@ fn ns5a_a_restart_that_fails_is_recorded_with_its_outcome() {
     isolated(
         "tests::ns5a_a_restart_that_fails_is_recorded_with_its_outcome",
         crate::tests::ns5a_web_listen::ns5a_a_restart_that_fails_is_recorded_with_its_outcome_phase,
+    );
+}
+
+// NS6a (ARCHITECTURE.md step 13f, "NS6 as designed on what NS4, NS5 and CM built"): one isolated phase per test in `ns6a_models_dir.rs`.
+#[test]
+fn ns6a_1a_a_relative_path_is_refused_with_no_probe_call() {
+    isolated(
+        "tests::ns6a_1a_a_relative_path_is_refused_with_no_probe_call",
+        crate::tests::ns6a_models_dir::ns6a_1a_a_relative_path_is_refused_with_no_probe_call_phase,
+    );
+}
+
+#[test]
+fn ns6a_1b_a_semicolon_or_hash_is_refused_with_no_probe_call() {
+    isolated(
+        "tests::ns6a_1b_a_semicolon_or_hash_is_refused_with_no_probe_call",
+        crate::tests::ns6a_models_dir::ns6a_1b_a_semicolon_or_hash_is_refused_with_no_probe_call_phase,
+    );
+}
+
+#[test]
+fn ns6a_1c_a_missing_folder_or_a_file_is_refused_with_no_probe_call() {
+    isolated(
+        "tests::ns6a_1c_a_missing_folder_or_a_file_is_refused_with_no_probe_call",
+        crate::tests::ns6a_models_dir::ns6a_1c_a_missing_folder_or_a_file_is_refused_with_no_probe_call_phase,
+    );
+}
+
+#[test]
+fn ns6a_2_a_failing_probe_is_no_access_and_nothing_is_written() {
+    isolated(
+        "tests::ns6a_2_a_failing_probe_is_no_access_and_nothing_is_written",
+        crate::tests::ns6a_models_dir::ns6a_2_a_failing_probe_is_no_access_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ns6a_3_a_running_download_is_busy_and_nothing_is_written() {
+    isolated(
+        "tests::ns6a_3_a_running_download_is_busy_and_nothing_is_written",
+        crate::tests::ns6a_models_dir::ns6a_3_a_running_download_is_busy_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns6a_4_a_stale_expected_is_changed_and_nothing_is_written() {
+    isolated(
+        "tests::ns6a_4_a_stale_expected_is_changed_and_nothing_is_written",
+        crate::tests::ns6a_models_dir::ns6a_4_a_stale_expected_is_changed_and_nothing_is_written_phase,
+    );
+}
+
+#[test]
+fn ns6a_5_a_good_value_is_written_as_one_line_and_takes_effect_at_once() {
+    isolated(
+        "tests::ns6a_5_a_good_value_is_written_as_one_line_and_takes_effect_at_once",
+        crate::tests::ns6a_models_dir::ns6a_5_a_good_value_is_written_as_one_line_and_takes_effect_at_once_phase,
+    );
+}
+
+#[test]
+fn ns6a_6_an_empty_value_removes_the_line_with_no_probe_and_the_default_applies() {
+    isolated(
+        "tests::ns6a_6_an_empty_value_removes_the_line_with_no_probe_and_the_default_applies",
+        crate::tests::ns6a_models_dir::ns6a_6_an_empty_value_removes_the_line_with_no_probe_and_the_default_applies_phase,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn ns6a_7_a_symlink_to_a_folder_is_stored_as_typed() {
+    isolated(
+        "tests::ns6a_7_a_symlink_to_a_folder_is_stored_as_typed",
+        crate::tests::ns6a_models_dir::ns6a_7_a_symlink_to_a_folder_is_stored_as_typed_phase,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ns6a_8_a_download_is_discarded_from_its_own_folder_after_the_setting_changed() {
+    isolated(
+        "tests::ns6a_8_a_download_is_discarded_from_its_own_folder_after_the_setting_changed",
+        crate::tests::ns6a_models_dir::ns6a_8_a_download_is_discarded_from_its_own_folder_after_the_setting_changed_phase,
+    );
+}
+
+#[test]
+fn ns6a_9_every_call_writes_one_action_line() {
+    isolated(
+        "tests::ns6a_9_every_call_writes_one_action_line",
+        crate::tests::ns6a_models_dir::ns6a_9_every_call_writes_one_action_line_phase,
+    );
+}
+
+#[test]
+fn ns6a_13_an_empty_value_with_a_stale_expected_is_changed_and_the_file_is_intact() {
+    isolated(
+        "tests::ns6a_13_an_empty_value_with_a_stale_expected_is_changed_and_the_file_is_intact",
+        crate::tests::ns6a_models_dir::ns6a_13_an_empty_value_with_a_stale_expected_is_changed_and_the_file_is_intact_phase,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ns6a_14_a_busy_save_is_refused_before_the_probe_is_asked() {
+    isolated(
+        "tests::ns6a_14_a_busy_save_is_refused_before_the_probe_is_asked",
+        crate::tests::ns6a_models_dir::ns6a_14_a_busy_save_is_refused_before_the_probe_is_asked_phase,
+    );
+}
+
+#[test]
+fn ns6a_15_a_stale_expected_is_judged_after_the_probe() {
+    isolated(
+        "tests::ns6a_15_a_stale_expected_is_judged_after_the_probe",
+        crate::tests::ns6a_models_dir::ns6a_15_a_stale_expected_is_judged_after_the_probe_phase,
+    );
+}
+
+#[test]
+#[cfg(not(windows))]
+fn ns6a_16_an_empty_value_is_allowed_while_a_download_runs() {
+    isolated(
+        "tests::ns6a_16_an_empty_value_is_allowed_while_a_download_runs",
+        crate::tests::ns6a_models_dir::ns6a_16_an_empty_value_is_allowed_while_a_download_runs_phase,
+    );
+}
+
+#[test]
+#[cfg(windows)]
+fn ns6a_11_on_windows_the_save_answers_not_on_this_os() {
+    isolated(
+        "tests::ns6a_11_on_windows_the_save_answers_not_on_this_os",
+        crate::tests::ns6a_models_dir::ns6a_11_on_windows_the_save_answers_not_on_this_os_phase,
     );
 }

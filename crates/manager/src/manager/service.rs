@@ -1360,6 +1360,12 @@ pub struct Manager<S: ServiceControl, A: Authority, R: Resolver> {
     /// [`Self::with_bind_probe`].
     bind_probe:
         Box<dyn Fn(std::net::SocketAddr, Option<std::net::SocketAddr>) -> bool + Send + Sync>,
+    /// NS6a: the probe a `node.models-dir` save judges its folder with: asked
+    /// the folder, it answers whether the instance account can list and write
+    /// it ([`super::models_dir_probe::ModelsDirProbe`]). The default runs the
+    /// hidden `probe-models-dir` child as the instance account; a test injects
+    /// a fake with [`Self::with_models_dir_probe`].
+    models_dir_probe: Box<dyn super::models_dir_probe::ModelsDirProbe + Send + Sync>,
     /// The sink of the notices a read writes (a refused `[Node] ModelsDir`),
     /// the stderr sink [`StderrNotes`] unless [`Self::with_notes`] names another.
     pub(super) notes: Box<dyn ActionLog + Send + Sync>,
@@ -1453,6 +1459,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             action_log: std::sync::Arc::new(NoActionLog),
             component_grace: COMPONENT_GRACE,
             bind_probe: Box::new(real_bind_probe),
+            // NS6a: the models-folder probe runs the hidden child as the
+            // instance account, the manager's own executable.
+            models_dir_probe: Box::new(super::models_dir_probe::ModelsDirProbeSpawner::new(
+                std::env::current_exe().unwrap_or_default(),
+                INSTANCE_GROUP,
+            )),
             notes: Box::new(StderrNotes),
             walk_max_entries: MODELS_WALK_MAX_ENTRIES,
             // The id source of `CreateInstance`: the OS source, so a
@@ -1542,6 +1554,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
             + 'static,
     ) -> Self {
         self.bind_probe = Box::new(probe);
+        self
+    }
+
+    /// NS6a: this manager judging a `node.models-dir` save's folder with
+    /// `probe`, in place of the real child
+    /// ([`super::models_dir_probe::ModelsDirProbeSpawner`]). A test wires a
+    /// fake; the daemon keeps the default.
+    pub fn with_models_dir_probe(
+        mut self,
+        probe: impl super::models_dir_probe::ModelsDirProbe + 'static,
+    ) -> Self {
+        self.models_dir_probe = Box::new(probe);
         self
     }
 
@@ -2079,12 +2103,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// the one exception is NS5a's `web.listen`, whose empty value writes the
     /// install's address) and `expected` the value the caller read (the file's
     /// own line, `""` for none): another value now is [`ManagerError::Changed`]
-    /// with nothing written. `web.listen`, `gateway.listen` and
-    /// `node.engine-ports` are the settings this manager writes; a
-    /// `gateway.listen` save try-restarts an active gateway, an inactive one
-    /// stays stopped, and a save whose value is the file's own line probes
-    /// nothing (the component holds that address itself). Every call, done or
-    /// refused, is one record of the action log, never the value.
+    /// with nothing written. `web.listen`, `gateway.listen`,
+    /// `node.engine-ports` and `node.models-dir` are the settings this manager
+    /// writes; a `gateway.listen` save try-restarts an active gateway, an
+    /// inactive one stays stopped, a `node.models-dir` save probes the folder
+    /// as the instance account (NS6a), and a save whose value is the file's own
+    /// line probes nothing (the component holds that address itself). Every
+    /// call, done or refused, is one record of the action log, never the value.
     pub fn set_node_setting<W: AsRequester>(
         &self,
         who: &W,
@@ -2106,10 +2131,12 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 Some(pai_core::node_settings::Setting::EnginePorts) => {
                     self.set_engine_ports(value, expected)
                 }
-                // A setting of the closed list this manager does not write yet
-                // (NS6), and a name the closed list holds no: the latter is
-                // the key's refusal, nothing written.
-                Some(_) => Err(ManagerError::Io(std::io::ErrorKind::Unsupported)),
+                Some(pai_core::node_settings::Setting::ModelsDir) => {
+                    self.set_models_dir(value, expected)
+                }
+                // A name the closed list holds no: the key's refusal, nothing
+                // written. A new setting of the list is a compile error here
+                // until its arm is written.
                 None => Err(one_value_refusal("node-setting-unknown", key)),
             }
         };
@@ -2342,6 +2369,96 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         super::rekey::write_whole(&path, &written, None, super::rekey::POOL_MODE)
             .map_err(|e| ManagerError::Io(e.kind()))?;
         Ok(())
+    }
+
+    /// The `node.models-dir` write of [`Self::set_node_setting`], under the
+    /// `writing` lock (NS6a, ARCHITECTURE.md "NS6 as designed on what NS4,
+    /// NS5 and CM built"): the checks in order, each refusal writing nothing.
+    /// An empty value removes the line with no probe (the default folder then
+    /// applies at the next use, the way back always open); the value is judged
+    /// by [`pai_core::checks::node_models_dir`]; no download runs, the check
+    /// and the write under one holding of the jobs lock taken after `writing`
+    /// (the design's lock order), so a job either started before (and is
+    /// running: refused busy) or starts after the write (reading the new
+    /// folder); the folder is probed as the instance account before the write;
+    /// `expected` is judged against the file's own line; and the one line is
+    /// written, every other byte kept. Nothing restarts: the folder is read at
+    /// each use.
+    #[cfg(not(windows))]
+    fn set_models_dir(&self, value: &str, expected: &str) -> Result<(), ManagerError> {
+        let path = crate::paths::manager_ini();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(ManagerError::Io(e.kind())),
+        };
+        let current = pai_core::node_config::node_key(&text, "ModelsDir")
+            .unwrap_or("")
+            .to_string();
+        // Rule 1: an empty value removes the line, the default folder then
+        // applying at the next use. No check, no busy, no probe: removing the
+        // setting is always possible, the way back. A running job keeps the
+        // folder it started in, so none blocks it.
+        if value.is_empty() {
+            if current != expected {
+                return Err(ManagerError::Changed);
+            }
+            let written = pai_core::node_settings::apply(
+                &text,
+                pai_core::node_settings::Setting::ModelsDir,
+                "",
+            );
+            return write_manager_ini(&path, &written);
+        }
+        // Rule 2: the value's rule: absolute, no `;`, `#` or control
+        // character, an existing folder.
+        let folder = pai_core::checks::node_models_dir(value).map_err(ManagerError::Invalid)?;
+        // Rule 3: no download running. The check and the write happen under
+        // one holding of the jobs lock, taken after `writing` (the design's
+        // lock order), and `start_download` reads its folder under this same
+        // lock: a job either started before (and is running: refused busy) or
+        // starts after the write (and reads the new folder).
+        let jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if super::download::any_job_running(&jobs) {
+            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "node-models-dir-busy",
+                values: Vec::new(),
+            }));
+        }
+        // Rule 4: the folder the instance account can list and write: the
+        // probe as that account, before the write. A failure or the bound is
+        // the refusal, with the folder and the account.
+        if !(self.models_dir_probe).probe(&folder) {
+            return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                key: "node-models-dir-no-access",
+                values: vec![folder.display().to_string(), INSTANCE_GROUP.to_string()],
+            }));
+        }
+        // Rule 5: `expected` against the file's own line.
+        if current != expected {
+            return Err(ManagerError::Changed);
+        }
+        // Rule 6: the one line written, every other byte kept. The jobs lock
+        // is held through the write, so no job starts in between.
+        let written = pai_core::node_settings::apply(
+            &text,
+            pai_core::node_settings::Setting::ModelsDir,
+            value,
+        );
+        write_manager_ini(&path, &written)
+    }
+
+    /// The `node.models-dir` write of [`Self::set_node_setting`]. On Windows
+    /// the save answers `not-on-this-os` before any probe (NS6a, the design's
+    /// Windows decision): there the probe cannot run as an instance's virtual
+    /// account, and without it the walk would list files the instances cannot
+    /// read.
+    #[cfg(windows)]
+    fn set_models_dir(&self, _value: &str, _expected: &str) -> Result<(), ManagerError> {
+        Err(ManagerError::Invalid(pai_core::checks::Refusal {
+            key: "not-on-this-os",
+            values: Vec::new(),
+        }))
     }
 
     /// Make instance `id` start when the system starts, or not: the
@@ -7174,6 +7291,18 @@ pub(super) fn one_value_refusal(key: &'static str, value: &str) -> ManagerError 
         key,
         values: vec![value.to_string()],
     })
+}
+
+/// Writes `manager.ini` whole (NS6a's models-folder save): the folder created
+/// when missing, the file written in place at the pool's mode, as the other
+/// settings' writes do.
+#[cfg(not(windows))]
+fn write_manager_ini(path: &std::path::Path, text: &str) -> Result<(), ManagerError> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| ManagerError::Io(e.kind()))?;
+    }
+    super::rekey::write_whole(path, text, None, super::rekey::POOL_MODE)
+        .map_err(|e| ManagerError::Io(e.kind()))
 }
 
 /// The refusal of a rule that carries two: the key, and the two names the rule

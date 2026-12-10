@@ -112,6 +112,10 @@ struct JobInner {
     /// for the row's whole life.
     name: String,
     repo: String,
+    /// NS6a: the models folder the job started in, read under the jobs lock at
+    /// its start and kept for its whole life: the job stages, places and is
+    /// discarded against that folder, whatever the setting says by then.
+    models_dir: PathBuf,
     cancel: AtomicBool,
     done: AtomicU64,
     total: AtomicU64,
@@ -140,12 +144,13 @@ pub(super) type StagingRemover =
 
 #[cfg(not(windows))]
 impl Job {
-    fn new(id: String, name: String, repo: String) -> Self {
+    fn new(id: String, name: String, repo: String, models_dir: PathBuf) -> Self {
         Self {
             inner: Arc::new(JobInner {
                 id,
                 name,
                 repo,
+                models_dir,
                 cancel: AtomicBool::new(false),
                 done: AtomicU64::new(0),
                 total: AtomicU64::new(0),
@@ -199,6 +204,14 @@ impl Job {
                 .clone(),
         }
     }
+}
+
+/// Whether any job runs (NS6a: the models-folder save checks it under the
+/// jobs lock it takes after `writing`, the same lock a start reads its folder
+/// under).
+#[cfg(not(windows))]
+pub(super) fn any_job_running(jobs: &[Job]) -> bool {
+    jobs.iter().any(Job::is_running)
 }
 
 /// Fails its job on the way out when the job is still `Running` (CM3 D3): a
@@ -566,8 +579,7 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 values: Vec::new(),
             })
         })?;
-        let models_dir = PathBuf::from(self.models_dir());
-        let job = {
+        let (job, models_dir) = {
             let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
             if jobs.iter().any(Job::is_running) {
                 return Err(ManagerError::Invalid(pai_core::checks::Refusal {
@@ -575,13 +587,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                     values: Vec::new(),
                 }));
             }
+            // NS6a: the folder is read under this same lock, so a save that
+            // changes it (under `writing`, then this lock) either ran before
+            // (the job is running: the save is refused busy) or runs after
+            // (the job reads the new folder). The job keeps it for its whole
+            // life.
+            let models_dir = PathBuf::from(self.models_dir());
             // CM6n 1: the id comes from the counter read and bumped under this
             // same lock, so a discarded job's id is never issued again.
             let draw = self.next_job.fetch_add(1, Ordering::SeqCst);
             let id = format!("dl{draw:08x}");
-            let job = Job::new(id, request.name.clone(), request.repo.clone());
+            let job = Job::new(
+                id,
+                request.name.clone(),
+                request.repo.clone(),
+                models_dir.clone(),
+            );
             jobs.push(job.clone());
-            job
+            (job, models_dir)
         };
         let this = Arc::clone(self);
         let id = job.inner.id.clone();
@@ -703,12 +726,13 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     }
 
     /// `DiscardDownloadAs` (CM3): drops a stopped job's partials (the staging
-    /// folder under ModelsDir, decision 2: a profile exists only after its job
-    /// succeeded and the job removed its staging then, so what is left belongs
-    /// to the failed or cancelled jobs). While any job runs the verb refuses
-    /// `download-running` (the staging folder is shared, so it is removed only
-    /// while no job runs); an unknown job is refused `download-unknown` naming
-    /// it (CM6). On Windows the verb answers `not-on-this-os`.
+    /// folder under the folder the job started in, NS6a, decision 2: a profile
+    /// exists only after its job succeeded and the job removed its staging
+    /// then, so what is left belongs to the failed or cancelled jobs). While
+    /// any job runs the verb refuses `download-running` (the staging folder is
+    /// shared, so it is removed only while no job runs); an unknown job is
+    /// refused `download-unknown` naming it (CM6). On Windows the verb answers
+    /// `not-on-this-os`.
     pub fn discard_download<W: AsRequester>(&self, who: &W, job: &str) -> Result<(), ManagerError> {
         #[cfg(windows)]
         {
@@ -719,13 +743,16 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         {
             let who = who.as_requester();
             self.authorize_as(&who, Action::Configure)?;
-            let staging = PathBuf::from(self.models_dir()).join(PARTIALS_DIR);
             // CM6n 2: ONE guard of the jobs lock for the running check, the
             // removal and the retain, so a concurrent start never sees the
             // staging half removed.
             let mut jobs = self.download_jobs.lock().unwrap_or_else(|e| e.into_inner());
-            {
-                jobs.iter()
+            // NS6a: the staging is the folder the job started in, kept on the
+            // job: a discard after a models-folder change drops the old
+            // folder's partial, never the new folder's.
+            let staging = {
+                let found = jobs
+                    .iter()
                     .find(|j| j.inner.id == job)
                     .ok_or_else(|| unknown_job(job))?;
                 // The staging folder is shared: removing it while any job runs
@@ -736,7 +763,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                         values: Vec::new(),
                     }));
                 }
-            }
+                found.inner.models_dir.join(PARTIALS_DIR)
+            };
             match (self.staging_remover)(&staging, &self.download_jobs) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

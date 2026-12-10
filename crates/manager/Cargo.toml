@@ -50,9 +50,10 @@ blocking = "1.7"
 # name, and libc's allocator for PAM's conversation; the version already in
 # the lock (ctrlc). The account switch of the download, adoption and file
 # removal children (manager/download.rs, manager/adopt.rs,
-# manager/remove_files.rs) takes it on every unix.
+# manager/remove_files.rs) takes it on every unix. The `fs` feature is the
+# models-dir probe's `O_NOFOLLOW` flag (manager/models_dir_probe.rs).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["user"] }
+nix = { version = "0.31", features = ["user", "fs"] }
 
 # The Windows services (manager/windows/scm.rs, manager/windows/serve.rs):
 # the SCM's dispatcher, control handler and service configuration, and the

@@ -17,6 +17,7 @@ pub mod api_keys;
 #[cfg(target_os = "linux")]
 pub mod dbus;
 mod gateway;
+pub mod models_dir_probe;
 pub mod pipe;
 pub mod rekey;
 pub mod rekey_instance;
@@ -81,6 +82,12 @@ pub enum ManagerCommand {
     /// cache repository and prints its placed files on stdout. Nobody types
     /// it, so the usage text does not name it.
     AdoptCache(std::path::PathBuf, std::path::PathBuf),
+    /// `probe-models-dir <folder>`: the hidden child
+    /// `models_dir_probe::ModelsDirProbeSpawner` runs as the instance account
+    /// (NS6a). It lists the folder, creates and removes a probe file and
+    /// answers its exit code. Nobody types it, so the usage text does not name
+    /// it.
+    ProbeModelsDir(std::path::PathBuf),
 }
 
 /// Why a command line was refused.
@@ -94,7 +101,8 @@ pub enum ArgsError {
     MissingId,
     /// The first argument past a complete command.
     ExtraArgument(String),
-    /// `download-job`, `remove-files` or `adopt-cache` without its arguments.
+    /// `download-job`, `remove-files`, `adopt-cache` or `probe-models-dir`
+    /// without its arguments.
     MissingFolder,
 }
 
@@ -160,6 +168,18 @@ pub fn parse_args(args: &[String]) -> Result<ManagerCommand, ArgsError> {
             std::path::PathBuf::from(models_dir),
             std::path::PathBuf::from(repo_dir),
         ));
+    }
+    if command == "probe-models-dir" {
+        let mut args = rest.iter();
+        let Some(folder) = args.next() else {
+            return Err(ArgsError::MissingFolder);
+        };
+        if let Some(arg) = args.next() {
+            return Err(ArgsError::ExtraArgument(arg.clone()));
+        }
+        return Ok(ManagerCommand::ProbeModelsDir(std::path::PathBuf::from(
+            folder,
+        )));
     }
     if command == "save-slots" {
         let (id, extra) = rest.split_first().ok_or(ArgsError::MissingId)?;
@@ -666,6 +686,23 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
             #[cfg(not(unix))]
             {
                 let _ = (models_dir, repo_dir);
+                return Err((1, strings::t("not-on-this-os")));
+            }
+        }
+        // The hidden child `models_dir_probe::ModelsDirProbeSpawner` spawns
+        // (NS6a): it runs as the instance account, probes the models folder
+        // and answers its exit code. On Windows the save answers
+        // `not-on-this-os` before any probe runs.
+        ManagerCommand::ProbeModelsDir(folder) => {
+            #[cfg(unix)]
+            return Ok(if models_dir_probe::probe_folder(&folder) {
+                0
+            } else {
+                1
+            });
+            #[cfg(not(unix))]
+            {
+                let _ = folder;
                 return Err((1, strings::t("not-on-this-os")));
             }
         }
