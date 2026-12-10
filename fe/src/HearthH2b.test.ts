@@ -297,8 +297,8 @@ test('H2b.3: th is --muted at --fs-sm with the header line kept, td divides on -
   expect(
     prop(
       topBy(
-        '.model-profiles th, .model-profiles td',
-        'the Model profiles cells',
+        '.model-profiles th, .model-profiles td, .gateway-keys td',
+        'the Model profiles cells, and the API keys table cells joined to their padding (amended by 61 GK.14)',
       ).body,
       'padding',
     ),
