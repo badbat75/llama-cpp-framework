@@ -45,6 +45,14 @@
 //! `GET /api/settings` answers its `gateway` object from. A poll: the session is
 //! read without moving its idle deadline, so a page that only polls this signs
 //! itself out on time.
+//!
+//! `GET|POST /api/gateway/keys` and `DELETE /api/gateway/keys/{id}` (GK1,
+//! `ARCHITECTURE.md` "Gateway keys from Settings > Gateway"): the gateway's API
+//! keys listed, created and deleted as the signed-in user, through the
+//! manager's `ListApiKeysAs`, `CreateApiKeyAs` and `DeleteApiKeyAs`. The list
+//! and the create answer under `Cache-Control: no-store`; the create's 201 is
+//! the one place the key's text exists after the manager's answer, and no
+//! route ever retries a create.
 
 use crate::model_profiles::not_administrator;
 use crate::origin::body_refusal;
@@ -56,11 +64,12 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::Path;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use pai_core::checks::Refusal;
 use pai_core::client::ClientError;
 use serde_json::json;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The node's name from the system's host name: the name the navigation
 /// shows for this host. An empty host name (a machine that names itself
@@ -181,7 +190,9 @@ fn gpu_row(gpu: &pai_core::vulkan::NodeGpu) -> serde_json::Value {
 /// and the write `PUT /api/settings/{setting}` (NS4b), the write under the
 /// manager's write limit among them, and the gateway switch
 /// `PUT /api/gateway/enabled` (NS7b), under the same limit, beside its read
-/// `GET /api/gateway/enabled` (GL1), a poll on a read's bound.
+/// `GET /api/gateway/enabled` (GL1), a poll on a read's bound. The gateway keys
+/// (GK1) join: `GET|POST /api/gateway/keys` and `DELETE /api/gateway/keys/{id}`,
+/// the writes under the same limit and the list on a read's bound.
 pub(crate) fn routes(
     connect: Connect,
     timeout: std::time::Duration,
@@ -244,6 +255,37 @@ pub(crate) fn routes(
             gateway_enabled_read(connect, sessions, timeout, headers)
         }
     };
+    let gateway_keys_list = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: HeaderMap| {
+            let (connect, sessions) = (connect.clone(), sessions.clone());
+            gateway_keys_list(connect, sessions, timeout, headers)
+        }
+    };
+    let gateway_key_create = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: HeaderMap, body: Result<Bytes, BytesRejection>| {
+            gateway_key_create(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                headers,
+                body,
+            )
+        }
+    };
+    let gateway_key_delete = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |Path(id): Path<String>, headers: HeaderMap| {
+            gateway_key_delete(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                id,
+                headers,
+            )
+        }
+    };
     axum::Router::new()
         .route(
             "/api/node",
@@ -263,6 +305,14 @@ pub(crate) fn routes(
         .route(
             "/api/gateway/enabled",
             axum::routing::get(gateway_enabled_read).put(gateway_enabled),
+        )
+        .route(
+            "/api/gateway/keys",
+            axum::routing::get(gateway_keys_list).post(gateway_key_create),
+        )
+        .route(
+            "/api/gateway/keys/{id}",
+            axum::routing::delete(gateway_key_delete),
         )
 }
 
@@ -674,6 +724,247 @@ fn gateway_failure(
         }
         other => crate::manager_errors::manager_failure(other, write_asked),
     }
+}
+
+/// `GET /api/gateway/keys` (GK1, ARCHITECTURE.md "Gateway keys from Settings >
+/// Gateway"): the gateway's API keys as the manager's record holds them, read
+/// through `ListApiKeysAs` as the signed-in user, on a read's bound. 200
+/// `{"keys": [{"id", "name", "created", "createdBy"}]}` in the record's order,
+/// under `Cache-Control: no-store`; a row never carries the key's text nor its
+/// hash, which the manager answers to no route. The session gates the read and
+/// is its principal, and the read moves the idle deadline.
+async fn gateway_keys_list(
+    connect: Connect,
+    sessions: Arc<Sessions>,
+    timeout: std::time::Duration,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let user = identity.user;
+    let ask = tokio::task::spawn_blocking(
+        move || -> Result<Vec<pai_core::client::ApiKeyInfo>, ClientError> {
+            let client = connect(Some(user.as_str()))?;
+            client.list_api_keys()
+        },
+    );
+    match tokio::time::timeout(timeout, ask).await {
+        Ok(Ok(Ok(rows))) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::Json(json!({
+                "keys": rows
+                    .iter()
+                    .map(|row| {
+                        json!({
+                            "id": row.id,
+                            "name": row.name,
+                            "created": row.created,
+                            "createdBy": row.created_by,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            })),
+        )
+            .into_response(),
+        Ok(Ok(Err(failure))) => gateway_key_failure(&sessions, &session, failure, false),
+        // A read: a limit that runs out finds no manager, never a half-read,
+        // and a task that stopped answers nothing of the record.
+        Err(_) => gateway_key_failure(&sessions, &session, ClientError::Unavailable, false),
+        Ok(Err(_)) => gateway_key_failure(
+            &sessions,
+            &session,
+            ClientError::Other("the read stopped".into()),
+            false,
+        ),
+    }
+}
+
+/// `POST /api/gateway/keys` `{"name": <text>}` (GK1): a gateway key created as
+/// the signed-in user, through `CreateApiKeyAs`, under the write's bound. 201
+/// `{"id", "key"}` under `Cache-Control: no-store`: the 201 is the one place
+/// the key's text exists after the manager's answer, and a create is never
+/// retried (a retry would make a second key). A body that is not that object
+/// with the one string is 400 `gateway-key-malformed` and the manager is not
+/// asked; the name's rules are the manager's, and its refusals answer as the
+/// design's table ([`gateway_key_failure`]).
+async fn gateway_key_create(
+    connect: Connect,
+    write_timeout: std::time::Duration,
+    sessions: Arc<Sessions>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response<Body> {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "gateway-key-malformed"),
+    };
+    let Some(name) = gateway_key_name(&headers, &body) else {
+        return session::error(StatusCode::BAD_REQUEST, "gateway-key-malformed", &[]);
+    };
+    let user = identity.user;
+    // The key the manager made, carried out of the task so a limit that runs
+    // out once the create landed answers the key it made, as the instance
+    // create's carries its id out (`crate::instances::create`). Nothing stands
+    // until the task lands: no text of the body is an answer.
+    let answered = Arc::new(Mutex::new(None));
+    let picked = answered.clone();
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask =
+        tokio::task::spawn_blocking(move || -> Result<pai_core::api_keys::Key, ClientError> {
+            let client = connect(Some(user.as_str()))?;
+            // Lost to a handler that already answered, no key is created: the
+            // answer it gave stands. The value returned is never read, as
+            // [`gateway_enabled_write`]'s is not.
+            if !mine.may_write() {
+                return Err(ClientError::Unavailable);
+            }
+            let key = client.create_api_key(&name)?;
+            // Stored before the landed word, so a handler that reads the state
+            // DONE answers the key the manager made.
+            *picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(key.clone());
+            mine.landed();
+            Ok(key)
+        });
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(key))) => gateway_key_created(&key),
+        Ok(Ok(Err(failure))) => gateway_key_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => {
+            let answered = answered.lock().unwrap_or_else(|e| e.into_inner());
+            timeout_answer(
+                state.timed_out(),
+                answered
+                    .as_ref()
+                    .map(gateway_key_created)
+                    .unwrap_or_else(|| {
+                        // Asked: the create is in flight, its outcome unknown.
+                        // Done without the key stored is no state the task
+                        // builds (`landed` follows the store), so the 504 is
+                        // the lost answer the page re-lists after.
+                        session::error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[])
+                    }),
+            )
+        }
+        Ok(Err(_)) => session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// `DELETE /api/gateway/keys/{id}` (GK1): the key removed as the signed-in
+/// user, through `DeleteApiKeyAs`, under the write's bound: 204. An `{id}`
+/// that is not 8 lowercase hex is 404 `api-key-unknown` and the manager is not
+/// asked; a key the manager does not know is the same 404 out of it. The
+/// gateway refuses a deleted key's requests within 5 s, at its next config
+/// pull.
+async fn gateway_key_delete(
+    connect: Connect,
+    write_timeout: std::time::Duration,
+    sessions: Arc<Sessions>,
+    id: String,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    if !pai_core::ids::is_generated_id(&id) {
+        return session::error(StatusCode::NOT_FOUND, "api-key-unknown", &[]);
+    }
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(move || -> Result<(), ClientError> {
+        let client = connect(Some(user.as_str()))?;
+        // Lost to a handler that already answered, nothing is removed: the
+        // 503 it answered stands.
+        if !mine.may_write() {
+            return Ok(());
+        }
+        client.delete_api_key(&id)?;
+        mine.landed();
+        Ok(())
+    });
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(()))) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(Err(failure))) => gateway_key_failure(&sessions, &session, failure, state.sent()),
+        Err(_) => timeout_answer(state.timed_out(), StatusCode::NO_CONTENT.into_response()),
+        Ok(Err(_)) => session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The `{"name": <text>}` of a create body, or None: a body of any other shape
+/// (the key missing, more than the one field, a field that is not `name`, a
+/// value that is no string, a document that is not an object, no JSON) is None,
+/// and the manager is asked nothing. An empty name reaches the manager, which
+/// refuses it as its 422.
+fn gateway_key_name(headers: &HeaderMap, body: &[u8]) -> Option<String> {
+    let doc = session::json_body(headers, body)?;
+    let mut top = doc.as_object()?.iter();
+    let (field, value) = top.next()?;
+    if top.next().is_some() || field != "name" {
+        return None;
+    }
+    value.as_str().map(str::to_string)
+}
+
+/// 201 with the key's id and its text, once, under `no-store`.
+fn gateway_key_created(key: &pai_core::api_keys::Key) -> Response {
+    (
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::Json(json!({
+            // The manager draws the id and answers the text `pai_<id>_<secret>`,
+            // so the id is the text's own ([`pai_core::api_keys::key_id`]).
+            "id": pai_core::api_keys::key_id(key.as_str()).unwrap_or_default(),
+            "key": key.as_str(),
+        })),
+    )
+        .into_response()
+}
+
+/// The answer to a gateway key route's failed manager call (GK1): the record's
+/// refusals as the design's table ([`gateway_key_refusal`]), the manager
+/// refusing the signed-in user 403 `session-not-administrator` with the session
+/// ended, and the rest [`crate::manager_errors::manager_failure`], the
+/// manager's words out of the body. `api-key-no-account` cannot reach here (an
+/// `As` call always names its creator) and a reply that is no key is the
+/// client's [`ClientError::Other`]: both are 502 `client-other`.
+fn gateway_key_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response {
+    match failure {
+        ClientError::Invalid(refusal) => gateway_key_refusal(refusal),
+        ClientError::NotAuthorized => not_administrator(sessions, session),
+        other => crate::manager_errors::manager_failure(other, write_asked),
+    }
+}
+
+/// One refusal of the keys record: 422 `api-key-name-invalid` with the field
+/// `name`, 409 `api-keys-full` with the limit, 404 `api-key-unknown`, 502
+/// `api-key-record-invalid` and 503 `api-key-no-random`, each under the
+/// manager's values. A key the table does not name is 502 `client-other`, its
+/// text never echoed.
+fn gateway_key_refusal(refusal: Refusal) -> Response {
+    let status = match refusal.key {
+        "api-key-name-invalid" => StatusCode::UNPROCESSABLE_ENTITY,
+        "api-keys-full" => StatusCode::CONFLICT,
+        "api-key-unknown" => StatusCode::NOT_FOUND,
+        "api-key-record-invalid" => StatusCode::BAD_GATEWAY,
+        "api-key-no-random" => StatusCode::SERVICE_UNAVAILABLE,
+        _ => return session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    };
+    let body = if refusal.key == "api-key-name-invalid" {
+        json!({ "key": refusal.key, "args": refusal.values, "field": "name" })
+    } else {
+        json!({ "key": refusal.key, "args": refusal.values })
+    };
+    (status, axum::Json(body)).into_response()
 }
 
 /// The answer to `GET /api/node`: 401 `session-required` with no live session,
