@@ -82,7 +82,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
 | Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5d (the web UI's address, `fe/briefs/57-web-address-save.md`) |
 | Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
-| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, both following the gateway every 5 s (`GET /api/gateway/enabled`, a read that leaves the idle deadline), then Source and Address read only, Address linking to Network; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`; its state followed, `fe/briefs/59-gateway-live-state.md`) |
+| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, both following the gateway every 5 s (`GET /api/gateway/enabled`, a read that leaves the idle deadline), then Source and Address read only, Address linking to Network, and the Client base URL (`http://<host>:<port>/v1`, the wildcard shown as the page's host) with Copy a value; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`; its state followed, `fe/briefs/59-gateway-live-state.md`), CU (the client base URL, `fe/briefs/60-gateway-client-url.md`) |
 
 Deliberate moves from the GUI:
 
@@ -866,6 +866,16 @@ since the edits are kept) names the clashing fields; the first one takes the foc
   that is in the page as long as the button. The web UI is served over plain HTTP, where
   `navigator.clipboard` is usually missing: the page then selects the facts and says so, the focus
   staying on the button. What is copied or selected is the facts, not the buttons or status lines.
+- **Copy a value** (the instance's address, the Hugging Face code, the gateway's client base URL:
+  briefs 24, 33, 60): a 40 px `.ot-add` icon button with the `copy` icon right after the value in a
+  `.field-control`, its name in a visually hidden span ("Copy client base URL"), then a
+  `p[role="status"]` always in the page, empty until a copy. It copies exactly the value shown. Each
+  press empties the status first, so the same outcome is said again; a late answer sets nothing.
+  Without `navigator.clipboard` (plain HTTP on a LAN address: the Clipboard API is secure-context
+  only) or on a refusal, it selects the value's text and says so, the focus staying on the button, so
+  Ctrl+C copies the selection; no `execCommand` fallback (deprecated). In a two-column Value list the
+  row's `dt` is lowered by `(2.5rem - 1lh) / 2` so its text lines up with the value beside the 40 px
+  button. A new copy uses this, not a third shape.
 - **Message**: one paragraph in place of content (empty, error, not authorized); `role="alert"` only
   when it appears after a user action, otherwise a plain paragraph. A waiting text shown when the
   content first renders and replaced by the outcome (the GPUs card's "Detecting GPUs…", brief 14) is

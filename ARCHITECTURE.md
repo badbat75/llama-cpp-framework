@@ -7542,6 +7542,113 @@ director's node settings (step 14: the director forwards these verbs unchanged t
    remote lock-out of this kind impossible, but closing the LAN then needs a shell on the machine. A LAN IP the browser cannot route
    to stays possible under both.
 
+### Gateway keys from Settings > Gateway (brief 58 section 7 item 3, user 2026-12-10): designed 2026-12-10, decisions 3 (a) and 4 (a) taken by the user 2026-12-10, not built
+
+The Gateway page lists the gateway's API keys, creates one (its text shown once) and deletes one; today only `pai key create|list|delete`
+does (the page's keys line points at the shell, `settings-gateway-keys-command`). This lifts the "keys file stays out: secrets" line of
+step 13f for the keys alone: the page never reads or writes `gateway-keys.ini`, it calls the manager's key verbs, which keep the file.
+
+**What exists (read 2026-12-10, at dfc2a8df).** Everything below the bff is built:
+- The record `gateway-keys.ini` in `paths::system_config_dir()` (`/etc/private-ai/`, 0600 root; Windows `SECRET_FILE_SDDL`), hashes only
+  (`[<id>]` `Name`, `Sha256`, `Created`, `CreatedBy`, at most 64: `pai_core::api_keys`), written under `writing` by temp plus rename
+  (`crates/manager/src/manager/api_keys.rs` `write_records`). The key is `pai_<id>_<64 hex>`, 32 bytes of the OS source; nothing keeps its text.
+- `CreateApiKey(As)`, `ListApiKeys(As)`, `DeleteApiKey(As)` on D-Bus and the pipe (GW2b, 374a61c8, PROTOCOL 5), guarded by `configure`; the
+  `As` form passes `check_principal` (the bff's account, a well-formed name, a current member of `pai`). `CreatedBy` is the principal of an
+  `As` call. The `pai-core` clients send the `As` form when they act for a principal (`client/dbus.rs` `acting()`, `client/pipe.rs` `guarded`),
+  and a create reply that is no key is refused with a fixed text, never the body (`key_reply_refused`). Tests at both transports
+  (`dbus_tests.rs`, `pipe_tests.rs`, `client/pipe_tests.rs`).
+- Every call writes an action line, done or refused, with caller and principal (`service.rs` `action_line`): `CreateApiKey` and
+  `DeleteApiKey` name the key's id only, never its text; `ListApiKeys` names the record.
+- The gateway pulls the hashes in `GatewayConfig` every 5 s, so a deleted key is refused within 5 s of the manager answering.
+- Refusal keys in `checks.rs` with texts in `cli.toml`: `api-key-name-invalid`, `api-keys-full [64]`, `api-key-unknown`,
+  `api-key-record-invalid [field]`, `api-key-no-random`, `api-key-no-account`.
+
+So the slice is the bff's three routes and the page. **No manager change, no new verb, no PROTOCOL bump**: the `As` verbs have been in the
+protocol since 5, and the bff and the manager ship at one version (Linux packages pinned to `-core`, one Windows MSI).
+
+#### Decisions
+
+1. **Who writes the keys file: the manager, as the signed-in `pai` member through the `As` verbs (recommended, and built).** Other options:
+   the bff writes the file (it would need a root file's write right and would hold hashes and the record: the one service facing the
+   network becomes a secret's writer; rejected as for `bff.ini`, NS option C); `pai key` only (no change; the user asked for the page).
+2. **The text is shown once and never again.** Already so by construction: the record holds a SHA-256 only (the reason, NIST SP 800-63B-4,
+   is in "Authentication: API keys"). The create's 201 is the only place the text exists after the manager's answer. A lost answer (a 504,
+   a closed tab) leaves a key listed whose text nobody has: the page re-lists after every create, error or not, and the administrator
+   deletes that row. The bff never retries a create (a retry would make a second key).
+3. **The text crossing the bff to the browser on plain HTTP.** On a LAN address the 201 body crosses the network in clear, as the sign-in
+   password and the session cookie already do (the user accepted plain HTTP for the web UI, 2026-11-17: `crates/bff/README.md` "Running it").
+   | Option | Protects against | Cost |
+   | --- | --- | --- |
+   | **(a) Allow, and say so at the create when the page is not on a loopback host (recommended)** | Nothing new; an honest note | One line of text, the page reading `location.hostname` |
+   | (b) Refuse the create (409, a new key) when the request's peer (`ConnectInfo`) is not loopback | A passive reader of one create | Nothing real: that reader also has the administrator's cookie and password from the same link, signs in and makes a key of their own. Keys then need a shell or an SSH tunnel on a LAN install |
+   | (c) Ask the password again at the create | A stolen idle session | The password crosses again in clear; more friction |
+   (a): (b) blocks the use case on every LAN install and adds no protection over what the same link already gives away. The cure for (b)'s
+   threat is TLS for the web UI, already on the list "waiting until asked".
+   Beside it, whatever the option (choices, not measured): the 201 and the list carry `Cache-Control: no-store`; the bff writes no key text to
+   its log (its error lines carry manager messages only, and the client's `Key` redacts in `Debug` and `Display`); the page keeps the text in
+   component state only (no `localStorage`, no URL), drops it when the dialog closes, and offers Copy.
+4. **What the list shows: id, name, created (UTC), created by.** Never the text, never the hash (the manager does not answer it). **Last
+   used: not in this slice (recommended).** Only the gateway sees a key used (its request log names `key`, in the journal, which the bff's
+   account cannot read). Options: (a) none now; (b) the gateway reports each key's last use to the manager (a new verb answered to the
+   gateway's account alone, an in-memory map or a file, PROTOCOL 11), and the list gains `lastUsed`: one more verb, a write path from the
+   gateway into the manager, and a timing signal per key; (c) the bff reads the journal: refused, it has no right and should get none.
+   (a) until asked; (b) is the path then, and needs nothing of this slice changed (an added field).
+5. **Revoke: `DELETE`, by id, any key, by any `pai` member.** The same rule as `configure` everywhere else: an administrator may delete a key
+   another made. Effective within 5 s; requests already admitted run on (as designed for the gateway). The page asks to confirm, naming the
+   key's name and id (designer).
+6. **Audit: the manager's action record, unchanged.** Each create and delete is one line with `caller` (the bff's account) and `principal`
+   (the signed-in user) and the key's id; a refused one too. The list's `CreatedBy` is the principal. The bff adds no log of its own.
+7. **Windows.** The verbs and the record work on Windows today (the record is written with `SECRET_FILE_SDDL`), but no gateway reads it
+   until GW8. The routes are the same on every OS (the record is the manager's, valid without a gateway, as `pai key` is); the page shows the
+   keys card only while `GET /api/gateway/enabled` (GL1) answers `installed: true`, so Windows shows none until GW8, and a Linux node without the
+   `-gateway` package shows none either (its keys stay reachable through `pai key`).
+
+#### The routes (all behind a session, the `Host`, `Origin` and `Sec-Fetch-Site` guards as every write; each a `current` use that moves the idle deadline)
+
+| Route | In | Answer |
+| --- | --- | --- |
+| `GET /api/gateway/keys` | | 200 `{"keys": [{"id", "name", "created" (unix seconds), "createdBy"}]}` in the record's order, through `ListApiKeysAs` on the read's bound |
+| `POST /api/gateway/keys` | `{"name": <text>}` | 201 `{"id", "key"}` through `CreateApiKeyAs` on the write's 15 s; the page re-lists for the row |
+| `DELETE /api/gateway/keys/{id}` | | 204 through `DeleteApiKeyAs` on the write's 15 s |
+
+Refusals, in the bff's usual shape `{key, args}` (and `field` where a field is at fault): 401 `session-required` first, the manager not
+asked; 400 `gateway-key-malformed` for a body that is not that object with one string, the manager not asked; 422 `api-key-name-invalid`
+with `field` `name`; 409 `api-keys-full [64]`; 404 `api-key-unknown` on a delete (also for an `{id}` that is not 8 lowercase hex, which the
+bff refuses without asking); 502 `api-key-record-invalid [field]` (the record is broken: the page shows the reason, every route fails until
+root repairs the file); 503 `api-key-no-random`; 403 `session-not-administrator` ending the session; 503 `client-unavailable`, 504
+`client-timeout`, 502 `client-other` as every write. `api-key-no-account` cannot reach the bff (an `As` call always names its creator) and
+falls to 502 `client-other`.
+
+#### Trust boundaries
+
+| Crossing | Authenticated by | An attacker there can | Fails closed |
+| --- | --- | --- | --- |
+| Browser to bff | Session cookie; `Host`, `Origin`/`Sec-Fetch-Site` guards (CSRF) | With a stolen session: make keys (up to 64) and delete every key, which stops every gateway client; read names and creators | 401; 403 ends the session |
+| LAN between browser and bff | Nothing (plain HTTP, accepted) | A passive reader sees the key text of a create, as it sees the password and cookie | Decision 3 |
+| bff to manager (`...As`) | The bff's uid / SID; the principal's `pai` membership at each call | A compromised bff: what a `pai` member can, as for every `As` verb; never a hash or another key's text (no verb answers one) | `NotAuthorized`, nothing written |
+| Gateway to manager (`GatewayConfig`) | The gateway's account alone | Unchanged | Unchanged |
+
+What this grants that did not exist: a `pai` member could already make and delete keys with `pai key` (polkit `configure`); the page gives
+the same right through the web UI and so across the LAN. No new account, right or file.
+
+#### Slices (each test first)
+
+1. **GK1, the bff's three routes** (`crates/bff/src/`, beside `node.rs` `gateway_enabled_write`). Done when, with the bff's fake client:
+   no session is 401 with no connect; each route connects as the session's user (the fake records the principal); a create answers 201 with
+   the fake's key text and `no-store`, and a second fake reply that is no key is 502 with no text in the body; the list answers the rows
+   with `no-store` and no hash field; each refusal key above maps to its status (name 422 with `field`, full 409, unknown 404, record 502,
+   no-random 503), a malformed body and a malformed `{id}` are 400 and 404 with no manager call; `NotAuthorized` is 403 and the session is
+   gone; a create whose bound runs out is 504 and is not sent twice.
+2. **GK2, the keys card on Settings > Gateway** (designer's brief first, `fe/briefs/60-...`). Done when: the card shows only with
+   `installed: true`; the list renders name, id, created (local time from UTC seconds), created by; a create shows the text once with Copy,
+   and closing the dialog drops it (the test reads the DOM after close: no text); the note of decision 3 shows on a non-loopback host and not
+   on `127.0.0.1`, `[::1]`, `localhost`; the page re-lists after a create that failed or timed out; a delete asks to confirm and re-lists;
+   each refusal key has a text in `en_US.json`; the shell line `settings-gateway-keys-command` goes (or stays as a hint, designer's call).
+3. **GK3, docs**: `crates/bff/README.md` route table and section, `fe/briefs/api-contract.md`, the drawn system view (the bff's arrow to the
+   manager gains the key verbs), PLAN 13f's "keys file stays out" line rewritten.
+
+Waiting until asked: last used (decision 4 (b)), a key's rename, expiry, per-key models, TLS for the web UI.
+
 ## Revisions that do not go stale on their own (defect 19d, `PLAN.md` step 19): designed 2026-12-04, not built
 
 **What exists** (read 2026-12-04 at 8ccc6d6b). Three revisions guard the web saves:
