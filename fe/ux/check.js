@@ -2275,7 +2275,36 @@ const STATES = [
       { selector: 'h2', text: S['node-engines'] },
       { selector: 'h2', text: S['node-gpus'] },
       { selector: 'dl.assets', count: 5 },
+      // 64 LO.2: the host list's last pair is the Gateway row, Stopped with the
+      // stub's default gateway (installed, inactive).
+      { selector: 'dl.assets:first-of-type dt:last-of-type', text: S['node-gateway'] },
+      { selector: 'dl.assets:first-of-type dd:last-of-type', text: S['instance-state-inactive'] },
       { selector: 'button', text: S['page-copy'] },
+    ],
+  },
+  {
+    // 64 LO.3: the gateway is not installed (stub.py `settings=nogateway`), so
+    // its row reads the muted not-installed word, and the list stays five.
+    name: 'node-no-gateway',
+    set: 'session=admin&node=ok&settings=nogateway',
+    hash: '#/node',
+    expect: [
+      { selector: '#page-heading', text: HOST },
+      { selector: 'dl.assets', count: 5 },
+      { selector: 'dl.assets:first-of-type dd.muted', text: S['node-gateway-not-installed'] },
+    ],
+  },
+  {
+    // 64 LO.4: the gateway read answers 503 (stub.py `settings=down`), while
+    // /api/node answers, so the row reads the muted failed word and the page
+    // renders whole.
+    name: 'node-gateway-failed',
+    set: 'session=admin&node=ok&settings=down',
+    hash: '#/node',
+    expect: [
+      { selector: '#page-heading', text: HOST },
+      { selector: 'dl.assets', count: 5 },
+      { selector: 'dl.assets:first-of-type dd.muted', text: S['node-gateway-failed'] },
     ],
   },
   {

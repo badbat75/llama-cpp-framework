@@ -1,12 +1,16 @@
 // The node page (#/node, fe/briefs/18-about-node-info.md, 18 AN.5, AN.8,
-// AN.9, AN.10 to AN.14): what is installed on this host, read from GET
-// /api/node at every arrival, since an engine upgrade does not restart the web
-// service. The read asks the manager, which may spawn its Vulkan child, so the
-// skeleton (17a.4) is seen.
+// AN.9, AN.10 to AN.14, and fe/briefs/64-small-leftovers.md section A): what is
+// installed on this host, read from GET /api/node at every arrival, since an
+// engine upgrade does not restart the web service, and from
+// GET /api/gateway/enabled beside it for the Gateway row (64 LO.1). The read
+// asks the manager, which may spawn its Vulkan child, so the skeleton (17a.4)
+// is seen.
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { readGpuProbe, type GpuProbe } from './GpuSplit.tsx'
 import {
+  readGateway,
   readNode,
+  type GatewayRead,
   type NodeBackend,
   type NodeGpu,
   type NodeGpuVulkan,
@@ -20,6 +24,7 @@ import PageHeading from './PageHeading.tsx'
 import { ReadAgain, focusHeading } from './ReadAgain.tsx'
 import { Lines, Loading } from './Skeleton.tsx'
 import type { SignedOut } from './session.ts'
+import { StateShape, stateLabel } from './StateBadge.tsx'
 import { t } from './strings.ts'
 import { joined, Value } from './Value.tsx'
 
@@ -420,6 +425,10 @@ export default function NodePage({
   // The probe of the engine's devices, null when its read answered nothing
   // (23 A5.1), and the moment both reads were made (23 A10.1).
   const [probe, setProbe] = useState<GpuProbe | null>(null)
+  // The Gateway row (64 LO.1): undefined while its read is open, the row when
+  // it answered, null when the read failed; a Read again whose gateway read
+  // failed keeps the row the page last showed (64 LO.4).
+  const [gateway, setGateway] = useState<GatewayRead | undefined>(undefined)
   const [readAt, setReadAt] = useState(() => new Date())
   const [said, setSaid] = useState('')
   // Counts the page's Read again: the Hugging Face section reads its account
@@ -445,11 +454,14 @@ export default function NodePage({
 
   /** The routes 52.2 gives, read in order: GET /api/node first, and
    * GET /api/node/devices only when that reply is not live, so a live node
-   * waits for no probe. A reread that fails keeps what the page last read
-   * (the node, and the probe where the probe's read failed); the Date when it
-   * brought a new node and the page took it, with the moment it says. */
+   * waits for no probe. The gateway read (64 LO.1) is sent with the node read,
+   * before either answers. A reread that fails keeps what the page last read
+   * (the node, the probe where the probe's read failed, and the Gateway row
+   * where the gateway's read failed); the Date when it brought a new node and
+   * the page took it, with the moment it says. */
   const read = async (again: boolean): Promise<Date | null> => {
     const seq = ++readSeq.current
+    const gw = readGateway()
     const r = await readNode()
     if (!mounted.current || readSeq.current !== seq) return null
     if (r.ended) {
@@ -458,16 +470,22 @@ export default function NodePage({
     }
     if (again && r.node === null) return null
     const devices = isLive(r.node) ? null : await readGpuProbe()
-    if (!mounted.current) return null
+    const g = await gw
+    if (!mounted.current || readSeq.current !== seq) return null
     const now = new Date()
     setNode(r.node)
     setProbe((last) => (again && devices === null ? last : devices))
+    setGateway((last) => (again && g === null ? last : g))
     setReadAt(now)
     return now
   }
 
   useEffect(() => {
     void (async () => {
+      // 64 LO.1: the gateway read is sent with the node read, before either
+      // answers, and the skeleton holds for both (64 LO.5). The gateway read
+      // answers no session (64 decision 4): the node read owns that.
+      const gw = readGateway()
       const r = await readNode()
       if (!mounted.current) return
       if (r.ended) {
@@ -475,9 +493,11 @@ export default function NodePage({
         return
       }
       const devices = isLive(r.node) ? null : await readGpuProbe()
+      const g = await gw
       if (!mounted.current) return
       setNode(r.node)
       setProbe(devices)
+      setGateway(g)
       setReadAt(new Date())
     })()
   }, [onSignedOut])
@@ -526,9 +546,11 @@ export default function NodePage({
   return (
     <>
       <PageHeading text={host ?? t('nav-this-node')} />
-      {node === undefined ? (
-        // The page's skeleton (17a.4, 18 AN.9): six lines, the four rows of
-        // the host list and the engine's to come.
+      {node === undefined || gateway === undefined ? (
+        // The page's skeleton (17a.4, 18 AN.9): six lines, the rows of the
+        // host list and the engine's to come. It holds while any of the page's
+        // reads is open, the gateway read included (64 LO.5), so the row never
+        // pops in under the reader's eye.
         <Loading text={t('node-loading')} shape={<Lines n={6} />} />
       ) : node === null ? (
         // Nobody acted to bring the failure about, so it is no alert (13 N.10).
@@ -575,6 +597,17 @@ export default function NodePage({
             <Value value={node.os === null ? null : node.os.kernel} />
             <dt>{t('app-name')}</dt>
             <Value value={node.version} />
+            <dt>{t('node-gateway')}</dt>
+            {gateway === null ? (
+              <dd className="muted">{t('node-gateway-failed')}</dd>
+            ) : gateway.installed ? (
+              <dd>
+                <StateShape state={gateway.state} />
+                {stateLabel(gateway.state)}
+              </dd>
+            ) : (
+              <dd className="muted">{t('node-gateway-not-installed')}</dd>
+            )}
           </dl>
           <HfAccount
             key="hf-account"

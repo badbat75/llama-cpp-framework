@@ -2,7 +2,9 @@
 // (fe/briefs/13-node-about.md, section 0, and fe/briefs/18-about-node-info.md,
 // section 0): the node page reads it at every arrival. The reply answers
 // 200 with `os`, `vulkan` and `gpus` null when the manager did not answer, so
-// every one of them is read as a fact the reply may not carry.
+// every one of them is read as a fact the reply may not carry. The page's
+// Gateway row reads the gateway's state from GET /api/gateway/enabled beside
+// it (fe/briefs/64-small-leftovers.md, 64 LO.1).
 import { call, isRecord, sessionEnded, sessionRevoked } from './api.ts'
 
 /** One GPU backend package: its suffix, and its version, null when unknown. */
@@ -230,5 +232,35 @@ export async function readNode(): Promise<{
     }
   } catch {
     return { node: null, ended: false, revoked: false }
+  }
+}
+
+/** The Gateway row's data (fe/briefs/64-small-leftovers.md, 64 LO.2 to LO.4):
+ * the installed gateway with its state, the not-installed answer, or `null` for
+ * a read that answered nothing of that shape. */
+export type GatewayRead =
+  { installed: true; state: string } | { installed: false } | null
+
+/**
+ * The gateway's state for the node page's Gateway row, from GET
+ * /api/gateway/enabled: `{installed: true, state}` when the read answered 200
+ * with a boolean `installed` true and a string `state`, `{installed: false}`
+ * when it answered 200 with `installed` false, and `null` for any other answer
+ * (a status other than 200, a body without a boolean `installed` or, when
+ * installed, without a string `state`, a body that is not JSON, no answer, the
+ * time limit). A 401 or 403 is no session answer here: the page's GET /api/node
+ * read alone owns the session's answers (64 decision 4).
+ */
+export async function readGateway(): Promise<GatewayRead> {
+  try {
+    const reply = await call('/api/gateway/enabled')
+    if (reply.status !== 200 || !isRecord(reply.body)) return null
+    if (reply.body.installed === false) return { installed: false }
+    if (reply.body.installed !== true) return null
+    return typeof reply.body.state === 'string'
+      ? { installed: true, state: reply.body.state }
+      : null
+  } catch {
+    return null
   }
 }

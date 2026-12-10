@@ -1686,6 +1686,10 @@ export const EN: Record<string, string> = {
   'node-vulkan-not-seen': 'Not seen by Vulkan',
   'node-vulkan-none': 'No Vulkan driver installed',
   'node-vulkan-failed': 'Could not be read',
+  // Brief 64 LO.2 to LO.4 (the node page's Gateway row).
+  'node-gateway': 'Gateway',
+  'node-gateway-not-installed': 'Not installed',
+  'node-gateway-failed': 'Could not be read',
   'vendor-amd': 'AMD',
   'vendor-nvidia': 'NVIDIA',
   'vendor-intel': 'Intel',

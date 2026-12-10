@@ -367,7 +367,7 @@ test('18 AN.8: arriving at #/node sends one GET /api/node, leaving and coming ba
   expect(bff.to('GET', '/api/node').length, 'no read for a click').toBe(2)
 })
 
-test('18 AN.8: the reply of section 0 shows one dl.assets with the host, the operating system, the kernel and the framework, in that order', async () => {
+test('18 AN.8 (amended by 64 LO.2): the reply of section 0 shows one dl.assets with the host, the operating system, the kernel, the framework and the gateway, in that order', async () => {
   const { main } = await open()
   await settled(main)
   const top = lists(main)[0]
@@ -375,17 +375,24 @@ test('18 AN.8: the reply of section 0 shows one dl.assets with the host, the ope
   expect(top.classList.contains('assets'), 'the Value list, class assets').toBe(
     true,
   )
-  expect(rows(top), 'the four rows, in the order of the brief').toEqual([
+  // 64 LO.2 (amended): the Gateway row is the last of the list, the default
+  // gateway (installed, inactive) reading Stopped, its value no mono text.
+  expect(rows(top), 'the five rows, in the order of the brief').toEqual([
     [en('node-host'), NODE.name as string],
     [en('system-os'), `${OS.name} ${OS.version}`],
     [en('system-kernel'), OS.kernel as string],
     [en('app-name'), NODE.version as string],
+    [en('node-gateway'), en('instance-state-inactive')],
   ])
-  expect(ddClasses(top), 'all four values mono, none muted (AN.8)').toEqual([
+  expect(
+    ddClasses(top),
+    'the four values mono, none muted (AN.8); the Gateway value neither (64 LO.2)',
+  ).toEqual([
     [false, true],
     [false, true],
     [false, true],
     [false, true],
+    [false, false],
   ])
 })
 
@@ -399,7 +406,7 @@ const NODE_OS_ANSWERS: Array<[string, (NodeInfo & NodeExtra)['os']]> = [
 ]
 
 test.each(NODE_OS_ANSWERS)(
-  '18 AN.8: %s: the operating system and the kernel read Unknown, muted and not mono, the host and the framework keeping theirs',
+  '18 AN.8 (amended by 64 LO.2): %s: the operating system and the kernel read Unknown, muted and not mono, the host and the framework keeping theirs',
   async (_what, os) => {
     const { main } = await open({ node: nodeWith(NODE.engines, { os }) })
     await settled(main)
@@ -409,9 +416,10 @@ test.each(NODE_OS_ANSWERS)(
       [en('system-os'), en('about-version-unknown')],
       [en('system-kernel'), en('about-version-unknown')],
       [en('app-name'), NODE.version as string],
+      [en('node-gateway'), en('instance-state-inactive')],
     ])
     const dds = Array.from(top.querySelectorAll('dd'))
-    expect(dds.length, 'four values').toBe(4)
+    expect(dds.length, 'five values, the Gateway one included').toBe(5)
     for (const i of [1, 2])
       expect(
         [
@@ -429,7 +437,7 @@ test.each(NODE_OS_ANSWERS)(
 
 // ── 18 AN.8: the engines under their h2 (13 N.8 and N.9, moved here) ───────
 
-test('18 AN.8: the engines of the brief sit under an h2 Engines, as a h3 with the Version and the backend rows, before the h2 GPUs', async () => {
+test('18 AN.8 (amended by 64 LO.2): the engines of the brief sit under an h2 Engines, as a h3 with the Version and the backend rows, before the h2 GPUs', async () => {
   const { main } = await open()
   await settled(main)
   const order = Array.from(main.querySelectorAll('h2, h3, dl')).map((el) =>
@@ -442,7 +450,7 @@ test('18 AN.8: the engines of the brief sit under an h2 Engines, as a h3 with th
     order.slice(0, 6),
     'the page, in the order it reads, to the GPUs',
   ).toEqual([
-    `DL ${en('node-host')}${NODE.name as string}${en('system-os')}${OS.name} ${OS.version}${en('system-kernel')}${OS.kernel as string}${en('app-name')}${NODE.version as string}`,
+    `DL ${en('node-host')}${NODE.name as string}${en('system-os')}${OS.name} ${OS.version}${en('system-kernel')}${OS.kernel as string}${en('app-name')}${NODE.version as string}${en('node-gateway')}${en('instance-state-inactive')}`,
     'H2 ' + en('hf-title'),
     'H2 ' + en('node-engines'),
     'H3 llama.cpp',
@@ -497,7 +505,7 @@ test('18 AN.8: two engines give two h3 and two lists in the reply order, and a b
   ])
 })
 
-test('18 AN.8: a framework, engine or backend version of null, the empty string or a number reads Unknown in a muted dd, not a mono one', async () => {
+test('18 AN.8 (amended by 64 LO.2): a framework, engine or backend version of null, the empty string or a number reads Unknown in a muted dd, not a mono one', async () => {
   for (const [what, version] of [
     ['null', null],
     ['the empty string', ''],
@@ -522,9 +530,10 @@ test('18 AN.8: a framework, engine or backend version of null, the empty string 
       [en('system-os'), `${OS.name} ${OS.version}`],
       [en('system-kernel'), OS.kernel as string],
       [en('app-name'), en('about-version-unknown')],
+      [en('node-gateway'), en('instance-state-inactive')],
     ])
     expect(
-      ddClasses(on[0]!).at(-1),
+      ddClasses(on[0]!)[3],
       `${what}: the framework value muted, not mono`,
     ).toEqual([true, false])
     expect(
@@ -653,12 +662,15 @@ test('18 AN.8 (as 24 A10.1 amends it): the page is text: its focusable elements 
   ).toEqual(['Read again', 'Copy this page', 'Read again'])
 })
 
-test('18 AN.8: the page uses no class beside the ones of the lists: assets, mono and muted', async () => {
+test('18 AN.8 (amended by 64 LO.2): the page uses no class beside the ones of the lists: assets, mono and muted', async () => {
   const { main } = await open()
   await settled(main)
   const classes = new Set<string>()
   for (const el of Array.from(main.querySelectorAll('*')))
-    for (const c of Array.from(el.classList)) classes.add(c)
+    for (const c of Array.from(el.classList))
+      // 64 LO.2 (amended): the Gateway row's state shape is the StateShape of
+      // the instance tiles, its classes shape and shape-<state>.
+      if (!/^shape(-|$)/.test(c)) classes.add(c)
   // 33 E1.2: the Hugging Face section adds its status line, the boot-status class
   // every status line of the app carries; the section adds no other class.
   // 33 E5: the section's own class, hf-account, the rule that spaces its status line.
@@ -1120,7 +1132,7 @@ const NO_ANSWER: Array<[string, unknown, NodeExtra['nodeInfo'], string]> = [
 ]
 
 test.each(NO_ANSWER)(
-  '18 AN.13: %s: one plain paragraph under the GPUs, no h3 there, the top list Unknown for the operating system and the kernel, the host, the framework and the engines still shown',
+  '18 AN.13 (amended by 64 LO.2): %s: one plain paragraph under the GPUs, no h3 there, the top list Unknown for the operating system and the kernel, the host, the framework and the engines still shown',
   async (_what, gpus, nodeInfo, want) => {
     const { main } = await open({
       node: reply(200, {
@@ -1154,6 +1166,7 @@ test.each(NO_ANSWER)(
       [en('system-os'), en('about-version-unknown')],
       [en('system-kernel'), en('about-version-unknown')],
       [en('app-name'), NODE.version as string],
+      [en('node-gateway'), en('instance-state-inactive')],
     ])
     expect(engineLists(main).length, 'the engines the bff knows stay').toBe(1)
   },

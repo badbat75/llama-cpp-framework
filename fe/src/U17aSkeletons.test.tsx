@@ -22,6 +22,7 @@ import {
   deferred,
   en,
   fakeBff,
+  held,
   reply,
   startAt,
   VERSION_HOST,
@@ -374,6 +375,30 @@ test('17a.4 Node info: the read pending shows its kept text hidden, then six lin
   for (const el of blocks(main))
     expect(el.closest('[aria-hidden="true"]'), 'aria-hidden').not.toBeNull()
   gate.resolve(reply(200, NODE))
+})
+
+// 64 LO.5 (added to 17a.4): the node has answered, the gateway read has not, so
+// the skeleton stays and no list shows; the page renders whole when it answers.
+test('17a.4 (amended by 64 LO.5): a node answered while GET /api/gateway/enabled is pending keeps the six-line skeleton, and the page renders when the gateway answers', async () => {
+  const gateway = held()
+  const { main } = await open(
+    { node: NODE, navGateway: gateway.answer, gatewayEnabled: gateway.answer },
+    '#/node',
+  )
+  await advance(1000)
+  expectStatus(main, en('node-loading'))
+  expect(
+    main.querySelectorAll('dl').length,
+    'no list while the gateway is pending',
+  ).toBe(0)
+  gateway.resolve(
+    reply(200, { installed: true, enabled: false, state: 'active' }),
+  )
+  await advance(0)
+  expect(
+    main.querySelectorAll('dl').length,
+    'the page renders whole',
+  ).toBeGreaterThan(0)
 })
 
 // ── 17a.5: the answer, of any kind ──────────────────────────────────────

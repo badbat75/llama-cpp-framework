@@ -107,6 +107,8 @@ function nodeText(readAt: string, asOf: string): string {
     'Operating system: Ubuntu 26.04',
     'Kernel: 7.0.0-43-generic',
     'Private AI Framework: 2.99.1',
+    // 64 LO.6: the Gateway row is the last host row, after the framework line.
+    'Gateway: Stopped',
     'Engines',
     'llama.cpp',
     'Version: 1:1.0.0+pai2',
@@ -232,7 +234,7 @@ test('17 U17f.3: About: one writeText with the lines of the page, from About to 
 
 // ── 17 U17f.4: Node info copies its lines ───────────────────────────────────
 
-test('17 U17f.4: Node info: one writeText with the host list, the engines, the GPUs and the GPU memory, a missing fact as its muted word', async () => {
+test('17 U17f.4 (amended by 64 LO.6): Node info: one writeText with the host list, the engines, the GPUs and the GPU memory, a missing fact as its muted word', async () => {
   const writeText = vi.fn<(text: string) => Promise<void>>(() =>
     Promise.resolve(),
   )
@@ -250,9 +252,45 @@ test('17 U17f.4: Node info: one writeText with the host list, the engines, the G
   expect(writeText.mock.calls[0]).toEqual([nodeText(readAt!, asOf!)])
 })
 
+// 64 LO.6 (added to 17f's copy pins): a node without a gateway copies the row
+// as the page shows it, the muted word after the framework line.
+test('64 LO.6: Copy this page writes Gateway: Not installed after the framework line on a node with no gateway', async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  )
+  stubClipboard(writeText)
+  // The shell's nav read is the fake's first gateway read: wait for it before
+  // navigating, so the page's read is the one that answers `gatewayEnabled`.
+  const bff = fakeBff({
+    version: VERSION_HOST,
+    node: NODE,
+    devices: DEVICES,
+    gatewayEnabled: () =>
+      reply(200, { installed: false, enabled: false, state: 'inactive' }),
+  })
+  render(<App />)
+  await waitFor(() =>
+    expect(bff.to('GET', '/api/gateway/enabled'), 'the nav read').toHaveLength(
+      1,
+    ),
+  )
+  navigate('#/node')
+  const main = screen.getByRole('main')
+  await within(main).findByRole('heading', { level: 1, name: NODE.name })
+  const button = await within(main).findByRole('button', { name: COPY })
+  fireEvent.click(button)
+  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+  const lines = writeText.mock.calls[0]![0].split('\n')
+  const at = lines.indexOf('Private AI Framework: 2.99.1')
+  expect(at, 'the framework line is in the copy').toBeGreaterThanOrEqual(0)
+  expect(lines[at + 1], 'the Gateway row follows it').toBe(
+    'Gateway: Not installed',
+  )
+})
+
 // ── 33 E1.8: the Hugging Face section is left out of the copy ──────────────
 
-test("33 E1.8: Copy this page leaves the Hugging Face section out, with an account connected: the copy is the page's facts and nothing of the account", async () => {
+test("33 E1.8 (amended by 64 LO.6): Copy this page leaves the Hugging Face section out, with an account connected: the copy is the page's facts and nothing of the account", async () => {
   const writeText = vi.fn(() => Promise.resolve())
   stubClipboard(writeText)
   const { main } = await openNode({
