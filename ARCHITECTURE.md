@@ -7149,7 +7149,7 @@ Nothing else learns a port: the shortcuts and the desktop file run `pai web`, wh
 5. **P5, the web UI's text** `instance-new-note` (designer): no number ("the node's engine range").
 6. **P6, docs**: README, `crates/README.md`, `crates/bff/README.md`, `docs/build-packaging.md`, `installer/`, `AGENTS.md`, the generated `docs/architecture` pages, the playbook's :8590 checks; one page with the table above. Tests that use 8581 or 8590 only as a number stay.
 
-## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): designed 2026-12-04, not built
+## Settings for PAI's own components (`PLAN.md` step 13f, user 2026-12-04): designed 2026-12-04, NS1 to NS4c built, NS5 amended 2026-12-10
 
 The web UI gets a Settings menu where an administrator sets the framework's own files, not the engines': Network (the web UI's
 address `bff.ini` `[Bff] Listen`, the gateway's `gateway.ini` `[Gateway] Listen`, the engines' range `manager.ini` `[Node] EnginePorts`),
@@ -7209,7 +7209,8 @@ every enrolled host").
 
   `expected` is the value the page read (the file's value, empty for none): another value now is `Changed`, nothing written, so two
   administrators do not overwrite each other blind. An empty `value` removes the line (`ini::text::remove_key`), the default then applying;
-  for `web.listen` that is 8590 (`DEFAULT_LISTEN`), which the page says. A missing section is appended; `set_key` already collapses a key
+  for `web.listen` the empty value is the exception (amended 2026-12-10, "NS5 as designed on what NS4 built" below): it writes the
+  install's address 127.0.0.1:23601, never removes the line. A missing section is appended; `set_key` already collapses a key
   repeated in the section onto its first line, so the manager's readers (first line) and the bff's (`parse_sections`, last line) agree
   after any save.
 - **`SetGatewayEnabled(b on)`** and **`SetGatewayEnabledAs(s principal, b on)`**: on is `ResetFailedUnit`, `EnableUnitFiles`, `Reload`,
@@ -7225,7 +7226,9 @@ every enrolled host").
   `enum Component { Bff, Gateway }` that maps to `private-ai-bff.service` / `private-ai-gateway.service` and to the SCM names
   `private-ai-bff` / `private-ai-gateway`. `ServiceControl` stays instance-only, so no instance verb can be pointed at a framework
   unit, and no unit name ever comes from a caller.
-- **Protocol 6** (additive; an older manager answers `UnknownMethod` / `BadRequest`, a skew only a broken install has).
+- **Protocol 9** as built (NS4a dc2c1936, NS4b 144a1f00 folding the `As` form into it; this record said 6 when written, the steps
+  between took 6 to 8). Additive; an older manager answers `UnknownMethod` / `BadRequest`, a skew only a broken install has. NS5 adds
+  no verb and no protocol step: `web.listen` is a key of the same verb.
 
 ### The checks of an address
 
@@ -7275,6 +7278,184 @@ The order, each step's failure leaving the earlier ones as they were:
 `bff.ini` and a restart. That is the price of no automatic rollback: user decision 1 below. A manager that dies between the write and the
 restart leaves the new file and the old process: the next restart of the bff (boot, upgrade) applies it; the page told the user to follow
 the link, which then does not answer, and `pai node show` tells the two apart (file vs `ss`), accepted as rare.
+
+### NS5 as designed on what NS4 built (amended 2026-12-10, read at 3ab1be11)
+
+This section refines "Moving the web UI" above for the code NS4 left; where the two differ, this one holds. The user's decisions of
+2026-12-04 stand: a probe before the write, no automatic rollback, the way back `pai node set web-listen` on the machine, `pai` members.
+
+**What NS4 left that NS5 meets** (read at 3ab1be11):
+
+- `Manager::set_node_setting` (`crates/manager/src/manager/service.rs` ~1907) answers `Io(Unsupported)` for `web.listen`; the bff relays it
+  as a manager failure. `set_gateway_listen` is the model: read, judge, compare `expected`, probe, `write_whole`, restart.
+- **The production `ComponentControl::restart` and `try_restart` are stubs** on both service managers: `SystemdComponents`
+  (`dbus.rs` ~2578) and `ScmComponents` (`windows/scm.rs` ~313) answer `ServiceError("not implemented")`. Only the tests' fake restarts.
+  So today a `gateway.listen` save on a node whose gateway is `active` writes the file and then answers 502 `client-service-failed`. No node
+  has met it (this node's gateway is installed disabled, never started). NS5a builds both, since `web.listen` needs `restart`.
+- The probe's "same port" rule reads the file's `Listen` line (`current`). A file with no line has the component on its default
+  (`gateway_cfg::DEFAULT_LISTEN`, `bff_cfg::DEFAULT_LISTEN`), so a move from that default to the wildcard on the same port is probed on the
+  held port and refused `node-listen-unavailable`. NS5a judges the held address with `listen_at` (the effective address), for both.
+- `write_whole` is temp plus `fs::rename` (`rekey.rs` ~640). On Linux it keeps the file's mode and owner (`write_tmp`); on Windows it is
+  `MoveFileExW`, whose page says nothing on whose DACL survives, and `bff.ini` carries its own (Users read). NS5b adds the `ReplaceFileW` path
+  "Files on disk" asks, for `bff.ini` on Windows only.
+- The bff's `settings_failure` (`crates/bff/src/node.rs` ~372) maps a gateway holder to 422 `gateway-port-in-use` and the bff to
+  `bff-port-in-use`. Both keys have web texts (`en_US.json` `api-gateway-port-in-use`, `api-bff-port-in-use`), but both say "an instance
+  may not share it". That is wrong on the Settings page, where the web UI or the gateway is what is moving.
+- `bff_cfg::DEFAULT_LISTEN` is 127.0.0.1:8590 **on purpose** ("The web UI's default, and the upgrade", option C: an install from before
+  P4 with no `Listen` stays where it is). The install's 23601 is `xtask::common::INSTALL_LISTEN`, which `pai-core` cannot see. So
+  `GET /api/settings` gives `web.listen` the default 8590 (`node.rs` `settings_json`), and an empty save would remove the line and move a
+  fresh install from 23601 to 8590.
+
+**1. The default: the empty value writes the install's address.**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. `DEFAULT_LISTEN` becomes 23601 | One constant | Moves every install that has no `Listen` (installed before P4, then upgraded: P4 writes `bff.ini` only on a first install). That is against the user's "an upgrade moves nothing" (2026-12-03) |
+| **B. `DEFAULT_LISTEN` stays 8590 for a file with no line; `INSTALL_LISTEN` moves to `pai-core` (`bff_cfg::INSTALL_LISTEN`, 127.0.0.1:23601, xtask importing it); an empty `web.listen` save writes `Listen = 127.0.0.1:23601`, judged and probed as that value; `GET /api/settings` and `pai node show` give it as the default (recommended)** | Nothing moves on an upgrade. "Default" means what a fresh install listens on. One constant serves the packages, the manager, the bff and `pai` | `web.listen` is the one setting whose empty value writes a line. A file with no line shows effective 8590 beside the default 23601, which is true: Default would move it |
+| C. Keep both as they are | No change | Default moves a fresh install to 8590, a port nothing else names any more |
+
+B. Its tests pin both promises: `DEFAULT_LISTEN` is still 8590 (P3's test stays), and an empty save writes 23601.
+
+**2. The manager's write and the restart (option A of the restart table, made concrete).**
+
+`set_node_setting` gets the `WebListen` arm, `set_web_listen(value, expected)`. Under `writing`, in this order:
+
+1. Read `bff.ini`. A missing file is text `""` (the bff then listens on `DEFAULT_LISTEN`, and the write creates the file). An unreadable
+   file is `Io`.
+2. `value` empty becomes `INSTALL_LISTEN`. Then judge it with `component_listen` (`judge_component_listen(Component::Bff, value)`, the
+   generalised `judge_gateway_listen`): the address rule, ports 1024 to 65535, outside `[Node] EnginePorts` (`node-port-in-engine-range`),
+   not the gateway's port (`gateway_cfg::listen_at`; with no `gateway.ini` that is `gateway_cfg::DEFAULT_LISTEN`, the reserved 23600, as
+   P2 reads it), and not any instance's port in `instances.ini` (`AddressInUse` naming the instance by its display name).
+3. The file's line differs from `expected`: `Changed`, nothing written.
+4. The new value equals the file's line: done, nothing written, nothing restarted (`Ok`).
+5. The probe: bind the new address and close it at once. When the new port is the port the bff holds (`bff_cfg::listen_at`, the effective
+   address, not the line), bind the new IP on port 0 instead. A failure is `node-listen-unavailable`.
+6. Write the one line with `node_settings::apply` over `write_whole` (Linux; mode and owner kept, 0644 root for a new file). On Windows
+   use `ReplaceFileW`, or for a missing file a create with the MSI's SDDL.
+7. Leave `writing`. Record the action (`set_node_setting`, target `web.listen`, never the value). Schedule the restart and return `Ok`.
+   The transport then sends the answer.
+
+**The restart is scheduled, not run**: a `std::thread` sleeps the grace (`COMPONENT_GRACE`, 2 s, a field set by `with_component_grace`
+so tests can choose it) and calls `ComponentControl::restart(Component::Bff)`. `components` becomes an `Arc<dyn ComponentControl + Send +
+Sync>` so the thread can hold it. The outcome is a second action record (`restart_component`, target `private-ai-bff`, ok or the
+service's message), because the call that asked for it has already been answered. Two saves within the grace give two restarts. That
+does no harm (`RestartUnit` `replace` replaces a queued job, and the new process reads the newest file), so nothing deduplicates them.
+
+- **systemd**: `restart` is `RestartUnit(unit, "replace")` and `try_restart` is `TryRestartUnit(unit, "replace")` on
+  `org.freedesktop.systemd1.Manager` (https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html). Both return
+  once the job is queued, so the thread does not wait for the bff's drain. The manager is root, so polkit is not asked.
+- **SCM**: `restart` is `ControlService(SERVICE_CONTROL_STOP)`, then `QueryServiceStatus` polled until `SERVICE_STOPPED` within 30 s, then
+  `StartServiceW`. A stop past the bound is recorded as a failure and the service is left alone (no kill). The old bff then keeps the old
+  address and the file names the new one until its next restart: the rare case "What fails" already accepts. A service already stopped
+  is only started. `try_restart` is the same, but only when the service is `SERVICE_RUNNING`.
+
+**Why the answer reaches the browser.** The manager answers within milliseconds of the write. The bff is waiting on its D-Bus or pipe
+call and answers the browser at once. The restart comes 2 s later. Two later steps also let the answer through: the bff's stop is
+graceful (`serve.rs`: `with_graceful_shutdown` on SIGTERM, and the SCM stop control feeds the same future), and the old process exits
+before the new one binds. `with_graceful_shutdown` is documented only as "prepares a server to handle graceful shutdown"
+(https://docs.rs/axum/latest/axum/serve/struct.Serve.html). Whether it waits for a handler still waiting on the manager is not stated
+there (unverified), so the grace is what the design relies on.
+
+**What fails, as built.**
+
+| Failure | Where it shows | State left | Way back |
+| --- | --- | --- | --- |
+| A refusal (rules 1 to 5, `Changed`) | 422 / 409 under the field, as NS4c | Nothing written, nothing restarted | Edit the value |
+| The write fails (`Io`) | 502 / 503 as `manager_failure` | Old file (the rename is atomic), no restart | Retry |
+| The address went away between the probe and the bind | The link does not answer | Linux: `Restart=on-failure` retries, then the start limit leaves the unit `failed`. Windows: the bff reports `Stopped` with the bind error (no failure action on a clean stop) | `pai node set web-listen <addr>` on the machine (the manager does not depend on the bff) |
+| The restart fails (D-Bus or SCM error, stop past 30 s) | The link does not answer; the old address still does on Windows after a slow stop | New file, old process; `restart_component` failed in the journal | `systemctl restart private-ai-bff` / `Restart-Service private-ai-bff`, or the next boot |
+| The manager dies within the grace | Same as above | New file, old process | Same |
+| The new address is not reachable from this browser (a loopback address from a remote browser, a LAN IP the browser cannot route to) | The link does not answer from here | The bff runs where it was told | From a browser that can reach it, or `pai node set web-listen` on the machine |
+
+**3. The bff: `PUT /api/settings/web.listen`.**
+
+- The same route, guards and failure mapping as NS4b. One addition: when the manager answers `Ok` for `web.listen` and `value` differs
+  from `expected`, the answer is **200 `{"url": "<url>"}`**, not 204. When they are equal, nothing moved: 204. The bff can tell the two
+  cases apart without a reply field: the manager refuses `Changed` unless the file's line is `expected`, and writes nothing when `value`
+  equals it. That empty `value` means `INSTALL_LISTEN` is known to the bff as well, through the `pai-core` constant.
+- **The url** is a pure function `moved_url(new: SocketAddr, host: &str) -> String` in the bff, `host` being the request's `Host`, which
+  the guard has already accepted:
+  - a specific IP gives `http://<ip>:<port>/` (IPv6 in brackets);
+  - the wildcard (`0.0.0.0`, `[::]`) gives the `Host`'s name or literal without its port, then `:<new port>/`. The new bff's guard
+    accepts the same machine names and every literal (`origin.rs`).
+  - A loopback address gives `http://127.0.0.1:<port>/` (or `[::1]`) whatever the `Host`. The fe tells the user when that is not this
+    browser's machine.
+- No new key from the bff. The sessions are in memory and die with the process. The cookie is per host, not per port (RFC 6265 section
+  8.5, https://www.rfc-editor.org/rfc/rfc6265#section-8.5), so it is sent to the new port but names no session there: the sign-in page.
+
+**4. The web UI ends on the new address (designer's brief, these are the architecture's constraints):**
+
+- **Before the save**: a confirmation that names the new address and its url. It says so when the page's own host is not loopback and
+  the new address is loopback ("this browser will lose the web UI; only a browser on the server can open it"), and when the new address
+  leaves loopback for the wildcard or a LAN IP ("the sign-in will be on the network, over plain HTTP"). The user accepted plain HTTP on
+  the LAN on 2026-11-17, so this informs and does not refuse. The bff refuses nothing on these grounds unless the user picks option (b)
+  of question 1 below.
+- **After a 200 `{url}`**: the app enters a terminal "moved" state. Every poll stops and the session-loss handling is switched off, so the
+  dying bff's 401s and network errors do not fall back to the sign-in page or error banners. The page is replaced by one panel: the web UI
+  is restarting on `<url>`, open it in a few seconds and sign in again. The link goes in the same tab, and the panel gives the
+  `pai node set web-listen <old value>` line for the server as the way back.
+- **No automatic navigation and no reachability poll.** The new origin is another origin. The fe could only probe it with an opaque
+  `no-cors` fetch, and a browser's private-network rules may block or prompt for that (unverified, not checked here). Preference: a link
+  the user follows is enough, and it is what the user asked for (2026-12-04: "shows a link to the new address").
+- **A 204**: nothing changed, nothing to show beyond the section's clean state.
+
+**5. Keys and texts.** No new refusal key: `node-listen-invalid`, `node-port-in-engine-range`, `node-listen-unavailable`, `address-in-use`,
+`gateway-port-in-use` and `node-setting-changed` cover `web.listen`. The texts of `gateway-port-in-use` and `bff-port-in-use` (web and
+`cli.toml`) are reworded to fit both pages: the component holds the port, and nothing else on the machine may share it on any address
+(designer's wording). One rule, one key, as everywhere.
+
+**6. `pai node set web-listen <value>`**: the same verb. After an `Ok` with a change it prints that the web service restarts in a few
+seconds at `web_url(addr)` (`crates/cli/src/web.rs`, wildcard as loopback, the url `pai web` opens) as a `cli.toml` text. An empty value
+prints the 23601 url.
+
+**Trust boundaries** are those of the table below, unchanged. The one new act is the manager restarting a fixed unit
+(`Component::Bff`, never a name from a caller), which it already may as root or LocalSystem. A stolen session can move the web UI and
+cut the administrator off, which it could already do by changing the instances. The way back needs a shell on the machine and
+`configure` (polkit with the user's own password, or the Windows `pai` token). Fails closed: every refusal writes nothing and restarts
+nothing, and a restart that fails leaves the old process serving.
+
+**Slices (test first, in order).**
+
+- **NS5a, pai-core and the manager: the write and the real restarts.** `bff_cfg::INSTALL_LISTEN` (xtask importing it, its P4 tests
+  unchanged), `judge_component_listen` generalised from `judge_gateway_listen`, `set_web_listen`, the held-address probe for both
+  components, the grace thread over `ComponentControl::restart`, `restart_component` records. The systemd `restart` / `try_restart`
+  (`RestartUnit`, `TryRestartUnit`) and the SCM ones (stop, wait, start) are type-checked on Windows. **Done when**, with the fake control
+  and a temp data root:
+  - with a long grace, `set_node_setting("web.listen", …)` returns `Ok` with `restart` not yet called; with a zero grace, `restart(Bff)`
+    is called exactly once (waited for with a bound, no sleep);
+  - a refusal (an address in the engines' range, the gateway's port, an instance's port named by its display name, a held port
+    `node-listen-unavailable` from a listener the test holds), a stale `expected` and a value equal to the line each write nothing and
+    call nothing;
+  - an empty value writes `Listen = 127.0.0.1:23601`, keeping the file's other lines and comments;
+  - a file with no `Listen` (the bff on 8590) moved to `0.0.0.0:8590` passes the probe while the test holds `127.0.0.1:8590`, and the
+    same for `gateway.listen` on 23600;
+  - a non-member and the gateway's account are refused with nothing written;
+  - the `restart_component` record carries the outcome;
+  - `DEFAULT_LISTEN` is still 8590.
+- **NS5b, Windows file rights.** `ReplaceFileW` for an existing `bff.ini`, a create with the MSI's SDDL for a missing one. **Done when**:
+  type-checked; CI's Windows run moves the address through `pai node set web-listen 127.0.0.1:23611`, then a plain user runs `pai web`
+  and reads the new address (the DACL kept), and the bff answers on 23611. A CI run, coordinator's standing go-ahead.
+- **NS5c, the bff and `pai`.** `moved_url`, the 200 `{url}` and 204 split, `settings_json`'s `web.listen` default 23601, and
+  `pai node set web-listen` with its url line. **Done when**:
+  - `moved_url` gives `http://192.168.1.5:23611/` for `192.168.1.5:23611` under any `Host`;
+  - `http://aorus.lan:23611/` for `0.0.0.0:23611` under `Host: aorus.lan:23601`, and `http://[fe80::1]:23611/` under
+    `Host: [fe80::1]:23601` with `[::]:23611`;
+  - `http://127.0.0.1:23611/` for a loopback address;
+  - the PUT answers 200 with that url when `value` differs from `expected`, 204 when it does not, and 200 with the 23601 url for an
+    empty value;
+  - the existing NS4b mappings hold for `web.listen`;
+  - the CLI prints the url text and its strings lint passes.
+- **NS5d, the web UI** (designer's brief first): the confirmation's two warnings, the terminal moved panel with the link and the way
+  back, the polls stopped, the reworded `*-port-in-use` texts. **Done when** (Vitest, stubbed API):
+  - the confirmation names the url;
+  - the loopback-from-remote warning shows only for a non-loopback page host and a loopback target;
+  - after a 200 no further request is sent, and a later 401 from a poll in flight does not show the sign-in page;
+  - the panel's link is the answer's url;
+  - a 204 shows no panel;
+  - a 422 `gateway-port-in-use` shows its text under the field.
+  - The UX check covers the panel at 320 px.
+- **On this node** the real move is an action with a real effect: the coordinator's standing deploy covers the packages, not a move
+  of the running web UI. Moving it needs the user's go-ahead.
 
 ### What `pai` gets
 
@@ -7328,16 +7509,12 @@ the instance account lacked; the walk returns only `.gguf` names under the bound
 3. **NS3, the shell and Network, read** (designer's brief first): `GET /api/settings` (session-gated, `peek`, connects as the bff), the
    Settings entry with its three submenus, the Network page showing the three values read only. Done when: 401 with no session and no
    manager call; the page renders the three values and a refused one's reason. **The first slice the coordinator asked for.**
-4. **NS4, `SetNodeSetting(As)` for `gateway.listen` and `node.engine-ports`**, protocol 6, the probe behind a seam, `try_restart`, the
+4. **NS4, `SetNodeSetting(As)` for `gateway.listen` and `node.engine-ports`**, protocol 9 (built), the probe behind a seam, `try_restart`, the
    action record, `PUT /api/settings/{setting}` `{value, expected}`, the two Network saves, `pai node show|set`. Done when: a non-member and
    the gateway are refused with nothing written; a stale `expected` is `Changed`; a busy port (a listener the test holds) is
    `node-listen-unavailable`, the same port at its current holder passes; no `gateway.ini` is `gateway-not-installed` with no file created;
    a gateway `active` is restarted once and an inactive one not; refusals reach the page as 422 with `field`.
-5. **NS5, `web.listen`.** The grace thread over `ComponentControl::restart`, `ReplaceFileW` on Windows, the bff's `url`, the fe's confirm and
-   link. Done when: with a fake control, the manager's answer is sent before `restart` is called and `restart` is called once, after the
-   grace; a refused value calls nothing; the url is the IP literal for `192.168.1.5:23601`, the request's host for `0.0.0.0:23601`,
-   bracketed for IPv6; Windows: CI moves the address, then a plain user runs `pai web` and reads it (the DACL kept). On this node the real
-   move is a real effect: the user's go-ahead.
+5. **NS5, `web.listen`**: cut into NS5a to NS5d in "NS5 as designed on what NS4 built" above, which replaces this item.
 6. **NS6, System: `node.models-dir`.** Done when: a relative path, a `;` and a missing folder are refused; a save answers the running
    instances; an empty value removes the line and the default applies at the next listing.
 7. **NS7, Gateway: `SetGatewayEnabled(As)`**, the page (on/off, state, `Source` shown read only), `pai gateway on|off`. Done when: on calls
@@ -7359,6 +7536,11 @@ director's node settings (step 14: the director forwards these verbs unchanged t
 2. **Who may change these settings.** (a) **`pai` members, as every other write (recommended; what the step asks)**. (b) `pai` members,
    but `web.listen` and the gateway's switch need the password typed again at the save: more friction for the two changes that open a port
    to the LAN.
+3. **Decided (user, 2026-12-10, NS5): a move to a loopback address asked from a remote browser: (a), warn and allow.** (a) **Warn in the confirmation and allow
+   (chosen)**. Closing the web UI to the LAN is a legitimate security act, and the way back is the one decision 1 accepted.
+   (b) The bff refuses a loopback target when the request's peer (`ConnectInfo`) is not loopback (409, a new key). That makes a
+   remote lock-out of this kind impossible, but closing the LAN then needs a shell on the machine. A LAN IP the browser cannot route
+   to stays possible under both.
 
 ## Revisions that do not go stale on their own (defect 19d, `PLAN.md` step 19): designed 2026-12-04, not built
 
@@ -8195,7 +8377,7 @@ binary, two roles").
    13f's "Waiting until asked" line now says the director forwards these verbs.
    Slices: S1, the forward list and the director-peer gate for the three verbs (done when: a hub call changes
    the node's file, recorded with principal and signature; a stale `expected` is `Changed` through the
-   director; a node whose `Version` lacks protocol 6 answers `node-incompatible` with nothing sent); S2, the
+   director; a node whose `Version` lacks protocol 9 answers `node-incompatible` with nothing sent); S2, the
    hub routes over the node seam (done when: 13f's bff tests pass under the node prefix against a fake
    director); S3, the node-scoped Settings pages (designer's brief first).
 
