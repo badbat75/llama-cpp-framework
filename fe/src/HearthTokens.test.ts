@@ -829,6 +829,9 @@ test('H1a.12 guard: the sizes that moved are the controls, and H2a draws with th
     '.card h3 button:not(.about) span: min-width: 0',
     '.assets dt: min-width: 0',
     '.assets dd: min-width: 0',
+    // Amended by 60 CU.9: the client base URL's span takes min-width 0 in the
+    // Address row's dd, so a long URL shrinks to the row.
+    '.assets dd .mono: min-width: 0',
     '.about: min-height: 24px',
     "input[type='text'], input[type='password'], select: min-height: var(--control-h)",
     "input[type='text'], input[type='password'], select: min-width: 0",

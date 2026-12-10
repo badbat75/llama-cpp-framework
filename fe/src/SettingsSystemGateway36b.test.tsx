@@ -700,7 +700,7 @@ test('36 NS3b.5: a reason key the page does not know shows api-other filled with
 
 // ── NS3b.6: Gateway loaded ──────────────────────────────────────────────
 
-test('36 NS3b.6 (amended by 58 GS.1, GS.11): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with two rows Source and Address; no h2; only the Switch and the Change on Network link can take the focus', async () => {
+test('36 NS3b.6 (amended by 58 GS.1, GS.11, 60 CU.1, CU.4): under the h1 a p.intro, the Switch, its hint and status, then one dl.assets with three rows Source, Address and Client base URL; no h2; only the Switch, the Change on Network link and the Copy button can take the focus', async () => {
   const { main } = await loaded({}, GATEWAY)
   const h1 = h1Of(main)
   expect(h1.textContent?.trim()).toBe(en('settings-gateway-title'))
@@ -712,8 +712,8 @@ test('36 NS3b.6 (amended by 58 GS.1, GS.11): under the h1 a p.intro, the Switch,
   expect(list.classList.contains('assets'), 'dl.assets').toBe(true)
   expect(
     rowsOf(list).map(([t]) => t),
-    'two rows, in order',
-  ).toEqual([en('settings-source'), en('settings-address')])
+    'three rows, in order',
+  ).toEqual([en('settings-source'), en('settings-address'), 'Client base URL'])
   expect(main.querySelectorAll('dl').length, 'one dl').toBe(1)
   expect(main.querySelectorAll('h2').length, 'no h2').toBe(0)
   expect(
@@ -723,8 +723,12 @@ test('36 NS3b.6 (amended by 58 GS.1, GS.11): under the h1 a p.intro, the Switch,
       .filter((el) => el.closest('nav') === null)
       .filter((el) => el.tagName !== 'H1')
       .map((el) => el.id),
-    'the Switch, then the link',
-  ).toEqual(['settings-gateway-switch', 'settings-gateway-address-change'])
+    'the Switch, then the link, then the Copy button',
+  ).toEqual([
+    'settings-gateway-switch',
+    'settings-gateway-address-change',
+    'settings-gateway-client-url-copy',
+  ])
 })
 
 // ── NS3b.7: Gateway's values ────────────────────────────────────────────

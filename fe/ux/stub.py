@@ -245,7 +245,8 @@ STATE = {
     # its default), `nogateway` (not installed), `refused` (a range the
     # manager refuses: no effective value and its reason), `modelsdir` (a
     # models folder the manager refuses: the default shown, the reason
-    # noted), `gwactive` (a running gateway on a non-loopback address), `down`
+    # noted), `gwactive` (a running gateway on a non-loopback address), `gwv6long`
+    # (the gateway on a long IPv6 address, brief 60), `down`
     # (503) or `failed` (500). Brief 57 WA.12: `weblocal` (the web UI at its
     # default, 127.0.0.1:23601: value null).
     "settings": "ok",
@@ -299,6 +300,7 @@ def settings_shaped(mode):
         "gwactive": SETTINGS_GATEWAY_ACTIVE,
         "gwfailed": SETTINGS_GATEWAY_FAILED,
         "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
+        "gwv6long": SETTINGS_GATEWAY_V6_LONG,
         "weblocal": SETTINGS_WEB_LOCAL,
     }.get(mode, SETTINGS)
 
@@ -904,6 +906,19 @@ SETTINGS_GATEWAY_ACTIVE = {
 # still starting at arrival (GS.2), both on the loopback address.
 SETTINGS_GATEWAY_FAILED = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "failed"}}
 SETTINGS_GATEWAY_ACTIVATING = {**SETTINGS, "gateway": {"installed": True, "enabled": True, "state": "activating"}}
+# Brief 60 CU.9: the gateway on the longest IPv6 address, so the client base
+# URL is long enough to wrap at 320 px.
+SETTINGS_GATEWAY_V6_LONG = {
+    **SETTINGS,
+    "settings": {
+        **SETTINGS["settings"],
+        "gateway.listen": {
+            "value": "[2001:db8:1234:5678:9abc:def0:1234:5678]:23600",
+            "effective": "[2001:db8:1234:5678:9abc:def0:1234:5678]:23600",
+            "reason": None,
+        },
+    },
+}
 SETTINGS_WEB_LOCAL = {
     **SETTINGS,
     "settings": {**SETTINGS["settings"], "web.listen": {"value": None, "effective": "127.0.0.1:23601", "reason": None}},

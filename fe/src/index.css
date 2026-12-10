@@ -2242,6 +2242,23 @@ input[type='radio'] {
   overflow-wrap: anywhere;
 }
 
+.assets dd .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The copy status of the Client base URL row (brief 60 CU.9): the `p` rule's
+   bottom margin would leave the row taller than its content while the line is
+   empty, and touch the URL line once it carries text. The empty line adds no
+   height; one with text sits --space-1 under the URL line. */
+.assets dd p[role='status'] {
+  margin: 0;
+}
+
+.assets dd p[role='status']:not(:empty) {
+  margin-top: var(--space-1);
+}
+
 /* A heading under a value list (DESIGN.md 5.2, 13-node-about.md 13 N.12): the
    gap above it, so the group it opens never reads as one more row of the list
    before it. */
@@ -2296,6 +2313,16 @@ input[type='radio'] {
 
   .assets dd + dd {
     grid-column: 2;
+  }
+
+  /* The label of a row whose value holds the 40 px Copy button (brief 60
+     CU.9, the Client base URL row): the 40 px button makes the dd taller
+     than one text line, so the dt's first line is lowered by half the
+     button over one line, and the two share a centre. Padding, not a size,
+     so the sheet's frozen size list is unchanged; `+ dd .ot-add` matches
+     this row alone. */
+  .assets dt:has(+ dd .ot-add) {
+    padding-top: calc((2.5rem - 1lh) / 2);
   }
 }
 

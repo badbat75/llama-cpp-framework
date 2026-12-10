@@ -212,6 +212,9 @@ test('10 R1.1: the body rule declares overflow-wrap: break-word, and every rule 
       '.hf-code strong = anywhere',
       '.hf-quants .field-control > p = anywhere',
       '.assets dd = anywhere',
+      // Amended by 60 CU.9: the client base URL's span breaks anywhere in the
+      // Address row's dd at 320 px and at 200 % text.
+      '.assets dd .mono = anywhere',
       // Brief 14, DESIGN.md 5.2 "GPU list" (GD1.12): the row's label breaks a
       // 64-character id inside the `li`, at 320 px and at 200 % text.
       '.check-list > li > .check = anywhere',

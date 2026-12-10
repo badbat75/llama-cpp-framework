@@ -2799,8 +2799,9 @@ const STATES = [
   {
     name: 'settings-gateway',
     // 58 GS.1, GS.2, GS.9: the gateway off and stopped: the Switch unchecked
-    // with Off and Stopped beside it, two facts (Source, Address with its
-    // link to Network), the loopback note once and the keys line.
+    // with Off and Stopped beside it, three facts (Source, Address with its
+    // link to Network, the client base URL with Copy: 60 CU.1), the loopback
+    // note once and the keys line.
     set: 'session=admin&settings=ok',
     hash: '#/settings/gateway',
     probe: 'gateway-switch-row',
@@ -2811,8 +2812,10 @@ const STATES = [
       { selector: '#settings-gateway-state', text: S['instance-state-inactive'] },
       { selector: '#settings-gateway-hint', text: S['settings-gateway-hint'] },
       { selector: 'main dl.assets', count: 1 },
-      { selector: 'main dt', count: 2 },
+      { selector: 'main dt', count: 3 },
       { selector: '#settings-gateway-address-change', text: S['settings-gateway-address-change'] },
+      { selector: '#settings-gateway-client-url', text: 'http://127.0.0.1:23600/v1' },
+      { selector: '#settings-gateway-client-url-copy', count: 1 },
       { selector: 'main p.intro', text: S['instance-address-local'], count: 1 },
       { selector: 'main p.intro code', text: S['settings-gateway-keys-command'] },
       { selector: '#settings-gateway-note', absent: true },
@@ -2832,6 +2835,9 @@ const STATES = [
       { selector: '#settings-gateway-state', text: S['instance-state-active'] },
       { selector: 'main p.intro', text: S['settings-gateway-network'], count: 1 },
       { selector: 'main p.intro', text: S['instance-address-local'], absent: true },
+      // 60 CU.2: the wildcard 0.0.0.0 shown as the page's host (the check
+      // serves on 127.0.0.1).
+      { selector: '#settings-gateway-client-url', text: 'http://127.0.0.1:23600/v1' },
     ],
   },
   {
@@ -2937,7 +2943,34 @@ const STATES = [
       { selector: '#page-heading', text: S['settings-gateway-title'] },
       { selector: 'main p', text: S['settings-gateway-not-installed'] },
       { selector: 'main dl', absent: true },
+      { selector: '#settings-gateway-client-url', absent: true },
     ],
+  },
+  {
+    name: 'settings-gateway-client-url-long',
+    // 60 CU.9: the longest IPv6 address: the URL breaks anywhere rather than
+    // scrolling at 320 px, the button inside the viewport (probe).
+    set: 'session=admin&settings=gwv6long',
+    hash: '#/settings/gateway',
+    probe: 'gateway-client-url-row',
+    expect: [
+      { selector: '#settings-gateway-client-url', text: 'http://[2001:db8:1234:5678:9abc:def0:1234:5678]:23600/v1' },
+    ],
+  },
+  {
+    name: 'settings-gateway-client-url-copy',
+    // 60 CU.5, CU.6: a press says how it went (copied, or the URL selected:
+    // headless clipboard permission differs by engine), the focus staying on
+    // the button; at 1280 px the label, the URL and the button share a centre
+    // (probe, CU.9).
+    set: 'session=admin&settings=ok',
+    hash: '#/settings/gateway',
+    probe: 'gateway-client-url-row',
+    opens: [
+      { click: '#settings-gateway-client-url-copy', then: '#settings-gateway-client-url-status:not(:empty)' },
+      { wait: '#settings-gateway-client-url-copy:focus' },
+    ],
+    expect: [],
   },
 ]
 
@@ -4608,6 +4641,40 @@ async function gatewaySwitchRow(page, width) {
   }, width)
 }
 
+/** Brief 60 CU.9: the Client base URL row: at 1280 px, with the button beside
+ *  the URL, the label's first line, the URL's first line and the Copy button
+ *  share a centre within 1 px; at
+ *  every width the button stays inside the viewport. */
+async function gatewayClientUrlRow(page, width) {
+  return page.evaluate((w) => {
+    const found = []
+    const url = document.getElementById('settings-gateway-client-url')
+    const btn = document.getElementById('settings-gateway-client-url-copy')
+    const dt = url?.closest('dd')?.previousElementSibling
+    if (!url || !btn || !dt) return ['gateway-client-url-row: the row is missing (60 CU.1)']
+    // The first line's centre of a text box: its top plus half a line.
+    const line = (e) => {
+      const r = e.getBoundingClientRect()
+      const cs = getComputedStyle(e)
+      return r.top + parseFloat(cs.paddingTop) + parseFloat(cs.lineHeight) / 2
+    }
+    const b = btn.getBoundingClientRect()
+    const mid = b.top + b.height / 2
+    // Beside the URL (its first line within the button's box) the three
+    // centres agree; a URL too long for the line puts the button under it.
+    const beside = b.top < line(url) && line(url) < b.bottom
+    if (w >= 1280 && beside) {
+      if (Math.abs(line(url) - mid) > 1)
+        found.push(`gateway-client-url-row: the URL sits ${(line(url) - mid).toFixed(1)} px off the button's centre at ${w} px (60 CU.9)`)
+      if (Math.abs(line(dt) - mid) > 1)
+        found.push(`gateway-client-url-row: the label sits ${(line(dt) - mid).toFixed(1)} px off the button's centre at ${w} px (60 CU.9)`)
+    }
+    if (b.right > document.documentElement.clientWidth + 0.5)
+      found.push(`gateway-client-url-row: the Copy button passes the viewport at ${w} px (60 CU.9)`)
+    return found
+  }, width)
+}
+
 const PROBES = {
   'draft-rows': draftRows,
   'ngram': ngramCard,
@@ -4632,6 +4699,7 @@ const PROBES = {
   'moved-panel-geometry': movedPanelGeometry,
   'start-from-stack': startFromStack,
   'gateway-switch-row': gatewaySwitchRow,
+  'gateway-client-url-row': gatewayClientUrlRow,
 }
 
 const TEXT_PROBES = { 'dialog-text': dialogText }

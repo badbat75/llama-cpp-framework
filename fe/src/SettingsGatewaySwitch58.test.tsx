@@ -771,6 +771,9 @@ test.each([
   },
 )
 
+// Amended by brief 61 (GK2a, criterion GK.1): the keys line that pointed at the
+// shell is replaced by the API keys card (61a's file pins the card). The
+// literal is the shell command the line named; the key is no longer in EN.
 test('58 GS.9: the keys line is a p.intro: the keys text, a space, and the command in code', async () => {
   const { main } = await loaded()
   const p = Array.from(main.querySelectorAll('p.intro')).find((el) =>
@@ -787,7 +790,9 @@ test('58 GS.9: the keys line is a p.intro: the keys text, a space, and the comma
 
 // ── GS.10: not installed ────────────────────────────────────────────────
 
-test('58 GS.10: not installed has no Switch, hint, status, list or keys line', async () => {
+// Amended by brief 61 (GK2a, criterion GK.1): the keys line's key leaves EN, so
+// the absence is pinned by literals: no keys card, no shell command on the page.
+test('58 GS.10 (amended by 61 GK.1): not installed has no Switch, hint, status, list, keys card or keys line', async () => {
   const { main } = await loadedNotInstalled({
     settings: {
       ...SETTINGS,
@@ -798,12 +803,15 @@ test('58 GS.10: not installed has no Switch, hint, status, list or keys line', a
   expect(main.querySelector('#settings-gateway-hint')).toBeNull()
   expect(main.querySelector('#settings-gateway-status')).toBeNull()
   expect(main.querySelector('dl')).toBeNull()
-  expect(main.textContent).not.toContain(en('settings-gateway-keys'))
+  expect(main.querySelector('#gateway-keys'), 'no keys card').toBeNull()
+  expect(main.textContent ?? '', 'no shell command').not.toContain(
+    'pai key create',
+  )
 })
 
 // ── GS.11: keyboard order and the screen reader ─────────────────────────
 
-test('58 GS.11: in the tab order the Switch comes first, then Change on Network, and nothing else on the page', async () => {
+test('58 GS.11 (amended by 60 CU.4): in the tab order the Switch comes first, then Change on Network, then the Copy button, and nothing else on the page', async () => {
   const { main } = await loaded()
   const focusable = Array.from(
     main.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
@@ -811,10 +819,11 @@ test('58 GS.11: in the tab order the Switch comes first, then Change on Network,
   expect(focusable.map((el) => el.id)).toEqual([
     'settings-gateway-switch',
     'settings-gateway-address-change',
+    'settings-gateway-client-url-copy',
   ])
 })
 
-test('58 GS.11: the state beside the Switch is not a live region: only the status line speaks, and the alert when it has text', async () => {
+test('58 GS.11 (amended by 60 CU.1): the state beside the Switch is not a live region: the status lines speak, and the alert when it has text', async () => {
   const { main } = await loaded()
   const state = main.querySelector('#settings-gateway-state')!
   expect(state.hasAttribute('aria-live'), 'no aria-live').toBe(false)
@@ -822,7 +831,10 @@ test('58 GS.11: the state beside the Switch is not a live region: only the statu
   const live = Array.from(
     main.querySelectorAll('[aria-live], [role="status"], [role="alert"]'),
   ).map((el) => el.id)
-  expect(live).toEqual(['settings-gateway-status'])
+  expect(live).toEqual([
+    'settings-gateway-status',
+    'settings-gateway-client-url-status',
+  ])
 })
 
 // ── GS.12: layout as written (the rules are read as text) ───────────────
@@ -847,15 +859,18 @@ test('58 GS.12: index.css lays div.gateway-switch out as a wrapping flex row, ce
 
 // ── Address row: the facts list and the link ────────────────────────────
 
-test('58 GS.1: the dl keeps Source and Address only, and the Address row holds the value and a Change on Network link', async () => {
+test('58 GS.1 (amended by 60 CU.1): the dl keeps Source, Address and Client base URL, and the Address row holds the value and a Change on Network link', async () => {
   const { main } = await loaded()
   const dl = main.querySelector('dl.assets')!
   expect(
     Array.from(dl.querySelectorAll('dt')).map((dt) => dt.textContent?.trim()),
-  ).toEqual([en('settings-source'), en('settings-address')])
+  ).toEqual([en('settings-source'), en('settings-address'), 'Client base URL'])
   const dds = Array.from(dl.querySelectorAll('dd'))
-  expect(dds.length, 'source, address value, link').toBe(3)
+  expect(dds.length, 'source, address value, link, client base URL').toBe(4)
   expect(dds[1]!.textContent?.trim()).toBe('10.1.2.3:23600')
+  expect(
+    dds[3]!.querySelector('span#settings-gateway-client-url'),
+  ).not.toBeNull()
   const link = dds[2]!.querySelector('a')!
   expect(link.id).toBe('settings-gateway-address-change')
   expect(link.getAttribute('href')).toBe('#/settings/network')

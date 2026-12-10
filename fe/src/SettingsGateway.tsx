@@ -1,8 +1,10 @@
 // The Gateway page of the Settings group (#/settings/gateway, fe/briefs/36-settings.md,
 // slice NS3b; fe/briefs/58-gateway-switch.md, slice NS7c;
-// fe/briefs/59-gateway-live-state.md, slice GL2): the gateway's on/off Switch,
+// fe/briefs/59-gateway-live-state.md, slice GL2;
+// fe/briefs/60-gateway-client-url.md, slice CU): the gateway's on/off Switch,
 // its state beside it, the outcome said in place, Source and Address read
-// only, and the address's exposure said before the click. The Switch writes at
+// only, the Client base URL of the address with its Copy button (brief 60),
+// and the address's exposure said before the click. The Switch writes at
 // once (PUT /api/gateway/enabled, {"enabled": bool}); the 200's state replaces
 // the page's, and a transitional one is read back every second until it
 // settles or a minute passes. While the page is shown, GET /api/gateway/enabled
@@ -11,6 +13,7 @@
 // notes follow the unit shown. The address and the source stay the arrival
 // read's: one GET /api/settings at every arrival.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   apiError,
   call,
@@ -19,6 +22,7 @@ import {
   sessionRevoked,
   type Reply,
 } from './api.ts'
+import { Icon } from './Icon.tsx'
 import {
   loopback,
   Notice,
@@ -137,6 +141,41 @@ function outsideNote(unit: Unit): string | null {
   return null
 }
 
+/** The client base URL of the gateway's address (brief 60 CU.2):
+ * `http://<host>:<port>/v1`, the routes a client appends its paths to sitting
+ * under `/v1`. The wildcard `0.0.0.0` and `[::]` show as `page`, the page's own
+ * host; any other address is written as it is, a specific loopback included.
+ * Null when there is no URL (CU.3): `effective` null, not an `a.b.c.d:port` or
+ * `[v6]:port` address exactly as the manager writes it (a host name, a missing
+ * port, a zone id, an octet above 255, a host the parser rewrites such as
+ * `010.1.2.3`), or the gateway not installed. */
+function clientUrl(effective: string | null, page: string): string | null {
+  if (effective === null) return null
+  // The address shape the manager writes, and nothing else (CU.3): a host name,
+  // a missing or empty port, userinfo, a path and a zone id all fail here.
+  const shape = /^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\]):\d{1,5}$/.exec(
+    effective,
+  )
+  if (shape === null) return null
+  // The parse stays for the 255 limit: an octet above 255 (256.0.0.1) throws.
+  let host: string
+  try {
+    host = new URL(`http://${effective}`).hostname
+  } catch {
+    return null
+  }
+  // A host the parser rewrites is not the address as written (010.1.2.3 reads
+  // as octal), so it gets no row.
+  if (host !== shape[1]) return null
+  // The port as written: the URL parser drops a scheme's default one.
+  const bracketed = effective.startsWith('[')
+  const at = bracketed ? effective.indexOf(']:') : effective.indexOf(':')
+  if (at < 0) return null
+  const port = effective.slice(bracketed ? at + 2 : at + 1)
+  const shown = host === '0.0.0.0' || host === '[::]' ? page : host
+  return `http://${shown}:${port}/v1`
+}
+
 /** The page's body: the Switch and its state, the outcome lines, the facts and
  * the exposure lines. The unit moves with the page's own writes and their
  * read-backs; the address and the source stay the arrival read's. */
@@ -184,6 +223,13 @@ function GatewayBody({
       ? { enabled: gateway.enabled, state: gateway.state }
       : null,
   )
+  // The Client base URL row (brief 60): the URL, the arrival read's like the
+  // address's (the poll never changes it), the status line, the span the
+  // selection fallback reads, and the press count that drops a late answer.
+  const url = clientUrl(gateway.listen.effective, window.location.hostname)
+  const [copyStatus, setCopyStatus] = useState('')
+  const urlSpan = useRef<HTMLSpanElement>(null)
+  const copyEpoch = useRef(0)
 
   const stopPoll = useCallback(() => {
     if (pollTimer.current !== null) {
@@ -557,6 +603,44 @@ function GatewayBody({
     followUp(answer)
   }
 
+  /** One press of the Copy button (brief 60 CU.5 to CU.7): the status empties
+   * in its own render first, then the clipboard writes the URL and its answer
+   * says the outcome; with no clipboard, or on a refusal, the URL's text is
+   * selected and the status says so, the focus staying on the button (no
+   * execCommand: deprecated). An answer that arrives after a later press, or
+   * after the page left, sets nothing. */
+  const copyUrl = () => {
+    if (url === null) return
+    const epoch = (copyEpoch.current += 1)
+    // The status empties in its own render, so a press with no clipboard, which
+    // answers at once, is still written again (60 CU.7, as PageCopy's 17 U17f.6).
+    flushSync(() => setCopyStatus(''))
+    const done = (ok: boolean) => {
+      if (epoch !== copyEpoch.current || !live.current) return
+      if (!ok) {
+        const el = urlSpan.current
+        if (el !== null) {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const selection = window.getSelection()
+          selection?.removeAllRanges()
+          selection?.addRange(range)
+        }
+        setCopyStatus(t('settings-gateway-client-url-selected'))
+        return
+      }
+      setCopyStatus(t('page-copied'))
+    }
+    if (navigator.clipboard === undefined) {
+      done(false)
+      return
+    }
+    navigator.clipboard.writeText(url).then(
+      () => done(true),
+      () => done(false),
+    )
+  }
+
   if (!gateway.installed || gone) {
     return (
       <>
@@ -633,6 +717,39 @@ function GatewayBody({
             {t('settings-gateway-address-change')}
           </a>
         </dd>
+        {url !== null && (
+          <>
+            <dt>{t('settings-gateway-client-url')}</dt>
+            <dd>
+              <div className="field-control">
+                <span
+                  className="mono"
+                  id="settings-gateway-client-url"
+                  ref={urlSpan}
+                >
+                  {url}
+                </span>
+                <button
+                  type="button"
+                  id="settings-gateway-client-url-copy"
+                  className="ot-add"
+                  onClick={copyUrl}
+                >
+                  <Icon name="copy" />
+                  <span className="visually-hidden">
+                    {t('settings-gateway-client-url-copy')}
+                  </span>
+                </button>
+              </div>
+              {/* Always in the page, empty until a copy says something
+                  (4.1.3), and never hidden: a region added with its text is
+                  not announced. */}
+              <p role="status" id="settings-gateway-client-url-status">
+                {copyStatus}
+              </p>
+            </dd>
+          </>
+        )}
       </dl>
       {loopback(gateway.listen.effective) ? (
         <p className="intro">{t('instance-address-local')}</p>
