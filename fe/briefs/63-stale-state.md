@@ -116,10 +116,14 @@ test sets the system time across midnight for the second case).
 answer; a later stale period shows the line again with the new moment.
 
 **SL.6 What counts on the Gateway page.** Good answers: the page's first draw (the `GET /api/settings`
-answer it is drawn from), every poll or read-back `GET /api/gateway/enabled` that `pollIn` reads, and the
-Switch's `PUT` 200. Failed reads: a poll or read-back `GET /api/gateway/enabled` that rejects (network,
-the 15 s abort), answers a status other than 2xx, 401, 403 and the 422 `gateway-not-installed`, or a 2xx
-`pollIn` cannot read (the five failures of GL.7). A 401 or 403 signs out as GL.8 and the not-installed
+answer it is drawn from), every idle poll `GET /api/gateway/enabled` that `pollIn` reads, every
+read-back after the Switch's 200 (`readUnit`: `GET /api/settings`, as the first draw) whose body
+`unitIn` reads, and the Switch's `PUT` 200. Failed reads: an idle poll `GET /api/gateway/enabled` that
+rejects (network, the 15 s abort), answers a status other than 2xx, 401, 403 and the 422
+`gateway-not-installed`, or a 2xx `pollIn` cannot read (the five failures of GL.7); a read-back
+`GET /api/settings` that rejects, answers a status other than 2xx, 401 and 403, or a 2xx `unitIn`
+cannot read. (Amended 2026-12-10: the first text named `GET /api/gateway/enabled` for the read-back
+too; the read-back has read `GET /api/settings` since GS.5, `SettingsGateway.tsx` `readUnit`.) A 401 or 403 signs out as GL.8 and the not-installed
 view replaces the page as GL.9: the line goes with the page. While the keys panel holds the poll
 (61 GK.11) nothing is read, so nothing changes; the first poll after Done that fails, with the last good
 answer minutes old, shows the line at once.

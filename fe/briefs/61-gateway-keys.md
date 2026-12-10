@@ -537,3 +537,22 @@ exactly the span's text (GK.12).
   rule, breaks R1.8 or H1a.12: keep to the existing rules.
 - `fe/ux/check.js` `settings-gateway-key-*` states: their selectors are ids (`#gateway-key-copy`,
   `#gateway-key-done`) and keep matching; none reads `.ot-add` or `.field-control` in the panel.
+
+## Amendment (2026-12-10, slice GK2d: the GK2c review's advice 1)
+
+**GK.18 The key box clears the Copy and Done row.** In the one `.gateway-key-text` rule
+(`fe/src/index.css`, GK.17), add `margin-block-end: var(--space-3)`; nothing else changes. Why: since
+GK.17 boxed the key, its border touches the `.save-actions` row under it (0 px gap; `.save-actions` sets
+no top margin and the box is a block sibling, so nothing collapses it away). `--space-3` is the gap
+`fe/DESIGN.md` principle 9 sets between a list or value and its control. Measured by injection in the
+GK2c review (advice 1); the GK2d review measures the gap (12 px, within 1 px) at 1280 and 320 px and
+that nothing scrolls sideways (GK.14 stands).
+
+**Tests that change.**
+- New: `fe/src/SettingsGatewayKeys61c.test.tsx`, beside the GK.17 declaration tests (line ~255 to ~283),
+  "61 GK.18: .gateway-key-text has margin-block-end: var(--space-3)", reading `keyTextRule()`.
+- Unchanged: the GK.17 tests (each reads one property); `fe/src/Reflow.test.ts` "10 R1.1" and "10 R1.8"
+  (no `overflow-wrap`, no class added); `fe/src/HearthTokens.test.ts` H1a.12 (a margin is neither a
+  `min-height` nor a `min-width`); `fe/ux/check.js` `gatewayKeyPanel` (line ~5013: viewport, wrap and
+  sideways-scroll checks only). The coder writes the margin in the existing rule, not a new one: a second
+  top-level `.gateway-key-text` rule breaks GK.17's `keyTextRule` (one rule only).
