@@ -6492,6 +6492,148 @@ section names the profile is slice IA2, which can wait.
 - Docs after IA1 (`docs`): `crates/bff/README.md` (both rows of the route) and
   `fe/briefs/api-contract.md` keep the three 409 rows and add 422 `invalid-hostname`.
 
+### Amendment: a default address for an instance (user, 2026-12-10): designed 2026-12-10, not built
+
+The user asked for a "default" checkbox on an instance's bind address: ticked, host 127.0.0.1 and a port
+the manager draws from the node's engine port pool (`[Node] EnginePorts`, `node.engine-ports`, NS4);
+unticked, the instance's own Host and Port, as today. The user said "in the instance profile".
+
+**What exists (read at eda3df96).** The address is the instance's since P1 ("Instance profiles",
+decided 2026-11-26): `Hostname` and `Port` in its section of `instances.ini`, over its server profile's
+(`launch::with_record_address`, `paths::instance_address`); `launch@<id>.ini` renders only the server
+config with that address (`service.rs` `launch_render`), so the convergence digest moves when the host
+or port moves and for nothing else in the section. `SetInstanceAddress(As)` writes both keys, an empty
+host removing `Hostname` (`service.rs` `set_instance_address`, checks: `NoInstance`, re-key, `Changed`,
+port range, control characters, `binding`, `component_port_taken`, `check_binding` with itself out,
+`port_taken_by_engine`), then `write_record`, answering `Affected`. The create (`create_named`) with no
+port named writes `Port = proposed_port(record, engine_ports(manager.ini))`, the lowest port of the
+range no section, no instance's config, the bff and the gateway hold (refused `no-free-port`, 503 at the
+bff), and no `Hostname` (the server profile's bind, `localhost` when unset:
+`server_cfg::hostname_or_default`). `set_engine_ports` moves no instance: "the range is read at the
+next create". The web UI: the instance page's Address section (`fe/src/InstanceAddress.tsx`, brief 26
+26.14) beside its instance profile section (IP6f), `PUT /api/instances/{id}/address`
+`{hostname, port}`; `pai instance address <INSTANCE> --host|--clear-host|--port` (`crates/cli/src/cli.rs`
+`InstanceAddress`). The shipped record's `default` section has `Hostname = localhost`, `Port = 23620`
+(`crates/core/defaults/instances.ini`).
+
+**(1) Where the checkbox's state lives.**
+
+| Option | Cost | Risk |
+| --- | --- | --- |
+| **A. A per-instance flag in the record (recommended)**: `DefaultAddress = true` in the instance's section, beside the `Hostname` and `Port` the manager wrote | One key the manager alone writes; launch, `binding`, the gateway and every reader of the address unchanged, since the record still holds the real `Hostname` and `Port` | A hand edit can set the flag over an address that is not the default: handled by reading the flag as ticked only when the address agrees (below) |
+| B. An instance profile key (`DefaultAddress = true` in `[<p>]` of `instance-profiles.ini`): every instance running the profile takes the default | One key in the pool | The port still has to be drawn and kept per instance (several instances share a profile, P1), so the record carries it anyway and the profile key is a second switch over it; a profile switch (`SetInstanceProfile`, `SetInstanceProfileServer`) then moves addresses, which IA1 and IA2 just made judge only the host; one instance on an explicit address forces a profile of its own |
+| C. No flag: "ticked" read as a section with no `Hostname` and no `Port` | No new key | That shape already means "the server profile's bind" (IP migration leftovers, hand edits, IA1), and a port nobody keeps cannot be a stable address |
+
+A meets "in the instance profile" as the user sees it: the checkbox sits in the instance page's Address
+section, the section the page shows with the instance profile it runs (IP6f); the instance profile pool
+pages gain nothing. If the user meant a profile-wide policy (B), say so: it costs the profile switch
+rules a second look and leaves the per-instance port where A puts it.
+
+**(2) The rule (A).**
+- **Ticked means the manager chose the address.** A tick writes three keys of the section: `Hostname =
+  127.0.0.1`, `Port = <port>` and `DefaultAddress = true`. The literal, not `localhost`: `localhost`
+  depends on the resolver and may name `::1` before `127.0.0.1` (RFC 6761 section 6.3 makes it loopback
+  without fixing the family, https://www.rfc-editor.org/rfc/rfc6761#section-6.3), and the bff and gateway
+  defaults are already 127.0.0.1.
+- **When the port is drawn: when ticked and at a create, then kept.** The port is the instance's
+  current one when that port is inside the range and no other instance, the bff or the gateway holds it
+  (a tick of an instance already on a pool port changes only the host); else the lowest free port of the
+  range, `proposed_port` with the instance's own section left out of the held list. Never at a start:
+  systemd and the SCM start enabled instances at boot without asking the manager, `run-instance` reads
+  the record and takes no lock, the gateway and every client read the record's port, and a port that
+  moved at each start would break saved URLs and move the launch digest every boot.
+- **Pool exhausted at a tick:** `no-free-port` with the range, nothing written, the box stays unticked
+  (503 at the bff, as the create). A range that cannot be read: `engine-ports-invalid` or `Io`, nothing
+  written.
+- **A kept port taken later** by another instance, the bff or the gateway: not reachable through the
+  verbs (`port_taken_by_engine` at every address write and create; NS4 rule 4 keeps a component off an
+  instance's port). By a foreign process: llama-server fails to bind at its start, the unit fails, as
+  with an explicit port today (P1's accepted limit: the record is judged, not live sockets). No re-draw
+  on its own; the way out is to untick and type a port.
+- **A range that moves** (`node.engine-ports`) leaves every kept port where it is, as today. The row
+  reads ticked only while the address agrees (next point), so an instance whose port the new range
+  leaves outside reads unticked, its port shown; ticking it again draws in the new range.
+- **What the row says.** `address_default` is true only when the section has `DefaultAddress = true`
+  AND `Hostname` is `127.0.0.1` AND `Port` lies in the current range: the box never claims a default the
+  record does not hold, and a hand edit fails to the explicit reading, which is what runs.
+- **Unticking is an explicit address write.** `SetInstanceAddress` also removes `DefaultAddress`; the
+  page fills the two fields with the kept values, so an untick that changes nothing moves no byte of the
+  launch and asks no restart. Ticking back re-draws by the rule above, which keeps the port when it is
+  still a free pool port.
+
+**(3) After the upgrade.** No migration: a section without `DefaultAddress` is unticked and runs its
+`Hostname` and `Port` as today. The shipped `default` (`localhost:23620`) reads unticked; one tick moves
+it to 127.0.0.1 and keeps 23620 (in the default range 23620-23699). A create through the web UI or `pai`
+that names no address is ticked (decision 2, recommended): it already draws the port, so the change is
+`Hostname = 127.0.0.1` written in place of the server profile's bind. A create that names a host or a
+port stays explicit.
+
+**(4) Verbs, routes, commands.**
+- **Manager.** New `SetInstanceAddressDefault(instance, revision)` and its `As` form, answering
+  `Affected`, guarded as `set_instance_address` (principal gate, `configure`, the `writing` lock, one
+  `record_action`): `NoInstance`, re-key, `Changed`, the port by the rule above (`engine-ports-invalid`,
+  `no-free-port`), `binding` of 127.0.0.1 plus the port, `component_port_taken`, `check_binding` with
+  itself out, `port_taken_by_engine`; then the three keys and `write_record`. A new verb, not a field on
+  `SetInstanceAddress`: the pipe parser ignores unknown JSON fields, so an older manager would run a
+  ticked write as an explicit one. `SetInstanceAddress` removes `DefaultAddress` in the same write. The
+  create with no host and no port writes the three keys. The `Instances` row appends `address_default`
+  (bus: a `b` at the row's end; pipe: a field, absent read false).
+- **Protocol.** Both are protocol changes (a new method, a longer bus row). Fold them into the unshipped
+  PROTOCOL 10 if no release is cut first (2.99.4 was tagged 2026-12-09, before NS7b made it 10; the
+  `SetNodeSettingAs` precedent folded into an unshipped 9); else 11. `pai_core::client` gains the method
+  on the trait and both transports, `pai-app`'s `Backend` a passthrough.
+- **bff.** `PUT /api/instances/{id}/address` takes a second body, `{"default": true}`, mapped to the new
+  verb with the record text as the revision, as today; `{hostname, port}` is unchanged; a body mixing
+  them, or `"default": false`, is 400 `address-malformed` (an untick is a `{hostname, port}` body). The
+  200 answers `{running, notConverged, hostname, port}`, the last two read from the record after the
+  write on the same connect, so the page shows the drawn port without waiting for its poll. Refusals as
+  the route maps them today, plus 503 `no-free-port` and 422 `engine-ports-invalid` from the create's
+  mapping. `GET /api/instances` rows gain `addressDefault`.
+- **`pai`.** `pai instance address <INSTANCE> --default`, in conflict with `--host`, `--clear-host`,
+  `--port`, printing the address written; any of those three unticks.
+- **Restart effect.** As every address write: `write_record` re-renders, `launch@<id>.ini` moves only
+  when the host or the port does, a running instance whose launch moved is in `running`, its row
+  `pendingRestart` until it restarts. The manager restarts nothing. The flag alone moves no digest.
+
+**Trust boundaries.** Unchanged: the browser to the bff (session, `Host`, `Origin` and `Sec-Fetch-Site`
+guards), the bff to the manager as the signed-in `pai` member (`As`, `configure`), `pai` over D-Bus or
+the pipe with polkit or the token's group. The new verb takes no caller text into the file: the host
+and port are the manager's own. A `pai` member can already bind any address; ticking narrows the bind
+to loopback. Fails closed: an unreadable range or record refuses with nothing written; a flag the
+address contradicts reads unticked.
+
+**Not changed.** The drawn views (no component, account, port or route group changes); server profiles'
+`Hostname` and `Port`; the gateway (it reads the record's port).
+
+**Slices (each test first; Linux, the Windows code type-checked).**
+- **DA1** (manager, client). Done when, with the server profile id differing from the instance id:
+  `SetInstanceAddressDefault` on a section at `0.0.0.0:<a pool port>` writes `Hostname = 127.0.0.1`,
+  keeps the port, adds `DefaultAddress = true`, every other byte kept; on a section at a port outside
+  the range writes the lowest free port of the range, its own old port not counted as held; a full range
+  is `no-free-port` with the record bytes unchanged; a wrong revision is `Changed`; a running instance
+  whose port moved is in `running`, and a tick that moves neither host nor port answers none;
+  `SetInstanceAddress` removes the flag; the `Instances` row's `address_default` is true only for flag
+  plus 127.0.0.1 plus a port in the range (three negative cases); both transports carry the verb, its
+  `As` form and the row field.
+- **DA2** (manager). Done when a create naming no host and no port writes the three keys, and one naming
+  either writes neither `DefaultAddress` nor a host it was not given. (Only with decision 2 (a).)
+- **DA3** (bff, `pai`). Done when `{"default": true}` answers 200 with the drawn `hostname` and `port`, a
+  mixed body and `"default": false` are 400 `address-malformed` with the manager not called, a full range
+  is 503 `no-free-port`, the list rows carry `addressDefault`, and `pai instance address X --default`
+  sends the verb and refuses `--default` with `--port`.
+- **DA4** (web UI, after the designer's brief): the checkbox in the Address section, the fields
+  disabled showing the kept address while ticked, filled with it on untick.
+- **DA5** (docs): `crates/bff/README.md`, `fe/briefs/api-contract.md`, `crates/README.md` (the verb
+  and the record key).
+
+**Decisions for the user (answered 2026-12-10: (a) to all three).**
+1. Where the checkbox lives: (a) per instance, a flag in `instances.ini` shown in the instance page's
+   Address section; (b) a key of the instance profile that sets it for every instance running it.
+2. A new instance created with no address: (a) ticked (127.0.0.1 and a drawn port); (b) unticked, as
+   today (the server profile's host and a drawn port).
+3. A tick on an instance already on a free pool port: (a) keep its port, change only the host; (b)
+   always draw the lowest free port.
+
 ## Removing pai-config (user, 2026-11-26/27): accepted (user, 2026-11-27); built 2026-11-29, GR4 and GR5 waiting for the user's Windows and macOS CI runs
 
 The requirement (user, relayed 2026-11-26, narrowed 2026-11-27): the native GUI `pai-config` is
