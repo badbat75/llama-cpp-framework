@@ -1806,7 +1806,7 @@ fn a_field_the_manager_does_not_know_is_still_ignored() {
         replies,
         vec![
             json!({"ok": "active"}),
-            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 9}}),
+            json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 10}}),
             error("InvalidId", "InvalidId"),
             error("BadFileName", "BadFileName"),
         ]
@@ -1869,7 +1869,7 @@ fn version_answers_the_framework_version_and_the_protocol() {
                 json!({"method": "Status", "id": "default"}),
             ]),
         );
-        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 9}});
+        let version = json!({"ok": {"version": env!("CARGO_PKG_VERSION"), "protocol": 10}});
         assert!(result.is_ok(), "{caller:?}: {result:?}");
         assert_eq!(
             replies,
@@ -1945,7 +1945,7 @@ fn an_acting_client_round_trips_over_a_socket_pair() {
         client.version(),
         Ok(Some(ManagerVersion {
             version: env!("CARGO_PKG_VERSION").to_string(),
-            protocol: 9,
+            protocol: 10,
         })),
         "the version this manager answers"
     );
@@ -3070,12 +3070,13 @@ fn cm8_1_instance_row_carries_no_warning_key() {
 
 /// LM3: the wire of the node read changed (the memory fields of the GPU rows
 /// and the reply's read moment), so the protocol was 8. NS4 adds
-/// `SetNodeSetting`, so the protocol is 9: a client of 8 reads this manager as
-/// one of another protocol, the `Version` answer and the D-Bus `Version` both
+/// `SetNodeSetting`, so the protocol was 9. NS7b adds `SetGatewayEnabled` and
+/// `SetGatewayEnabledAs`, so the protocol is 10: a client of 9 reads this manager
+/// as one of another protocol, the `Version` answer and the D-Bus `Version` both
 /// carry this constant.
 #[test]
-fn the_protocol_is_nine_with_the_node_setting_write() {
-    assert_eq!(super::PROTOCOL, 9);
+fn the_protocol_is_ten_with_the_gateway_switch() {
+    assert_eq!(super::PROTOCOL, 10);
 }
 
 /// NS4b: `SetNodeSettingAs` is answered only to the bff's account: from any other
@@ -3116,4 +3117,85 @@ fn ns4b_set_node_setting_as_is_the_bffs_and_names_a_principal() {
     );
     assert!(result.is_err(), "a bad request ends the stream: {result:?}");
     assert_bad_request(&replies[0], "SetNodeSettingAs with no principal");
+}
+
+// ── NS7b: the gateway switch over the pipe ───────────────────────────
+
+/// NS7b: `SetGatewayEnabledAs` is answered only to the bff's account: from any
+/// other caller the principal gate refuses before the action is asked, and a frame
+/// with no principal is a bad request.
+#[test]
+fn ns7b_set_gateway_enabled_as_is_the_bffs_and_names_a_principal() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({
+            "method": "SetGatewayEnabledAs",
+            "principal": "alice",
+            "on": true
+        })]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized")],
+        "a caller that is not the bff vouches for nobody"
+    );
+    assert_eq!(asked(&c), vec![], "the action was never asked");
+    assert_eq!(calls(&c), vec![]);
+
+    let (result, replies) = serve(
+        &core(true),
+        bff(),
+        requests(&[json!({"method": "SetGatewayEnabledAs", "on": true})]),
+    );
+    assert!(result.is_err(), "a bad request ends the stream: {result:?}");
+    assert_bad_request(&replies[0], "SetGatewayEnabledAs with no principal");
+}
+
+/// NS7b: `on` is a JSON boolean, for both forms: anything else is a bad request
+/// and nothing is changed.
+#[test]
+fn ns7b_a_malformed_set_gateway_enabled_is_a_bad_request() {
+    let frames = [
+        json!({"method": "SetGatewayEnabled", "on": "true"}),
+        json!({"method": "SetGatewayEnabled", "on": 1}),
+        json!({"method": "SetGatewayEnabled"}),
+        json!({"method": "SetGatewayEnabledAs", "principal": "alice", "on": null}),
+    ];
+    for frame in frames {
+        let c = core(true);
+        let (_, replies) = serve(&c, bff(), requests(std::slice::from_ref(&frame)));
+        assert_bad_request(&replies[0], &frame.to_string());
+        assert_eq!(calls(&c), vec![], "{frame}: nothing was changed");
+    }
+}
+
+/// NS7b: the plain `SetGatewayEnabled` (`pai`'s own form) asks configure, and a
+/// refused caller changes nothing.
+#[test]
+fn ns7b_set_gateway_enabled_plain_asks_configure_and_a_refused_caller_changes_nothing() {
+    let c = core(false);
+    let (_, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "SetGatewayEnabled", "on": true})]),
+    );
+    assert_eq!(replies, vec![error("NotAuthorized", "NotAuthorized")]);
+    assert_eq!(calls(&c), vec![], "a refused caller changes nothing");
+}
+
+/// NS7b: a caller that may configure gets the plain switch's answer `ok`, with
+/// no value.
+#[test]
+fn ns7b_set_gateway_enabled_plain_for_a_configure_right_answers_ok() {
+    let c = core(true);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({"method": "SetGatewayEnabled", "on": false})]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(replies, vec![json!({"ok": null})], "{replies:?}");
 }

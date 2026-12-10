@@ -499,6 +499,16 @@ impl Backend {
         }
     }
 
+    /// NS7b: switch the gateway's unit on and off through the manager's
+    /// `SetGatewayEnabled`. `Direct` has no manager, so it answers that none
+    /// is there.
+    pub fn set_gateway_enabled(&self, on: bool) -> Result<(), ClientError> {
+        match self {
+            Backend::Direct => Err(ClientError::Unavailable),
+            Backend::Manager(m) => m.client()?.set_gateway_enabled(on),
+        }
+    }
+
     /// The model profile verbs a caller asks of the manager (ARCHITECTURE.md
     /// "Instance profiles", IP7c). `Direct` has no manager and no instance
     /// profile pool, only the per-user files `model_profiles::save` writes, so

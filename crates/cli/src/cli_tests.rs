@@ -5304,6 +5304,17 @@ impl pai_core::client::ManagerClient for NodeSettingsFake {
             None => Ok(()),
         }
     }
+    /// NS7b: the switch is recorded, and refused when `refuse` is set.
+    fn set_gateway_enabled(&self, on: bool) -> Result<(), pai_core::client::ClientError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("set_gateway_enabled|{on}"));
+        match &self.refuse {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
     // The rest of the trait is not the node settings' business: unreachable here.
     fn list_instances(&self) -> Result<Vec<String>, pai_core::client::ClientError> {
         Err(pai_core::client::ClientError::Unavailable)
@@ -5644,5 +5655,109 @@ fn ns5c_pai_node_set_web_listen_empty_on_the_install_line_prints_no_restart_noti
     assert!(
         !stdout.contains(&notice),
         "NS5c: an empty value that is the install line prints no notice; child stdout:\n{stdout}"
+    );
+}
+
+// ── NS7b: `pai gateway on|off` through the manager's switch. Parse pins first.
+
+/// NS7b: `pai gateway on` switches the gateway on through `set_gateway_enabled`
+/// with `true`, and `off` with `false`.
+#[test]
+fn ns7b_pai_gateway_on_and_off_switch_through_the_manager() {
+    let fake = NodeSettingsFake::new(ns4b_reply());
+    let calls = fake.calls.clone();
+    ns4b_run(fake, &["gateway", "on"]).expect("NS7b: the switch on answers ok");
+    let fake = NodeSettingsFake::new(ns4b_reply());
+    let off_calls = fake.calls.clone();
+    ns4b_run(fake, &["gateway", "off"]).expect("NS7b: the switch off answers ok");
+    let sets = |c: &std::sync::Arc<std::sync::Mutex<Vec<String>>>| -> Vec<String> {
+        c.lock()
+            .unwrap()
+            .iter()
+            .filter(|call| call.starts_with("set_gateway_enabled"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(sets(&calls), vec!["set_gateway_enabled|true".to_string()]);
+    assert_eq!(
+        sets(&off_calls),
+        vec!["set_gateway_enabled|false".to_string()]
+    );
+}
+
+/// NS7b: `pai gateway` with no word, or a word that is neither `on` nor `off`, is
+/// refused before the manager is asked (`run_gateway` checks the word, clap does not).
+#[test]
+fn ns7b_pai_gateway_with_no_on_or_off_is_refused_before_the_manager_is_asked() {
+    for args in [&["gateway"][..], &["gateway", "maybe"][..]] {
+        let fake = NodeSettingsFake::new(ns4b_reply());
+        let calls = fake.calls.clone();
+        assert!(ns4b_run(fake, args).is_err(), "NS7b: {args:?} is refused");
+        assert!(
+            calls.lock().unwrap().is_empty(),
+            "NS7b: {args:?}: {:?}",
+            calls.lock().unwrap()
+        );
+    }
+}
+
+/// NS7b: a refused switch fails the command with the cli.toml text of its key, not
+/// the bare key.
+#[test]
+fn ns7b_pai_gateway_refusal_prints_its_text_not_the_key() {
+    let mut fake = NodeSettingsFake::new(ns4b_reply());
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "gateway-not-installed",
+            values: vec![],
+        },
+    ));
+    let err = ns4b_run(fake, &["gateway", "on"]).expect_err("NS7b: a refused switch fails");
+    let text = format!("{err:#}");
+    let expected = strings::t("gateway-not-installed");
+    assert!(
+        expected != "gateway-not-installed",
+        "NS7b: the key is in cli.toml"
+    );
+    assert!(
+        text.contains(&expected),
+        "NS7b: the refusal's text: {text:?}"
+    );
+    assert!(
+        !text.contains("gateway-not-installed"),
+        "NS7b: not the bare key: {text:?}"
+    );
+}
+
+/// NS7b: `pai gateway on` prints the state the gateway is in after the switch: the
+/// child process runs this test with its stdout kept.
+#[test]
+fn ns7b_pai_gateway_on_prints_the_state_after_the_switch() {
+    const PATH: &str = "cli::tests::ns7b_pai_gateway_on_prints_the_state_after_the_switch";
+    const MARKER: &str = "PAI_NS7B_CHILD";
+    if std::env::var(MARKER).is_ok_and(|m| m == PATH) {
+        let mut reply = ns4b_reply();
+        reply.gateway = pai_core::client::GatewayUnit {
+            installed: true,
+            enabled: true,
+            state: "active".into(),
+        };
+        ns4b_run(NodeSettingsFake::new(reply), &["gateway", "on"])
+            .expect("NS7b: the switch answers");
+        return;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", PATH, "--nocapture"])
+        .env(MARKER, PATH)
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child did not run exactly one passing test:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("active"),
+        "NS7b: the state after the switch is printed: {stdout}"
     );
 }

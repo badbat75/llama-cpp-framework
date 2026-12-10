@@ -32,6 +32,13 @@
 //! `web.listen` that moves the address answers 200 `{"url"}`, the link of the
 //! new address ([`moved_url`], NS5c, `ARCHITECTURE.md` "NS5 as designed on what
 //! NS4 built", decision 4).
+//!
+//! `PUT /api/gateway/enabled` `{"enabled": <bool>}` (NS7b,
+//! `fe/briefs/58-gateway-switch.md` section 4): the gateway's unit switched on
+//! and off as the signed-in user, through the manager's `SetGatewayEnabledAs`,
+//! and the gateway answered as the manager holds it after the call: 200
+//! `{"installed", "enabled", "state"}`, a start that failed the unit's `failed`
+//! inside the 200.
 
 use crate::model_profiles::not_administrator;
 use crate::origin::body_refusal;
@@ -166,7 +173,8 @@ fn gpu_row(gpu: &pai_core::vulkan::NodeGpu) -> serde_json::Value {
 /// `GET /api/node/devices`, gated by `sessions` and asking the device list of
 /// the manager as the signed-in user. The settings read `GET /api/settings`
 /// and the write `PUT /api/settings/{setting}` (NS4b), the write under the
-/// manager's write limit among them.
+/// manager's write limit among them, and the gateway switch
+/// `PUT /api/gateway/enabled` (NS7b), under the same limit.
 pub(crate) fn routes(
     connect: Connect,
     timeout: std::time::Duration,
@@ -210,6 +218,18 @@ pub(crate) fn routes(
             )
         }
     };
+    let gateway_enabled = {
+        let (connect, sessions) = (connect.clone(), sessions.clone());
+        move |headers: HeaderMap, body: Result<Bytes, BytesRejection>| {
+            gateway_enabled_write(
+                connect.clone(),
+                write_timeout,
+                sessions.clone(),
+                headers,
+                body,
+            )
+        }
+    };
     axum::Router::new()
         .route(
             "/api/node",
@@ -226,6 +246,7 @@ pub(crate) fn routes(
             "/api/settings/{setting}",
             axum::routing::put(settings_write),
         )
+        .route("/api/gateway/enabled", axum::routing::put(gateway_enabled))
 }
 
 /// The answer to `GET /api/settings`: 401 `session-required` with no live
@@ -482,6 +503,117 @@ fn settings_failure(
         ClientError::NotAuthorized => not_administrator(sessions, session),
         ClientError::Service(message) => {
             crate::manager_errors::service_failed("node setting write", &message)
+        }
+        other => crate::manager_errors::manager_failure(other, write_asked),
+    }
+}
+
+/// `PUT /api/gateway/enabled` `{"enabled": <bool>}` (NS7b,
+/// `fe/briefs/58-gateway-switch.md` section 4): the gateway's unit switched on
+/// and off as the signed-in user, through the manager's `SetGatewayEnabledAs`,
+/// and the gateway answered as the manager holds it after the call: 200
+/// `{"installed", "enabled", "state"}`, the read-back of the write through the
+/// same connect, so a start that failed answers 200 with the unit's `failed`,
+/// not an error. The session gates the write and is its principal
+/// (`connect(Some(user))`); a body that is not `{"enabled": <bool>}` is 400
+/// `settings-malformed` and the manager is not asked; the session check runs
+/// first, so with no session such a body is 401. The write runs under the
+/// write's limit, as [`settings_write`]'s does ([`gateway_failure`]).
+async fn gateway_enabled_write(
+    connect: Connect,
+    write_timeout: std::time::Duration,
+    sessions: Arc<Sessions>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response<Body> {
+    let Some((session, identity)) = sessions.current(&headers) else {
+        return session::error(StatusCode::UNAUTHORIZED, "session-required", &[]);
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return body_refusal(&rejection, "settings-malformed"),
+    };
+    let Some(enabled) = gateway_enabled_flag(&headers, &body) else {
+        return session::error(StatusCode::BAD_REQUEST, "settings-malformed", &[]);
+    };
+    let user = identity.user;
+    let state = Arc::new(WriteState::new());
+    let mine = state.clone();
+    let ask = tokio::task::spawn_blocking(
+        move || -> Result<pai_core::client::GatewayUnit, ClientError> {
+            let client = connect(Some(user.as_str()))?;
+            // Lost, the handler ran out of time and answered, so this switch is
+            // over and the manager is asked nothing more; the value returned is
+            // never read, as [`crate::server::save`]'s is not.
+            if !mine.may_write() {
+                return Ok(pai_core::client::GatewayUnit {
+                    installed: false,
+                    enabled: false,
+                    state: String::new(),
+                });
+            }
+            client.set_gateway_enabled(enabled)?;
+            // The write landed: what follows is the read-back the 200 answers, and
+            // a limit that runs out there finds the switch done.
+            mine.landed();
+            let reply = client.node_settings()?;
+            Ok(reply.gateway)
+        },
+    );
+    match tokio::time::timeout(write_timeout, ask).await {
+        Ok(Ok(Ok(gateway))) => axum::Json(json!({
+            "installed": gateway.installed,
+            "enabled": gateway.enabled,
+            "state": gateway.state,
+        }))
+        .into_response(),
+        Ok(Ok(Err(failure))) => gateway_failure(&sessions, &session, failure, state.sent()),
+        // The route's 200 is the read-back's answer, so a limit that runs out
+        // cannot build it: every answer of the limit is the 503/504 pair the
+        // write's limit answers, and the page re-reads the state as every 504
+        // does ([`timeout_answer`], `fe/briefs/58-gateway-switch.md` GS.8).
+        Err(_) => timeout_answer(
+            state.timed_out(),
+            session::error(StatusCode::GATEWAY_TIMEOUT, "client-timeout", &[]),
+        ),
+        Ok(Err(_)) => session::error(StatusCode::BAD_GATEWAY, "client-other", &[]),
+    }
+}
+
+/// The `{"enabled": <bool>}` flag of a JSON body, or None: a body of any other
+/// shape (the key missing, a value that is no boolean, a document that is not
+/// an object, no JSON) is None.
+fn gateway_enabled_flag(headers: &HeaderMap, body: &[u8]) -> Option<bool> {
+    let doc = session::json_body(headers, body)?;
+    doc.get("enabled")?.as_bool()
+}
+
+/// The answer to a gateway switch that failed (NS7b, brief 58 section 4): the
+/// manager's `gateway-not-installed` refusal is 422 with its key and args, and
+/// the session of the writer lives on (a refusal of the unit is no refusal of
+/// the user); the service manager's refusal is 502 `client-service-failed`,
+/// its message out of the body; the manager refusing the signed-in user is 403
+/// `session-not-administrator` and the session ends; the rest the manager's
+/// failures ([`crate::manager_errors::manager_failure`], `write_asked` the
+/// shared state's word that the write was sent).
+fn gateway_failure(
+    sessions: &Arc<Sessions>,
+    session: &str,
+    failure: ClientError,
+    write_asked: bool,
+) -> Response<Body> {
+    match failure {
+        ClientError::Invalid(refusal) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            axum::Json(json!({
+                "key": refusal.key,
+                "args": refusal.values,
+            })),
+        )
+            .into_response(),
+        ClientError::NotAuthorized => not_administrator(sessions, session),
+        ClientError::Service(message) => {
+            crate::manager_errors::service_failed("gateway switch", &message)
         }
         other => crate::manager_errors::manager_failure(other, write_asked),
     }

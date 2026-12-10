@@ -409,11 +409,16 @@ impl crate::manager::service::ComponentControl for ScmComponents {
         }
     }
 
-    /// `None` for a service the SCM does not have.
+    /// `None` for a service the SCM does not have. The gateway has no Windows
+    /// service yet (GW8), so it reads not-found whatever the SCM holds and the
+    /// gateway's switch ends at `gateway-not-installed`.
     fn state(
         &self,
         component: crate::manager::service::Component,
     ) -> Result<Option<UnitState>, ServiceError> {
+        if matches!(component, crate::manager::service::Component::Gateway) {
+            return Ok(None);
+        }
         let name = component_service(component);
         let queried = open_scm(SC_MANAGER_CONNECT)
             .and_then(|scm| open_service(&scm, name, SERVICE_QUERY_STATUS))
@@ -451,6 +456,28 @@ impl crate::manager::service::ComponentControl for ScmComponents {
         _: bool,
     ) -> Result<(), ServiceError> {
         Err(ServiceError("not implemented".into()))
+    }
+
+    // NS7a: the gateway's switch steps. The gateway has no Windows service yet
+    // (GW8), so `state` answers not-found for it and `set_gateway_enabled`
+    // ends at `gateway-not-installed` before any step runs; these never do.
+    fn reset_failed(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("the gateway has no Windows service".into()))
+    }
+    fn enable(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("the gateway has no Windows service".into()))
+    }
+    fn disable(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("the gateway has no Windows service".into()))
+    }
+    fn start(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("the gateway has no Windows service".into()))
+    }
+    fn stop(&self, _: crate::manager::service::Component) -> Result<(), ServiceError> {
+        Err(ServiceError("the gateway has no Windows service".into()))
+    }
+    fn reload(&self) -> Result<(), ServiceError> {
+        Err(ServiceError("the gateway has no Windows service".into()))
     }
 }
 

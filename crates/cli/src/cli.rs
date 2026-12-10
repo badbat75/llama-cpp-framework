@@ -51,6 +51,12 @@ pub enum Command {
     /// The gateway's API keys: create, list and delete them.
     #[command(subcommand)]
     Key(KeyCmd),
+    /// The gateway's own switch: `on` starts it now and at every boot, `off`
+    /// stops it and keeps it stopped.
+    Gateway {
+        /// `on` or `off`.
+        on_off: Option<String>,
+    },
     /// The framework's own settings of this node: shown and written.
     #[command(subcommand)]
     Node(NodeCmd),
@@ -855,6 +861,7 @@ fn run_command(command: Command) -> Result<()> {
         Command::Bench(c) => run_bench(c),
         Command::Config(c) => run_config(c),
         Command::Key(c) => run_key(c),
+        Command::Gateway { on_off } => run_gateway(on_off),
         Command::Node(c) => run_node(c),
         Command::Web => crate::web::run_web(),
     }
@@ -894,6 +901,28 @@ fn run_key(c: KeyCmd) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// The `gateway` verb (NS7b): the gateway's on/off switch through the
+/// manager's `SetGatewayEnabled`, the new state printed once after it, read
+/// back through the same manager. A word that is neither `on` nor `off` is
+/// refused before the manager is asked; a refusal of the manager (the gateway
+/// not installed, a caller without the right) is the command's error, with the
+/// cli.toml text of the key ([`refused`]).
+fn run_gateway(on_off: Option<String>) -> Result<()> {
+    let on = match on_off.as_deref() {
+        Some("on") => true,
+        Some("off") => false,
+        _ => bail!("{}", strings::t("gateway-needs-on-or-off")),
+    };
+    let b = server_control::backend();
+    b.set_gateway_enabled(on).map_err(refused)?;
+    let reply = b.node_settings().map_err(refused)?;
+    println!(
+        "{}",
+        strings::fill("gateway-switch-state", &[&reply.gateway.state])
+    );
+    Ok(())
 }
 
 /// The `node` verbs (NS4b): the framework's own settings, the manager's.

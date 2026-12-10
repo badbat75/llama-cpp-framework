@@ -56,8 +56,9 @@ pub use pai_core::client::pipe::BAD_REQUEST;
 /// and the reply's `memory_read_at` (ARCHITECTURE.md "Live GPU memory on the
 /// node page"); 9 carries the NS4 change, `SetNodeSetting`, the write of one
 /// of the framework's own settings (ARCHITECTURE.md "Settings for PAI's own
-/// components").
-pub const PROTOCOL: u32 = 9;
+/// components"); 10 carries the NS7b change, `SetGatewayEnabled`, the
+/// gateway's unit switched on and off, each with its `As` form.
+pub const PROTOCOL: u32 = 10;
 
 /// The suffix of the `As` form of a guarded method, the one that carries a
 /// `principal`.
@@ -213,6 +214,10 @@ enum Request {
     /// (NS4), `expected` the value the caller read. The `As` form (NS4b)
     /// carries the principal the bff vouches for.
     SetNodeSetting(String, String, String, Option<Principal>),
+    /// `on`: the gateway's unit switched on and off (NS7b,
+    /// ARCHITECTURE.md "SetGatewayEnabled"). The `As` form carries the
+    /// principal the bff vouches for.
+    SetGatewayEnabled(bool, Option<Principal>),
     /// `name`: creates a gateway key, answered once with its text (GW2b).
     CreateApiKey(String, Option<Principal>),
     /// Every gateway key's id, name, creator and creation time, never its hash.
@@ -678,6 +683,12 @@ impl Request {
                 arg("expected")?,
                 principal().map(Some)?,
             ),
+            // The gateway's switch (NS7b): `on` is a JSON boolean, for both
+            // forms; any other value is no request.
+            "SetGatewayEnabled" => Request::SetGatewayEnabled(v.get("on")?.as_bool()?, None),
+            "SetGatewayEnabledAs" => {
+                Request::SetGatewayEnabled(v.get("on")?.as_bool()?, principal().map(Some)?)
+            }
             // The gateway keys (GW2b): guarded by `configure` on both forms.
             "CreateApiKey" => Request::CreateApiKey(arg("name")?, None),
             "CreateApiKeyAs" => Request::CreateApiKey(arg("name")?, principal().map(Some)?),
@@ -1333,6 +1344,11 @@ where
         // (NS4b) the bff sends for a signed-in user.
         Request::SetNodeSetting(key, value, expected, principal) => requester(caller, principal)
             .and_then(|who| manager.set_node_setting(&who, &key, &value, &expected))
+            .map(|()| Value::Null),
+        // The gateway's switch (NS7b): the caller's own call, or the `As` form
+        // the bff sends for a signed-in user.
+        Request::SetGatewayEnabled(on, principal) => requester(caller, principal)
+            .and_then(|who| manager.set_gateway_enabled(&who, on))
             .map(|()| Value::Null),
         // The gateway keys (GW2b): the create answers the key text once, the list
         // its rows without the hash, the delete nothing.

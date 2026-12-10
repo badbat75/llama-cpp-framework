@@ -1281,7 +1281,7 @@ fn the_dbus_client_reads_the_managers_version() {
             version: env!("CARGO_PKG_VERSION").to_string(),
             // IP4b 3: the row grew `instanceProfile` and `hostname` and
             // `CreateInstance` answers the port, so the protocol is the one the manager's PROTOCOL names.
-            protocol: 9,
+            protocol: 10,
         })),
         "the version this manager answers"
     );
@@ -5935,5 +5935,55 @@ pub(crate) fn ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized() {
         std::fs::read_to_string(&gateway).expect("read gateway.ini"),
         seeded,
         "NS4b: nothing written"
+    );
+}
+
+/// NS7b: the bus client switches the gateway as the `As` form for a `pai` member
+/// (the bff's account vouches for the principal): the bus answers ok.
+#[cfg(target_os = "linux")]
+pub(crate) fn ns7b_the_dbus_client_as_form_switches_the_gateway_for_a_member() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let gateway = crate::paths::system_config_dir().join("gateway.ini");
+    std::fs::write(&gateway, "[Gateway]\nListen = 127.0.0.1:23600\n").expect("seed gateway.ini");
+    let c = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(false).bff(&Caller(":1.9".into())),
+            FakeResolver::lan(),
+        )
+        .with_group(crate::manager::service::fakes::FakeGroup::new())
+        .with_passwords(crate::manager::service::fakes::FakePasswords::new()),
+    );
+    let (_server, client) = connect(&c, Some(":1.9"));
+    let client = Arc::new(client);
+    let answer = on("switch the gateway as a member", &client, move |c| {
+        c.acting_for("alice").set_gateway_enabled(true)
+    });
+    assert_eq!(
+        answer,
+        Ok(()),
+        "NS7b: the bus answers the bff's switch as ok"
+    );
+}
+
+/// NS7b: the same `acting_for` switch from a bus name that is not the bff's is
+/// `NotAuthorized` on the bus.
+#[cfg(target_os = "linux")]
+pub(crate) fn ns7b_the_dbus_gateway_switch_from_a_desktop_is_not_authorized() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    std::fs::create_dir_all(crate::paths::system_config_dir()).expect("system config dir");
+    let (c, _) = auth_core(":1.9", crate::manager::service::fakes::FakePasswords::new());
+    let (_server, client) = connect(&c, Some(":1.42"));
+    let client = Arc::new(client);
+    let answer = on("switch the gateway from a desktop", &client, move |c| {
+        c.acting_for("alice").set_gateway_enabled(false)
+    });
+    assert_eq!(
+        answer,
+        Err(pai_core::client::ClientError::NotAuthorized),
+        "NS7b: a caller that is not the bff vouches for nobody"
     );
 }

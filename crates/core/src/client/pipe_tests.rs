@@ -2991,3 +2991,43 @@ fn a_row_with_a_memory_and_a_reason_is_refused() {
         "both the reading and the reason: the shape of no manager"
     );
 }
+
+// ── NS7b: the gateway switch over the pipe ─────────────────────────
+
+/// NS7b: `set_gateway_enabled` is one plain frame, `on` beside the method, and the
+/// manager's `ok` is the success.
+#[test]
+fn ns7b_the_pipe_client_sends_set_gateway_enabled_as_one_frame() {
+    let (client, sent) = client_on(input(&[json!({"ok": null})]));
+    assert_eq!(client.set_gateway_enabled(true), Ok(()));
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "SetGatewayEnabled", "on": true})]
+    );
+}
+
+/// NS7b: an acting client switches the gateway as the `As` frame, the principal
+/// beside `on`.
+#[test]
+fn ns7b_the_acting_client_sends_set_gateway_enabled_as_one_frame() {
+    let (client, sent) = client_on(input(&[json!({"ok": null})]));
+    assert_eq!(
+        client.acting_for("alice").set_gateway_enabled(false),
+        Ok(())
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({"method": "SetGatewayEnabledAs", "principal": "alice", "on": false})]
+    );
+}
+
+/// NS7b: a refused switch (the gate's `NotAuthorized`) is the client's error, not
+/// a success.
+#[test]
+fn ns7b_a_refused_gateway_switch_is_not_authorized() {
+    let (client, _) = client_on(input(&[error_reply("NotAuthorized", "NotAuthorized")]));
+    assert_eq!(
+        client.set_gateway_enabled(true),
+        Err(ClientError::NotAuthorized)
+    );
+}

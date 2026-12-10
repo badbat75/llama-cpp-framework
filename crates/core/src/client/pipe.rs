@@ -1225,6 +1225,12 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
             _ => Err(key_delete_refused()),
         }
     }
+    fn set_gateway_enabled(&self, on: bool) -> Result<(), ClientError> {
+        // NS7b: one frame, the ok read leniently, and the `As` form when this
+        // client acts for a principal, as every guarded verb is.
+        self.call(self.guarded("SetGatewayEnabled", &[("on", json!(on))]))
+            .map(|_| ())
+    }
     fn model_info(&self, profile: &str) -> Result<ModelInfoReply, ClientError> {
         let v = self.call(self.guarded("ModelInfo", &[("profile", json!(profile))]))?;
         // Every field read strictly, like the other rows: a page that showed a

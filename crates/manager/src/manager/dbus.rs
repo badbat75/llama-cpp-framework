@@ -1192,6 +1192,30 @@ where
             .await?)
     }
 
+    /// `SetGatewayEnabled`: the gateway's unit switched on and off, `(b)`:
+    /// on starts it now and at every boot, off stops it and keeps it stopped
+    /// (NS7b, ARCHITECTURE.md "SetGatewayEnabled").
+    async fn set_gateway_enabled(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        on: bool,
+    ) -> Result<(), Error> {
+        let who = requester_of(&header)?;
+        Ok(self.core(move |m| m.set_gateway_enabled(&who, on)).await?)
+    }
+
+    /// `SetGatewayEnabled` for `principal`, the principal first (`sb`): the
+    /// bff's account vouching for a signed-in user (NS7b).
+    async fn set_gateway_enabled_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        on: bool,
+    ) -> Result<(), Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(self.core(move |m| m.set_gateway_enabled(&who, on)).await?)
+    }
+
     /// `DeleteApiKey`: removes the gateway key of `id`, `(s)` (GW2b).
     async fn delete_api_key(
         &self,
@@ -2360,6 +2384,46 @@ impl SystemdService {
         Ok(state == "enabled")
     }
 
+    /// NS7a: `ResetFailedUnit` on `unit`, the failed state cleared so a unit
+    /// that failed can start again (`systemctl reset-failed`,
+    /// org.freedesktop.systemd1(5)).
+    fn reset_failed(&self, unit: &str) -> Result<(), ServiceError> {
+        self.manager()?
+            .call::<_, _, ()>("ResetFailedUnit", &(unit,))
+            .map_err(service_error)
+    }
+
+    /// NS7a: `EnableUnitFiles` on `unit`, runtime and force false, as
+    /// `systemctl enable` makes it; the manager is reloaded by the caller.
+    fn enable_unit(&self, unit: &str) -> Result<(), ServiceError> {
+        let units: &[&str] = &[unit];
+        self.manager()?
+            .call::<_, _, (bool, Vec<(String, String, String)>)>(
+                "EnableUnitFiles",
+                &(units, false, false),
+            )
+            .map(|_changes| ())
+            .map_err(service_error)
+    }
+
+    /// NS7a: `DisableUnitFiles` on `unit`, runtime false; the manager is
+    /// reloaded by the caller.
+    fn disable_unit(&self, unit: &str) -> Result<(), ServiceError> {
+        let units: &[&str] = &[unit];
+        self.manager()?
+            .call::<_, _, Vec<(String, String, String)>>("DisableUnitFiles", &(units, false))
+            .map(|_changes| ())
+            .map_err(service_error)
+    }
+
+    /// NS7a: `Reload`, the manager re-reads its unit files
+    /// (`systemctl daemon-reload`).
+    fn reload(&self) -> Result<(), ServiceError> {
+        self.manager()?
+            .call::<_, _, ()>("Reload", &())
+            .map_err(service_error)
+    }
+
     fn manager(&self) -> Result<Proxy<'_>, ServiceError> {
         Proxy::new(
             &self.conn,
@@ -2596,6 +2660,26 @@ impl super::service::ComponentControl for SystemdComponents {
     }
     fn set_enabled(&self, _: super::service::Component, _: bool) -> Result<(), ServiceError> {
         Err(ServiceError("not implemented".into()))
+    }
+    /// NS7a: the gateway's switch, one systemd call each (`set_gateway_enabled`
+    /// runs them in the order of ARCHITECTURE.md "SetGatewayEnabled").
+    fn reset_failed(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.reset_failed(&component_unit(c))
+    }
+    fn enable(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.enable_unit(&component_unit(c))
+    }
+    fn disable(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.disable_unit(&component_unit(c))
+    }
+    fn start(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.unit_job("StartUnit", &component_unit(c))
+    }
+    fn stop(&self, c: super::service::Component) -> Result<(), ServiceError> {
+        self.systemd.unit_job("StopUnit", &component_unit(c))
+    }
+    fn reload(&self) -> Result<(), ServiceError> {
+        self.systemd.reload()
     }
 }
 

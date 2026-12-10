@@ -1299,6 +1299,15 @@ impl ManagerClient for DbusClient {
         }
         .map(|_| ())
     }
+    fn set_gateway_enabled(&self, on: bool) -> Result<(), ClientError> {
+        // NS7b: `(b)`, and the `As` form when this client acts for a principal:
+        // the principal first, as every `As` verb.
+        match self.acting() {
+            Some(principal) => self.call("SetGatewayEnabledAs", &(principal, on)),
+            None => self.call("SetGatewayEnabled", &(on,)),
+        }
+        .map(|_| ())
+    }
     fn node_info(&self) -> Result<NodeInfoReply, ClientError> {
         // `(s name, s version, s kernel, s vulkan, a(sssssbssstt) gpus,
         // t memory_read_at)`: the three OS texts, the Vulkan word, the rows

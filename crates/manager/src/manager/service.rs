@@ -198,6 +198,27 @@ pub trait ComponentControl {
     fn state(&self, component: Component) -> Result<Option<UnitState>, ServiceError>;
     fn enabled(&self, component: Component) -> Result<bool, ServiceError>;
     fn set_enabled(&self, component: Component, on: bool) -> Result<(), ServiceError>;
+    /// NS7a: the steps `set_gateway_enabled` runs, one seam call each (the
+    /// manager's `reload` is not per component). The default answers "not
+    /// implemented"; each service manager overrides the steps it can.
+    fn reset_failed(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn enable(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn disable(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn start(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn stop(&self, _: Component) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
+    fn reload(&self) -> Result<(), ServiceError> {
+        Err(ServiceError("not implemented".into()))
+    }
 }
 
 /// No framework unit at all: the default until a service manager's own control is wired.
@@ -210,14 +231,37 @@ impl ComponentControl for NoComponents {
     fn try_restart(&self, _: Component) -> Result<(), ServiceError> {
         Err(ServiceError("no components".into()))
     }
+    /// NS7b: the unwired seam answers the gateway's unit as present and
+    /// inactive, and its steps do nothing: a manager whose service manager's
+    /// control is not wired (`Manager::new`'s default, what the transport
+    /// contract tests build) switches the gateway with no unit call, and the
+    /// switch answers ok. Every wired seam overrides every method.
     fn state(&self, _: Component) -> Result<Option<UnitState>, ServiceError> {
-        Ok(None)
+        Ok(Some(UnitState::Inactive))
     }
     fn enabled(&self, _: Component) -> Result<bool, ServiceError> {
         Ok(false)
     }
     fn set_enabled(&self, _: Component, _: bool) -> Result<(), ServiceError> {
         Err(ServiceError("no components".into()))
+    }
+    fn reset_failed(&self, _: Component) -> Result<(), ServiceError> {
+        Ok(())
+    }
+    fn enable(&self, _: Component) -> Result<(), ServiceError> {
+        Ok(())
+    }
+    fn disable(&self, _: Component) -> Result<(), ServiceError> {
+        Ok(())
+    }
+    fn start(&self, _: Component) -> Result<(), ServiceError> {
+        Ok(())
+    }
+    fn stop(&self, _: Component) -> Result<(), ServiceError> {
+        Ok(())
+    }
+    fn reload(&self) -> Result<(), ServiceError> {
+        Ok(())
     }
 }
 
@@ -1977,6 +2021,56 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     pub fn boot_enabled(&self, id: &str) -> Result<bool, ManagerError> {
         existing_id(id)?;
         self.service.boot_enabled(id).map_err(ManagerError::Service)
+    }
+
+    /// NS7a: switch the gateway's unit on and off (ARCHITECTURE.md
+    /// "SetGatewayEnabled"): the configure authorization first, a non-member
+    /// and the gateway's own account refused with nothing called, then the
+    /// unit's state, a unit the service manager does not have
+    /// (`not-found`) refused `gateway-not-installed` for both directions.
+    /// On: the failed state reset, the unit enabled, the manager reloaded,
+    /// the unit started; off: the unit stopped, disabled, the manager
+    /// reloaded. A failing step ends the sequence with the service
+    /// manager's error. Every call, done or refused, is one record of the
+    /// action log, never a value. The `writing` lock, taken as
+    /// [`Self::set_node_setting`] takes it, keeps an on and an off from
+    /// interleaving their steps.
+    pub fn set_gateway_enabled<W: AsRequester>(
+        &self,
+        who: &W,
+        on: bool,
+    ) -> Result<(), ManagerError> {
+        let who = who.as_requester();
+        let run = || -> Result<(), ManagerError> {
+            self.authorize_as(&who, Action::Configure)?;
+            let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+            if self
+                .components
+                .state(Component::Gateway)
+                .map_err(ManagerError::Service)?
+                .is_none()
+            {
+                return Err(ManagerError::Invalid(pai_core::checks::Refusal {
+                    key: "gateway-not-installed",
+                    values: vec![],
+                }));
+            }
+            let step = |answer: Result<(), ServiceError>| answer.map_err(ManagerError::Service);
+            if on {
+                step(self.components.reset_failed(Component::Gateway))?;
+                step(self.components.enable(Component::Gateway))?;
+                step(self.components.reload())?;
+                step(self.components.start(Component::Gateway))?;
+            } else {
+                step(self.components.stop(Component::Gateway))?;
+                step(self.components.disable(Component::Gateway))?;
+                step(self.components.reload())?;
+            }
+            Ok(())
+        };
+        let answer = run();
+        self.record_action("set_gateway_enabled", "gateway", Some(&who), &answer);
+        answer
     }
 
     /// NS4: writes one of the framework's own settings, `key` one of the

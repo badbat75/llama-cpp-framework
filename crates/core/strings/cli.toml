@@ -711,6 +711,13 @@ node-gateway-not-enabled = "not enabled"
 # (NS5c, ARCHITECTURE.md "NS5 as designed on what NS4 built", decision 6): the
 # service restarts at the address printed on the line after.
 node-set-restart = "The web UI restarts to listen there; open it at:"
+# The line `pai gateway on|off` prints after the switch (NS7b,
+# ARCHITECTURE.md "SetGatewayEnabled"): the state the manager holds for the
+# gateway's unit once the switch ran, {0} the state word the unit is in.
+gateway-switch-state = "gateway: {0}"
+# `pai gateway` with no word, or a word that is neither `on` nor `off` (NS7b,
+# ARCHITECTURE.md "SetGatewayEnabled"): the switch's word the command takes.
+gateway-needs-on-or-off = "pai gateway takes on or off"
 
 # The projector of a model profile (ARCHITECTURE.md "(11) The projector and the draft from
 # the main model's repo", (b)): the value is the refused `mmproj-url` or the `mmproj` beside

@@ -99,6 +99,8 @@ mod ns2_node_settings;
 // NS4: `SetNodeSetting` for `gateway.listen` and `node.engine-ports` (one isolated phase per test).
 mod ns4_set_node_setting;
 mod ns5a_web_listen;
+// NS7a: `SetGatewayEnabled`'s manager verb over the component seam (plain tests: no data root).
+mod ns7a_gateway_switch;
 // NS2b: the systemd `ComponentControl` and the production wiring.
 #[cfg(target_os = "linux")]
 mod ns2b_components;
@@ -3544,6 +3546,25 @@ fn ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized() {
     isolated(
         "tests::ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized",
         dbus_client::ns4b_the_dbus_as_form_from_a_desktop_is_not_authorized,
+    );
+}
+
+// NS7b (ARCHITECTURE.md step 13f): the gateway switch over the bus.
+#[cfg(target_os = "linux")]
+#[test]
+fn ns7b_the_dbus_client_as_form_switches_the_gateway_for_a_member() {
+    isolated(
+        "tests::ns7b_the_dbus_client_as_form_switches_the_gateway_for_a_member",
+        dbus_client::ns7b_the_dbus_client_as_form_switches_the_gateway_for_a_member,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ns7b_the_dbus_gateway_switch_from_a_desktop_is_not_authorized() {
+    isolated(
+        "tests::ns7b_the_dbus_gateway_switch_from_a_desktop_is_not_authorized",
+        dbus_client::ns7b_the_dbus_gateway_switch_from_a_desktop_is_not_authorized,
     );
 }
 

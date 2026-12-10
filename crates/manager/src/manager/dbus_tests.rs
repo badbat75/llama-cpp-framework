@@ -3975,6 +3975,24 @@ impl FakeSystemd {
             .push(format!("TryRestartUnit {name} {mode}"));
         Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
     }
+
+    /// NS7a: recorded for the gateway's `start`.
+    fn start_unit(&self, name: String, mode: String) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("StartUnit {name} {mode}"));
+        Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
+    }
+
+    /// NS7a: recorded for the gateway's `stop`.
+    fn stop_unit(&self, name: String, mode: String) -> zbus::fdo::Result<OwnedObjectPath> {
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("StopUnit {name} {mode}"));
+        Ok(OwnedObjectPath::try_from("/org/freedesktop/systemd1/job/1").unwrap())
+    }
 }
 
 /// A [`SystemdService`] over a peer-to-peer connection to a
@@ -4243,6 +4261,50 @@ fn a_component_restart_is_a_job_on_the_components_own_unit() {
                 "TryRestartUnit {}.service replace",
                 pai_core::gateway_cfg::SERVICE_NAME
             ),
+        ]
+    );
+}
+
+/// NS7a: the gateway's `on` steps are its own unit's calls, in order:
+/// `ResetFailedUnit`, `EnableUnitFiles` (runtime and force false, as
+/// `systemctl enable` makes it), `Reload`, then `StartUnit` in mode "replace".
+#[test]
+fn ns7a_8_the_gateways_on_steps_are_its_own_unit_calls_in_order() {
+    use super::super::service::{Component, ComponentControl};
+    let (_server, components, log) = components();
+    let unit = format!("{}.service", pai_core::gateway_cfg::SERVICE_NAME);
+    assert_eq!(components.reset_failed(Component::Gateway), Ok(()));
+    assert_eq!(components.enable(Component::Gateway), Ok(()));
+    assert_eq!(components.reload(), Ok(()));
+    assert_eq!(components.start(Component::Gateway), Ok(()));
+    assert_eq!(
+        logged(&log),
+        [
+            format!("ResetFailedUnit {unit}"),
+            format!(r#"EnableUnitFiles ["{unit}"] runtime=false force=false"#),
+            "Reload".to_string(),
+            format!("StartUnit {unit} replace"),
+        ]
+    );
+}
+
+/// NS7a: the gateway's `off` steps are its own unit's calls, in order:
+/// `StopUnit` in mode "replace", `DisableUnitFiles` (runtime false), then
+/// `Reload`.
+#[test]
+fn ns7a_9_the_gateways_off_steps_are_its_own_unit_calls_in_order() {
+    use super::super::service::{Component, ComponentControl};
+    let (_server, components, log) = components();
+    let unit = format!("{}.service", pai_core::gateway_cfg::SERVICE_NAME);
+    assert_eq!(components.stop(Component::Gateway), Ok(()));
+    assert_eq!(components.disable(Component::Gateway), Ok(()));
+    assert_eq!(components.reload(), Ok(()));
+    assert_eq!(
+        logged(&log),
+        [
+            format!("StopUnit {unit} replace"),
+            format!(r#"DisableUnitFiles ["{unit}"] runtime=false"#),
+            "Reload".to_string(),
         ]
     );
 }
@@ -4682,7 +4744,7 @@ fn version_answers_the_framework_version_and_the_protocol_over_dbus() {
         );
         assert_eq!(
             body::<(String, u32)>(&reply),
-            (env!("CARGO_PKG_VERSION").to_string(), 9),
+            (env!("CARGO_PKG_VERSION").to_string(), 10),
             "{sender:?}: the framework version and the protocol"
         );
         assert!(

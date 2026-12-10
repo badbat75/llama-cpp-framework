@@ -23245,3 +23245,142 @@ fn cm8_2_pool_global_section_gets_no_dedup_key() {
         "CM8 2: the pool's own `[*]` key stays: {text}"
     );
 }
+
+// ── NS7b review (NS7a): the gateway switch takes the `writing` lock ─────
+
+/// A gateway component that records the steps it is asked, and answers the
+/// gateway unit as active.
+#[derive(Default)]
+struct LockGate {
+    calls: std::sync::Mutex<Vec<String>>,
+}
+
+impl LockGate {
+    fn note(&self, what: &str) -> Result<(), ServiceError> {
+        self.calls.lock().expect("calls").push(what.to_string());
+        Ok(())
+    }
+}
+
+impl ComponentControl for LockGate {
+    fn restart(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("restart")
+    }
+    fn try_restart(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("try_restart")
+    }
+    fn state(&self, _: Component) -> Result<Option<UnitState>, ServiceError> {
+        Ok(Some(UnitState::Active))
+    }
+    fn enabled(&self, _: Component) -> Result<bool, ServiceError> {
+        Ok(true)
+    }
+    fn set_enabled(&self, _: Component, _: bool) -> Result<(), ServiceError> {
+        self.note("set_enabled")
+    }
+    fn reset_failed(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("reset_failed")
+    }
+    fn enable(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("enable")
+    }
+    fn disable(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("disable")
+    }
+    fn start(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("start")
+    }
+    fn stop(&self, _: Component) -> Result<(), ServiceError> {
+        self.note("stop")
+    }
+    fn reload(&self) -> Result<(), ServiceError> {
+        self.note("reload")
+    }
+}
+
+/// NS7b review (NS7a): `set_gateway_enabled` takes the manager's `writing` lock
+/// as `set_node_setting` does, so an on and an off cannot interleave their steps.
+/// While another holder has the lock, the switch runs no step; once it is
+/// released the four steps of "on" run, in order.
+#[test]
+fn ns7b_the_gateway_switch_waits_for_the_writing_lock() {
+    use fakes::{FakeAuthority, FakeGroup, FakeResolver, FakeService};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let gate = Arc::new(LockGate::default());
+    let m = Arc::new(
+        Manager::new(
+            FakeService::new(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_components(SharedGate(gate.clone())),
+    );
+    let alice = Caller(":1.42".into());
+
+    let held = m.writing.lock().expect("the writing lock");
+    let worker = {
+        let m = m.clone();
+        let alice = alice.clone();
+        std::thread::spawn(move || m.set_gateway_enabled(&alice, true))
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        gate.calls.lock().expect("calls").is_empty(),
+        "NS7b review: the switch ran a step while the writing lock was held: {:?}",
+        gate.calls.lock().expect("calls")
+    );
+    drop(held);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while gate.calls.lock().expect("calls").len() < 4 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        *gate.calls.lock().expect("calls"),
+        ["reset_failed", "enable", "reload", "start"],
+        "NS7b review: the on steps run once the lock is released"
+    );
+    assert_eq!(worker.join().expect("worker"), Ok(()));
+}
+
+/// Shares a [`LockGate`] with the test, which keeps its own handle to the calls.
+struct SharedGate(std::sync::Arc<LockGate>);
+
+impl ComponentControl for SharedGate {
+    fn restart(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.restart(c)
+    }
+    fn try_restart(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.try_restart(c)
+    }
+    fn state(&self, c: Component) -> Result<Option<UnitState>, ServiceError> {
+        self.0.state(c)
+    }
+    fn enabled(&self, c: Component) -> Result<bool, ServiceError> {
+        self.0.enabled(c)
+    }
+    fn set_enabled(&self, c: Component, on: bool) -> Result<(), ServiceError> {
+        self.0.set_enabled(c, on)
+    }
+    fn reset_failed(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.reset_failed(c)
+    }
+    fn enable(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.enable(c)
+    }
+    fn disable(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.disable(c)
+    }
+    fn start(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.start(c)
+    }
+    fn stop(&self, c: Component) -> Result<(), ServiceError> {
+        self.0.stop(c)
+    }
+    fn reload(&self) -> Result<(), ServiceError> {
+        self.0.reload()
+    }
+}

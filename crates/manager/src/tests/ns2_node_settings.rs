@@ -7,7 +7,7 @@
 //!
 //! Names the tests assume, the contract for the coder: the seam is
 //! `service::{Component, ComponentControl}` wired with `Manager::with_components`
-//! (default `NoComponents`: not installed); `ComponentControl::state` answers
+//! (default `NoComponents`: present and inactive, so NS7b's switch is not refused as not installed); `ComponentControl::state` answers
 //! `Ok(None)` for a unit the service manager does not have (`not-found`); the read
 //! is `Manager::node_settings(&Caller)` answering `pai_core::client::NodeSettingsReply`
 //! (the four rows in the order of `node_settings::Setting`, then `gateway` and

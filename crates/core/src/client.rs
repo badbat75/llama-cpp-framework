@@ -1585,6 +1585,14 @@ pub trait ManagerClient {
             "this transport of the manager has no GatewayConfig".into(),
         ))
     }
+    /// NS7b: switch the gateway's unit on and off (the acting form when the
+    /// transport acts for a principal). The default answers
+    /// [`ClientError::Other`].
+    fn set_gateway_enabled(&self, _on: bool) -> Result<(), ClientError> {
+        Err(ClientError::Other(
+            "this transport of the manager has no SetGatewayEnabled".into(),
+        ))
+    }
 }
 
 /// NS2: one setting of `NodeSettings`: the file's line, what the reader
