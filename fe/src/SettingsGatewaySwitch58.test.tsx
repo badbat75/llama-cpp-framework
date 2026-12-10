@@ -556,7 +556,7 @@ test('58 GS.6: enabled and failed at arrival: the note reads the failed text as 
   const note = noteOf(main)
   expect(note, 'the note').not.toBeNull()
   expect(note!.tagName).toBe('P')
-  expect(note!.textContent?.trim()).toBe(en('settings-gateway-failed'))
+  expect(note!.textContent?.trim()).toBe(en('settings-gateway-failed-note'))
   expect(note!.getAttribute('role'), 'no live role').toBeNull()
   expect(main.querySelector('[role="alert"]'), 'no alert').toBeNull()
 })
@@ -951,7 +951,7 @@ test('58 GS.5 reads: while one read-back GET is pending, the ticks start no seco
 test('58 GS.5 late read: a read answered after the 60 s limit neither replaces the timeout nor sets the Switch', async () => {
   const h = held()
   let n = 0
-  const { main } = await loaded({
+  const { bff, main } = await loaded({
     settings: () => {
       n += 1
       if (n === 1) return reply(200, OFF)
@@ -959,6 +959,10 @@ test('58 GS.5 late read: a read answered after the 60 s limit neither replaces t
       // in flight at the limit is the only read that can land late.
       return h.answer()
     },
+    // The state the page shows at the limit (activating), so the first poll
+    // read after the window changes nothing.
+    gatewayEnabled: () =>
+      reply(200, { installed: true, enabled: true, state: 'activating' }),
     gatewayPut: () =>
       reply(200, { installed: true, enabled: true, state: 'activating' }),
   })
@@ -979,11 +983,23 @@ test('58 GS.5 late read: a read answered after the 60 s limit neither replaces t
   )
   h.resolve(reply(200, body(false, 'inactive')))
   await settle()
-  await tick(5000)
+  // Brief 59 GL.10 (amended 2026-12-10): the poll resumes 5 s after the limit,
+  // so the late read lands nowhere in the window before that first poll read.
+  await tick(4000)
   expect(statusOf(main), 'the late answer does not replace the timeout').toBe(
     en('settings-gateway-timeout'),
   )
   expect(sw().checked, 'the late answer does not set the Switch').toBe(true)
+  expect(
+    bff.to('GET', '/api/gateway/enabled'),
+    'no poll read before 65 s',
+  ).toHaveLength(0)
+  // After the window the poll answers the state the page shows, so nothing moves.
+  await tick(5000)
+  expect(statusOf(main), 'the first poll read changes nothing').toBe(
+    en('settings-gateway-timeout'),
+  )
+  expect(sw().checked, 'the first poll read keeps the Switch').toBe(true)
 })
 
 test('58 GS.5 sign-out: a 401 on a read-back read stops the reads', async () => {

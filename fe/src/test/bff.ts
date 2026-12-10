@@ -1598,7 +1598,13 @@ export const EN: Record<string, string> = {
   'settings-gateway-failed':
     'The gateway did not start. Its journal on the server says why (journalctl -u private-ai-gateway). Fix the cause, then switch it off and on again.',
   'settings-gateway-timeout':
-    'The gateway did not settle within a minute. Open this page again to read its state.',
+    'The gateway did not settle within a minute. This page shows its state as it changes.',
+  // Brief 59 (GL.5, GL.6): the status sentence of a settled change seen by the
+  // poll, and the note of a failed unit the page did not start.
+  'settings-gateway-changed':
+    'State changed: the switch is {0}, the gateway is {1}.',
+  'settings-gateway-failed-note':
+    'The gateway has failed and is not running. Its journal on the server says why (journalctl -u private-ai-gateway). Fix the cause, then switch it off and on again.',
   'settings-gateway-service-failed':
     'The service manager refused to change the gateway. Its journal on the server says why (journalctl -u private-ai-gateway).',
   'settings-gateway-started-by-hand':
@@ -3009,6 +3015,14 @@ export type BffOptions = {
    * the route rejects as an unknown one does.
    */
   gatewayPut?: Answer
+  /**
+   * GET /api/gateway/enabled (brief 59, GL.1): the reply to every poll read, or
+   * a function of the request's init. Where it names none the route answers 200
+   * with the arrival unit: the `gateway` of `settings` when that is a body, else
+   * the default body's (installed, off, inactive), so a long-running fake keeps
+   * working and its page sees no change.
+   */
+  gatewayEnabled?: Answer
   /** GET /api/session: `{"user":"alice"}`, 401 signed out, or the reply. Default signed in. */
   session?: 'signed-in' | 'signed-out' | Answer
   /** POST /api/session: the reply. Default 200 `{"user":"alice"}`. */
@@ -3595,6 +3609,18 @@ export function fakeBff(options: BffOptions = {}) {
       if (typeof v === 'function' || v instanceof Response)
         return answer(v, init)
       return Promise.resolve(reply(200, v))
+    }
+    if (route === 'GET /api/gateway/enabled') {
+      const g = options.gatewayEnabled
+      if (g === undefined) {
+        const s = options.settings
+        const unit =
+          typeof s === 'object' && s !== null && 'gateway' in s
+            ? (s as { gateway: unknown }).gateway
+            : SETTINGS.gateway
+        return Promise.resolve(reply(200, unit))
+      }
+      return answer(g, init)
     }
     if (route === 'PUT /api/gateway/enabled') {
       const p = options.gatewayPut

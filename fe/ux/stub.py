@@ -267,7 +267,15 @@ STATE = {
     # `down` (503); `none` serves no write. Every /__set carrying it forgets
     # the stored unit.
     "gatewayput": "none",
+    # Brief 59 GL.11: GET /api/gateway/enabled answers the unit GET
+    # /api/settings carries now; `flip` answers it at the first poll read and
+    # `{installed: true, enabled: false, state: "active"}` (started by hand)
+    # from the second on. Every /__set carrying it restarts the count.
+    "gwlive": "none",
 }
+
+# The poll reads of GET /api/gateway/enabled since the last /__set of gwlive.
+GWLIVE_READS = [0]
 
 # The lines a PUT /api/settings stored (brief 55), over the read's shape.
 SETTINGS_STORED = {}
@@ -280,6 +288,19 @@ SETTINGS_DEFAULTS = {
     "node.engine-ports": "23620-23699",
     "node.models-dir": "/var/lib/private-ai/models",
 }
+
+
+def settings_shaped(mode):
+    """The GET /api/settings body of a `settings=` mode (brief 36 NS3.4)."""
+    return {
+        "nogateway": SETTINGS_NO_GATEWAY,
+        "refused": SETTINGS_REFUSED,
+        "modelsdir": SETTINGS_MODELS_DIR,
+        "gwactive": SETTINGS_GATEWAY_ACTIVE,
+        "gwfailed": SETTINGS_GATEWAY_FAILED,
+        "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
+        "weblocal": SETTINGS_WEB_LOCAL,
+    }.get(mode, SETTINGS)
 
 
 def settings_read(body):
@@ -1209,6 +1230,8 @@ class Handler(SimpleHTTPRequestHandler):
                     SETTINGS_STORED.clear()
                 if k == "gatewayput":
                     GATEWAY_STORED.clear()
+                if k == "gwlive":
+                    GWLIVE_READS[0] = 0
             return self.json(200, STATE)
         # The loading states of brief 17 U17a: `load=slow` holds every read of
         # the page, so the page is the skeleton of its first read;
@@ -1228,6 +1251,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json(401, {"key": "session-required", "args": []})
         if p == "/api/version":
             return self.json(200, VERSION)
+        # Brief 59 GL.11: the Gateway page's poll, the unit the settings read
+        # carries now, shaped by `gwlive=`.
+        if p == "/api/gateway/enabled":
+            GWLIVE_READS[0] += 1
+            if STATE["gwlive"] == "flip" and GWLIVE_READS[0] > 1:
+                return self.json(200, {"installed": True, "enabled": False, "state": "active"})
+            if STATE["settings"] == "down":
+                return self.json(503, {"key": "client-unavailable", "args": []})
+            if STATE["settings"] == "failed":
+                return self.json(500, {"key": "client-other", "args": []})
+            return self.json(200, settings_read(settings_shaped(STATE["settings"]))["gateway"])
         # The Network page's one read (brief 36 NS3.4), shaped by `settings=`.
         if p == "/api/settings":
             mode = STATE["settings"]
@@ -1235,16 +1269,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json(503, {"key": "client-unavailable", "args": []})
             if mode == "failed":
                 return self.json(500, {"key": "client-other", "args": []})
-            shaped = {
-                "nogateway": SETTINGS_NO_GATEWAY,
-                "refused": SETTINGS_REFUSED,
-                "modelsdir": SETTINGS_MODELS_DIR,
-                "gwactive": SETTINGS_GATEWAY_ACTIVE,
-                "gwfailed": SETTINGS_GATEWAY_FAILED,
-                "gwactivating": SETTINGS_GATEWAY_ACTIVATING,
-                "weblocal": SETTINGS_WEB_LOCAL,
-            }.get(mode, SETTINGS)
-            return self.json(200, settings_read(shaped))
+            return self.json(200, settings_read(settings_shaped(mode)))
         # The host and its GPUs (brief 13 and brief 18): only the node page
         # reads this one (18 AN.15), and `node=` sets its shape.
         if p == "/api/node":

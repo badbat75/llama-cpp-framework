@@ -82,7 +82,7 @@ only an administrator can be (section 3). Since slice S1a (`fe/briefs/09-signin-
 | Integrations | `#/integrations` | OpenCode and Claude Code snippets built from the server settings | administrator | later, **open** (below) |
 | Settings > Network (a group like Profiles, between Profiles and About; each entry appears with its page) | `#/settings/network` | The framework's own components, not the engines (step 13f): the web UI's address (`bff.ini` `[Bff] Listen`), the gateway's (`gateway.ini` `[Gateway] Listen`), the instances' port range (`manager.ini` `[Node] EnginePorts`), one `h2` section each, read from `GET /api/settings`, each saved on its own; moving the web UI confirms in place and ends on a link to the new address | administrator | NS3 (read), NS4c (the gateway's address and the range, `fe/briefs/55-network-saves.md`), NS5d (the web UI's address, `fe/briefs/57-web-address-save.md`) |
 | Settings > System | `#/settings/system` | The node's models folder (`manager.ini` `[Node] ModelsDir`) | administrator | NS3b (read), NS6 (save) (brief 36) |
-| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, then Source and Address read only, Address linking to Network; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`) |
+| Settings > Gateway | `#/settings/gateway` | The gateway on or off (a Switch named by the page heading, `checked` = started at boot, On also starting it now) with its state beside it, both following the gateway every 5 s (`GET /api/gateway/enabled`, a read that leaves the idle deadline), then Source and Address read only, Address linking to Network; what On exposes (a non-loopback address, the key every client needs) said before the click, no question asked; its keys and routing later (the keys file stays out: secrets) | administrator | NS3b (read, brief 36), NS7 (the switch, `fe/briefs/58-gateway-switch.md`; its state followed, `fe/briefs/59-gateway-live-state.md`) |
 
 Deliberate moves from the GUI:
 
@@ -784,7 +784,9 @@ Each is one React component, reused by every page.
   ([1.4.1 Use of Color](https://www.w3.org/TR/WCAG22/#use-of-color)). The shape is `aria-hidden`; the
   text is the state's label (`instance-state-*`). A badge kept current by polling is not a live
   region: changes nobody asked for are shown, not announced; the outcome of the user's own action
-  is announced by its status line (Action feedback) **(preference)**. Under forced colours the
+  is announced by its status line (Action feedback) **(preference)**. The one exception: a page whose
+  subject is that one state (Settings > Gateway) says a settled change once in its status line
+  (section 6, Live state; brief 59). Under forced colours the
   shape opts out of the forced palette (`forced-color-adjust: none`) and paints itself in
   `CanvasText`, so the five shapes stay distinct in the user's own colours
   ([CSS Color Adjustment 1, 3.2](https://www.w3.org/TR/css-color-adjust-1/#forced-color-adjust-prop);
@@ -1109,7 +1111,7 @@ A brief lists each of these for its page, with the text key; a page cannot ship 
 | Saving | Save shows "Saving…" and is `aria-disabled`; controls stay editable but a second Save is ignored | the status line |
 | Saved | status "Saved." or "Saved: restart llama-server to apply." while it runs | the status line |
 | Action running | the action's status line ("Starting llama-server…"), its buttons `aria-disabled` until the state settles or a minute passes | the status line |
-| Live state | the state badge re-read every 5 s while its page is open; a failed read keeps the last state silently. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action (brief 58 decision 5) | no (the badge is not a live region) |
+| Live state | the state badge re-read every 5 s, counted from the previous answer, while its page is open; a failed read keeps the last state silently. Only a read that leaves the session's idle deadline may be polled (a read that renews it, such as `GET /api/settings`, would keep an idle tab signed in): without one, the page follows the state only after its own action. A new poll pauses while the tab is hidden and reads at once on its return (the instance page's idle poll predates this rule), pauses while the page's own action runs, and signs out on 401 or 403 when the page holds no unsaved edit (Settings > Gateway, brief 59) | the badge no (not a live region); a settled change the poll sees (a new pair of setting and settled state, never a transitional word, never on every tick) may be said once in the page's existing status line (brief 59 GL.5) |
 | Refused by a check | client check: each field's error, focus on the first invalid field, status "Not saved: correct the marked fields."; server refusal: its text beside the field it names, or in the save bar when it names none | `role="alert"` in the save bar |
 
 ## 7. Wording

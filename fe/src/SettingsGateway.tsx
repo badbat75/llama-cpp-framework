@@ -1,12 +1,16 @@
 // The Gateway page of the Settings group (#/settings/gateway, fe/briefs/36-settings.md,
-// slice NS3b; fe/briefs/58-gateway-switch.md, slice NS7c): the gateway's on/off
-// Switch, its state beside it, the outcome said in place, Source and Address
-// read only, and the address's exposure said before the click. The Switch
-// writes at once (PUT /api/gateway/enabled, {"enabled": bool}); the 200's state
-// replaces the page's, and a transitional one is read back every second until
-// it settles or a minute passes. The address and the source stay the arrival
-// read's: one GET /api/settings at every arrival, nothing polls while idle.
-import { useEffect, useRef, useState } from 'react'
+// slice NS3b; fe/briefs/58-gateway-switch.md, slice NS7c;
+// fe/briefs/59-gateway-live-state.md, slice GL2): the gateway's on/off Switch,
+// its state beside it, the outcome said in place, Source and Address read
+// only, and the address's exposure said before the click. The Switch writes at
+// once (PUT /api/gateway/enabled, {"enabled": bool}); the 200's state replaces
+// the page's, and a transitional one is read back every second until it
+// settles or a minute passes. While the page is shown, GET /api/gateway/enabled
+// is read every 5 s (brief 59): the Switch, its word and the state follow every
+// answer silently, a settled change the page did not make is said once, and the
+// notes follow the unit shown. The address and the source stay the arrival
+// read's: one GET /api/settings at every arrival.
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   apiError,
   call,
@@ -76,12 +80,33 @@ function unitIn(body: unknown): Unit | null {
   return { enabled: unit.enabled, state: unit.state }
 }
 
+/** The unit half of the poll's 200 answer (brief 59 GL.1), the PUT's shape
+ * with `installed` beside it: null for any other body, which the poll reads as
+ * a failed read (GL.7). */
+function pollIn(
+  body: unknown,
+): { installed: boolean; enabled: boolean; state: string } | null {
+  if (!isRecord(body)) return null
+  if (
+    typeof body.installed !== 'boolean' ||
+    typeof body.enabled !== 'boolean' ||
+    typeof body.state !== 'string'
+  )
+    return null
+  return { installed: body.installed, enabled: body.enabled, state: body.state }
+}
+
 /** The read-back (brief 58 GS.5): a read every second, the first 50 ms early
  *  so the answer and the page it redraws (a settled state, a sign-out) are on
  *  screen before the wait's second ends; and the minute the read-back ends
  *  at, counted from the 200. */
 const FOLLOW_MS = 950
 const FOLLOW_LIMIT_MS = 60_000
+
+/** The poll (brief 59 GL.1): the read every 5 s, counted from the previous
+ * answer or failure, never with a read in flight, paused while an action of
+ * the page runs or the tab is hidden. */
+const POLL_MS = 5000
 
 /** The states that end the action (brief 58 GS.5): any other word is followed
  * until it settles or the minute passes. */
@@ -99,12 +124,12 @@ function outcome(unit: Unit): { status: string; alert: string | null } {
   return { status: '', alert: t('settings-gateway-failed') }
 }
 
-/** The note of a unit no action of this page has touched (GS.6, GS.7): the
- * start that failed, a start outside the page, a stop outside it; null when
- * the unit says nothing of the kind. */
+/** The note of the unit shown now (brief 59 GL.6): the unit that failed, a
+ * start outside the page, a stop outside it; null when the unit says nothing
+ * of the kind. It shows only while no action runs and no alert shows. */
 function outsideNote(unit: Unit): string | null {
   if (unit.enabled && unit.state === 'failed')
-    return t('settings-gateway-failed')
+    return t('settings-gateway-failed-note')
   if (!unit.enabled && (unit.state === 'active' || unit.state === 'activating'))
     return t('settings-gateway-started-by-hand')
   if (unit.enabled && unit.state === 'inactive')
@@ -130,29 +155,186 @@ function GatewayBody({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [alert, setAlert] = useState<string | null>(null)
-  // An action of this page has run: the click cleared the note of a change
-  // outside the page (GS.3), and it does not come back (GS.6: the alert wins).
-  const [acted, setActed] = useState(false)
-  // The 422 read the gateway away (GS.8): the not-installed paragraph takes
-  // the page and the focus.
+  // The gateway was read away (brief 58 GS.8, 59 GL.9): the not-installed
+  // paragraph takes the page.
   const [gone, setGone] = useState(false)
   const goneRef = useRef<HTMLParagraphElement>(null)
+  // The paragraph takes the focus when the view change leaves it nowhere:
+  // after the page's own 422, and after a poll read when the focus sat on a
+  // control the not-installed view removes (59 GL.9).
+  const goneFocus = useRef(false)
   const live = useRef(true)
   const follow = useRef<ReturnType<typeof setInterval> | null>(null)
   const followLimit = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reading = useRef(false)
+  // The poll (brief 59): its timer, the read in flight, the stop after a
+  // sign-out or a removed gateway, the click's number that drops a read in
+  // flight, and whether an action of the page runs.
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pollInFlight = useRef(false)
+  const pollStopped = useRef(false)
+  const pollEpoch = useRef(0)
+  const actioning = useRef(false)
+  // The tick of the poll timer: the read it runs is defined below the timer.
+  const pollTick = useRef<() => void>(() => undefined)
+  // The last settled pair the page showed (59 GL.5): a settled poll answer
+  // with a different pair is said once.
+  const settledPair = useRef<Unit | null>(
+    settled(gateway.state)
+      ? { enabled: gateway.enabled, state: gateway.state }
+      : null,
+  )
+
+  const stopPoll = useCallback(() => {
+    if (pollTimer.current !== null) {
+      clearTimeout(pollTimer.current)
+      pollTimer.current = null
+    }
+  }, [])
+
+  const schedulePoll = useCallback(() => {
+    stopPoll()
+    pollTimer.current = setTimeout(() => {
+      pollTimer.current = null
+      pollTick.current()
+    }, POLL_MS)
+  }, [stopPoll])
+
+  /** The poll resumes when it can: the page lives, no action runs, no read is
+   * in flight, the tab is visible and no read is already scheduled (59 GL.3). */
+  const resume = useCallback(() => {
+    if (
+      !live.current ||
+      pollStopped.current ||
+      actioning.current ||
+      pollTimer.current !== null ||
+      document.visibilityState === 'hidden'
+    )
+      return
+    schedulePoll()
+  }, [schedulePoll])
+
+  /** One poll read (brief 59 GL.1): the unit it answers sets the Switch, its
+   * word and the state (GL.4); a settled pair new to the page is said once and
+   * clears a stale alert (GL.5). A failure is silent and the next read goes
+   * 5 s later (GL.7); a 401 or 403 ends the session (GL.8); `installed: false`
+   * renders the not-installed view and stops the poll (GL.9). A read a click
+   * overtook changes nothing (GL.3); the action's end resumes the poll. */
+  const pollOnce = useCallback(async (): Promise<void> => {
+    if (
+      pollStopped.current ||
+      actioning.current ||
+      pollInFlight.current ||
+      document.visibilityState === 'hidden'
+    )
+      return
+    const epoch = pollEpoch.current
+    pollInFlight.current = true
+    let reply: Reply
+    try {
+      reply = await call('/api/gateway/enabled')
+    } catch {
+      pollInFlight.current = false
+      resume()
+      return
+    }
+    pollInFlight.current = false
+    if (!live.current || pollStopped.current) return
+    if (epoch !== pollEpoch.current) {
+      resume()
+      return
+    }
+    if (sessionEnded(reply)) {
+      pollStopped.current = true
+      stopPoll()
+      onSignedOut('ended')
+      return
+    }
+    if (sessionRevoked(reply)) {
+      pollStopped.current = true
+      stopPoll()
+      onSignedOut('revoked')
+      return
+    }
+    const answer = reply.ok ? pollIn(reply.body) : null
+    if (answer === null) {
+      resume()
+      return
+    }
+    if (!answer.installed) {
+      const focused = document.activeElement
+      goneFocus.current =
+        focused !== null &&
+        (focused.id === 'settings-gateway-switch' ||
+          focused.id === 'settings-gateway-address-change')
+      pollStopped.current = true
+      stopPoll()
+      setGone(true)
+      return
+    }
+    const next: Unit = { enabled: answer.enabled, state: answer.state }
+    setUnit(next)
+    if (settled(next.state)) {
+      const before = settledPair.current
+      settledPair.current = next
+      if (
+        before === null ||
+        before.enabled !== next.enabled ||
+        before.state !== next.state
+      ) {
+        setStatus(
+          t(
+            'settings-gateway-changed',
+            next.enabled ? t('instances-boot-on') : t('instances-boot-off'),
+            stateLabel(next.state),
+          ),
+        )
+        setAlert(null)
+      }
+    }
+    resume()
+  }, [onSignedOut, resume, stopPoll])
+
+  useEffect(() => {
+    pollTick.current = () => {
+      void pollOnce()
+    }
+  }, [pollOnce])
 
   useEffect(() => {
     live.current = true
+    if (gateway.installed) schedulePoll()
     return () => {
       live.current = false
       if (follow.current !== null) clearInterval(follow.current)
       if (followLimit.current !== null) clearTimeout(followLimit.current)
+      stopPoll()
     }
-  }, [])
+  }, [gateway.installed, schedulePoll, stopPoll])
+
+  // The hidden tab (59 GL.2): no poll read while the tab is hidden, one read
+  // at once when it returns, the cadence counting from that answer.
+  useEffect(() => {
+    if (!gateway.installed || gone) return
+    const onVisible = () => {
+      if (
+        document.visibilityState !== 'visible' ||
+        pollStopped.current ||
+        actioning.current ||
+        pollInFlight.current
+      )
+        return
+      stopPoll()
+      void pollOnce()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [gateway.installed, gone, pollOnce, stopPoll])
 
   useEffect(() => {
-    if (gone) goneRef.current?.focus()
+    if (gone && goneFocus.current) goneRef.current?.focus()
   }, [gone])
 
   const stopFollow = () => {
@@ -166,6 +348,13 @@ function GatewayBody({
     }
   }
 
+  /** The action of the page ends (59 GL.3): the poll resumes 5 s later, unless
+   * a poll read is already scheduled (the arrival timer may still run). */
+  const endAction = () => {
+    actioning.current = false
+    resume()
+  }
+
   /** Ends the action with its outcome (GS.5). */
   const finish = ({
     status,
@@ -177,6 +366,7 @@ function GatewayBody({
     setStatus(status)
     setAlert(alert)
     setBusy(false)
+    endAction()
   }
 
   /** A refusal (GS.8): the Switch back to the value the page last read, the
@@ -219,9 +409,12 @@ function GatewayBody({
   const followUp = (first: Unit) => {
     setUnit(first)
     if (settled(first.state)) {
+      settledPair.current = first
       finish(outcome(first))
       return
     }
+    // The read-back runs: the poll waits for the action to end (59 GL.3).
+    stopPoll()
     follow.current = setInterval(() => {
       if (reading.current) return
       reading.current = true
@@ -231,6 +424,7 @@ function GatewayBody({
         if (follow.current === null || !live.current || fresh === null) return
         setUnit(fresh)
         if (settled(fresh.state)) {
+          settledPair.current = fresh
           stopFollow()
           finish(outcome(fresh))
         }
@@ -240,6 +434,8 @@ function GatewayBody({
       stopFollow()
       setStatus(t('settings-gateway-timeout'))
       setBusy(false)
+      // The timeout ends the action: the poll resumes 5 s later (59 GL.10).
+      endAction()
     }, FOLLOW_LIMIT_MS)
   }
 
@@ -262,8 +458,13 @@ function GatewayBody({
       return
     }
     setStatus('')
+    goneFocus.current = true
     setGone(true)
     setBusy(false)
+    // The gateway is gone: the poll stops with the view (59 GL.9).
+    pollStopped.current = true
+    stopPoll()
+    actioning.current = false
   }
 
   /** The write's refusal text (GS.8): the service's refusal, the client's
@@ -283,11 +484,14 @@ function GatewayBody({
   }
 
   /** One click of the Switch (GS.3, GS.4): the asked state shows at once, the
-   * write runs, and its answer reads back. */
+   * write runs, and its answer reads back. The poll waits for the action and
+   * a poll read in flight at the click is dropped (59 GL.3). */
   const toggle = async (next: boolean) => {
     if (busy) return
     const before = unit.enabled
-    setActed(true)
+    actioning.current = true
+    stopPoll()
+    pollEpoch.current += 1
     setAlert(null)
     setStatus(
       next
@@ -306,6 +510,7 @@ function GatewayBody({
     } catch {
       // A network failure or the write's time limit (GS.8).
       refuse(t('request-failed'), before)
+      endAction()
       return
     }
     if (!live.current) return
@@ -325,22 +530,28 @@ function GatewayBody({
       }
       if (key === 'client-timeout') {
         // The write may have landed: one read sets the Switch and the state
-        // from what the manager holds (GS.8).
+        // from what the manager holds (GS.8). The action ends with it.
         refuse(t('write-timeout'), before)
         setBusy(true)
         const fresh = await readUnit()
         if (!live.current) return
-        if (fresh !== null) setUnit(fresh)
+        if (fresh !== null) {
+          setUnit(fresh)
+          if (settled(fresh.state)) settledPair.current = fresh
+        }
         setBusy(false)
         document.getElementById('settings-gateway-switch')?.focus()
+        endAction()
         return
       }
       refuse(refusalText(reply, key), before)
+      endAction()
       return
     }
     const answer = unitIn(reply.body)
     if (answer === null) {
       refuse(t('request-failed'), before)
+      endAction()
       return
     }
     followUp(answer)
@@ -357,7 +568,9 @@ function GatewayBody({
     )
   }
 
-  const note = acted ? null : outsideNote(unit)
+  // The note follows the unit shown now (59 GL.6): not while an action runs
+  // (GS.3), not beside an alert (GS.6: the alert wins).
+  const note = busy || alert !== null ? null : outsideNote(unit)
   return (
     <>
       <p className="intro">{t('settings-gateway-page-intro')}</p>

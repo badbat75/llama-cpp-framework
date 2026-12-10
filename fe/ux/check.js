@@ -2852,7 +2852,31 @@ const STATES = [
     hash: '#/settings/gateway',
     expect: [
       { selector: '#settings-gateway-state', text: S['instance-state-failed'] },
-      { selector: '#settings-gateway-note', text: S['settings-gateway-failed'].slice(0, 30) },
+      { selector: '#settings-gateway-note', text: S['settings-gateway-failed-note'].slice(0, 30) },
+      { selector: 'main [role="alert"]', absent: true },
+    ],
+  },
+  {
+    name: 'settings-gateway-live',
+    // 59 GL.11: the poll (GET /api/gateway/enabled, every 5 s from the
+    // previous answer) sees the gateway started outside the page at its
+    // second read, about 10 s in: the Switch stays off, the state reads
+    // Running, the status says the settled change once, the note explains.
+    // The waits run after the state's `expect`, which sees the arrival.
+    set: 'session=admin&settings=ok&gwlive=flip',
+    hash: '#/settings/gateway',
+    opens: [
+      { wait: '#settings-gateway-switch' },
+      { sleep: 8000 },
+      { wait: `#settings-gateway-status:has-text("${S['settings-gateway-changed'].split('{0}')[0]}")` },
+      { wait: `#settings-gateway-note:has-text("${S['settings-gateway-started-by-hand'].slice(0, 30)}")` },
+      { wait: `#settings-gateway-state:has-text("${S['instance-state-active']}")` },
+      { wait: '#settings-gateway-switch:not(:checked)' },
+      { wait: `#settings-gateway-word:has-text("${S['instances-boot-off']}")` },
+    ],
+    // The arrival, before the poll moves anything (`expect` is read at load).
+    expect: [
+      { selector: '#settings-gateway-state', text: S['instance-state-inactive'] },
       { selector: 'main [role="alert"]', absent: true },
     ],
   },
