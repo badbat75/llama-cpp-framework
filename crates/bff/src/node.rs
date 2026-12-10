@@ -530,9 +530,11 @@ fn keyed(status: StatusCode, key: &str, args: &[&str]) -> Response<Body> {
 /// The answer to a settings write that failed (brief 55 section 2): the
 /// manager's refusal of the value is 422 with the check's key, its values and
 /// `field` the setting's name, and the session of the writer lives on (a
-/// refusal of a value is no refusal of the user); an address in use as
-/// `instances.rs` maps it, at 422; a stale `expected` (the manager's `Changed`)
-/// is 409 `node-setting-changed`; the service manager's refusal is 502
+/// refusal of a value is no refusal of the user), except `node-models-dir-busy`
+/// (a download is running, NS6), which is 409 with no `field` as
+/// `node-setting-changed` is; an address in use as `instances.rs` maps it, at
+/// 422; a stale `expected` (the manager's `Changed`) is 409
+/// `node-setting-changed`; the service manager's refusal is 502
 /// `client-service-failed`, its message out of the body; the manager refusing
 /// the signed-in user is 403 `session-not-administrator` and the session ends;
 /// the rest the manager's failures ([`crate::manager_errors::manager_failure`],
@@ -545,6 +547,9 @@ fn settings_failure(
     setting: &str,
 ) -> Response<Body> {
     match failure {
+        ClientError::Invalid(refusal) if refusal.key == "node-models-dir-busy" => {
+            keyed(StatusCode::CONFLICT, "node-models-dir-busy", &[])
+        }
         ClientError::Invalid(refusal) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             axum::Json(json!({

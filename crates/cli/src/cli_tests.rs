@@ -5761,3 +5761,96 @@ fn ns7b_pai_gateway_on_prints_the_state_after_the_switch() {
         "NS7b: the state after the switch is printed: {stdout}"
     );
 }
+
+// ── NS6b: `pai node set models-dir <path>`, an empty path removing the line.
+
+/// The NS4b reply with `node.models-dir` holding `models_dir`.
+fn ns6b_reply(models_dir: Option<&str>) -> pai_core::client::NodeSettingsReply {
+    let mut reply = ns4b_reply();
+    assert_eq!(reply.settings[3].name, "node.models-dir");
+    reply.settings[3].value = models_dir.map(str::to_string);
+    reply
+}
+
+/// `args` run on `client`'s manager, parsed as `pai` parses them (NS6b).
+fn ns6b_run(client: NodeSettingsFake, args: &[&str]) -> anyhow::Result<()> {
+    use crate::server_control::{Backend, Client, ManagerBackend};
+    let client = std::sync::Mutex::new(Some(client));
+    let b = Backend::Manager(ManagerBackend::new(Box::new(move || {
+        let c = client.lock().unwrap().take().expect("connected twice");
+        Ok(Box::new(c) as Client)
+    })));
+    crate::server_control::fake::scoped(b, || {
+        let mut argv = vec!["pai"];
+        argv.extend_from_slice(args);
+        crate::cli::run(Cli::try_parse_from(argv).expect("NS6b: the command parses"))
+    })
+}
+
+/// NS6b parse pins: a folder, and the empty folder that removes the line.
+#[test]
+fn ns6b_the_models_dir_command_parses() {
+    for args in [
+        vec!["pai", "node", "set", "models-dir", "/srv/models"],
+        vec!["pai", "node", "set", "models-dir", ""],
+    ] {
+        assert!(Cli::try_parse_from(&args).is_ok(), "NS6b: {args:?} parses");
+    }
+}
+
+/// NS6b: `pai node set models-dir <path>` reads the line first and writes the
+/// path as `node.models-dir`, with the folder it read as `expected`.
+#[test]
+fn ns6b_pai_node_set_models_dir_writes_with_the_folder_it_read_as_expected() {
+    let fake = NodeSettingsFake::new(ns6b_reply(Some("/srv/old-models")));
+    let calls = fake.calls.clone();
+    ns6b_run(fake, &["node", "set", "models-dir", "/srv/models"])
+        .expect("NS6b: the write answers ok");
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            "node_settings".to_string(),
+            "set_node_setting|node.models-dir|/srv/models|/srv/old-models".to_string(),
+        ]
+    );
+}
+
+/// NS6b: an empty path is sent as the empty text, which removes the line.
+#[test]
+fn ns6b_pai_node_set_models_dir_empty_sends_the_removal() {
+    let fake = NodeSettingsFake::new(ns6b_reply(Some("/srv/old-models")));
+    let calls = fake.calls.clone();
+    ns6b_run(fake, &["node", "set", "models-dir", ""]).expect("NS6b: the removal answers ok");
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .contains(&"set_node_setting|node.models-dir||/srv/old-models".to_string()),
+        "NS6b: the removal is the empty value: {:?}",
+        calls.lock().unwrap()
+    );
+}
+
+/// NS6b: a refused folder fails the command with its `cli.toml` text, naming the
+/// folder and the account, and not the bare key.
+#[test]
+fn ns6b_pai_node_set_models_dir_refusal_names_the_folder_and_the_account() {
+    let mut fake = NodeSettingsFake::new(ns6b_reply(None));
+    fake.refuse = Some(pai_core::client::ClientError::Invalid(
+        pai_core::checks::Refusal {
+            key: "node-models-dir-no-access",
+            values: vec!["/srv/locked".into(), "private-ai".into()],
+        },
+    ));
+    let err = ns6b_run(fake, &["node", "set", "models-dir", "/srv/locked"])
+        .expect_err("NS6b: a refused folder fails the command");
+    let text = format!("{err:#}");
+    assert!(
+        text.contains("/srv/locked") && text.contains("private-ai"),
+        "NS6b: the refusal names the folder and the account: {text:?}"
+    );
+    assert!(
+        !text.contains("node-models-dir-no-access"),
+        "NS6b: the text is not the bare key: {text:?}"
+    );
+}

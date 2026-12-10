@@ -632,3 +632,88 @@ async fn ns5c_web_listen_empty_value_on_the_install_line_answers_204_with_no_bod
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
     assert!(r.body.is_empty(), "a 204 has no body: {:?}", r.body);
 }
+
+// ── NS6b: `node.models-dir` through the same route. The manager's NS6a refusals
+// map as the other settings do, except `node-models-dir-busy`, the one 409.
+
+const MODELS_BODY: &str = r#"{"value":"/srv/new-models","expected":"/srv/models"}"#;
+
+/// NS6b: a folder the manager accepts is 204 with no body, and the manager is
+/// asked once, with the dotted name, the value and the line the page read.
+#[tokio::test]
+async fn ns6b_models_dir_write_is_204_with_the_dotted_name_and_the_expected_line() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let r = app.put("node.models-dir", Some(&cookie), MODELS_BODY).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert!(r.body.is_empty(), "a 204 has no body: {:?}", r.body);
+    assert_eq!(
+        app.calls(),
+        vec!["set_node_setting|node.models-dir|/srv/new-models|/srv/models".to_string()]
+    );
+}
+
+/// NS6b: an empty value (Default) reaches the manager as the empty text, which
+/// removes the line.
+#[tokio::test]
+async fn ns6b_models_dir_empty_value_reaches_the_manager_as_the_removal() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let body = r#"{"value":"","expected":"/srv/models"}"#;
+    let r = app.put("node.models-dir", Some(&cookie), body).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(
+        app.calls(),
+        vec!["set_node_setting|node.models-dir||/srv/models".to_string()]
+    );
+}
+
+/// NS6b: the manager's refusals of the folder are 422 `{key, args, field}` with
+/// `field` `node.models-dir` and the args the manager gave (the folder, and the
+/// account for `no-access`).
+#[tokio::test]
+async fn ns6b_models_dir_refusals_are_422_with_the_field() {
+    let cases: [(&str, Vec<String>); 4] = [
+        ("node-models-dir-refused", vec!["relative".into()]),
+        ("node-models-dir-missing", vec!["/srv/gone".into()]),
+        (
+            "node-models-dir-no-access",
+            vec!["/srv/locked".into(), "private-ai".into()],
+        ),
+        ("not-on-this-os", vec![]),
+    ];
+    for (key, values) in cases {
+        let app = app();
+        app.refuse_with(ClientError::Invalid(Refusal {
+            key,
+            values: values.clone(),
+        }));
+        let cookie = app.sign_in().await;
+        let r = app.put("node.models-dir", Some(&cookie), MODELS_BODY).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{key}: {}",
+            r.body
+        );
+        assert_eq!(
+            r.json(),
+            json!({"key": key, "args": values, "field": "node.models-dir"}),
+            "{key}"
+        );
+    }
+}
+
+/// NS6b: `node-models-dir-busy` (a download running) is 409 with no args.
+#[tokio::test]
+async fn ns6b_models_dir_busy_is_409() {
+    let app = app();
+    app.refuse_with(ClientError::Invalid(Refusal {
+        key: "node-models-dir-busy",
+        values: vec![],
+    }));
+    let cookie = app.sign_in().await;
+    let r = app.put("node.models-dir", Some(&cookie), MODELS_BODY).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json(), json!({"key": "node-models-dir-busy", "args": []}));
+}

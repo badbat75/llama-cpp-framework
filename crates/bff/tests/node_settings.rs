@@ -431,3 +431,21 @@ async fn settings_moves_the_sessions_idle_deadline() {
         .assert_error(StatusCode::UNAUTHORIZED, "session-required");
     assert_eq!(app.calls().len(), 2, "the ended session asks nothing");
 }
+
+/// NS6b: the read serves `node.models-dir`'s value and its effective folder as
+/// the manager answers them.
+#[tokio::test]
+async fn ns6b_settings_read_serves_the_models_dir_value() {
+    let app = app();
+    let cookie = app.sign_in().await;
+    let rep = app.settings(Some(&cookie)).await;
+    assert_eq!(rep.status, StatusCode::OK, "{}", rep.body);
+    assert_eq!(
+        rep.json()["settings"]["node.models-dir"]["value"],
+        "/srv/models"
+    );
+    assert_eq!(
+        rep.json()["settings"]["node.models-dir"]["effective"],
+        "/srv/models"
+    );
+}

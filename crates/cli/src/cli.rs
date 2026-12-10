@@ -89,10 +89,9 @@ pub enum NodeCmd {
     },
 }
 
-/// A setting `pai node set` writes (NS4b): the closed list of this slice, the
-/// command line's spelling of the manager's names (`web.listen`,
-/// `gateway.listen`, `node.engine-ports`). `models-dir` (NS6) comes with its
-/// slice.
+/// A setting `pai node set` writes (NS4b): the closed list, the command line's
+/// spelling of the manager's names (`web.listen`, `gateway.listen`,
+/// `node.engine-ports`, `node.models-dir`).
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeSetting {
     /// The web UI's address (`bff.ini`, `[Bff] Listen`).
@@ -101,6 +100,8 @@ pub enum NodeSetting {
     GatewayListen,
     /// The instances' port range (`manager.ini`, `[Node] EnginePorts`).
     EnginePorts,
+    /// The node's models folder (`manager.ini`, `[Node] ModelsDir`; NS6).
+    ModelsDir,
 }
 
 impl NodeSetting {
@@ -110,6 +111,7 @@ impl NodeSetting {
             NodeSetting::WebListen => "web.listen",
             NodeSetting::GatewayListen => "gateway.listen",
             NodeSetting::EnginePorts => "node.engine-ports",
+            NodeSetting::ModelsDir => "node.models-dir",
         }
     }
 }
