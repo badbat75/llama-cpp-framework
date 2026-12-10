@@ -430,8 +430,11 @@ test('NL.6: before the host read answers the h1 and the title read "This node", 
     level: 1,
     name: en('nav-this-node'),
   })) as HTMLElement
-  expect(document.title, 'the title while the read is open').toBe(
-    en('page-title', en('nav-this-node')),
+  // React writes the title in a passive effect after the h1 is in the DOM.
+  await waitFor(() =>
+    expect(document.title, 'the title while the read is open').toBe(
+      en('page-title', en('nav-this-node')),
+    ),
   )
   // The focus is on the h1 before the name lands (brief 34 NL.6 asks it to
   // stay there, not that the page moves it on a direct load).

@@ -264,7 +264,13 @@ test('23 A8.1 (round 2): after leaving the page for one with no Save bar, Ctrl+S
   expect(chord(document.body), 'prevented on the Save-bar page').toBe(false)
   window.location.hash = '#/'
   await within(screen.getByRole('main')).findByRole('list')
-  expect(chord(document.body), 'left to the browser on the Overview').toBe(true)
+  // The bar's keydown listener is removed in its passive effect cleanup, which
+  // runs a task after the Overview's h1 and list reach the DOM: poll for it.
+  await waitFor(() =>
+    expect(chord(document.body), 'left to the browser on the Overview').toBe(
+      true,
+    ),
+  )
   void main
 })
 
