@@ -74,6 +74,25 @@ fn moved_url_loopback_gives_the_loopback_literal() {
     );
 }
 
+/// A specific loopback address other than 127.0.0.1 is written as itself: the
+/// link must reach the address the web UI moved to.
+#[test]
+fn moved_url_specific_loopback_v4_gives_that_address_with_the_new_port() {
+    assert_eq!(
+        moved_url(addr("127.0.0.2:23601"), "aorus.lan:23601"),
+        "http://127.0.0.2:23601/"
+    );
+}
+
+/// The IPv6 loopback is written bracketed as itself with the new port.
+#[test]
+fn moved_url_loopback_v6_gives_the_bracketed_loopback_with_the_new_port() {
+    assert_eq!(
+        moved_url(addr("[::1]:23601"), "aorus.lan:23601"),
+        "http://[::1]:23601/"
+    );
+}
+
 /// A wildcard address with no `Host` header (an empty host string) gives
 /// `localhost`, the address the bff is reached at on every machine.
 #[test]

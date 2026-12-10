@@ -480,7 +480,7 @@ fn moved_answer(setting: &str, value: &str, expected: &str, headers: &HeaderMap)
 /// address as a link. A specific IP gives that literal (an IPv6 one in
 /// brackets); the wildcard (`0.0.0.0`, `[::]`) gives the request's `Host` name
 /// or literal without its port, the new port taking its place; a loopback
-/// address gives the loopback literal whatever the `Host` names. An empty
+/// address gives its own literal whatever the `Host` names. An empty
 /// `host`, a request with no `Host` header, gives `localhost`, the address the
 /// bff is reached at on every machine.
 pub(crate) fn moved_url(new: SocketAddr, host: &str) -> String {
@@ -488,7 +488,6 @@ pub(crate) fn moved_url(new: SocketAddr, host: &str) -> String {
     let authority = match new.ip() {
         IpAddr::V4(v4) if v4.is_unspecified() => host_without_port(host),
         IpAddr::V6(v6) if v6.is_unspecified() => host_without_port(host),
-        IpAddr::V4(v4) if v4.is_loopback() => "127.0.0.1".to_string(),
         IpAddr::V6(v6) if v6.is_loopback() => "[::1]".to_string(),
         IpAddr::V4(v4) => v4.to_string(),
         IpAddr::V6(v6) => format!("[{v6}]"),

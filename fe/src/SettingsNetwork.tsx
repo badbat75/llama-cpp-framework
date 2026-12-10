@@ -104,11 +104,6 @@ function movedUrl(target: string | null, page: string): string | null {
   if (parts === null) return null
   const { host, port } = parts
   if (host === '0.0.0.0' || host === '[::]') return `http://${page}:${port}/`
-  if (loopback(`${host}:${port}`)) {
-    return host.startsWith('[')
-      ? `http://${host}:${port}/`
-      : `http://127.0.0.1:${port}/`
-  }
   return `http://${host}:${port}/`
 }
 
