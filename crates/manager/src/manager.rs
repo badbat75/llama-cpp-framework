@@ -789,6 +789,32 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
         #[cfg(not(any(target_os = "linux", windows)))]
         ManagerCommand::Serve => return Err((1, strings::t("manager-serve-unavailable"))),
     };
+    // The launcher's wait for the instance's bind (BL3b, ARCHITECTURE.md "Bind
+    // addresses as a choice, and a dynamic port", the launcher's wait): the
+    // `Bind` the launch renders, when it names an interface, is waited for up
+    // to 30 s (polled each second) for the interface to hold an address, so an
+    // instance started at boot does not fail while the network is still coming
+    // up; `instance_command` then resolves once over what exists, and fails
+    // closed when there is still nothing, its refusal the one journal line. A
+    // bind naming no interface, and one the grammar refuses, wait for nothing.
+    // The Linux launcher's: on Windows `instance_command` runs ahead of the SCM
+    // service dispatcher, and a wait this long before it would trip the SCM's
+    // service-start bound, so the Windows launcher does not wait here.
+    #[cfg(unix)]
+    {
+        if let Some(ini) = crate::launch::instance_launch_ini(&id).filter(|path| path.is_file()) {
+            if let Some(text) = pai_core::ini::read_section(&ini, "Server").get("Bind") {
+                if let Ok(bind) = pai_core::bind::parse(text) {
+                    let _ = pai_core::bind::await_addresses(
+                        &bind,
+                        pai_core::bind::machine_interfaces,
+                        std::time::Duration::from_secs(30),
+                        std::thread::sleep,
+                    );
+                }
+            }
+        }
+    }
     // A launch error is its message: on Windows the service writes it into
     // the instance's log.
     let launch = crate::paths::llama_server_exe()

@@ -548,6 +548,8 @@ impl ManagerClient for FakeManager {
         Ok(ids
             .iter()
             .map(|id| pai_core::client::InstanceInfo {
+                bind: String::new(),
+                dynamic_port: false,
                 id: id.clone(),
                 engine: "llama.cpp".to_string(),
                 server_profile: profiles.get(id).cloned().unwrap_or(Some(id.clone())),

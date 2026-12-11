@@ -4437,7 +4437,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         profile: &str,
     ) -> Result<(), ManagerError> {
         if let Some(cfg) = switch_cfg(pool, instance, profile) {
-            let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+            // The addresses the switched instance binds: its own `Bind` choice
+            // resolved over the machine's interfaces when its section carries a
+            // readable one (BL3b: the choice IS the address, so the profile's
+            // `Hostname` behind it, resolvable or a wildcard, is not the
+            // section's address), else the profile's with the record's own
+            // `Hostname` over it, the way the launch binds.
+            let mine = match record_key(record, instance, "Bind")
+                .and_then(|text| pai_core::bind::parse(&text).ok())
+            {
+                Some(bind) => Binding {
+                    port: cfg.port_or_default(),
+                    ips: pai_core::bind::resolve(&bind, &bind_interfaces(&(self.interfaces)())),
+                },
+                None => binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?,
+            };
             component_port_taken(u16::try_from(cfg.port_or_default()).ok())?;
             self.check_binding(&mine, |id| id == instance)?;
             if let Ok(given) = u16::try_from(cfg.port_or_default()) {
@@ -5328,6 +5342,21 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 };
                 let (converged, reason) = self.convergence(&section.id);
                 InstanceInfo {
+                    // The section's bind choice, canonical, `""` when the
+                    // section names none or names one the grammar refuses.
+                    bind: section
+                        .keys
+                        .get("Bind")
+                        .and_then(|v| pai_core::bind::parse(v).ok())
+                        .map(|bind| pai_core::bind::canonical(&bind))
+                        .unwrap_or_default(),
+                    // The section's dynamic port flag: its `DynamicPort` when
+                    // it reads true, false otherwise.
+                    dynamic_port: section
+                        .keys
+                        .get("DynamicPort")
+                        .and_then(|v| pai_core::ini::parse_bool(v))
+                        .unwrap_or(false),
                     id: section.id.clone(),
                     engine: ENGINE.to_string(),
                     server_profile: crate::paths::instance_server_profile(&section.id),
@@ -6868,15 +6897,22 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// its own refusal, spare profile or not. An instance whose section names
     /// no profile, or names one whose file cannot be read, is skipped: its
     /// launch refuses it, and a save is never judged on the defaults of a file
-    /// that is not there.
+    /// that is not there. An instance that runs the profile but carries an
+    /// address of its own, a `Hostname`, a `Port` or a `Bind` (BL3b), is no
+    /// instance at the profile's address, so the save is judged on it too.
     fn check_address(&self, name: &str, contents: &str) -> Result<(), ManagerError> {
         let cfg = crate::server_cfg::from_text(contents);
         let mine = binding(&cfg, &self.resolver).map_err(ManagerError::UnresolvableHost)?;
+        // The record is read before the in-use judgment: `profile_in_use` reads
+        // the same file fail-soft, so an unreadable record would answer no
+        // holder and let the save write past a check it never ran.
+        let record = self.read_record_locked()?;
         if !profile_in_use(name) {
             return Ok(());
         }
         self.check_binding(&mine, |other| {
             crate::paths::instance_server_profile(other).as_deref() == Some(name)
+                && !record_owns_address(&record, other)
         })
     }
 
@@ -6915,17 +6951,18 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
     /// [`crate::paths::instance_ids`], the ids a section of the record carries
     /// and the manager accepts: a section whose name is no instance id is
     /// never run (`launch::instance_command`'s `InvalidId`), so it holds no
-    /// address. The holder is named by its display name, the label else
-    /// `<engine> :<port>` ([`pai_core::ids::instance_display`]), never by an
-    /// id the caller of the web never saw; the record is read once for the
-    /// whole walk, and one that cannot be read names the holder by its id.
-    /// Every caller holds the `writing` lock, so the read is
+    /// address. The holder is named by [`holder_display`]: its label; else, for
+    /// a section carrying a `Bind` (BL3b), `<engine> :<port>` on the port it
+    /// binds, never by an id the caller of the web never saw; else the display
+    /// name of [`pai_core::ids::instance_display`]. The record is read once for
+    /// the whole walk; one that cannot be read refuses the check with the read's
+    /// error. Every caller holds the `writing` lock, so the read is
     /// [`Self::read_record_locked`]'s.
     fn check_binding<F>(&self, mine: &Binding, skip: F) -> Result<(), ManagerError>
     where
         F: Fn(&str) -> bool,
     {
-        let record = self.read_record_locked().unwrap_or_default();
+        let record = self.read_record_locked()?;
         for other in crate::paths::instance_ids() {
             if skip(&other) {
                 continue;
@@ -6939,8 +6976,8 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
                 continue;
             };
             if addresses_collide(mine, &theirs) {
-                return Err(ManagerError::AddressInUse(pai_core::ids::instance_display(
-                    &record, &other,
+                return Err(ManagerError::AddressInUse(holder_display(
+                    &record, &other, &theirs,
                 )));
             }
         }
@@ -6967,6 +7004,24 @@ impl<S: ServiceControl, A: Authority, R: Resolver> Manager<S, A, R> {
         }
         Ok(())
     }
+}
+
+/// The name the clash checks give the instance `other` of the record `record`
+/// when it holds the address `theirs` binds: its `Label` when set; else, for a
+/// section carrying a `Bind` (BL3b), `<engine> :<port>` with the engine the
+/// section's `Engine` names (`llama.cpp` when it names none) and the port the
+/// section binds, the port of `theirs` (the section's own `Port` when it carries
+/// one, else its profile's); else the display name of
+/// [`pai_core::ids::instance_display`], a section with no `Bind` and no `Port`
+/// being named by its id, as it always has.
+fn holder_display(record: &str, other: &str, theirs: &Binding) -> String {
+    if let Some(label) = record_key(record, other, "Label") {
+        return label;
+    }
+    if record_key(record, other, "Bind").is_some() {
+        return format!("{} :{}", engine_of(record, other), theirs.port);
+    }
+    pai_core::ids::instance_display(record, other)
 }
 
 /// How deep [`walk_models_dir`] descends below the models folder: a file in
@@ -8064,12 +8119,15 @@ fn record_holder(text: &str, profile: &str) -> Option<String> {
 }
 
 /// Whether the section of the instance `id` in the record text `text` carries an
-/// address of its own: a `Hostname` or a `Port` key with a value. The migration
+/// address of its own: a `Hostname`, a `Port` or a `Bind` key with a value (BL3b:
+/// the bind choice IS the section's address). The migration
 /// writes both out of the server profile, and [`proposed_port`] feeds the
 /// `Port` of a new section, so such an instance binds an address nobody else
 /// holds, and its server profile's address is not its address.
 fn record_owns_address(text: &str, id: &str) -> bool {
-    record_key(text, id, "Hostname").is_some() || record_key(text, id, "Port").is_some()
+    record_key(text, id, "Hostname").is_some()
+        || record_key(text, id, "Port").is_some()
+        || record_key(text, id, "Bind").is_some()
 }
 
 /// The engine the instance `id` runs, read from its section of the record text
@@ -8087,7 +8145,8 @@ fn engine_of(text: &str, id: &str) -> String {
 /// a create collides with: the record shape that binds the profile's
 /// `Hostname` and `Port`, so a second instance of that shape would bind the very
 /// same address. A section that runs a profile through its instance profile, or
-/// carries a `Hostname` or a `Port` of its own, has an address of its own, so
+/// carries a `Hostname`, a `Port` or a `Bind` of its own (BL3b), has an address
+/// of its own, so
 /// the profile is there to share: "any number of instances on one node may
 /// share an instance profile or a server profile, and `AddressInUse` is judged
 /// on the records alone" (`ARCHITECTURE.md`, "Instance profiles", the port
@@ -8101,7 +8160,7 @@ fn record_profile_owner(text: &str, profile: &str) -> Option<String> {
                 .keys
                 .get("ServerProfile")
                 .is_some_and(|name| name.trim() == profile)
-                && !(held("Hostname") || held("Port"))
+                && !(held("Hostname") || held("Port") || held("Bind"))
         })
         .map(|section| section.id)
 }

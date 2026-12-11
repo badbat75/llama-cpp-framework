@@ -4518,10 +4518,11 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         .expect("IP4b: the bus answers `Instances`");
     assert_eq!(
         reply.body().signature().to_string(),
-        "a(sssqasasssss)",
+        "a(sssqasassssssb)",
         "IP4b: the row is `(s id, s engine, s server profile, q port, as profile tags, \
-         as instance tags, s label, s instance profile, s hostname, s display)`: the fields are \
-         appended, and the bus's empty string is no host (the bus has no null)"
+         as instance tags, s label, s instance profile, s hostname, s display, s bind, b \
+         dynamicPort)`: the fields are appended, and the bus's empty string is no host (the \
+         bus has no null)"
     );
     type Wire = (
         String,
@@ -4534,11 +4535,13 @@ pub(crate) fn manager_dbus_client_ip4b_e2e() {
         String,
         String,
         String,
+        String,
+        bool,
     );
     let wire: Vec<Wire> = reply
         .body()
         .deserialize()
-        .expect("IP4b: the row is the 10-field tuple above");
+        .expect("IP4b: the row is the 12-field tuple above");
     let at = |id: &str| {
         wire.iter()
             .find(|row| row.0 == id)

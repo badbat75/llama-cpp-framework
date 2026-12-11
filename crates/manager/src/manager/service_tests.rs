@@ -17220,11 +17220,13 @@ pub(crate) fn manager_ip2_resolution_e2e() {
             .iter()
             .position(|arg| arg == "--host")
             .expect("the pre-migration argv names --host");
-        expected[host + 1] = if *id == "default" {
-            "127.0.0.1,::1"
-        } else {
-            "::"
-        }
+        // BL3b: the expectation is the resolution the launch makes over the
+        // machine's interfaces, not a literal the machine may not match.
+        let choice = if *id == "default" { "localhost" } else { "all" };
+        expected[host + 1] = pai_core::bind::llama_host(
+            &pai_core::bind::parse(choice).expect("a choice of the grammar"),
+            &pai_core::bind::machine_interfaces(),
+        )
         .into();
         assert_eq!(
             args_of(id),
@@ -23404,4 +23406,41 @@ impl ComponentControl for SharedGate {
     fn reload(&self) -> Result<(), ServiceError> {
         self.0.reload()
     }
+}
+
+// ── BL3b: the owner readers read a section's Bind ──────────────────────────
+
+/// BL3b: a section carrying a `Bind` owns an address of its own, as a `Hostname`
+/// or a `Port` does.
+#[test]
+fn bl3b_a_section_with_a_bind_owns_an_address() {
+    assert!(
+        record_owns_address("[lab]\nServerProfile = big\nBind = localhost\n", "lab"),
+        "BL3b: the Bind is the section's own address"
+    );
+}
+
+/// BL3b: a `Bind` section with no `Port` does not sit on its profile's address,
+/// so it is no owner of the profile: a create on the profile is not refused by it.
+#[test]
+fn bl3b_a_bind_section_with_no_port_is_no_owner_of_the_profiles_address() {
+    assert_eq!(
+        record_profile_owner("[lab]\nServerProfile = big\nBind = localhost\n", "big"),
+        None,
+        "BL3b: a section with its own Bind is not at the profile's address"
+    );
+}
+
+/// BL3b guard: a section that runs the profile with no address of its own is the
+/// owner, and one with its own `Port` is not.
+#[test]
+fn bl3b_a_section_with_no_address_of_its_own_is_the_profiles_owner() {
+    assert_eq!(
+        record_profile_owner("[lab]\nServerProfile = big\n", "big"),
+        Some("lab".to_string())
+    );
+    assert_eq!(
+        record_profile_owner("[lab]\nServerProfile = big\nPort = 8590\n", "big"),
+        None
+    );
 }

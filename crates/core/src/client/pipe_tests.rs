@@ -325,6 +325,8 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
         client.instances().expect("the list"),
         vec![
             InstanceInfo {
+                bind: String::new(),
+                dynamic_port: false,
                 id: "default".into(),
                 engine: "llama.cpp".into(),
                 server_profile: Some("big".into()),
@@ -344,6 +346,8 @@ fn the_instances_reply_is_the_list_the_manager_answers() {
                 display: "Coding box".into(),
             },
             InstanceInfo {
+                bind: String::new(),
+                dynamic_port: false,
                 id: "lan-2".into(),
                 engine: "llama.cpp".into(),
                 server_profile: Some("edge-2".into()),
@@ -3087,5 +3091,57 @@ fn bl2_the_node_interfaces_request_is_a_plain_frame_and_decodes_every_field() {
     assert_eq!(
         sent_frames(&sent),
         vec![json!({"method": "NodeInterfaces"})]
+    );
+}
+
+// ── BL3b: SetInstanceBind and the row's bind fields ───────────────────────
+
+/// BL3b: `set_instance_bind` sends `SetInstanceBind` with the choice, the port
+/// as text, the dynamic flag and the revision, and reads the affected answer.
+#[test]
+fn bl3b_set_instance_bind_sends_its_request_and_reads_the_affected_answer() {
+    let (client, sent) = client_on(input(&[
+        json!({"ok": {"running": ["lab"], "notConverged": []}}),
+    ]));
+    let answer = client.set_instance_bind("lab", "localhost, eno1", "23630", false, "REV");
+    assert_eq!(
+        answer.expect("the verb answers").running,
+        vec!["lab".to_string()],
+        "BL3b: the affected answer is read as the other writes read it"
+    );
+    assert_eq!(
+        sent_frames(&sent),
+        vec![json!({
+            "method": "SetInstanceBind",
+            "instance": "lab",
+            "bind": "localhost, eno1",
+            "port": "23630",
+            "dynamic": false,
+            "revision": "REV",
+        })],
+        "BL3b: one frame, the choice and the flag carried as the manager reads them"
+    );
+}
+
+/// BL3b: a row carries `bind` (the choice, `""` when unset) and `dynamicPort`
+/// (the flag, false when unset); a row with neither key reads empty and false.
+#[test]
+fn bl3b_an_instances_row_carries_its_bind_and_dynamic_port() {
+    let (client, _) = client_on(input(&[json!({"ok": [
+        {"id": "lab", "engine": "llama.cpp", "server_profile": "big", "port": 23630,
+         "profile_tags": [], "instance_tags": [], "bind": "localhost, eno1", "dynamicPort": true},
+        {"id": "solo", "engine": "llama.cpp", "server_profile": "big", "port": 8080,
+         "profile_tags": [], "instance_tags": []},
+    ]})]));
+    let rows = client.instances().expect("the list");
+    assert_eq!(
+        (rows[0].bind.as_str(), rows[0].dynamic_port),
+        ("localhost, eno1", true),
+        "BL3b: the row's bind and dynamicPort are read"
+    );
+    assert_eq!(
+        (rows[1].bind.as_str(), rows[1].dynamic_port),
+        ("", false),
+        "BL3b: a row with no bind fields reads as no choice and no dynamic port"
     );
 }

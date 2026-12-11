@@ -164,6 +164,8 @@ impl FakeManager {
     /// as the record names it by default), the port and the two tag lists.
     fn row(id: &str, port: u16, profile_tags: &[&str], instance_tags: &[&str]) -> InstanceInfo {
         InstanceInfo {
+            bind: String::new(),
+            dynamic_port: false,
             id: id.to_string(),
             engine: "llama.cpp".to_string(),
             server_profile: Some(id.to_string()),

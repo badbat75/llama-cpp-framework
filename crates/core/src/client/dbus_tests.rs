@@ -3,8 +3,8 @@ use zbus::zvariant::Type;
 
 /// The row `Instances` answers, as the client reads it: one D-Bus struct
 /// `(s id, s engine, s server_profile, q port, as profile_tags,
-/// as instance_tags, s label, s instance_profile, s hostname, s display)`,
-/// the list `a(sssqasasssss)`. Slice 13 puts the
+/// as instance_tags, s label, s instance_profile, s hostname, s display,
+/// s bind, b dynamicPort)`, the list `a(sssqasassssssb)`. Slice 13 puts the
 /// server profile after the engine: a client that reads five fields never
 /// learns the name, and the only name left to it is the id, which is not
 /// the file the instance reads. Slice IL1 puts the label last, as `s`: the
@@ -18,9 +18,10 @@ use zbus::zvariant::Type;
 fn the_instances_row_is_the_struct_with_the_server_profile() {
     assert_eq!(
         <InstanceRow as Type>::SIGNATURE.to_string(),
-        "(sssqasasssss)",
+        "(sssqasassssssb)",
         "the row is a struct of two strings, the profile, a uint16, two arrays of \
-         strings, the label, the instance profile, the host and the display name"
+         strings, the label, the instance profile, the host, the display name, the bind \
+         choice and the dynamic port flag (BL3b)"
     );
 }
 
@@ -77,5 +78,20 @@ fn the_node_info_reply_is_the_document_of_the_wire() {
         <NodeInfoRow as Type>::SIGNATURE.to_string(),
         "(ssssa(sssssbssstt)t)",
         "the OS, the Vulkan word, the GPU rows, then the read moment (LM3)"
+    );
+}
+
+/// BL3b: the row of `Instances` appends `bind` (the canonical choice, the empty
+/// string when unset) and `dynamicPort` (a boolean) after the display name, as
+/// the bus appends every field (ARCHITECTURE.md "Bind addresses as a choice,
+/// and a dynamic port", `Instances` rows): the signature is the row of today
+/// with `s` and `b` at its end.
+#[test]
+fn bl3b_the_instances_row_appends_the_bind_and_the_dynamic_port() {
+    let today = "sssqasasssss";
+    assert_eq!(
+        <InstanceRow as Type>::SIGNATURE.to_string(),
+        format!("({today}sb)"),
+        "BL3b: the row is today's fields, then the bind (s) and the dynamic port (b)"
     );
 }

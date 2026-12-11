@@ -107,6 +107,8 @@ impl FakeManager {
     /// no tags and the label `label`.
     fn row(id: &str, label: Option<&str>) -> InstanceInfo {
         InstanceInfo {
+            bind: String::new(),
+            dynamic_port: false,
             id: id.to_string(),
             engine: "llama.cpp".to_string(),
             server_profile: Some(id.to_string()),

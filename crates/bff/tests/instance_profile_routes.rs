@@ -198,6 +198,8 @@ fn drop_profile(text: &str, id: &str) -> String {
 /// `profile` (`None` names none).
 fn row(id: &str, profile: Option<&str>) -> InstanceInfo {
     InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: id.to_string(),
         engine: ENGINE.to_string(),
         server_profile: Some("default".to_string()),

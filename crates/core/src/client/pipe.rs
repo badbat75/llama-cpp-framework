@@ -827,6 +827,26 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
         ))?;
         affected_of(&reply)
     }
+    fn set_instance_bind(
+        &self,
+        instance: &str,
+        bind: &str,
+        port: &str,
+        dynamic: bool,
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        let reply = self.call(self.guarded(
+            "SetInstanceBind",
+            &[
+                ("instance", json!(instance)),
+                ("bind", json!(bind)),
+                ("port", json!(port)),
+                ("dynamic", json!(dynamic)),
+                ("revision", json!(revision)),
+            ],
+        ))?;
+        affected_of(&reply)
+    }
 
     fn remove_instance(&self, id: &str) -> Result<(), ClientError> {
         self.call_unit(self.guarded("RemoveInstance", &[("instance", json!(id))]))
@@ -905,6 +925,15 @@ impl<S: Read + Write> ManagerClient for PipeClient<S> {
                         }
                     };
                     out.push(InstanceInfo {
+                        // The bind choice and the dynamic flag appended to the
+                        // row (BL3b): `bind` the empty string and `dynamicPort`
+                        // false when a row of an older manager answers neither,
+                        // the same reading the display name has.
+                        bind: text(row, "bind").unwrap_or_default(),
+                        dynamic_port: row
+                            .get("dynamicPort")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                         id,
                         engine,
                         server_profile: Some(profile.to_string()),

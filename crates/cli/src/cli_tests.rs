@@ -1562,6 +1562,8 @@ impl pai_core::client::ManagerClient for Ip7aServerRefused {
         &self,
     ) -> Result<Vec<pai_core::client::InstanceInfo>, pai_core::client::ClientError> {
         Ok(vec![pai_core::client::InstanceInfo {
+            bind: String::new(),
+            dynamic_port: false,
             id: "default".into(),
             engine: "llama.cpp".into(),
             server_profile: Some("big".into()),
@@ -3120,6 +3122,8 @@ fn ip7e_manager() -> Ip7dManager {
 /// never the text of another row's.
 fn ip7e_row(id: &str) -> pai_core::client::InstanceInfo {
     pai_core::client::InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: id.into(),
         engine: "llama.cpp".into(),
         server_profile: Some("default".into()),

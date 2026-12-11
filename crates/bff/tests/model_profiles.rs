@@ -482,6 +482,8 @@ fn app_pool(assignments: &str) -> App {
 /// and no tags.
 fn info(id: &str) -> InstanceInfo {
     InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: id.to_string(),
         engine: "llama.cpp".to_string(),
         server_profile: Some(id.to_string()),

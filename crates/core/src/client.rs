@@ -253,6 +253,12 @@ pub struct InstanceInfo {
     /// draws it from the section; a pipe row of a manager that answers no
     /// `display` reads empty.
     pub display: String,
+    /// The bind choice of the section, canonical, `""` when unset
+    /// (ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port",
+    /// the rows' `bind`).
+    pub bind: String,
+    /// The section's dynamic port flag (the row's `dynamicPort`).
+    pub dynamic_port: bool,
 }
 
 /// One instance's not-converged reason: the keyed check that refused to write
@@ -1121,6 +1127,28 @@ pub trait ManagerClient {
         let _ = (instance, host, port, revision);
         Err(ClientError::Other(
             "this transport of the manager has no SetInstanceAddress".into(),
+        ))
+    }
+    /// `SetInstanceBind`, the bind choice and dynamic port of an instance
+    /// (ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port"): the
+    /// same guard, revision and answer as [`Self::set_instance_address`], with
+    /// `bind` the choice's text and `port` the port as text (ignored when
+    /// `dynamic`).
+    ///
+    /// The default body is for a transport that speaks to a manager of an older
+    /// protocol: the call is one it cannot make, said as
+    /// [`ClientError::Other`]. A transport that speaks the method overrides it.
+    fn set_instance_bind(
+        &self,
+        instance: &str,
+        bind: &str,
+        port: &str,
+        dynamic: bool,
+        revision: &str,
+    ) -> Result<Affected, ClientError> {
+        let _ = (instance, bind, port, dynamic, revision);
+        Err(ClientError::Other(
+            "this transport of the manager has no SetInstanceBind".into(),
         ))
     }
     /// The node's server profiles, each with the instance that points at it.

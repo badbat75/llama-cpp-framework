@@ -581,3 +581,109 @@ fn bl3_an_unknown_interface_launches_on_no_host() {
         "BL3: an unknown name gives no host, not a wildcard"
     );
 }
+
+// ── BL3b: the launcher waits for an interface address ──────────────────────
+
+/// Runs `await_addresses` for `bind` over the scripted reads (the last one
+/// repeats) and returns its answer with every pause it asked for.
+fn wait_on(
+    bind: &str,
+    script: Vec<Vec<Interface>>,
+    bound: std::time::Duration,
+) -> (Result<Vec<IpAddr>, Vec<String>>, Vec<std::time::Duration>) {
+    let bind = parse(bind).expect("a choice of the grammar");
+    let mut reads = script.into_iter();
+    let mut last = Vec::new();
+    let mut pauses = Vec::new();
+    let answer = await_addresses(
+        &bind,
+        || {
+            if let Some(next) = reads.next() {
+                last = next;
+            }
+            last.clone()
+        },
+        bound,
+        |pause| pauses.push(pause),
+    );
+    (answer, pauses)
+}
+
+/// `eno1` holding its IPv4 address (`addressed`) or none, and `wlan0` none.
+fn eno1(addressed: bool) -> Vec<Interface> {
+    let addrs = if addressed {
+        vec![v4(192, 168, 1, 5)]
+    } else {
+        vec![]
+    };
+    vec![iface("eno1", addrs), iface("wlan0", vec![])]
+}
+
+/// BL3b: `all` and `localhost` name no interface, so the launch never waits,
+/// whatever the machine holds.
+#[test]
+fn bl3b_wait_never_pauses_for_all_or_localhost() {
+    for text in ["all", "localhost"] {
+        let bind = parse(text).expect("a choice of the grammar");
+        let (answer, pauses) = wait_on(text, vec![vec![]], std::time::Duration::from_secs(3));
+        assert_eq!(
+            answer,
+            Ok(resolve(&bind, &[])),
+            "BL3b: `{text}` names no interface and resolves at once"
+        );
+        assert!(pauses.is_empty(), "BL3b: `{text}` never pauses: {pauses:?}");
+    }
+}
+
+/// BL3b: a named interface that holds an address already ends the wait at
+/// once: the launch starts with what exists, the other name's interface
+/// holding none.
+#[test]
+fn bl3b_wait_never_pauses_when_a_named_interface_holds_an_address() {
+    let (answer, pauses) = wait_on(
+        "eno1, wlan0",
+        vec![eno1(true)],
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(
+        answer,
+        Ok(vec![v4(192, 168, 1, 5)]),
+        "BL3b: eno1's address is the one the launch binds"
+    );
+    assert!(pauses.is_empty(), "BL3b: no wait: {pauses:?}");
+}
+
+/// BL3b: while the named interface has no address the launch pauses one
+/// second and reads again; the first read that finds it ends the wait.
+#[test]
+fn bl3b_wait_polls_each_second_until_the_interface_has_an_address() {
+    let (answer, pauses) = wait_on(
+        "eno1",
+        vec![eno1(false), eno1(false), eno1(true)],
+        std::time::Duration::from_secs(30),
+    );
+    assert_eq!(answer, Ok(vec![v4(192, 168, 1, 5)]));
+    assert_eq!(
+        pauses,
+        vec![std::time::Duration::from_secs(1); 2],
+        "BL3b: two rounds of one second each, then the address"
+    );
+}
+
+/// BL3b: an interface that never gets an address ends the wait at the bound
+/// (shortened here to 3 s, the design's 30 s), naming the interface; the
+/// waited time is the bound, polled each second.
+#[test]
+fn bl3b_wait_gives_up_at_the_bound_and_names_the_interface() {
+    let (answer, pauses) = wait_on("eno1", vec![eno1(false)], std::time::Duration::from_secs(3));
+    assert_eq!(
+        answer,
+        Err(vec!["eno1".to_string()]),
+        "BL3b: the line names the interface with no address"
+    );
+    assert_eq!(
+        pauses,
+        vec![std::time::Duration::from_secs(1); 3],
+        "BL3b: the wait runs the whole bound, one second a poll"
+    );
+}

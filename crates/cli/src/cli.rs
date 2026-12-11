@@ -3477,6 +3477,8 @@ pub(crate) fn cli_server_profile_e2e() {
     let mut c =
         FakeClient::new(&log, InstanceState::Inactive).with_file("server@default.ini", SEED);
     c.instances = vec![pai_core::client::InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: "default".into(),
         engine: "llama.cpp".into(),
         server_profile: None,

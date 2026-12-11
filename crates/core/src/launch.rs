@@ -341,13 +341,18 @@ pub fn instance_command(
     );
     // BL3: the instance's bind choice, the `Bind` line the manager wrote into
     // the launch file, resolved to the literals llama-server binds at this
-    // moment (`bind::llama_host`, over the machine's interfaces): they ride
-    // `--host` in place of any `Hostname` (ARCHITECTURE.md "Bind addresses as
-    // a choice, and a dynamic port", the instances part). The choice IS the
-    // address, so a `Bind` line never falls back to the file's `Hostname`: a
-    // choice the grammar refuses, and one that resolves to no address (an
-    // interface with no address), fail the launch closed rather than bind an
-    // address the choice does not name.
+    // moment: they ride `--host` in place of any `Hostname` (ARCHITECTURE.md
+    // "Bind addresses as a choice, and a dynamic port", the instances part).
+    // The choice IS the address, so a `Bind` line never falls back to the
+    // file's `Hostname`: a choice the grammar refuses, and one that resolves to
+    // no address, fail the launch closed rather than bind an address the choice
+    // does not name.
+    // The resolution is of this moment only, with no wait: the launcher
+    // (`run-instance` before its exec, `instance_main` before its spawn) waits
+    // up to 30 s for an interface the choice names to hold an address before it
+    // calls this (ARCHITECTURE.md, "Bind addresses as a choice, and a dynamic
+    // port", the launcher's wait), so this resolves once and fails closed when
+    // there is still nothing.
     if let Some(text) = crate::ini::read_section(&ini, "Server").get("Bind") {
         let bind =
             crate::bind::parse(text).map_err(|_| LaunchError::BindNoAddress(text.clone()))?;

@@ -450,7 +450,7 @@ pub(crate) fn manager_dbus_e2e() {
         }
     }
 
-    // ── Instances and the tags of an instance: `(a(sssqasasssss))` and `(sas)` ─
+    // ── Instances and the tags of an instance: `(a(sssqasassssssb))` and `(sas)` ─
     // `Instances` answers one row per instance: id, engine, the name of the
     // server profile its section names, port, the tags of that profile, the
     // tags of its own section, the label of slice IL1 and the instance profile
@@ -480,10 +480,10 @@ pub(crate) fn manager_dbus_e2e() {
         let r = call(&client, "Instances", &()).expect("Instances");
         assert_eq!(
             r.body().signature().to_string(),
-            "a(sssqasasssss)",
+            "a(sssqasassssssb)",
             "an array of a struct of two strings, the server profile, a uint16, two \
-             arrays of strings, the label, the instance profile, the host and the display \
-             name: {r:?}"
+             arrays of strings, the label, the instance profile, the host, the display \
+             name, the bind choice and the dynamic port flag: {r:?}"
         );
         assert_eq!(
             body::<
@@ -498,6 +498,8 @@ pub(crate) fn manager_dbus_e2e() {
                     String,
                     String,
                     String,
+                    String,
+                    bool,
                 )>,
             >(&r),
             vec![(
@@ -513,6 +515,9 @@ pub(crate) fn manager_dbus_e2e() {
                 // UL1b: the section has no label, so the row's display is the
                 // engine and the port of the same row.
                 "llama.cpp :8080".to_string(),
+                // BL3b: the section sets no bind and no dynamic port.
+                String::new(),
+                false,
             )],
             "the server profile the section names, the port of that profile, its tags, \
              and the section's own trimmed, and no label, instance profile or host: the \
@@ -636,6 +641,8 @@ pub(crate) fn manager_dbus_e2e() {
             String,
             String,
             String,
+            String,
+            bool,
         );
         type RowList = Vec<Rows>;
         let row = |id: &str, profile: &str, port: u16, label: &str, display: &str| {
@@ -650,15 +657,17 @@ pub(crate) fn manager_dbus_e2e() {
                 String::new(),
                 String::new(),
                 display.to_string(),
+                String::new(),
+                false,
             )
         };
 
         let r = call(&client, "Instances", &()).expect("Instances");
         assert_eq!(
             r.body().signature().to_string(),
-            "a(sssqasasssss)",
-            "the row grows by the label, the instance profile, the host and the display \
-             name at its end"
+            "a(sssqasassssssb)",
+            "the row grows by the label, the instance profile, the host, the display \
+             name, the bind choice and the dynamic port flag at its end"
         );
         assert_eq!(
             body::<RowList>(&r),
@@ -5470,4 +5479,110 @@ fn ns2_node_settings_are_answered_over_dbus_to_any_sender_but_the_gateway_phase(
         format!("{PREFIX}NotAuthorized"),
         "NS2: the gateway's sender is refused"
     );
+}
+
+/// BL3b: `SetInstanceBind` on the bus is `(sssbs)` (the instance, the choice,
+/// the port as text, the dynamic flag, the revision) and its `As` form takes the
+/// principal first. A stale revision and an unknown instance are refused, the
+/// record kept; the `As` form from a caller that is not the bff vouches for nobody.
+pub(crate) fn bl3b_dbus_instance_bind_e2e() {
+    use super::super::service::fakes::{
+        FakeAuthority, FakeGroup, FakePasswords, FakeResolver, FakeService,
+    };
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+    use zbus::blocking::connection::Builder;
+    use zbus::blocking::Connection;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    crate::paths::redirect_for_tests(dir.path());
+    let sys = crate::paths::engine_config_dir();
+    std::fs::create_dir_all(&sys).expect("engine config dir");
+    std::fs::write(
+        sys.join("instances.ini"),
+        "[default]\nServerProfile = default\n",
+    )
+    .expect("instances.ini");
+    std::fs::write(
+        sys.join("server@default.ini"),
+        "[Server]\nPort = 8080\nHostname = 127.0.0.1\n",
+    )
+    .expect("server@default.ini");
+    let record = || std::fs::read_to_string(sys.join("instances.ini")).expect("record");
+
+    let core = Arc::new(
+        Manager::new(
+            FakeService::new().stopped(),
+            FakeAuthority::new(true),
+            FakeResolver::lan(),
+        )
+        .with_group(FakeGroup::new())
+        .with_passwords(FakePasswords::new()),
+    );
+    // A client on a socket pair, the server end served by the manager's
+    // interface; the sender is the desktop's name, not the bff's.
+    let (s0, s1) = UnixStream::pair().expect("socket pair");
+    let iface = ManagerInterface::new(core.clone());
+    let server = std::thread::spawn(move || {
+        Builder::async_io_unix_stream(s0)
+            .server(zbus::Guid::generate())
+            .expect("server guid")
+            .p2p()
+            .serve_at(OBJECT_PATH, iface)
+            .expect("serve_at")
+            .build()
+            .expect("server connection")
+    });
+    let client = Builder::async_io_unix_stream(s1)
+        .p2p()
+        .method_timeout(Duration::from_secs(10))
+        .build()
+        .expect("client connection");
+    client
+        .inner()
+        .set_unique_name(":1.42")
+        .expect("unique name");
+    let _server = server.join().expect("server thread");
+
+    fn call<B>(conn: &Connection, method: &str, body: &B) -> Result<(), (String, String)>
+    where
+        B: serde::ser::Serialize + zbus::zvariant::DynamicType,
+    {
+        conn.call_method(None::<&str>, OBJECT_PATH, Some(INTERFACE), method, body)
+            .map(|_| ())
+            .map_err(|e| match e {
+                zbus::Error::MethodError(name, detail, _) => {
+                    (name.to_string(), detail.unwrap_or_default())
+                }
+                other => (other.to_string(), String::new()),
+            })
+    }
+    let err_name = |kind: &str| format!("{PREFIX}{kind}");
+    let rec = record();
+
+    let e = call(
+        &client,
+        "SetInstanceBind",
+        &("ghost", "localhost", "", true, rec.as_str()),
+    )
+    .expect_err("BL3b: an instance the record has no section for");
+    assert_eq!(e.0, err_name("NoInstance"), "BL3b: {e:?}");
+
+    let e = call(
+        &client,
+        "SetInstanceBind",
+        &("default", "localhost", "", true, "STALE TEXT"),
+    )
+    .expect_err("BL3b: a stale revision");
+    assert_eq!(e.0, err_name("Changed"), "BL3b: {e:?}");
+
+    let e = call(
+        &client,
+        "SetInstanceBindAs",
+        &("bob", "default", "localhost", "", true, rec.as_str()),
+    )
+    .expect_err("BL3b: the As form from a caller that is not the bff");
+    assert_eq!(e.0, err_name("NotAuthorized"), "BL3b: {e:?}");
+
+    assert_eq!(record(), rec, "BL3b: every refused call wrote nothing");
 }

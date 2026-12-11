@@ -281,3 +281,214 @@ pub(crate) fn bl3_second_start_moves_no_byte_or_mtime_phase() {
         "a second start moves no mtime of the converted record"
     );
 }
+
+// ── BL3b: the switch and the save judge a section's Bind ───────────────────
+
+/// The instance profile the switched instance runs before the switch, and its
+/// server profile (the switch's target is `POOL` over `SERVER`).
+const FROM: &str = "1f2e3d4c";
+const FROM_SERVER: &str = "2e3d4c5b";
+
+/// The pool of the switch: `FROM` over `FROM_SERVER` and the target `POOL` over
+/// `SERVER`, whose file is `to_server`, then `record` as `instances.ini`.
+fn seed_switch(record: &str, to_server: &str) {
+    write_engine(
+        &format!("server@{FROM_SERVER}.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8595\n",
+    );
+    write_engine(&format!("server@{SERVER}.ini"), to_server);
+    write_engine(
+        "instance-profiles.ini",
+        &format!("[{FROM}]\nServerProfile = {FROM_SERVER}\n[{POOL}]\nServerProfile = {SERVER}\n"),
+    );
+    write_engine("instances.ini", record);
+}
+
+/// BL3b: a `Bind = localhost` section is judged on its bind when it switches to
+/// a profile whose `Hostname` the resolver refuses: no address of the profile is
+/// its address, so the switch is written.
+pub(crate) fn bl3_b_a_switch_to_an_unresolvable_host_is_judged_on_the_bind_phase() {
+    let _root = fresh_root();
+    seed_switch(
+        &format!("[{ASKER}]\nInstanceProfile = {FROM}\nBind = localhost\n"),
+        "[Server]\nHostname = no-such-host.invalid\nPort = 8593\n",
+    );
+    let revision = read_engine("instance-profiles.ini");
+    assert_eq!(
+        mgr(FakeService::new(), FakeAuthority::new(true))
+            .set_instance_profile(&requester(DESKTOP), ASKER, POOL, &revision)
+            .map(|_| ()),
+        Ok(()),
+        "BL3b: the switched section binds localhost, not the profile's unresolvable host"
+    );
+}
+
+/// BL3b: a `Bind = localhost` section switching onto a profile that binds the
+/// wildcard on the port of `HOLDER` (which binds `eno1` there) is no clash: the
+/// wildcard is the profile's address only when the section has no bind of its
+/// own.
+pub(crate) fn bl3_b_a_switch_onto_a_wildcard_profile_is_judged_on_the_bind_phase() {
+    let _root = fresh_root();
+    seed_switch(
+        &format!(
+            "[{HOLDER}]\nInstanceProfile = {FROM}\nEngine = ik-llama\nBind = eno1\nPort = {PORT}\n\
+             [{ASKER}]\nInstanceProfile = {FROM}\nBind = localhost\n"
+        ),
+        &format!("[Server]\nHostname = 0.0.0.0\nPort = {PORT}\n"),
+    );
+    let revision = read_engine("instance-profiles.ini");
+    assert_eq!(
+        mgr(FakeService::new(), FakeAuthority::new(true))
+            .set_instance_profile(&requester(DESKTOP), ASKER, POOL, &revision)
+            .map(|_| ()),
+        Ok(()),
+        "BL3b: localhost on {PORT} does not meet eno1 on {PORT}; the profile's 0.0.0.0 is not the section's address"
+    );
+}
+
+/// BL3b: a section that runs `SERVER` with a `Bind = all` and no `Port` sits on
+/// no address of the profile of its own, so the save of `SERVER` judges its
+/// `all` on the port: the save of `SERVER` onto 127.0.0.1:8595 is in use by it.
+pub(crate) fn bl3_b_a_server_profile_save_is_judged_on_another_instances_bind_phase() {
+    let _root = fresh_root();
+    seed(&format!(
+        "[{HOLDER}]\nInstanceProfile = {POOL}\nBind = all\n"
+    ));
+    assert_eq!(
+        mgr(FakeService::new(), FakeAuthority::new(true)).write_file(
+            &requester(DESKTOP),
+            &format!("server@{SERVER}.ini"),
+            "[Server]\nHostname = 127.0.0.1\nPort = 8595\n",
+            false,
+        ),
+        Err(ManagerError::AddressInUse("llama.cpp :8595".into())),
+        "BL3b: the holder's Bind is judged on the save, not skipped as the profile's own instance"
+    );
+}
+
+// ── BL3c: the row reads the section's Bind and DynamicPort ─────────────────
+
+/// The record of one instance of the pool `POOL` over the server profile
+/// `SERVER` (running on `127.0.0.1`), whose record section is `section`.
+fn seed_row(section: &str) {
+    write_engine(
+        &format!("server@{SERVER}.ini"),
+        &format!("[Server]\nHostname = 127.0.0.1\nPort = {PORT}\n"),
+    );
+    write_engine(
+        "instance-profiles.ini",
+        &format!("[{POOL}]\nServerProfile = {SERVER}\n"),
+    );
+    write_engine("instances.ini", section);
+}
+
+/// 1: a section carrying `Bind = eno1,localhost` and `DynamicPort = true` answers
+/// both on its row: the bind in the canonical text `pai_core::bind` writes, the
+/// flag true. The row's bind is `""` and its flag false today (every row).
+pub(crate) fn bl3c_1_instances_read_the_bind_and_dynamic_port_phase() {
+    let _root = fresh_root();
+    seed_row(&format!(
+        "[{HOLDER}]\nInstanceProfile = {POOL}\nPort = {PORT}\nBind = eno1,localhost\nDynamicPort = true\n"
+    ));
+    let rows = mgr(FakeService::new(), FakeAuthority::new(true)).instances();
+    let row = rows
+        .iter()
+        .find(|row| row.id == HOLDER)
+        .unwrap_or_else(|| panic!("BL3c 1: the row of {HOLDER}: {rows:?}"));
+    assert_eq!(
+        row.bind, "eno1, localhost",
+        "BL3c 1: the row answers the section's Bind in the canonical form"
+    );
+    assert!(
+        row.dynamic_port,
+        "BL3c 1: the row answers DynamicPort = true"
+    );
+}
+
+/// 1, the other half: a section with no `Bind` and no `DynamicPort` answers
+/// `""` and false, not a value borrowed from another section.
+pub(crate) fn bl3c_1_a_section_without_them_reads_empty_and_false_phase() {
+    let _root = fresh_root();
+    seed_row(&format!(
+        "[{HOLDER}]\nInstanceProfile = {POOL}\nPort = {PORT}\n\
+         [{ASKER}]\nInstanceProfile = {POOL}\nPort = 23631\n"
+    ));
+    let rows = mgr(FakeService::new(), FakeAuthority::new(true)).instances();
+    let row = rows
+        .iter()
+        .find(|row| row.id == ASKER)
+        .unwrap_or_else(|| panic!("BL3c 1: the row of {ASKER}: {rows:?}"));
+    assert_eq!(
+        row.bind, "",
+        "BL3c 1: a section with no Bind answers no bind"
+    );
+    assert!(
+        !row.dynamic_port,
+        "BL3c 1: a section with no DynamicPort answers false"
+    );
+}
+
+// ── BL3c: the server profile save reads the record or refuses ──────────────
+
+/// 2: an `instances.ini` that cannot be read (here a folder of that name) makes a
+/// server profile save refuse with the read's error, before anything is written.
+/// Today `check_address` skips the check on that read (`unwrap_or_default`) and
+/// the save goes through. (Under an unreadable record `profile_in_use` reads the
+/// same file and finds no holder, so the early return is the path; the in-use
+/// branch cannot be reached without a race.)
+pub(crate) fn bl3c_2_an_unreadable_record_refuses_a_server_profile_save_phase() {
+    let _root = fresh_root();
+    write_engine(
+        &format!("server@{SERVER}.ini"),
+        &format!("[Server]\nHostname = 127.0.0.1\nPort = {PORT}\n"),
+    );
+    std::fs::create_dir_all(crate::paths::engine_config_dir().join("instances.ini"))
+        .expect("an instances.ini that cannot be read");
+    let result = mgr(FakeService::new(), FakeAuthority::new(true)).write_file(
+        &requester(DESKTOP),
+        &format!("server@{SERVER}.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 8596\n",
+        false,
+    );
+    assert!(
+        matches!(result, Err(ManagerError::Io(_))),
+        "BL3c 2: an unreadable record refuses the save with its read error, not skips \
+         the check and writes; got {result:?}"
+    );
+    assert_eq!(
+        read_engine(&format!("server@{SERVER}.ini")),
+        format!("[Server]\nHostname = 127.0.0.1\nPort = {PORT}\n"),
+        "BL3c 2: a refused save writes nothing"
+    );
+}
+
+// ── BL3c: a save judges another instance's own Port ────────────────────────
+
+/// 3: another instance runs the profile `SERVER` and carries its own `Port`
+/// (`PORT`, no `Bind`, no `Hostname`); the save puts the profile on `127.0.0.1:PORT`,
+/// which is that instance's address, so the save is refused as in use by it.
+pub(crate) fn bl3c_3_a_save_colliding_with_another_instances_own_port_phase() {
+    let _root = fresh_root();
+    write_engine(
+        &format!("server@{SERVER}.ini"),
+        "[Server]\nHostname = 127.0.0.1\nPort = 23600\n",
+    );
+    write_engine(
+        "instance-profiles.ini",
+        &format!("[{POOL}]\nServerProfile = {SERVER}\n"),
+    );
+    write_engine(
+        "instances.ini",
+        &format!("[{HOLDER}]\nInstanceProfile = {POOL}\nPort = {PORT}\n"),
+    );
+    assert_eq!(
+        mgr(FakeService::new(), FakeAuthority::new(true)).write_file(
+            &requester(DESKTOP),
+            &format!("server@{SERVER}.ini"),
+            &format!("[Server]\nHostname = 127.0.0.1\nPort = {PORT}\n"),
+            false,
+        ),
+        Err(ManagerError::AddressInUse(format!("llama.cpp :{PORT}"))),
+        "BL3c 3: the holder's own Port is its address, so the save on it is in use by the holder"
+    );
+}

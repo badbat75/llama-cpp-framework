@@ -269,6 +269,8 @@ impl ManagerClient for FakeManager {
     fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
         self.record("instances".into());
         Ok(vec![InstanceInfo {
+            bind: String::new(),
+            dynamic_port: false,
             id: "default".into(),
             engine: ENGINE.into(),
             server_profile: Some("default".into()),

@@ -548,14 +548,18 @@ where
         self.core(|m| m.list_instances()).await
     }
 
-    /// `Instances`: one row per instance, `(sssqasasssss)`, the third field the
-    /// name of the server profile its section names (the empty string when it
-    /// names none), the two arrays the tags of that profile and the tags
-    /// of its own section, then the label of its section, the instance profile
-    /// it runs, the `Hostname` its section sets (IP4b) and the display name:
-    /// all appended to the row and each the empty string when the section
+    /// `Instances`: one row per instance, the struct `(s id, s engine,
+    /// s server_profile, q port, as profile_tags, as instance_tags, s label,
+    /// s instance_profile, s hostname, s display, s bind, b dynamicPort)`, the
+    /// third field the name of the server profile its section names (the empty
+    /// string when it names none), the two arrays the tags of that profile and
+    /// the tags of its own section, then the label of its section, the instance
+    /// profile it runs, the `Hostname` its section sets (IP4b) and the display
+    /// name, then the bind choice and the dynamic port flag (BL3b): all
+    /// appended to the row and each text the empty string when the section
     /// names none, the display never empty: the label, else
-    /// `<engine> :<port>` (UL1b): the bus has no null. Answered to any
+    /// `<engine> :<port>` (UL1b), the bind the empty string when the section
+    /// sets none (BL3b): the bus has no null. Answered to any
     /// caller, as the list of ids is. The three states of the apply (IP3c) are
     /// not in this row: they are the sibling method [`Self::instance_states`],
     /// which the client merges back into these rows.
@@ -572,6 +576,8 @@ where
         String,
         String,
         String,
+        String,
+        bool,
     )> {
         self.core(|m| {
             m.instances()
@@ -594,6 +600,11 @@ where
                         // label, else `<engine> :<port>`, as the manager drew
                         // it.
                         i.display,
+                        // The bind choice and the dynamic port flag appended
+                        // to the row (BL3b): the choice the empty string when
+                        // the section sets none, the flag false when unset.
+                        i.bind,
+                        i.dynamic_port,
                     )
                 })
                 .collect()
@@ -1991,6 +2002,51 @@ where
         Ok(affected_answer(
             self.core(move |m| m.set_instance_address(&who, &instance, &host, &port, &revision))
                 .await?,
+        ))
+    }
+
+    /// `SetInstanceBind`: the bind choice and the dynamic port flag of an
+    /// instance, `(sssbs)`: the instance, the choice, the port as a text
+    /// (ignored when the flag is ticked), the dynamic flag and the revision,
+    /// the text of `instances.ini` the caller read (BL3b,
+    /// ARCHITECTURE.md "Bind addresses as a choice, and a dynamic port").
+    async fn set_instance_bind(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        instance: String,
+        bind: String,
+        port: String,
+        dynamic: bool,
+        revision: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_of(&header)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.set_instance_bind(&who, &instance, &bind, &port, dynamic, &revision)
+            })
+            .await?,
+        ))
+    }
+
+    /// `SetInstanceBind` for `principal`, the principal first (`ssssbs`). The
+    /// verb takes one argument more than the rule's bound counts.
+    #[allow(clippy::too_many_arguments)]
+    async fn set_instance_bind_as(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        principal: String,
+        instance: String,
+        bind: String,
+        port: String,
+        dynamic: bool,
+        revision: String,
+    ) -> Result<AffectedAnswer, Error> {
+        let who = requester_as(&header, principal)?;
+        Ok(affected_answer(
+            self.core(move |m| {
+                m.set_instance_bind(&who, &instance, &bind, &port, dynamic, &revision)
+            })
+            .await?,
         ))
     }
 

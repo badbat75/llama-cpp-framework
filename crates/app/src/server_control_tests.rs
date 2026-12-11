@@ -1260,6 +1260,8 @@ fn the_managers_log_text_reads_the_journal_without_a_manager_call() {
 
 fn v3a_instance(id: &str, label: Option<&str>, port: u16) -> InstanceInfo {
     InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: id.into(),
         engine: "llama.cpp".into(),
         server_profile: Some(id.into()),

@@ -1325,6 +1325,8 @@ pub mod fake {
                 fail_actions: None,
                 fail_status: None,
                 instances: vec![InstanceInfo {
+                    bind: String::new(),
+                    dynamic_port: false,
                     id: "default".into(),
                     engine: "llama.cpp".into(),
                     server_profile: Some("default".into()),
@@ -1433,6 +1435,8 @@ pub mod fake {
         /// server profile `server_profile` on `port`.
         pub fn with_instance(mut self, id: &str, server_profile: &str, port: u16) -> FakeClient {
             self.instances = vec![InstanceInfo {
+                bind: String::new(),
+                dynamic_port: false,
                 id: id.into(),
                 engine: "llama.cpp".into(),
                 server_profile: Some(server_profile.into()),
@@ -1816,6 +1820,8 @@ pub mod fake {
         /// the server file keeps the name `path` maps.
         fn instances(&self) -> Result<Vec<InstanceInfo>, ClientError> {
             Ok(vec![InstanceInfo {
+                bind: String::new(),
+                dynamic_port: false,
                 id: super::INSTANCE.to_string(),
                 engine: "llama.cpp".to_string(),
                 server_profile: Some(super::INSTANCE.to_string()),

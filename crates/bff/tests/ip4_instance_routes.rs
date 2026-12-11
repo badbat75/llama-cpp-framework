@@ -127,6 +127,8 @@ fn full_row(
     pending_restart: bool,
 ) -> InstanceInfo {
     InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: id.to_string(),
         engine: ENGINE.to_string(),
         server_profile: Some("default".to_string()),

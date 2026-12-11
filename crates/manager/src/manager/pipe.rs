@@ -156,6 +156,11 @@ enum Request {
     /// listens on, the port a text, the revision the text of `instances.ini`
     /// the caller read.
     SetInstanceAddress(String, String, String, String, Option<Principal>),
+    /// `instance`, `bind`, `port`, `dynamic`, `revision`: the bind choice and
+    /// the dynamic port flag of an instance (BL3b), the port a text (ignored
+    /// when `dynamic`), the revision the text of `instances.ini` the caller
+    /// read.
+    SetInstanceBind(String, String, String, bool, String, Option<Principal>),
     /// `profile`, `from`, `values`: writes a new model profile, `from` a
     /// profile to copy (`""` for none) and `values` the keys of the file pick.
     CreateModelProfile(String, String, Vec<(String, String)>, Option<Principal>),
@@ -530,6 +535,26 @@ impl Request {
                 arg("revision")?,
                 principal().map(Some)?,
             ),
+            // The bind choice and the dynamic flag (BL3b): `bind` and `port`
+            // are texts (`port` the empty one when the flag draws it),
+            // `dynamic` a JSON boolean, both required; a field missing or of
+            // another type is no request, as every frame's is.
+            "SetInstanceBind" => Request::SetInstanceBind(
+                arg("instance")?,
+                arg("bind")?,
+                arg("port")?,
+                v.get("dynamic")?.as_bool()?,
+                arg("revision")?,
+                None,
+            ),
+            "SetInstanceBindAs" => Request::SetInstanceBind(
+                arg("instance")?,
+                arg("bind")?,
+                arg("port")?,
+                v.get("dynamic")?.as_bool()?,
+                arg("revision")?,
+                principal().map(Some)?,
+            ),
             // The create of a model profile: the id, the profile to copy (no
             // field is none) and the keys of the file pick, an object of
             // strings. A `values` that is no object, a value that is no
@@ -742,7 +767,10 @@ fn requester(caller: &Caller, principal: Option<Principal>) -> Result<Requester,
 /// and the `Hostname` its section sets are appended to the row (IP4b), each
 /// `null` when the section names none, the same spelling the label has. The
 /// display name is appended after them (UL1b), never `null`: the label, else
-/// `<engine> :<port>`, as the manager drew it.
+/// `<engine> :<port>`, as the manager drew it. The bind choice and the dynamic
+/// port flag follow (BL3b): `bind` the canonical choice, the empty string when
+/// the section sets none (never `null`, as the D-Bus row has no null), and
+/// `dynamicPort` the flag, `false` when unset.
 fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
     json!({
         "id": i.id,
@@ -761,6 +789,8 @@ fn instance_row(i: &pai_core::client::InstanceInfo) -> Value {
         "instance_profile": i.instance_profile,
         "hostname": i.hostname,
         "display": i.display,
+        "bind": i.bind,
+        "dynamicPort": i.dynamic_port,
     })
 }
 
@@ -1180,6 +1210,13 @@ where
             requester(caller, principal)
                 .and_then(|who| {
                     manager.set_instance_address(&who, &instance, &host, &port, &revision)
+                })
+                .map(affected_answer)
+        }
+        Request::SetInstanceBind(instance, bind, port, dynamic, revision, principal) => {
+            requester(caller, principal)
+                .and_then(|who| {
+                    manager.set_instance_bind(&who, &instance, &bind, &port, dynamic, &revision)
                 })
                 .map(affected_answer)
         }

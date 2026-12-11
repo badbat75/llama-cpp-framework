@@ -3047,6 +3047,8 @@ fn ns2_node_settings_are_answered_over_the_pipe_in_the_routes_shape_phase() {
 #[test]
 fn cm8_1_instance_row_carries_no_warning_key() {
     let info = pai_core::client::InstanceInfo {
+        bind: String::new(),
+        dynamic_port: false,
         id: "lab".into(),
         engine: "llama.cpp".into(),
         server_profile: None,
@@ -3256,4 +3258,134 @@ fn bl2_node_interfaces_are_answered_over_the_pipe_in_the_shape() {
         ]),
         "BL2: {replies:?}"
     );
+}
+
+// ── BL3b: SetInstanceBind on the pipe, and the row's bind fields ──────────
+
+/// BL3b: `SetInstanceBind` asks `Configure` for the caller, and a refused caller
+/// changes nothing and reaches no record.
+#[test]
+fn the_instance_bind_change_asks_configure_and_a_refused_caller_changes_nothing() {
+    let c = core(false);
+    let (result, replies) = serve(
+        &c,
+        alice(),
+        requests(&[json!({
+            "method": "SetInstanceBind",
+            "instance": "ghost",
+            "bind": "localhost",
+            "port": "",
+            "dynamic": true,
+            "revision": "",
+        })]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        replies,
+        vec![error("NotAuthorized", "NotAuthorized")],
+        "BL3b: the verb is served and refused by the rights, not read as no request"
+    );
+    assert_eq!(asked(&c), vec![(alice(), Action::Configure)]);
+    assert_eq!(calls(&c), vec![]);
+}
+
+/// BL3b: a `SetInstanceBind` frame missing a field, or with a field of the wrong
+/// type (`dynamic` as text, `port` as a number), is a bad request and asks no one.
+#[test]
+fn a_malformed_instance_bind_request_is_a_bad_request() {
+    for body in [
+        json!({"method": "SetInstanceBind", "instance": "ghost", "bind": "localhost", "port": "", "revision": ""}),
+        json!({"method": "SetInstanceBind", "instance": "ghost", "bind": "localhost", "port": "", "dynamic": "true", "revision": ""}),
+        json!({"method": "SetInstanceBind", "instance": "ghost", "port": "", "dynamic": true, "revision": ""}),
+        json!({"method": "SetInstanceBind", "instance": "ghost", "bind": "localhost", "port": 23630, "dynamic": false, "revision": ""}),
+    ] {
+        let c = core(true);
+        let (result, replies) = serve(&c, alice(), requests(std::slice::from_ref(&body)));
+        // A frame that is no request is answered and ends the connection,
+        // as every other verb's malformed frame does (serve_stream).
+        assert!(result.is_err(), "{body}");
+        assert_eq!(replies.len(), 1, "{body}: {replies:?}");
+        assert_bad_request(&replies[0], &body.to_string());
+        assert_eq!(
+            asked(&c),
+            vec![],
+            "BL3b: a malformed frame asks no one: {body}"
+        );
+    }
+}
+
+/// BL3b: the `As` form acts for the principal: a principal outside `pai` is
+/// refused by the membership, asked as the principal and changing nothing.
+#[test]
+fn the_instance_bind_as_form_acts_for_the_principal() {
+    let (c, admins) = principal_core(FakePasswords::new());
+    let (result, replies) = serve(
+        &c,
+        bff(),
+        requests(&[json!({
+            "method": "SetInstanceBindAs",
+            "principal": "bob",
+            "instance": "ghost",
+            "bind": "localhost",
+            "port": "",
+            "dynamic": true,
+            "revision": "",
+        })]),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(replies, vec![error("NotAuthorized", "NotAuthorized")]);
+    assert_eq!(
+        asked_admin(&admins),
+        vec!["bob".to_string()],
+        "BL3b: the membership of the principal the request vouches for"
+    );
+    assert_eq!(
+        asked_bff(&c),
+        vec![bff()],
+        "BL3b: asked as the bff's account"
+    );
+    assert_eq!(calls(&c), vec![]);
+}
+
+/// BL3b: the row of `Instances` on the pipe carries `bind` (the choice, `""`
+/// when unset) and `dynamicPort` (the flag).
+#[test]
+fn bl3b_the_instance_row_carries_bind_and_dynamic_port() {
+    let row = |bind: &str, dynamic_port: bool| {
+        instance_row(&pai_core::client::InstanceInfo {
+            id: "lab".into(),
+            engine: "llama.cpp".into(),
+            server_profile: Some("big".into()),
+            port: 23630,
+            profile_tags: vec![],
+            instance_tags: vec![],
+            label: None,
+            converged: true,
+            reason: None,
+            pending_restart: false,
+            instance_profile: None,
+            hostname: None,
+            display: "llama.cpp :23630".into(),
+            bind: bind.into(),
+            dynamic_port,
+        })
+    };
+    let dynamic = row("localhost, eno1", true);
+    assert_eq!(
+        dynamic["bind"],
+        json!("localhost, eno1"),
+        "BL3b: the choice"
+    );
+    assert_eq!(
+        dynamic["dynamicPort"],
+        json!(true),
+        "BL3b: the dynamic flag"
+    );
+    let unset = row("", false);
+    assert_eq!(
+        unset["bind"],
+        json!(""),
+        "BL3b: empty when no choice is set"
+    );
+    assert_eq!(unset["dynamicPort"], json!(false));
 }

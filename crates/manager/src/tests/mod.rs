@@ -4302,3 +4302,71 @@ fn bl3_second_start_moves_no_byte_or_mtime() {
         crate::tests::bl3b_readers::bl3_second_start_moves_no_byte_or_mtime_phase,
     );
 }
+
+// BL3b (the bus verb and its As form): the phase is in `dbus_tests.rs`.
+#[cfg(target_os = "linux")]
+#[test]
+fn bl3b_dbus_instance_bind_e2e() {
+    isolated(
+        "tests::bl3b_dbus_instance_bind_e2e",
+        crate::manager::dbus::bl3b_dbus_instance_bind_e2e,
+    );
+}
+
+// BL3b (judge_switch, check_address): one isolated phase per test in `bl3b_readers.rs`.
+#[test]
+fn bl3_b_a_switch_to_an_unresolvable_host_is_judged_on_the_bind() {
+    isolated(
+        "tests::bl3_b_a_switch_to_an_unresolvable_host_is_judged_on_the_bind",
+        crate::tests::bl3b_readers::bl3_b_a_switch_to_an_unresolvable_host_is_judged_on_the_bind_phase,
+    );
+}
+
+#[test]
+fn bl3_b_a_switch_onto_a_wildcard_profile_is_judged_on_the_bind() {
+    isolated(
+        "tests::bl3_b_a_switch_onto_a_wildcard_profile_is_judged_on_the_bind",
+        crate::tests::bl3b_readers::bl3_b_a_switch_onto_a_wildcard_profile_is_judged_on_the_bind_phase,
+    );
+}
+
+#[test]
+fn bl3_b_a_server_profile_save_is_judged_on_another_instances_bind() {
+    isolated(
+        "tests::bl3_b_a_server_profile_save_is_judged_on_another_instances_bind",
+        crate::tests::bl3b_readers::bl3_b_a_server_profile_save_is_judged_on_another_instances_bind_phase,
+    );
+}
+
+// BL3c (the row's bind and dynamic port, the save's record read, a save colliding with another instance's own Port): one isolated phase per test in `bl3b_readers.rs`.
+#[test]
+fn bl3c_1_instances_read_the_bind_and_dynamic_port() {
+    isolated(
+        "tests::bl3c_1_instances_read_the_bind_and_dynamic_port",
+        crate::tests::bl3b_readers::bl3c_1_instances_read_the_bind_and_dynamic_port_phase,
+    );
+}
+
+#[test]
+fn bl3c_1_a_section_without_them_reads_empty_and_false() {
+    isolated(
+        "tests::bl3c_1_a_section_without_them_reads_empty_and_false",
+        crate::tests::bl3b_readers::bl3c_1_a_section_without_them_reads_empty_and_false_phase,
+    );
+}
+
+#[test]
+fn bl3c_2_an_unreadable_record_refuses_a_server_profile_save() {
+    isolated(
+        "tests::bl3c_2_an_unreadable_record_refuses_a_server_profile_save",
+        crate::tests::bl3b_readers::bl3c_2_an_unreadable_record_refuses_a_server_profile_save_phase,
+    );
+}
+
+#[test]
+fn bl3c_3_a_save_colliding_with_another_instances_own_port() {
+    isolated(
+        "tests::bl3c_3_a_save_colliding_with_another_instances_own_port",
+        crate::tests::bl3b_readers::bl3c_3_a_save_colliding_with_another_instances_own_port_phase,
+    );
+}

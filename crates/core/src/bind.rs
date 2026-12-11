@@ -237,6 +237,59 @@ pub fn names_interface(bind: &Bind) -> bool {
     }
 }
 
+/// The launcher's wait for an interface address (ARCHITECTURE.md "Bind
+/// addresses as a choice, and a dynamic port", the instances part): reads the
+/// machine with `read` and, while a named interface has no address, pauses
+/// `pause(1 s)` and reads again, until `bound` has passed. Answers the choice's
+/// resolution over the last read; a choice that names no interface, or one
+/// whose named interfaces hold an address already, never pauses. `Err` lists
+/// the named interfaces that still hold no address at the bound.
+pub fn await_addresses(
+    bind: &Bind,
+    mut read: impl FnMut() -> Vec<Interface>,
+    bound: std::time::Duration,
+    mut pause: impl FnMut(std::time::Duration),
+) -> Result<Vec<IpAddr>, Vec<String>> {
+    let second = std::time::Duration::from_secs(1);
+    // The interfaces the choice names, in the order written: `all` and a
+    // `localhost`-only choice name none, so they never wait.
+    let named: Vec<String> = match bind {
+        Bind::All => Vec::new(),
+        Bind::Members(members) => members
+            .iter()
+            .filter_map(|member| match member {
+                Member::Interface(name) => Some(name.clone()),
+                Member::Localhost => None,
+            })
+            .collect(),
+    };
+    if named.is_empty() {
+        let interfaces = read();
+        return Ok(resolve(bind, &interfaces));
+    }
+    let holds = |interfaces: &[Interface], name: &str| {
+        interfaces
+            .iter()
+            .any(|iface| iface.name == name && !iface.addrs.is_empty())
+    };
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        let interfaces = read();
+        if named.iter().any(|name| holds(&interfaces, name)) {
+            return Ok(resolve(bind, &interfaces));
+        }
+        if waited >= bound {
+            return Err(named
+                .iter()
+                .filter(|name| !holds(&interfaces, name))
+                .cloned()
+                .collect());
+        }
+        pause(second);
+        waited += second;
+    }
+}
+
 /// The machine's interfaces as a resolution list (BL2b D1): what the readers
 /// with no interface list of their own (`bff_cfg::parse_listen`,
 /// `gateway_cfg::parse`) resolve interface members over.
