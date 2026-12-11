@@ -4686,6 +4686,9 @@ struct GatewayKeys {
     rows: Vec<pai_core::client::ApiKeyInfo>,
     created: String,
     refuse: Option<pai_core::client::ClientError>,
+    /// NK3: the gateway's unit as `node_settings` reads it back; `None` is a
+    /// manager that cannot answer the read.
+    gateway: Option<pai_core::client::GatewayUnit>,
 }
 
 impl GatewayKeys {
@@ -4695,6 +4698,7 @@ impl GatewayKeys {
             rows,
             created: GW2C_KEY.to_string(),
             refuse: None,
+            gateway: None,
         }
     }
 }
@@ -4729,6 +4733,19 @@ impl pai_core::client::ManagerClient for GatewayKeys {
             Ok(())
         } else {
             Err(gw2c_unknown_key())
+        }
+    }
+    /// NK3: the read-back `key delete` makes.
+    fn node_settings(
+        &self,
+    ) -> Result<pai_core::client::NodeSettingsReply, pai_core::client::ClientError> {
+        match &self.gateway {
+            Some(g) => {
+                let mut reply = ns4b_reply();
+                reply.gateway = g.clone();
+                Ok(reply)
+            }
+            None => Err(pai_core::client::ClientError::Unavailable),
         }
     }
     // The rest of the trait is not the keys' business: unreachable here.
@@ -5303,6 +5320,8 @@ struct NodeSettingsFake {
     calls: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     reply: pai_core::client::NodeSettingsReply,
     refuse: Option<pai_core::client::ClientError>,
+    /// NK3: when set, every `node_settings` read after the first fails.
+    later_reads_fail: bool,
 }
 
 impl NodeSettingsFake {
@@ -5311,6 +5330,7 @@ impl NodeSettingsFake {
             calls: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             reply,
             refuse: None,
+            later_reads_fail: false,
         }
     }
 }
@@ -5319,7 +5339,12 @@ impl pai_core::client::ManagerClient for NodeSettingsFake {
     fn node_settings(
         &self,
     ) -> Result<pai_core::client::NodeSettingsReply, pai_core::client::ClientError> {
-        self.calls.lock().unwrap().push("node_settings".into());
+        let mut calls = self.calls.lock().unwrap();
+        let again = calls.iter().any(|c| c == "node_settings");
+        calls.push("node_settings".into());
+        if self.later_reads_fail && again {
+            return Err(pai_core::client::ClientError::Unavailable);
+        }
         Ok(self.reply.clone())
     }
     fn set_node_setting(
@@ -6850,4 +6875,292 @@ fn bls4_pai_instance_list_prints_the_failure_reason() {
             .any(|line| line.starts_with(char::is_whitespace) && line.contains(BLS4_REASON)),
         "BLs4: the reason is printed on an indented line after the row, got: {stdout}"
     );
+}
+
+// ── NK3: the warning of a gateway open to the network with no key. `pai gateway
+// on`, `pai key delete <id>` and `pai node set gateway-listen` print it once,
+// on stdout after their own line, when the read-back (`node_settings`) says
+// `open == "network"` with the unit enabled, and never otherwise. Assumed:
+// stdout (the commands' own lines are there, so "after" is observable).
+
+/// A distinctive piece of the warning's text (literal, so the pin has teeth).
+const NK3_WARNING: &str = "the gateway listens on the network";
+
+fn nk3_unit(open: &str, enabled: bool) -> pai_core::client::GatewayUnit {
+    pai_core::client::GatewayUnit {
+        installed: true,
+        enabled,
+        state: if enabled { "active" } else { "inactive" }.into(),
+        open: open.into(),
+    }
+}
+
+/// The stdout of `body` run in a child of this test binary for the case
+/// `open`/`enabled`; the body runs in the child with the case's unit.
+fn nk3_stdout(
+    test_path: &str,
+    open: &str,
+    enabled: bool,
+    body: impl FnOnce(pai_core::client::GatewayUnit),
+) -> Option<String> {
+    const MARKER: &str = "PAI_NK3_CHILD";
+    const CASE: &str = "PAI_NK3_CASE";
+    if std::env::var(MARKER).is_ok_and(|m| m == test_path) {
+        let case = std::env::var(CASE).expect("the case");
+        let (o, e) = case.split_once('|').expect("open|enabled");
+        // Only the body of this case: a test with several cases (and bodies)
+        // runs its whole function in the child, and a body that is not the
+        // child's case would add its own output to the child's stdout.
+        if o == open && e == enabled.to_string() {
+            body(nk3_unit(o, e == "true"));
+        }
+        return None;
+    }
+    let run = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", test_path, "--nocapture"])
+        .env(MARKER, test_path)
+        .env(CASE, format!("{open}|{enabled}"))
+        .output()
+        .expect("spawn the child");
+    let stdout = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "the child for {test_path} ({open}, {enabled}) did not run one passing test:\n{stdout}{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    Some(stdout)
+}
+
+/// The cases in which no warning may print.
+const NK3_QUIET: [(&str, bool); 6] = [
+    ("no", true),
+    ("loopback", true),
+    ("network", false),
+    ("no", false),
+    ("loopback", false),
+    ("", true),
+];
+
+/// Asserts `stdout` holds the warning once, after the line `own`.
+fn nk3_assert_once_after(stdout: &str, own: &str) {
+    assert_eq!(
+        stdout.matches(NK3_WARNING).count(),
+        1,
+        "NK3: the warning prints exactly once: {stdout}"
+    );
+    let own_at = stdout
+        .find(own)
+        .unwrap_or_else(|| panic!("NK3: {own:?} in {stdout}"));
+    let warn_at = stdout.find(NK3_WARNING).unwrap();
+    assert!(
+        own_at < warn_at,
+        "NK3: after the command's own line: {stdout}"
+    );
+}
+
+/// NK3: `pai gateway on` with the read-back network and enabled prints the
+/// warning once, after the state line.
+#[test]
+fn nk3_gateway_on_warns_once_after_its_line_when_open_to_the_network() {
+    const PATH: &str =
+        "cli::tests::nk3_gateway_on_warns_once_after_its_line_when_open_to_the_network";
+    let run = |g| {
+        let mut reply = ns4b_reply();
+        reply.gateway = g;
+        ns4b_run(NodeSettingsFake::new(reply), &["gateway", "on"]).expect("gateway on");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        nk3_assert_once_after(&out, "gateway: active");
+    }
+}
+
+/// NK3: `pai gateway on` prints no warning when the read-back is not network
+/// with the unit enabled (the loopback, no, disabled and unknown cases).
+#[test]
+fn nk3_gateway_on_prints_no_warning_otherwise() {
+    const PATH: &str = "cli::tests::nk3_gateway_on_prints_no_warning_otherwise";
+    for (open, enabled) in NK3_QUIET {
+        let run = |g| {
+            let mut reply = ns4b_reply();
+            reply.gateway = g;
+            ns4b_run(NodeSettingsFake::new(reply), &["gateway", "on"]).expect("gateway on");
+        };
+        if let Some(out) = nk3_stdout(PATH, open, enabled, run) {
+            assert!(
+                !out.contains(NK3_WARNING),
+                "NK3: no warning for ({open:?}, {enabled}): {out}"
+            );
+        }
+    }
+}
+
+/// NK3: `pai key delete` with network and enabled prints the warning once,
+/// after the deleted line.
+#[test]
+fn nk3_key_delete_warns_once_after_its_line_when_open_to_the_network() {
+    const PATH: &str =
+        "cli::tests::nk3_key_delete_warns_once_after_its_line_when_open_to_the_network";
+    let run = |g| {
+        let mut keys = GatewayKeys::new(vec![gw2c_row()]);
+        keys.gateway = Some(g);
+        gw2c_run(keys, &["key", "delete", "0a1b2c3d"]).expect("key delete");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        nk3_assert_once_after(&out, &strings::fill("key-deleted", &[&"0a1b2c3d"]));
+    }
+}
+
+/// NK3: `pai key delete` prints no warning in the quiet cases.
+#[test]
+fn nk3_key_delete_prints_no_warning_otherwise() {
+    const PATH: &str = "cli::tests::nk3_key_delete_prints_no_warning_otherwise";
+    for (open, enabled) in NK3_QUIET {
+        let run = |g| {
+            let mut keys = GatewayKeys::new(vec![gw2c_row()]);
+            keys.gateway = Some(g);
+            gw2c_run(keys, &["key", "delete", "0a1b2c3d"]).expect("key delete");
+        };
+        if let Some(out) = nk3_stdout(PATH, open, enabled, run) {
+            assert!(
+                !out.contains(NK3_WARNING),
+                "NK3: no warning for ({open:?}, {enabled}): {out}"
+            );
+        }
+    }
+}
+
+/// NK3: a read-back that fails does not fail the delete, and prints no warning
+/// (the delete is done; the warning is a courtesy).
+#[test]
+fn nk3_key_delete_with_an_unreadable_gateway_still_succeeds_without_a_warning() {
+    const PATH: &str =
+        "cli::tests::nk3_key_delete_with_an_unreadable_gateway_still_succeeds_without_a_warning";
+    let run = |_g| {
+        let keys = GatewayKeys::new(vec![gw2c_row()]);
+        gw2c_run(keys, &["key", "delete", "0a1b2c3d"]).expect("the delete succeeds");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        assert!(
+            out.contains(&strings::fill("key-deleted", &[&"0a1b2c3d"])),
+            "{out}"
+        );
+        assert!(!out.contains(NK3_WARNING), "NK3: no warning: {out}");
+    }
+}
+
+/// NK3: `pai node set gateway-listen <addr>` with network and enabled after
+/// the write prints the warning once (the command's own answer is silent, so
+/// the warning is the only line).
+#[test]
+fn nk3_node_set_gateway_listen_warns_once_when_open_to_the_network() {
+    const PATH: &str =
+        "cli::tests::nk3_node_set_gateway_listen_warns_once_when_open_to_the_network";
+    let run = |g| {
+        let mut reply = ns4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway-listen", "0.0.0.0:23600"],
+        )
+        .expect("node set");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        assert_eq!(out.matches(NK3_WARNING).count(), 1, "NK3: once: {out}");
+    }
+}
+
+/// NK3: the warning follows the state the command leaves, not what it changed:
+/// writing the address the node already holds (`ns4b_reply`'s) with the
+/// gateway open to the network and enabled warns once. The command prints no
+/// line of its own, so there is no "after" to pin.
+#[test]
+fn nk3_node_set_gateway_listen_with_the_held_value_still_warns_once() {
+    const PATH: &str =
+        "cli::tests::nk3_node_set_gateway_listen_with_the_held_value_still_warns_once";
+    let run = |g| {
+        let mut reply = ns4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "gateway-listen", "127.0.0.1:23600"],
+        )
+        .expect("node set");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        assert_eq!(out.matches(NK3_WARNING).count(), 1, "NK3: once: {out}");
+    }
+}
+
+/// NK3: a read-back that fails does not fail `node set gateway-listen`, and
+/// prints no warning.
+#[test]
+fn nk3_node_set_gateway_listen_with_an_unreadable_gateway_still_succeeds_without_a_warning() {
+    const PATH: &str = "cli::tests::nk3_node_set_gateway_listen_with_an_unreadable_gateway_still_succeeds_without_a_warning";
+    let run = |g| {
+        let mut reply = ns4b_reply();
+        reply.gateway = g;
+        let mut fake = NodeSettingsFake::new(reply);
+        fake.later_reads_fail = true;
+        ns4b_run(fake, &["node", "set", "gateway-listen", "0.0.0.0:23600"])
+            .expect("the write succeeds");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        assert!(!out.contains(NK3_WARNING), "NK3: no warning: {out}");
+    }
+}
+
+/// NK3: `pai node set gateway-listen` prints no warning in the quiet cases,
+/// and `pai node set engine-ports` never prints it (it leaves the address alone).
+#[test]
+fn nk3_node_set_prints_no_warning_otherwise() {
+    const PATH: &str = "cli::tests::nk3_node_set_prints_no_warning_otherwise";
+    for (open, enabled) in NK3_QUIET {
+        let run = |g| {
+            let mut reply = ns4b_reply();
+            reply.gateway = g;
+            ns4b_run(
+                NodeSettingsFake::new(reply),
+                &["node", "set", "gateway-listen", "127.0.0.1:23601"],
+            )
+            .expect("node set");
+        };
+        if let Some(out) = nk3_stdout(PATH, open, enabled, run) {
+            assert!(
+                !out.contains(NK3_WARNING),
+                "NK3: no warning for ({open:?}, {enabled}): {out}"
+            );
+        }
+    }
+    let run = |g| {
+        let mut reply = ns4b_reply();
+        reply.gateway = g;
+        ns4b_run(
+            NodeSettingsFake::new(reply),
+            &["node", "set", "engine-ports", "23620-23699"],
+        )
+        .expect("node set");
+    };
+    if let Some(out) = nk3_stdout(PATH, "network", true, run) {
+        assert!(!out.contains(NK3_WARNING), "NK3: engine-ports: {out}");
+    }
+}
+
+/// NK3: `pai node show` prints `open` on the gateway's line.
+#[test]
+fn nk3_node_show_prints_open_on_the_gateway_line() {
+    const PATH: &str = "cli::tests::nk3_node_show_prints_open_on_the_gateway_line";
+    for open in ["network", "loopback"] {
+        let run = |g| {
+            let mut reply = ns4b_reply();
+            reply.gateway = g;
+            ns4b_run(NodeSettingsFake::new(reply), &["node", "show"]).expect("node show");
+        };
+        if let Some(out) = nk3_stdout(PATH, open, true, run) {
+            let line = out
+                .lines()
+                .find(|l| l.starts_with("gateway:"))
+                .unwrap_or_else(|| panic!("NK3: a gateway line: {out}"));
+            assert!(line.contains(open), "NK3: {open:?} on the line: {line}");
+        }
+    }
 }

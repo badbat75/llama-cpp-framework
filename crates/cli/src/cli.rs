@@ -938,6 +938,11 @@ fn run_key(c: KeyCmd) -> Result<()> {
         KeyCmd::Delete { id } => {
             b.delete_api_key(&id).map_err(refused)?;
             println!("{}", strings::fill("key-deleted", &[&id]));
+            // NK3: the gateway read back after the delete, for the warning. A
+            // read that fails prints nothing and never fails the delete.
+            if let Ok(reply) = b.node_settings() {
+                warn_gateway_open(&reply.gateway);
+            }
             Ok(())
         }
     }
@@ -962,7 +967,18 @@ fn run_gateway(on_off: Option<String>) -> Result<()> {
         "{}",
         strings::fill("gateway-switch-state", &[&reply.gateway.state])
     );
+    // NK3: the read-back the state line just printed, for the warning.
+    warn_gateway_open(&reply.gateway);
     Ok(())
+}
+
+/// NK3 (ARCHITECTURE.md "Telling the user"): the one line the gateway open to
+/// the network with no key carries, printed once after the command's own line,
+/// exactly when the unit is enabled and `open` is `"network"`.
+fn warn_gateway_open(g: &pai_core::client::GatewayUnit) {
+    if g.enabled && g.open == "network" {
+        println!("{}", strings::t("gateway-open-network"));
+    }
 }
 
 /// The `node` verbs (NS4b): the framework's own settings, the manager's.
@@ -1019,7 +1035,10 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
     };
     println!(
         "{}",
-        reason_text("node-show-gateway", &[installed, enabled, g.state.clone()])
+        reason_text(
+            "node-show-gateway",
+            &[installed, enabled, g.state.clone(), g.open.clone()]
+        )
     );
     Ok(())
 }
@@ -1038,12 +1057,8 @@ fn run_node_show(b: &server_control::Backend) -> Result<()> {
 fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
     let setting = a.setting;
     let key = setting.key();
-    let row = b
-        .node_settings()
-        .map_err(refused)?
-        .settings
-        .into_iter()
-        .find(|row| row.name == key);
+    let reply = b.node_settings().map_err(refused)?;
+    let row = reply.settings.into_iter().find(|row| row.name == key);
     // The line the node holds: what a written value is compared with for the
     // restart notice, and the `expected` of the removal.
     let current = row
@@ -1115,6 +1130,17 @@ fn run_node_set(b: &server_control::Backend, a: NodeSet) -> Result<()> {
                     println!("{}", crate::web::web_url(moved));
                 }
             }
+        }
+    }
+    // NK3: the warning follows the state the command leaves, not what it
+    // changed: only `gateway-listen` moves the gateway's address, so only its
+    // save reads the gateway back. The warning needs the unit enabled and this
+    // command changes no enabled state, so the reply read at the start says
+    // whether a read-back can warn; a read that fails prints nothing and never
+    // fails the write.
+    if setting == NodeSetting::GatewayListen && reply.gateway.enabled {
+        if let Ok(read) = b.node_settings() {
+            warn_gateway_open(&read.gateway);
         }
     }
     Ok(())

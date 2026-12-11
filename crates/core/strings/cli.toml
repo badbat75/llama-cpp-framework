@@ -702,10 +702,10 @@ node-file-unreadable = "The file {0} cannot be read or is not valid."
 gateway-not-installed = "the gateway is not installed on this node"
 node-listen-unavailable = "{0} cannot be listened on: the address is busy or is not this machine's"
 node-setting-unknown = "There is no node setting named {0}."
-# `pai node show`'s gateway line (NS4b, ARCHITECTURE.md "What `pai` gets"): the
-# unit's three facts, {0} installed or not, {1} enabled or not, {2} the state
-# the manager named.
-node-show-gateway = "gateway: {0}, {1}, state {2}"
+# `pai node show`'s gateway line (NS4b, NK3, ARCHITECTURE.md "What `pai` gets"):
+# the unit's facts, {0} installed or not, {1} enabled or not, {2} the state the
+# manager named, {3} open: `no`, `loopback` or `network`.
+node-show-gateway = "gateway: {0}, {1}, state {2}, open {3}"
 node-gateway-installed = "installed"
 node-gateway-not-installed = "not installed"
 node-gateway-enabled = "enabled"
@@ -833,3 +833,6 @@ gateway-queue-length-invalid = "the gateway's queue length is a whole number fro
 gateway-queue-wait-invalid = "the gateway's queue wait is a whole number of seconds from 1 to 3600: {0} is not"
 gateway-body-size-invalid = "the gateway's body size is a whole number of MiB from 1 to 1024: {0} is not"
 gateway-setting-invalid = "the gateway's settings are one JSON object of bind, port, inFlight, queueLength, queueWait and bodySize: a member outside them, a figure that is no whole number, a bind without its port or no field at all is no gateway setting"
+
+# NK3: printed once, after the command's own line, when the gateway is enabled, the node has no key and it listens on the network.
+gateway-open-network = "No API key, and the gateway listens on the network: anyone who reaches its address can use every model, and nothing records who. Create a key with pai key create, or make the gateway listen on localhost only with pai node set gateway-listen 127.0.0.1:23600."
