@@ -351,3 +351,70 @@ fn bl2b_d1_gateway_listen_at_reads_a_bind_form_file_on_its_port() {
         "BL2b D1: the file's address for the choice"
     );
 }
+
+/// The machine of the BL4 reader tests: `lo` with both loopbacks, `wlan0` with an
+/// IPv6 address only.
+fn bl4_machine() -> Vec<crate::bind::Interface> {
+    vec![
+        crate::bind::Interface {
+            name: "lo".into(),
+            addrs: vec!["127.0.0.1".parse().expect("v4"), "::1".parse().expect("v6")],
+        },
+        crate::bind::Interface {
+            name: "wlan0".into(),
+            addrs: vec!["2001:db8::20".parse().expect("v6")],
+        },
+    ]
+}
+
+/// BL4 1: `localhost` gives the gateway both loopbacks on its port.
+#[test]
+fn bl4_1_gateway_localhost_lists_both_loopbacks() {
+    assert_eq!(
+        listen_set_over(
+            "[Gateway]\nBind = localhost\nPort = 23600\n",
+            &bl4_machine()
+        ),
+        Ok(vec![
+            "127.0.0.1:23600".parse().expect("address"),
+            "[::1]:23600".parse().expect("address"),
+        ]),
+    );
+}
+
+/// BL4 1: an interface with only an IPv6 address lists that address alone, on
+/// the port; no IPv4 address is invented for it.
+#[test]
+fn bl4_1_gateway_an_ipv6_only_interface_lists_its_v6() {
+    assert_eq!(
+        listen_set_over("[Gateway]\nBind = wlan0\nPort = 23600\n", &bl4_machine()),
+        Ok(vec!["[2001:db8::20]:23600".parse().expect("address")]),
+    );
+}
+
+/// BL4 1, fails closed: a name the machine does not hold lists nothing.
+#[test]
+fn bl4_1_gateway_an_unknown_interface_lists_nothing() {
+    assert_eq!(
+        listen_set_over("[Gateway]\nBind = wlan9\nPort = 23600\n", &bl4_machine()),
+        Ok(vec![]),
+    );
+}
+
+/// BL4 1: a `Listen` alone lists its one address, as before.
+#[test]
+fn bl4_1_gateway_a_listen_alone_lists_its_one_address() {
+    assert_eq!(
+        listen_set_over("[Gateway]\nListen = 127.0.0.1:9000\n", &bl4_machine()),
+        Ok(vec!["127.0.0.1:9000".parse().expect("address")]),
+    );
+}
+
+/// BL4 1 (assumption, as the bff): port 0 is refused for a choice.
+#[test]
+fn bl4_1_gateway_a_bind_on_port_zero_is_refused() {
+    assert!(
+        listen_set_over("[Gateway]\nBind = localhost\nPort = 0\n", &bl4_machine()).is_err(),
+        "port 0 in a choice is refused"
+    );
+}

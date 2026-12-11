@@ -804,3 +804,7 @@ bind-invalid = "the bind address is not a choice: `all` alone, or `localhost` an
 bind-loopback-interface = "lo is not a name to bind: choose localhost for this machine's loopback addresses"
 bind-interface-unknown = "no interface named {0} is on this node"
 bind-no-address = "the bind choice names no address this node holds right now"
+# The listener set of a service that follows the interfaces (BL4): one line
+# when the set goes empty and one when it is not empty any more.
+bind-set-empty = "the bind choice names no address this node holds: the service listens on nothing until an address comes back"
+bind-set-back = "the bind choice has an address again: the service listens on it"

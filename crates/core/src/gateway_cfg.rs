@@ -79,17 +79,25 @@ pub fn parse_over(
     parse_given(text, Some(interfaces))
 }
 
-/// The body of [`parse`] and [`parse_over`]: no list given, the bind form's
-/// interface members resolve over the machine's own interfaces.
-fn parse_given(
-    text: &str,
-    given: Option<&[crate::bind::Interface]>,
-) -> Result<Config, ConfigError> {
+/// What the file's keys give, before the bind form is resolved to addresses.
+struct Scanned {
+    source: Source,
+    listen: SocketAddr,
+    bind: Option<crate::bind::Bind>,
+    port: Option<u16>,
+}
+
+/// The `[Gateway]` keys of an INI text, judged: a bad section or key is an
+/// error, never skipped. A file with more than one section is refused at the
+/// second one's name.
+fn scan(text: &str) -> Result<Scanned, ConfigError> {
     let sections = ini::strict_sections(text).map_err(|e| refused(&e.section, &e.key))?;
-    let mut listen = DEFAULT_LISTEN;
-    let mut source = Source::Manager;
-    let mut bind: Option<crate::bind::Bind> = None;
-    let mut port: Option<u16> = None;
+    let mut out = Scanned {
+        source: Source::Manager,
+        listen: DEFAULT_LISTEN,
+        bind: None,
+        port: None,
+    };
     for (index, (name, keys)) in sections.iter().enumerate() {
         if name != GATEWAY || index > 0 {
             return Err(refused(name, ""));
@@ -97,10 +105,10 @@ fn parse_given(
         for (key, value) in keys {
             match key.as_str() {
                 "Listen" => {
-                    listen = value.parse().map_err(|_| refused(GATEWAY, "Listen"))?;
+                    out.listen = value.parse().map_err(|_| refused(GATEWAY, "Listen"))?;
                 }
                 "Source" => {
-                    source = match value.as_str() {
+                    out.source = match value.as_str() {
                         "manager" => Source::Manager,
                         _ => return Err(refused(GATEWAY, "Source")),
                     };
@@ -108,38 +116,82 @@ fn parse_given(
                 // The bind choice (BL1): the grammar is judged here, the
                 // addresses it resolves to are opened by the service itself.
                 "Bind" => {
-                    bind = Some(crate::bind::parse(value).map_err(|_| refused(GATEWAY, "Bind"))?);
+                    out.bind =
+                        Some(crate::bind::parse(value).map_err(|_| refused(GATEWAY, "Bind"))?);
                 }
                 "Port" => {
-                    port = Some(value.parse().map_err(|_| refused(GATEWAY, "Port"))?);
+                    out.port = Some(value.parse().map_err(|_| refused(GATEWAY, "Port"))?);
                 }
                 other => return Err(refused(GATEWAY, other)),
             }
         }
     }
+    Ok(out)
+}
+
+/// The body of [`parse`] and [`parse_over`]: no list given, the bind form's
+/// interface members resolve over the machine's own interfaces.
+fn parse_given(
+    text: &str,
+    given: Option<&[crate::bind::Interface]>,
+) -> Result<Config, ConfigError> {
+    let scanned = scan(text)?;
     // A `Bind` reads as the choice's one address on its `Port`, the port
     // `Listen` gave, or the default (BL2b D1).
-    if let Some(ref bind) = bind {
-        let interfaces: std::borrow::Cow<'_, [crate::bind::Interface]> = match given {
-            Some(list) => std::borrow::Cow::Borrowed(list),
-            None if crate::bind::names_interface(bind) => {
-                std::borrow::Cow::Owned(crate::bind::machine_interfaces())
-            }
-            None => std::borrow::Cow::Borrowed(&[]),
-        };
-        listen = SocketAddr::new(
-            crate::bind::single_socket_ip(bind, &interfaces),
-            port.unwrap_or_else(|| listen.port()),
-        );
-    } else if let Some(port) = port {
-        // Without a `Bind`, a `Port` keeps the IP `Listen` gave.
-        listen = SocketAddr::new(listen.ip(), port);
-    }
+    let listen = match scanned.bind {
+        Some(ref bind) => {
+            let interfaces: std::borrow::Cow<'_, [crate::bind::Interface]> = match given {
+                Some(list) => std::borrow::Cow::Borrowed(list),
+                None if crate::bind::names_interface(bind) => {
+                    std::borrow::Cow::Owned(crate::bind::machine_interfaces())
+                }
+                None => std::borrow::Cow::Borrowed(&[]),
+            };
+            SocketAddr::new(
+                crate::bind::single_socket_ip(bind, &interfaces),
+                scanned.port.unwrap_or_else(|| scanned.listen.port()),
+            )
+        }
+        None => match scanned.port {
+            // Without a `Bind`, a `Port` keeps the IP `Listen` gave.
+            Some(port) => SocketAddr::new(scanned.listen.ip(), port),
+            None => scanned.listen,
+        },
+    };
     Ok(Config {
         listen,
-        source,
-        bind,
+        source: scanned.source,
+        bind: scanned.bind,
     })
+}
+
+/// The full resolved list the gateway opens, one socket per address (BL4): a
+/// `Bind` choice on its `Port`, over `interfaces`; a file with no `Bind` lists
+/// its `Listen` address (on `Port` when it sets one), as before. Fails closed:
+/// a choice that resolves to no address lists nothing, never the wildcard. A
+/// `Bind` with `Port` 0 is refused, as in the bff.
+pub fn listen_set_over(
+    text: &str,
+    interfaces: &[crate::bind::Interface],
+) -> Result<Vec<SocketAddr>, ConfigError> {
+    let scanned = scan(text)?;
+    let bind = match scanned.bind {
+        Some(bind) => bind,
+        None => {
+            return Ok(vec![match scanned.port {
+                Some(port) => SocketAddr::new(scanned.listen.ip(), port),
+                None => scanned.listen,
+            }])
+        }
+    };
+    let port = scanned.port.unwrap_or_else(|| scanned.listen.port());
+    if port == 0 {
+        return Err(refused(GATEWAY, "Port"));
+    }
+    Ok(crate::bind::resolve(&bind, interfaces)
+        .into_iter()
+        .map(|ip| SocketAddr::new(ip, port))
+        .collect())
 }
 
 /// The address `gateway.ini` names, read from `path`: the file's `Listen`, or

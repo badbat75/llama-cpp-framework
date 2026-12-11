@@ -99,6 +99,30 @@ fn parse_listen_given(
     }
 }
 
+/// The full resolved list the service opens, one socket per address (BL4): a
+/// `Bind` choice on its `Port`, `localhost` both loopbacks, `all` the one
+/// dual-stack wildcard, an interface its routable addresses; a file with no
+/// `Bind` lists its `Listen` address alone. Fails closed: a choice that
+/// resolves to no address lists nothing, never the wildcard. A `Bind` with
+/// `Port` 0 is refused (each socket would take its own port).
+pub fn listen_set_over(
+    text: &str,
+    interfaces: &[crate::bind::Interface],
+) -> Result<Vec<SocketAddr>, String> {
+    match parse_bind(text)? {
+        Setting::Listen(addr) => Ok(vec![addr]),
+        Setting::Bind { bind, port } => {
+            if port == 0 {
+                return Err("0".to_string());
+            }
+            Ok(crate::bind::resolve(&bind, interfaces)
+                .into_iter()
+                .map(|ip| SocketAddr::new(ip, port))
+                .collect())
+        }
+    }
+}
+
 /// The address the service listens at, read from `path`: the value's, the
 /// file's, or the default when there is no file. `None` when the file cannot
 /// be read, or names no address: nothing can be judged from a file the service
@@ -538,6 +562,92 @@ mod tests {
             parse_listen("[Bff]\nListen = 10.0.0.5:9000\n"),
             Ok("10.0.0.5:9000".parse().expect("address")),
             "BL2b D1: the literal form is unchanged"
+        );
+    }
+
+    /// The machine of the BL4 reader tests: `lo` with both loopbacks, `eno1`
+    /// with a link-local IPv6 beside its IPv4 and its global IPv6.
+    fn loopback_machine() -> Vec<crate::bind::Interface> {
+        vec![
+            crate::bind::Interface {
+                name: "lo".into(),
+                addrs: vec!["127.0.0.1".parse().expect("v4"), "::1".parse().expect("v6")],
+            },
+            crate::bind::Interface {
+                name: "eno1".into(),
+                addrs: vec![
+                    "fe80::1".parse().expect("v6"),
+                    "192.168.1.10".parse().expect("v4"),
+                    "2001:db8::10".parse().expect("v6"),
+                ],
+            },
+        ]
+    }
+
+    /// BL4 1: `localhost` gives both loopbacks, each on the choice's port, one
+    /// socket for each.
+    #[test]
+    fn bl4_1_localhost_lists_both_loopbacks_on_the_port() {
+        assert_eq!(
+            listen_set_over(
+                "[Bff]\nBind = localhost\nPort = 23611\n",
+                &loopback_machine()
+            ),
+            Ok(vec![
+                "127.0.0.1:23611".parse().expect("address"),
+                "[::1]:23611".parse().expect("address"),
+            ]),
+        );
+    }
+
+    /// BL4 1: `all` is the one dual-stack wildcard `[::]` on a machine with IPv6.
+    #[test]
+    fn bl4_1_all_lists_the_dual_stack_wildcard() {
+        assert_eq!(
+            listen_set_over("[Bff]\nBind = all\nPort = 23611\n", &loopback_machine()),
+            Ok(vec!["[::]:23611".parse().expect("address")]),
+        );
+    }
+
+    /// BL4 1: an interface lists its IPv4 and its routable IPv6, never the
+    /// link-local `fe80::1` (it needs a zone the URLs cannot carry).
+    #[test]
+    fn bl4_1_an_interface_lists_its_routable_addresses_only() {
+        assert_eq!(
+            listen_set_over("[Bff]\nBind = eno1\nPort = 23611\n", &loopback_machine()),
+            Ok(vec![
+                "192.168.1.10:23611".parse().expect("address"),
+                "[2001:db8::10]:23611".parse().expect("address"),
+            ]),
+        );
+    }
+
+    /// BL4 1, fails closed: a name the machine does not hold lists nothing, so
+    /// no socket opens and the wildcard is never the fallback.
+    #[test]
+    fn bl4_1_an_unknown_interface_lists_nothing_never_the_wildcard() {
+        assert_eq!(
+            listen_set_over("[Bff]\nBind = wlan9\nPort = 23611\n", &loopback_machine()),
+            Ok(vec![]),
+        );
+    }
+
+    /// BL4 1: a file with no `Bind` lists its `Listen` address alone.
+    #[test]
+    fn bl4_1_a_listen_alone_lists_its_one_address() {
+        assert_eq!(
+            listen_set_over("[Bff]\nListen = 10.0.0.5:9000\n", &loopback_machine()),
+            Ok(vec!["10.0.0.5:9000".parse().expect("address")]),
+        );
+    }
+
+    /// BL4 1 (assumption, from PLAN 13f's leftovers "port 0 refused"): a choice
+    /// with port 0 is refused, because each socket would take its own port.
+    #[test]
+    fn bl4_1_a_bind_on_port_zero_is_refused() {
+        assert_eq!(
+            listen_set_over("[Bff]\nBind = localhost\nPort = 0\n", &loopback_machine()),
+            Err("0".to_string()),
         );
     }
 }

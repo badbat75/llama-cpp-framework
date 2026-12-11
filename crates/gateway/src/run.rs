@@ -5,6 +5,7 @@
 //! it lands. Nothing the driver waits for can hold up a request or a probe.
 
 use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -121,23 +122,29 @@ pub fn load_config(path: &Path, log: &dyn LogSink) -> Result<Config, (i32, Strin
             return Err((1, text));
         }
     };
-    gateway_cfg::parse(&text).map_err(|error| {
-        // A pasted key in a name is redacted before it reaches the text or the log.
-        let section = log::redact(&error.section);
-        let key = log::redact(&error.key);
-        let text = if error.key.is_empty() {
-            pai_core::strings::fill("gateway-config-section", &[&section])
-        } else {
-            pai_core::strings::fill("gateway-config-key", &[&section, &key])
-        };
-        log.line(&log::config_error(&text));
-        (1, text)
-    })
+    gateway_cfg::parse(&text).map_err(|error| config_failure(&error, log))
 }
 
-/// Serves `/v1/models` and the rest on the `Listen` of the file at `path`, and
+/// The refusal of a bad `[Gateway]` section or key: the exit code and its text
+/// (the same text is logged), a pasted key in a name redacted before it
+/// reaches either.
+fn config_failure(error: &gateway_cfg::ConfigError, log: &dyn LogSink) -> (i32, String) {
+    let section = log::redact(&error.section);
+    let key = log::redact(&error.key);
+    let text = if error.key.is_empty() {
+        pai_core::strings::fill("gateway-config-section", &[&section])
+    } else {
+        pai_core::strings::fill("gateway-config-key", &[&section, &key])
+    };
+    log.line(&log::config_error(&text));
+    (1, text)
+}
+
+/// Serves `/v1/models` and the rest on the addresses of the file at `path`, and
 /// runs the driver, until `stop` resolves; then it stops accepting and gives open
 /// requests the grace. A file or a bind that fails is an exit code and its text.
+/// A file with a `Bind` choice is served on every address it resolves to and
+/// followed on each re-read ([`serve_set`]); this is the running service's entry.
 pub async fn serve_at(
     path: PathBuf,
     source: Arc<dyn Source>,
@@ -145,66 +152,289 @@ pub async fn serve_at(
     cadence: Cadence,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), (i32, String)> {
-    let config = load_config(&path, log.as_ref())?;
-    let listener = match tokio::net::TcpListener::bind(config.listen).await {
-        Ok(listener) => listener,
+    serve_set(path, source, log, cadence, machine_net(), stop).await
+}
+
+/// The interface reader and the re-read ticks of [`serve_set`] (BL4): `interfaces`
+/// answers the machine's list now, each message on `ticks` asks for a re-read.
+pub struct Net {
+    pub interfaces: Box<dyn FnMut() -> Vec<pai_core::bind::Interface> + Send>,
+    pub ticks: tokio::sync::mpsc::UnboundedReceiver<()>,
+}
+
+/// The machine's interfaces and a re-read tick each 10 s (BL4), the design's
+/// bound for picking an interface's address up after the start: what the
+/// running service's [`Net`] is.
+pub fn machine_net() -> Net {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    // A thread of its own, not a task: the service's main builds the `Net`
+    // before any runtime exists. The thread ends when the receiver is
+    // dropped, at the service's stop.
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        if tx.send(()).is_err() {
+            return;
+        }
+    });
+    Net {
+        interfaces: Box::new(pai_core::bind::machine_interfaces),
+        ticks: rx,
+    }
+}
+
+/// One listening socket on `ip:port`, opened by the service's own opener:
+/// the opener a bind choice is opened with and the one a re-read opens a new
+/// address with.
+fn open_one(ip: IpAddr, port: u16) -> std::io::Result<std::net::TcpListener> {
+    pai_core::bind::open_listeners(&[ip], port).map(|mut one| one.remove(0))
+}
+
+/// One socket being served and how to end it: its own stop flag, sent at a
+/// close (the address is gone) and at the service's stop (every socket), the
+/// flag that marks a close (set before the close's stop signal, so the serve's
+/// end is never noted on the set's channel), and the join of the task that
+/// serves it (BL4c).
+struct Serving {
+    addr: SocketAddr,
+    stop: tokio::sync::watch::Sender<bool>,
+    closed: Arc<AtomicBool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// The task that serves `gateway` on one socket until this socket's `stop`
+/// resolves; the grace at the stop is the listener's (ARCHITECTURE.md "At a
+/// stop"). Every end of the serve, however it ends, is noted on the set's
+/// `ended` channel (BL4c) except one the close flag rules out: a socket closed
+/// by a follow has its flag set before the stop signal, so its end is never
+/// noted.
+fn to_serving(
+    gateway: &Arc<Gateway>,
+    limits: Limits,
+    log: &Arc<dyn LogSink>,
+    listener: std::net::TcpListener,
+    addr: SocketAddr,
+    ended: tokio::sync::mpsc::UnboundedSender<()>,
+) -> std::io::Result<Serving> {
+    let listener = tokio::net::TcpListener::from_std(listener)?;
+    let (stop, mut ending) = tokio::sync::watch::channel(false);
+    let closed = Arc::new(AtomicBool::new(false));
+    let gateway = gateway.clone();
+    let log = log.clone();
+    let note = closed.clone();
+    let task = tokio::spawn(async move {
+        let _ = listener::serve(listener, gateway, limits, log, async move {
+            let _ = ending.wait_for(|ending| *ending).await;
+        })
+        .await;
+        if !note.load(Ordering::SeqCst) {
+            let _ = ended.send(());
+        }
+    });
+    Ok(Serving {
+        addr,
+        stop,
+        closed,
+        task,
+    })
+}
+
+/// Serves one socket per address of the file's bind choice (BL4), and runs the
+/// driver, until `stop` resolves. A choice that names an interface is followed
+/// on each re-read: it gains the sockets of the addresses it resolves to now
+/// and closes the ones it no longer does; a bind that fails on a new address
+/// is a line, retried at the next tick. One line when the set goes empty and
+/// one when it comes back. A file with no `Bind` is the one socket it always
+/// was. The driver or a socket that ends before a stop fails the service with
+/// its line (GW3b). At the stop every socket gives its open requests the grace.
+pub async fn serve_set(
+    path: PathBuf,
+    source: Arc<dyn Source>,
+    log: Arc<dyn LogSink>,
+    cadence: Cadence,
+    mut net: Net,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), (i32, String)> {
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(_) => {
-            let text = pai_core::strings::fill("gateway-listen-bind", &[&config.listen]);
+            let text = pai_core::strings::t("gateway-config-unreadable");
             log.line(&log::config_error(&text));
             return Err((1, text));
         }
     };
+    let interfaces = (net.interfaces)();
+    let config = gateway_cfg::parse_over(&text, &interfaces)
+        .map_err(|error| config_failure(&error, log.as_ref()))?;
+    let set = gateway_cfg::listen_set_over(&text, &interfaces)
+        .map_err(|error| config_failure(&error, log.as_ref()))?;
     let limits = Limits {
         stop_grace: cadence.stop_grace,
         ..Limits::DESIGN
     };
     let gateway = Arc::new(Gateway::new(log.clone()).with_limits(limits));
-    let serving = gateway.clone();
+    // The note of a socket's end (BL4c): every serve task notes its end here
+    // when it ends. The sender is kept for the whole service, so the channel
+    // never closes while it runs: a `recv` that resolves is always an end of
+    // its own, and an empty channel pends.
+    let (ended_tx, mut ended_rx) = tokio::sync::mpsc::unbounded_channel();
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
-    let mut driver = tokio::spawn(drive(
-        gateway.clone(),
-        source,
-        cadence,
-        wait_for(stop_rx.clone()),
-    ));
-    let mut server = tokio::spawn(listener::serve(
-        listener,
-        serving,
-        limits,
-        log.clone(),
-        wait_for(stop_rx),
-    ));
-    // The end of the server or the driver before a stop is a failure: the service
-    // exits non-zero, with its line.
-    let ended = tokio::select! {
-        () = stop => None,
-        _ = &mut server => Some(Ended::Server),
-        _ = &mut driver => Some(Ended::Driver),
+    let mut driver = tokio::spawn(drive(gateway.clone(), source, cadence, wait_for(stop_rx)));
+    // The refusal of an address the gateway could not open: the exit code and
+    // its text, the same text logged.
+    let bind_failure = |addr: SocketAddr| -> (i32, String) {
+        let text = pai_core::strings::fill("gateway-listen-bind", &[&addr]);
+        log.line(&log::config_error(&text));
+        (1, text)
     };
-    let _ = stop_tx.send(true);
-    match ended {
-        None => {
-            // The listener gives the open requests the grace and cuts the rest.
-            let _ = (&mut server).await;
-            driver.abort();
-            Ok(())
+    // The first sockets: every address of the choice, each by the service's
+    // own opener (with the design's one fallback), or the file's `Listen`
+    // address when it names no choice.
+    let mut served: Vec<Serving> = Vec::new();
+    match &config.bind {
+        Some(bind) => {
+            let port = config.listen.port();
+            let candidates = pai_core::bind::resolve(bind, &interfaces);
+            let listeners = pai_core::bind::open_choice_with(bind, &interfaces, port, open_one)
+                .map_err(|_| bind_failure(config.listen))?;
+            for (candidate, listener) in candidates.into_iter().zip(listeners) {
+                let addr = match listener.local_addr() {
+                    Ok(local) => SocketAddr::new(local.ip(), port),
+                    Err(_) => return Err(bind_failure(SocketAddr::new(candidate, port))),
+                };
+                served.push(
+                    to_serving(&gateway, limits, &log, listener, addr, ended_tx.clone())
+                        .map_err(|_| bind_failure(addr))?,
+                );
+            }
         }
-        Some(ended) => {
-            // The requests the abort cuts are logged as a shutdown.
-            gateway.begin_shutdown();
-            server.abort();
-            driver.abort();
-            let text = match ended {
-                Ended::Server => pai_core::strings::t("gateway-server-stopped"),
-                Ended::Driver => pai_core::strings::t("gateway-driver-stopped"),
-            };
-            log.line(&log::exit(&text));
-            Err((1, text))
+        None => {
+            for addr in &set {
+                let listener = open_one(addr.ip(), addr.port()).map_err(|_| bind_failure(*addr))?;
+                served.push(
+                    to_serving(&gateway, limits, &log, listener, *addr, ended_tx.clone())
+                        .map_err(|_| bind_failure(*addr))?,
+                );
+            }
         }
     }
+    // The set's state, for the one line of each transition (BL4).
+    let mut empty = served.is_empty();
+    if empty {
+        log.line(&log::bind(&pai_core::strings::t("bind-set-empty")));
+    }
+    let mut ticks = Some(net.ticks);
+    // The end of the driver or of a socket before a stop is a failure (GW3b,
+    // as `serve_at` did before BL4): the loop breaks with it, and the service
+    // exits non-zero with its line. The stop is the one end that is not: it
+    // is read here, before the driver and the sockets can see it.
+    tokio::pin!(stop);
+    let ended = loop {
+        tokio::select! {
+            () = &mut stop => break None,
+            got = async {
+                // A tick asks for a re-read. A closed channel (the sender
+                // gone) ends the re-reads: the receiver is not put back, so
+                // the next round pends and the loop waits for the stop alone.
+                match ticks.take() {
+                    Some(mut rx) => {
+                        let got = rx.recv().await;
+                        if got.is_some() {
+                            ticks = Some(rx);
+                        }
+                        got.is_some()
+                    }
+                    None => std::future::pending::<bool>().await,
+                }
+            } => {
+                if !got {
+                    continue;
+                }
+                let Some(bind) = config.bind.as_ref() else {
+                    // No choice: the file's one address never changes.
+                    continue;
+                };
+                if !pai_core::bind::names_interface(bind) {
+                    // `all` and a `localhost`-only choice never change.
+                    continue;
+                }
+                let bound: Vec<IpAddr> = served.iter().map(|s| s.addr.ip()).collect();
+                let fresh = pai_core::bind::resolve(bind, &((net.interfaces)()));
+                let pai_core::bind::Follow {
+                    open: to_open,
+                    close: to_close,
+                } = pai_core::bind::follow(&bound, &fresh);
+                for addr in &to_close {
+                    if let Some(at) = served.iter().position(|s| s.addr.ip() == *addr) {
+                        let closed = served.remove(at);
+                        // The flag is set before the stop signal, so the serve's
+                        // end is never noted as one (BL4c); the task is not
+                        // aborted, its connections drain under the grace.
+                        closed.closed.store(true, Ordering::SeqCst);
+                        let _ = closed.stop.send(true);
+                    }
+                }
+                let port = config.listen.port();
+                for addr in &to_open {
+                    let at = SocketAddr::new(*addr, port);
+                    match open_one(*addr, port).and_then(|listener| {
+                        to_serving(&gateway, limits, &log, listener, at, ended_tx.clone())
+                    }) {
+                        Ok(serving) => served.push(serving),
+                        // A bind that fails on a new address is a line, and
+                        // is retried at the next tick.
+                        Err(_) => log.line(&log::bind(&pai_core::strings::fill(
+                            "gateway-listen-bind",
+                            &[&at],
+                        ))),
+                    }
+                }
+                let now = served.is_empty();
+                if now != empty {
+                    log.line(&log::bind(&pai_core::strings::t(if now {
+                        "bind-set-empty"
+                    } else {
+                        "bind-set-back"
+                    })));
+                    empty = now;
+                }
+            }
+            // The driver ended before a stop: its pulls and probes are gone.
+            _ = &mut driver => break Some(Ended::Driver),
+            // A socket's serve task ended on its own (a follow's close cut
+            // its note, a stop comes after the loop): the set lost a socket.
+            _ = ended_rx.recv() => break Some(Ended::Server),
+        }
+    };
+    let Some(ended) = ended else {
+        // A stop: the driver ends with the sockets, each of which gives its
+        // open requests the grace and cuts the rest.
+        let _ = stop_tx.send(true);
+        for serving in &mut served {
+            let _ = serving.stop.send(true);
+        }
+        for serving in served {
+            let _ = serving.task.await;
+        }
+        driver.abort();
+        return Ok(());
+    };
+    // The end before a stop: the text is logged as the exit line, the sockets
+    // and the driver are cut, and nothing is joined (GW3b).
+    let text = match ended {
+        Ended::Server => pai_core::strings::t("gateway-server-stopped"),
+        Ended::Driver => pai_core::strings::t("gateway-driver-stopped"),
+    };
+    let _ = stop_tx.send(true);
+    driver.abort();
+    for serving in &mut served {
+        let _ = serving.stop.send(true);
+    }
+    log.line(&log::exit(&text));
+    Err((1, text))
 }
 
-/// The task that ended before a stop was asked.
+/// The task that ended before a stop was asked (GW3b).
 enum Ended {
     Server,
     Driver,

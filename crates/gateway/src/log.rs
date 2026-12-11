@@ -165,6 +165,16 @@ pub fn config_error(text: &str) -> String {
     line(fields)
 }
 
+/// The line of a bind event (BL4): the set going empty or coming back, or a
+/// new address the bind could not be opened on. Its text, through the same
+/// value rule as the request lines.
+pub fn bind(text: &str) -> String {
+    let mut fields = Map::new();
+    fields.insert("event".into(), json!("bind"));
+    fields.insert("text".into(), json!(value(text)));
+    line(fields)
+}
+
 /// The line of the service ending without a stop: its text.
 pub fn exit(text: &str) -> String {
     let mut fields = Map::new();

@@ -687,3 +687,95 @@ fn bl3b_wait_gives_up_at_the_bound_and_names_the_interface() {
         "BL3b: the wait runs the whole bound, one second a poll"
     );
 }
+
+// BL4: the listener set follows the interfaces, and `[::]` falls back to `0.0.0.0`.
+
+/// BL4 3: `[::]` that cannot be bound (no IPv6 on the machine) falls back to
+/// `0.0.0.0` on the same port: the service still listens.
+#[test]
+fn bl4_3_all_falls_back_to_the_ipv4_wildcard_when_ipv6_cannot_bind() {
+    let mut asked = Vec::new();
+    let listeners = open_choice_with(&Bind::All, &dual_stack(), 0, |ip, port| {
+        asked.push(ip);
+        if ip.is_ipv6() {
+            return Err(std::io::Error::from(std::io::ErrorKind::AddrNotAvailable));
+        }
+        open_listeners(&[ip], port).map(|mut one| one.remove(0))
+    })
+    .expect("the IPv4 wildcard opens when [::] cannot");
+    assert_eq!(listeners.len(), 1, "one socket after the fallback");
+    assert_eq!(
+        listeners[0].local_addr().expect("an address").ip(),
+        v4(0, 0, 0, 0),
+        "the fallback is 0.0.0.0, not the loopback"
+    );
+    assert_eq!(asked, vec![v6("::"), v4(0, 0, 0, 0)], "[::] tried first");
+}
+
+/// BL4 3 (assumption): a `[::]` that fails for another reason (the port is
+/// held) is an error, not a fallback to the IPv4 wildcard, which would reach
+/// more than the choice names.
+#[test]
+fn bl4_3_all_does_not_fall_back_when_the_port_is_held() {
+    let result = open_choice_with(&Bind::All, &dual_stack(), 0, |ip, _port| {
+        if ip.is_ipv6() {
+            return Err(std::io::Error::from(std::io::ErrorKind::AddrInUse));
+        }
+        panic!("the IPv4 wildcard must not be tried for a held port");
+    });
+    assert!(result.is_err(), "a held port is an error, not a fallback");
+}
+
+/// BL4 3: a `localhost` choice whose address cannot bind is an error: it never
+/// widens to the wildcard.
+#[test]
+fn bl4_3_localhost_never_widens_to_the_wildcard() {
+    let bind = parse("localhost").expect("localhost parses");
+    let result = open_choice_with(&bind, &dual_stack(), 0, |ip, _port| {
+        if ip == v4(127, 0, 0, 1) {
+            return Err(std::io::Error::from(std::io::ErrorKind::AddrNotAvailable));
+        }
+        panic!("no other address may be tried: {ip}");
+    });
+    assert!(
+        result.is_err(),
+        "a refused loopback is an error, no wildcard"
+    );
+}
+
+/// BL4 4: a re-read that adds an address opens it, and one that drops an
+/// address closes it; the addresses both read keep their sockets.
+#[test]
+fn bl4_4_follow_opens_a_new_address_and_closes_a_gone_one() {
+    let bound = vec![v4(192, 168, 1, 10), v4(192, 168, 1, 11)];
+    let resolved = vec![v4(192, 168, 1, 11), v4(192, 168, 2, 20)];
+    assert_eq!(
+        follow(&bound, &resolved),
+        Follow {
+            open: vec![v4(192, 168, 2, 20)],
+            close: vec![v4(192, 168, 1, 10)],
+        },
+    );
+}
+
+/// BL4 4: a re-read with the same addresses changes no listener (a DHCP renewal
+/// with the same address). Not an absence rule: the stub panics, so this is
+/// red by the stub until the plan is written.
+#[test]
+fn bl4_4_follow_with_the_same_addresses_changes_nothing() {
+    let same = vec![v4(192, 168, 1, 10)];
+    assert_eq!(follow(&same, &same), Follow::default());
+}
+
+/// BL4 4: an empty re-read closes every socket, and the next one opens again.
+#[test]
+fn bl4_4_follow_an_empty_set_closes_everything() {
+    let bound = vec![v4(192, 168, 1, 10)];
+    assert_eq!(
+        follow(&bound, &[]),
+        Follow {
+            open: vec![],
+            close: vec![v4(192, 168, 1, 10)],
+        },
+    );
+}

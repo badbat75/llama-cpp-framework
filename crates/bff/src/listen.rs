@@ -188,6 +188,28 @@ pub fn load(path: &Path) -> Result<SocketAddr, ListenError> {
     }
 }
 
+/// The listen setting the file at `path` gives (BL4): a literal `Listen`
+/// address, or the bind choice with its port. The file absent is the default
+/// address, as [`load`] gives it; a file that cannot be read is the same
+/// refusal. A `Bind` with `Port` 0 is refused with the value `0`, the same
+/// refusal `pai_core::bff_cfg::listen_set_over` gives: every socket of the
+/// choice would take its own port (BL4c).
+pub fn load_setting(path: &Path) -> Result<pai_core::bff_cfg::Setting, ListenError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match pai_core::bff_cfg::parse_bind(&text) {
+            Ok(pai_core::bff_cfg::Setting::Bind { port: 0, .. }) => {
+                Err(ListenError::Invalid("0".to_string()))
+            }
+            Ok(setting) => Ok(setting),
+            Err(value) => Err(ListenError::Invalid(value)),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(pai_core::bff_cfg::Setting::Listen(DEFAULT))
+        }
+        Err(e) => Err(ListenError::Unreadable(e.to_string())),
+    }
+}
+
 /// The `[Bff] Hosts` of the file at `path`: `None` when it is missing, cannot
 /// be read, or sets no value. A file that cannot be read is no refusal here:
 /// the machine's own names stand, and `load` is the call that reports such a

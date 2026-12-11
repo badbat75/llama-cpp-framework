@@ -519,3 +519,64 @@ pub fn system_interfaces() -> Vec<Raw> {
     }
     raw_rows(&names, &addrs)
 }
+
+/// What a re-read of the interfaces changes for a service's listeners: the
+/// addresses to open and the addresses to close (BL4).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Follow {
+    pub open: Vec<IpAddr>,
+    pub close: Vec<IpAddr>,
+}
+
+/// What a re-read of the interfaces changes (BL4): an address the choice now
+/// resolves to and is not bound to is opened, one bound and no longer resolved
+/// is closed, and the addresses both read keep their sockets (a DHCP renewal
+/// with the same address changes nothing).
+pub fn follow(bound: &[IpAddr], resolved: &[IpAddr]) -> Follow {
+    Follow {
+        open: resolved
+            .iter()
+            .copied()
+            .filter(|ip| !bound.contains(ip))
+            .collect(),
+        close: bound
+            .iter()
+            .copied()
+            .filter(|ip| !resolved.contains(ip))
+            .collect(),
+    }
+}
+
+/// One socket per resolved address of a choice, on `port`, each opened by
+/// `open` (BL4): the service's own opener in production, the test's a fake.
+/// The one fallback of the design: `[::]` that cannot be bound because IPv6 is
+/// unavailable (`AddrNotAvailable` or `Unsupported`) falls back to `0.0.0.0`
+/// on the same port. Never on any other error (a held port is an error, not a
+/// fallback that would reach more than the choice names), and never for any
+/// other address: `localhost` and an interface never widen to the wildcard.
+pub fn open_choice_with(
+    bind: &Bind,
+    interfaces: &[Interface],
+    port: u16,
+    mut open: impl FnMut(IpAddr, u16) -> std::io::Result<TcpListener>,
+) -> std::io::Result<Vec<TcpListener>> {
+    let mut listeners = Vec::new();
+    for addr in resolve(bind, interfaces) {
+        match open(addr, port) {
+            Ok(listener) => listeners.push(listener),
+            Err(error) => {
+                if addr == IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+                    )
+                {
+                    listeners.push(open(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port)?);
+                } else {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(listeners)
+}

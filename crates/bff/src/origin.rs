@@ -132,9 +132,10 @@ pub(crate) struct HostPolicy {
     /// carry replaces it with what the machine answers, and the machine's names
     /// move while the service runs.
     names: Arc<Mutex<Vec<String>>>,
-    /// The address the bff listens on, which decides whether `localhost` and
-    /// the loopback addresses are answered.
-    listen: SocketAddr,
+    /// The addresses the bff listens on (BL4: one per resolved address of the
+    /// bind choice), which decide whether `localhost` and the loopback
+    /// addresses are answered.
+    listen: Vec<SocketAddr>,
     /// The machine's names, read on demand: asked once for a `Host` that is
     /// none of the names, not `localhost` and not an address. `None` when the
     /// list is the whole list, the `[Bff] Hosts` of `bff.ini` or a test's
@@ -153,7 +154,7 @@ impl HostPolicy {
     pub(crate) fn new(names: Vec<String>, listen: SocketAddr) -> Self {
         Self {
             names: Arc::new(Mutex::new(names)),
-            listen,
+            listen: vec![listen],
             source: None,
         }
     }
@@ -167,11 +168,26 @@ impl HostPolicy {
         hosts: Option<Vec<String>>,
         source: HostSource,
     ) -> Self {
+        Self::with_set(vec![listen], hosts, source)
+    }
+
+    /// The policy of the listener set (BL4): `listens`, one address per socket
+    /// the service opens, with the names as [`HostPolicy::with_source`] takes
+    /// them.
+    pub(crate) fn with_set(
+        listens: Vec<SocketAddr>,
+        hosts: Option<Vec<String>>,
+        source: HostSource,
+    ) -> Self {
         match hosts {
-            Some(hosts) => Self::new(hosts, listen),
+            Some(hosts) => Self {
+                names: Arc::new(Mutex::new(hosts)),
+                listen: listens,
+                source: None,
+            },
             None => Self {
                 names: Arc::new(Mutex::new(source())),
-                listen,
+                listen: listens,
                 source: Some(source),
             },
         }
@@ -184,11 +200,14 @@ impl HostPolicy {
         Self::new(Vec::new(), SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
     }
 
-    /// Whether the listen serves the loopback: it is bound to a loopback
-    /// address, so it is reachable there, or to the wildcard (`0.0.0.0`,
-    /// `[::]`), so it is reachable at every address of the machine.
+    /// Whether the listen serves the loopback: one of its addresses is a
+    /// loopback address, so it is reachable there, or the wildcard (`0.0.0.0`,
+    /// `[::]`), so it is reachable at every address of the machine (BL4: the
+    /// set counts as loopback-serving when any member is).
     fn serves_loopback(&self) -> bool {
-        self.listen.ip().is_loopback() || self.listen.ip().is_unspecified()
+        self.listen
+            .iter()
+            .any(|listen| listen.ip().is_loopback() || listen.ip().is_unspecified())
     }
 
     /// Whether `name` is one of the names the policy answers from now.

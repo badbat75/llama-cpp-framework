@@ -110,6 +110,14 @@ pub fn try_router_at(listen: std::net::SocketAddr) -> Result<axum::Router, std::
 pub fn try_service_at(
     listen: std::net::SocketAddr,
 ) -> Result<(axum::Router, std::sync::Arc<hf_account::Account>), std::io::Error> {
+    try_service_at_set(vec![listen])
+}
+
+/// [`try_service_at`] over a listener set (BL4): `listens`, one address per
+/// socket the service opens, which the `Host` guard reads as the listen.
+pub fn try_service_at_set(
+    listens: Vec<std::net::SocketAddr>,
+) -> Result<(axum::Router, std::sync::Arc<hf_account::Account>), std::io::Error> {
     let hosts = listen::load_hosts(&listen::config_path());
     let fixed = hosts
         .as_deref()
@@ -117,7 +125,7 @@ pub fn try_service_at(
     let source: origin::HostSource = std::sync::Arc::new(|| {
         listen::host_names(&listen::hostname(), &listen::resolv_conf(), None)
     });
-    system_service(origin::HostPolicy::with_source(listen, fixed, source))
+    system_service(origin::HostPolicy::with_set(listens, fixed, source))
 }
 
 /// The routes of [`router`], as [`try_router_at`] builds them with no name of
