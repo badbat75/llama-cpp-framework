@@ -17,6 +17,7 @@ pub mod api_keys;
 #[cfg(target_os = "linux")]
 pub mod dbus;
 mod gateway;
+pub mod listener;
 pub mod models_dir_probe;
 pub mod pipe;
 pub mod rekey;
@@ -497,7 +498,10 @@ fn launch_target(args: &[String]) -> LaunchTarget {
 }
 
 /// `wait-ready`: `GET /health` on the address and port of the launch every
-/// `interval` until it answers 200, giving up at `deadline`. The launch's argv
+/// `interval` until it answers 200 from the instance's own listener (`owns`:
+/// the listening socket on the port is one of `$MAINPID`'s descriptors),
+/// giving up at `deadline`. A foreign listener's 200 is a round not ready,
+/// retried to the deadline. The launch's argv
 /// is read out of `$MAINPID`'s `/proc` entry again on every round: the unit is
 /// `Type=exec`, so the first read is `pai-manager run-instance <id>`, which is
 /// no engine and names no port, and a later one is the engine's. A round whose
@@ -509,12 +513,15 @@ fn launch_target(args: &[String]) -> LaunchTarget {
 /// `wait-ready` never waits for it.
 #[cfg(target_os = "linux")]
 #[allow(clippy::too_many_arguments)]
-pub fn wait_ready<C, S, H, R, L>(
+pub fn wait_ready<C, S, H, O, R, L>(
     mainpid: Option<&str>,
     read_cmdline: R,
     mut elapsed: C,
     mut sleep: S,
     mut health: H,
+    // The socket question (BLs1): whether the listening socket on the port is
+    // one of the main process's descriptors.
+    mut owns: O,
     interval: std::time::Duration,
     deadline: std::time::Duration,
     mut launch: L,
@@ -523,10 +530,14 @@ where
     C: FnMut() -> std::time::Duration,
     S: FnMut(std::time::Duration),
     H: FnMut(&str, u16) -> Health,
+    O: FnMut(u32, u16) -> bool,
     R: Fn(u32) -> std::io::Result<Vec<u8>>,
     L: FnMut() -> Result<(), String>,
 {
     let mut attempts = 0u32;
+    // `$MAINPID` as the number it is: `mainpid_args` has just read the argv
+    // with it, so every round below asks `owns` of it.
+    let pid = mainpid.and_then(|mainpid| mainpid.parse().ok());
     loop {
         // A main process systemd no longer names is a start that is over: the
         // poll has nothing left to ask, so it fails at once.
@@ -538,7 +549,10 @@ where
             LaunchTarget::NotEngine => {}
             LaunchTarget::Engine(host, port) => {
                 attempts += 1;
-                if health(&host, port) == Health::Ready {
+                // BLs1: the 200 counts only when the listening socket on the
+                // port is one of $MAINPID's descriptors; a foreign listener's
+                // 200 is a round not ready, retried to the deadline.
+                if health(&host, port) == Health::Ready && pid.is_some_and(|pid| owns(pid, port)) {
                     if crate::slot_save::slot_target(&args).is_some() {
                         if let Err(line) = launch() {
                             write_line(&mut std::io::stderr(), &line);
@@ -619,6 +633,7 @@ fn run(args: &[String]) -> Result<i32, (i32, String)> {
                     move || started.elapsed(),
                     std::thread::sleep,
                     |host, port| health_of(host, port, WAIT_READY_INTERVAL),
+                    listener::mainpid_owns_port,
                     WAIT_READY_INTERVAL,
                     WAIT_READY_DEADLINE,
                     || {

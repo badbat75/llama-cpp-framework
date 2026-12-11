@@ -880,6 +880,7 @@ fn rs1_poll_launch(
             g.asked.push(port);
             g.answers.pop_front().unwrap_or(last)
         },
+        |_pid, _port| true, // the rs1 pins model a launch whose main process owns its socket, so the poll's only question is the answer
         interval,
         deadline,
         move || {
