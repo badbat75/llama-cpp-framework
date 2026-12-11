@@ -9016,6 +9016,301 @@ No drawn view changes: no new component, port, account or route group.
 1. Where the reading travels: (a) on the existing node read (`/api/node`), no new verb; (b) a verb and route of its own.
 2. The iGPU at `0000:80:00.0`: (a) shown as its own row, its meter the 2 GiB carve-out; (b) left off the memory section.
 
+## BLs: a start that fails at once is reported as failed (`PLAN.md`, seen live 2026-12-11): designed 2026-12-11, revised the same day after the user's decisions, not built
+
+**What was seen.** Four `start` calls of instance `e3c2f44b` logged `outcome=ok`; each run of
+`llama.cpp@e3c2f44b.service` exited about 200 ms after systemd's `Started` line with
+`E srv start: couldn't bind HTTP server socket, hostname: ::, port: 8580` (Strata holds `0.0.0.0:8580`), then
+`Main process exited, code=exited, status=1/FAILURE` and `Failed with result 'exit-code'` (the node's journal,
+read 2026-12-11; `Starting` at 09:53:18.081, `Started` at 18.112, exit at 18.312). A healthy start of `39740683` takes
+2.0 s from `Starting` to `Started` (five starts the same day).
+
+### The cause, traced (read at 168fe141, the working tree of BL5s not counted)
+
+1. **The manager only queues the job.** `Manager::start` and `Manager::restart` (`crates/manager/src/manager/service.rs`
+   1899-1922, 1935-1958) authorize, take `writing`, run the re-key, id and profile checks, and answer whatever
+   `ServiceControl::start`/`restart` answers; `record_action` then writes `outcome=ok` for any `Ok`. On Linux that is
+   `SystemdService::unit_job` (`crates/manager/src/manager/dbus.rs` 2410-2417): `StartUnit`/`RestartUnit` with mode
+   `replace`, the returned job path dropped (`.map(|_job| ())`), so no job result is ever read. `start`/`restart`
+   (2510-2520) are those calls.
+2. **Even the job's result would have said "done".** The unit (`xtask/src/linux/system_files.rs` 206-262) is `Type=exec`
+   with `ExecStartPost=pai-manager wait-ready %i`, so the start job ends only when `wait-ready` exits (systemd.service(5):
+   the post commands' failure fails the unit; a main process that exits during `ExecStartPost=` while that command runs is
+   waited for, then the unit stops: systemd v258 `src/core/service.c` `service_sigchld_event`, the `SERVICE_START_POST`
+   branch). But `wait_ready` (`crates/manager/src/manager.rs` 512-560) counts the start ready on the first `200` of
+   `GET /health` on the host and port read from `$MAINPID`'s argv (`launch_target`, 483), and `--host ::` is polled on
+   loopback. Strata, on `0.0.0.0:8580`, answered that `200` 31 ms after `Starting`, before llama-server had tried to bind:
+   the job ended `done`, systemd logged `Started`, and the engine died 200 ms later. The comment at `LaunchTarget::NotEngine`
+   already names the trap ("any listener answering 200 there ... is not this instance being ready") but guards it only
+   while the main process is not yet the engine.
+3. **No reason travels.** A `ServiceError` carries systemd's own text, and the bff turns it into 502
+   `client-service-failed` with no detail (`crates/bff/src/manager_errors.rs` 19-22); the instance's state is a bare
+   `UnitState` (`service.rs` 176-184) with no cause, and the journal of the unit is readable only by root and the groups
+   `systemd-journal`, `adm`, `wheel`.
+4. **The page.** The bff answers 204 once the job is queued (`crates/bff/src/control.rs` 155-196); the page settles on one
+   fresh read (`fe/src/run.ts` 3-5), which here came while the unit read `active` or `activating`. It has a `failed`
+   text (`run-ended-failed`, `fe/src/run.ts` 61) but no reason to put beside it.
+5. **Windows.** `ScmService::start` (`crates/manager/src/manager/windows/scm.rs` 132-152) answers once `StartServiceW`
+   returns, which is when the service's `ServiceMain` thread exists, the state still `SERVICE_START_PENDING`
+   ("StartService does not wait for the first status update", https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-startservicew,
+   Remarks). `instance_main` (`windows/entry.rs` 201-250) reports `SERVICE_RUNNING` as soon as llama-server is spawned and
+   `SERVICE_STOPPED` with the child's code as a service-specific exit code when it exits (`exit_report`,
+   `crates/manager/src/manager/windows.rs` 434-441, read back as `Failed` by `unit_state`, 416-429). So Windows answers ok
+   for the same failure, and has no readiness check at all.
+
+### Decisions (user, 2026-12-11)
+
+1. **No call blocks on the job** (the user's words: "there is an intermediate state, starting; in any case the interface
+   and the managers should have all asynchronous calls and should never block waiting for something"). Start and Restart
+   answer as soon as the job is queued, with the instance in `starting`; the state read then reads `running` or
+   `failed` with the reason, and the page follows it with the polls it already runs. This replaces the bounded wait of the
+   first draft (2026-12-11), which is withdrawn.
+2. **Whoever may start the instance sees the engine's error line** (option (a) of the first draft).
+3. **No port check before the start for now** (option (a)): the engine's line says "port in use".
+
+### Options
+
+**(1) How the manager learns the outcome without blocking a call.**
+
+| Option | What it does | Costs and risks |
+| --- | --- | --- |
+| **(a) Honest readiness, and the unit's own state is the record** | `wait-ready` counts a `200` only when the listening socket on the launch's port belongs to `$MAINPID` (BLs1); the state read answers what systemd holds: `activating` while the start job is queued or running, `active` only after owned readiness, `failed` otherwise | No thread, no subscription, no record of ours that can drift from systemd's; the state survives a manager restart; one extra property read (`Job`) per state read |
+| (b) A follower in the manager | (a)'s readiness plus one long-lived `JobRemoved` subscription; the manager keeps an in-memory `starting/running/failed` map per instance, written when the job ends | A second copy of a state systemd already keeps: lost at a manager restart, wrong if a job is cancelled by another client (`systemctl`), one more thread to stop cleanly; its only gain is a line in the log of who acted when the start ends |
+| (c) Settle check | queue, sleep about 2 s in the background, read `ActiveState` | A heuristic: an engine that dies at 2.1 s passes; leaves cause 2 for every unit ordered after an instance |
+
+**Recommended: (a).** With BLs1, systemd's `ActiveState` already moves `activating` then `active` or `failed` at exactly the
+moments the user asked for ("starting, then running or failed"), and reading it never waits. The `JobRemoved` follower (b)
+is only worth adding if the user wants the end of each start written in the log of who acted (question 1 below); systemd
+already writes it in the unit's journal (`Started ...` or `Failed with result ...`).
+
+**(2) Where the reason comes from.** As decided: the unit's result and code, keyed, plus the engine's first error line of
+that run, as data. The line is reliable to find: llama.cpp v1.1.1 turns the log prefix and timestamps on by default
+(`common/common.cpp` 412-413 `common_init`), so every engine line reads `<M.ss.mmm.uuu> <L> <text>` with `L` one of `I`,
+`W`, `E` (`common/log.cpp` 125-140); the journal shows exactly that (`0.00.180.666 E srv start: couldn't bind HTTP server
+socket, hostname: ::, port: 8580`). The FIRST `E` line of the run is the cause, the later ones its consequences
+(`exiting due to HTTP server error`). The run is the journal match `_SYSTEMD_INVOCATION_ID=<the unit's InvocationID>`
+(systemd.journal-fields(7), https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html; checked
+on this node: the engine's stdout lines of `e3c2f44b` carry it). No launch flag changes. The other choice, the keyed
+result and code only with the `journalctl` command to run, leaves the user opening a terminal to learn "port in use".
+
+### Design
+
+1. **Readiness that belongs to the instance (Linux `wait-ready`).** A round counts ready only when the `200` came AND a
+   listening TCP socket on the launch's port is one of `$MAINPID`'s descriptors: the inodes of the `LISTEN` rows (state
+   `0A`) for that port in `/proc/net/tcp` and `/proc/net/tcp6`, matched against the `socket:[<inode>]` links of
+   `/proc/<MAINPID>/fd` (proc(5), https://man7.org/linux/man-pages/man5/proc.5.html; `wait-ready` runs as the unit's
+   `User=`, the engine's own account, so it may read that process's `fd`). A foreign listener's `200` is a round not ready,
+   retried; the engine's exit makes the next round's argv read fail, so `wait-ready` exits 1 (`ReadyFailure::NoPort`)
+   and the unit fails, within one 2 s interval. The `/proc` reads become arguments of `wait_ready`, as the cmdline read is,
+   so a test drives them with no socket. While `wait-ready` runs, the unit is `activating` (ActiveState "Changing from
+   inactive to active", org.freedesktop.systemd1(5),
+   https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html), and it becomes `active` only
+   when `wait-ready` exits 0.
+2. **Start and Restart answer at once (Linux).** `Manager::start`/`restart` keep their gates and checks, call
+   `ResetFailedUnit` (as the gateway's switch does, NS7a: the previous run's `failed` is cleared, so the read right after
+   the call does not show the old failure, and five failures in 10 s do not refuse the next click with
+   `start-limit-hit`), queue the job as today under `writing`, and answer. Nothing waits on the job: the answer means
+   "queued", which is what `outcome=ok` in the log of who acted then says. What the call can know at once still refuses
+   at once, as today (authorization, the re-key, no model profiles, systemd refusing to queue).
+3. **`starting` on the state read.** `SystemdService::status` reads, beside `ActiveState`, the unit's `Job` property ("the
+   job currently scheduled or executed for this unit, if there is any. If no job is scheduled or executed, the job id
+   field will be 0", org.freedesktop.systemd1(5)): a unit with a queued `start` or `restart` job reads `Activating` even
+   while its `ActiveState` is still `inactive` or `failed`, so the read straight after the call answers `starting`, never
+   the state before it. During a restart's stop (the snapshot save) the unit reads `deactivating`, which is true. The wire
+   name stays `activating` (the page's `instance-state-activating`, "Starting").
+4. **The reason of a failed run.** `UnitFailure { result, code, line }`: `Result` ("the execution result of the last run of
+   the service", values such as `exit-code`, `signal`, `timeout`, `start-limit-hit`, `oom-kill`) and `ExecMainStatus` of
+   the `org.freedesktop.systemd1.Service` interface, and `line`, the first `E` line of the run (a `journalctl
+   _SYSTEMD_INVOCATION_ID=<hex> -o cat --no-pager` child, at most 2 s and 64 KiB read, `None` when it finds none; the line
+   stripped of its timestamp and level, control characters removed, cut at 300 characters). A new read
+   `InstanceFailure(id)` / `InstanceFailureAs(id, principal)` answers, for an instance whose state is `failed`, the keyed
+   `{key: "instance-start-failed", args: [display name, reason]}`, else none. The reason is the line when there is one,
+   else the keyed result: `instance-failed-exit-code` `[code]`, `instance-failed-signal` `[signal]`,
+   `instance-failed-timeout`, `instance-failed-other` `[result]` (in `cli.toml`, `checks.rs`'s list, `Refusal::text` and
+   `en_US.json`). It needs `control`, the right that starts the instance (decision 2; the unauthenticated `Status` hands out
+   no journal line). The manager caches the answer per `(id, InvocationID)`, so a polled page costs one journal read per
+   failed run; the journal child runs in the call's own blocking task, bounded at 2 s, so it delays only that read.
+   PROTOCOL 11. A failure any time later (a crash an hour after the start) reads the same way.
+5. **The bff and the page.** `GET /api/instances` rows gain `failure: {key, args} | null`, asked only for rows whose state
+   is `failed`; `POST .../start|restart` keep answering 204 at once. The page keeps its polls: after a run it reads
+   `Starting`, then `Running`, or `Failed` with the reason under it (the instance page, the Overview tile, the run alert's
+   settled text `run-ended-failed` gaining the reason). The settle rule must treat `activating` as not settled (the
+   designer's brief and the tester check it; `fe/src/run.ts` `settledText`). `pai server start` answers at once and says
+   the instance is starting; `pai server status` shows `failed` with the reason.
+6. **What replaces the 10 s cap: the bounds that already end `starting`.** On Linux `starting` cannot last forever:
+   `wait-ready` gives up at `WAIT_READY_DEADLINE` (600 s, `crates/manager/src/manager.rs` 303) and exits 1, and the unit's
+   `TimeoutStartSec=11min` is the backstop (`system_files.rs` 246); either ends in `failed` with `Result` `exit-code` or
+   `timeout`, which (4) reports. No new bound is needed. A router start takes 2.0 s on this node, so `starting` normally
+   lasts one poll.
+7. **Windows (type-checked; Windows CI where named).** `StartServiceW` already returns at `SERVICE_START_PENDING` ("StartService
+   does not wait for the first status update", https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-startservicew,
+   Remarks), and the restart already starts from a thread: no manager call changes. `instance_main` reports
+   `SERVICE_START_PENDING`, raising its checkpoint every 2 s within a 10 s wait hint, until the router answers `200` with its
+   listening port owned by the child (`GetExtendedTcpTable` with `TCP_TABLE_OWNER_PID_LISTENER`, AF_INET and AF_INET6,
+   https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable), then `SERVICE_RUNNING`;
+   a child that exits first ends in `SERVICE_STOPPED` with its code as today (read as `Failed` by `unit_state`,
+   `windows.rs` 416-429); a router not ready at the same 600 s deadline is killed and stopped with a failure code. That is
+   Windows' bound on `starting`, and BL3d's `StartPending` report: one slice. `InstanceFailure` there reads the
+   service-specific code and the first `E` line of `%ProgramData%\llama.cpp\logs\llama-server@<id>.log` (this run's file:
+   `instance_main` keeps the previous run as `.previous.log`). Between a restart's stop and its delayed start the service
+   reads `stopped` for a moment; `ScmService::status` answers `Activating` while the restart gate (`RestartGate`) holds a
+   current pending start for the id (new: today it answers the SCM's state alone). Unverified: whether the SCM delivers `SERVICE_CONTROL_STOP` to a service in `SERVICE_START_PENDING` that
+   lists `SERVICE_ACCEPT_STOP` (the SERVICE_STATUS page does not say,
+   https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_status); the CI run checks a Stop during
+   the pending window.
+
+### Trust boundaries and what fails closed
+
+- `start`/`restart` cross the same boundary as today (D-Bus or the pipe, `control`, or the `As` pair); nothing new is
+  written. The new data leaving the manager is one engine line of a failed run, from a journal the caller may not read;
+  `InstanceFailure` gives it only to a caller who may `control` the instance, or to the bff for a current `pai` member
+  (decision 2). On Windows that log is already readable by Users (`%ProgramData%\llama.cpp\logs\`). An attacker who can
+  start an instance learns the engine's first error of a run: a path, an address, a device name.
+- The line is engine output: control characters stripped and length capped before it enters the answer, so it cannot forge
+  a second line in the bff's stderr or the page.
+- Fails closed: a foreign listener never makes an instance `running` (BLs1); a journal read that fails or finds no `E`
+  line still answers the keyed result and code; a `Job` read that fails answers `ActiveState` alone (today's answer).
+
+### Keeps, moves, removes
+
+Keeps the verbs, their gates, the run routes and their 204, and the asynchronous answer. Moves the "is it running"
+judgment from the first `200` on a port to the instance's own socket, and adds the reason to the state read. Removes
+nothing. The unit file does not change (no llama.cpp package needed); `wait-ready` is the framework's.
+
+### Slices (each test first; Linux checked, Windows type-checked; after BL5s, which edits `service.rs`)
+
+1. **BLs1 (`pai-manager` `manager.rs`): honest readiness.** Red: `wait_ready` with a health stub answering `200` and a
+   socket read naming no inode of `$MAINPID` keeps polling to the deadline; with the inode it answers ready; with the
+   cmdline read failing after a `200` it answers `NoPort`. Done when: they pass, `pai-manager --lib` time unchanged, and on
+   the deploy a start of `e3c2f44b` while Strata holds :8580 shows no `Started` line in the journal and the unit reads
+   `failed`.
+2. **BLs2 (`pai-manager` `service.rs`, `dbus.rs`): `starting` at once.** `ResetFailedUnit` before the job; `status` reads
+   the unit's `Job` and answers `Activating` for a queued start or restart job. Red: a fake `ServiceControl` records the
+   reset before the start; the status mapping (a queued job over `inactive` and over `failed` is `Activating`, no job keeps
+   `ActiveState`) as a pure function; the systemd stand-in answers `Job` for the bus test. Done when: they pass; on the
+   deploy `pai server start --instance e3c2f44b` answers at once and `pai server status` reads `failed` within 3 s.
+3. **BLs3 (`pai-core`, `pai-manager`): the reason.** The pure `first_error_line(text)` (timestamp and level form, control
+   characters, the 300 cap) in `pai-core`; `UnitFailure` from `Result`, `ExecMainStatus` and the journal child behind a
+   seam; the keys. Red: the parse on the journal text of 2026-12-11 (bind line first, `exiting due to` ignored), a run with
+   no `E` line, a line with an escape sequence; the key chosen for each `Result`. Done when: they pass.
+4. **BLs4 (`pai-manager` both transports, `pai-core` client, `pai-bff`, `pai`): the failure on the state read.**
+   `InstanceFailure(As)`, PROTOCOL 11, the cache per invocation, the rows' `failure`, `pai server status`'s reason line.
+   Red: a pipe and a D-Bus round trip; the refusal of a caller without `control`; one journal read for two polls of the same
+   run; the bff row `failure` `null` for a running instance and filled for a failed one. Done when: they pass and the
+   deploy's `GET /api/instances` shows the bind line for `e3c2f44b`.
+5. **BLs5 (web, after the designer's brief).** `Starting` not settled, then `Failed` with the row's reason on the instance
+   page, the Overview tile and the run alert. Done when: the brief's tests pass and the designer's review is clean.
+6. **BLs6 (Windows, type-checked, Windows CI; joined with BL3d): `START_PENDING` until owned readiness, the 600 s deadline,
+   the gate's `Activating`, the log-file reason.** Red: the pure decision functions (pending, running, stopped with code,
+   deadline) in `windows.rs`. Done when: type check green and a CI step starts an instance whose port a test listener holds
+   and reads `failed` with the reason.
+
+No drawn view changes: no new component, port, account or route group.
+
+### Still open (recommendation first)
+
+1. The end of each start in the log of who acted: (a) no, systemd's journal of the unit records it (`Started` or `Failed
+   with result`), and the log of who acted keeps recording what was asked; (b) yes, which needs the `JobRemoved` follower of
+   option (1b), a background thread whose record is lost at a manager restart.
+
+## DV: a server profile's `Devices` overrides each model's `device` unseen (`PLAN.md`, seen live 2026-12-11): designed 2026-12-11, option (a) and both decisions taken by the user 2026-12-11, not built
+
+**What was seen.** The embedder's entry pins `device = ROCm1` with `split-mode = none`; its server profile
+`server@180f7be5.ini` sets `Devices = ROCm0,ROCm1`. The router runs with `--device ROCm0,ROCm1`, and llama-server loaded the
+embedder on ROCm0.
+
+### The cause, traced
+
+1. **The launch puts `Devices` on the router's argv.** `launch::server_args` (`crates/core/src/launch.rs` 95-107) pushes
+   `--device <Devices>`; its comment says why: "the router overlays its own argv on every model profile
+   (`preset.merge(base_preset)`), so this wins over each profile's `device`". `ServerConfig.devices`
+   (`crates/core/src/server_cfg.rs` 62-66) and the comment written into every `server@<id>.ini` (856-863, "wins over a
+   profile's own device") say the same. `instance_command` (296-) and the macOS direct launch (`crates/app/src/runstate.rs`
+   490) both use `server_args`.
+2. **llama.cpp's router overwrites the model's `device`.** In v1.1.1 (`build-linux/llama.cpp`, read 2026-12-11)
+   `load_models` cascades `[*]` into each preset, then "overlay router's own CLI args on top of every model preset" with
+   `preset.merge(base_preset)` (`tools/server/server-models.cpp` 785-788), and `common_preset::merge` overwrites every
+   option the router has (`common/preset.cpp` 136-140). `unset_reserved_args` (`server-models.cpp` 285-302) drops models
+   dir, max, margin, preset, keys, TLS, connect and MCP, not `device`. So every child gets the router's device list.
+3. **Ours knew, and then the entry page gained a GPU picker.** "Resources belong to the server profile" (this file,
+   fact 1 and the `Devices` row of its table (2)) decided `Devices` wins, and the device bound `devices_outside`
+   (`crates/core/src/checks.rs` 982-1010) skips `device` on purpose (`DEVICE_LIST_KEYS[1..]`, 990). Since IP3b, `device` is a
+   `PLACEMENT_KEYS` entry key (`checks.rs` 514-517) that the instance profile's per-model page edits
+   (`fe/src/InstanceProfileModelEntry.tsx` 903-939), and the render copies it into `models@<id>.ini`
+   (`crates/core/src/assign.rs` `render_profile`, 250-300): a value the page saves and the engine never uses whenever the
+   server profile sets `Devices`. With `split-mode = none` and the list `ROCm0,ROCm1`, the main GPU is the first, ROCm0.
+4. **The router does not need `--device` for anything else.** Its memory accounting reads the devices each child reports
+   (`tools/server/server-models-sched.cpp` 540-595), not its own list.
+
+### Options
+
+| Option | What changes | Costs and risks |
+| --- | --- | --- |
+| **(a) `Devices` becomes each model's default and bound, set in the render, not on the router's argv** | The manager's launch stops passing `--device`; `render_profile` writes one `device` line per rendered section: the model's own pin when it lies inside `Devices`, else `Devices`; `devices_outside` judges `device` too | The pin works as the page promises; the bound holds (no rendered section names a GPU outside `Devices`). Loses the router-start check of fact 2: a vanished GPU fails each model's load instead of the instance's start. Changes the launch argv, so the change takes effect at each instance's restart |
+| (b) Refuse a pin while `Devices` is set | The entry save refuses `device` unless the server profile leaves `Devices` unset (new key); the page hides the picker then | Honest and small, but the user's case (embedder on ROCm1, the chat model on both, one instance) is impossible except by unsetting `Devices` and losing the bound |
+| (c) Say it on the page only | The entry page notes "the server profile's GPUs win" when `Devices` is set | Nothing breaks, nothing works: the picker stays a dead control |
+| (d) Patch llama.cpp so the router does not overlay a preset's own `device` | One line in `server-models.cpp` | A patch kept against every release for behaviour upstream wants ("so that e.g. `llama-server --temp 0` is honoured by all child processes", 785) |
+
+**Recommended: (a).** It is the meaning the entry page already shows, with the bound kept by the manager rather than by
+the router's overwrite.
+
+### Design (a)
+
+1. **The render.** `render_profile(pool, profiles, profile, devices: Option<&str>)`; the manager's `render_instance`
+   (`crates/manager/src/manager/service.rs` 8652-8657) passes the `Devices` of the instance's server profile (the one
+   `paths::instance_server_profile` resolves, as every reader does). With `devices` `None` (unset) the render is unchanged,
+   byte for byte. With a value, each rendered section is written with exactly one `device` line, after its other lines:
+   the effective pin (the entry's `device`, else the section's, else the pool `[*]`'s) when every name of it lies inside
+   `Devices` (case-insensitive, `none` inside only `none`), else `Devices` itself. Every other `device` line of the section
+   is dropped. So a model with no pin gets the server profile's GPUs (today's effect), a pin inside the set works, and a pin
+   outside it, saved before this change, keeps today's effect: it cannot escape the bound.
+2. **The launch.** `instance_command` builds the router's argv without `--device`; the macOS direct launch (`pai` with
+   `server.ini`, no render) keeps it, since nothing else carries the GPU set there. The comment in `server_cfg.rs`'s
+   template (856-863) and in `launch.rs` (95-103) say the new meaning: "the GPUs every model of the instance may use, and
+   the GPUs of a model that names none".
+3. **The check.** `devices_outside` judges `device` with the other two keys (`DEVICE_LIST_KEYS` whole), at the judging
+   points R3 already has (an entry save, a server profile save that narrows `Devices`, an instance profile switch), with
+   the existing key `model-profile-device-outside`. A pin outside saved before this change is not re-judged until its
+   section changes (the checks run on changed sections only); the render keeps it harmless and the page flags it (4).
+4. **The page (designer's brief).** The entry page's GPU picker offers the server profile's GPUs (it already titles them,
+   `instance-profile-entry-devices-of`); no pick reads "all GPUs of the server profile (ROCm0, ROCm1)"; a saved pin outside
+   the set is shown with a note that the server profile's GPUs are used instead.
+
+**Effects on a running node.** The manager re-renders every instance at its start, so the deploy rewrites
+`models@<id>.ini`; until an instance restarts its router still carries `--device` on its argv, which still wins, so a
+running model changes nothing. After the restart a pinned model loads on its pin (the embedder on ROCm1); a model with no
+pin loads as before. Whether the instance rows read "pending restart" after the deploy depends on the convergence rule's
+inputs (the launch render or the argv): the coder states which in the slice report. Strata and macOS are untouched.
+
+**Trust boundaries.** None move: the server profile and the entry are written by `configure` as today, and the render is
+the manager's. The bound is now enforced at render time by the manager instead of by llama.cpp's overwrite: a hand-edited
+pool or entry naming a GPU outside `Devices` still renders `Devices` (fails closed). A device the node lost fails the
+model's load (the router's `/models` shows it failed, the journal says `invalid device`) instead of the instance's start.
+
+### Slices (each test first; after BL5s)
+
+1. **DV1 (`pai-core` `assign.rs`, `launch.rs`, `checks.rs`, `server_cfg.rs`; `pai-manager` `render_instance`): one slice,
+   since the render must gain the bound in the same change that drops `--device`.** Red: the render with `Devices` unset is
+   byte-identical to today's; with `ROCm0,ROCm1` a section with no pin gains `device = ROCm0,ROCm1`, a pin `ROCm1` stays
+   `ROCm1` once, a pin `ROCm2` becomes `ROCm0,ROCm1`, a `[*]` pin counts as the section's, `none` keeps only `none`;
+   `instance_command`'s argv has no `--device` while `server_args` for the direct launch keeps it; an entry save with
+   `device = ROCm2` under `Devices = ROCm0,ROCm1` is refused `model-profile-device-outside`; a manager render test names a
+   server profile different from the instance id. Done when: they pass, and after the deploy and a restart of the
+   embedder's instance (the user's go-ahead: it restarts llama-server) the embedder loads on ROCm1.
+2. **DV2 (web, after the designer's brief):** the picker's empty-state text and the outside-pin note. Done when: the
+   brief's tests pass and the designer's review is clean.
+3. **DV3 (docs):** "Resources belong to the server profile" fact 1 reworded where it describes the effect, the server
+   profile page's help, `crates/README.md`.
+
+No drawn view changes.
+
+### Decisions (user, 2026-12-11)
+
+1. The meaning of `Devices`: (a), the GPUs every model of the instance may use and those of a model that names none (the
+   allowed set and the default); a pin inside the set works. Not (b), a pin refused while `Devices` is set.
+2. A pin saved outside the set before this change: (a), rendered as the server profile's GPUs (today's effect) and flagged
+   on the page. Not (b), refused at the manager's start.
+
 ## Part 2: the director (`PLAN.md` step 14, R13)
 
 The user's words (2026-11-15): "Ci potrebbe essere un componente super partes tipo un supermanager,
